@@ -4,21 +4,9 @@ const template = {
   type: 'page',
   name: 'SaaS Seat Audit',
   description:
-    'Seatsmith license-optimization console for one vendor contract: an interactive 90-day seat-utilization histogram that filters an entitlement drift table (tier chips, 12-week activity strips, reclaim/downgrade recommendations), beside a reclaim-plan tray whose projected renewal savings counter and Today→After license-tier bars re-derive live as seats are batched; a contract-locked seat refuses batching with its SOW reason.',
+    'License audit for one software contract before it renews: 240 seats drawn as one square each, stacked by weeks since last use, with a draggable line that decides what counts as unused. The headline, the people list and the bill all follow the line. A second view finds people who pay to edit but only look. Take back or downgrade one seat or the whole group with undo, keep exceptions, and see locked seats with the reason. A side panel compares the bill now and after as stacked towers, prices spare seats for new hires, and places the renewal order once every seat is decided. Choose it for seat utilization and cost recovery on a single vendor; choose subscription or billing templates when managing your own plan.',
   category: 'SaaS - SaaS Seat Audit',
-  componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'LayoutPanel',
-    'Badge',
-    'Button',
-    'Divider',
-    'Icon',
-    'IconButton',
-    'TextInput',
-    'Tooltip',
-  ],
+  componentsUsed: ['Button', 'EmptyState', 'Heading', 'Icon', 'Layout', 'LayoutContent', 'LayoutHeader', 'LayoutPanel', 'SegmentedControl', 'SegmentedControlItem', 'Selector', 'Slider', 'TextInput', 'Toast'],
 } satisfies AstryxPageTemplate;
 
 export default template;

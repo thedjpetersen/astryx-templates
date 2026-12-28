@@ -3,1877 +3,666 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Partnerly partner portal for
- *   Brightpath Systems integrating "Brightpath Sync" against Partnerly
- *   Connect API v2026-06. Eight conformance tests CT-01…CT-08 seeded as
- *   4 pass + 2 fail + 2 not-run (the toolbar chips derive 4/2/2 from the
- *   row set, never typed); six onboarding milestones seeded 3 done
- *   (Agreement 12 Jun, App registered 18 Jun, Webhook verified 30 Jun) +
- *   Sandbox conformance in progress + Production credentials gated +
- *   Launch review locked, so header readiness derives 3/6 = 50% at load.
- *   Console transcripts are scripted string arrays per test and outcome;
- *   run timestamps come from a fixed 6-entry RUN_STAMPS cycle indexed by
- *   the run counter. Suite "today" anchor: Thu 9 Jul 2026. No clock
- *   reads, no randomness, no timers, no network assets.
- * @output Partner Onboarding Portal — Partnerly, a partner engineer's
- *   working surface: a milestone stepper rail whose active step carries a
- *   live progress-arc glyph (green-test fraction), a sandbox test console
- *   with per-test Run buttons, scripted pass/fail transcripts appending
- *   to a role="log" console pane, and a credential vault whose
- *   production-key section is GATED on all eight conformance tests going
- *   green. The signature interaction: Run appends the test's transcript
- *   deterministically, flips its status glyph, re-derives the toolbar
- *   pass/fail chips and the stepper's progress arc; the two seeded
- *   failures (CT-04 webhook signature, CT-07 idempotency replay) each
- *   expose a documented remediation — applying the fix and re-running
- *   turns them green; at 8/8 the Sandbox-conformance milestone ticks, the
- *   vault gate unlocks, and issuing production credentials ticks the next
- *   milestone and rewrites the header readiness — every consequence
- *   flows from one state owner.
- * @position Page template; emitted by `astryx template partner-onboarding-portal`
+ * Harbor for Partners: take one integration from signed to live.
  *
- * Frame: root 100dvh div (scope class tpl-partner-onboarding-portal) >
- *   Layout height="fill".
- *   header bar 48px (Partnerly mark + portal title + SANDBOX token |
- *   derived readiness stat + partner avatar)
- *   | view root (flex, height 100%, minHeight 0, overflow hidden)
- *     | milestone rail 280px (56px milestone rows, own scroll, footer
- *       32px support line)
- *     | main column (toolbar 40px: suite label + Run-all + derived
- *       pass/fail chips > test list: 40px rows with expandable 88px
- *       remediation drawer > console pane 240px, role=log, own scroll,
- *       32px console header)
- *     | vault panel 340px (32px section headers, 44px key rows, 32px
- *       gate-checklist rows, own scroll).
- * Container policy: app-shell archetype — rails, rows, a console pane,
- *   and panels; no Cards. The console is a muted token surface
- *   (--color-background-muted), never a hardcoded dark pane.
- * Color policy: token-pure chrome. ONE quarantined mint brand accent as
- *   two declared faces of one hue: BRAND (fills only —
- *   light-dark(#0C8F6C, #34D9A8); #0C8F6C on white = 4.1:1, #34D9A8 on
- *   #1E1E1E = 9.2:1, both ≥3:1 for non-text graphics) drives the
- *   Partnerly mark, milestone tick fills, the progress arc, and the
- *   expanded test row's 3px accent bar; BRAND_TEXT (light-dark(#047857,
- *   #6EE7C7); #047857 on white = 5.5:1, #6EE7C7 on #1E1E1E = 11.0:1) is
- *   the only brand-tinted text. Pass/fail ride the data-viz categorical
- *   vars with repo-standard light-dark fallbacks; every status pairs
- *   with a shape channel (check / cross / hollow dot / lock / arc),
- *   never color alone.
- * Density grid (verbatim, repeated everywhere): header bar 48px;
- *   milestone rail 280px (mid band 240px, narrow 200px); milestone rows
- *   56px; rail footer 32px; toolbar 40px; test rows 40px; remediation
- *   drawer 88px; console pane 240px with 32px header and 18px line
- *   height; vault 340px (mid 300px, narrow overlay 340px); vault key
- *   rows 44px; gate rows 32px; single gutter GUTTER = 12 (all padding
- *   and margins are 12 or 6); mono metadata 12px (console 11px); body
- *   13px; section labels 11px uppercase tracking 0.06em.
- * Responsive contract — CONTAINER width via useElementWidth(viewRootRef)
- *   ResizeObserver (the demo stage is ~1045–1075px inside a 1440px
- *   window, so viewport media queries would lie there; a viewport query
- *   covers only the first pre-observer frame):
- *   - W >= 1200: rail 280px, vault 340px, endpoint mono column shown.
- *   - 1000 <= W < 1200 (canonical demo band): rail 240px (sub-lines
- *     truncate), vault 300px, the test duration column drops. 240 + 300
- *     leaves a ≥460px main column at 1045px — nothing squeezes.
- *   - W < 1000: vault leaves the flex flow and becomes a 340px absolute
- *     overlay (right 0, shadow, toggled by the toolbar Vault button,
- *     auto-opens when the gate unlocks, X closes, Escape closes and
- *     restores focus to the Vault button); rail 200px and the endpoint
- *     column drops.
- *   - <= 720px CSS media query (the 390px embed iframe, where viewport
- *     queries DO fire): the rail collapses to 56px glyph-only rows
- *     (labels hidden), the console shrinks to 200px, and the overlay
- *     vault clamps to min(340px, 100vw).
- * Fixture policy: all mutations flow through ONE owner over {tests,
- *   console lines, credentials}. Milestone states, chips, arcs, gate
- *   satisfaction, and readiness are DERIVED every render from that
- *   state — nothing is stored twice. Run transcripts are scripted
- *   arrays; the only sequence is the run counter that picks the next
- *   frozen RUN_STAMPS entry.
- * Corner map: top-left Partnerly mark + portal title; top-right
- *   readiness stat + avatar; bottom-left rail footer support line;
- *   bottom-right the vault panel's gate region (locked panel, issue
- *   action, or issued key rows depending on gate state).
+ * Frame: LayoutHeader 56 (both marks, support) | LayoutPanel start 264 (six
+ * milestones on one line) | LayoutContent (the chosen milestone) | LayoutPanel
+ * end 332 (the store listing, which fills in as milestones are finished).
+ *
+ * Every milestone is a real screen. The tests are drawn as messages between
+ * the two companies, so a failure points at the exact arrow that broke.
+ *
+ * Responsive contract:
+ * - >=1200px: milestones, work and listing side by side.
+ * - 860 to 1199px: the listing moves under the work.
+ * - <860px: milestones become a numbered strip above the work.
+ *
+ * Fixture policy: fixed keys, dates and transcripts. No clocks, no network.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CircleAlertIcon,
-  CopyIcon,
-  EyeIcon,
-  EyeOffIcon,
-  KeyRoundIcon,
-  LockIcon,
-  PlayIcon,
-  ShieldCheckIcon,
-  Trash2Icon,
-  WrenchIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Token} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
+import {CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, LockIcon, PlayIcon, RotateCwIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark()
-// pair. Data-viz categorical tokens are NOT injected by the demo, so each
-// carries the repo-standard fallback.
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-// THE quarantined mint brand accent, two declared faces of one hue.
-// BRAND is FILLS ONLY: #0C8F6C on white = 4.1:1, #34D9A8 on #1E1E1E = 9.2:1
-// (both clear the 3:1 non-text graphics bar). Used by the Partnerly mark,
-// milestone tick fills, the conformance progress arc, and the expanded test
-// row's 3px accent bar.
-const BRAND = 'light-dark(#0C8F6C, #34D9A8)';
-// BRAND_TEXT is the only brand-tinted text: #047857 on white = 5.5:1,
-// #6EE7C7 on #1E1E1E = 11.0:1 (both clear 4.5:1).
-const BRAND_TEXT = 'light-dark(#047857, #6EE7C7)';
-// Soft brand wash for the unlocked vault gate and pressed chips.
-const BRAND_SOFT = 'light-dark(rgba(12, 143, 108, 0.12), rgba(52, 217, 168, 0.16))';
+type StepId = 'company' | 'terms' | 'keys' | 'tests' | 'kit' | 'live';
 
-const PASS_GREEN = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-// Danger: #DC2626 on white = 4.5:1, #F87171 on #1E1E1E = 6.6:1.
-const FAIL_RED = 'light-dark(#DC2626, #F87171)';
-const FAIL_SOFT = 'light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.14))';
-// Warning: #B45309 on white = 4.6:1, #FBBF24 on #1E1E1E = 9.9:1.
-const WARN = 'var(--color-data-categorical-orange, light-dark(#B45309, #FBBF24))';
+const STEPS: {id: StepId; name: string}[] = [
+  {id: 'company', name: 'Your company'},
+  {id: 'terms', name: 'Agreement'},
+  {id: 'keys', name: 'Sandbox keys'},
+  {id: 'tests', name: 'Tests'},
+  {id: 'kit', name: 'Launch kit'},
+  {id: 'live', name: 'Go live'},
+];
 
-// Density grid law: ALL padding/margins on this page are GUTTER or GUTTER/2.
-const GUTTER = 12;
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-
-// Scope class — every selector in TEMPLATE_CSS is prefixed with this.
-const SCOPE = 'tpl-partner-onboarding-portal';
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — the entire stylesheet, injected once via <style>. Every
-// selector is scoped under .tpl-partner-onboarding-portal. Transitions
-// animate color/opacity only and collapse under prefers-reduced-motion.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.${SCOPE} button {
-  font-family: inherit;
-}
-.${SCOPE} .pop-fade {
-  transition: background-color 160ms ease, opacity 160ms ease, border-color 160ms ease, color 160ms ease;
-}
-.${SCOPE} .pop-focusable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.${SCOPE} .pop-test-row:focus-visible,
-.${SCOPE} .pop-milestone-row:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .pop-fade { transition: none; }
-}
-
-/* ---- header bar 48px ---------------------------------------------------- */
-.${SCOPE} .pop-header-bar {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  height: 48px;
-  padding: 0 ${GUTTER}px;
-}
-.${SCOPE} .pop-mono {
-  font-family: ${MONO};
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.${SCOPE} .pop-section-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .pop-header-stat {
-  font-family: ${MONO};
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
-/* ---- view root ------------------------------------------------------------ */
-.${SCOPE} .pop-view-root {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-  position: relative;
-}
-.${SCOPE} .pop-main-col {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* ---- milestone rail: 56px rows + 32px footer ------------------------------ */
-.${SCOPE} .pop-rail {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-right: var(--border-width) solid var(--color-border);
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-rail-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.${SCOPE} .pop-milestone-row {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  width: 100%;
-  min-height: 56px;
-  padding: 0 ${GUTTER}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  box-sizing: border-box;
-  text-align: left;
-}
-.${SCOPE} .pop-milestone-copy {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .pop-milestone-label {
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .pop-milestone-sub {
-  font-family: ${MONO};
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .pop-rail-footer {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 ${GUTTER}px;
-  border-top: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-/* ---- toolbar 40px ----------------------------------------------------------- */
-.${SCOPE} .pop-toolbar {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  height: 40px;
-  padding: 0 ${GUTTER}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-  overflow: hidden;
-}
-.${SCOPE} .pop-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-  font-size: 11px;
-  font-family: ${MONO};
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-/* ---- test list: 40px rows + 88px remediation drawer ------------------------- */
-.${SCOPE} .pop-test-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.${SCOPE} .pop-test-row {
-  appearance: none;
-  border: none;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  width: 100%;
-  height: 40px;
-  padding: 0 ${GUTTER}px 0 0;
-  cursor: pointer;
-  text-align: left;
-  color: var(--color-text-primary);
-  border-bottom: var(--border-width) solid var(--color-border);
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-test-row[aria-expanded='true'] {
-  background-color: var(--color-background-muted);
-}
-.${SCOPE} .pop-test-accent {
-  width: 3px;
-  align-self: stretch;
-  flex-shrink: 0;
-  margin-right: ${GUTTER - 3}px;
-}
-.${SCOPE} .pop-test-name {
-  font-size: 13px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .pop-endpoint {
-  font-family: ${MONO};
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .pop-drawer {
-  display: flex;
-  align-items: flex-start;
-  gap: ${GUTTER}px;
-  min-height: 88px;
-  padding: ${GUTTER}px ${GUTTER}px ${GUTTER}px ${GUTTER * 2}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  background-color: var(--color-background-muted);
-  box-sizing: border-box;
-}
-
-/* ---- console pane 240px, 32px header, 18px lines ----------------------------- */
-.${SCOPE} .pop-console {
-  flex-shrink: 0;
-  height: 240px;
-  display: flex;
-  flex-direction: column;
-  border-top: var(--border-width) solid var(--color-border);
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-console-head {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  height: 32px;
-  padding: 0 ${GUTTER}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-console-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: ${GUTTER / 2}px ${GUTTER}px;
-  background-color: var(--color-background-muted);
-}
-.${SCOPE} .pop-console-line {
-  display: flex;
-  gap: ${GUTTER / 2}px;
-  font-family: ${MONO};
-  font-size: 11px;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.${SCOPE} .pop-console-stamp {
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-
-/* ---- vault panel -------------------------------------------------------------- */
-.${SCOPE} .pop-vault {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-left: var(--border-width) solid var(--color-border);
-  background-color: var(--color-background);
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-vault-overlay {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 340px;
-  z-index: 5;
-  box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.18));
-}
-.${SCOPE} .pop-vault-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: ${GUTTER}px;
-}
-.${SCOPE} .pop-vault-section-head {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  height: 32px;
-}
-.${SCOPE} .pop-key-row {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  min-height: 44px;
-  padding: 0 ${GUTTER / 2}px;
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-key-value {
-  font-family: ${MONO};
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .pop-gate-row {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  height: 32px;
-  padding: 0 ${GUTTER / 2}px;
-  box-sizing: border-box;
-}
-.${SCOPE} .pop-gate-locked {
-  display: flex;
-  flex-direction: column;
-  gap: ${GUTTER / 2}px;
-  padding: ${GUTTER}px;
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pop-gate-open {
-  display: flex;
-  flex-direction: column;
-  gap: ${GUTTER / 2}px;
-  padding: ${GUTTER}px;
-  border: var(--border-width) solid ${BRAND_TEXT};
-  border-radius: var(--radius-container, 8px);
-  background-color: ${BRAND_SOFT};
-}
-.${SCOPE} .pop-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* ---- 390px embed iframe (viewport queries DO fire there) --------------------- */
-@media (max-width: 720px) {
-  .${SCOPE} .pop-rail { width: 56px !important; }
-  .${SCOPE} .pop-milestone-copy { display: none; }
-  .${SCOPE} .pop-rail-footer { display: none; }
-  .${SCOPE} .pop-milestone-row { justify-content: center; padding: 0; }
-  .${SCOPE} .pop-console { height: 200px; }
-  .${SCOPE} .pop-endpoint { display: none; }
-  .${SCOPE} .pop-vault-overlay { width: min(340px, 100vw); }
-  .${SCOPE} .pop-header-stat { display: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + META TABLES — vocabulary before components.
-// ---------------------------------------------------------------------------
-
-type TestStatus = 'pass' | 'fail' | 'not-run';
-type LineKind = 'header' | 'cmd' | 'info' | 'pass' | 'fail';
-
-interface TranscriptLine {
-  at: string; // fixed relative offset, e.g. '+142ms' — scripted, never timed
-  kind: Exclude<LineKind, 'header'>;
+interface Message {
+  from: 'us' | 'them';
   text: string;
+  note?: string;
+  isBad?: boolean;
 }
 
-interface Remediation {
-  title: string;
-  detail: string;
-  actionLabel: string;
-  logText: string; // console line appended when the fix is applied
-}
-
-interface ConformanceTest {
+interface Test {
   id: string;
   name: string;
-  method: string;
-  path: string;
-  msDisplay: string; // dual field with the scripted transcript durations
-  status: TestStatus;
-  lastRun?: string; // fixture string; omit-when-undefined for not-run rows
-  needsFix: boolean; // scripted first-run failure
-  fixApplied: boolean;
-  remediation?: Remediation;
-  passLines: TranscriptLine[];
-  failLines?: TranscriptLine[]; // only the two seeded failures carry these
+  why: string;
+  start: 'pass' | 'fail' | 'new';
+  good: Message[];
+  bad?: Message[];
+  fix?: {why: string; from: string; to: string};
 }
 
-interface ConsoleLine {
-  id: number;
-  stamp: string; // '' for transcript lines (they carry their own offsets)
-  kind: LineKind;
-  text: string;
-}
+const TESTS: Test[] = [
+  {id: 'label', name: 'Make a return label', why: 'A buyer sends a jacket back from Tucson to Reno.', start: 'pass', good: [{from: 'us', text: 'POST /labels', note: '1.2 lb, Tucson to Reno'}, {from: 'them', text: '201 Created', note: 'lbl_7Q2 with a PDF'}]},
+  {id: 'address', name: 'Turn down a bad address', why: 'The ZIP code does not match the city.', start: 'pass', good: [{from: 'us', text: 'POST /labels', note: 'ZIP 00000'}, {from: 'them', text: '422 Bad address', note: 'zip does not match city'}, {from: 'us', text: 'Ask the buyer again', note: 'no label charged'}]},
+  {id: 'retry', name: 'Retry without charging twice', why: 'The first answer is lost, so your app asks again.', start: 'pass', good: [{from: 'us', text: 'POST /labels', note: 'key order-4471'}, {from: 'them', text: 'No answer', note: 'we drop it on purpose'}, {from: 'us', text: 'POST /labels', note: 'same key order-4471'}, {from: 'them', text: '200 OK', note: 'the same label, one charge'}]},
+  {id: 'cancel', name: 'Cancel a label', why: 'The buyer keeps the jacket after all.', start: 'pass', good: [{from: 'us', text: 'DELETE /labels/lbl_7Q2'}, {from: 'them', text: '200 OK', note: '$6.40 given back'}]},
+  {id: 'refund', name: 'Refund the buyer', why: 'The parcel is scanned at the warehouse.', start: 'pass', good: [{from: 'them', text: 'parcel.arrived', note: 'lbl_7Q2'}, {from: 'us', text: 'POST /refunds', note: '$118.00'}, {from: 'them', text: '201 Created', note: 'paid back in 2 days'}]},
+  {
+    id: 'signature',
+    name: 'Check our signature',
+    why: 'We sign every event. You make sure it came from us.',
+    start: 'fail',
+    good: [{from: 'them', text: 'parcel.arrived', note: 'signature 9f3c…b71a'}, {from: 'us', text: '200 OK', note: 'signature matches'}],
+    bad: [{from: 'them', text: 'parcel.arrived', note: 'signature 9f3c…b71a'}, {from: 'us', text: '401 Wrong signature', note: 'you worked out 02de…4c90', isBad: true}],
+    fix: {why: 'Your app reads the JSON and writes it out again before signing, which moves the spaces. Sign the bytes exactly as they arrive.', from: 'sign(JSON.stringify(request.body))', to: 'sign(request.rawBody)'},
+  },
+  {id: 'twice', name: 'Hear the same event twice', why: 'We send again if we are unsure. You refund once.', start: 'new', good: [{from: 'them', text: 'parcel.arrived', note: 'event evt_31'}, {from: 'us', text: '200 OK', note: 'refund sent'}, {from: 'them', text: 'parcel.arrived', note: 'event evt_31 again'}, {from: 'us', text: '200 OK', note: 'nothing sent'}]},
+  {id: 'slow', name: 'Slow down when asked', why: 'You send 200 calls in one second.', start: 'pass', good: [{from: 'us', text: 'GET /labels', note: '200 at once'}, {from: 'them', text: '429 Slow down', note: 'wait 2 seconds'}, {from: 'us', text: 'GET /labels', note: 'after 2 seconds'}, {from: 'them', text: '200 OK'}]},
+];
 
-interface CredentialKey {
-  id: string;
-  label: string;
-  value: string; // full fixture literal
-  masked: string; // display twin
-  secret: boolean; // secret keys start hidden behind the reveal toggle
-}
+type Result = 'pass' | 'fail' | 'new' | 'running';
 
-// ---------------------------------------------------------------------------
-// FIXTURES — one deterministic world: Brightpath Systems ("Brightpath
-// Sync", app_id bp_sync_7741) onboarding onto Partnerly Connect API
-// v2026-06. Signed-in user: partner engineer Noor Siddiqui. Today anchor:
-// Thu 9 Jul 2026. Seeded results: CT-01/02/03/05 pass, CT-04/07 fail,
-// CT-06/08 not-run (chips derive 4/2/2 from these rows).
-// ---------------------------------------------------------------------------
+const KEYS = [
+  {id: 'public', name: 'Public key', value: 'hbr_test_pub_51c8Rk0QmV2', isSecret: false, note: 'Safe to use in a browser'},
+  {id: 'secret', name: 'Secret key', value: 'hbr_test_sec_9dTz4WqL8yNf', isSecret: true, note: 'Keep it on your server'},
+  {id: 'hook', name: 'Event secret', value: 'hbr_test_evt_a17GhX3uPb6', isSecret: true, note: 'Checks events we send you'},
+];
+const ROTATED: Record<string, string> = {public: 'hbr_test_pub_77f2Nn3KsE9', secret: 'hbr_test_sec_2bVx6HcR0mJa', hook: 'hbr_test_evt_e90TqL5wZd1'};
 
-const PEOPLE = {
-  noor: {name: 'Noor Siddiqui', role: 'Partner engineer', initials: 'NS'},
-  elliot: {name: 'Elliot Vance', role: 'Partnerly partner manager'},
+type Paint = 'dusk' | 'sand' | 'pine' | 'ink';
+const PAINT: Record<Paint, {name: string; from: string; to: string; ink: string; tape: string}> = {
+  dusk: {name: 'Dusk', from: '#2447C6', to: '#6E8BF5', ink: '#FFFFFF', tape: '#FFB98A'},
+  sand: {name: 'Sand', from: '#F6DEC4', to: '#FCF0E2', ink: '#33231A', tape: '#EE6A3B'},
+  pine: {name: 'Pine', from: '#11503F', to: '#2F8168', ink: '#FFFFFF', tape: '#F4D06A'},
+  ink: {name: 'Ink', from: '#15182B', to: '#2B3052', ink: '#FFFFFF', tape: '#EE6A3B'},
 };
+const PAINTS: Paint[] = ['dusk', 'sand', 'pine', 'ink'];
+const DATES = ['Jul 21', 'Jul 28', 'Aug 4'];
 
-const APP = {
-  partner: 'Brightpath Systems',
-  appName: 'Brightpath Sync',
-  appId: 'bp_sync_7741',
-  apiVersion: 'v2026-06',
-};
+// ============= STYLES =============
 
-// Frozen run clock — the run counter indexes into this cycle; there is no
-// timer and no Date behind any stamp on this page.
-const RUN_STAMPS = ['15:04:12', '15:06:47', '15:09:03', '15:11:28', '15:14:55', '15:18:31'];
-const TODAY_LABEL = '9 Jul 2026';
-const SEED_RUN_LABEL = '8 Jul 2026 · 17:41';
+const PHONE = '@media (max-width: 859px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const pop = stylex.keyframes({from: {opacity: 0, transform: 'translateY(6px)'}, to: {opacity: 1, transform: 'none'}});
+const turn = stylex.keyframes({to: {transform: 'rotate(360deg)'}});
 
-// Retired vs rotated webhook secrets — CT-04's failure narrative. The
-// retired value appearing in the fail transcript is the debugging clue.
-const RETIRED_WEBHOOK_SECRET = 'whsec_bp_s4nd_0617';
-const ROTATED_WEBHOOK_SECRET = 'whsec_bp_s4nd_0630';
+const s = stylex.create({
+  root: {height: '100dvh', color: 'var(--color-text-primary)'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, paddingInline: {default: 24, [PHONE]: 16}},
+  brand: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  small: {margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
 
-const INITIAL_TESTS: ConformanceTest[] = [
-  {
-    id: 'CT-01',
-    name: 'OAuth client-credentials grant',
-    method: 'POST',
-    path: '/v2026-06/oauth/token',
-    msDisplay: '96 ms',
-    status: 'pass',
-    lastRun: SEED_RUN_LABEL,
-    needsFix: false,
-    fixApplied: false,
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-01 OAuth client-credentials grant'},
-      {at: '+12ms', kind: 'info', text: 'POST /v2026-06/oauth/token → 200 (84 ms)'},
-      {at: '+96ms', kind: 'info', text: 'assert token_type=Bearer ✓ · expires_in=3600 ✓ · scope=orders:write refunds:write ✓'},
-      {at: '+96ms', kind: 'pass', text: '✔ CT-01 passed (96 ms)'},
-    ],
-  },
-  {
-    id: 'CT-02',
-    name: 'Account link handshake',
-    method: 'POST',
-    path: '/v2026-06/partner/links',
-    msDisplay: '143 ms',
-    status: 'pass',
-    lastRun: SEED_RUN_LABEL,
-    needsFix: false,
-    fixApplied: false,
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-02 Account link handshake'},
-      {at: '+21ms', kind: 'info', text: `POST /v2026-06/partner/links {app_id: ${APP.appId}} → 201 plink_4Krm2N`},
-      {at: '+108ms', kind: 'info', text: 'GET /v2026-06/partner/links/plink_4Krm2N → status=active ✓'},
-      {at: '+143ms', kind: 'pass', text: '✔ CT-02 passed (143 ms)'},
-    ],
-  },
-  {
-    id: 'CT-03',
-    name: 'Order create + capture',
-    method: 'POST',
-    path: '/v2026-06/orders',
-    msDisplay: '182 ms',
-    status: 'pass',
-    lastRun: SEED_RUN_LABEL,
-    needsFix: false,
-    fixApplied: false,
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-03 Order create + capture'},
-      {at: '+15ms', kind: 'info', text: 'POST /v2026-06/orders amount=2450 currency=USD → 201 ord_8XcW3p'},
-      {at: '+121ms', kind: 'info', text: 'POST /v2026-06/orders/ord_8XcW3p/capture → 200 captured=2450 ✓'},
-      {at: '+182ms', kind: 'pass', text: '✔ CT-03 passed (182 ms)'},
-    ],
-  },
-  {
-    // Seeded failure #1 — fix = rotate the connector's webhook secret.
-    id: 'CT-04',
-    name: 'Webhook signature round-trip',
-    method: 'POST',
-    path: 'https://sandbox.brightpath.dev/hooks/partnerly',
-    msDisplay: '210 ms',
-    status: 'fail',
-    lastRun: SEED_RUN_LABEL,
-    needsFix: true,
-    fixApplied: false,
-    remediation: {
-      title: 'Connector signs with the retired webhook secret',
-      detail:
-        `Your endpoint verifies X-Partnerly-Signature with ${RETIRED_WEBHOOK_SECRET}, but the sandbox secret was rotated on 30 Jun. Update PARTNERLY_WEBHOOK_SECRET to the current value from the vault, then re-run.`,
-      actionLabel: 'Apply rotated secret',
-      logText: `⚙ config: PARTNERLY_WEBHOOK_SECRET updated ${RETIRED_WEBHOOK_SECRET} → ${ROTATED_WEBHOOK_SECRET}`,
-    },
-    failLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-04 Webhook signature round-trip'},
-      {at: '+18ms', kind: 'info', text: 'emit partner.order.updated → https://sandbox.brightpath.dev/hooks/partnerly'},
-      {at: '+142ms', kind: 'info', text: 'endpoint replied 200 in 124 ms'},
-      {at: '+188ms', kind: 'info', text: `verify X-Partnerly-Signature v1=9f41c2… against ${ROTATED_WEBHOOK_SECRET}`},
-      {at: '+210ms', kind: 'fail', text: `✘ signature mismatch — payload signed with retired ${RETIRED_WEBHOOK_SECRET} (rotated 30 Jun)`},
-      {at: '+210ms', kind: 'fail', text: '✘ CT-04 failed (210 ms) — see remediation in the test drawer'},
-    ],
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-04 Webhook signature round-trip'},
-      {at: '+18ms', kind: 'info', text: 'emit partner.order.updated → https://sandbox.brightpath.dev/hooks/partnerly'},
-      {at: '+139ms', kind: 'info', text: 'endpoint replied 200 in 121 ms'},
-      {at: '+186ms', kind: 'info', text: 'verify X-Partnerly-Signature v1=6c0d88… ✓ · timestamp skew 41 ms ✓'},
-      {at: '+204ms', kind: 'pass', text: '✔ CT-04 passed (204 ms)'},
-    ],
-  },
-  {
-    id: 'CT-05',
-    name: 'Refund full + partial',
-    method: 'POST',
-    path: '/v2026-06/refunds',
-    msDisplay: '164 ms',
-    status: 'pass',
-    lastRun: SEED_RUN_LABEL,
-    needsFix: false,
-    fixApplied: false,
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-05 Refund full + partial'},
-      {at: '+19ms', kind: 'info', text: 'POST /v2026-06/refunds order=ord_8XcW3p amount=2450 → 201 ref_2LqV8d ✓'},
-      {at: '+98ms', kind: 'info', text: 'POST /v2026-06/refunds order=ord_5TnB1k amount=900 of 2100 → 201 partial ✓'},
-      {at: '+164ms', kind: 'pass', text: '✔ CT-05 passed (164 ms)'},
-    ],
-  },
-  {
-    id: 'CT-06',
-    name: 'Pagination cursor stability',
-    method: 'GET',
-    path: '/v2026-06/orders?limit=25',
-    msDisplay: '88 ms',
-    status: 'not-run',
-    needsFix: false,
-    fixApplied: false,
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-06 Pagination cursor stability'},
-      {at: '+11ms', kind: 'info', text: 'GET /v2026-06/orders?limit=25 → 200, 25 rows, cursor=eyJvZmZzZXQiOjI1fQ'},
-      {at: '+54ms', kind: 'info', text: 'GET page 2 via cursor → 200, 25 rows, no overlap with page 1 ✓'},
-      {at: '+88ms', kind: 'pass', text: '✔ CT-06 passed (88 ms)'},
-    ],
-  },
-  {
-    // Seeded failure #2 — fix = enable the connector's idempotency store.
-    id: 'CT-07',
-    name: 'Idempotency key replay',
-    method: 'POST',
-    path: '/v2026-06/orders',
-    msDisplay: '121 ms',
-    status: 'fail',
-    lastRun: SEED_RUN_LABEL,
-    needsFix: true,
-    fixApplied: false,
-    remediation: {
-      title: 'Idempotency store disabled in the connector config',
-      detail:
-        'Replaying an Idempotency-Key must return the ORIGINAL object. Your connector has idempotency_store: off, so the replay created a second order. Enable the store (24 h retention) and re-run.',
-      actionLabel: 'Enable idempotency store',
-      logText: '⚙ config: idempotency_store off → on (retention 24 h)',
-    },
-    failLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-07 Idempotency key replay'},
-      {at: '+9ms', kind: 'info', text: 'POST /v2026-06/orders Idempotency-Key: bp-7f2e-0709 → 201 ord_9Q9wKm'},
-      {at: '+67ms', kind: 'info', text: 'replay same Idempotency-Key → 201 ord_9RaTx4'},
-      {at: '+121ms', kind: 'fail', text: '✘ replay returned a NEW object (expected ord_9Q9wKm) — duplicate order created'},
-      {at: '+121ms', kind: 'fail', text: '✘ CT-07 failed (121 ms) — see remediation in the test drawer'},
-    ],
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-07 Idempotency key replay'},
-      {at: '+9ms', kind: 'info', text: 'POST /v2026-06/orders Idempotency-Key: bp-7f2e-0709 → 201 ord_9Q9wKm'},
-      {at: '+61ms', kind: 'info', text: 'replay same Idempotency-Key → 200 ord_9Q9wKm (replayed=true) ✓'},
-      {at: '+118ms', kind: 'pass', text: '✔ CT-07 passed (118 ms)'},
-    ],
-  },
-  {
-    id: 'CT-08',
-    name: 'Error taxonomy mapping',
-    method: 'POST',
-    path: '/v2026-06/orders',
-    msDisplay: '74 ms',
-    status: 'not-run',
-    needsFix: false,
-    fixApplied: false,
-    passLines: [
-      {at: '+0ms', kind: 'cmd', text: '▶ CT-08 Error taxonomy mapping'},
-      {at: '+8ms', kind: 'info', text: 'POST /v2026-06/orders amount=-5 → 422 error.code=amount_invalid ✓'},
-      {at: '+41ms', kind: 'info', text: 'POST with expired token → 401 error.code=token_expired ✓ · retriable=false ✓'},
-      {at: '+74ms', kind: 'pass', text: '✔ CT-08 passed (74 ms)'},
-    ],
-  },
-];
+  // ---- milestones ----
+  rail: {listStyle: 'none', margin: 0, padding: '18px 12px', display: 'flex', flexDirection: 'column'},
+  stop: {position: 'relative'},
+  stopLine: {position: 'absolute', insetInlineStart: 25, insetBlockStart: 42, height: 26, width: 2, backgroundColor: 'var(--po-track)', zIndex: 1},
+  stopLineDone: {backgroundColor: 'var(--color-accent)'},
+  stopButton: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: 12, alignItems: 'center', width: '100%', minHeight: 58, paddingInline: 12, borderWidth: 0, borderRadius: 14, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  stopOn: {backgroundColor: 'var(--po-tint)'},
+  stopName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  stopNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  strip: {listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', marginBlockEnd: 22},
+  stripStop: {position: 'relative', display: 'grid', placeItems: 'center'},
+  stripLine: {position: 'absolute', insetBlockStart: 21, insetInlineStart: 'calc(50% + 17px)', width: 'calc(100% - 34px)', height: 2, backgroundColor: 'var(--po-track)'},
+  stripButton: {display: 'grid', placeItems: 'center', width: 44, height: 44, padding: 0, borderWidth: 0, borderRadius: 22, backgroundColor: 'transparent', color: 'inherit', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  stripOn: {backgroundColor: 'var(--po-tint-2)'},
 
-// Seeded console history — yesterday's run #0, summarized. Line ids < 100;
-// live lines start at 100 via the nextLineId counter.
-const INITIAL_CONSOLE: ConsoleLine[] = [
-  {id: 1, stamp: '17:41:22', kind: 'header', text: `── conformance run · ${SEED_RUN_LABEL} · 6 of 8 executed ──`},
-  {id: 2, stamp: '', kind: 'pass', text: '✔ CT-01 OAuth client-credentials grant (96 ms)'},
-  {id: 3, stamp: '', kind: 'pass', text: '✔ CT-02 Account link handshake (143 ms)'},
-  {id: 4, stamp: '', kind: 'pass', text: '✔ CT-03 Order create + capture (182 ms)'},
-  {id: 5, stamp: '', kind: 'fail', text: '✘ CT-04 Webhook signature round-trip — signature mismatch'},
-  {id: 6, stamp: '', kind: 'pass', text: '✔ CT-05 Refund full + partial (164 ms)'},
-  {id: 7, stamp: '', kind: 'fail', text: '✘ CT-07 Idempotency key replay — duplicate object on replay'},
-  {id: 8, stamp: '', kind: 'info', text: 'CT-06, CT-08 skipped (not yet run) · summary: 4 pass / 2 fail'},
-];
+  // ---- work ----
+  page: {boxSizing: 'border-box', maxWidth: 940, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBlock: {default: '30px 48px', [PHONE]: '12px 36px'}},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 32, [PHONE]: 28}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.03em', textWrap: 'balance'},
+  top: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 16, marginBlockEnd: 22},
+  topWords: {flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 4},
+  card: {backgroundColor: 'var(--color-background-surface)', borderRadius: 18, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)'},
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 600},
 
-// Sandbox credentials — always available. Secret values start masked
-// behind the reveal toggle; the masked twin is a display field, not a
-// recomputation.
-const SANDBOX_KEYS: CredentialKey[] = [
-  {
-    id: 'sb-pk',
-    label: 'Publishable key',
-    value: 'pk_test_bp_51PLYQd8m2XKa93VtqEw7Hn4',
-    masked: 'pk_test_bp_51PL••••••••••••••••7Hn4',
-    secret: false,
-  },
-  {
-    id: 'sb-sk',
-    label: 'Secret key',
-    value: 'sk_test_bp_9mA2Rf6TzXqLd07wJcVe5Bp1',
-    masked: 'sk_test_bp_9mA2••••••••••••••••5Bp1',
-    secret: true,
-  },
-  {
-    id: 'sb-wh',
-    label: 'Webhook secret',
-    value: ROTATED_WEBHOOK_SECRET,
-    masked: 'whsec_bp_s4nd_••••',
-    secret: true,
-  },
-];
+  // ---- tests ----
+  lab: {display: 'grid', gridTemplateColumns: {default: '276px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, overflow: 'hidden'},
+  tests: {listStyle: 'none', margin: 0, padding: 8, borderInlineEndWidth: {default: 1, [PHONE]: 0}, borderInlineEndStyle: 'solid', borderInlineEndColor: 'var(--color-border)', borderBlockEndWidth: {default: 0, [PHONE]: 1}, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  test: {display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr)', columnGap: 10, alignItems: 'center', width: '100%', minHeight: 44, paddingInline: 10, borderWidth: 0, borderRadius: 10, font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  testOn: {backgroundColor: 'var(--po-tint)', fontWeight: 600},
+  spin: {animationName: turn, animationDuration: '.8s', animationTimingFunction: 'linear', animationIterationCount: 'infinite', transformOrigin: '9px 9px'},
+  wire: {padding: {default: 24, [PHONE]: 16}, display: 'flex', flexDirection: 'column', gap: 18, minHeight: {default: 404, [PHONE]: 0}, boxSizing: 'border-box'},
+  ends: {display: 'flex', justifyContent: 'space-between', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  end: {display: 'flex', alignItems: 'center', gap: 8},
+  sea: {position: 'relative', listStyle: 'none', margin: 0, paddingInline: 12, paddingBlock: '2px 8px', borderInlineWidth: 2, borderInlineStyle: 'solid', borderInlineColor: 'var(--po-track)', marginInline: 11, minHeight: 96},
+  msg: {position: 'relative', minHeight: 58, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', paddingBlockEnd: 10, textAlign: 'center', animationName: pop, animationDuration: {default: '.25s', [CALM]: '0s'}, animationTimingFunction: 'ease-out'},
+  msgText: {fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '18px', fontWeight: 600, overflowWrap: 'anywhere'},
+  msgNote: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  msgBad: {color: 'var(--color-text-error)'},
+  arrowLine: {position: 'absolute', insetInline: -10, insetBlockEnd: 4, height: 2, borderRadius: 1, backgroundColor: 'var(--po-us)'},
+  arrowHead: {position: 'absolute', insetBlockEnd: 0, width: 10, height: 10},
+  headUs: {insetInlineEnd: -11},
+  headThem: {insetInlineStart: -11},
+  fix: {display: 'flex', flexDirection: 'column', gap: 12, padding: 16, borderRadius: 14, backgroundColor: 'var(--po-wrong)'},
+  fixText: {margin: 0, fontSize: 14, lineHeight: '21px', textWrap: 'pretty'},
+  code: {margin: 0, padding: '10px 12px', borderRadius: 10, backgroundColor: 'var(--color-background-surface)', fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '22px', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap'},
+  codeOld: {display: 'block', color: 'var(--color-text-error)', textDecorationLine: 'line-through'},
+  codeNew: {display: 'block', color: 'var(--color-text-success)'},
 
-// Production credentials — EXIST only after the vault gate opens and the
-// issue action runs; until then the vault renders the locked gate panel.
-const PRODUCTION_KEYS: CredentialKey[] = [
-  {
-    id: 'pr-pk',
-    label: 'Publishable key',
-    value: 'pk_live_bp_72MZR4nJc6TQd18SueYw3Bk9',
-    masked: 'pk_live_bp_72MZ••••••••••••••••3Bk9',
-    secret: false,
-  },
-  {
-    id: 'pr-sk',
-    label: 'Secret key',
-    value: 'sk_live_bp_4Xw8Qn1KvRt6Ma20pZgY7Jd5',
-    masked: 'sk_live_bp_4Xw8••••••••••••••••7Jd5',
-    secret: true,
-  },
-  {
-    id: 'pr-wh',
-    label: 'Webhook secret',
-    value: 'whsec_bp_l1ve_0709',
-    masked: 'whsec_bp_l1ve_••••',
-    secret: true,
-  },
-];
+  // ---- keys ----
+  keyList: {listStyle: 'none', margin: 0, padding: 0},
+  key: {display: 'grid', gridTemplateColumns: {default: '148px minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr) auto'}, columnGap: 12, alignItems: 'center', minHeight: 60, paddingInline: 18, borderBlockEndWidth: {default: 1, ':last-child': 0}, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  keyName: {gridColumn: {default: 'auto', [PHONE]: '1'}, paddingBlockStart: {default: 0, [PHONE]: 10}, fontWeight: 600},
+  keyValue: {fontFamily: 'var(--font-family-code)', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', gridRow: {default: 'auto', [PHONE]: 2}, paddingBlockEnd: {default: 0, [PHONE]: 10}},
+  keyTools: {display: 'flex', gridRow: {default: 'auto', [PHONE]: '1 / 3'}, gridColumn: {default: 'auto', [PHONE]: 2}},
+  sectionGap: {marginBlockStart: 28, display: 'flex', flexDirection: 'column', gap: 12},
 
-// ---------------------------------------------------------------------------
-// MILESTONES — the six-step ladder. States are DERIVED from {tests,
-// prodIssued} every render; nothing about milestone progress is stored.
-// ---------------------------------------------------------------------------
+  facts: {margin: 0, paddingInline: 18, paddingBlock: 6},
+  fact: {display: 'grid', gridTemplateColumns: {default: '180px minmax(0, 1fr)', [PHONE]: '120px minmax(0, 1fr)'}, columnGap: 16, alignItems: 'center', minHeight: 48, borderBlockEndWidth: {default: 1, ':last-child': 0}, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  factName: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0},
 
-type MilestoneState = 'done' | 'active' | 'gated' | 'locked';
+  // ---- kit ----
+  banner: {display: 'block', width: '100%', height: 'auto', borderRadius: 18},
+  kitGrid: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, gap: 24, marginBlockStart: 22, alignItems: 'start'},
+  swatches: {display: 'flex', gap: 10},
+  swatch: {width: 44, height: 44, padding: 0, borderRadius: 14, borderWidth: 0, cursor: 'pointer', boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 3},
+  swatchOn: {outline: '2px solid var(--color-accent)', outlineOffset: 3},
+  field: {display: 'flex', flexDirection: 'column', gap: 8},
+  label: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  lockups: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10},
+  lockup: {display: 'grid', placeItems: 'center', minHeight: 84, borderRadius: 14},
+  onLight: {backgroundColor: '#FFFFFF', color: '#15182B', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+  onDark: {backgroundColor: '#15182B', color: '#FFFFFF', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+  row: {display: 'flex', flexWrap: 'wrap', gap: 10},
 
-interface MilestoneView {
-  id: string;
-  index: number;
-  label: string;
-  sub: string;
-  state: MilestoneState;
-  arcFraction?: number; // only the active conformance step carries an arc
-}
+  // ---- listing ----
+  side: {padding: 24, display: 'flex', flexDirection: 'column', gap: 14},
+  sideIn: {maxWidth: 420, paddingInline: {default: 32, [PHONE]: 16}, marginInline: {default: 'auto', [PHONE]: 0}, paddingBlock: '0 44px', boxSizing: 'border-box'},
+  listing: {overflow: 'hidden', boxShadow: 'var(--shadow-med)'},
+  listingBody: {padding: 18, display: 'flex', flexDirection: 'column', gap: 12},
+  listingTop: {display: 'flex', alignItems: 'center', gap: 12},
+  appName: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 600, letterSpacing: '-0.01em'},
+  hole: {display: 'grid', placeItems: 'center', borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'var(--po-hole)', color: 'var(--color-text-secondary)', fontSize: 13, lineHeight: '18px', borderRadius: 12, textAlign: 'center', paddingInline: 12},
+  holeArt: {aspectRatio: '2 / 1', borderRadius: 0, borderWidth: 0, backgroundColor: 'var(--po-hatch)'},
+  proof: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, paddingInline: 12, borderRadius: 12, backgroundColor: 'var(--po-tint)', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  holeRow: {minHeight: 41},
+});
 
-function deriveMilestones(greenCount: number, gateOpen: boolean, prodIssued: boolean): MilestoneView[] {
-  const conformanceDone = greenCount === 8;
-  return [
-    {id: 'agreement', index: 1, label: 'Agreement signed', sub: 'Countersigned 12 Jun 2026', state: 'done'},
-    {id: 'app', index: 2, label: 'App registered', sub: `app_id ${APP.appId} · 18 Jun 2026`, state: 'done'},
-    {id: 'webhook', index: 3, label: 'Webhook endpoint verified', sub: 'Echo challenge OK · 30 Jun 2026', state: 'done'},
-    {
-      id: 'conformance',
-      index: 4,
-      label: 'Sandbox conformance',
-      sub: `${greenCount}/8 tests green`,
-      state: conformanceDone ? 'done' : 'active',
-      arcFraction: conformanceDone ? undefined : greenCount / 8,
-    },
-    {
-      id: 'credentials',
-      index: 5,
-      label: 'Production credentials',
-      sub: prodIssued ? `Issued ${TODAY_LABEL}` : gateOpen ? 'Gate open — ready to issue' : 'Gated on conformance 8/8',
-      state: prodIssued ? 'done' : gateOpen ? 'active' : 'gated',
-    },
-    {
-      id: 'launch',
-      index: 6,
-      label: 'Launch review',
-      sub: prodIssued ? `Book with ${PEOPLE.elliot.name}` : 'Opens after credentials',
-      state: prodIssued ? 'active' : 'locked',
-    },
-  ];
-}
+const ROOT = {
+  '--color-accent': 'light-dark(#2447C6, #9DB2FF)',
+  '--po-us': 'light-dark(#D9531E, #FF9A6B)',
+  '--po-tint': 'light-dark(#E0E7FB, #252B44)',
+  '--po-tint-2': 'light-dark(#D3DDF9, #2C3454)',
+  '--po-wrong': 'light-dark(#FCE9EB, #3B2227)',
+  '--po-track': 'light-dark(#CBD5E3, #41454E)',
+  '--po-hole': 'light-dark(#A9B6C7, #565B65)',
+  '--po-hatch': 'light-dark(#E6ECF4, #28292E)',
+} as CSSProperties;
 
-// ---------------------------------------------------------------------------
-// HOOK — container-width ResizeObserver (repo pattern; see responsive
-// contract in the header comment). Width 0 = first pre-observer frame; the
-// caller falls back to a viewport query for that frame only.
-// ---------------------------------------------------------------------------
+// ============= MARKS =============
 
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-// ---------------------------------------------------------------------------
-// PARTNERLY MARK — 24px inline SVG: two interlocked rounded links (the
-// partnership handshake), drawn in the quarantined BRAND fill.
-// ---------------------------------------------------------------------------
-
-function PartnerlyMark() {
+function HarborMark({size = 28}: {size?: number}) {
   return (
-    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden style={{flexShrink: 0}}>
-      <rect x={3} y={7} width={12} height={10} rx={5} fill="none" stroke={BRAND} strokeWidth={2.4} />
-      <rect x={9} y={7} width={12} height={10} rx={5} fill="none" stroke={BRAND} strokeWidth={2.4} opacity={0.55} />
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="#2447C6" />
+      <path d="M8 7.500v13M20 7.500v13" stroke="#FFFFFF" strokeWidth="2.600" strokeLinecap="round" />
+      <path d="M8 15c2-2.200 4-2.200 6 0s4 2.200 6 0" fill="none" stroke="#FFFFFF" strokeWidth="2.600" strokeLinecap="round" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TestStatusGlyph — 16px; SHAPE carries the status (never color alone):
-// pass = solid disc + check, fail = solid disc + cross, not-run = dashed
-// hollow circle.
-// ---------------------------------------------------------------------------
-
-function TestStatusGlyph({status}: {status: TestStatus}) {
-  if (status === 'not-run') {
-    return (
-      <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden style={{flexShrink: 0}}>
-        <circle
-          cx={8}
-          cy={8}
-          r={5.5}
-          fill="none"
-          stroke="var(--color-text-secondary)"
-          strokeWidth={1.5}
-          strokeDasharray="2.5 2.5"
-        />
-      </svg>
-    );
-  }
-  const bg = status === 'pass' ? PASS_GREEN : FAIL_RED;
+function LoopMark({size = 28}: {size?: number}) {
   return (
-    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden style={{flexShrink: 0}}>
-      <circle cx={8} cy={8} r={6.5} fill={bg} />
-      {status === 'pass' ? (
-        <path d="M5 8.2 7.2 10.4 11 5.8" fill="none" stroke="var(--color-background)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="#EE6A3B" />
+      <path d="M8 12.500 14 9l6 3.500v6.500l-6 3.500L8 19Z" fill="#FFF1E8" />
+      <path d="m8 12.500 6 3.500 6-3.500M14 16v6.500" fill="none" stroke="#B9411A" strokeWidth="1.500" strokeLinejoin="round" />
+      <path d="M9.500 7.500a6.500 6.500 0 0 1 9 0" fill="none" stroke="#FFF1E8" strokeWidth="1.800" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Lockup() {
+  return (
+    <span style={{display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 600}}>
+      <LoopMark size={24} />
+      <span style={{opacity: 0.6, fontWeight: 400}}>+</span>
+      <HarborMark size={24} />
+    </span>
+  );
+}
+
+function Banner({paint, headline, id}: {paint: Paint; headline: string; id: string}) {
+  const c = PAINT[paint];
+  const words = headline.trim().split(/\s+/);
+  const lines: string[] = [''];
+  for (const word of words) {
+    const last = lines[lines.length - 1];
+    if (last && `${last} ${word}`.length > 17 && lines.length < 3) lines.push(word);
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return (
+    <svg id={id} viewBox="0 0 600 300" role="img" aria-label={`Banner: ${headline}`} xmlns="http://www.w3.org/2000/svg" {...stylex.props(s.banner)}>
+      <defs><linearGradient id={`${id}-bg`} x1="0" y1="0" x2="1" y2="1"><stop stopColor={c.from} /><stop offset="1" stopColor={c.to} /></linearGradient></defs>
+      <rect width="600" height="300" fill={`url(#${id}-bg)`} />
+      <path d="M330 300c70-40 110 0 170-26s60-60 100-54v80Z" fill={c.ink} opacity=".1" />
+      <path d="M322 96a118 118 0 0 1 214 14" fill="none" stroke={c.tape} strokeWidth="9" strokeLinecap="round" />
+      <path d="m541 78-3 36-34-12" fill="none" stroke={c.tape} strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+      <g transform="translate(432 176)">
+        <path d="m-82-36 82-42 82 42v84L0 92l-82-44Z" fill="#E9BE93" />
+        <path d="m-82-36 82 42v86l-82-44Z" fill="#D9A777" />
+        <path d="M0 6v86l82-44v-84Z" fill="#C79261" />
+        <path d="m-48-53.500 82 42V22l16-8.500v-33l-82-42Z" fill={c.tape} />
+        <path d="M22 44v24l24-13V31Z" fill="#FFFFFF" />
+        <path d="M27 50.500v9M31 48.500v9M35 46.300v9M40 43.700v9" stroke="#33231A" strokeWidth="2" />
+      </g>
+      <g fill={c.ink} fontFamily="Figtree, system-ui, sans-serif" fontWeight="600">
+        {lines.map((line, i) => <text key={i} x="36" y={118 + i * 40 - (lines.length - 2) * 14} fontSize="33" letterSpacing="-1">{line}</text>)}
+        <text x="36" y="262" fontSize="15" fontWeight="500" opacity=".85">Loop Parcel on Harbor</text>
+      </g>
+    </svg>
+  );
+}
+
+function Glyph({kind}: {kind: Result}) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" role="img" aria-label={{pass: 'Passed', fail: 'Failed', new: 'Not run', running: 'Running'}[kind]}>
+      {kind === 'pass' && <><circle cx="9" cy="9" r="8.500" fill="var(--color-success)" /><path d="m5.500 9.300 2.300 2.300 4.700-5" fill="none" stroke="#FFFFFF" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" /></>}
+      {kind === 'fail' && <><circle cx="9" cy="9" r="8.500" fill="var(--color-error)" /><path d="m6.200 6.200 5.600 5.600m0-5.600-5.600 5.600" stroke="#FFFFFF" strokeWidth="1.900" strokeLinecap="round" /></>}
+      {kind === 'new' && <circle cx="9" cy="9" r="7.500" fill="none" stroke="var(--po-hole)" strokeWidth="1.600" />}
+      {kind === 'running' && <g {...stylex.props(s.spin)}><circle cx="9" cy="9" r="7.500" fill="none" stroke="var(--po-track)" strokeWidth="2" /><path d="M9 1.500A7.500 7.500 0 0 1 16.500 9" fill="none" stroke="var(--color-accent)" strokeWidth="2" strokeLinecap="round" /></g>}
+    </svg>
+  );
+}
+
+function StopGlyph({n, isDone, isLocked}: {n: number; isDone: boolean; isLocked: boolean}) {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden>
+      {isDone ? (
+        <><circle cx="14" cy="14" r="14" fill="var(--color-accent)" /><path d="m8.800 14.400 3.500 3.500 7-7.500" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" /></>
       ) : (
-        <path d="M5.6 5.6 10.4 10.4 M10.4 5.6 5.6 10.4" fill="none" stroke="var(--color-background)" strokeWidth={1.8} strokeLinecap="round" />
+        <><circle cx="14" cy="14" r="12.900" fill="var(--color-background-surface)" stroke={isLocked ? 'var(--po-track)' : 'var(--color-accent)'} strokeWidth="2.200" /><text x="14" y="18.800" textAnchor="middle" fontSize="13" fontWeight="600" fill={isLocked ? 'var(--color-text-secondary)' : 'var(--color-text-primary)'}>{n}</text></>
       )}
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MilestoneGlyph — 24px stepper glyph with a LIVE progress arc on the
-// active conformance step (the in-progress pie-wedge idea from the bar
-// apps): done = BRAND disc + check; active = track ring + BRAND arc for
-// arcFraction (a Badge can't say "6/8 through conformance"); gated =
-// hollow ring + lock; locked = dashed ring.
-// ---------------------------------------------------------------------------
+// ============= SCREENS =============
 
-function arcPath(cx: number, cy: number, r: number, fraction: number): string {
-  const clamped = Math.max(0, Math.min(fraction, 0.9999));
-  const angle = -Math.PI / 2 + clamped * Math.PI * 2;
-  const x = cx + r * Math.cos(angle);
-  const y = cy + r * Math.sin(angle);
-  const largeArc = clamped > 0.5 ? 1 : 0;
-  return `M ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${x.toFixed(3)} ${y.toFixed(3)}`;
+interface MilestonesProps {
+  step: StepId;
+  done: Record<StepId, boolean>;
+  note: Record<StepId, string>;
+  isReady: boolean;
+  onStep: (id: StepId) => void;
+  isStrip: boolean;
 }
 
-function MilestoneGlyph({state, arcFraction}: {state: MilestoneState; arcFraction?: number}) {
+function Milestones({step, done, note, isReady, onStep, isStrip}: MilestonesProps) {
+  if (isStrip) {
+    return (
+      <ol {...stylex.props(s.strip)}>
+        {STEPS.map((x, i) => (
+          <li key={x.id} {...stylex.props(s.stripStop)}>
+            <button type="button" aria-label={`${x.name}, ${note[x.id]}`} aria-current={x.id === step ? 'step' : undefined} onClick={() => onStep(x.id)} {...stylex.props(s.stripButton, x.id === step && s.stripOn)}>
+              <StopGlyph n={i + 1} isDone={done[x.id]} isLocked={x.id === 'live' && !isReady} />
+            </button>
+            {i < STEPS.length - 1 && <span aria-hidden {...stylex.props(s.stripLine, done[x.id] && s.stopLineDone)} />}
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
-    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden style={{flexShrink: 0}}>
-      {state === 'done' ? (
-        <>
-          <circle cx={12} cy={12} r={9} fill={BRAND} />
-          <path d="M8 12.4 10.8 15.2 16 8.8" fill="none" stroke="var(--color-background)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      ) : null}
-      {state === 'active' ? (
-        <>
-          <circle cx={12} cy={12} r={9} fill="none" stroke="var(--color-border)" strokeWidth={2.5} />
-          {arcFraction != null && arcFraction > 0 ? (
-            <path d={arcPath(12, 12, 9, arcFraction)} fill="none" stroke={BRAND} strokeWidth={2.5} strokeLinecap="round" />
-          ) : null}
-          <circle cx={12} cy={12} r={3} fill={BRAND} />
-        </>
-      ) : null}
-      {state === 'gated' ? (
-        <>
-          <circle cx={12} cy={12} r={9} fill="none" stroke="var(--color-text-secondary)" strokeWidth={1.5} />
-          <path
-            d="M9.5 12v-1.8a2.5 2.5 0 0 1 5 0V12 M8.8 12h6.4v4.2H8.8z"
-            fill="none"
-            stroke="var(--color-text-secondary)"
-            strokeWidth={1.4}
-            strokeLinejoin="round"
-          />
-        </>
-      ) : null}
-      {state === 'locked' ? (
-        <circle
-          cx={12}
-          cy={12}
-          r={9}
-          fill="none"
-          stroke="var(--color-border)"
-          strokeWidth={2}
-          strokeDasharray="3.5 3.5"
-        />
-      ) : null}
-    </svg>
+    <ol {...stylex.props(s.rail)}>
+      {STEPS.map((x, i) => (
+        <li key={x.id} {...stylex.props(s.stop)}>
+          <button type="button" aria-current={x.id === step ? 'step' : undefined} onClick={() => onStep(x.id)} {...stylex.props(s.stopButton, x.id === step && s.stopOn)}>
+            <StopGlyph n={i + 1} isDone={done[x.id]} isLocked={x.id === 'live' && !isReady} />
+            <span><span {...stylex.props(s.stopName)}>{x.name}</span><span {...stylex.props(s.stopNote)}>{note[x.id]}</span></span>
+          </button>
+          {i < STEPS.length - 1 && <span aria-hidden {...stylex.props(s.stopLine, done[x.id] && s.stopLineDone)} style={{insetBlockStart: 45}} />}
+        </li>
+      ))}
+    </ol>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MILESTONE RAIL — 56px rows. Actionable steps (conformance, credentials)
-// render as real <button>s that deep-link into the surface that advances
-// them; completed and locked steps are static rows.
-// ---------------------------------------------------------------------------
-
-interface MilestoneRailProps {
-  milestones: MilestoneView[];
-  railW: number;
-  onOpenConformance: () => void;
-  onOpenVault: () => void;
-}
-
-function MilestoneRail({milestones, railW, onOpenConformance, onOpenVault}: MilestoneRailProps) {
+function Wire({test, result, onRerun, isBusy}: {test: Test; result: Result; onRerun: () => void; isBusy: boolean}) {
+  const messages = result === 'fail' && test.bad ? test.bad : test.good;
   return (
-    <nav className="pop-rail" style={{width: railW}} aria-label="Onboarding milestones">
-      <div className="pop-rail-scroll">
-        {milestones.map(milestone => {
-          const onPress =
-            milestone.id === 'conformance'
-              ? onOpenConformance
-              : milestone.id === 'credentials'
-                ? onOpenVault
-                : null;
-          const body = (
-            <>
-              <MilestoneGlyph state={milestone.state} arcFraction={milestone.arcFraction} />
-              <span className="pop-milestone-copy">
-                <span
-                  className="pop-milestone-label"
-                  style={milestone.state === 'locked' ? {color: 'var(--color-text-secondary)'} : undefined}>
-                  {milestone.index}. {milestone.label}
-                </span>
-                <span className="pop-milestone-sub">{milestone.sub}</span>
-              </span>
-              {onPress != null ? (
-                <span style={{marginLeft: 'auto', display: 'inline-flex', flexShrink: 0}}>
-                  <Icon icon={ChevronRightIcon} size="xsm" color="secondary" />
-                </span>
-              ) : null}
-            </>
-          );
-          if (onPress != null) {
-            return (
-              <button
-                key={milestone.id}
-                type="button"
-                className="pop-milestone-row pop-fade"
-                style={{appearance: 'none', border: 'none', background: 'transparent', cursor: 'pointer', color: 'inherit', borderBottom: 'var(--border-width) solid var(--color-border)'}}
-                aria-label={`${milestone.label}: ${milestone.sub}`}
-                onClick={onPress}>
-                {body}
-              </button>
-            );
-          }
-          return (
-            <div key={milestone.id} className="pop-milestone-row">
-              {body}
-            </div>
-          );
-        })}
+    <div id="po-wire" {...stylex.props(s.wire)}>
+      <div>
+        <h2 {...stylex.props(s.h2)}>{test.name}</h2>
+        <p {...stylex.props(s.quiet)}>{test.why}</p>
       </div>
-      {/* Bottom-left corner owner: the rail footer support line. */}
-      <div className="pop-rail-footer">
-        <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-          Partner manager · {PEOPLE.elliot.name}
-        </Text>
-      </div>
-    </nav>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TEST LIST — 40px rows. The expand affordance and the Run button are
-// SIBLING interactive elements (never nested buttons): the left button
-// owns select/expand, the right DS Button owns Run. The remediation
-// drawer renders under a failing row once expanded.
-// ---------------------------------------------------------------------------
-
-interface TestGeometry {
-  showEndpoint: boolean;
-  showDuration: boolean;
-}
-
-interface TestRowProps {
-  test: ConformanceTest;
-  expanded: boolean;
-  geometry: TestGeometry;
-  onToggleExpand: () => void;
-  onRun: () => void;
-  onApplyFix: () => void;
-  rowRef: (el: HTMLButtonElement | null) => void;
-}
-
-const STATUS_LABEL: Record<TestStatus, string> = {
-  pass: 'passing',
-  fail: 'failing',
-  'not-run': 'not yet run',
-};
-
-function TestRow({test, expanded, geometry, onToggleExpand, onRun, onApplyFix, rowRef}: TestRowProps) {
-  const willPass = !test.needsFix || test.fixApplied;
-  return (
-    <>
-      <div style={{display: 'flex', alignItems: 'stretch'}}>
-        <button
-          type="button"
-          ref={rowRef}
-          className="pop-test-row pop-fade"
-          style={{flex: 1, minWidth: 0, borderBottom: expanded ? 'none' : undefined}}
-          aria-expanded={expanded}
-          aria-label={`${test.id} ${test.name}, ${STATUS_LABEL[test.status]}${test.lastRun != null ? `, last run ${test.lastRun}` : ''}. ${expanded ? 'Collapse' : 'Expand'} details.`}
-          onClick={onToggleExpand}>
-          {/* BRAND fill: the expanded row's 3px accent bar. */}
-          <span
-            className="pop-test-accent"
-            style={{backgroundColor: expanded ? BRAND : 'transparent'}}
-            aria-hidden
-          />
-          <Icon icon={expanded ? ChevronDownIcon : ChevronRightIcon} size="xsm" color="secondary" />
-          <TestStatusGlyph status={test.status} />
-          <span className="pop-mono" style={{color: 'var(--color-text-secondary)', width: 44, flexShrink: 0}}>
-            {test.id}
-          </span>
-          <span className="pop-test-name">{test.name}</span>
-          {geometry.showEndpoint ? (
-            <span className="pop-endpoint" style={{marginLeft: 'auto', maxWidth: 220}}>
-              {test.method} {test.path}
-            </span>
-          ) : (
-            <span style={{marginLeft: 'auto'}} aria-hidden />
-          )}
-          {geometry.showDuration ? (
-            <span className="pop-mono" style={{color: 'var(--color-text-secondary)', width: 52, textAlign: 'right', flexShrink: 0}}>
-              {test.status === 'not-run' ? '—' : test.msDisplay}
-            </span>
-          ) : null}
-        </button>
-        <span
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            padding: `0 ${GUTTER}px 0 ${GUTTER / 2}px`,
-            borderBottom: expanded ? 'none' : 'var(--border-width) solid var(--color-border)',
-            flexShrink: 0,
-          }}>
-          <Button
-            label={`Run ${test.id}`}
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={PlayIcon} size="sm" />}
-            isIconOnly
-            onClick={onRun}
-          />
-        </span>
-      </div>
-      {expanded ? (
-        <div className="pop-drawer">
-          <span style={{color: willPass ? BRAND_TEXT : WARN, display: 'inline-flex', flexShrink: 0, paddingTop: 2}}>
-            <Icon icon={willPass ? ShieldCheckIcon : WrenchIcon} size="sm" color="inherit" />
-          </span>
-          <StackItem size="fill">
-            <VStack gap={1}>
-              <HStack gap={2} vAlign="center">
-                <span className="pop-mono">{test.method}</span>
-                <span className="pop-mono" style={{color: 'var(--color-text-secondary)'}}>
-                  {test.path}
-                </span>
-                <span className="pop-mono" style={{color: 'var(--color-text-secondary)'}}>
-                  · {test.msDisplay}
-                </span>
-                {test.lastRun != null ? (
-                  <span className="pop-mono" style={{color: 'var(--color-text-secondary)'}}>
-                    · last run {test.lastRun}
-                  </span>
-                ) : (
-                  <span className="pop-mono" style={{color: 'var(--color-text-secondary)'}}>
-                    · never run
-                  </span>
-                )}
-              </HStack>
-              {test.remediation != null && !test.fixApplied ? (
-                <>
-                  <Text type="label" size="sm">
-                    {test.remediation.title}
-                  </Text>
-                  <Text type="supporting" size="xsm" color="secondary">
-                    {test.remediation.detail}
-                  </Text>
-                  <HStack gap={2} vAlign="center">
-                    <Button
-                      label={test.remediation.actionLabel}
-                      variant="primary"
-                      size="sm"
-                      icon={<Icon icon={WrenchIcon} size="sm" />}
-                      onClick={onApplyFix}
-                    />
-                    <Text type="supporting" size="xsm" color="secondary">
-                      Logs to the console, then re-run {test.id}.
-                    </Text>
-                  </HStack>
-                </>
-              ) : test.remediation != null && test.fixApplied && test.status !== 'pass' ? (
-                <HStack gap={2} vAlign="center">
-                  <span style={{flexShrink: 0}}>
-                    <Token size="sm" color="orange" label="Fix applied" />
-                  </span>
-                  <Text type="supporting" size="xsm" color="secondary">
-                    Configuration updated — re-run {test.id} to verify.
-                  </Text>
-                </HStack>
-              ) : (
-                <Text type="supporting" size="xsm" color="secondary">
-                  {test.status === 'pass'
-                    ? 'All assertions green in the last run — transcript is in the console.'
-                    : 'Ready to run — the scripted assertions and transcript will append to the console.'}
-                </Text>
-              )}
-            </VStack>
-          </StackItem>
+      <div>
+        <div {...stylex.props(s.ends)}>
+          <span {...stylex.props(s.end)}><LoopMark size={24} />You</span>
+          <span {...stylex.props(s.end)}>Harbor<HarborMark size={24} /></span>
         </div>
-      ) : null}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CONSOLE PANE — 240px, role="log". New transcripts append at the bottom;
-// an effect pins the scroller to the latest line. The clear action is a
-// real mutation (line counter keeps increasing — ids never reset).
-// ---------------------------------------------------------------------------
-
-const LINE_COLOR: Record<LineKind, string | undefined> = {
-  header: 'var(--color-text-secondary)',
-  cmd: undefined, // inherits --color-text-primary
-  info: 'var(--color-text-secondary)',
-  pass: PASS_GREEN,
-  fail: FAIL_RED,
-};
-
-function ConsolePane({lines, onClear}: {lines: ConsoleLine[]; onClear: () => void}) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  // Pin to the newest line whenever the log grows (scroll position is
-  // presentation state, so an effect — not a data mutation — owns it).
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el != null) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [lines.length]);
-  return (
-    <section className="pop-console" aria-label="Sandbox console">
-      <div className="pop-console-head">
-        <span className="pop-section-label">Sandbox console</span>
-        <span style={{flex: 1}} aria-hidden />
-        {/* Bottom-right corner owner: the console line count. */}
-        <span className="pop-mono" style={{color: 'var(--color-text-secondary)'}}>
-          {lines.length} lines
-        </span>
-        <Button
-          label="Clear console"
-          variant="ghost"
-          size="sm"
-          isIconOnly
-          icon={<Icon icon={Trash2Icon} size="sm" />}
-          onClick={onClear}
-        />
-      </div>
-      <div ref={scrollRef} className="pop-console-scroll" role="log" aria-live="polite">
-        {lines.length === 0 ? (
-          <span className="pop-console-line" style={{color: 'var(--color-text-secondary)'}}>
-            Console cleared — run a conformance test to append its transcript.
-          </span>
+        {result === 'new' || result === 'running' ? (
+          <div {...stylex.props(s.sea)} style={{display: 'grid', placeItems: 'center'}}><p {...stylex.props(s.quiet)}>{result === 'running' ? 'Sending…' : 'Nothing sent yet'}</p></div>
         ) : (
-          lines.map(line => (
-            <span
-              key={line.id}
-              className="pop-console-line"
-              style={{
-                color: LINE_COLOR[line.kind],
-                fontWeight: line.kind === 'cmd' || line.kind === 'header' ? 600 : undefined,
-                marginTop: line.kind === 'header' ? 6 : undefined,
-              }}>
-              {line.stamp !== '' ? <span className="pop-console-stamp">{line.stamp}</span> : null}
-              <span>{line.text}</span>
-            </span>
-          ))
+          <ol key={result} {...stylex.props(s.sea)}>
+            {messages.map((m, i) => {
+              const isUs = m.from === 'us';
+              const ink = m.isBad ? 'var(--color-error)' : isUs ? 'var(--po-us)' : 'var(--color-accent)';
+              return (
+                <li key={i} {...stylex.props(s.msg)} style={{animationDelay: `${i * 70}ms`, animationFillMode: 'backwards'}}>
+                  <span {...stylex.props(s.msgText, m.isBad && s.msgBad)}>{m.text}</span>
+                  <span {...stylex.props(s.msgNote, m.isBad && s.msgBad)}>{m.note ?? '\u00a0'}</span>
+                  <span aria-hidden {...stylex.props(s.arrowLine)} style={{backgroundColor: ink}} />
+                  <svg viewBox="0 0 10 10" aria-hidden {...stylex.props(s.arrowHead, isUs ? s.headUs : s.headThem)}><path d={isUs ? 'M1 0 10 5 1 10Z' : 'M9 0 0 5 9 10Z'} fill={ink} /></svg>
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CREDENTIAL VAULT — sandbox keys always available (secrets behind reveal
-// toggles); the production section is a GATE: a derived checklist over the
-// live test set, a locked panel until 8/8 green, an issue action once the
-// gate opens, and the issued key rows after. Copy state persists until the
-// next copy (no timers on this page).
-// ---------------------------------------------------------------------------
-
-interface KeyRowProps {
-  credential: CredentialKey;
-  revealed: boolean;
-  copied: boolean;
-  onToggleReveal: () => void;
-  onCopy: () => void;
-}
-
-function KeyRow({credential, revealed, copied, onToggleReveal, onCopy}: KeyRowProps) {
-  const shown = credential.secret && !revealed ? credential.masked : credential.value;
-  return (
-    <div className="pop-key-row">
-      <span style={{color: 'var(--color-text-secondary)', display: 'inline-flex', flexShrink: 0}}>
-        <Icon icon={KeyRoundIcon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {credential.label}
-          </Text>
-          <span className="pop-key-value">{shown}</span>
-        </VStack>
-      </StackItem>
-      {credential.secret ? (
-        <Button
-          label={revealed ? `Hide ${credential.label}` : `Reveal ${credential.label}`}
-          variant="ghost"
-          size="sm"
-          isIconOnly
-          icon={<Icon icon={revealed ? EyeOffIcon : EyeIcon} size="sm" />}
-          onClick={onToggleReveal}
-        />
-      ) : null}
-      <Button
-        label={copied ? `${credential.label} copied` : `Copy ${credential.label}`}
-        variant="ghost"
-        size="sm"
-        isIconOnly
-        icon={<Icon icon={copied ? CheckIcon : CopyIcon} size="sm" />}
-        onClick={onCopy}
-      />
+      {result === 'fail' && test.fix && (
+        <div {...stylex.props(s.fix)}>
+          <p {...stylex.props(s.fixText)}>{test.fix.why}</p>
+          <code {...stylex.props(s.code)}><span {...stylex.props(s.codeOld)}>{test.fix.from}</span><span {...stylex.props(s.codeNew)}>{test.fix.to}</span></code>
+          <div><Button label="I fixed it, run again" variant="primary" icon={<Icon icon={RotateCwIcon} size="sm" color="inherit" />} isDisabled={isBusy} onClick={onRerun} /></div>
+        </div>
+      )}
+      {result === 'pass' && <div><Button label="Run again" variant="secondary" icon={<Icon icon={RotateCwIcon} size="sm" />} isDisabled={isBusy} onClick={onRerun} /></div>}
+      {result === 'new' && <div><Button label="Run this test" variant="primary" icon={<Icon icon={PlayIcon} size="sm" color="inherit" />} isDisabled={isBusy} onClick={onRerun} /></div>}
     </div>
   );
 }
 
-interface GateItem {
-  id: string;
-  label: string;
-  satisfied: boolean;
-  sub?: string;
-}
-
-interface VaultPanelProps {
-  isOverlay: boolean;
-  width: number;
-  gateItems: GateItem[];
-  gateOpen: boolean;
-  prodIssued: boolean;
-  greenCount: number;
-  revealedKeys: ReadonlySet<string>;
-  copiedKeyId: string | null;
-  onToggleReveal: (id: string) => void;
-  onCopy: (credential: CredentialKey) => void;
-  onIssue: () => void;
-  onClose: () => void;
-}
-
-function VaultPanel({
-  isOverlay,
-  width,
-  gateItems,
-  gateOpen,
-  prodIssued,
-  greenCount,
-  revealedKeys,
-  copiedKeyId,
-  onToggleReveal,
-  onCopy,
-  onIssue,
-  onClose,
-}: VaultPanelProps) {
+function KeyRow({name, value, isSecret}: {name: string; value: string; isSecret: boolean}) {
+  const toast = useToast();
+  const [isShown, setIsShown] = useState(!isSecret);
+  const masked = `${value.slice(0, 13)}••••••••${value.slice(-3)}`;
   return (
-    <aside
-      className={`pop-vault${isOverlay ? ' pop-vault-overlay' : ''}`}
-      style={isOverlay ? undefined : {width}}
-      aria-label="Credential vault">
-      <div className="pop-vault-scroll">
-        <VStack gap={2}>
-          <div className="pop-vault-section-head">
-            <Heading level={2}>Credential vault</Heading>
-            <span style={{flex: 1}} aria-hidden />
-            {isOverlay ? (
-              <Button
-                label="Close vault"
-                isIconOnly
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={XIcon} size="sm" />}
-                onClick={onClose}
-              />
-            ) : null}
+    <li {...stylex.props(s.key)}>
+      <span {...stylex.props(s.keyName)}>{name}</span>
+      <span {...stylex.props(s.keyValue)}>{isShown ? value : masked}</span>
+      <span {...stylex.props(s.keyTools)}>
+        {isSecret && <IconButton label={isShown ? `Hide ${name}` : `Show ${name}`} variant="ghost" icon={<Icon icon={isShown ? EyeOffIcon : EyeIcon} size="sm" />} onClick={() => setIsShown(!isShown)} />}
+        <IconButton
+          label={`Copy ${name}`}
+          variant="ghost"
+          icon={<Icon icon={CopyIcon} size="sm" />}
+          onClick={() => {
+            void navigator.clipboard?.writeText(value).catch(() => undefined);
+            toast({body: `${name} copied`});
+          }}
+        />
+      </span>
+    </li>
+  );
+}
+
+function Facts({rows}: {rows: [string, ReactNode][]}) {
+  return (
+    <dl {...stylex.props(s.card, s.facts)}>
+      {rows.map(([name, value]) => <div key={name} {...stylex.props(s.fact)}><dt {...stylex.props(s.factName)}>{name}</dt><dd {...stylex.props(s.factValue)}>{value}</dd></div>)}
+    </dl>
+  );
+}
+
+// ============= PAGE =============
+
+export default function PartnerOnboardingPortal() {
+  const toast = useToast();
+  const hasSide = useMediaQuery('(min-width: 1200px)');
+  const isPhone = useMediaQuery('(max-width: 859px)');
+  const [step, setStep] = useState<StepId>('tests');
+  const [results, setResults] = useState<Record<string, Result>>(() => Object.fromEntries(TESTS.map(t => [t.id, t.start])));
+  const [fixed, setFixed] = useState<string[]>([]);
+  const [queue, setQueue] = useState<string[]>([]);
+  const [testId, setTestId] = useState('signature');
+  const [isRotated, setIsRotated] = useState(false);
+  const [paint, setPaint] = useState<Paint>('dusk');
+  const [headline, setHeadline] = useState('Returns that ship themselves');
+  const [isKitSent, setIsKitSent] = useState(false);
+  const [date, setDate] = useState('Jul 21');
+  const [isLive, setIsLive] = useState(false);
+  const fixedRef = useRef(fixed);
+  fixedRef.current = fixed;
+
+  // Tests run one at a time, in order.
+  const running = queue[0];
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => {
+      const test = TESTS.find(t => t.id === running)!;
+      const isOk = !test.bad || fixedRef.current.includes(test.id);
+      setResults(r => ({...r, [running]: isOk ? 'pass' : 'fail'}));
+      setQueue(q => q.slice(1));
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [running]);
+
+  const run = (ids: string[]) => {
+    setQueue(ids);
+    setResults(r => ({...r, ...Object.fromEntries(ids.map(id => [id, 'running' as Result]))}));
+  };
+  const rerun = (id: string) => {
+    if (results[id] === 'fail') setFixed([...fixed, id]);
+    run([id]);
+  };
+
+  const passed = TESTS.filter(t => results[t.id] === 'pass').length;
+  const failed = TESTS.filter(t => results[t.id] === 'fail').length;
+  const isTested = passed === TESTS.length;
+  const done: Record<StepId, boolean> = {company: true, terms: true, keys: true, tests: isTested, kit: isKitSent, live: isLive};
+  const note: Record<StepId, string> = {
+    company: 'Loop Parcel',
+    terms: 'Signed June 12',
+    keys: isRotated ? 'New keys today' : 'Made June 15',
+    tests: `${passed} of ${TESTS.length} pass`,
+    kit: isKitSent ? 'Approved' : 'Not started',
+    live: isLive ? `From ${date}` : isTested && isKitSent ? 'Ready' : 'After the rest',
+  };
+  const isReady = isTested && isKitSent;
+  const left = STEPS.filter(x => !done[x.id]).length;
+  const test = TESTS.find(t => t.id === testId)!;
+
+  const saveBanner = () => {
+    const svg = document.getElementById('po-kit');
+    if (!svg) return;
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], {type: 'image/svg+xml'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'loop-parcel-on-harbor.svg';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const screens: Record<StepId, ReactNode> = {
+    company: (
+      <>
+        <div {...stylex.props(s.top)}><div {...stylex.props(s.topWords)}><h1 {...stylex.props(s.title)}>Your company</h1><p {...stylex.props(s.quiet)}>Shoppers see the first three on your listing.</p></div></div>
+        <Facts rows={[['Name', 'Loop Parcel'], ['Says', 'Print-free returns for online shops'], ['Kind', 'Shipping and returns'], ['Based in', 'Reno, Nevada'], ['Your engineer', 'Noor Haddad'], ['Your Harbor partner lead', 'Theo Marsh']]} />
+      </>
+    ),
+    terms: (
+      <>
+        <div {...stylex.props(s.top)}><div {...stylex.props(s.topWords)}><h1 {...stylex.props(s.title)}>You keep 85% of every sale</h1><p {...stylex.props(s.quiet)}>Signed by Noor Haddad and Theo Marsh on June 12, 2026.</p></div></div>
+        <Facts rows={[['Harbor keeps', '15%, and nothing on the first $100,000'], ['Paid', 'On the 1st, for the month before'], ['Lasts', 'One year, then month to month'], ['Either side can leave', 'With 60 days of notice']]} />
+      </>
+    ),
+    keys: (
+      <>
+        <div {...stylex.props(s.top)}>
+          <div {...stylex.props(s.topWords)}><h1 {...stylex.props(s.title)}>Sandbox keys</h1><p {...stylex.props(s.quiet)}>These only work in the sandbox. No real parcels, no real money.</p></div>
+          <Button label={isRotated ? 'Keys replaced' : 'Replace all keys'} variant="secondary" icon={<Icon icon={RotateCwIcon} size="sm" />} isDisabled={isRotated} onClick={() => { setIsRotated(true); toast({body: 'New keys are ready. The old ones stop in 24 hours.'}); }} />
+        </div>
+        <ul {...stylex.props(s.card, s.keyList)}>
+          <KeyRow name="Address" value="https://sandbox.harbor.example/v1" isSecret={false} />
+          {KEYS.map(k => <KeyRow key={k.id + String(isRotated)} name={k.name} value={isRotated ? ROTATED[k.id] : k.value} isSecret={k.isSecret} />)}
+        </ul>
+      </>
+    ),
+    tests: (
+      <>
+        <div {...stylex.props(s.top)}>
+          <div {...stylex.props(s.topWords)} aria-live="polite">
+            <h1 {...stylex.props(s.title)}>{isTested ? 'All 8 tests pass' : `${passed} of 8 tests pass`}</h1>
+            <p {...stylex.props(s.quiet)}>{isTested ? 'Next, the launch kit.' : failed > 0 ? 'One answer from your app is wrong. The rest look good.' : queue.length > 0 ? 'Running them in order.' : 'One test still has to run.'}</p>
           </div>
-          <div className="pop-vault-section-head">
-            <span className="pop-section-label">Sandbox</span>
-            <span style={{flexShrink: 0}}>
-              <Token size="sm" color="orange" label="Test mode" />
-            </span>
-          </div>
-          <VStack gap={0}>
-            {SANDBOX_KEYS.map(credential => (
-              <KeyRow
-                key={credential.id}
-                credential={credential}
-                revealed={revealedKeys.has(credential.id)}
-                copied={copiedKeyId === credential.id}
-                onToggleReveal={() => onToggleReveal(credential.id)}
-                onCopy={() => onCopy(credential)}
-              />
+          {isTested ? <Button label="Open the launch kit" variant="primary" onClick={() => setStep('kit')} /> : <Button label="Run all" variant="secondary" icon={<Icon icon={PlayIcon} size="sm" />} isDisabled={queue.length > 0} onClick={() => run(TESTS.map(t => t.id))} />}
+        </div>
+        <div {...stylex.props(s.card, s.lab)}>
+          <ul {...stylex.props(s.tests)}>
+            {TESTS.map(t => (
+              <li key={t.id}>
+                <button type="button" aria-pressed={t.id === testId} onClick={() => { setTestId(t.id); if (isPhone) document.getElementById('po-wire')?.scrollIntoView({block: 'start', behavior: 'smooth'}); }} {...stylex.props(s.test, t.id === testId && s.testOn)}>
+                  <Glyph kind={results[t.id]} />
+                  {t.name}
+                </button>
+              </li>
             ))}
-          </VStack>
-          <Text type="supporting" size="xsm" color="secondary">
-            Webhook secret rotated 30 Jun 2026 — connectors signing with the retired value will fail CT-04.
-          </Text>
-          <Divider />
-          <div className="pop-vault-section-head">
-            <span className="pop-section-label">Production gate</span>
-            <span style={{flexShrink: 0}}>
-              {prodIssued ? (
-                <Token size="sm" color="green" label="Issued" />
-              ) : gateOpen ? (
-                <Token size="sm" color="green" label="Open" />
-              ) : (
-                <Token size="sm" color="default" label="Locked" />
-              )}
-            </span>
+          </ul>
+          <Wire test={test} result={results[test.id]} isBusy={queue.length > 0} onRerun={() => rerun(test.id)} />
+        </div>
+        <section {...stylex.props(s.sectionGap)}>
+          <h2 {...stylex.props(s.h2)}>Sandbox keys</h2>
+          <ul {...stylex.props(s.card, s.keyList)}>
+            {KEYS.slice(1).map(k => <KeyRow key={k.id + String(isRotated)} name={k.name} value={isRotated ? ROTATED[k.id] : k.value} isSecret={k.isSecret} />)}
+          </ul>
+        </section>
+      </>
+    ),
+    kit: (
+      <>
+        <div {...stylex.props(s.top)}>
+          <div {...stylex.props(s.topWords)}><h1 {...stylex.props(s.title)}>Launch kit</h1><p {...stylex.props(s.quiet)}>{isKitSent ? 'Theo approved it. We post the banner on launch day.' : 'Make the banner that runs on both of our sites.'}</p></div>
+          <div {...stylex.props(s.row)}>
+            <Button label="Download" variant="secondary" icon={<Icon icon={DownloadIcon} size="sm" />} onClick={saveBanner} />
+            <Button label={isKitSent ? 'Change it' : 'Approve banner'} variant={isKitSent ? 'secondary' : 'primary'} isDisabled={headline.trim().length === 0} onClick={() => setIsKitSent(!isKitSent)} />
           </div>
-          {/* Derived gate checklist — each row re-checks the live test set. */}
-          <VStack gap={0} role="list" aria-label="Production gate checklist">
-            {gateItems.map(item => (
-              <div key={item.id} className="pop-gate-row" role="listitem">
-                {item.satisfied ? (
-                  <span style={{color: PASS_GREEN, display: 'inline-flex', flexShrink: 0}}>
-                    <Icon icon={CheckIcon} size="xsm" color="inherit" />
-                  </span>
-                ) : (
-                  <span style={{color: WARN, display: 'inline-flex', flexShrink: 0}}>
-                    <Icon icon={CircleAlertIcon} size="xsm" color="inherit" />
-                  </span>
-                )}
-                <Text type="body" size="sm" color={item.satisfied ? 'primary' : 'secondary'}>
-                  {item.label}
-                </Text>
-                {item.sub != null ? (
-                  <span className="pop-mono" style={{marginLeft: 'auto', color: 'var(--color-text-secondary)'}}>
-                    {item.sub}
-                  </span>
-                ) : null}
+        </div>
+        <Banner id="po-kit" paint={paint} headline={headline.trim() || 'Your headline'} />
+        <div {...stylex.props(s.kitGrid)}>
+          <div {...stylex.props(s.field)} style={{gap: 20}}>
+            <TextInput label="Headline" value={headline} onChange={v => setHeadline(v.slice(0, 44))} isDisabled={isKitSent} width="100%" />
+            <div {...stylex.props(s.field)}>
+              <span {...stylex.props(s.label)}>Colors</span>
+              <div {...stylex.props(s.swatches)}>
+                {PAINTS.map(p => <button key={p} type="button" aria-label={PAINT[p].name} aria-pressed={p === paint} disabled={isKitSent} onClick={() => setPaint(p)} {...stylex.props(s.swatch, p === paint && s.swatchOn)} style={{background: `linear-gradient(135deg, ${PAINT[p].from} 62%, ${PAINT[p].tape} 62%)`}} />)}
               </div>
-            ))}
-          </VStack>
-          {prodIssued ? (
-            <>
-              <VStack gap={0}>
-                {PRODUCTION_KEYS.map(credential => (
-                  <KeyRow
-                    key={credential.id}
-                    credential={credential}
-                    revealed={revealedKeys.has(credential.id)}
-                    copied={copiedKeyId === credential.id}
-                    onToggleReveal={() => onToggleReveal(credential.id)}
-                    onCopy={() => onCopy(credential)}
-                  />
-                ))}
-              </VStack>
-              <Text type="supporting" size="xsm" color="secondary">
-                Issued {TODAY_LABEL} by {PEOPLE.noor.name}. Live keys inherit the sandbox webhook route until launch review.
-              </Text>
-            </>
-          ) : gateOpen ? (
-            <div className="pop-gate-open">
-              <HStack gap={2} vAlign="center">
-                <span style={{color: BRAND_TEXT, display: 'inline-flex'}}>
-                  <Icon icon={ShieldCheckIcon} size="sm" color="inherit" />
-                </span>
-                <Text type="label" size="sm">
-                  All checks green — gate open
-                </Text>
-              </HStack>
-              <Text type="supporting" size="xsm" color="secondary">
-                Issuing creates the live key pair and ticks milestone 5. This is logged to the console.
-              </Text>
-              <HStack gap={2}>
-                <Button
-                  label="Issue production credentials"
-                  variant="primary"
-                  size="sm"
-                  icon={<Icon icon={KeyRoundIcon} size="sm" />}
-                  onClick={onIssue}
-                />
-              </HStack>
             </div>
+          </div>
+          <div {...stylex.props(s.field)}>
+            <span {...stylex.props(s.label)}>Logos together</span>
+            <div {...stylex.props(s.lockups)}>
+              <div {...stylex.props(s.lockup, s.onLight)}><Lockup /></div>
+              <div {...stylex.props(s.lockup, s.onDark)}><Lockup /></div>
+            </div>
+            <p {...stylex.props(s.small)}>Keep one mark of space around them.</p>
+          </div>
+        </div>
+      </>
+    ),
+    live: (
+      <>
+        <div {...stylex.props(s.top)}>
+          <div {...stylex.props(s.topWords)}>
+            <h1 {...stylex.props(s.title)}>{isLive ? `Live from ${date}` : isReady ? 'You are ready' : 'Not yet'}</h1>
+            <p {...stylex.props(s.quiet)}>{isLive ? 'Shops can install Loop Parcel from the Harbor store.' : isReady ? 'Pick a day. Your live keys work from that morning.' : [!isTested && `${TESTS.length - passed} ${TESTS.length - passed === 1 ? 'test' : 'tests'} to pass`, !isKitSent && 'the banner to approve'].filter(Boolean).join(', and ').replace(/^./, c => c.toUpperCase())}</p>
+          </div>
+          {!isReady && <Button label={isTested ? 'Open the launch kit' : 'Back to the tests'} variant="primary" onClick={() => setStep(isTested ? 'kit' : 'tests')} />}
+        </div>
+        <div {...stylex.props(s.card)} style={{padding: 18, display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between'}}>
+          {isLive ? (
+            <span {...stylex.props(s.label)}>Live keys work from the morning of {date}</span>
           ) : (
-            <div className="pop-gate-locked">
-              <HStack gap={2} vAlign="center">
-                <Icon icon={LockIcon} size="sm" color="secondary" />
-                <Text type="label" size="sm" color="secondary">
-                  Production keys locked
-                </Text>
-              </HStack>
-              <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                Unlocks when all 8 conformance tests are green — currently {greenCount}/8. Fix and re-run the failing tests in the sandbox console.
-              </Text>
-            </div>
+            <SegmentedControl label="Launch day" value={date} onChange={setDate} isDisabled={!isReady}>
+              {DATES.map(d => <SegmentedControlItem key={d} value={d} label={d} />)}
+            </SegmentedControl>
           )}
-        </VStack>
+          <Button label={isLive ? 'Take it back' : `Launch on ${date}`} variant={isLive ? 'secondary' : 'primary'} isDisabled={!isReady} onClick={() => setIsLive(!isLive)} />
+        </div>
+        <section {...stylex.props(s.sectionGap)}>
+          <h2 {...stylex.props(s.h2)}>Live keys</h2>
+          {isLive ? (
+            <ul {...stylex.props(s.card, s.keyList)}><KeyRow name="Secret key" value="hbr_live_sec_X8mPq2LrT5vK" isSecret /><KeyRow name="Event secret" value="hbr_live_evt_c4NyS7eWb0Gd" isSecret /></ul>
+          ) : (
+            <div {...stylex.props(s.hole)} style={{minHeight: 96}}><span style={{display: 'flex', alignItems: 'center', gap: 8}}><Icon icon={LockIcon} size="sm" color="secondary" />They appear when you launch</span></div>
+          )}
+        </section>
+      </>
+    ),
+  };
+
+  const listing = (
+    <aside {...stylex.props(s.side, !hasSide && s.sideIn)}>
+      <div>
+        <h2 {...stylex.props(s.h2)}>Your listing</h2>
+        <p {...stylex.props(s.small)}>{left === 0 ? 'Complete' : `${left} ${left === 1 ? 'step' : 'steps'} to go`}</p>
       </div>
+      <article {...stylex.props(s.card, s.listing)}>
+        {isKitSent ? <Banner id="po-listing" paint={paint} headline={headline} /> : <div {...stylex.props(s.hole, s.holeArt)}>Your banner goes here</div>}
+        <div {...stylex.props(s.listingBody)}>
+          <div {...stylex.props(s.listingTop)}>
+            <LoopMark size={48} />
+            <div><h3 {...stylex.props(s.appName)}>Loop Parcel</h3><p {...stylex.props(s.small)}>Shipping and returns</p></div>
+          </div>
+          <p {...stylex.props(s.quiet)}>Print-free returns for online shops. Buyers show a code, the store does the rest.</p>
+          {isTested ? <div {...stylex.props(s.proof)}><Glyph kind="pass" />Tested by Harbor</div> : <div {...stylex.props(s.hole, s.holeRow)}>Tested by Harbor, after 8 of 8</div>}
+          <Button label={isLive ? 'Install' : 'Install, coming soon'} variant="primary" width="100%" isDisabled={!isLive} onClick={() => toast({body: 'This is a preview of your listing.'})} />
+          <p {...stylex.props(s.small)} style={{textAlign: 'center'}}>Free to install, $0.40 a label</p>
+        </div>
+      </article>
     </aside>
   );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — THE single state owner over {tests, console, credentials}. A test
-// run is ONE state update whose consequences surface in the console log,
-// the status glyph, the toolbar chips, the stepper's progress arc, the
-// vault gate checklist, and the header readiness simultaneously.
-// ---------------------------------------------------------------------------
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-  );
-}
-
-/** Scripted outcome for a run of `test` given its current fix state. */
-function runOutcome(test: ConformanceTest): {status: TestStatus; lines: TranscriptLine[]} {
-  const passes = !test.needsFix || test.fixApplied;
-  if (passes) {
-    return {status: 'pass', lines: test.passLines};
-  }
-  return {status: 'fail', lines: test.failLines ?? test.passLines};
-}
-
-export default function PartnerOnboardingPortalTemplate() {
-  // Responsive bands measured on the VIEW ROOT container, not the viewport
-  // (see responsive contract). Width 0 = first pre-observer frame; viewport
-  // queries cover only that frame.
-  const viewRootRef = useRef<HTMLDivElement | null>(null);
-  const viewWidth = useElementWidth(viewRootRef);
-  const isViewportMid = useMediaQuery('(max-width: 1279px)');
-  const isViewportNarrow = useMediaQuery('(max-width: 1023px)');
-  const isMid = viewWidth > 0 ? viewWidth < 1200 : isViewportMid;
-  const isNarrow = viewWidth > 0 ? viewWidth < 1000 : isViewportNarrow;
-
-  const railW = isNarrow ? 200 : isMid ? 240 : 280;
-  const vaultW = isMid ? 300 : 340;
-  const testGeometry: TestGeometry = {
-    showEndpoint: !isNarrow,
-    showDuration: !isMid && !isNarrow,
-  };
-
-  // ---- THE single state owner ---------------------------------------------
-  const [tests, setTests] = useState<ConformanceTest[]>(INITIAL_TESTS);
-  const [consoleLines, setConsoleLines] = useState<ConsoleLine[]>(INITIAL_CONSOLE);
-  const [nextLineId, setNextLineId] = useState(100);
-  const [runCounter, setRunCounter] = useState(0);
-  const [expandedTestId, setExpandedTestId] = useState<string | null>('CT-04');
-  const [prodIssued, setProdIssued] = useState(false);
-  const [revealedKeys, setRevealedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
-  const [vaultOverlayOpen, setVaultOverlayOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
-  const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const vaultButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  // ---- Derived (never stored twice) ----------------------------------------
-  const greenCount = tests.filter(t => t.status === 'pass').length;
-  const failCount = tests.filter(t => t.status === 'fail').length;
-  const notRunCount = tests.filter(t => t.status === 'not-run').length;
-  const gateItems: GateItem[] = [
-    {id: 'conformance', label: 'All conformance tests green', satisfied: greenCount === 8, sub: `${greenCount}/8`},
-    {id: 'webhook', label: 'Webhook endpoint verified', satisfied: true, sub: '30 Jun'},
-    {id: 'mtls', label: 'Mutual TLS client cert uploaded', satisfied: true, sub: '18 Jun'},
-  ];
-  const gateOpen = gateItems.every(item => item.satisfied);
-  const milestones = deriveMilestones(greenCount, gateOpen, prodIssued);
-  const doneMilestones = milestones.filter(m => m.state === 'done').length;
-  const readinessLine = `Readiness ${Math.round((doneMilestones / milestones.length) * 100)}% · ${doneMilestones}/${milestones.length} milestones`;
-
-  // ---- Signature interaction: run tests, transcripts append ---------------
-  const runTests = useCallback(
-    (ids: string[]) => {
-      const stamp = RUN_STAMPS[runCounter % RUN_STAMPS.length];
-      const runNumber = runCounter + 1;
-      setRunCounter(n => n + 1);
-      const targets = tests.filter(t => ids.includes(t.id));
-      if (targets.length === 0) return;
-      const newLines: ConsoleLine[] = [];
-      let lineId = nextLineId;
-      newLines.push({
-        id: lineId++,
-        stamp,
-        kind: 'header',
-        text: `── run #${runNumber} · ${TODAY_LABEL} ${stamp} · ${targets.length === 1 ? targets[0].id : `${targets.length} tests`} ──`,
-      });
-      const outcomes = new Map<string, TestStatus>();
-      for (const test of targets) {
-        const outcome = runOutcome(test);
-        outcomes.set(test.id, outcome.status);
-        for (const line of outcome.lines) {
-          newLines.push({id: lineId++, stamp: line.at, kind: line.kind, text: line.text});
-        }
-      }
-      setNextLineId(lineId);
-      setConsoleLines(prev => [...prev, ...newLines]);
-      setTests(prev =>
-        prev.map(t =>
-          outcomes.has(t.id)
-            ? {...t, status: outcomes.get(t.id) as TestStatus, lastRun: `${TODAY_LABEL} · ${stamp.slice(0, 5)}`}
-            : t,
-        ),
-      );
-      // Post-run derivations for the announcement + gate unlock.
-      const nextGreen = tests.filter(t =>
-        outcomes.has(t.id) ? outcomes.get(t.id) === 'pass' : t.status === 'pass',
-      ).length;
-      const ranSummary = targets
-        .map(t => `${t.id} ${outcomes.get(t.id) === 'pass' ? 'passed' : 'failed'}`)
-        .join(', ');
-      if (nextGreen === 8 && greenCount < 8) {
-        setAnnouncement(
-          `${ranSummary}. All 8 conformance tests green — sandbox conformance milestone complete, production credential gate open.`,
-        );
-        // The contract's auto-open: surface the unlocked vault on the
-        // narrow band, where it lives off-canvas.
-        setVaultOverlayOpen(true);
-      } else {
-        setAnnouncement(`${ranSummary}. ${nextGreen} of 8 tests green.`);
-      }
-    },
-    [tests, runCounter, nextLineId, greenCount],
-  );
-
-  const applyFix = useCallback(
-    (id: string) => {
-      const test = tests.find(t => t.id === id);
-      if (test?.remediation == null || test.fixApplied) return;
-      setTests(prev => prev.map(t => (t.id === id ? {...t, fixApplied: true} : t)));
-      setConsoleLines(prev => [
-        ...prev,
-        {id: nextLineId, stamp: '', kind: 'info', text: test.remediation!.logText},
-      ]);
-      setNextLineId(n => n + 1);
-      setAnnouncement(`${test.remediation.title} — fix applied. Re-run ${id} to verify.`);
-    },
-    [tests, nextLineId],
-  );
-
-  const issueCredentials = useCallback(() => {
-    if (!gateOpen || prodIssued) return;
-    setProdIssued(true);
-    setConsoleLines(prev => [
-      ...prev,
-      {
-        id: nextLineId,
-        stamp: '',
-        kind: 'pass',
-        text: `✔ credentials: production key pair issued (…${PRODUCTION_KEYS[0].value.slice(-4)}) · milestone 5 complete`,
-      },
-    ]);
-    setNextLineId(n => n + 1);
-    setAnnouncement(
-      'Production credentials issued. Milestone 5 complete — launch review is now available.',
-    );
-  }, [gateOpen, prodIssued, nextLineId]);
-
-  const clearConsole = useCallback(() => {
-    setConsoleLines([]);
-    setAnnouncement('Console cleared.');
-  }, []);
-
-  // ---- Vault interactions ---------------------------------------------------
-  const toggleReveal = useCallback((id: string) => {
-    setRevealedKeys(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const copyKey = useCallback((credential: CredentialKey) => {
-    // Clipboard write is best-effort (sandboxed frames may refuse); the
-    // copied state + announcement never depend on it. State persists until
-    // the next copy — no timers on this page.
-    try {
-      void navigator.clipboard?.writeText(credential.value).catch(() => undefined);
-    } catch {
-      // ignored — UI state below is the source of truth for the demo
-    }
-    setCopiedKeyId(credential.id);
-    setAnnouncement(`${credential.label} copied.`);
-  }, []);
-
-  const openVault = useCallback(() => {
-    setVaultOverlayOpen(true);
-  }, []);
-
-  const closeVault = useCallback(() => {
-    setVaultOverlayOpen(false);
-    vaultButtonRef.current?.focus();
-  }, []);
-
-  const focusConformance = useCallback(() => {
-    // Milestone 4 deep-link: focus the first non-green test row.
-    const target = tests.find(t => t.status !== 'pass') ?? tests[0];
-    setExpandedTestId(target.id);
-    rowRefs.current.get(target.id)?.focus();
-  }, [tests]);
-
-  // Escape layering: vault overlay first, then the expanded drawer.
-  const handleRootKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || isTypingTarget(event.target)) return;
-    if (isNarrow && vaultOverlayOpen) {
-      closeVault();
-    } else if (expandedTestId != null) {
-      setExpandedTestId(null);
-    }
-  };
-
-  const registerRowRef = (id: string) => (el: HTMLButtonElement | null) => {
-    const map = rowRefs.current;
-    if (el == null) map.delete(id);
-    else map.set(id, el);
-  };
-
-  const vaultVisible = !isNarrow || vaultOverlayOpen;
 
   return (
-    <div className={SCOPE} onKeyDown={handleRootKeyDown}>
-      <style>{TEMPLATE_CSS}</style>
-      <span aria-live="polite" role="status" className="pop-visually-hidden">
-        {announcement}
-      </span>
+    <div {...stylex.props(s.root)} style={ROOT}>
       <Layout
         height="fill"
         header={
           <LayoutHeader padding={0} hasDivider>
-            <div className="pop-header-bar">
-              {/* Top-left corner: Partnerly mark + portal title. */}
-              <PartnerlyMark />
-              <Text type="label" size="sm">
-                Partnerly
-              </Text>
-              <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                Partner Portal · {APP.partner} · {APP.appName} · {APP.apiVersion}
-              </Text>
-              <span style={{flexShrink: 0}}>
-                <Token size="sm" color="orange" label="SANDBOX" />
-              </span>
-              <span style={{flex: 1}} aria-hidden />
-              {/* Top-right corner: derived readiness stat + avatar. */}
-              <span className="pop-header-stat">{readinessLine}</span>
-              <Avatar name={PEOPLE.noor.name} size="md" />
+            <div {...stylex.props(s.head)}>
+              <HarborMark />
+              <Heading level={2} xstyle={s.brand}>Harbor for Partners</Heading>
+              <span {...stylex.props(s.gap)} />
+              <Button label={isPhone ? 'Ask Theo' : 'Ask Theo, your partner lead'} variant="ghost" onClick={() => toast({body: 'Theo usually answers within an hour.'})} />
             </div>
           </LayoutHeader>
         }
+        start={
+          isPhone ? undefined : (
+            <LayoutPanel hasDivider width={264} padding={0} label="Milestones">
+              <Milestones {...{step, done, note, isReady}} onStep={setStep} isStrip={false} />
+            </LayoutPanel>
+          )
+        }
         content={
           <LayoutContent padding={0}>
-            <div ref={viewRootRef} className="pop-view-root">
-              <MilestoneRail
-                milestones={milestones}
-                railW={railW}
-                onOpenConformance={focusConformance}
-                onOpenVault={isNarrow ? openVault : () => vaultButtonRef.current?.focus()}
-              />
-              <div className="pop-main-col">
-                <div className="pop-toolbar">
-                  <span className="pop-section-label">Conformance suite</span>
-                  <Button
-                    label="Run all"
-                    variant="primary"
-                    size="sm"
-                    icon={<Icon icon={PlayIcon} size="sm" />}
-                    onClick={() => runTests(tests.map(t => t.id))}
-                  />
-                  {/* Derived tallies — recomputed from the row set. */}
-                  <span className="pop-chip" style={{color: PASS_GREEN, borderColor: PASS_GREEN}}>
-                    <Icon icon={CheckIcon} size="xsm" color="inherit" />
-                    {`${greenCount} pass`}
-                  </span>
-                  <span
-                    className="pop-chip"
-                    style={failCount > 0 ? {color: FAIL_RED, borderColor: FAIL_RED, backgroundColor: FAIL_SOFT} : undefined}>
-                    <Icon icon={XIcon} size="xsm" color="inherit" />
-                    {`${failCount} fail`}
-                  </span>
-                  <span className="pop-chip" style={{color: 'var(--color-text-secondary)'}}>
-                    {`${notRunCount} not run`}
-                  </span>
-                  <span style={{flex: 1}} aria-hidden />
-                  {isNarrow ? (
-                    <button
-                      type="button"
-                      ref={vaultButtonRef}
-                      className="pop-chip pop-focusable pop-fade"
-                      style={{cursor: 'pointer', ...(gateOpen && !prodIssued ? {borderColor: BRAND_TEXT, backgroundColor: BRAND_SOFT} : {})}}
-                      aria-expanded={vaultOverlayOpen}
-                      onClick={openVault}>
-                      <Icon icon={KeyRoundIcon} size="xsm" color="inherit" />
-                      Vault
-                    </button>
-                  ) : null}
-                </div>
-                <div className="pop-test-scroll">
-                  {tests.map(test => (
-                    <TestRow
-                      key={test.id}
-                      test={test}
-                      expanded={expandedTestId === test.id}
-                      geometry={testGeometry}
-                      onToggleExpand={() =>
-                        setExpandedTestId(prev => (prev === test.id ? null : test.id))
-                      }
-                      onRun={() => runTests([test.id])}
-                      onApplyFix={() => applyFix(test.id)}
-                      rowRef={registerRowRef(test.id)}
-                    />
-                  ))}
-                </div>
-                <ConsolePane lines={consoleLines} onClear={clearConsole} />
-              </div>
-              {vaultVisible ? (
-                <VaultPanel
-                  isOverlay={isNarrow}
-                  width={vaultW}
-                  gateItems={gateItems}
-                  gateOpen={gateOpen}
-                  prodIssued={prodIssued}
-                  greenCount={greenCount}
-                  revealedKeys={revealedKeys}
-                  copiedKeyId={copiedKeyId}
-                  onToggleReveal={toggleReveal}
-                  onCopy={copyKey}
-                  onIssue={issueCredentials}
-                  onClose={closeVault}
-                />
-              ) : null}
+            <div {...stylex.props(s.page)}>
+              {isPhone && (
+                <Milestones {...{step, done, note, isReady}} onStep={setStep} isStrip />
+              )}
+              {screens[step]}
             </div>
+            {!hasSide && listing}
           </LayoutContent>
         }
+        end={hasSide ? <LayoutPanel hasDivider width={332} padding={0} label="Your listing">{listing}</LayoutPanel> : undefined}
       />
     </div>
   );

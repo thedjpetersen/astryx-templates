@@ -3,1510 +3,512 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs (140-person
- *   platform company) trailing-twelve-month workforce series, Aug 2025 –
- *   Jul 2026: month-end headcount vs the FY26 base-plan trajectory
- *   (Jul actual 140 vs plan 148, base plan lands at 156 by Sep 30), a
- *   named 8-exit attrition ledger split regretted / non-regretted per
- *   department (TTM rate 6.2% on a 128.7 average headcount), three
- *   140-person diversity cuts (gender, office, tenure — each sums to
- *   the canonical 140), and a monthly payroll cost table (base + bonus +
- *   benefits + employer taxes, Jul total $2,310K = $2.31M). No clocks,
- *   no Math.random(), no network media; every KPI, chart point, and
- *   insight figure is derived from these module-scope tables so all
- *   panels reconcile by construction.
- * @output Workforce Analytics — the cross-pillar analytics dashboard for
- *   the Kestrel Labs workforce platform. A 4-up KPI row (headcount 140
- *   with +8 QoQ, attrition 6.2% with good-direction coloring, time-to-
- *   hire 34d, payroll cost $2.31M/mo), a headcount-growth line chart
- *   with a dashed plan overlay and labeled axes, an attrition-by-
- *   department bar chart with a regretted / non-regretted split and a
- *   company-average marker (clicking a department reveals its named
- *   exits), a diversity snapshot of three donut charts with legends, a
- *   payroll-cost stacked-area trend with a toggleable series legend, and
- *   an end-edge insights rail of three generated-insight cards that each
- *   cite the metric they were derived from. A 12 mo / 6 mo range toggle
- *   rescopes both time-series charts, and clicking a month in either
- *   chart cross-highlights it in both and pins its readout row.
- * @position Page template; emitted by `astryx template workforce-analytics`
+ * Kestrel Workforce: one page on who joined, who left, and why.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title, as-of line, range SegmentedControl, export)
- *   | content (KPI Grid, 2x2 chart-widget Grid — one vertical scroller)
- *   | end panel 320 (generated-insights rail, scrolls independently).
+ * Frame: LayoutHeader 56 (mark, time span, download) | LayoutPanel start 252
+ * (departments, each a filter with its own line) | LayoutContent (a headline,
+ * the people chart, then leaving, mix and pay side by side).
  *
- * Container policy: analytics-dashboard archetype — chart widgets are
- *   Cards (per kpi-dashboard / activation-funnel-analytics); the page
- *   chrome and the insights rail stay frame-first (LayoutHeader /
- *   LayoutPanel), and KPI tiles, insight entries, and exit rows are
- *   styled bordered divs, not Cards.
- *
- * Color policy: token-pure everywhere; the only literals are the
- *   repo-standard `light-dark()` fallback pairs on the data-viz
- *   categorical tokens (series lines, donut segments, area fills) plus
- *   the same-pattern pink/red/slate pairs used for the People
- *   department, regretted-exit segments, and the plan overlay — the
- *   demo does not inject `--color-data-categorical-*`. No scheme-locked
- *   surfaces on this page.
+ * Every dot is a person. The main chart climbs one dot for each hire and drops
+ * one for each exit, so 118 to 140 is a staircase you can count.
  *
  * Responsive contract:
- * - > 1180px: full frame with the 320px insights rail on the end edge.
- * - <= 1180px: the rail drops and the same insight cards render inline
- *   below the chart grid in the main scroller.
- * - Chart widgets: Grid minWidth 430, repeat 'fit' — 2x2 wide, single
- *   full-width column below ~900px (auto-fit so a lone track stretches;
- *   the `max` cap locks tracks at minWidth in narrow containers); KPI
- *   Grid minWidth 240, repeat 'fit' — 4-up wide, 2x2 in the compact
- *   range, 1-up on very narrow viewports.
- * - <= 860px: the header row wraps (range toggle + export drop below the
- *   title); the headcount chart thins its x labels to every other month
- *   in the 12-month range so labels never collide.
- * - The content column and the insights rail scroll independently
- *   (`minHeight: 0` down each flex chain).
+ * - >=1000px: departments in a rail, three charts across.
+ * - <1000px: departments become a menu in the header row.
+ * - <760px: the three charts stack; the people chart shows every other month.
+ *
+ * Fixture policy: every total is summed from the department table below, for
+ * August 2025 to July 2026. No clocks, no network.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useState, type CSSProperties} from 'react';
 
-import {
-  CalendarClockIcon,
-  DownloadIcon,
-  InfoIcon,
-  SparklesIcon,
-  TrendingDownIcon,
-  TrendingUpIcon,
-  UserMinusIcon,
-  UsersIcon,
-  WalletIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {DownloadIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// DATA-VIZ PALETTE — categorical tokens are not injected by the demo, so
-// every use carries the repo-standard `light-dark()` fallback pair (copied
-// from calendar-month-grid.tsx). pink / red / slate follow the same pattern.
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-const VIZ = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  pink: 'light-dark(#DB2777, #F472B6)',
-  red: 'light-dark(#D92D20, #F2655A)',
-  slate: 'light-dark(#64748B, #94A3B8)',
-};
+const MONTHS = ['Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'];
+const LONG = ['August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May', 'June', 'July'];
+const AHEAD = ['Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LEVELS = ['Directors', 'Managers', 'Senior', 'Everyone else'];
 
-/** Tinted washes for selection states, mixed from the same palette. */
-const TINT = {
-  blue: `color-mix(in srgb, ${VIZ.blue} 10%, transparent)`,
-  red: `color-mix(in srgb, ${VIZ.red} 10%, transparent)`,
-};
+type Mix = [women: number, men: number, nonbinary: number];
 
-// ---------------------------------------------------------------------------
-// STYLES — one module-level typed record; dynamic values compose per render.
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — pin the frame with a 100dvh root.
-  root: {height: '100dvh', width: '100%'},
-  contentScroll: {height: '100%', overflowY: 'auto', padding: 'var(--spacing-4)', minHeight: 0},
-  railScroll: {height: '100%', overflowY: 'auto', padding: 'var(--spacing-3)', minHeight: 0},
-  visuallyHidden: {position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap'},
-
-  // KPI tiles — bordered divs, not Cards (frame-first chrome).
-  kpiTile: {border: 'var(--border-width) solid var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-surface)', padding: 'var(--spacing-3)', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)', minWidth: 0},
-  kpiValue: {fontSize: 26, lineHeight: '32px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)', whiteSpace: 'nowrap'},
-  kpiDeltaRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)', flexWrap: 'wrap'},
-
-  // Shared chart scaffolding: fixed-height plot area, HTML axis labels
-  // flanking a stretched SVG (preserveAspectRatio="none" +
-  // vectorEffect="non-scaling-stroke" keeps stroke weights honest).
-  chartBody: {display: 'flex', gap: 'var(--spacing-2)', minWidth: 0},
-  // Height matches the 190px plot exactly so the bottom tick aligns with
-  // the plot baseline instead of the month-label row below it.
-  yAxisCol: {display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end', width: 42, flexShrink: 0, height: 190},
-  axisLabel: {fontSize: 10, lineHeight: '12px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  axisTitle: {fontSize: 10, lineHeight: '12px', color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em'},
-  plotWrap: {position: 'relative', flex: 1, minWidth: 0},
-  plotSvg: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
-  // Invisible per-month hit strips over the plot (cross-chart month select).
-  monthHitRow: {position: 'absolute', inset: 0},
-  monthHit: {background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', minWidth: 0},
-  monthBand: {position: 'absolute', insetBlock: 0, backgroundColor: TINT.blue, borderInline: `1px solid color-mix(in srgb, ${VIZ.blue} 35%, transparent)`, pointerEvents: 'none'},
-  pointDot: {position: 'absolute', width: 7, height: 7, borderRadius: '50%', transform: 'translate(-50%, -50%)', backgroundColor: VIZ.blue, boxShadow: '0 0 0 2px var(--color-background-card)', pointerEvents: 'none'},
-  legendItem: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, lineHeight: '14px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
-  legendSwatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
-  legendDash: {width: 14, height: 0, borderTop: `2px dashed ${VIZ.slate}`, flexShrink: 0},
-  // Toggleable legend chips (payroll series on/off).
-  legendToggle: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, lineHeight: '14px', color: 'var(--color-text-primary)', whiteSpace: 'nowrap', border: 'var(--border-width) solid var(--color-border)', borderRadius: 999, paddingBlock: 2, paddingInline: 8, background: 'var(--color-background-surface)', cursor: 'pointer'},
-  legendToggleOff: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through', background: 'var(--color-background-muted)'},
-  readoutRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', flexWrap: 'wrap', borderTop: 'var(--border-width) solid var(--color-border)', paddingTop: 'var(--spacing-2)', marginTop: 'var(--spacing-2)'},
-  readoutValue: {fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: 'var(--color-text-primary)', fontSize: 12, lineHeight: '16px', whiteSpace: 'nowrap'},
-
-  // Attrition bars — HTML tracks on a shared 0–10% scale.
-  attrRow: {display: 'grid', gridTemplateColumns: '92px 1fr 88px', alignItems: 'center', columnGap: 'var(--spacing-2)', width: '100%', border: 'none', background: 'transparent', padding: 'var(--spacing-1)', borderRadius: 'var(--radius-control, 6px)', cursor: 'pointer', textAlign: 'start'},
-  attrRowSelected: {backgroundColor: TINT.blue, boxShadow: 'inset 0 0 0 1px var(--color-accent)'},
-  attrTrack: {position: 'relative', height: 16, borderRadius: 4, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden', minWidth: 0},
-  attrSegment: {position: 'absolute', insetBlock: 0},
-  // Solid full-height benchmark tick — a dashed border fragments into
-  // dot-like artifacts at 16px, and slate vanishes over the slate
-  // non-regretted segment, so this uses text-primary instead.
-  attrAvgLine: {position: 'absolute', insetBlock: 0, width: 0, borderInlineStart: '2px solid var(--color-text-primary)', opacity: 0.7, pointerEvents: 'none'},
-  legendTick: {width: 2, height: 12, backgroundColor: 'var(--color-text-primary)', opacity: 0.7, flexShrink: 0},
-  attrScaleRow: {display: 'grid', gridTemplateColumns: '92px 1fr 88px', columnGap: 'var(--spacing-2)', paddingInline: 'var(--spacing-1)'},
-  attrScaleTrack: {position: 'relative', height: 14},
-  attrScaleTick: {position: 'absolute', transform: 'translateX(-50%)', fontSize: 10, lineHeight: '12px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
-  exitRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', padding: 'var(--spacing-1) 0', minWidth: 0},
-
-  // Donuts.
-  donutWrap: {position: 'relative', width: 108, height: 108, flexShrink: 0},
-  donutCenter: {position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none'},
-  donutValue: {fontSize: 18, lineHeight: '22px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)'},
-  // Centered so a group that wraps to its own flex row (the 2 + 1 layout
-  // in the single-column range) doesn't leave a dead right-hand quadrant.
-  donutGroup: {display: 'flex', gap: 'var(--spacing-3)', alignItems: 'center', justifyContent: 'center', minWidth: 0, flex: '1 1 240px'},
-  donutLegend: {display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0},
-
-  // Insights rail.
-  insightCard: {border: 'var(--border-width) solid var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-surface)', padding: 'var(--spacing-3)', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
-  insightAccent: {borderInlineStartWidth: 3, borderInlineStartStyle: 'solid'},
-  numeric: {fontVariantNumeric: 'tabular-nums'},
-};
-
-// ---------------------------------------------------------------------------
-// DATA — one shared fictional company: Kestrel Labs, the 140-person platform
-// company (Engineering 52, Design 18, GTM 34, Ops 16, Finance 8, People 12 —
-// sums to 140 everywhere it appears). TTM window: Aug 2025 – Jul 2026, data
-// as of Fri Jul 3, 2026. All money in USD; payroll figures in $K per month.
-// ---------------------------------------------------------------------------
-
-interface MonthRow {
-  id: string;
-  /** Short x-axis label. */
-  label: string;
-  /** Full label for aria text and readouts. */
-  full: string;
-  /** Month-end active headcount (Jul = as-of Jul 3 snapshot). */
-  actual: number;
-  /** FY26 base-plan trajectory — same plan that totals 156 seats by Sep 30
-   *  in hr-headcount-planning (filled 140 + 12 open + 4 offers). */
-  plan: number;
-  /** Payroll cost components, $K/month. base+bonus+benefits+taxes = total. */
-  baseK: number;
-  bonusK: number;
-  benefitsK: number;
-  taxesK: number;
+interface Exit {
+  name: string;
+  role: string;
+  month: number;
+  why: 'Pay' | 'Manager' | 'Moved away' | 'School';
+  /** We tried to keep them. */
+  isLoss: boolean;
 }
-
-// Reconciliation, by construction:
-// - Jul actual 140 = canonical headcount; Apr 132 -> Jul 140 = +8 QoQ.
-// - TTM average headcount = 1,544 / 12 = 128.67 -> 8 exits / 128.7 = 6.2%.
-// - TTM hires = 140 - 118 + 8 exits = 30 (the "<1 yr" tenure donut slice).
-// - Jul payroll 1,620 + 200 + 262 + 228 = 2,310 $K = $2.31M/mo.
-// - Apr payroll total 2,160 -> Jul 2,310 = +6.9% QoQ vs +6.1% headcount.
-const MONTHS: MonthRow[] = [
-  {id: 'aug25', label: 'Aug', full: 'Aug 2025', actual: 118, plan: 118, baseK: 1340, bonusK: 156, benefitsK: 214, taxesK: 188},
-  {id: 'sep25', label: 'Sep', full: 'Sep 2025', actual: 120, plan: 122, baseK: 1364, bonusK: 159, benefitsK: 218, taxesK: 191},
-  {id: 'oct25', label: 'Oct', full: 'Oct 2025', actual: 122, plan: 125, baseK: 1389, bonusK: 162, benefitsK: 222, taxesK: 195},
-  {id: 'nov25', label: 'Nov', full: 'Nov 2025', actual: 124, plan: 128, baseK: 1414, bonusK: 165, benefitsK: 226, taxesK: 198},
-  {id: 'dec25', label: 'Dec', full: 'Dec 2025', actual: 126, plan: 130, baseK: 1440, bonusK: 172, benefitsK: 230, taxesK: 202},
-  {id: 'jan26', label: 'Jan', full: 'Jan 2026', actual: 128, plan: 133, baseK: 1466, bonusK: 175, benefitsK: 234, taxesK: 206},
-  {id: 'feb26', label: 'Feb', full: 'Feb 2026', actual: 130, plan: 136, baseK: 1492, bonusK: 179, benefitsK: 238, taxesK: 210},
-  {id: 'mar26', label: 'Mar', full: 'Mar 2026', actual: 131, plan: 138, baseK: 1506, bonusK: 181, benefitsK: 241, taxesK: 212},
-  {id: 'apr26', label: 'Apr', full: 'Apr 2026', actual: 132, plan: 140, baseK: 1520, bonusK: 183, benefitsK: 243, taxesK: 214},
-  {id: 'may26', label: 'May', full: 'May 2026', actual: 135, plan: 143, baseK: 1556, bonusK: 189, benefitsK: 250, taxesK: 219},
-  {id: 'jun26', label: 'Jun', full: 'Jun 2026', actual: 138, plan: 146, baseK: 1590, bonusK: 195, benefitsK: 256, taxesK: 224},
-  {id: 'jul26', label: 'Jul', full: 'Jul 2026', actual: 140, plan: 148, baseK: 1620, bonusK: 200, benefitsK: 262, taxesK: 228},
-];
-
-const monthTotalK = (m: MonthRow) => m.baseK + m.bonusK + m.benefitsK + m.taxesK;
-
-const LAST = MONTHS[MONTHS.length - 1]; // Jul 2026
-const QOQ_BASE = MONTHS[MONTHS.length - 4]; // Apr 2026
-const HEADCOUNT = LAST.actual; // 140
-const HEADCOUNT_QOQ = LAST.actual - QOQ_BASE.actual; // +8
-const PLAN_GAP = LAST.plan - LAST.actual; // 8 seats behind plan
-const AVG_HEADCOUNT =
-  MONTHS.reduce((sum, m) => sum + m.actual, 0) / MONTHS.length; // 128.67
-const PAYROLL_NOW_K = monthTotalK(LAST); // 2,310 = $2.31M
-const PAYROLL_QOQ_PCT =
-  ((monthTotalK(LAST) - monthTotalK(QOQ_BASE)) / monthTotalK(QOQ_BASE)) * 100; // +6.9%
-const HEADCOUNT_QOQ_PCT = (HEADCOUNT_QOQ / QOQ_BASE.actual) * 100; // +6.1%
-const COST_PER_EMPLOYEE_K = PAYROLL_NOW_K / HEADCOUNT; // 16.5
-
-// Time-to-hire: average of the 9 reqs closed in Q2 FY26 (Apr–Jun), per the
-// recruiting fixtures behind hr-headcount-planning; prior quarter ran 41d.
-const TIME_TO_HIRE_DAYS = 34;
-const TIME_TO_HIRE_PRIOR = 41;
-const OFFERS_OUT = 4; // same 4 offers as hr-headcount-planning's KPI strip
-
-// --- Departments (canonical colors match hr-headcount-planning) -----------
 
 interface Dept {
   id: string;
-  label: string;
-  headcount: number;
-  color: string;
-  tokenColor: 'blue' | 'purple' | 'orange' | 'teal' | 'green' | 'pink';
+  name: string;
+  start: number;
+  joins: number[];
+  exits: Exit[];
+  /** Headcount planned for December. */
+  plan: number;
+  mix: Mix[];
+  /** Monthly cost per person, in thousands. */
+  cost: number;
+  /** Percent above or below the market middle, by level. */
+  pay: number[];
+  headline: string;
 }
 
 const DEPTS: Dept[] = [
-  {id: 'eng', label: 'Engineering', headcount: 52, color: VIZ.blue, tokenColor: 'blue'},
-  {id: 'design', label: 'Design', headcount: 18, color: VIZ.purple, tokenColor: 'purple'},
-  {id: 'gtm', label: 'GTM', headcount: 34, color: VIZ.orange, tokenColor: 'orange'},
-  {id: 'ops', label: 'Ops', headcount: 16, color: VIZ.teal, tokenColor: 'teal'},
-  {id: 'finance', label: 'Finance', headcount: 8, color: VIZ.green, tokenColor: 'green'},
-  {id: 'people', label: 'People', headcount: 12, color: VIZ.pink, tokenColor: 'pink'},
-]; // headcounts sum to 140
-
-// --- Attrition ledger: the 8 TTM exits, each a named ex-employee ----------
-// (extends the roster with leavers only — never the canonical seven).
-
-interface ExitRecord {
-  name: string;
-  role: string;
-  deptId: string;
-  office: 'SF HQ' | 'Lisbon' | 'Remote-US';
-  exitMonth: string; // display label
-  regretted: boolean;
-}
-
-const EXITS: ExitRecord[] = [
-  {name: 'Miguel Santos', role: 'Workplace coordinator', deptId: 'ops', office: 'Lisbon', exitMonth: 'Oct 2025', regretted: true},
-  {name: 'Ravi Mehta', role: 'Senior engineer, Platform', deptId: 'eng', office: 'SF HQ', exitMonth: 'Nov 2025', regretted: true},
-  {name: 'Grace Yoon', role: 'Account executive', deptId: 'gtm', office: 'Remote-US', exitMonth: 'Jan 2026', regretted: true},
-  {name: 'Colin Dwyer', role: 'Infrastructure engineer', deptId: 'eng', office: 'Remote-US', exitMonth: 'Feb 2026', regretted: false},
-  {name: 'Tyler Brooks', role: 'Sales development rep', deptId: 'gtm', office: 'SF HQ', exitMonth: 'Mar 2026', regretted: false},
-  {name: 'Petra Novak', role: 'Product designer', deptId: 'design', office: 'Lisbon', exitMonth: 'Apr 2026', regretted: false},
-  {name: 'Martina Silva', role: 'QA engineer', deptId: 'eng', office: 'Lisbon', exitMonth: 'May 2026', regretted: false},
-  {name: 'Nadia Karim', role: 'Solutions engineer', deptId: 'gtm', office: 'SF HQ', exitMonth: 'Jun 2026', regretted: true},
+  {id: 'eng', name: 'Engineering', start: 41, joins: [1, 2, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1], plan: 59, cost: 19.2, pay: [2, -2, -7, -4], mix: [[1, 3, 0], [2, 5, 0], [5, 12, 1], [9, 13, 1]], exits: [{name: 'Dana Kessler', role: 'Staff Engineer', month: 3, why: 'Pay', isLoss: true}, {name: 'Rui Costa', role: 'Engineer', month: 8, why: 'Moved away', isLoss: false}], headline: 'Senior engineers are paid 7% under the market'},
+  {id: 'design', name: 'Product', start: 15, joins: [0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0], plan: 20, cost: 16.5, pay: [4, 3, 1, 0], mix: [[1, 1, 0], [2, 1, 0], [3, 2, 0], [5, 3, 0]], exits: [{name: 'Milo Brandt', role: 'Product Designer', month: 6, why: 'School', isLoss: false}], headline: 'Steady, fairly paid, and nearly full'},
+  {id: 'sales', name: 'Sales', start: 31, joins: [1, 0, 1, 0, 0, 2, 1, 0, 1, 0, 1, 0], plan: 38, cost: 15.4, pay: [1, -3, -9, -6], mix: [[0, 2, 0], [1, 3, 0], [4, 6, 0], [9, 8, 1]], exits: [{name: 'Priyanka Rao', role: 'Senior Account Executive', month: 2, why: 'Pay', isLoss: true}, {name: 'Cole Maddox', role: 'Sales Rep', month: 5, why: 'Manager', isLoss: true}, {name: 'Irene Vasquez', role: 'Senior Account Executive', month: 9, why: 'Pay', isLoss: true}, {name: 'Tom Achterberg', role: 'Sales Rep', month: 10, why: 'Moved away', isLoss: false}], headline: 'Half of everyone who left was in Sales'},
+  {id: 'marketing', name: 'Marketing', start: 14, joins: [0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0], plan: 17, cost: 13.4, pay: [5, 2, 2, -1], mix: [[1, 0, 0], [1, 1, 0], [3, 1, 0], [6, 3, 0]], exits: [{name: 'Lucy Tran', role: 'Content Lead', month: 7, why: 'Pay', isLoss: true}], headline: 'One hire from plan'},
+  {id: 'people', name: 'People', start: 7, joins: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], plan: 9, cost: 12.9, pay: [3, 1, 2, 1], mix: [[1, 0, 0], [1, 0, 0], [1, 1, 0], [3, 1, 0]], exits: [], headline: 'A small team that nobody leaves'},
+  {id: 'ops', name: 'Operations', start: 10, joins: [0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], plan: 13, cost: 12.3, pay: [2, 0, -2, -1], mix: [[0, 1, 0], [1, 0, 0], [1, 2, 0], [4, 3, 0]], exits: [], headline: 'Nobody has left in a year'},
 ];
 
-const TOTAL_EXITS = EXITS.length; // 8
-const REGRETTED_EXITS = EXITS.filter(exit => exit.regretted).length; // 4
-// Company TTM attrition: 8 exits / 128.7 average headcount = 6.2%.
-const ATTRITION_PCT = (TOTAL_EXITS / AVG_HEADCOUNT) * 100;
-const ATTRITION_PRIOR_PCT = 7.4; // prior TTM window (Aug 2024 – Jul 2025)
+const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+const exitsIn = (depts: Dept[], month: number) => depts.flatMap(d => d.exits).filter(e => e.month === month);
+const joinsIn = (depts: Dept[], month: number) => sum(depts.map(d => d.joins[month]));
 
-/** Per-department attrition, derived from the same exit ledger. */
-interface DeptAttrition extends Dept {
-  regretted: number;
-  nonRegretted: number;
-  exits: number;
-  ratePct: number; // TTM exits / current headcount
+/** Headcount at the end of each month. */
+function trail(depts: Dept[]): number[] {
+  let now = sum(depts.map(d => d.start));
+  return MONTHS.map((_, m) => (now += joinsIn(depts, m) - exitsIn(depts, m).length));
 }
 
-const DEPT_ATTRITION: DeptAttrition[] = DEPTS.map(dept => {
-  const deptExits = EXITS.filter(exit => exit.deptId === dept.id);
-  const regretted = deptExits.filter(exit => exit.regretted).length;
-  return {
-    ...dept,
-    regretted,
-    nonRegretted: deptExits.length - regretted,
-    exits: deptExits.length,
-    ratePct: (deptExits.length / dept.headcount) * 100,
-  };
+/** Exits a year as a share of average headcount. */
+function leaving(depts: Dept[], from: number): number {
+  const line = trail(depts).slice(from);
+  const gone = depts.flatMap(d => d.exits).filter(e => e.month >= from).length;
+  return (gone / (sum(line) / line.length)) * (12 / line.length) * 100;
+}
+
+const percent = (n: number) => `${n.toFixed(1).replace('.0', '')}%`;
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `-${Math.abs(n)}` : '0');
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// ============= STYLES =============
+
+const SMALL = '@media (max-width: 759px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  root: {height: '100dvh', color: 'var(--color-text-primary)'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, paddingInline: {default: 24, [SMALL]: 16}},
+  brand: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+
+  // ---- departments ----
+  rail: {listStyle: 'none', margin: 0, padding: 12, display: 'flex', flexDirection: 'column', gap: 2},
+  dept: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 10, width: '100%', minHeight: 56, paddingInline: 12, borderWidth: 0, borderRadius: 14, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  deptOn: {backgroundColor: 'var(--wa-tint)'},
+  deptName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  deptNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  spark: {width: 62, height: 26, overflow: 'visible'},
+
+  // ---- headline ----
+  page: {boxSizing: 'border-box', maxWidth: 1240, marginInline: 'auto', paddingInline: {default: 36, [SMALL]: 16}, paddingBlock: {default: '28px 48px', [SMALL]: '18px 36px'}},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 36, [SMALL]: 29}, lineHeight: 1.18, fontWeight: 600, letterSpacing: '-0.035em', textWrap: 'balance'},
+  stats: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, auto)', [SMALL]: '1fr 1fr'}, justifyContent: {default: 'start', [SMALL]: 'stretch'}, columnGap: {default: 44, [SMALL]: 16}, rowGap: 14, margin: 0, marginBlockStart: 18},
+  stat: {display: 'flex', flexDirection: 'column-reverse'},
+  statValue: {margin: 0, fontSize: 24, lineHeight: '30px', fontWeight: 600, letterSpacing: '-0.025em', fontVariantNumeric: 'tabular-nums'},
+  statNote: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+
+  card: {backgroundColor: 'var(--color-background-surface)', borderRadius: 18, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', padding: {default: 22, [SMALL]: 16}, boxSizing: 'border-box', minWidth: 0},
+  hero: {marginBlockStart: 24},
+  cardTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 18, rowGap: 4, marginBlockEnd: 12},
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 600},
+  readout: {marginInlineStart: {default: 'auto', [SMALL]: 0}, width: {default: 'auto', [SMALL]: '100%'}, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  keys: {display: 'inline-flex', gap: 14},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  dot: {width: 9, height: 9, borderRadius: '50%', boxSizing: 'border-box', flexShrink: 0},
+  dotOut: {borderWidth: 1.75, borderStyle: 'solid', borderColor: 'var(--wa-out)'},
+  chart: {display: 'block', width: '100%', overflow: 'visible'},
+  axis: {fontSize: 13, fill: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  axisOn: {fill: 'var(--color-text-primary)', fontWeight: 600},
+  end: {fontSize: 15, fontWeight: 600, fill: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  band: {cursor: 'pointer', outline: 'none', fill: {default: 'transparent', ':focus-visible': 'var(--color-overlay-hover)'}},
+
+  // ---- three charts ----
+  trio: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', '@media (max-width: 1180px)': 'repeat(2, minmax(0, 1fr))', [SMALL]: 'minmax(0, 1fr)'}, gap: 16, marginBlockStart: 16},
+  lead: {margin: 0, marginBlockStart: 2, marginBlockEnd: 14, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  rows: {listStyle: 'none', margin: 0, padding: 0, position: 'relative'},
+  bar: {display: 'grid', gridTemplateColumns: '124px minmax(0, 1fr) 46px', columnGap: 10, alignItems: 'center', minHeight: 34, fontSize: 14, lineHeight: '20px'},
+  barName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  barTrack: {position: 'relative', height: 14},
+  barFill: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, borderRadius: 4, backgroundColor: 'var(--wa-soft)', transition: {default: 'width .35s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  barHot: {backgroundColor: 'var(--color-accent)'},
+  barMean: {position: 'absolute', insetBlock: -10, width: 0, borderInlineStartWidth: 1.5, borderInlineStartStyle: 'dashed', borderInlineStartColor: 'var(--wa-line)'},
+  barValue: {textAlign: 'end', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  exit: {display: 'grid', gridTemplateColumns: '9px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', minHeight: 52, fontSize: 14, lineHeight: '20px', borderBlockEndWidth: {default: 1, ':last-child': 0}, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  exitName: {display: 'block', fontWeight: 600},
+  mixRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: 12, paddingBlock: 6},
+  mixName: {gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', marginBlockEnd: 5, fontVariantNumeric: 'tabular-nums'},
+  crowd: {display: 'flex', flexWrap: 'wrap', gap: 3, alignContent: 'flex-start'},
+  crowdEnd: {justifyContent: 'flex-end'},
+  mixEnds: {display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 12, fontSize: 14, lineHeight: '20px', fontWeight: 600, marginBlockEnd: 6},
+  payLane: {position: 'relative', height: 34},
+  payLine: {position: 'absolute', insetInline: 0, insetBlockStart: 16, height: 2, borderRadius: 1, backgroundColor: 'var(--wa-track)'},
+  payMid: {position: 'absolute', insetInlineStart: '50%', insetBlock: 0, width: 0, borderInlineStartWidth: 1.5, borderInlineStartStyle: 'dashed', borderInlineStartColor: 'var(--wa-line)'},
+  payGap: {position: 'absolute', insetBlockStart: 14, height: 6, borderRadius: 3, transition: {default: 'left .35s, width .35s', [CALM]: 'none'}},
+  payDot: {position: 'absolute', insetBlockStart: 9, width: 16, height: 16, marginInlineStart: -8, borderRadius: '50%', boxShadow: '0 0 0 3px var(--color-background-surface)', transition: {default: 'left .35s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  hot: {color: 'var(--wa-hot)'},
+  payEnds: {display: 'grid', gridTemplateColumns: '124px minmax(0, 1fr) 46px', columnGap: 10, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', marginBlockStart: 6},
+  payEndsIn: {display: 'flex', justifyContent: 'space-between'},
 });
 
-const ATTR_SCALE_MAX = 10; // shared 0–10% scale across department bars
-const GTM_ATTRITION = DEPT_ATTRITION.find(d => d.id === 'gtm')!;
+const ROOT = {
+  '--color-accent': 'light-dark(#6B2C91, #D0A0F2)',
+  '--wa-soft': 'light-dark(#C9AEDB, #5B4070)',
+  '--wa-tint': 'light-dark(#ECE0F4, #33253F)',
+  '--wa-out': 'light-dark(#C2461A, #FF9468)',
+  '--wa-hot': 'light-dark(#A8380F, #FF9F78)',
+  '--wa-line': 'light-dark(#8D9AAB, #757D88)',
+  '--wa-track': 'light-dark(#DCE3EC, #393B42)',
+  '--wa-men': 'light-dark(#8FA3BA, #6C7A8C)',
+  '--wa-nb': 'light-dark(#D9A02B, #E8B64C)',
+  '--wa-grid': 'light-dark(#E8EDF4, #2B2C31)',
+} as CSSProperties;
 
-// --- Diversity snapshot: three cuts of the same 140 people ----------------
+// ============= PARTS =============
 
-interface DonutSlice {
-  label: string;
-  count: number;
-  color: string;
-}
-
-interface DonutSpec {
-  id: string;
-  title: string;
-  slices: DonutSlice[]; // counts sum to 140 in every cut
-}
-
-const DONUTS: DonutSpec[] = [
-  {
-    id: 'gender',
-    title: 'Gender',
-    slices: [
-      {label: 'Women', count: 62, color: VIZ.purple},
-      {label: 'Men', count: 74, color: VIZ.blue},
-      {label: 'Self-described', count: 4, color: VIZ.teal},
-    ],
-  },
-  {
-    id: 'office',
-    title: 'Office',
-    slices: [
-      {label: 'SF HQ', count: 78, color: VIZ.blue},
-      {label: 'Lisbon', count: 33, color: VIZ.orange},
-      {label: 'Remote-US', count: 29, color: VIZ.green},
-    ],
-  },
-  {
-    id: 'tenure',
-    title: 'Tenure',
-    slices: [
-      // "<1 yr" = the 30 TTM hires (140 - 118 + 8 exits), by construction.
-      {label: '< 1 yr', count: 30, color: VIZ.teal},
-      {label: '1–2 yrs', count: 42, color: VIZ.blue},
-      {label: '2–4 yrs', count: 48, color: VIZ.purple},
-      {label: '4+ yrs', count: 20, color: VIZ.pink},
-    ],
-  },
-];
-
-// --- Payroll stacked-area series (bottom-up stacking order) ----------------
-
-interface PayrollSeries {
-  id: 'base' | 'bonus' | 'benefits' | 'taxes';
-  label: string;
-  color: string;
-  valueK: (m: MonthRow) => number;
-}
-
-const PAYROLL_SERIES: PayrollSeries[] = [
-  {id: 'base', label: 'Base', color: VIZ.blue, valueK: m => m.baseK},
-  {id: 'bonus', label: 'Bonus', color: VIZ.purple, valueK: m => m.bonusK},
-  {id: 'benefits', label: 'Benefits', color: VIZ.teal, valueK: m => m.benefitsK},
-  {id: 'taxes', label: 'Employer taxes', color: VIZ.orange, valueK: m => m.taxesK},
-];
-
-const PAYROLL_MAX_K = 2400; // fixed y ceiling: $0 – $2.4M
-const PAYROLL_TICKS_K = [2400, 1800, 1200, 600, 0];
-
-const HC_MIN = 110; // fixed headcount y domain: 110–150 across both ranges
-const HC_MAX = 150;
-const HC_TICKS = [150, 140, 130, 120, 110];
-
-// --- Generated insights: each card cites the metric it was derived from ---
-
-interface Insight {
-  id: string;
-  tone: 'warning' | 'error' | 'success';
-  accent: string;
-  icon: typeof UsersIcon;
-  title: string;
-  body: string;
-  /** The metric / chart this insight cites. */
-  cites: string;
-  citesShort: string;
-  footer: string;
-}
-
-const INSIGHTS: Insight[] = [
-  {
-    id: 'plan-gap',
-    tone: 'warning',
-    accent: VIZ.orange,
-    icon: UsersIcon,
-    title: `Hiring is ${PLAN_GAP} seats behind the FY26 base plan`,
-    body:
-      'July actual is 140 vs 148 planned. The 12 open requisitions plus ' +
-      '4 outstanding offers still cover the path to the 156-seat plan by ' +
-      'Sep 30 — if offer-accept holds at the Q2 rate.',
-    cites: 'Headcount growth vs plan',
-    citesShort: 'Headcount',
-    footer: 'Generated Jul 3, 2026 · plan-tracking rule',
-  },
-  {
-    id: 'gtm-attrition',
-    tone: 'error',
-    accent: VIZ.red,
-    icon: UserMinusIcon,
-    title: 'GTM attrition is running 2.6 pp above company average',
-    body:
-      'GTM sits at 8.8% TTM vs 6.2% company-wide, and 2 of its 3 exits ' +
-      'were regretted (Grace Yoon, Nadia Karim). Both cited comp in exit ' +
-      'notes — see the Aug 1 band review with Elena Voss.',
-    cites: 'Attrition by department',
-    citesShort: 'Attrition',
-    footer: 'Generated Jul 3, 2026 · outlier-detection rule',
-  },
-  {
-    id: 'tth-improvement',
-    tone: 'success',
-    accent: VIZ.green,
-    icon: CalendarClockIcon,
-    title: 'Time-to-hire improved 7 days quarter over quarter',
-    body:
-      'Q2 closed reqs averaged 34 days from open to offer-accept, down ' +
-      'from 41 in Q1 after Engineering consolidated its loop to four ' +
-      'interviews. The 4 offers now out are trending at 31 days.',
-    cites: 'Time to hire (KPI)',
-    citesShort: 'Time to hire',
-    footer: 'Generated Jul 3, 2026 · trend-improvement rule',
-  },
-];
-
-// ---------------------------------------------------------------------------
-// FORMATTING + CHART GEOMETRY HELPERS
-// ---------------------------------------------------------------------------
-
-/** $K -> compact dollars: 2310 -> "$2.31M", 262 -> "$262K". */
-const formatK = (valueK: number): string =>
-  valueK >= 1000 ? `$${(valueK / 1000).toFixed(2)}M` : `$${Math.round(valueK)}K`;
-
-const formatPct1 = (value: number): string => `${value.toFixed(1)}%`;
-
-/** Signed value: 8 -> "+8", -7 -> "−7" (true minus sign). */
-const formatSigned = (value: number, suffix = ''): string =>
-  `${value >= 0 ? '+' : '−'}${Math.abs(value)}${suffix}`;
-
-/** Map a series onto the 0–100 viewBox (y inverted). */
-function toPlotPoints(
-  values: number[],
-  min: number,
-  max: number,
-): Array<{x: number; y: number}> {
-  const lastIndex = Math.max(values.length - 1, 1);
-  return values.map((value, index) => ({
-    x: (index / lastIndex) * 100,
-    y: 100 - ((value - min) / (max - min)) * 100,
-  }));
-}
-
-const toPolylinePoints = (points: Array<{x: number; y: number}>): string =>
-  points.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
-
-/** Hit-strip bounds so each month's click region is centered on its point. */
-function monthBounds(index: number, count: number) {
-  const step = 100 / (count - 1);
-  const left = Math.max(0, (index - 0.5) * step);
-  return {left, width: Math.min(100, (index + 0.5) * step) - left};
-}
-
-// ---------------------------------------------------------------------------
-// KPI TILES
-// ---------------------------------------------------------------------------
-
-interface KpiSpec {
-  icon: typeof UsersIcon;
-  label: string;
-  value: string;
-  delta: string;
-  /** Good-direction coloring: success/error follow the metric's good side. */
-  deltaVariant: 'success' | 'error' | 'neutral';
-  deltaDown: boolean;
-  detail: string;
-}
-
-function KpiTile({kpi}: {kpi: KpiSpec}) {
+function Mark() {
   return (
-    <div style={styles.kpiTile}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={kpi.icon} size="sm" color="secondary" />
-        <Text type="label" size="sm" color="secondary" maxLines={1}>
-          {kpi.label}
-        </Text>
-      </HStack>
-      <span style={styles.kpiValue}>{kpi.value}</span>
-      <div style={styles.kpiDeltaRow}>
-        <Badge
-          variant={kpi.deltaVariant}
-          label={kpi.delta}
-          icon={
-            <Icon
-              icon={kpi.deltaDown ? TrendingDownIcon : TrendingUpIcon}
-              size="xsm"
-              color="inherit"
-            />
-          }
-        />
-        <Text type="supporting" size="sm" color="secondary" maxLines={1}>
-          {kpi.detail}
-        </Text>
-      </div>
-    </div>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="var(--color-on-accent)"><circle cx="7.500" cy="19.500" r="2.300" /><circle cx="14" cy="19.500" r="2.300" /><circle cx="14" cy="13.500" r="2.300" /><circle cx="20.500" cy="19.500" r="2.300" /><circle cx="20.500" cy="13.500" r="2.300" /><circle cx="20.500" cy="7.500" r="2.300" /></g>
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MONTH AXIS + HIT STRIPS (shared by both time-series charts)
-// ---------------------------------------------------------------------------
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, width];
+}
 
-function MonthTicks({months, thin}: {months: MonthRow[]; thin: boolean}) {
-  const count = months.length;
+function Spark({depts, isOn}: {depts: Dept[]; isOn: boolean}) {
+  const line = [sum(depts.map(d => d.start)), ...trail(depts)];
+  const low = Math.min(...line);
+  const high = Math.max(...line);
+  const x = (i: number) => (i / (line.length - 1)) * 58 + 1;
+  const y = (n: number) => 22 - ((n - low) / Math.max(1, high - low)) * 18;
   return (
-    <div style={{position: 'relative', height: 14}} aria-hidden="true">
-      {months.map((month, index) => {
-        // Thin mode keeps every other label anchored on the newest month,
-        // so "Jul" always renders and no two kept labels are adjacent.
-        if (thin && (count - 1 - index) % 2 === 1) {
-          return null;
-        }
-        const x = (index / (count - 1)) * 100;
-        const translate =
-          index === 0 ? '0' : index === count - 1 ? '-100%' : '-50%';
-        return (
-          <span
-            key={month.id}
-            style={{
-              ...styles.axisLabel,
-              position: 'absolute',
-              left: `${x}%`,
-              transform: `translateX(${translate})`,
-            }}>
-            {month.label}
-          </span>
-        );
-      })}
-    </div>
+    <svg viewBox="0 0 62 26" aria-hidden {...stylex.props(s.spark)}>
+      <path d={line.map((n, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join('')} fill="none" stroke={isOn ? 'var(--color-accent)' : 'var(--wa-line)'} strokeWidth="1.750" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={x(line.length - 1)} cy={y(line[line.length - 1])} r="2.600" fill={isOn ? 'var(--color-accent)' : 'var(--wa-line)'} />
+    </svg>
   );
 }
 
-function MonthHitStrips({
-  months,
-  selectedId,
-  onSelect,
-  chartName,
-}: {
-  months: MonthRow[];
-  selectedId: string;
-  onSelect: (id: string) => void;
-  chartName: string;
-}) {
-  const count = months.length;
-  return (
-    <div style={styles.monthHitRow}>
-      {months.map((month, index) => {
-        const bounds = monthBounds(index, count);
-        return (
-          <button
-            key={month.id}
-            type="button"
-            aria-label={`${chartName}: select ${month.full}`}
-            aria-pressed={month.id === selectedId}
-            onClick={() => onSelect(month.id)}
-            style={{
-              ...styles.monthHit,
-              position: 'absolute',
-              insetBlock: 0,
-              left: `${bounds.left}%`,
-              width: `${bounds.width}%`,
-            }}
-          />
-        );
-      })}
-    </div>
-  );
+interface StairsProps {
+  depts: Dept[];
+  from: number;
+  picked: number;
+  onPick: (month: number) => void;
 }
 
-function SelectedMonthBand({index, count}: {index: number; count: number}) {
-  const bounds = monthBounds(index, count);
-  return (
-    <div
-      style={{
-        ...styles.monthBand,
-        left: `${bounds.left}%`,
-        width: `${bounds.width}%`,
-      }}
-    />
-  );
-}
+function Stairs({depts, from, picked, onPick}: StairsProps) {
+  const [attach, width] = useWidth();
+  const isTight = width < 560;
+  const line = trail(depts);
+  const first = from === 0 ? sum(depts.map(d => d.start)) : line[from - 1];
+  const plan = sum(depts.map(d => d.plan));
+  const months = MONTHS.slice(from);
+  const slots = months.length + AHEAD.length;
+  const padStart = isTight ? 34 : 44;
+  const padEnd = isTight ? 30 : 46;
+  const slot = (width - padStart - padEnd) / slots;
+  const top = Math.max(plan, ...line, first) + 1;
+  const low = Math.min(first, ...line.slice(from)) - 1;
+  // Small teams get a shorter chart rather than a stretched one.
+  const H = Math.max(150, Math.min(isTight ? 236 : 304, (top - low) * 18 + 10));
+  const unit = Math.min(18, (H - 10) / (top - low));
+  const y = (n: number) => H - (n - low) * unit;
+  const x = (i: number) => padStart + i * slot;
+  const r = Math.min(6.5, unit * 0.44, slot / 5);
+  const stepSize = [1, 2, 5, 10, 20].find(n => (top - low) / n <= 5) ?? 50;
+  const ticks = Array.from({length: Math.floor(top / stepSize) + 1}, (_, i) => i * stepSize).filter(n => n > low && n <= top);
+  const today = line[line.length - 1];
 
-// ---------------------------------------------------------------------------
-// HEADCOUNT GROWTH — actual line + dashed plan overlay, labeled axes.
-// ---------------------------------------------------------------------------
-
-function HeadcountChart({
-  months,
-  selectedId,
-  onSelectMonth,
-  thinTicks,
-}: {
-  months: MonthRow[];
-  selectedId: string;
-  onSelectMonth: (id: string) => void;
-  thinTicks: boolean;
-}) {
-  const actualPoints = toPlotPoints(months.map(m => m.actual), HC_MIN, HC_MAX);
-  const planPoints = toPlotPoints(months.map(m => m.plan), HC_MIN, HC_MAX);
-  const selectedIndex = Math.max(
-    months.findIndex(m => m.id === selectedId),
-    0,
-  );
-  const selected = months[selectedIndex];
-  const gap = selected.actual - selected.plan;
-
-  return (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={3}>Headcount growth</Heading>
-          </StackItem>
-          <span style={styles.legendItem}>
-            <span style={{...styles.legendSwatch, backgroundColor: VIZ.blue}} />
-            Actual
-          </span>
-          <span style={styles.legendItem}>
-            <span style={styles.legendDash} />
-            FY26 base plan
-          </span>
-        </HStack>
-        <Text type="supporting" size="sm" color="secondary">
-          Month-end active employees vs the 156-seat FY26 plan trajectory
-        </Text>
-        <div style={styles.chartBody}>
-          <div style={styles.yAxisCol} aria-hidden="true">
-            {HC_TICKS.map(tick => (
-              <span key={tick} style={styles.axisLabel}>
-                {tick}
-              </span>
-            ))}
-          </div>
-          <div style={{flex: 1, minWidth: 0}}>
-            <div
-              style={{...styles.plotWrap, height: 190}}
-              role="img"
-              aria-label={`Headcount growth line chart, ${months[0].full} to ${
-                months[months.length - 1].full
-              }. Actual ends at ${HEADCOUNT} employees vs ${LAST.plan} planned.`}>
-              <SelectedMonthBand index={selectedIndex} count={months.length} />
-              <svg
-                style={styles.plotSvg}
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                aria-hidden="true">
-                {HC_TICKS.map(tick => {
-                  const y = 100 - ((tick - HC_MIN) / (HC_MAX - HC_MIN)) * 100;
-                  return (
-                    <line
-                      key={tick}
-                      x1={0}
-                      x2={100}
-                      y1={y}
-                      y2={y}
-                      stroke="var(--color-border)"
-                      strokeWidth={1}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  );
-                })}
-                <polygon
-                  points={`0,100 ${toPolylinePoints(actualPoints)} 100,100`}
-                  fill={VIZ.blue}
-                  opacity={0.08}
-                />
-                <polyline
-                  points={toPolylinePoints(planPoints)}
-                  fill="none"
-                  stroke={VIZ.slate}
-                  strokeWidth={2}
-                  strokeDasharray="6 5"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <polyline
-                  points={toPolylinePoints(actualPoints)}
-                  fill="none"
-                  stroke={VIZ.blue}
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-              {actualPoints.map((point, index) => (
-                <div
-                  key={months[index].id}
-                  style={{
-                    ...styles.pointDot,
-                    left: `${point.x}%`,
-                    top: `${point.y}%`,
-                    ...(index === selectedIndex
-                      ? {width: 10, height: 10}
-                      : null),
-                  }}
-                />
-              ))}
-              <MonthHitStrips
-                months={months}
-                selectedId={selectedId}
-                onSelect={onSelectMonth}
-                chartName="Headcount growth"
-              />
-            </div>
-            <MonthTicks months={months} thin={thinTicks} />
-          </div>
-        </div>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <span style={styles.axisTitle}>
-            Employees · {months[0].full} – {months[months.length - 1].full}
-          </span>
-        </HStack>
-        <div style={styles.readoutRow}>
-          <span style={styles.readoutValue}>{selected.full}</span>
-          <span style={{...styles.readoutValue, color: VIZ.blue}}>
-            {selected.actual} active
-          </span>
-          <Text type="supporting" size="sm" color="secondary">
-            plan {selected.plan}
-          </Text>
-          <Badge
-            variant={gap >= 0 ? 'success' : 'warning'}
-            label={`${formatSigned(gap)} vs plan`}
-          />
-        </div>
-      </VStack>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ATTRITION BY DEPARTMENT — regretted / non-regretted split on a shared
-// 0–10% scale with a dashed company-average marker; clicking a department
-// reveals its named exits.
-// ---------------------------------------------------------------------------
-
-function AttritionRow({
-  dept,
-  isSelected,
-  onSelect,
-}: {
-  dept: DeptAttrition;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const regrettedPct = (dept.regretted / dept.headcount) * 100;
-  const nonRegrettedPct = (dept.nonRegretted / dept.headcount) * 100;
-  const toWidth = (pct: number) => `${(pct / ATTR_SCALE_MAX) * 100}%`;
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(dept.id)}
-      aria-pressed={isSelected}
-      aria-label={`${dept.label}: ${formatPct1(dept.ratePct)} trailing-twelve-month attrition, ${dept.regretted} regretted and ${dept.nonRegretted} non-regretted exits of ${dept.headcount} employees`}
-      style={{...styles.attrRow, ...(isSelected ? styles.attrRowSelected : null)}}>
-      <HStack gap={1} vAlign="center">
-        <span style={{...styles.legendSwatch, backgroundColor: dept.color, borderRadius: '50%', width: 8, height: 8}} />
-        <Text type="label" size="sm" maxLines={1}>
-          {dept.label}
-        </Text>
-      </HStack>
-      <div style={styles.attrTrack}>
-        <div
-          style={{
-            ...styles.attrSegment,
-            insetInlineStart: 0,
-            width: toWidth(regrettedPct),
-            backgroundColor: VIZ.red,
-          }}
-        />
-        <div
-          style={{
-            ...styles.attrSegment,
-            insetInlineStart: toWidth(regrettedPct),
-            width: toWidth(nonRegrettedPct),
-            backgroundColor: VIZ.slate,
-          }}
-        />
-        <div
-          style={{
-            ...styles.attrAvgLine,
-            insetInlineStart: toWidth(ATTRITION_PCT),
-          }}
-        />
-      </div>
-      <span style={{...styles.readoutValue, textAlign: 'end'}}>
-        {formatPct1(dept.ratePct)}
-        <Text type="supporting" size="sm" color="secondary">
-          {` · ${dept.exits}`}
-        </Text>
-      </span>
-    </button>
-  );
-}
-
-function AttritionChart({
-  selectedDeptId,
-  onSelectDept,
-}: {
-  selectedDeptId: string | null;
-  onSelectDept: (id: string) => void;
-}) {
-  const selectedDept = DEPT_ATTRITION.find(d => d.id === selectedDeptId);
-  const selectedExits = selectedDept
-    ? EXITS.filter(exit => exit.deptId === selectedDept.id)
-    : [];
-
-  return (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={3}>Attrition by department</Heading>
-          </StackItem>
-          <span style={styles.legendItem}>
-            <span style={{...styles.legendSwatch, backgroundColor: VIZ.red}} />
-            Regretted
-          </span>
-          <span style={styles.legendItem}>
-            <span style={{...styles.legendSwatch, backgroundColor: VIZ.slate}} />
-            Non-regretted
-          </span>
-          <span style={styles.legendItem}>
-            <span style={styles.legendTick} />
-            Company {formatPct1(ATTRITION_PCT)}
-          </span>
-        </HStack>
-        <Text type="supporting" size="sm" color="secondary">
-          TTM exits over current headcount · {TOTAL_EXITS} exits company-wide
-          ({REGRETTED_EXITS} regretted) · select a department for its exits
-        </Text>
-        <VStack gap={0}>
-          {DEPT_ATTRITION.map(dept => (
-            <AttritionRow
-              key={dept.id}
-              dept={dept}
-              isSelected={dept.id === selectedDeptId}
-              onSelect={onSelectDept}
-            />
-          ))}
-        </VStack>
-        <div style={styles.attrScaleRow} aria-hidden="true">
-          <span />
-          <div style={styles.attrScaleTrack}>
-            {[0, 2.5, 5, 7.5, 10].map(tick => (
-              <span
-                key={tick}
-                style={{
-                  ...styles.attrScaleTick,
-                  insetInlineStart: `${(tick / ATTR_SCALE_MAX) * 100}%`,
-                  ...(tick === 0 ? {transform: 'none'} : null),
-                }}>
-                {tick}%
-              </span>
-            ))}
-          </div>
-          <span style={{...styles.axisTitle, textAlign: 'end'}}>rate · n</span>
-        </div>
-        {selectedDept ? (
-          <div style={styles.readoutRow}>
-            <VStack gap={0} style={{width: '100%'}}>
-              <HStack gap={2} vAlign="center">
-                <Token
-                  size="sm"
-                  color={selectedDept.tokenColor}
-                  label={selectedDept.label}
-                />
-                <StackItem size="fill">
-                  <Text type="label" size="sm">
-                    {selectedDept.exits} exits of {selectedDept.headcount} (
-                    {formatPct1(selectedDept.ratePct)})
-                  </Text>
-                </StackItem>
-                <Button
-                  label="Clear"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onSelectDept(selectedDept.id)}
-                />
-              </HStack>
-              {selectedExits.length === 0 ? (
-                <Text type="supporting" size="sm" color="secondary">
-                  No exits in the trailing twelve months.
-                </Text>
-              ) : (
-                selectedExits.map(exit => (
-                  <div key={exit.name} style={styles.exitRow}>
-                    <Avatar name={exit.name} size="sm" />
-                    <StackItem size="fill" style={{minWidth: 0}}>
-                      <Text type="label" size="sm" maxLines={1}>
-                        {exit.name}
-                        <Text type="supporting" size="sm" color="secondary">
-                          {` · ${exit.role} · ${exit.office}`}
-                        </Text>
-                      </Text>
-                    </StackItem>
-                    <span style={{whiteSpace: 'nowrap', flexShrink: 0}}>
-                      <Text type="supporting" size="sm" color="secondary">
-                        {exit.exitMonth}
-                      </Text>
-                    </span>
-                    <Badge
-                      variant={exit.regretted ? 'error' : 'neutral'}
-                      label={exit.regretted ? 'Regretted' : 'Non-regretted'}
-                    />
-                  </div>
-                ))
-              )}
-            </VStack>
-          </div>
-        ) : null}
-      </VStack>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DIVERSITY SNAPSHOT — three donut cuts of the same 140 people, each with
-// a count + percent legend. SVG circles use the pathLength=100 trick so
-// dash arithmetic stays in percent.
-// ---------------------------------------------------------------------------
-
-function Donut({spec}: {spec: DonutSpec}) {
-  const total = spec.slices.reduce((sum, slice) => sum + slice.count, 0);
-  let offset = 25; // start at 12 o'clock (dash offset runs clockwise here)
-  const arcs = spec.slices.map(slice => {
-    const pct = (slice.count / total) * 100;
-    const arc = {...slice, pct, dashOffset: offset};
-    offset -= pct;
-    return arc;
+  let path = `M${padStart} ${y(first)}`;
+  const people: {key: string; cx: number; cy: number; isOut: boolean; month: number}[] = [];
+  months.forEach((_, i) => {
+    const m = from + i;
+    const before = m === 0 ? first : line[m - 1];
+    const joins = joinsIn(depts, m);
+    const outs = exitsIn(depts, m).length;
+    const mid = x(i) + slot * 0.42;
+    const isBoth = joins > 0 && outs > 0;
+    for (let n = 0; n < joins; n++) people.push({key: `in-${m}-${n}`, cx: mid - (isBoth ? r * 1.25 : 0), cy: y(before + n + 0.5), isOut: false, month: m});
+    for (let n = 0; n < outs; n++) people.push({key: `out-${m}-${n}`, cx: mid + (isBoth ? r * 1.25 : 0), cy: y(before + joins - n - 0.5), isOut: true, month: m});
+    path += `H${mid + (isBoth ? r * 2.6 : r * 1.4)}V${y(line[m])}`;
   });
-  const ariaLabel = `${spec.title} donut: ${spec.slices
-    .map(slice => `${slice.label} ${slice.count}`)
-    .join(', ')} of ${total} employees`;
+  const todayX = x(months.length);
+  path += `H${todayX}`;
 
   return (
-    <div style={styles.donutGroup}>
-      <div style={styles.donutWrap} role="img" aria-label={ariaLabel}>
-        <svg viewBox="0 0 42 42" style={{width: '100%', height: '100%'}}>
-          <circle
-            cx={21}
-            cy={21}
-            r={15.5}
-            fill="none"
-            stroke="var(--color-background-muted)"
-            strokeWidth={6}
-          />
-          {arcs.map(arc => (
-            <circle
-              key={arc.label}
-              cx={21}
-              cy={21}
-              r={15.5}
-              fill="none"
-              stroke={arc.color}
-              strokeWidth={6}
-              pathLength={100}
-              strokeDasharray={`${Math.max(arc.pct - 0.6, 0.4)} ${
-                100 - Math.max(arc.pct - 0.6, 0.4)
-              }`}
-              strokeDashoffset={arc.dashOffset}
+    <div ref={attach} style={{minHeight: H + 30}}>
+      {width > 0 && (
+        <svg height={H + 30} role="group" aria-label={`Headcount from ${first} to ${today}, plan ${plan} by December`} {...stylex.props(s.chart)}>
+          {ticks.map(n => (
+            <g key={n}>
+              <path d={`M${padStart} ${y(n)}H${width - padEnd}`} stroke="var(--wa-grid)" />
+              <text x={padStart - 12} y={y(n) + 4.5} textAnchor="end" {...stylex.props(s.axis)}>{n}</text>
+            </g>
+          ))}
+          <rect x={x(picked - from) - 1} y={0} width={slot} height={H} rx={8} fill="var(--wa-tint)" opacity={0.75} />
+          <path d={`M${todayX} ${y(today)}L${x(slots)} ${y(plan)}`} fill="none" stroke="var(--wa-line)" strokeWidth={2} strokeDasharray="2 6" strokeLinecap="round" />
+          <circle cx={x(slots)} cy={y(plan)} r={4.5} fill="var(--color-background-surface)" stroke="var(--wa-line)" strokeWidth={2} />
+          <text x={x(slots) + 10} y={y(plan) + 5} {...stylex.props(s.end)}>{plan}</text>
+          <path d={path} fill="none" stroke="var(--wa-soft)" strokeWidth={2} strokeLinejoin="round" />
+          {people.map(p => p.isOut ? <circle key={p.key} cx={p.cx} cy={p.cy} r={r - 0.8} fill="var(--color-background-surface)" stroke="var(--wa-out)" strokeWidth={1.75} /> : <circle key={p.key} cx={p.cx} cy={p.cy} r={r} fill="var(--color-accent)" />)}
+          <circle cx={todayX} cy={y(today)} r={4.5} fill="var(--color-text-primary)" />
+          <text x={todayX + (isTight ? 0 : 4)} y={y(today) + 24} textAnchor={isTight ? 'middle' : 'start'} {...stylex.props(s.end)}>{today}{isTight ? '' : ' today'}</text>
+          {[...months, ...AHEAD].map((name, i) => (isTight && i % 3 !== 0 ? null : <text key={i} x={x(i) + (i < months.length ? slot * 0.42 : slot / 2)} y={H + 22} textAnchor="middle" {...stylex.props(s.axis, from + i === picked && s.axisOn)} opacity={i < months.length ? 1 : 0.75}>{name}</text>))}
+          {months.map((_, i) => (
+            <rect
+              key={i}
+              x={x(i)}
+              y={0}
+              width={slot}
+              height={H + 28}
+              rx={8}
+              role="button"
+              tabIndex={0}
+              aria-label={`${LONG[from + i]}: ${joinsIn(depts, from + i)} joined, ${exitsIn(depts, from + i).length} left`}
+              onPointerEnter={() => onPick(from + i)}
+              onClick={() => onPick(from + i)}
+              onFocus={() => onPick(from + i)}
+              {...stylex.props(s.band)}
             />
           ))}
         </svg>
-        <div style={styles.donutCenter}>
-          <span style={styles.donutValue}>{total}</span>
-          <span style={styles.axisLabel}>{spec.title}</span>
-        </div>
-      </div>
-      <div style={styles.donutLegend}>
-        {arcs.map(arc => (
-          <span key={arc.label} style={styles.legendItem}>
-            <span
-              style={{...styles.legendSwatch, backgroundColor: arc.color}}
-            />
-            <span
-              style={{
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}>
-              {arc.label}
-            </span>
-            <span
-              style={{
-                ...styles.numeric,
-                color: 'var(--color-text-primary)',
-                fontWeight: 600,
-              }}>
-              {arc.count}
-            </span>
-            <span style={styles.numeric}>{arc.pct.toFixed(1)}%</span>
-          </span>
-        ))}
-      </div>
+      )}
     </div>
   );
 }
 
-function DiversityCard() {
+function Crowd({count, color, isEnd, extra = 0}: {count: number; color: string; isEnd: boolean; extra?: number}) {
   return (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={3}>Diversity snapshot</Heading>
-          </StackItem>
-          <Badge variant="neutral" label="140 employees" />
-        </HStack>
-        <Text type="supporting" size="sm" color="secondary">
-          Self-reported as of Jul 1, 2026 · every cut sums to the same 140
-          active employees
-        </Text>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 'var(--spacing-4)',
-            rowGap: 'var(--spacing-3)',
-          }}>
-          {DONUTS.map(spec => (
-            <Donut key={spec.id} spec={spec} />
-          ))}
-        </div>
-      </VStack>
-    </Card>
+    <span aria-hidden {...stylex.props(s.crowd, isEnd && s.crowdEnd)}>
+      {Array.from({length: count + extra}, (_, i) => <span key={i} {...stylex.props(s.dot)} style={{backgroundColor: i < count ? color : 'var(--wa-nb)'}} />)}
+    </span>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAYROLL COST TREND — stacked area (base / bonus / benefits / employer
-// taxes) with a toggleable series legend and a pinned month readout.
-// Hidden series are removed from the stack, so visible layers re-seat on
-// the baseline and the chart stays honest.
-// ---------------------------------------------------------------------------
-
-function PayrollChart({
-  months,
-  selectedId,
-  onSelectMonth,
-  thinTicks,
-}: {
-  months: MonthRow[];
-  selectedId: string;
-  onSelectMonth: (id: string) => void;
-  thinTicks: boolean;
-}) {
-  const [hidden, setHidden] = useState<ReadonlySet<PayrollSeries['id']>>(
-    new Set(),
-  );
-  const visibleSeries = PAYROLL_SERIES.filter(
-    series => !hidden.has(series.id),
-  );
-
-  const toggleSeries = (id: PayrollSeries['id']) => {
-    setHidden(previous => {
-      const next = new Set(previous);
-      if (next.has(id)) {
-        next.delete(id);
-      } else if (next.size < PAYROLL_SERIES.length - 1) {
-        next.add(id); // keep at least one series visible
-      }
-      return next;
-    });
-  };
-
-  // Cumulative stack tops per visible series, bottom-up.
-  const layers = useMemo(() => {
-    const running = months.map(() => 0);
-    return visibleSeries.map(series => {
-      const bottoms = [...running];
-      months.forEach((month, index) => {
-        running[index] += series.valueK(month);
-      });
-      const tops = [...running];
-      const topPoints = toPlotPoints(tops, 0, PAYROLL_MAX_K);
-      const bottomPoints = toPlotPoints(bottoms, 0, PAYROLL_MAX_K).reverse();
-      const polygon = [...topPoints, ...bottomPoints];
-      return {series, topPoints, polygon};
-    });
-  }, [months, hidden]); // `hidden` fully determines visibleSeries
-
-  const selectedIndex = Math.max(
-    months.findIndex(m => m.id === selectedId),
-    0,
-  );
-  const selected = months[selectedIndex];
-  const selectedVisibleTotalK = visibleSeries.reduce(
-    (sum, series) => sum + series.valueK(selected),
-    0,
-  );
-
+function RateRow({name, rate, most, mean, isHot}: {name: string; rate: number; most: number; mean: number; isHot: boolean}) {
   return (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={3}>Payroll cost trend</Heading>
-          </StackItem>
-          {PAYROLL_SERIES.map(series => {
-            const isHidden = hidden.has(series.id);
-            return (
-              <button
-                key={series.id}
-                type="button"
-                onClick={() => toggleSeries(series.id)}
-                aria-pressed={!isHidden}
-                aria-label={`${isHidden ? 'Show' : 'Hide'} ${series.label}`}
-                style={{
-                  ...styles.legendToggle,
-                  ...(isHidden ? styles.legendToggleOff : null),
-                }}>
-                <span
-                  style={{
-                    ...styles.legendSwatch,
-                    backgroundColor: series.color,
-                    opacity: isHidden ? 0.35 : 1,
-                  }}
-                />
-                {series.label}
-              </button>
-            );
-          })}
-        </HStack>
-        <Text type="supporting" size="sm" color="secondary">
-          Monthly gross cost, USD · Jul runs {formatK(PAYROLL_NOW_K)}/mo (
-          {formatK(Math.round(COST_PER_EMPLOYEE_K * 10) / 10)} per employee)
-        </Text>
-        <div style={styles.chartBody}>
-          <div style={styles.yAxisCol} aria-hidden="true">
-            {PAYROLL_TICKS_K.map(tick => (
-              <span key={tick} style={styles.axisLabel}>
-                {tick === 0 ? '$0' : `$${(tick / 1000).toFixed(1)}M`}
-              </span>
-            ))}
-          </div>
-          <div style={{flex: 1, minWidth: 0}}>
-            <div
-              style={{...styles.plotWrap, height: 190}}
-              role="img"
-              aria-label={`Payroll cost stacked area chart, ${
-                months[0].full
-              } to ${months[months.length - 1].full}. July total ${formatK(
-                PAYROLL_NOW_K,
-              )} per month across base, bonus, benefits, and employer taxes.`}>
-              <SelectedMonthBand index={selectedIndex} count={months.length} />
-              <svg
-                style={styles.plotSvg}
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                aria-hidden="true">
-                {PAYROLL_TICKS_K.map(tick => {
-                  const y = 100 - (tick / PAYROLL_MAX_K) * 100;
-                  return (
-                    <line
-                      key={tick}
-                      x1={0}
-                      x2={100}
-                      y1={y}
-                      y2={y}
-                      stroke="var(--color-border)"
-                      strokeWidth={1}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  );
-                })}
-                {layers.map(layer => (
-                  <g key={layer.series.id}>
-                    <polygon
-                      points={toPolylinePoints(layer.polygon)}
-                      fill={layer.series.color}
-                      opacity={0.55}
-                    />
-                    <polyline
-                      points={toPolylinePoints(layer.topPoints)}
-                      fill="none"
-                      stroke={layer.series.color}
-                      strokeWidth={1.5}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </g>
-                ))}
-              </svg>
-              <MonthHitStrips
-                months={months}
-                selectedId={selectedId}
-                onSelect={onSelectMonth}
-                chartName="Payroll cost trend"
-              />
-            </div>
-            <MonthTicks months={months} thin={thinTicks} />
-          </div>
-        </div>
-        <div style={styles.readoutRow}>
-          <span style={styles.readoutValue}>{selected.full}</span>
-          {visibleSeries.map(series => (
-            <span key={series.id} style={styles.legendItem}>
-              <span
-                style={{
-                  ...styles.legendSwatch,
-                  backgroundColor: series.color,
-                }}
-              />
-              {series.label}{' '}
-              <span style={styles.readoutValue}>
-                {formatK(series.valueK(selected))}
-              </span>
-            </span>
-          ))}
-          <StackItem size="fill" />
-          <span style={styles.readoutValue}>
-            {hidden.size > 0 ? 'Shown ' : 'Total '}
-            {formatK(selectedVisibleTotalK)}
-          </span>
-        </div>
-      </VStack>
-    </Card>
+    <li {...stylex.props(s.bar)}>
+      <span {...stylex.props(s.barName)}>{name}</span>
+      <span {...stylex.props(s.barTrack)}>
+        <span {...stylex.props(s.barFill, isHot && s.barHot)} style={{width: `${(rate / most) * 100}%`}} />
+        <span {...stylex.props(s.barMean)} style={{left: `${(mean / most) * 100}%`}} />
+      </span>
+      <span {...stylex.props(s.barValue)}>{percent(rate)}</span>
+    </li>
   );
 }
 
-// ---------------------------------------------------------------------------
-// INSIGHTS RAIL — three generated-insight cards, each citing its metric.
-// ---------------------------------------------------------------------------
-
-function InsightCard({insight}: {insight: Insight}) {
+function PayRow({name, gap}: {name: string; gap: number}) {
+  const isLow = gap <= -4;
+  const at = 50 + (gap / 12) * 50;
+  const ink = isLow ? 'var(--wa-out)' : 'var(--color-accent)';
   return (
-    <div
-      style={{
-        ...styles.insightCard,
-        ...styles.insightAccent,
-        borderInlineStartColor: insight.accent,
-      }}>
-      <HStack gap={2} vAlign="center">
-        <StatusDot variant={insight.tone} label={`${insight.tone} insight`} />
-        <StackItem size="fill">
-          <Text type="label" size="sm">
-            {insight.title}
-          </Text>
-        </StackItem>
-      </HStack>
-      <Text type="supporting" size="sm" color="secondary">
-        {insight.body}
-      </Text>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={insight.icon} size="xsm" color="secondary" />
-        <Text type="supporting" size="sm" color="secondary">
-          Cites
-        </Text>
-        <Badge variant="info" label={insight.cites} />
-      </HStack>
-      <Text type="supporting" size="sm" color="secondary">
-        {insight.footer}
-      </Text>
-    </div>
+    <li {...stylex.props(s.bar)}>
+      <span {...stylex.props(s.barName)}>{name}</span>
+      <span {...stylex.props(s.payLane)}>
+        <span {...stylex.props(s.payLine)} />
+        <span {...stylex.props(s.payMid)} />
+        <span {...stylex.props(s.payGap)} style={{left: `${Math.min(50, at)}%`, width: `${Math.abs(at - 50)}%`, backgroundColor: ink, opacity: 0.35}} />
+        <span {...stylex.props(s.payDot)} style={{left: `${at}%`, backgroundColor: ink}} />
+      </span>
+      <span {...stylex.props(s.barValue, isLow && s.hot)}>{signed(Math.round(gap))}%</span>
+    </li>
   );
 }
 
-function InsightsSection({isInline}: {isInline: boolean}) {
-  return (
-    <VStack gap={3} style={isInline ? undefined : {padding: 0}}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={SparklesIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <Heading level={2}>Generated insights</Heading>
-        </StackItem>
-        <Badge variant="neutral" label={`${INSIGHTS.length}`} />
-      </HStack>
-      <Text type="supporting" size="sm" color="secondary">
-        Rule-based findings recomputed nightly from the same fixtures the
-        charts read — every figure below appears on this page.
-      </Text>
-      {INSIGHTS.map(insight => (
-        <InsightCard key={insight.id} insight={insight} />
-      ))}
-      <Divider />
-      <HStack gap={2} vAlign="center">
-        <Icon icon={InfoIcon} size="sm" color="secondary" />
-        <Text type="supporting" size="sm" color="secondary">
-          Ava Lindqvist and Ken Tanaka are mid-onboarding and counted in the
-          140 active headcount; their first full payroll posts Jul 31.
-        </Text>
-      </HStack>
-    </VStack>
-  );
-}
+// ============= PAGE =============
 
-// ---------------------------------------------------------------------------
-// PAGE — KPI row derived from the same module-scope tables as the charts.
-// ---------------------------------------------------------------------------
+const headOf = (d: Dept) => trail([d])[11];
+const payOf = (d: Dept) => sum(d.mix.map((m, i) => sum(m) * d.pay[i])) / headOf(d);
 
-const KPIS: KpiSpec[] = [
-  {
-    icon: UsersIcon,
-    label: 'Headcount',
-    value: `${HEADCOUNT}`,
-    delta: `${formatSigned(HEADCOUNT_QOQ)} QoQ`,
-    deltaVariant: 'success',
-    deltaDown: false,
-    detail: `vs plan ${LAST.plan} · 2 in onboarding`,
-  },
-  {
-    icon: UserMinusIcon,
-    label: 'Attrition (TTM)',
-    value: `${ATTRITION_PCT.toFixed(1)}%`,
-    // Good-direction coloring: attrition falling is good, so the down
-    // arrow pairs with a success badge.
-    delta: `${(ATTRITION_PCT - ATTRITION_PRIOR_PCT).toFixed(1).replace('-', '−')} pp`,
-    deltaVariant: 'success',
-    deltaDown: true,
-    detail: `${TOTAL_EXITS} exits / ${AVG_HEADCOUNT.toFixed(1)} avg · ${REGRETTED_EXITS} regretted`,
-  },
-  {
-    icon: CalendarClockIcon,
-    label: 'Time to hire',
-    value: `${TIME_TO_HIRE_DAYS}d`,
-    delta: `${formatSigned(TIME_TO_HIRE_DAYS - TIME_TO_HIRE_PRIOR, 'd')} QoQ`,
-    deltaVariant: 'success',
-    deltaDown: true,
-    detail: `open → accept · ${OFFERS_OUT} offers out`,
-  },
-  {
-    icon: WalletIcon,
-    label: 'Payroll cost',
-    value: `${formatK(PAYROLL_NOW_K)}/mo`,
-    // Neutral: growth here is headcount-driven, not good or bad by itself.
-    delta: `+${PAYROLL_QOQ_PCT.toFixed(1)}% QoQ`,
-    deltaVariant: 'neutral',
-    deltaDown: false,
-    detail: `tracks +${HEADCOUNT_QOQ_PCT.toFixed(1)}% headcount`,
-  },
-];
+export default function WorkforceAnalytics() {
+  const hasRail = useMediaQuery('(min-width: 1000px)');
+  const isSmall = useMediaQuery('(max-width: 759px)');
+  const [deptId, setDeptId] = useState('all');
+  const [span, setSpan] = useState('12');
+  const [picked, setPicked] = useState(11);
 
-export default function WorkforceAnalyticsTemplate() {
-  const [range, setRange] = useState<'12m' | '6m'>('12m');
-  const [selectedMonthId, setSelectedMonthId] = useState(LAST.id);
-  const [selectedDeptId, setSelectedDeptId] = useState<string | null>('gtm');
-  const [announcement, setAnnouncement] = useState('');
+  const one = DEPTS.find(d => d.id === deptId);
+  const depts = one ? [one] : DEPTS;
+  const from = span === '6' ? 6 : 0;
+  const line = trail(depts);
+  const now = line[11];
+  const plan = sum(depts.map(d => d.plan));
+  const gained = now - line[8];
+  const gone = depts.flatMap(d => d.exits).filter(e => e.month >= from);
+  const lost = gone.filter(e => e.isLoss).length;
+  const rate = leaving(depts, from);
+  const allRate = leaving(DEPTS, from);
+  const cost = sum(depts.map(d => headOf(d) * d.cost));
+  const mix = LEVELS.map((_, i) => [0, 1, 2].map(k => sum(depts.map(d => d.mix[i][k]))));
+  const women = sum(mix.map(m => m[0]));
+  const topWomen = mix[0][0];
+  const topAll = sum(mix[0]);
+  const month = Math.max(picked, from);
+  const joined = joinsIn(depts, month);
+  const left = exitsIn(depts, month);
+  const byRate = [...DEPTS].sort((a, b) => leaving([b], from) - leaving([a], from));
+  const most = Math.max(...byRate.map(d => leaving([d], from)), 1);
+  const lowPay = one ? LEVELS.filter((_, i) => one.pay[i] <= -4) : DEPTS.filter(d => payOf(d) <= -4).map(d => d.name);
 
-  const isPanelHidden = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  const months = range === '12m' ? MONTHS : MONTHS.slice(6);
-  // Keep the cross-chart selection valid when the range narrows.
-  const effectiveMonthId = months.some(m => m.id === selectedMonthId)
-    ? selectedMonthId
-    : LAST.id;
-
-  const handleSelectMonth = (id: string) => {
-    setSelectedMonthId(id);
-    const month = MONTHS.find(m => m.id === id);
-    setAnnouncement(
-      month ? `${month.full} selected in both trend charts` : '',
-    );
+  const download = () => {
+    const rows = [['Department', 'Month', 'Joined', 'Left', 'Headcount'], ...depts.flatMap(d => MONTHS.map((m, i) => [d.name, `${m} ${i < 5 ? 2025 : 2026}`, d.joins[i], exitsIn([d], i).length, trail([d])[i]]).slice(from))];
+    const url = URL.createObjectURL(new Blob([rows.map(r => r.join(',')).join('\n')], {type: 'text/csv'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'kestrel-workforce.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
-
-  const handleSelectDept = (id: string) => {
-    setSelectedDeptId(previous => (previous === id ? null : id));
-    const dept = DEPT_ATTRITION.find(d => d.id === id);
-    setAnnouncement(
-      dept && selectedDeptId !== id
-        ? `Showing ${dept.exits} ${dept.label} exits`
-        : 'Department filter cleared',
-    );
-  };
-
-  const handleRange = (value: string) => {
-    setRange(value === '6m' ? '6m' : '12m');
-  };
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Heading level={1}>Workforce analytics</Heading>
-            <Text type="supporting" size="sm" color="secondary">
-              Kestrel Labs · 140 employees · TTM Aug 2025 – Jul 2026 · as of
-              Jul 3, 2026
-            </Text>
-          </VStack>
-        </StackItem>
-        <SegmentedControl
-          value={range}
-          onChange={handleRange}
-          label="Trend range"
-          size={isCompact ? 'lg' : 'md'}>
-          <SegmentedControlItem value="12m" label="12 mo" />
-          <SegmentedControlItem value="6m" label="6 mo" />
-        </SegmentedControl>
-        <Button
-          label="Export"
-          variant="secondary"
-          size={isCompact ? 'lg' : 'md'}
-          icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={2} xstyle={s.brand}>Workforce</Heading>
+              <span {...stylex.props(s.gap)} />
+              <SegmentedControl label="Time span" value={span} onChange={setSpan}>
+                <SegmentedControlItem value="6" label={isSmall ? '6 mo' : '6 months'} />
+                <SegmentedControlItem value="12" label={isSmall ? '12 mo' : '12 months'} />
+              </SegmentedControl>
+              <Button label="Download" variant="ghost" isIconOnly={isSmall} icon={<Icon icon={DownloadIcon} size="sm" />} onClick={download} />
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasRail ? (
+            <LayoutPanel hasDivider width={252} padding={0} label="Departments">
+              <ul {...stylex.props(s.rail)}>
+                {[{id: 'all', name: 'Everyone', list: DEPTS}, ...DEPTS.map(d => ({id: d.id, name: d.name, list: [d]}))].map(row => {
+                  const isOn = row.id === deptId;
+                  const count = trail(row.list)[11];
+                  return (
+                    <li key={row.id}>
+                      <button type="button" aria-pressed={isOn} onClick={() => setDeptId(row.id)} {...stylex.props(s.dept, isOn && s.deptOn)}>
+                        <span style={{minWidth: 0}}><span {...stylex.props(s.deptName)}>{row.name}</span><span {...stylex.props(s.deptNote)}>{plural(count, 'person', 'people')}</span></span>
+                        <Spark depts={row.list} isOn={isOn} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </LayoutPanel>
+          ) : undefined
+        }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentScroll}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              <VStack gap={4}>
-                <Grid columns={{minWidth: 240, repeat: 'fit'}} gap={3}>
-                  {KPIS.map(kpi => (
-                    <KpiTile key={kpi.label} kpi={kpi} />
+            <div {...stylex.props(s.page)}>
+              {!hasRail && <div style={{marginBlockEnd: 16}}><Selector label="Department" isLabelHidden width="100%" value={deptId} onChange={setDeptId} options={[{value: 'all', label: 'Everyone'}, ...DEPTS.map(d => ({value: d.id, label: d.name}))]} /></div>}
+              <h1 {...stylex.props(s.title)}>{one ? one.headline : 'Kestrel is growing, but Sales keeps losing people'}</h1>
+              <dl {...stylex.props(s.stats)}>
+                <div {...stylex.props(s.stat)}><dt {...stylex.props(s.statNote)}>people, {gained === 0 ? 'same as April' : `${signed(gained)} since April`}</dt><dd {...stylex.props(s.statValue)}>{now}</dd></div>
+                <div {...stylex.props(s.stat)}><dt {...stylex.props(s.statNote)}>leave in a year</dt><dd {...stylex.props(s.statValue)}>{percent(rate)}</dd></div>
+                <div {...stylex.props(s.stat)}><dt {...stylex.props(s.statNote)}>women</dt><dd {...stylex.props(s.statValue)}>{Math.round((women / now) * 100)}%</dd></div>
+                <div {...stylex.props(s.stat)}><dt {...stylex.props(s.statNote)}>pay a month</dt><dd {...stylex.props(s.statValue)}>{cost >= 1000 ? `$${(cost / 1000).toFixed(2)}M` : `$${Math.round(cost)}K`}</dd></div>
+              </dl>
+
+              <section {...stylex.props(s.card, s.hero)}>
+                <div {...stylex.props(s.cardTop)}>
+                  <h2 {...stylex.props(s.h2)}>{plan - now === 0 ? 'At plan' : `${plan - now} more to hire by December`}</h2>
+                  <span {...stylex.props(s.keys)}>
+                    <span {...stylex.props(s.key)}><span {...stylex.props(s.dot)} style={{backgroundColor: 'var(--color-accent)'}} />Joined</span>
+                    <span {...stylex.props(s.key)}><span {...stylex.props(s.dot, s.dotOut)} />Left</span>
+                  </span>
+                  <span {...stylex.props(s.readout)}>{LONG[month]}: {joined === 0 ? 'nobody' : joined} joined, {left.length === 0 ? 'nobody left' : `${left.map(e => e.name).join(' and ')} left`}</span>
+                </div>
+                <Stairs depts={depts} from={from} picked={month} onPick={setPicked} />
+              </section>
+
+              <div {...stylex.props(s.trio)}>
+                <section {...stylex.props(s.card)}>
+                  <h2 {...stylex.props(s.h2)}>{gone.length === 0 ? 'Nobody left' : `${plural(gone.length, 'person', 'people')} left`}</h2>
+                  <p {...stylex.props(s.lead)}>{gone.length === 0 ? `The company average is ${percent(allRate)} a year.` : lost === 0 ? 'None were people we tried to keep.' : `We tried to keep ${lost} of them.`}</p>
+                  {one && gone.length > 0 ? (
+                    <ul {...stylex.props(s.rows)}>
+                      {gone.map(e => (
+                        <li key={e.name} {...stylex.props(s.exit)}>
+                          <span {...stylex.props(s.dot, !e.isLoss && s.dotOut)} style={e.isLoss ? {backgroundColor: 'var(--wa-out)'} : undefined} />
+                          <span><span {...stylex.props(s.exitName)}>{e.name}</span><span {...stylex.props(s.quiet)}>{e.role}, {LONG[e.month]}</span></span>
+                          <span>{e.why}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <>
+                      <ul {...stylex.props(s.rows)}>
+                        {byRate.map(d => {
+                          const its = leaving([d], from);
+                          const isHot = one ? d.id === one.id : its > allRate * 1.4;
+                          return (
+                            <RateRow key={d.id} name={d.name} rate={its} most={most} mean={allRate} isHot={isHot} />
+                          );
+                        })}
+                      </ul>
+                      <p {...stylex.props(s.quiet)} style={{marginBlockStart: 10}}>The dashed line is the company, at {percent(allRate)} a year.</p>
+                    </>
+                  )}
+                </section>
+
+                <section {...stylex.props(s.card)}>
+                  <h2 {...stylex.props(s.h2)}>{topWomen} of {topAll} {topAll === 1 ? 'director is a woman' : topWomen === 1 ? 'directors is a woman' : 'directors are women'}</h2>
+                  <p {...stylex.props(s.lead)}>{women} of {now} across every level.</p>
+                  <div {...stylex.props(s.mixEnds)}><span style={{textAlign: 'end'}}>Women</span><span>Men</span></div>
+                  {mix.map((m, i) => (
+                    <div key={LEVELS[i]} {...stylex.props(s.mixRow)}>
+                      <span {...stylex.props(s.mixName)}><span>{m[0]}</span><span>{LEVELS[i]}</span><span>{m[1]}</span></span>
+                      <Crowd count={m[0]} color="var(--color-accent)" isEnd />
+                      <Crowd count={m[1]} extra={m[2]} color="var(--wa-men)" isEnd={false} />
+                    </div>
                   ))}
-                </Grid>
-                <Grid columns={{minWidth: 430, repeat: 'fit'}} gap={3}>
-                  <HeadcountChart
-                    months={months}
-                    selectedId={effectiveMonthId}
-                    onSelectMonth={handleSelectMonth}
-                    thinTicks={isCompact && range === '12m'}
-                  />
-                  <AttritionChart
-                    selectedDeptId={selectedDeptId}
-                    onSelectDept={handleSelectDept}
-                  />
-                  <DiversityCard />
-                  <PayrollChart
-                    months={months}
-                    selectedId={effectiveMonthId}
-                    onSelectMonth={handleSelectMonth}
-                    thinTicks={isCompact && range === '12m'}
-                  />
-                </Grid>
-                {isPanelHidden ? (
-                  <>
-                    <Divider />
-                    <InsightsSection isInline />
-                  </>
-                ) : null}
-              </VStack>
+                  {sum(mix.map(m => m[2])) > 0 && <p {...stylex.props(s.quiet)} style={{marginBlockStart: 8, display: 'flex', alignItems: 'center', gap: 6}}><span {...stylex.props(s.dot)} style={{backgroundColor: 'var(--wa-nb)'}} />{plural(sum(mix.map(m => m[2])), 'person is', 'people are')} nonbinary</p>}
+                </section>
+
+                <section {...stylex.props(s.card)}>
+                  <h2 {...stylex.props(s.h2)}>{lowPay.length === 0 ? 'Pay keeps up with the market' : `${lowPay.length} ${one ? (lowPay.length === 1 ? 'level is' : 'levels are') : lowPay.length === 1 ? 'department is' : 'departments are'} paid too little`}</h2>
+                  <p {...stylex.props(s.lead)}>Against the middle of the market for the same jobs.</p>
+                  <ul {...stylex.props(s.rows)}>
+                    {one ? LEVELS.map((name, i) => <PayRow key={name} name={name} gap={one.pay[i]} />) : [...DEPTS].sort((a, b) => payOf(a) - payOf(b)).map(d => <PayRow key={d.id} name={d.name} gap={payOf(d)} />)}
+                  </ul>
+                  <div {...stylex.props(s.payEnds)} aria-hidden><span /><span {...stylex.props(s.payEndsIn)}><span>-12%</span><span>Market</span><span>+12%</span></span><span /></div>
+                </section>
+              </div>
             </div>
           </LayoutContent>
-        }
-        end={
-          isPanelHidden ? undefined : (
-            <LayoutPanel
-              width={320}
-              padding={0}
-              hasDivider
-              label="Generated insights">
-              <div style={styles.railScroll}>
-                <InsightsSection isInline={false} />
-              </div>
-            </LayoutPanel>
-          )
         }
       />
     </div>

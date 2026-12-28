@@ -3,1471 +3,608 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Marcus Webb's (Platform lead,
- *   Engineering, SF HQ) employee record at Kestrel Labs (140-person
- *   platform company), pinned to Wednesday, Jul 8, 2026: the Jun 30
- *   semi-monthly paycheck ($8,750.00 gross, $5,348.40 net after an
- *   itemized $3,401.60 of deductions), YTD figures that are exactly 12
- *   pay periods of those numbers ($105,000.00 gross / $64,180.80 net),
- *   PTO banks whose available/used/scheduled days reconcile with the
- *   one approved Aug 3–7 trip, a benefits enrollment (Kestrel Gold PPO,
- *   Dental + Vision bundle, 6% 401k with 4% match where $525.00 =
- *   6% x $8,750.00), two open tasks + one done, a 6-person org slice
- *   (manager Priya Raman + 5 reports incl. new hire Ava Lindqvist who
- *   starts Jul 20), and two company announcements. No clocks, no
- *   Math.random(), no network media; every repeated figure is derived
- *   from these module-scope tables so the panels reconcile by
- *   construction.
- * @output Employee Self-Service Home — the employee-facing hub of the
- *   Kestrel Labs workforce platform. Greeting header with a
- *   next-payday countdown chip (Jul 15, in 7 days), a quick-actions
- *   row (request time off, view paystub, refer a friend with the
- *   $2,500 bonus note), a my-pay Card (last net pay with an itemized
- *   deduction breakdown toggle, view-statement link, YTD gross/net), a
- *   time-off Card (vacation + sick balances with ProgressBars, request
- *   button, approved Aug 3–7 trip chip), a my-benefits strip (medical
- *   plan, dental+vision, 401k contribution with an inline quick-change
- *   editor that recomputes the per-paycheck deferral), and a company
- *   announcements feed (2 posts with working like toggles). The
- *   320px end rail holds tasks-for-you (sign the handbook, security
- *   training — due chips, one completable in place) and the org strip
- *   (manager + reports avatars, new-hire start chip).
- * @position Page template; emitted by `astryx template workforce-employee-home`
+ * Kestrel Home: the page an employee opens in the morning.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (greeting, identity line, payday countdown chip, settings)
- *   | content (quick actions, pay / time-off Card Grid, benefits strip,
- *     announcements — one vertical scroller)
- *   | end panel 320 (tasks-for-you + org strip, scrolls independently).
+ * Frame: LayoutHeader 56 (mark, date, profile) | LayoutContent (a dawn
+ * banner with the greeting and four shortcuts, then two columns: what needs
+ * you and the days ahead on the left, the last paycheck and the team on the
+ * right).
  *
- * Container policy: employee-home hub archetype — the pay, time-off,
- *   and benefits summary widgets are genuine glanceable Cards; the page
- *   chrome, the end rail, quick-action tiles, task rows, org rows, and
- *   announcement posts are frame-first styled bordered divs, not Cards.
- *
- * Color policy: token-pure everywhere; the only literals are
- *   `light-dark()` accent-tint pairs (payday chip, approved-trip chip,
- *   benefit icon wells, due chips) following the repo-standard
- *   data-viz fallback pattern — the demo does not inject
- *   `--color-data-categorical-*`. No scheme-locked surfaces.
+ * The days ahead are the time off form. Tap a first and a last day and the
+ * balance, the holiday and who else is out answer right there.
  *
  * Responsive contract:
- * - > 1180px: full frame with the 320px tasks/org rail on the end edge.
- * - <= 1180px: the rail drops; tasks and org render inline below the
- *   announcements feed in the main scroller.
- * - Summary Grid minWidth 340 (align start so the shorter card never
- *   shows a stretched void) — pay + time-off side by side wide, stacked
- *   below ~760px; benefits strip segments wrap at the same point;
- *   quick-action tiles wrap 3 -> 2 -> 1 via Grid minWidth 220 auto-fit.
- * - <= 860px: the greeting header wraps (payday chip + settings drop
- *   below the greeting) instead of clipping.
- * - Main content and the rail scroll independently (`minHeight: 0`
- *   down each flex chain).
+ * - >=1000px: two columns, 1fr and 356.
+ * - <1000px: one column, paycheck after the days ahead.
+ * - <640px: shortcuts become a two by two grid.
+ *
+ * Fixture policy: Marcus Webb on Wednesday, July 8, 2026. Fixed pay and dates.
  */
 
 import {useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CalendarDaysIcon,
-  CalendarPlusIcon,
-  CheckCircle2Icon,
-  FileSignatureIcon,
-  GiftIcon,
-  HeartPulseIcon,
-  MegaphoneIcon,
-  PiggyBankIcon,
-  PlaneIcon,
-  ReceiptIcon,
-  SettingsIcon,
-  ShieldCheckIcon,
-  SmileIcon,
-  ThumbsUpIcon,
-  UsersIcon,
-  WalletIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Link} from '@astryxdesign/core/Link';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Token} from '@astryxdesign/core/Token';
-import {useToast} from '@astryxdesign/core/Toast';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon, type IconType} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
+import {CheckIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, HeartIcon, PalmtreeIcon, PiggyBankIcon, UserPlusIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// ACCENT TINTS — categorical tokens are not injected by the demo, so every
-// use carries the repo-standard `light-dark()` fallback pair (copied from
-// calendar-month-grid.tsx).
-// ---------------------------------------------------------------------------
+// ============= PAY =============
 
-const TINT = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
+const GROSS = 8750;
+const usd = (n: number, digits = 2) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits});
+const cents = (n: number) => Math.round(n * 100) / 100;
 
-const TINT_WELL = {
-  blue: 'light-dark(rgba(1, 113, 227, 0.10), rgba(76, 158, 255, 0.16))',
-  green: 'light-dark(rgba(11, 153, 31, 0.10), rgba(52, 199, 89, 0.16))',
-  orange: 'light-dark(rgba(235, 110, 0, 0.10), rgba(255, 147, 48, 0.16))',
-  purple: 'light-dark(rgba(107, 30, 253, 0.08), rgba(157, 107, 255, 0.16))',
-  teal: 'light-dark(rgba(14, 126, 139, 0.10), rgba(51, 184, 199, 0.16))',
-} as const;
-
-type TintName = keyof typeof TINT;
-
-// ---------------------------------------------------------------------------
-// FIXTURES — Marcus Webb's employee record, pinned to Wed Jul 8, 2026.
-// Semi-monthly payroll (15th + last day). Every figure that repeats across
-// panels is derived from these tables so the page reconciles by construction.
-// ---------------------------------------------------------------------------
-
-const VIEWER = {
-  name: 'Marcus Webb',
-  role: 'Platform lead',
-  department: 'Engineering',
-  office: 'SF HQ',
-  managerName: 'Priya Raman',
-  managerRole: 'VP Engineering',
-} as const;
-
-const TODAY_LABEL = 'Wednesday, July 8, 2026';
-
-const PAYDAY = {
-  date: 'Jul 15, 2026',
-  daysAway: 7,
-  schedule: 'Semi-monthly · 15th and last business day',
-} as const;
-
-/** Semi-monthly gross: $210,000 / 24 pay periods. */
-const PER_PERIOD_GROSS = 8750;
-
-interface PayDeduction {
+interface Slice {
   id: string;
-  label: string;
-  amount: number;
-  kind: 'pretax' | 'tax' | 'posttax';
-}
-
-/** Jun 30 paycheck deductions; sum = 3,401.60 -> net 5,348.40. */
-const LAST_PAY_DEDUCTIONS: PayDeduction[] = [
-  {id: '401k', label: '401(k) deferral (6%)', amount: 525.0, kind: 'pretax'},
-  {id: 'medical', label: 'Medical — Kestrel Gold PPO', amount: 118.5, kind: 'pretax'},
-  {id: 'dental', label: 'Dental + Vision bundle', amount: 13.7, kind: 'pretax'},
-  {id: 'fed', label: 'Federal income tax', amount: 1486.2, kind: 'tax'},
-  {id: 'ca', label: 'CA state income tax', amount: 610.4, kind: 'tax'},
-  {id: 'fica', label: 'Social Security + Medicare', amount: 647.8, kind: 'tax'},
-];
-
-const LAST_PAY_TOTAL_DEDUCTIONS = LAST_PAY_DEDUCTIONS.reduce(
-  (sum, d) => sum + d.amount,
-  0,
-);
-
-const LAST_PAY = {
-  statementId: 'PAY-2026-0630-MW',
-  payDate: 'Jun 30, 2026',
-  periodLabel: 'Jun 16 – Jun 30, 2026',
-  gross: PER_PERIOD_GROSS,
-  net: PER_PERIOD_GROSS - LAST_PAY_TOTAL_DEDUCTIONS, // 5,348.40
-} as const;
-
-/** 12 pay periods completed Jan 15 – Jun 30. */
-const YTD_PERIODS = 12;
-const YTD = {
-  gross: PER_PERIOD_GROSS * YTD_PERIODS, // 105,000.00
-  net: LAST_PAY.net * YTD_PERIODS, // 64,180.80
-} as const;
-
-interface TimeOffBank {
-  id: 'vacation' | 'sick';
-  label: string;
-  annual: number;
-  used: number;
-  scheduled: number;
-  accrualNote: string;
-  tint: TintName;
-}
-
-/** Available = annual − used − scheduled (vacation: 20 − 6 − 5 = 9). */
-const TIME_OFF_BANKS: TimeOffBank[] = [
-  {
-    id: 'vacation',
-    label: 'Vacation',
-    annual: 20,
-    used: 6,
-    scheduled: 5,
-    accrualNote: 'Accrues 1.67 days/mo',
-    tint: 'teal',
-  },
-  {
-    id: 'sick',
-    label: 'Sick',
-    annual: 8,
-    used: 2,
-    scheduled: 0,
-    accrualNote: 'Granted in full on Jan 1',
-    tint: 'green',
-  },
-];
-
-const APPROVED_TRIP = {
-  label: 'Aug 3 – 7, 2026',
-  days: 5,
-  status: 'Approved',
-  approvedBy: 'Priya Raman',
-  approvedOn: 'Jun 24, 2026',
-} as const;
-
-// --- Benefits ---------------------------------------------------------------
-
-const MEDICAL_PLAN = {
-  name: 'Kestrel Gold PPO',
-  carrier: 'Aetna',
-  coverage: 'Employee only',
-  perPeriodCost: 118.5,
-} as const;
-
-const DENTAL_VISION = {
-  name: 'Dental + Vision bundle',
-  carrier: 'Delta Dental / VSP',
-  perPeriodCost: 13.7,
-} as const;
-
-const K401 = {
-  matchPct: 4,
-  matchNote: 'Kestrel matches 100% up to 4%',
-  effectiveNote: 'Changes apply from the Jul 15 paycheck',
-  presets: [4, 6, 8, 10] as const,
-  defaultPct: 6,
-} as const;
-
-/** Per-paycheck 401(k) deferral for a given contribution percent. */
-function deferralFor(pct: number): number {
-  return (pct / 100) * PER_PERIOD_GROSS;
-}
-
-// --- Tasks, org, announcements, quick actions -------------------------------
-
-interface EmployeeTask {
-  id: string;
-  title: string;
-  detail: string;
-  dueLabel: string;
-  dueChip: string;
-  dueTone: 'warning' | 'neutral';
-  actionLabel: string;
-  /** 'complete' finishes in place; 'launch' hands off and confirms via Toast. */
-  actionKind: 'complete' | 'launch';
-  icon: typeof FileSignatureIcon;
-  tint: TintName;
-}
-
-const OPEN_TASKS: EmployeeTask[] = [
-  {
-    id: 'handbook',
-    title: 'Sign the updated employee handbook',
-    detail: 'v4.2 — remote-work and travel policy changes',
-    dueLabel: 'Due Jul 17, 2026',
-    dueChip: 'Due in 9 days',
-    dueTone: 'warning',
-    actionLabel: 'Review & sign',
-    actionKind: 'complete',
-    icon: FileSignatureIcon,
-    tint: 'orange',
-  },
-  {
-    id: 'sec-training',
-    title: 'Security awareness training 2026',
-    detail: '4 modules · about 35 minutes total',
-    dueLabel: 'Due Jul 24, 2026',
-    dueChip: 'Due in 16 days',
-    dueTone: 'neutral',
-    actionLabel: 'Start training',
-    actionKind: 'launch',
-    icon: ShieldCheckIcon,
-    tint: 'blue',
-  },
-];
-
-const DONE_TASK = {
-  title: 'Confirm your Q3 desk at SF HQ',
-  completedLabel: 'Completed Jul 2, 2026',
-} as const;
-
-interface OrgPerson {
   name: string;
-  role: string;
-  office: string;
-  startChip?: string;
+  amount: number;
+  color: string;
+  lines: [string, number][];
 }
 
-/** Marcus's direct reports; Ava Lindqvist is the in-flight new hire. */
-const DIRECT_REPORTS: OrgPerson[] = [
-  {name: 'Nadia Osei', role: 'Senior Platform Engineer', office: 'SF HQ'},
-  {name: 'Leo Braun', role: 'Platform Engineer', office: 'SF HQ'},
-  {name: 'June Park', role: 'Platform Engineer', office: 'Lisbon'},
-  {name: 'Rafael Costa', role: 'Infrastructure Engineer', office: 'Remote-US'},
-  {
-    name: 'Ava Lindqvist',
-    role: 'Platform Engineer',
-    office: 'Lisbon',
-    startChip: 'Starts Jul 20',
-  },
-];
-
-interface Announcement {
-  id: string;
-  author: string;
-  authorRole: string;
-  postedLabel: string;
-  title: string;
-  body: string;
-  likes: number;
-  tint: TintName;
+/** One paycheck. Saving more also lowers the two income taxes. */
+function paycheck(save: number): Slice[] {
+  const saved = cents((GROSS * save) / 100);
+  const extra = saved - 525;
+  const federal = cents(1489.72 - extra * 0.22);
+  const state = cents(547.5 - extra * 0.08);
+  const social = 542.5;
+  const medicare = 126.88;
+  const health = 170;
+  const taxes = cents(federal + state + social + medicare);
+  return [
+    {id: 'net', name: 'Yours', amount: cents(GROSS - saved - health - taxes), color: 'var(--color-accent)', lines: []},
+    {id: 'tax', name: 'Taxes', amount: taxes, color: 'var(--eh-tax)', lines: [['Federal income tax', federal], ['Social Security', social], ['California income tax', state], ['Medicare', medicare]]},
+    {id: 'save', name: '401(k)', amount: saved, color: 'var(--eh-save)', lines: [[`${save}% of your pay`, saved]]},
+    {id: 'health', name: 'Health', amount: health, color: 'var(--eh-health)', lines: [['Medical', 148], ['Dental and vision', 22]]},
+  ];
 }
 
-const ANNOUNCEMENTS: Announcement[] = [
-  {
-    id: 'ann-enrollment',
-    author: 'Dana Whitfield',
-    authorRole: 'People Ops',
-    postedLabel: 'Jul 7, 2026 · 9:15 AM PT',
-    title: 'FY27 open enrollment runs Aug 3 – 14',
-    body:
-      'Benefits elections for FY27 open Monday, Aug 3 and close Friday, ' +
-      'Aug 14 at 5 PM PT. Plan lineups and rate sheets land in your ' +
-      'benefits tab on Jul 27, and we are hosting two live Q&A sessions ' +
-      '(Aug 4 for SF HQ + Remote-US, Aug 6 for Lisbon). No action means ' +
-      'your current elections roll over unchanged.',
-    likes: 18,
-    tint: 'purple',
-  },
-  {
-    id: 'ann-roadmap',
-    author: 'Priya Raman',
-    authorRole: 'VP Engineering',
-    postedLabel: 'Jul 2, 2026 · 4:40 PM PT',
-    title: 'H2 platform roadmap + Q2 all-hands recap',
-    body:
-      'Thanks for a great Q2 all-hands. The recording and the H2 roadmap ' +
-      'one-pager are up: we are prioritizing the provisioning rebuild, ' +
-      'SOC 2 Type II prep, and the Lisbon on-call rotation going live in ' +
-      'September. Team-level OKR drafts are due to your lead by Jul 24.',
-    likes: 42,
-    tint: 'blue',
-  },
+// ============= DAYS =============
+
+interface Day {
+  i: number;
+  /** Shown in the cell. */
+  n: number;
+  month: 'July' | 'August';
+  mark?: {text: string; short?: string; kind: 'pay' | 'due' | 'team' | 'closed'};
+}
+const MARKS: Record<string, Day['mark']> = {
+  'July 10': {text: 'Handbook due', short: 'Sign', kind: 'due'},
+  'July 15': {text: 'Payday', kind: 'pay'},
+  'July 17': {text: 'Training due', short: 'Quiz', kind: 'due'},
+  'July 20': {text: 'Ava starts', kind: 'team'},
+  'July 24': {text: 'Office closed', kind: 'closed'},
+  'July 31': {text: 'Payday', kind: 'pay'},
+};
+/** Five weeks of weekdays from Monday, July 6. */
+const DAYS: Day[] = Array.from({length: 25}, (_, i) => {
+  const date = 6 + Math.floor(i / 5) * 7 + (i % 5);
+  const month = date > 31 ? 'August' : 'July';
+  const n = date > 31 ? date - 31 : date;
+  return {i, n, month, mark: MARKS[`${month} ${n}`]};
+});
+const TODAY = 2;
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const FULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const AWAY: {who: string; from: number; to: number}[] = [{who: 'Omar', from: 7, to: 9}, {who: 'Mara', from: 15, to: 16}];
+
+interface Trip {
+  from: number;
+  to: number;
+  isApproved: boolean;
+}
+const YEAR = 18;
+const TAKEN = 4;
+const isClosed = (i: number) => DAYS[i].mark?.kind === 'closed';
+const cost = (from: number, to: number) => DAYS.filter(d => d.i >= from && d.i <= to && !isClosed(d.i)).length;
+const dateOf = (i: number) => `${DAYS[i].month} ${DAYS[i].n}`;
+const range = (from: number, to: number) => (from === to ? dateOf(from) : DAYS[from].month === DAYS[to].month ? `${dateOf(from)} to ${DAYS[to].n}` : `${dateOf(from)} to ${dateOf(to)}`);
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// ============= TASKS AND TEAM =============
+
+type TaskId = 'handbook' | 'training' | 'ava';
+const TASKS: {id: TaskId; name: string; note: string; when: string; isSoon: boolean}[] = [
+  {id: 'handbook', name: 'Sign the new handbook', note: 'Remote work and travel changed. 2 minutes.', when: 'By Friday', isSoon: true},
+  {id: 'training', name: 'Finish security training', note: 'One question left.', when: 'By July 17', isSoon: false},
+  {id: 'ava', name: 'Welcome Ava Lindqvist', note: 'She starts on your team July 20.', when: 'By July 20', isSoon: false},
+];
+const CHOICES = ['Buy them, Priya is my boss', 'Reply and ask what for', 'Report it, then ask Priya in person'];
+
+const TEAM: {name: string; now: string; isIn: boolean}[] = [
+  {name: 'Priya Raman', now: 'Your manager, in Reno today', isIn: true},
+  {name: 'Tess Young', now: 'At home today', isIn: true},
+  {name: 'Omar Haddad', now: 'In Reno today', isIn: true},
+  {name: 'Ines Reyes', now: 'Out sick today', isIn: false},
+  {name: 'Mara Osei', now: 'At home today', isIn: true},
 ];
 
-const REFERRAL = {
-  bonus: '$2,500',
-  note: '6 referral-eligible open roles',
-} as const;
+// ============= STYLES =============
 
-// ---------------------------------------------------------------------------
-// FORMATTERS
-// ---------------------------------------------------------------------------
+const PHONE = '@media (max-width: 639px)';
+const ONE = '@media (max-width: 999px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
 
-const USD = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
+const s = stylex.create({
+  root: {height: '100dvh', color: 'var(--color-text-primary)'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, paddingInline: {default: 24, [PHONE]: 16}},
+  brand: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  gap: {flex: 1},
+  quiet: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  h2: {margin: 0, fontSize: 18, lineHeight: '25px', fontWeight: 600, letterSpacing: '-0.015em'},
+
+  // ---- dawn ----
+  dawn: {position: 'relative', overflow: 'hidden', backgroundImage: 'linear-gradient(180deg, var(--eh-sky-1), var(--eh-sky-2) 78%)'},
+  dawnArt: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, width: '100%', height: '100%'},
+  sun: {position: 'absolute', width: 260, height: 240, insetBlockStart: {default: 0, [ONE]: -176}, insetInlineEnd: {default: 170, [ONE]: -150}},
+  dawnIn: {position: 'relative', boxSizing: 'border-box', maxWidth: 1160, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBlock: {default: '34px 26px', [PHONE]: '24px 18px'}},
+  hello: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 42, [PHONE]: 32}, lineHeight: 1.12, fontWeight: 600, letterSpacing: '-0.04em', color: 'var(--eh-sky-ink)'},
+  helloSub: {margin: 0, marginBlockStart: 6, fontSize: 16, lineHeight: '24px', color: 'var(--eh-sky-ink)'},
+  shorts: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, max-content)', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, gap: 10, marginBlockStart: 24},
+  short: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, paddingInline: '8px 18px', borderWidth: 0, borderRadius: 24, font: 'inherit', fontSize: 14, lineHeight: '18px', fontWeight: 600, color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'var(--shadow-low)', [HOVER]: {default: 'var(--shadow-low)', ':hover': 'var(--shadow-med)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--eh-sky-ink)'}, outlineOffset: 2},
+  shortIcon: {display: 'grid', placeItems: 'center', width: 32, height: 32, borderRadius: 16, backgroundColor: 'var(--eh-tint)', color: 'var(--eh-tint-ink)', flexShrink: 0},
+
+  page: {boxSizing: 'border-box', maxWidth: 1160, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBlock: {default: '28px 56px', [PHONE]: '22px 36px'}, display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 356px', [ONE]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 34, alignItems: 'start'},
+  column: {display: 'flex', flexDirection: 'column', gap: 34, minWidth: 0},
+
+  // ---- tasks ----
+  tasks: {listStyle: 'none', margin: 0, padding: 0, marginBlockStart: 6},
+  task: {borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  taskTop: {display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto 20px', columnGap: 12, alignItems: 'center', width: '100%', minHeight: 64, paddingInline: 0, paddingBlock: 10, borderWidth: 0, borderRadius: 10, backgroundColor: 'transparent', font: 'inherit', color: 'inherit', textAlign: 'start', cursor: {default: 'pointer', ':disabled': 'default'}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  taskName: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 600},
+  taskDone: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through', fontWeight: 400},
+  when: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  whenSoon: {color: 'var(--color-text-warning)', fontWeight: 600},
+  chev: {display: 'grid', color: 'var(--color-text-secondary)', transition: {default: 'transform .2s', [CALM]: 'none'}},
+  chevOpen: {transform: 'rotate(180deg)'},
+  taskBody: {display: 'flex', flexDirection: 'column', gap: 14, paddingInlineStart: {default: 36, [PHONE]: 0}, paddingBlockEnd: 20, maxWidth: 520},
+  sign: {position: 'relative', height: 74, borderRadius: 14, backgroundColor: 'var(--color-background-surface)', borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', display: 'flex', alignItems: 'flex-end', paddingInline: 20, paddingBlockEnd: 14, overflow: 'hidden'},
+  signLine: {position: 'absolute', insetInline: 20, insetBlockEnd: 16, height: 1, backgroundColor: 'var(--color-border-emphasized)'},
+  signName: {position: 'relative', fontFamily: '"Snell Roundhand", "Segoe Script", "Brush Script MT", cursive', fontSize: 32, lineHeight: '38px', fontStyle: 'italic', whiteSpace: 'nowrap', color: 'var(--color-accent)'},
+  choice: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, paddingInline: 14, borderWidth: 0, borderRadius: 12, font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'inset 0 0 0 1px var(--color-border-emphasized)', [HOVER]: {default: 'inset 0 0 0 1px var(--color-border-emphasized)', ':hover': 'inset 0 0 0 1.5px var(--color-accent)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  choiceBad: {boxShadow: 'inset 0 0 0 1.5px var(--color-error)'},
+  choices: {display: 'flex', flexDirection: 'column', gap: 8},
+
+  // ---- days ----
+  daysTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBlockEnd: 12},
+  left: {display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 14, color: 'var(--color-text-secondary)'},
+  leftN: {fontSize: 26, lineHeight: '30px', fontWeight: 600, letterSpacing: '-0.03em', color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  pips: {display: 'grid', gridTemplateColumns: 'repeat(18, minmax(0, 1fr))', gap: 3, marginBlockEnd: 14},
+  pip: {height: 8, borderRadius: 3, backgroundColor: 'var(--color-accent)', transition: {default: 'background-color .2s', [CALM]: 'none'}},
+  pipTaken: {backgroundColor: 'var(--eh-track)'},
+  pipHeld: {backgroundColor: 'var(--eh-save)'},
+  grid: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: {default: 6, [PHONE]: 4}, touchAction: 'manipulation'},
+  weekday: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', paddingInlineStart: 10},
+  day: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, height: 66, paddingInline: {default: 10, [PHONE]: 7}, paddingBlock: 8, borderWidth: 0, borderRadius: 14, font: 'inherit', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'inherit', textAlign: 'start', cursor: {default: 'pointer', ':disabled': 'default'}, overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'inset 0 0 0 1px var(--color-border)', [HOVER]: {default: 'inset 0 0 0 1px var(--color-border)', ':hover:not(:disabled)': 'inset 0 0 0 1.5px var(--color-accent)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2, fontVariantNumeric: 'tabular-nums'},
+  dayPast: {backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontWeight: 400},
+  dayToday: {boxShadow: 'inset 0 0 0 2px var(--color-text-primary)'},
+  dayPicked: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', boxShadow: 'none'},
+  dayTrip: {backgroundColor: 'var(--eh-tint)', color: 'var(--eh-tint-ink)', boxShadow: 'none'},
+  dayAsked: {boxShadow: 'inset 0 0 0 1.5px var(--color-accent)'},
+  dayMark: {display: 'block', fontSize: 13, lineHeight: '15px', fontWeight: 400, color: 'var(--color-text-secondary)', maxWidth: '100%'},
+  markPay: {color: 'var(--color-text-success)', fontWeight: 600},
+  markDue: {color: 'var(--color-text-warning)', fontWeight: 600},
+  markOn: {color: 'inherit', fontWeight: 600},
+  ask: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 60, marginBlockStart: 12},
+  askWords: {flex: '1 1 240px'},
+  askTitle: {margin: 0, fontSize: 15, lineHeight: '21px', fontWeight: 600},
+
+  // ---- paycheck ----
+  slipWrap: {filter: 'drop-shadow(0 0 1px var(--eh-edge)) drop-shadow(0 8px 20px rgba(30, 20, 20, .09))'},
+  slip: {backgroundColor: 'var(--color-background-surface)', borderRadius: '16px 16px 0 0', padding: '20px 20px 30px', maskImage: 'conic-gradient(from -45deg at bottom, transparent, black 1deg 89deg, transparent 90deg)', maskSize: '14px 100%', maskPosition: '50% 0', maskRepeat: 'repeat-x'},
+  slipTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 32},
+  net: {fontFamily: 'var(--font-family-heading)', fontSize: 42, lineHeight: '50px', fontWeight: 600, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums'},
+  hidden: {filter: 'blur(9px)', userSelect: 'none'},
+  ribbon: {display: 'flex', gap: 2, height: 22, marginBlock: '16px 8px'},
+  part: {display: 'block', borderRadius: 4, transition: {default: 'flex-grow .3s', [CALM]: 'none'}},
+  slice: {display: 'grid', gridTemplateColumns: '10px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', minHeight: 32, fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums'},
+  swatch: {width: 10, height: 10, borderRadius: 3},
+  sub: {display: 'flex', justifyContent: 'space-between', gap: 10, paddingInlineStart: 20, fontSize: 13, lineHeight: '24px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  slipEnd: {marginBlockStart: 10, paddingBlockStart: 12, borderBlockStartWidth: 1.5, borderBlockStartStyle: 'dashed', borderBlockStartColor: 'var(--eh-track)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10},
+
+  // ---- team ----
+  team: {listStyle: 'none', margin: 0, padding: 0, marginBlockStart: 6},
+  mate: {display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', minHeight: 54},
+  mateName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  mateOut: {opacity: 0.5},
+
+  form: {display: 'flex', flexDirection: 'column', gap: 16, paddingInline: 16, paddingBlock: 14},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8, paddingInline: 16},
+  pair: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', fontSize: 15, lineHeight: '22px', fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
 });
 
-function formatUsd(value: number): string {
-  return USD.format(value);
-}
+const ROOT = {
+  '--color-accent': 'light-dark(#B23A48, #FF9DA6)',
+  '--eh-tint': 'light-dark(#FBE0DE, #47282D)',
+  '--eh-tint-ink': 'light-dark(#8C2533, #FFC2C6)',
+  '--eh-sky-1': 'light-dark(#FFD9A8, #1E2440)',
+  '--eh-sky-2': 'light-dark(#FFC0B0, #5A3450)',
+  '--eh-sky-ink': 'light-dark(#4A1823, #FFE9DE)',
+  '--eh-sun': 'light-dark(#FFF3D2, #FFB27D)',
+  '--eh-hill-1': 'light-dark(#F0A198, #4A2C48)',
+  '--eh-hill-2': 'light-dark(#DC7F80, #38223B)',
+  '--eh-hill-3': 'light-dark(#C06070, #28192D)',
+  '--eh-tax': 'light-dark(#9AA7B8, #707A88)',
+  '--eh-save': 'light-dark(#DDA02C, #E6B654)',
+  '--eh-health': 'light-dark(#3E8C86, #6CBDB5)',
+  '--eh-track': 'light-dark(#D3DBE5, #40434B)',
+  '--eh-edge': 'light-dark(rgba(60, 30, 30, .35), rgba(255, 255, 255, .22))',
+} as CSSProperties;
 
-function formatDays(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
+// ============= PARTS =============
 
-// ---------------------------------------------------------------------------
-// STYLES — one module-level typed inline record (no StyleX, no CSS files).
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-
-  // --- header ---
-  headerRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-    width: '100%',
-  },
-  paydayChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    borderRadius: 'var(--radius-pill, 999px)',
-    backgroundColor: TINT_WELL.green,
-    border: `var(--border-width) solid ${TINT.green}`,
-    color: TINT.green,
-    whiteSpace: 'nowrap',
-  },
-  paydayChipDate: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-
-  // --- content scroller ---
-  contentScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  contentInner: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    maxWidth: 1040,
-    marginInline: 'auto',
-  },
-
-  // --- quick actions ---
-  quickTile: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    cursor: 'pointer',
-    textAlign: 'start',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  iconWell: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 36,
-    height: 36,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-  },
-
-  // --- summary cards ---
-  moneyValue: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  cardHeaderRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  deductionRow: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 'var(--spacing-2)',
-    justifyContent: 'space-between',
-  },
-  deductionAmount: {
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'end',
-    whiteSpace: 'nowrap',
-  },
-  ytdRow: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 'var(--spacing-2)',
-  },
-  tripChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: TINT_WELL.teal,
-    border: `var(--border-width) solid ${TINT.teal}`,
-  },
-
-  // --- benefits strip ---
-  benefitsStrip: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  benefitSegment: {
-    flex: '1 1 280px',
-    minWidth: 260,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  k401EditorRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    paddingTop: 'var(--spacing-2)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-
-  // --- announcements ---
-  announcementPost: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  postAccent: {
-    alignSelf: 'stretch',
-    width: 3,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-pill, 999px)',
-  },
-  likeButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-pill, 999px)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'var(--color-text-secondary)',
-  },
-  likeButtonActive: {
-    border: `var(--border-width) solid ${TINT.blue}`,
-    backgroundColor: TINT_WELL.blue,
-    color: TINT.blue,
-  },
-
-  // --- end rail (tasks + org) ---
-  railScroll: {
-    position: 'sticky',
-    insetBlockStart: 0,
-    maxHeight: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  railSection: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  taskRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  taskDone: {
-    opacity: 0.72,
-  },
-  orgRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-  },
-  managerRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-
-  // --- inline fallback (rail content when the panel drops <= 1180px) ---
-  inlineRailGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// SHARED BITS
-// ---------------------------------------------------------------------------
-
-function IconWell({icon, tint}: {icon: typeof WalletIcon; tint: TintName}) {
+function Mark() {
   return (
-    <div
-      style={{...styles.iconWell, backgroundColor: TINT_WELL[tint], color: TINT[tint]}}
-      aria-hidden>
-      <Icon icon={icon} size="sm" color="inherit" />
-    </div>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M5.500 17c4.500.5 6-6.500 8.500-6.500S18 17.500 22.500 17c-2.500 3-5.500 3.500-8.500 1-3 2.500-6 2-8.500-1Z" fill="var(--color-on-accent)" />
+      <circle cx="19.500" cy="9" r="2.200" fill="var(--color-on-accent)" opacity=".6" />
+    </svg>
   );
 }
 
-function SectionHeading({
-  icon,
-  title,
-  trailing,
-}: {
-  icon: typeof WalletIcon;
-  title: string;
-  trailing?: ReactNode;
-}) {
+function DawnArt() {
   return (
-    <HStack gap={2} vAlign="center">
-      <Icon icon={icon} size="sm" color="secondary" />
-      <StackItem size="fill">
-        <Heading level={3}>{title}</Heading>
-      </StackItem>
-      {trailing}
-    </HStack>
+    <svg viewBox="0 0 1440 240" preserveAspectRatio="xMaxYMax slice" aria-hidden {...stylex.props(s.dawnArt)}>
+      <path d="M640 240c120-40 210-92 330-84s190 34 280 14 130-44 190-46v116Z" fill="var(--eh-hill-1)" />
+      <path d="M760 240c110-14 200-54 320-48s240 34 360-14v62Z" fill="var(--eh-hill-2)" />
+      <path d="M900 240c120-6 220-30 330-26s150 14 210 4v22Z" fill="var(--eh-hill-3)" />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// QUICK ACTIONS
-// ---------------------------------------------------------------------------
+function Sun() {
+  return (
+    <svg viewBox="0 0 260 240" aria-hidden {...stylex.props(s.sun)}>
+      <circle cx="140" cy="132" r="108" fill="var(--eh-sun)" opacity=".28" />
+      <circle cx="140" cy="132" r="64" fill="var(--eh-sun)" />
+      <g fill="none" stroke="var(--eh-sky-ink)" strokeWidth="2.500" strokeLinecap="round" strokeLinejoin="round" opacity=".7"><path d="M8 44c7-8 13-8 17 0 5-8 11-8 18-1" /><path d="M50 18c5-6 10-6 13 0 4-6 9-6 14-1" /></g>
+    </svg>
+  );
+}
 
-interface QuickAction {
-  id: string;
-  label: string;
+function TaskGlyph({isDone, isSoon}: {isDone: boolean; isSoon: boolean}) {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" role="img" aria-label={isDone ? 'Done' : 'To do'}>
+      {isDone ? <><circle cx="12" cy="12" r="11" fill="var(--color-success)" /><path d="m7.300 12.300 3.200 3.200 6.200-6.700" fill="none" stroke="#FFFFFF" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" /></> : <circle cx="12" cy="12" r="10" fill="none" stroke={isSoon ? 'var(--color-accent)' : 'var(--color-border-emphasized)'} strokeWidth="2" />}
+    </svg>
+  );
+}
+
+interface TaskRowProps {
+  name: string;
   note: string;
-  icon: typeof WalletIcon;
-  tint: TintName;
-  toastBody: string;
+  when: string;
+  isSoon: boolean;
+  isDone: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
 }
-
-const QUICK_ACTIONS: QuickAction[] = [
-  {
-    id: 'pto',
-    label: 'Request time off',
-    note: `${formatDays(
-      TIME_OFF_BANKS[0].annual - TIME_OFF_BANKS[0].used - TIME_OFF_BANKS[0].scheduled,
-    )} vacation days available`,
-    icon: CalendarPlusIcon,
-    tint: 'teal',
-    toastBody: 'Time-off request opened — balances prefilled',
-  },
-  {
-    id: 'paystub',
-    label: 'View paystub',
-    note: `Latest: ${LAST_PAY.payDate} · ${formatUsd(LAST_PAY.net)} net`,
-    icon: ReceiptIcon,
-    tint: 'blue',
-    toastBody: `Statement ${LAST_PAY.statementId} opened`,
-  },
-  {
-    id: 'refer',
-    label: 'Refer a friend',
-    note: `${REFERRAL.bonus} bonus · ${REFERRAL.note}`,
-    icon: GiftIcon,
-    tint: 'purple',
-    toastBody: 'Referral form opened — 6 eligible roles listed',
-  },
-];
-
-function QuickActionsRow({onAction}: {onAction: (action: QuickAction) => void}) {
+function TaskRow({name, note, when, isSoon, isDone, isOpen, onToggle, children}: TaskRowProps) {
+  const isWarm = isSoon && !isDone;
   return (
-    <Grid columns={{minWidth: 220, repeat: 'fit'}} gap={3}>
-      {QUICK_ACTIONS.map(action => (
-        <button
-          key={action.id}
-          type="button"
-          style={styles.quickTile}
-          onClick={() => onAction(action)}>
-          <IconWell icon={action.icon} tint={action.tint} />
-          <VStack gap={0}>
-            <Text type="label">{action.label}</Text>
-            <Text type="supporting" size="sm" color="secondary">
-              {action.note}
-            </Text>
-          </VStack>
-        </button>
-      ))}
-    </Grid>
+    <li {...stylex.props(s.task)}>
+      <button type="button" aria-expanded={isOpen} disabled={isDone} onClick={onToggle} {...stylex.props(s.taskTop)}>
+        <TaskGlyph isDone={isDone} isSoon={isSoon} />
+        <span><span {...stylex.props(s.taskName, isDone && s.taskDone)}>{name}</span><span {...stylex.props(s.quiet)}>{note}</span></span>
+        <span {...stylex.props(s.when, isWarm && s.whenSoon)}>{isDone ? 'Done' : when}</span>
+        {!isDone && <span {...stylex.props(s.chev, isOpen && s.chevOpen)}><Icon icon={ChevronDownIcon} size="sm" color="inherit" /></span>}
+      </button>
+      {isOpen && !isDone && <div {...stylex.props(s.taskBody)}>{children}</div>}
+    </li>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MY PAY CARD
-// ---------------------------------------------------------------------------
+function Choice({text, isBad, onPick}: {text: string; isBad: boolean; onPick: () => void}) {
+  return <button type="button" onClick={onPick} {...stylex.props(s.choice, isBad && s.choiceBad)}>{text}</button>;
+}
 
-function MyPayCard({onViewStatement}: {onViewStatement: () => void}) {
-  const [showBreakdown, setShowBreakdown] = useState(false);
+interface DayCellProps {
+  day: Day;
+  isPicked: boolean;
+  isTrip: boolean;
+  isAsked: boolean;
+  isTight: boolean;
+  onPick: () => void;
+}
+function DayCell({day, isPicked, isTrip, isAsked, isTight, onPick}: DayCellProps) {
+  const isPast = day.i < TODAY;
+  const isToday = day.i === TODAY;
+  const kind = day.mark?.kind;
+  const isOff = isPast || isToday || isTrip || kind === 'closed';
+  const text = isTrip ? (isAsked ? 'Asked' : 'Time off') : isToday ? 'Today' : isPast ? '' : isTight ? day.mark?.short ?? day.mark?.text : day.mark?.text;
+  const isPay = kind === 'pay' && !isTrip && !isPicked;
+  const isDue = kind === 'due' && !isTrip && !isPicked;
+  const isLoud = isTrip || isPicked;
   return (
-    <Card>
-      <VStack gap={3}>
-        <div style={styles.cardHeaderRow}>
-          <IconWell icon={WalletIcon} tint="green" />
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Heading level={3}>My pay</Heading>
-              <Text type="supporting" size="sm" color="secondary">
-                {PAYDAY.schedule}
-              </Text>
-            </VStack>
-          </StackItem>
-        </div>
-
-        <VStack gap={1}>
-          <span style={styles.moneyValue}>
-            <Heading level={2}>{formatUsd(LAST_PAY.net)}</Heading>
-          </span>
-          <Text type="supporting" color="secondary">
-            Net pay on {LAST_PAY.payDate} · period {LAST_PAY.periodLabel}
-          </Text>
-          <HStack gap={3} vAlign="center">
-            <Link onClick={onViewStatement} type="supporting">
-              View statement
-            </Link>
-            <Link
-              onClick={() => setShowBreakdown(prev => !prev)}
-              type="supporting">
-              {showBreakdown ? 'Hide breakdown' : 'Show breakdown'}
-            </Link>
-          </HStack>
-        </VStack>
-
-        {showBreakdown ? (
-          <VStack gap={1}>
-            <div style={styles.deductionRow}>
-              <Text type="supporting" size="sm" color="secondary">
-                Gross pay
-              </Text>
-              <span style={styles.deductionAmount}>
-                <Text type="label" size="sm" hasTabularNumbers>
-                  {formatUsd(LAST_PAY.gross)}
-                </Text>
-              </span>
-            </div>
-            {LAST_PAY_DEDUCTIONS.map(deduction => (
-              <div key={deduction.id} style={styles.deductionRow}>
-                <Text type="supporting" size="sm" color="secondary">
-                  {deduction.label}
-                </Text>
-                <span style={styles.deductionAmount}>
-                  <Text type="supporting" size="sm" hasTabularNumbers>
-                    −{formatUsd(deduction.amount)}
-                  </Text>
-                </span>
-              </div>
-            ))}
-            <Divider />
-            <div style={styles.deductionRow}>
-              <Text type="label" size="sm">
-                Net pay
-              </Text>
-              <span style={styles.deductionAmount}>
-                <Text type="label" size="sm" hasTabularNumbers>
-                  {formatUsd(LAST_PAY.net)}
-                </Text>
-              </span>
-            </div>
-          </VStack>
-        ) : null}
-
-        <Divider />
-
-        <VStack gap={1}>
-          <div style={styles.ytdRow}>
-            <Text type="supporting" color="secondary">
-              YTD gross · {YTD_PERIODS} pay periods
-            </Text>
-            <span style={styles.deductionAmount}>
-              <Text type="label" hasTabularNumbers>
-                {formatUsd(YTD.gross)}
-              </Text>
-            </span>
-          </div>
-          <div style={styles.ytdRow}>
-            <Text type="supporting" color="secondary">
-              YTD net
-            </Text>
-            <span style={styles.deductionAmount}>
-              <Text type="label" hasTabularNumbers>
-                {formatUsd(YTD.net)}
-              </Text>
-            </span>
-          </div>
-        </VStack>
-      </VStack>
-    </Card>
+    <button type="button" disabled={isOff} aria-pressed={isPicked} aria-label={`${FULL[day.i % 5]}, ${day.month} ${day.n}${text ? `, ${text}` : ''}`} onClick={onPick} {...stylex.props(s.day, isPast && s.dayPast, isToday && s.dayToday, isTrip && s.dayTrip, isAsked && s.dayAsked, isPicked && s.dayPicked)}>
+      {day.n === 1 || day.i === 0 || (day.month === 'August' && day.n === 3) ? `${day.month.slice(0, 3)} ${day.n}` : day.n}
+      {text && <span {...stylex.props(s.dayMark, isPay && s.markPay, isDue && s.markDue, isLoud && s.markOn)}>{text}</span>}
+    </button>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TIME OFF CARD
-// ---------------------------------------------------------------------------
+function Pip({kind}: {kind: 'left' | 'held' | 'taken'}) {
+  return <span {...stylex.props(s.pip, kind === 'taken' && s.pipTaken, kind === 'held' && s.pipHeld)} />;
+}
 
-function TimeOffCard({onRequest}: {onRequest: () => void}) {
+function Shortcut({icon, label, onClick}: {icon: IconType; label: string; onClick: () => void}) {
   return (
-    <Card>
-      <VStack gap={3}>
-        <div style={styles.cardHeaderRow}>
-          <IconWell icon={CalendarDaysIcon} tint="teal" />
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Heading level={3}>Time off</Heading>
-              <Text type="supporting" size="sm" color="secondary">
-                Balances as of Jul 8, 2026
-              </Text>
-            </VStack>
-          </StackItem>
-          <Button
-            label="Request"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={CalendarPlusIcon} size="sm" color="inherit" />}
-            onClick={onRequest}
-          />
-        </div>
-
-        {TIME_OFF_BANKS.map(bank => {
-          const available = bank.annual - bank.used - bank.scheduled;
-          return (
-            <VStack key={bank.id} gap={1}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Text type="label">{bank.label}</Text>
-                </StackItem>
-                {bank.scheduled > 0 ? (
-                  <Badge
-                    variant="neutral"
-                    label={`${formatDays(bank.scheduled)} scheduled`}
-                  />
-                ) : null}
-                <Text type="label" hasTabularNumbers>
-                  {formatDays(available)} days
-                </Text>
-              </HStack>
-              <ProgressBar
-                label={`${bank.label} used of annual`}
-                isLabelHidden
-                value={bank.used + bank.scheduled}
-                max={bank.annual}
-              />
-              <Text type="supporting" size="sm" color="secondary">
-                {formatDays(bank.used)} used · {formatDays(bank.scheduled)}{' '}
-                scheduled · {formatDays(bank.annual)} annual · {bank.accrualNote}
-              </Text>
-            </VStack>
-          );
-        })}
-
-        <div style={styles.tripChip}>
-          <Icon icon={PlaneIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text type="label" size="sm">
-                {APPROVED_TRIP.label} · {APPROVED_TRIP.days} days
-              </Text>
-              <Text type="supporting" size="sm" color="secondary">
-                Approved by {APPROVED_TRIP.approvedBy} on{' '}
-                {APPROVED_TRIP.approvedOn}
-              </Text>
-            </VStack>
-          </StackItem>
-          <Badge variant="success" label={APPROVED_TRIP.status} />
-        </div>
-      </VStack>
-    </Card>
+    <button type="button" onClick={onClick} {...stylex.props(s.short)}>
+      <span {...stylex.props(s.shortIcon)}><Icon icon={icon} size="sm" color="inherit" /></span>
+      {label}
+    </button>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MY BENEFITS STRIP
-// ---------------------------------------------------------------------------
-
-function BenefitsStrip({
-  contributionPct,
-  onSaveContribution,
-}: {
-  contributionPct: number;
-  onSaveContribution: (pct: number) => void;
-}) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [draftPct, setDraftPct] = useState(contributionPct);
-
-  const startEditing = () => {
-    setDraftPct(contributionPct);
-    setIsEditing(true);
-  };
-
-  const save = () => {
-    onSaveContribution(draftPct);
-    setIsEditing(false);
-  };
-
+function Mate({name, now, isIn, onThank}: {name: string; now: string; isIn: boolean; onThank: () => void}) {
   return (
-    <section aria-label="My benefits">
-      <VStack gap={2}>
-        <SectionHeading
-          icon={HeartPulseIcon}
-          title="My benefits"
-          trailing={
-            <Text type="supporting" size="sm" color="secondary">
-              FY26 elections · open enrollment Aug 3 – 14
-            </Text>
-          }
-        />
-        <div style={styles.benefitsStrip}>
-          <div style={styles.benefitSegment}>
-            <HStack gap={2} vAlign="center">
-              <IconWell icon={HeartPulseIcon} tint="orange" />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="label">{MEDICAL_PLAN.name}</Text>
-                  <Text type="supporting" size="sm" color="secondary">
-                    Medical · {MEDICAL_PLAN.carrier} · {MEDICAL_PLAN.coverage}
-                  </Text>
-                </VStack>
-              </StackItem>
-            </HStack>
-            <Text type="supporting" size="sm" color="secondary">
-              You pay{' '}
-              <Text type="label" size="sm" hasTabularNumbers>
-                {formatUsd(MEDICAL_PLAN.perPeriodCost)}
-              </Text>{' '}
-              per paycheck, pre-tax
-            </Text>
-          </div>
-
-          <div style={styles.benefitSegment}>
-            <HStack gap={2} vAlign="center">
-              <IconWell icon={SmileIcon} tint="blue" />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="label">{DENTAL_VISION.name}</Text>
-                  <Text type="supporting" size="sm" color="secondary">
-                    {DENTAL_VISION.carrier}
-                  </Text>
-                </VStack>
-              </StackItem>
-            </HStack>
-            <Text type="supporting" size="sm" color="secondary">
-              You pay{' '}
-              <Text type="label" size="sm" hasTabularNumbers>
-                {formatUsd(DENTAL_VISION.perPeriodCost)}
-              </Text>{' '}
-              per paycheck, pre-tax
-            </Text>
-          </div>
-
-          <div style={styles.benefitSegment}>
-            <HStack gap={2} vAlign="center">
-              <IconWell icon={PiggyBankIcon} tint="purple" />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="label">
-                    401(k) · {contributionPct}% ·{' '}
-                    <Text type="label" hasTabularNumbers>
-                      {formatUsd(deferralFor(contributionPct))}
-                    </Text>{' '}
-                    / paycheck
-                  </Text>
-                  <Text type="supporting" size="sm" color="secondary">
-                    {K401.matchNote}
-                  </Text>
-                </VStack>
-              </StackItem>
-              {isEditing ? null : (
-                <Link onClick={startEditing} type="supporting">
-                  Change
-                </Link>
-              )}
-            </HStack>
-            {isEditing ? (
-              <div style={styles.k401EditorRow}>
-                <SegmentedControl
-                  value={String(draftPct)}
-                  onChange={value => setDraftPct(Number(value))}
-                  label="401(k) contribution percent"
-                  size="sm">
-                  {K401.presets.map(preset => (
-                    <SegmentedControlItem
-                      key={preset}
-                      value={String(preset)}
-                      label={`${preset}%`}
-                    />
-                  ))}
-                </SegmentedControl>
-                <StackItem size="fill">
-                  <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                    = {formatUsd(deferralFor(draftPct))} / paycheck
-                  </Text>
-                </StackItem>
-                <Button label="Save" variant="primary" size="sm" onClick={save} />
-                <Button
-                  label="Cancel"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsEditing(false)}
-                />
-              </div>
-            ) : null}
-            <Text type="supporting" size="sm" color="secondary">
-              {K401.effectiveNote}
-            </Text>
-          </div>
-        </div>
-      </VStack>
-    </section>
+    <li {...stylex.props(s.mate)}>
+      <span {...stylex.props(!isIn && s.mateOut)}><Avatar name={name} size={36} /></span>
+      <span><span {...stylex.props(s.mateName)}>{name}</span><span {...stylex.props(s.quiet)}>{now}</span></span>
+      <IconButton label={`Thank ${name.split(' ')[0]}`} variant="ghost" icon={<Icon icon={HeartIcon} size="sm" />} onClick={onThank} />
+    </li>
   );
 }
 
-// ---------------------------------------------------------------------------
-// ANNOUNCEMENTS FEED
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-function AnnouncementsFeed({
-  likedIds,
-  onToggleLike,
-}: {
-  likedIds: ReadonlySet<string>;
-  onToggleLike: (id: string) => void;
-}) {
-  return (
-    <section aria-label="Company announcements">
-      <VStack gap={2}>
-        <SectionHeading
-          icon={MegaphoneIcon}
-          title="Company announcements"
-          trailing={
-            <Badge variant="neutral" label={`${ANNOUNCEMENTS.length} posts`} />
-          }
-        />
-        <VStack gap={3}>
-          {ANNOUNCEMENTS.map(post => {
-            const isLiked = likedIds.has(post.id);
-            const likeCount = post.likes + (isLiked ? 1 : 0);
-            return (
-              <article key={post.id} style={styles.announcementPost}>
-                <HStack gap={3} vAlign="stretch">
-                  <div
-                    style={{...styles.postAccent, backgroundColor: TINT[post.tint]}}
-                    aria-hidden
-                  />
-                  <StackItem size="fill">
-                    <VStack gap={2}>
-                      <HStack gap={2} vAlign="center">
-                        <Avatar name={post.author} size="md" />
-                        <StackItem size="fill">
-                          <VStack gap={0}>
-                            <Text type="label" size="sm">
-                              {post.author} · {post.authorRole}
-                            </Text>
-                            <Text type="supporting" size="sm" color="secondary">
-                              {post.postedLabel}
-                            </Text>
-                          </VStack>
-                        </StackItem>
-                      </HStack>
-                      <VStack gap={1}>
-                        <Text type="label">{post.title}</Text>
-                        <Text type="body" size="sm" color="secondary">
-                          {post.body}
-                        </Text>
-                      </VStack>
-                      <HStack gap={2} vAlign="center">
-                        <button
-                          type="button"
-                          style={
-                            isLiked
-                              ? {...styles.likeButton, ...styles.likeButtonActive}
-                              : styles.likeButton
-                          }
-                          aria-pressed={isLiked}
-                          onClick={() => onToggleLike(post.id)}>
-                          <Icon icon={ThumbsUpIcon} size="sm" color="inherit" />
-                          <Text
-                            type="supporting"
-                            size="sm"
-                            color="inherit"
-                            hasTabularNumbers>
-                            {likeCount}
-                          </Text>
-                        </button>
-                        <Text type="supporting" size="sm" color="secondary">
-                          Visible to all 140 employees
-                        </Text>
-                      </HStack>
-                    </VStack>
-                  </StackItem>
-                </HStack>
-              </article>
-            );
-          })}
-        </VStack>
-      </VStack>
-    </section>
-  );
-}
+type Sheet = 'save' | 'thank' | 'refer' | null;
 
-// ---------------------------------------------------------------------------
-// TASKS FOR YOU
-// ---------------------------------------------------------------------------
-
-function TasksSection({
-  completedIds,
-  onTaskAction,
-}: {
-  completedIds: ReadonlySet<string>;
-  onTaskAction: (task: EmployeeTask) => void;
-}) {
-  const openCount = OPEN_TASKS.filter(t => !completedIds.has(t.id)).length;
-  return (
-    <section aria-label="Tasks for you" style={styles.railSection}>
-      <SectionHeading
-        icon={CheckCircle2Icon}
-        title="Tasks for you"
-        trailing={
-          <Badge
-            variant={openCount > 0 ? 'warning' : 'success'}
-            label={`${openCount} open`}
-          />
-        }
-      />
-      {OPEN_TASKS.map(task => {
-        const isDone = completedIds.has(task.id);
-        return (
-          <div
-            key={task.id}
-            style={isDone ? {...styles.taskRow, ...styles.taskDone} : styles.taskRow}>
-            <IconWell icon={task.icon} tint={task.tint} />
-            <StackItem size="fill">
-              <VStack gap={1}>
-                <Text type="label" size="sm">
-                  {task.title}
-                </Text>
-                <Text type="supporting" size="sm" color="secondary">
-                  {task.detail}
-                </Text>
-                <HStack gap={2} vAlign="center">
-                  {isDone ? (
-                    <Badge variant="success" label="Done today" />
-                  ) : (
-                    <Badge variant={task.dueTone} label={task.dueChip} />
-                  )}
-                  <Text type="supporting" size="sm" color="secondary">
-                    {task.dueLabel}
-                  </Text>
-                </HStack>
-                {isDone ? null : (
-                  <HStack gap={2}>
-                    <Button
-                      label={task.actionLabel}
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onTaskAction(task)}
-                    />
-                  </HStack>
-                )}
-              </VStack>
-            </StackItem>
-          </div>
-        );
-      })}
-      <div style={{...styles.taskRow, ...styles.taskDone}}>
-        <IconWell icon={CheckCircle2Icon} tint="green" />
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Text type="label" size="sm">
-              {DONE_TASK.title}
-            </Text>
-            <Text type="supporting" size="sm" color="secondary">
-              {DONE_TASK.completedLabel}
-            </Text>
-          </VStack>
-        </StackItem>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// YOUR ORG
-// ---------------------------------------------------------------------------
-
-function OrgSection() {
-  return (
-    <section aria-label="Your org" style={styles.railSection}>
-      <SectionHeading
-        icon={UsersIcon}
-        title="Your org"
-        trailing={
-          <AvatarGroup
-            size="sm"
-            aria-label={`Team of ${DIRECT_REPORTS.length + 1}`}>
-            {[VIEWER.name, ...DIRECT_REPORTS.map(p => p.name)].map(name => (
-              <Avatar key={name} name={name} size="sm" />
-            ))}
-          </AvatarGroup>
-        }
-      />
-      <div style={styles.managerRow}>
-        <Avatar name={VIEWER.managerName} size="md" />
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Text type="label" size="sm">
-              {VIEWER.managerName}
-            </Text>
-            <Text type="supporting" size="sm" color="secondary">
-              {VIEWER.managerRole} · your manager
-            </Text>
-          </VStack>
-        </StackItem>
-      </div>
-      <Text type="supporting" size="sm" color="secondary">
-        Your reports · {DIRECT_REPORTS.length}
-      </Text>
-      <VStack gap={1}>
-        {DIRECT_REPORTS.map(person => (
-          <div key={person.name} style={styles.orgRow}>
-            <Avatar name={person.name} size="md" />
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Text type="label" size="sm">
-                  {person.name}
-                </Text>
-                <Text type="supporting" size="sm" color="secondary">
-                  {person.role} · {person.office}
-                </Text>
-              </VStack>
-            </StackItem>
-            {person.startChip ? (
-              <Token label={person.startChip} color="purple" size="sm" />
-            ) : null}
-          </div>
-        ))}
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function WorkforceEmployeeHomeTemplate() {
+export default function WorkforceEmployeeHome() {
   const toast = useToast();
-  const isRailInline = useMediaQuery('(max-width: 1180px)');
+  const isTwo = useMediaQuery('(min-width: 1000px)');
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const [done, setDone] = useState<TaskId[]>([]);
+  const [openTask, setOpenTask] = useState<TaskId | null>('handbook');
+  const [signature, setSignature] = useState('');
+  const [wrong, setWrong] = useState<string[]>([]);
+  const [hello, setHello] = useState('Hi Ava! I am Marcus. Lunch on your first day?');
+  const [trips, setTrips] = useState<Trip[]>([{from: 20, to: 24, isApproved: true}]);
+  const [pick, setPick] = useState<{from: number; to: number} | null>(null);
+  const [isHidden, setIsHidden] = useState(false);
+  const [isLong, setIsLong] = useState(false);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [save, setSave] = useState(6);
+  const [draft, setDraft] = useState(6);
+  const [thankWho, setThankWho] = useState('Tess Young');
+  const [thankText, setThankText] = useState('');
+  const [friend, setFriend] = useState('');
 
-  const [contributionPct, setContributionPct] = useState<number>(
-    K401.defaultPct,
-  );
-  const [completedTaskIds, setCompletedTaskIds] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
-  );
-  const [likedPostIds, setLikedPostIds] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
-  );
-  const [announcement, setAnnouncement] = useState('');
-
-  // ---- actions (all confirm via Toast or aria-live; nothing leaves the page)
-
-  const handleQuickAction = (action: QuickAction) => {
-    toast({body: action.toastBody, uniqueID: 'employee-home-action'});
+  const todo = TASKS.filter(t => !done.includes(t.id)).length;
+  const finish = (id: TaskId, message: string) => {
+    const next = TASKS.find(t => t.id !== id && !done.includes(t.id));
+    setDone([...done, id]);
+    setOpenTask(next?.id ?? null);
+    toast({body: message});
   };
 
-  const handleViewStatement = () => {
-    toast({
-      body: `Statement ${LAST_PAY.statementId} opened`,
-      uniqueID: 'employee-home-action',
-    });
-  };
-
-  const handleRequestTimeOff = () => {
-    toast({
-      body: 'Time-off request opened — balances prefilled',
-      uniqueID: 'employee-home-action',
-    });
-  };
-
-  const handleSaveContribution = (pct: number) => {
-    setContributionPct(pct);
-    setAnnouncement(
-      `401(k) contribution set to ${pct}% — ${formatUsd(deferralFor(pct))} per paycheck from Jul 15`,
-    );
-    toast({
-      body: `401(k) set to ${pct}% (${formatUsd(deferralFor(pct))}/paycheck) from Jul 15`,
-      uniqueID: 'employee-home-action',
-    });
-  };
-
-  const handleTaskAction = (task: EmployeeTask) => {
-    if (task.actionKind === 'complete') {
-      setCompletedTaskIds(prev => {
-        const next = new Set(prev);
-        next.add(task.id);
-        return next;
-      });
-      setAnnouncement(`${task.title} — signed and filed`);
-      toast({
-        body: 'Handbook v4.2 signed — a copy is in your documents',
-        uniqueID: 'employee-home-action',
-      });
-    } else {
-      toast({
-        body: 'Security training opened in Kestrel Learn (4 modules)',
-        uniqueID: 'employee-home-action',
-      });
+  const held = trips.reduce((sum, t) => sum + cost(t.from, t.to), 0);
+  const left = YEAR - TAKEN - held;
+  const picking = pick ? cost(pick.from, pick.to) : 0;
+  const after = left - picking;
+  const away = pick ? AWAY.filter(a => a.from <= pick.to && a.to >= pick.from).map(a => a.who) : [];
+  const hitsTrip = pick ? trips.some(t => t.from <= pick.to && t.to >= pick.from) : false;
+  const tap = (i: number) => {
+    if (!pick || pick.from !== pick.to || i < pick.from) setPick({from: i, to: i});
+    else if (i === pick.from) setPick(null);
+    else {
+      const blocked = trips.some(t => t.from > pick.from && t.from <= i);
+      setPick(blocked ? {from: i, to: i} : {from: pick.from, to: i});
     }
   };
+  const askFor = () => {
+    if (!pick) return;
+    setTrips([...trips, {...pick, isApproved: false}]);
+    toast({body: `Asked Priya for ${range(pick.from, pick.to)}.`});
+    setPick(null);
+  };
+  const asked = trips.filter(t => !t.isApproved);
 
-  const handleToggleLike = (id: string) => {
-    setLikedPostIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
+  const slices = paycheck(6);
+  const next = paycheck(draft);
+  const nextKept = paycheck(save);
+
+  const showDays = () => document.getElementById('eh-days')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  const thank = (name: string) => {
+    setThankWho(name);
+    setSheet('thank');
   };
 
-  // ---- frame ----
-
-  const header = (
-    <LayoutHeader>
-      <div style={styles.headerRow}>
-        <Avatar name={VIEWER.name} size="lg" />
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Heading level={1}>Good morning, Marcus</Heading>
-            <Text type="supporting" size="sm" color="secondary">
-              {TODAY_LABEL} · {VIEWER.role} · {VIEWER.department} ·{' '}
-              {VIEWER.office}
-            </Text>
-          </VStack>
-        </StackItem>
-        <div style={styles.paydayChip}>
-          <Icon icon={WalletIcon} size="sm" color="inherit" />
-          <Text type="label" size="sm" color="inherit">
-            Payday in {PAYDAY.daysAway} days
-          </Text>
-          <span style={styles.paydayChipDate}>
-            <Text type="supporting" size="sm" color="inherit" hasTabularNumbers>
-              {PAYDAY.date}
-            </Text>
-          </span>
+  const pay = (
+    <section aria-label="Your last paycheck" {...stylex.props(s.slipWrap)}>
+      <div {...stylex.props(s.slip)}>
+        <div {...stylex.props(s.slipTop)}>
+          <h2 {...stylex.props(s.h2)} style={{fontSize: 16}}>Paid June 30</h2>
+          <IconButton label={isHidden ? 'Show amounts' : 'Hide amounts'} variant="ghost" icon={<Icon icon={isHidden ? EyeIcon : EyeOffIcon} size="sm" />} onClick={() => setIsHidden(!isHidden)} />
         </div>
-        <Button
-          label="Settings"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={SettingsIcon} size="sm" color="inherit" />}
-        />
+        <div {...stylex.props(s.net, isHidden && s.hidden)}>{usd(slices[0].amount)}</div>
+        <p {...stylex.props(s.quiet)}>In Chase checking 4417</p>
+        <div aria-hidden {...stylex.props(s.ribbon)}>{slices.map(x => <span key={x.id} {...stylex.props(s.part)} style={{flexGrow: x.amount, flexBasis: 0, backgroundColor: x.color}} />)}</div>
+        {slices.map(x => (
+          <div key={x.id}>
+            <div {...stylex.props(s.slice)}><span {...stylex.props(s.swatch)} style={{backgroundColor: x.color}} /><span>{x.name}</span><span {...stylex.props(isHidden && s.hidden)}>{usd(x.amount)}</span></div>
+            {isLong && x.lines.map(l => <div key={l[0]} {...stylex.props(s.sub)}><span>{l[0]}</span><span {...stylex.props(isHidden && s.hidden)}>{usd(l[1])}</span></div>)}
+          </div>
+        ))}
+        <div {...stylex.props(s.slipEnd)}>
+          <span {...stylex.props(s.quiet)}>Before all that<br /><span {...stylex.props(s.strong, isHidden && s.hidden)} style={{color: 'var(--color-text-primary)', display: 'inline-block'}}>{usd(GROSS)}</span></span>
+          <Button label={isLong ? 'Show less' : 'Every line'} variant="secondary" size="sm" aria-expanded={isLong} onClick={() => setIsLong(!isLong)} />
+        </div>
       </div>
-    </LayoutHeader>
+    </section>
   );
 
-  const railContent = (
-    <>
-      <TasksSection
-        completedIds={completedTaskIds}
-        onTaskAction={handleTaskAction}
-      />
-      <Divider />
-      <OrgSection />
-    </>
+  const team = (
+    <section aria-label="Your team today">
+      <h2 {...stylex.props(s.h2)}>Your team today</h2>
+      <ul {...stylex.props(s.team)}>{TEAM.map(t => <Mate key={t.name} name={t.name} now={t.now} isIn={t.isIn} onThank={() => thank(t.name)} />)}</ul>
+    </section>
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={2} xstyle={s.brand}>Kestrel</Heading>
+              <span {...stylex.props(s.gap)} />
+              <span {...stylex.props(s.quiet)}>Wednesday, July 8</span>
+              <Avatar name="Marcus Webb" size={32} />
+            </div>
+          </LayoutHeader>
+        }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentScroll}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
+            <header {...stylex.props(s.dawn)}>
+              <Sun />
+              <DawnArt />
+              <div {...stylex.props(s.dawnIn)}>
+                <h1 {...stylex.props(s.hello)}>Good morning, Marcus</h1>
+                <p {...stylex.props(s.helloSub)}>Payday is in 7 days, and your week off in 26.</p>
+                <div {...stylex.props(s.shorts)}>
+                  <Shortcut icon={PalmtreeIcon} label="Take time off" onClick={showDays} />
+                  <Shortcut icon={PiggyBankIcon} label="Change my 401(k)" onClick={() => { setDraft(save); setSheet('save'); }} />
+                  <Shortcut icon={HeartIcon} label="Thank someone" onClick={() => setSheet('thank')} />
+                  <Shortcut icon={UserPlusIcon} label="Refer a friend" onClick={() => setSheet('refer')} />
+                </div>
               </div>
-              <div style={styles.contentInner}>
-                <QuickActionsRow onAction={handleQuickAction} />
-                <Grid columns={{minWidth: 340, max: 2}} gap={3} align="start">
-                  <MyPayCard onViewStatement={handleViewStatement} />
-                  <TimeOffCard onRequest={handleRequestTimeOff} />
-                </Grid>
-                <BenefitsStrip
-                  contributionPct={contributionPct}
-                  onSaveContribution={handleSaveContribution}
-                />
-                <AnnouncementsFeed
-                  likedIds={likedPostIds}
-                  onToggleLike={handleToggleLike}
-                />
-                {isRailInline ? (
-                  <div style={styles.inlineRailGrid}>
-                    <TasksSection
-                      completedIds={completedTaskIds}
-                      onTaskAction={handleTaskAction}
-                    />
-                    <OrgSection />
+            </header>
+
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.column)}>
+                <section aria-label="To do">
+                  <h2 {...stylex.props(s.h2)} aria-live="polite">{todo === 0 ? 'You are all caught up' : `${plural(todo, 'thing needs', 'things need')} you`}</h2>
+                  <ul {...stylex.props(s.tasks)}>
+                    {TASKS.map(t => (
+                      <TaskRow key={t.id} name={t.name} note={t.note} when={t.when} isSoon={t.isSoon} isDone={done.includes(t.id)} isOpen={openTask === t.id} onToggle={() => setOpenTask(openTask === t.id ? null : t.id)}>
+                        {t.id === 'handbook' && (
+                          <>
+                            <p {...stylex.props(s.quiet)}>You can now work from another state for 30 days a year, and flights over 6 hours can be premium economy.</p>
+                            <TextInput label="Type your name to sign" placeholder="Marcus Webb" value={signature} onChange={v => setSignature(v.slice(0, 28))} width="100%" />
+                            {signature && <div aria-hidden {...stylex.props(s.sign)}><span {...stylex.props(s.signLine)} /><span {...stylex.props(s.signName)}>{signature}</span></div>}
+                            <div><Button label="Sign" variant="primary" isDisabled={signature.trim().toLowerCase() !== 'marcus webb'} onClick={() => finish('handbook', 'Handbook signed. A copy is in your email.')} /></div>
+                          </>
+                        )}
+                        {t.id === 'training' && (
+                          <>
+                            <p {...stylex.props(s.quiet)}>Priya emails from a new address. She needs five gift cards in the next hour. What do you do?</p>
+                            <div {...stylex.props(s.choices)}>{CHOICES.map((c, i) => <Choice key={c} text={c} isBad={wrong.includes(c)} onPick={() => (i === 2 ? finish('training', 'Right. Training done until next July.') : setWrong([...wrong, c]))} />)}</div>
+                            {wrong.length > 0 && <p role="status" {...stylex.props(s.quiet)}>Not quite. Replying tells them the address works.</p>}
+                          </>
+                        )}
+                        {t.id === 'ava' && (
+                          <>
+                            <TextArea label="Your note to Ava" rows={2} value={hello} onChange={setHello} width="100%" />
+                            <div><Button label="Send" variant="primary" isDisabled={hello.trim().length === 0} onClick={() => finish('ava', 'Sent. Ava gets it today.')} /></div>
+                          </>
+                        )}
+                      </TaskRow>
+                    ))}
+                  </ul>
+                </section>
+
+                <section id="eh-days" aria-label="The days ahead">
+                  <div {...stylex.props(s.daysTop)}>
+                    <div>
+                      <h2 {...stylex.props(s.h2)}>The days ahead</h2>
+                      <p {...stylex.props(s.quiet)}>Tap the first and last day you want off.</p>
+                    </div>
+                    <div {...stylex.props(s.left)} aria-live="polite"><span {...stylex.props(s.leftN)}>{after}</span>{after === 1 ? 'day' : 'days'} left to take</div>
                   </div>
-                ) : null}
+                  <div aria-hidden {...stylex.props(s.pips)}>{Array.from({length: YEAR}, (_, i) => <Pip key={i} kind={i < after ? 'left' : i < YEAR - TAKEN ? 'held' : 'taken'} />)}</div>
+                  <div {...stylex.props(s.grid)}>
+                    {WEEKDAYS.map(d => <span key={d} aria-hidden {...stylex.props(s.weekday)}>{d}</span>)}
+                    {DAYS.map(day => {
+                      const trip = trips.find(t => day.i >= t.from && day.i <= t.to && !isClosed(day.i));
+                      const inPick = Boolean(pick && day.i >= pick.from && day.i <= pick.to && !isClosed(day.i));
+                      return <DayCell key={day.i} day={day} isPicked={inPick} isTrip={Boolean(trip)} isAsked={Boolean(trip && !trip.isApproved)} isTight={isPhone} onPick={() => tap(day.i)} />;
+                    })}
+                  </div>
+                  <div {...stylex.props(s.ask)}>
+                    <div {...stylex.props(s.askWords)} aria-live="polite">
+                      {pick ? (
+                        <>
+                          <h3 {...stylex.props(s.askTitle)}>{range(pick.from, pick.to)}, {plural(picking, 'day', 'days')}</h3>
+                          <p {...stylex.props(s.quiet)}>{away.length > 0 ? `${away.join(' and ')} will be out too.` : 'Everyone else on the team is in.'}</p>
+                        </>
+                      ) : (
+                        <p {...stylex.props(s.quiet)}>{asked.length > 0 ? `Waiting for Priya: ${asked.map(t => range(t.from, t.to)).join(', ')}.` : 'August 3 to 7 is approved. Enjoy the lake.'}</p>
+                      )}
+                    </div>
+                    {pick && <Button label="Clear" variant="ghost" onClick={() => setPick(null)} />}
+                    {pick && <Button label="Ask Priya" variant="primary" isDisabled={after < 0 || hitsTrip} onClick={askFor} />}
+                    {!pick && asked.length > 0 && <Button label="Take it back" variant="ghost" onClick={() => setTrips(trips.filter(t => t.isApproved))} />}
+                  </div>
+                </section>
+                {!isTwo && pay}
+                {!isTwo && team}
               </div>
+              {isTwo && <div {...stylex.props(s.column)}>{pay}{team}</div>}
             </div>
           </LayoutContent>
         }
-        end={
-          isRailInline ? undefined : (
-            <LayoutPanel width={320} padding={0} hasDivider label="Tasks and org">
-              <div style={styles.railScroll}>{railContent}</div>
-            </LayoutPanel>
-          )
-        }
       />
+
+      <Dialog isOpen={sheet === 'save'} onOpenChange={() => setSheet(null)} width={420} purpose="form" style={ROOT_DIALOG}>
+        <DialogHeader title="Change my 401(k)" subtitle="Kestrel matches the first 4%." onOpenChange={() => setSheet(null)} />
+        <div {...stylex.props(s.form)}>
+          <div>
+            <div {...stylex.props(s.pair)}><span>Save from each check</span><span {...stylex.props(s.strong)}>{draft}%, {usd(next[2].amount, 0)}</span></div>
+            <Slider label="Share of pay" isLabelHidden min={0} max={20} step={1} value={draft} valueDisplay="none" onChange={(v: number) => setDraft(v)} />
+          </div>
+          <div {...stylex.props(s.pair)}><span>You take home July 15</span><span {...stylex.props(s.strong)}>{usd(next[0].amount, 0)}</span></div>
+          <p {...stylex.props(s.quiet)}>{draft === save ? 'This is what you save now.' : `${usd(Math.abs(next[0].amount - nextKept[0].amount), 0)} ${next[0].amount > nextKept[0].amount ? 'more' : 'less'} in your pocket each time, and ${usd(Math.abs(next[2].amount - nextKept[2].amount), 0)} ${next[2].amount > nextKept[2].amount ? 'more' : 'less'} saved.`}</p>
+        </div>
+        <div {...stylex.props(s.formEnd)}>
+          <Button label="Cancel" variant="ghost" onClick={() => setSheet(null)} />
+          <Button label={`Save ${draft}%`} variant="primary" isDisabled={draft === save} onClick={() => { setSave(draft); setSheet(null); toast({body: `You save ${draft}% from July 15.`}); }} />
+        </div>
+      </Dialog>
+
+      <Dialog isOpen={sheet === 'thank'} onOpenChange={() => setSheet(null)} width={420} purpose="form" style={ROOT_DIALOG}>
+        <DialogHeader title="Thank someone" subtitle="They and their manager will see it." onOpenChange={() => setSheet(null)} />
+        <div {...stylex.props(s.form)}>
+          <Selector label="Who" width="100%" value={thankWho} onChange={setThankWho} options={TEAM.map(t => ({value: t.name, label: t.name}))} />
+          <TextArea label="What did they do?" rows={3} width="100%" value={thankText} onChange={setThankText} />
+        </div>
+        <div {...stylex.props(s.formEnd)}>
+          <Button label="Cancel" variant="ghost" onClick={() => setSheet(null)} />
+          <Button label="Send thanks" variant="primary" isDisabled={thankText.trim().length === 0} icon={<Icon icon={HeartIcon} size="sm" color="inherit" />} onClick={() => { setSheet(null); setThankText(''); toast({body: `${thankWho.split(' ')[0]} will love that.`}); }} />
+        </div>
+      </Dialog>
+
+      <Dialog isOpen={sheet === 'refer'} onOpenChange={() => setSheet(null)} width={420} purpose="form" style={ROOT_DIALOG}>
+        <DialogHeader title="Refer a friend" subtitle="You get $2,500 once they have been here 90 days." onOpenChange={() => setSheet(null)} />
+        <div {...stylex.props(s.form)}>
+          <TextInput label="Their email" type="email" width="100%" value={friend} onChange={setFriend} />
+        </div>
+        <div {...stylex.props(s.formEnd)}>
+          <Button label="Cancel" variant="ghost" onClick={() => setSheet(null)} />
+          <Button label="Send invite" variant="primary" isDisabled={!/^\S+@\S+\.\S+$/.test(friend)} icon={<Icon icon={CheckIcon} size="sm" color="inherit" />} onClick={() => { setSheet(null); setFriend(''); toast({body: 'Invite sent. We will tell you if they apply.'}); }} />
+        </div>
+      </Dialog>
     </div>
   );
 }
+
+/** Dialogs open in the top layer, so they carry the accent themselves. */
+const ROOT_DIALOG = {'--color-accent': 'light-dark(#B23A48, #FF9DA6)'} as CSSProperties;

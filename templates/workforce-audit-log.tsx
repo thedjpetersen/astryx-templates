@@ -3,1375 +3,510 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — a fixed Kestrel Labs admin audit
- *   ledger (21 loaded events, fixed ISO timestamps 1–3 July 2026, fixed
- *   hex hashes, fixed IPs/locations). No clocks, no randomness, no network
- *   media; "now" is pinned to 2026-07-03T09:30:00Z for the range chips.
- * @output Admin Audit Log — the compliance-grade action trail for the
- *   Kestrel Labs workforce platform (140 employees). A filter bar (actor,
- *   action type, target system, date-range chips, free-text search); an
- *   expandable event table (UTC timestamp, actor avatar + role, severity
- *   color-coded action chip, target with system icon, source IP + location,
- *   hash-chain integrity mark); an expanded comp-change row with a
- *   before/after JSON-ish diff whose comp amounts are masked behind a
- *   reveal-permission note; a suspicious-activity banner (3 failed admin
- *   sign-ins) that can pivot the filters; export controls (CSV split
- *   button, live SIEM stream status); and a pinned 7-year retention note.
- * @position Page template; emitted by `astryx template workforce-audit-log`
+ * Kestrel Record: who changed what, and proof that nobody edited the list.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title, chain-integrity chip, export split button)
- *   | content (suspicious-activity Banner, filter toolbar, summary strip,
- *     event table scrolling independently)
- *   | footer (retention-policy note + SIEM stream status).
- * Container policy: app-shell archetype — frame rows only; no Cards. The
- *   expanded event detail is a full-width table row (colSpan), the diff
- *   block and banner are styled divs / Banner.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens
- *   (system glyphs) and the added/removed diff-line tints, whose dark side
- *   shifts to the lighter 400-weight hue.
+ * Frame: LayoutHeader 56 (mark, check, export) | LayoutContent (a week drawn
+ * hour by hour, filters, then the records on one sealed line) | LayoutPanel
+ * end 420 (one record: what changed, from where, and its seal).
+ *
+ * Every record is stamped with a code worked out from its own contents and the
+ * code before it. "Check every seal" really works them all out again. Showing
+ * hidden pay or exporting the list adds a record of its own, by you.
  *
  * Responsive contract:
- * - > 1160px: full seven-column table (chevron, time, actor, action,
- *   target, source, integrity).
- * - <= 1160px: the Source column drops (IP + location stay available in
- *   the expanded detail); the filter toolbar wraps.
- * - <= 900px: the Integrity column also drops (chain hashes stay in the
- *   expanded detail); the header row and footer wrap instead of clipping.
- * - The event table scrolls independently under the pinned banner/filter
- *   rows and footer (`minHeight: 0` down the flex chain).
+ * - >=1100px: records and detail side by side.
+ * - <1100px: the detail opens in an end drawer.
+ * - <700px: rows stack person over action; the week shows six-hour marks.
+ *
+ * Fixture policy: a week of records built from fixed lists, July 2 to 8, 2026.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  ArchiveIcon,
-  BanknoteIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  DownloadIcon,
-  FileJsonIcon,
-  FileSpreadsheetIcon,
-  GlobeIcon,
-  KeyRoundIcon,
-  LaptopIcon,
-  LayoutGridIcon,
-  Link2Icon,
-  LockIcon,
-  RadioTowerIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  TimerIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {ButtonGroup} from '@astryxdesign/core/ButtonGroup';
-import {Divider} from '@astryxdesign/core/Divider';
-import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import type {TokenColor} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {DownloadIcon, EyeIcon, SearchIcon, ShieldCheckIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= RECORDS =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  bannerWrap: {flexShrink: 0, padding: 'var(--spacing-3) var(--spacing-4) 0'},
-  filterBar: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3) var(--spacing-4) var(--spacing-2)',
-  },
-  summaryStrip: {
-    flexShrink: 0,
-    padding: '0 var(--spacing-4) var(--spacing-2)',
-  },
-  tableScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    // Fixed-width pixel columns keep a floor; narrow viewports scroll the
-    // table horizontally instead of crushing cells.
-    overflowX: 'auto',
-    paddingInline: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-3)',
-  },
-  tableEmpty: {padding: 'var(--spacing-6) var(--spacing-4)'},
-  mono: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  integrityChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '3px 10px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    whiteSpace: 'nowrap',
-  },
-  countChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    padding: '1px 8px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  sevDot: {width: 7, height: 7, borderRadius: '50%', flexShrink: 0},
-  systemGlyph: {display: 'inline-flex', flexShrink: 0},
-  eventRow: {cursor: 'pointer'},
-  eventRowExpanded: {
-    cursor: 'pointer',
-    boxShadow: 'inset 2px 0 0 var(--color-accent)',
-  },
-  chevronCell: {color: 'var(--color-text-secondary)', display: 'inline-flex'},
-  // Expanded detail row --------------------------------------------------
-  detailCell: {
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-4)',
-  },
-  detailGrid: {
-    display: 'flex',
-    gap: 'var(--spacing-5)',
-    alignItems: 'flex-start',
-    flexWrap: 'wrap',
-  },
-  detailMeta: {flex: '0 1 320px', minWidth: 260},
-  detailDiff: {flex: '1 1 420px', minWidth: 300},
-  diffBlock: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    lineHeight: 1.7,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    overflow: 'hidden',
-  },
-  diffHeader: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  diffLine: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    padding: '0 var(--spacing-3)',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-  },
-  // Intentional literals: diff-line tints; dark side shifts to the lighter
-  // 400-weight hue per the suite color policy.
-  diffLineRemoved: {
-    backgroundColor: 'light-dark(rgba(220,38,38,0.08), rgba(248,113,113,0.12))',
-    color: 'light-dark(#B91C1C, #FCA5A5)',
-  },
-  diffLineAdded: {
-    backgroundColor: 'light-dark(rgba(11,153,31,0.08), rgba(52,199,89,0.12))',
-    color: 'light-dark(#15803D, #86EFAC)',
-  },
-  diffGutter: {width: 12, flexShrink: 0, textAlign: 'center', userSelect: 'none'},
-  maskGlyph: {display: 'inline-flex', verticalAlign: -2, marginInlineStart: 4},
-  maskNote: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  chainRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  footerBar: {padding: 'var(--spacing-2) var(--spacing-4)'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-};
+type System = 'People' | 'Payroll' | 'Access' | 'Devices' | 'Settings';
+const SYSTEMS: System[] = ['People', 'Payroll', 'Access', 'Devices', 'Settings'];
+const DAYS = ['Jul 2', 'Jul 3', 'Jul 4', 'Jul 5', 'Jul 6', 'Jul 7', 'Jul 8'];
+const WEEKDAYS = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed'];
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const SYSTEM_COLOR = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
+type Value = string | number | boolean | null;
+type Data = Record<string, Value>;
 
-const VERIFIED_COLOR = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-
-// ---------------------------------------------------------------------------
-// DOMAIN — severities, target systems, action catalog. One shared fictional
-// company: Kestrel Labs, a 140-person platform company. Signed-in reviewer:
-// Elena Voss's audit delegate is not modeled — the viewer is a read-only
-// "Audit Viewer" role (audit.read), which is why comp values stay masked.
-// "Now" is pinned to 2026-07-03T09:30:00Z.
-// ---------------------------------------------------------------------------
-
-const NOW_ISO = '2026-07-03T09:30:00Z';
-const TOTAL_RETAINED = '1,284';
-
-type Severity = 'critical' | 'high' | 'medium' | 'info';
-
-const SEVERITY_META: Record<
-  Severity,
-  {label: string; token: TokenColor; dot: string}
-> = {
-  critical: {label: 'Critical', token: 'red', dot: 'light-dark(#DC2626, #F87171)'},
-  high: {label: 'High', token: 'orange', dot: SYSTEM_COLOR.orange},
-  medium: {label: 'Medium', token: 'blue', dot: SYSTEM_COLOR.blue},
-  info: {label: 'Info', token: 'gray', dot: 'var(--color-text-secondary)'},
-};
-
-const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'info'];
-
-type SystemId = 'identity' | 'payroll' | 'hris' | 'devices' | 'apps';
-
-const SYSTEM_META: Record<
-  SystemId,
-  {label: string; icon: typeof KeyRoundIcon; color: string}
-> = {
-  identity: {label: 'Identity', icon: KeyRoundIcon, color: SYSTEM_COLOR.purple},
-  payroll: {label: 'Payroll', icon: BanknoteIcon, color: SYSTEM_COLOR.green},
-  hris: {label: 'HRIS', icon: UsersIcon, color: SYSTEM_COLOR.blue},
-  devices: {label: 'Devices', icon: LaptopIcon, color: SYSTEM_COLOR.teal},
-  apps: {label: 'Apps', icon: LayoutGridIcon, color: SYSTEM_COLOR.orange},
-};
-
-const SYSTEM_IDS: SystemId[] = ['identity', 'payroll', 'hris', 'devices', 'apps'];
-
-type ActionCategory = 'auth' | 'access' | 'comp' | 'employee' | 'config' | 'data';
-
-const CATEGORY_LABEL: Record<ActionCategory, string> = {
-  auth: 'Authentication',
-  access: 'Access & roles',
-  comp: 'Compensation',
-  employee: 'Employee lifecycle',
-  config: 'Configuration',
-  data: 'Data & exports',
-};
-
-const CATEGORY_IDS: ActionCategory[] = [
-  'auth',
-  'access',
-  'comp',
-  'employee',
-  'config',
-  'data',
-];
-
-interface ActionMeta {
-  /** Short color-coded verb chip in the Action column. */
-  verb: string;
-  category: ActionCategory;
-  severity: Severity;
-}
-
-/** Action catalog — event rows reference these by id. */
-const ACTIONS = {
-  'auth.login.failed': {verb: 'Login failed', category: 'auth', severity: 'critical'},
-  'auth.login.success': {verb: 'Signed in', category: 'auth', severity: 'info'},
-  'auth.mfa.reset': {verb: 'MFA reset', category: 'auth', severity: 'high'},
-  'access.role.granted': {verb: 'Role granted', category: 'access', severity: 'high'},
-  'access.role.revoked': {verb: 'Role revoked', category: 'access', severity: 'medium'},
-  'access.review.certified': {verb: 'Review certified', category: 'access', severity: 'info'},
-  'comp.change.applied': {verb: 'Comp changed', category: 'comp', severity: 'critical'},
-  'comp.band.viewed': {verb: 'Band viewed', category: 'comp', severity: 'medium'},
-  'employee.created': {verb: 'Profile created', category: 'employee', severity: 'info'},
-  'employee.suspended': {verb: 'Accounts suspended', category: 'employee', severity: 'high'},
-  'config.sso.cert_rotated': {verb: 'SSO cert rotated', category: 'config', severity: 'high'},
-  'config.policy.updated': {verb: 'Policy updated', category: 'config', severity: 'medium'},
-  'data.export.generated': {verb: 'Export generated', category: 'data', severity: 'medium'},
-  'apps.seat.granted': {verb: 'Seats granted', category: 'access', severity: 'info'},
-  'devices.assigned': {verb: 'Device assigned', category: 'employee', severity: 'info'},
-} satisfies Record<string, ActionMeta>;
-
-type ActionId = keyof typeof ACTIONS;
-
-// ---------------------------------------------------------------------------
-// EVENT FIXTURES — the loaded 7-day window (21 events of 1,284 retained).
-// Kestrel Labs roster stays canonical: Tom Okonkwo (IT admin), Dana
-// Whitfield (People Ops), Elena Voss (Finance lead), Priya Raman (VP
-// Engineering); Ava Lindqvist and Ken Tanaka appear only as in-flight
-// hires. Numbers reconcile across panels: the banner's 3 failed sign-ins
-// are the 3 `auth.login.failed` rows; the certified access review covers
-// Engineering's canonical 52 seats; the roster export counts 140 employees.
-// Hash chain: each event's prevHash is the hash of the next-older event.
-// ---------------------------------------------------------------------------
-
-const ACTOR_ROLE: Record<string, string> = {
-  'Tom Okonkwo': 'IT admin',
-  'Dana Whitfield': 'People Ops',
-  'Elena Voss': 'Finance lead',
-  'Priya Raman': 'VP Engineering',
-  'Okta SCIM sync': 'Service account',
-};
-
-/** Named source networks — IPs repeat exactly per actor/location. */
-const NET = {
-  sfHq: {ip: '73.158.12.94', location: 'San Francisco, US'},
-  sfHq2: {ip: '73.158.12.101', location: 'San Francisco, US'},
-  lisbon: {ip: '85.245.66.30', location: 'Lisbon, PT'},
-  scim: {ip: '10.0.4.21', location: 'Internal · SCIM'},
-  suspect: {ip: '185.220.101.47', location: 'Frankfurt, DE'},
-} as const;
-
-interface AuditEvent extends Record<string, unknown> {
-  id: string;
-  at: string; // fixed ISO UTC
-  actor: string;
-  actionId: ActionId;
-  system: SystemId;
-  /** Target entity (who/what was acted on). */
+interface Entry {
+  n: number;
+  day: number;
+  /** Minutes after midnight. */
+  at: number;
+  who: string;
+  did: string;
   target: string;
-  /** One-line context under the target. */
-  detail: string;
+  system: System;
+  before: Data;
+  after: Data;
+  hidden: string[];
+  isBad: boolean;
   ip: string;
-  location: string;
-  /** Truncated event hash (chain: prevHash -> hash). */
-  hash: string;
-  prevHash: string;
-  /** Newest event is still awaiting its anchor batch. */
-  integrity: 'verified' | 'sealing';
-  requestId: string;
-  authMethod: string;
+  place: string;
+  seal: string;
 }
+type Raw = Omit<Entry, 'n' | 'seal'>;
 
-type EventSpec = [
-  string, // id
-  string, // at
-  string, // actor
-  ActionId,
-  SystemId,
-  string, // target
-  string, // detail
-  keyof typeof NET,
-  string, // hash
-];
-
-const EVENT_SPECS: EventSpec[] = [
-  // ---- 3 July 2026 ----
-  ['ev-01', '2026-07-03T09:14:22Z', 'Tom Okonkwo', 'auth.login.failed', 'identity',
-    'Admin console', 'Attempt 3 of 3 — password rejected, MFA never reached', 'suspect', 'f4c2a9'],
-  ['ev-02', '2026-07-03T09:13:05Z', 'Tom Okonkwo', 'auth.login.failed', 'identity',
-    'Admin console', 'Attempt 2 of 3 — password rejected', 'suspect', 'e8d310'],
-  ['ev-03', '2026-07-03T09:12:41Z', 'Tom Okonkwo', 'auth.login.failed', 'identity',
-    'Admin console', 'Attempt 1 of 3 — unrecognized device fingerprint', 'suspect', 'd97b5e'],
-  ['ev-04', '2026-07-03T09:02:17Z', 'Elena Voss', 'comp.change.applied', 'payroll',
-    'Comp record — Marcus Webb', 'Promotion cycle H2-2026 · effective 1 Aug 2026', 'sfHq', 'c1508f'],
-  ['ev-05', '2026-07-03T08:55:40Z', 'Elena Voss', 'data.export.generated', 'payroll',
-    'Payroll register — Jul 2026 draft', 'CSV · 140 employee rows · delivered to secure inbox', 'sfHq', 'b66d21'],
-  ['ev-06', '2026-07-03T08:47:03Z', 'Tom Okonkwo', 'access.role.granted', 'identity',
-    'Dana Whitfield', 'Granted role “Payroll Admin” · approved by Elena Voss', 'sfHq2', 'a3f19c'],
-  ['ev-07', '2026-07-03T08:31:56Z', 'Elena Voss', 'auth.login.success', 'identity',
-    'Admin console', 'Okta SSO · MFA (touch key)', 'sfHq', '99c4d7'],
-  ['ev-08', '2026-07-03T08:20:12Z', 'Dana Whitfield', 'config.policy.updated', 'hris',
-    'PTO accrual policy v5', 'Carry-over cap raised 5 → 10 days for Lisbon office', 'sfHq2', '8e07ba'],
-  ['ev-09', '2026-07-03T07:58:31Z', 'Okta SCIM sync', 'apps.seat.granted', 'apps',
-    'Ava Lindqvist', 'Figma + Slack seats · onboarding plan “Design IC”', 'scim', '7d92e4'],
-  ['ev-10', '2026-07-03T07:58:04Z', 'Tom Okonkwo', 'devices.assigned', 'devices',
-    'Ken Tanaka', 'MacBook Pro 16″ · asset KL-MBP-0424 · shipped to Lisbon', 'sfHq2', '6ba8f0'],
-  ['ev-11', '2026-07-03T07:45:59Z', 'Okta SCIM sync', 'employee.created', 'hris',
-    'Ken Tanaka', 'New hire profile · start date 13 Jul 2026 · Engineering', 'scim', '5c3d18'],
-  // ---- 2 July 2026 ----
-  ['ev-12', '2026-07-02T17:20:44Z', 'Tom Okonkwo', 'config.sso.cert_rotated', 'identity',
-    'SAML signing certificate', 'Rotated ahead of 12 Jul expiry · fingerprint pinned', 'sfHq2', '4f61ce'],
-  ['ev-13', '2026-07-02T16:05:27Z', 'Priya Raman', 'access.review.certified', 'identity',
-    'Q3 access review — Engineering', 'Certified 52 of 52 seats · 0 exceptions', 'sfHq', '3e94ab'],
-  ['ev-14', '2026-07-02T14:12:38Z', 'Tom Okonkwo', 'employee.suspended', 'identity',
-    'M. Duarte (contractor)', 'Contract ended · 7 app seats suspended, 1 laptop reclaimed', 'sfHq2', '2d70f5'],
-  ['ev-15', '2026-07-02T11:40:09Z', 'Dana Whitfield', 'comp.band.viewed', 'payroll',
-    'Comp band — Design L4–L6', 'Band midpoints viewed · amounts masked (no comp.reveal)', 'sfHq2', '1cb862'],
-  ['ev-16', '2026-07-02T10:15:50Z', 'Okta SCIM sync', 'employee.created', 'hris',
-    'Ava Lindqvist', 'New hire profile · start date 6 Jul 2026 · Design', 'scim', '0aa943'],
-  ['ev-17', '2026-07-02T09:30:33Z', 'Tom Okonkwo', 'auth.login.success', 'identity',
-    'Admin console', 'Okta SSO · MFA (touch key) · recognized device', 'sfHq2', 'f0e2c1'],
-  ['ev-18', '2026-07-02T09:05:11Z', 'Tom Okonkwo', 'auth.mfa.reset', 'identity',
-    'Jonah Fields', 'MFA re-enrolled after phone replacement · verified via manager', 'sfHq2', 'e1b7d9'],
-  // ---- 1 July 2026 ----
-  ['ev-19', '2026-07-01T18:22:48Z', 'Dana Whitfield', 'data.export.generated', 'hris',
-    'Headcount roster — Jul 2026', 'CSV · 140 employees across 6 departments', 'sfHq2', 'd2a4e6'],
-  ['ev-20', '2026-07-01T16:44:25Z', 'Tom Okonkwo', 'access.role.revoked', 'apps',
-    'M. Duarte (contractor)', 'Revoked “GitHub org admin” · pre-offboarding cleanup', 'sfHq2', 'c39b17'],
-  ['ev-21', '2026-07-01T09:00:02Z', 'Priya Raman', 'auth.login.success', 'identity',
-    'Admin console', 'Okta SSO · MFA (touch key)', 'sfHq', 'b480a3'],
-];
-
-/** Hash before the oldest loaded event (tail of the un-loaded ledger). */
-const TAIL_HASH = 'a571f2';
-
-const EVENTS: AuditEvent[] = EVENT_SPECS.map(
-  ([id, at, actor, actionId, system, target, detail, net, hash], index) => ({
-    id,
-    at,
-    actor,
-    actionId,
-    system,
-    target,
-    detail,
-    ip: NET[net].ip,
-    location: NET[net].location,
-    hash,
-    prevHash: EVENT_SPECS[index + 1]?.[8] ?? TAIL_HASH,
-    integrity: index === 0 ? 'sealing' : 'verified',
-    requestId: `req_9${String(2140 - index * 7).padStart(4, '0')}`,
-    authMethod:
-      actionId === 'auth.login.failed'
-        ? 'Password rejected — MFA never reached'
-        : actor === 'Okta SCIM sync'
-          ? 'OAuth 2.0 service token (scim-connector)'
-          : 'Okta SSO · MFA (touch key)',
-  }),
-);
-
-// ---------------------------------------------------------------------------
-// COMP-CHANGE DIFF — before/after payload for ev-04. Comp amounts are
-// masked: the viewer's Audit Viewer role carries audit.read only, and
-// revealing requires comp.reveal. Line kinds drive the -/+ gutter tints.
-// ---------------------------------------------------------------------------
-
-interface DiffLine {
-  kind: 'same' | 'removed' | 'added';
-  text: string;
-  isMasked?: boolean;
-}
-
-const COMP_DIFF: DiffLine[] = [
-  {kind: 'same', text: '{'},
-  {kind: 'same', text: '  "employee_id": "E-1042",'},
-  {kind: 'same', text: '  "employee": "Marcus Webb — Platform lead",'},
-  {kind: 'same', text: '  "effective_date": "2026-08-01",'},
-  {kind: 'removed', text: '  "level": "L6",'},
-  {kind: 'added', text: '  "level": "L7",'},
-  {kind: 'removed', text: '  "base_salary": "$•••,••• USD",', isMasked: true},
-  {kind: 'added', text: '  "base_salary": "$•••,••• USD",', isMasked: true},
-  {kind: 'removed', text: '  "equity_refresh": "•,••• units",', isMasked: true},
-  {kind: 'added', text: '  "equity_refresh": "•,••• units",', isMasked: true},
-  {kind: 'same', text: '  "bonus_target_pct": 15,'},
-  {kind: 'added', text: '  "change_reason": "Promotion cycle H2-2026",'},
-  {kind: 'same', text: '  "approval_chain": ["Priya Raman", "Elena Voss"]'},
-  {kind: 'same', text: '}'},
-];
-
-/** Generic JSON-ish payload snippets for non-comp events (no diff). */
-const EVENT_PAYLOAD: Partial<Record<string, string[]>> = {
-  'ev-01': [
-    '{',
-    '  "outcome": "denied",',
-    '  "reason": "invalid_credentials",',
-    '  "attempt": 3,',
-    '  "device_fingerprint": "unrecognized",',
-    '  "lockout_triggered": true',
-    '}',
-  ],
-  'ev-06': [
-    '{',
-    '  "role": "Payroll Admin",',
-    '  "grantee": "dana.whitfield@kestrellabs.com",',
-    '  "approver": "elena.voss@kestrellabs.com",',
-    '  "expires": "2027-01-03 (180-day recert)"',
-    '}',
-  ],
-  'ev-08': [
-    '{',
-    '  "policy": "pto-accrual",',
-    '  "version": "v4 → v5",',
-    '  "carry_over_cap_days": "5 → 10",',
-    '  "scope": "office:lisbon"',
-    '}',
-  ],
-  'ev-12': [
-    '{',
-    '  "certificate": "saml-signing",',
-    '  "old_expiry": "2026-07-12",',
-    '  "new_expiry": "2027-07-12",',
-    '  "fingerprint": "SHA256:9f:2c:…:4e"',
-    '}',
-  ],
+const PLACE: Record<string, [ip: string, place: string]> = {
+  'Priya Raman': ['10.4.2.18', 'Reno office'],
+  'Sam Whitlock': ['10.4.2.61', 'Reno office'],
+  'Grace Okafor': ['73.92.14.8', 'Home, Oakland'],
+  'Marcus Webb': ['10.4.3.7', 'Reno office'],
+  'Payroll robot': ['10.0.0.12', 'Kestrel server'],
+  You: ['10.4.2.90', 'Reno office'],
 };
+const STAFF = ['Leo Fontaine', 'Noor Haddad', 'Ava Lindqvist', 'Tess Young', 'Omar Haddad', 'Ines Reyes', 'Ken Tanaka', 'Mara Osei'];
 
-// ---------------------------------------------------------------------------
-// HELPERS — fixed UTC formatting (audit trails render in UTC by convention;
-// slicing the ISO string keeps output independent of the viewer's zone).
-// ---------------------------------------------------------------------------
-
-const MONTH_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-function utcTime(iso: string): string {
-  return iso.slice(11, 19);
+function make(kind: number, i: number, day: number, at: number): Raw {
+  const person = STAFF[(i * 3) % STAFF.length];
+  const base = (who: string, did: string, target: string, system: System, before: Data, after: Data, hidden: string[] = []): Raw => ({day, at, who, did, target, system, before, after, hidden, isBad: false, ip: PLACE[who][0], place: PLACE[who][1]});
+  if (kind === 0) return base('Priya Raman', 'moved to a new team', person, 'People', {team: 'Platform', manager: 'Marcus Webb', desk: '3-14'}, {team: 'Payments', manager: 'Grace Okafor', desk: '3-14'});
+  if (kind === 1) return base('Sam Whitlock', 'gave GitHub access to', person, 'Access', {app: 'GitHub', role: null, ends: null}, {app: 'GitHub', role: 'Can write', ends: null});
+  if (kind === 2) return base('Sam Whitlock', 'sent a laptop to', person, 'Devices', {asset: `KL-${2040 + i}`, model: 'MacBook Pro 14', holder: null, status: 'In storage'}, {asset: `KL-${2040 + i}`, model: 'MacBook Pro 14', holder: person, status: 'Sent'});
+  if (kind === 3) return base('Grace Okafor', 'approved time off for', person, 'People', {days: 2, status: 'Waiting', approved_by: null}, {days: 2, status: 'Approved', approved_by: 'Grace Okafor'});
+  if (kind === 4) return base('Payroll robot', 'updated the tax form of', person, 'Payroll', {form: 'W-4', year: 2026, extra: 0}, {form: 'W-4', year: 2026, extra: 50}, ['extra']);
+  if (kind === 5) return base('Sam Whitlock', 'took Figma access from', person, 'Access', {app: 'Figma', role: 'Can edit', ends: null}, {app: 'Figma', role: null, ends: null});
+  return base('Marcus Webb', 'changed the title of', person, 'People', {title: 'Engineer', level: 3}, {title: 'Senior Engineer', level: 4});
 }
 
-function utcDay(iso: string): string {
-  const month = MONTH_NAMES[Number(iso.slice(5, 7)) - 1];
-  return `${month} ${Number(iso.slice(8, 10))}`;
+function seal(text: string): string {
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 16777619) >>> 0;
+    b = (Math.imul(b, 33) ^ text.charCodeAt(i)) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0').slice(0, 4);
 }
+const stamp = (prev: string, x: Raw) => seal([prev, x.day, x.at, x.who, x.did, x.target, JSON.stringify(x.before), JSON.stringify(x.after), x.ip].join('|'));
 
-// ---------------------------------------------------------------------------
-// FILTERS — actor / action category / target system / date-range chips.
-// Range cutoffs are fixed ISO strings derived from the pinned NOW.
-// ---------------------------------------------------------------------------
-
-type RangeId = '24h' | '48h' | '7d' | '30d';
-
-const RANGE_CUTOFF: Record<RangeId, string> = {
-  '24h': '2026-07-02T09:30:00Z',
-  '48h': '2026-07-01T09:30:00Z',
-  '7d': '2026-06-26T09:30:00Z',
-  '30d': '2026-06-03T09:30:00Z',
-};
-
-const RANGE_IDS: RangeId[] = ['24h', '48h', '7d', '30d'];
-
-const ACTOR_OPTIONS = [
-  {value: 'all', label: 'All actors'},
-  {value: 'Tom Okonkwo', label: 'Tom Okonkwo'},
-  {value: 'Dana Whitfield', label: 'Dana Whitfield'},
-  {value: 'Elena Voss', label: 'Elena Voss'},
-  {value: 'Priya Raman', label: 'Priya Raman'},
-  {value: 'Okta SCIM sync', label: 'Okta SCIM sync'},
-];
-
-const CATEGORY_OPTIONS = [
-  {value: 'all', label: 'All actions'},
-  ...CATEGORY_IDS.map(id => ({value: id, label: CATEGORY_LABEL[id]})),
-];
-
-const SYSTEM_OPTIONS = [
-  {value: 'all', label: 'All systems'},
-  ...SYSTEM_IDS.map(id => ({value: id, label: SYSTEM_META[id].label})),
-];
-
-interface Filters {
-  actor: string;
-  category: ActionCategory | 'all';
-  system: SystemId | 'all';
-  range: RangeId;
-  query: string;
-}
-
-const DEFAULT_FILTERS: Filters = {
-  actor: 'all',
-  category: 'all',
-  system: 'all',
-  range: '7d',
-  query: '',
-};
-
-function applyFilters(events: AuditEvent[], filters: Filters): AuditEvent[] {
-  const needle = filters.query.trim().toLowerCase();
-  return events.filter(event => {
-    const action = ACTIONS[event.actionId];
-    if (event.at < RANGE_CUTOFF[filters.range]) {
-      return false;
-    }
-    if (filters.actor !== 'all' && event.actor !== filters.actor) {
-      return false;
-    }
-    if (filters.category !== 'all' && action.category !== filters.category) {
-      return false;
-    }
-    if (filters.system !== 'all' && event.system !== filters.system) {
-      return false;
-    }
-    if (needle.length === 0) {
-      return true;
-    }
-    return `${event.actor} ${action.verb} ${event.target} ${event.detail} ${event.ip}`
-      .toLowerCase()
-      .includes(needle);
+function chain(raw: Raw[]): Entry[] {
+  let prev = '000000000000';
+  return raw.map((x, i) => {
+    prev = stamp(prev, x);
+    return {...x, n: 48201 + i, seal: prev};
   });
 }
 
-function severityCounts(events: AuditEvent[]): Record<Severity, number> {
-  const counts: Record<Severity, number> = {critical: 0, high: 0, medium: 0, info: 0};
-  for (const event of events) {
-    counts[ACTIONS[event.actionId].severity] += 1;
-  }
-  return counts;
+const HOURS: number[][] = [[8, 9, 9, 10, 10, 11, 13, 13, 14, 15, 15, 16, 17], [8, 9, 10, 10, 11, 11, 12, 14, 15], [], [19], [7, 8, 8, 9, 9, 9, 10, 10, 11, 12, 13, 13, 14, 14, 15, 16, 16, 17], [8, 9, 9, 10, 10, 11, 11, 13, 14, 14, 15, 15, 16, 18], [8, 8, 9]];
+let made = 0;
+const WEEK: Raw[] = HOURS.flatMap((hours, day) => hours.map((h, k) => make((made * 5 + day) % 7, made++, day, h * 60 + ((k * 17 + day * 11) % 55))));
+const login = (at: number, did: string, isBad: boolean, after: Data): Raw => ({day: 6, at, who: 'Unknown', did, target: 'Sam Whitlock', system: 'Access', before: {signed_in: false, tries: 0}, after, hidden: [], isBad, ip: '185.220.101.4', place: 'Unknown, Bucharest'});
+const SPECIAL: Raw[] = [
+  login(134, 'typed a wrong password for', true, {signed_in: false, tries: 1}),
+  login(135, 'typed a wrong password for', true, {signed_in: false, tries: 2}),
+  login(137, 'typed a wrong password for', true, {signed_in: false, tries: 3}),
+  {day: 6, at: 137, who: 'Payroll robot', did: 'locked the account of', target: 'Sam Whitlock', system: 'Settings', before: {account: 'Open', new_password: false}, after: {account: 'Locked', new_password: true}, hidden: [], isBad: false, ip: '10.0.0.12', place: 'Kestrel server'},
+  {day: 6, at: 575, who: 'Priya Raman', did: 'changed the pay of', target: 'Leo Fontaine', system: 'Payroll', before: {base: 118000, bonus: 9000, currency: 'USD', starts: 'Jul 1', reason: null}, after: {base: 126000, bonus: 12600, currency: 'USD', starts: 'Jul 16', reason: 'Promotion'}, hidden: ['base', 'bonus'], isBad: false, ip: '10.4.2.18', place: 'Reno office'},
+];
+const START = chain([...WEEK, ...SPECIAL].sort((a, b) => a.day - b.day || a.at - b.at));
+const NOW = 584;
+
+const clock = (at: number) => `${Math.floor(at / 60) % 12 || 12}:${String(at % 60).padStart(2, '0')} ${at < 720 ? 'AM' : 'PM'}`;
+const show = (v: Value) => (JSON.stringify(v));
+const dayName = (day: number) => (day === 6 ? 'Today' : day === 5 ? 'Yesterday' : `${WEEKDAYS[day]}, ${DAYS[day]}`);
+
+// ============= STYLES =============
+
+const PHONE = '@media (max-width: 699px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const ROW = {default: '34px 74px 158px minmax(0, 1fr) 84px', [PHONE]: '30px minmax(0, 1fr) auto'};
+
+const s = stylex.create({
+  root: {height: '100dvh', color: 'var(--color-text-primary)'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, paddingInline: {default: 24, [PHONE]: 14}},
+  brand: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  page: {boxSizing: 'border-box', maxWidth: 1080, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBlock: {default: '26px 48px', [PHONE]: '16px 32px'}},
+
+  // ---- the alarm ----
+  top: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 14, marginBlockEnd: 18},
+  topWords: {flex: '1 1 300px'},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 32, [PHONE]: 27}, lineHeight: 1.18, fontWeight: 600, letterSpacing: '-0.03em', textWrap: 'balance'},
+  sub: {margin: 0, marginBlockStart: 5, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- the week ----
+  week: {display: 'grid', gridTemplateColumns: {default: '52px repeat(24, minmax(0, 1fr))', [PHONE]: '38px repeat(24, minmax(0, 1fr))'}, alignItems: 'center', rowGap: 2},
+  weekDay: {gridColumn: '1', height: 24, padding: 0, borderWidth: 0, backgroundColor: 'transparent', font: 'inherit', fontSize: 13, lineHeight: '24px', textAlign: 'start', color: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'}, cursor: 'pointer', borderRadius: 6, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  weekDayOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  hour: {position: 'relative', display: 'grid', placeItems: 'center', height: 24, padding: 0, borderWidth: 0, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, borderRadius: 6, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  hourOn: {backgroundColor: 'var(--au-tint)', boxShadow: 'inset 0 0 0 1.5px var(--color-accent)'},
+  hourNone: {width: 3, height: 3, borderRadius: '50%', backgroundColor: 'var(--au-line)', opacity: 0.6},
+  blob: {borderRadius: '50%', backgroundColor: 'var(--au-dot)', transition: {default: 'opacity .2s', [CALM]: 'none'}},
+  blobBad: {backgroundColor: 'var(--color-error)'},
+  blobDim: {opacity: 0.25},
+  hourNames: {display: 'grid', gridTemplateColumns: {default: '52px repeat(4, minmax(0, 1fr))', [PHONE]: '38px repeat(4, minmax(0, 1fr))'}, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', marginBlockStart: 4},
+
+  // ---- filters ----
+  bar: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBlockStart: 20, marginBlockEnd: 8},
+  search: {width: {default: 220, [PHONE]: '100%'}},
+  pick: {width: {default: 160, [PHONE]: 'calc(50% - 4px)'}},
+  count: {marginInlineStart: 'auto', fontSize: 14, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- rows ----
+  day: {margin: 0, paddingBlock: '14px 4px', paddingInlineStart: {default: 46, [PHONE]: 40}, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  list: {listStyle: 'none', margin: 0, padding: 0},
+  row: {position: 'relative', display: 'grid', gridTemplateColumns: ROW, columnGap: 12, alignItems: 'center', width: '100%', minHeight: {default: 42, [PHONE]: 58}, padding: 0, paddingInlineEnd: 10, borderWidth: 0, borderRadius: 12, font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  rowOn: {backgroundColor: {default: 'var(--au-tint)', ':hover': 'var(--au-tint)'}},
+  link: {position: 'relative', display: 'grid', placeItems: 'center', alignSelf: 'stretch'},
+  linkLine: {position: 'absolute', insetBlock: 0, insetInlineStart: '50%', width: 2, marginInlineStart: -1, backgroundColor: 'var(--au-line)'},
+  linkLineOk: {backgroundColor: 'var(--color-success)'},
+  stamp: {position: 'relative', width: 20, height: 20, borderRadius: 6, backgroundColor: 'var(--color-background-body)', boxShadow: '0 0 0 2px var(--color-background-body)'},
+  time: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', gridColumn: {default: 'auto', [PHONE]: 3}, gridRow: {default: 'auto', [PHONE]: 1}, fontSize: {default: 14, [PHONE]: 13}},
+  who: {display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', gridRow: {default: 'auto', [PHONE]: 1}, gridColumn: {default: 'auto', [PHONE]: 2}, alignSelf: {default: 'center', [PHONE]: 'end'}},
+  whoFace: {display: {default: 'block', [PHONE]: 'none'}},
+  did: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', gridRow: {default: 'auto', [PHONE]: 2}, gridColumn: {default: 'auto', [PHONE]: '2 / -1'}, alignSelf: {default: 'center', [PHONE]: 'start'}},
+  didBad: {color: 'var(--color-text-error)'},
+  sys: {color: 'var(--color-text-secondary)', textAlign: 'end', display: {default: 'block', [PHONE]: 'none'}},
+  linkPhone: {gridRow: {default: 'auto', [PHONE]: '1 / 3'}},
+  more: {display: 'flex', justifyContent: 'center', marginBlockStart: 14},
+
+  // ---- one record ----
+  detail: {display: 'flex', flexDirection: 'column', gap: 22, padding: 24},
+  detailTop: {display: 'flex', alignItems: 'center', gap: 12},
+  detailTitle: {margin: 0, fontSize: 22, lineHeight: '29px', fontWeight: 600, letterSpacing: '-0.02em', textWrap: 'balance'},
+  h3: {margin: 0, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  diff: {margin: 0, marginBlockStart: 8, paddingBlock: 10, borderRadius: 14, backgroundColor: 'var(--color-background-surface)', borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '24px', overflow: 'hidden'},
+  line: {display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', columnGap: 8, paddingInline: 14, overflowWrap: 'anywhere'},
+  lineSame: {color: 'var(--color-text-secondary)'},
+  lineOld: {backgroundColor: 'var(--au-old)', color: 'var(--color-text-error)'},
+  lineNew: {backgroundColor: 'var(--au-new)', color: 'var(--color-text-success)'},
+  mask: {display: 'inline-block', width: 64, height: 12, borderRadius: 4, verticalAlign: '-1px', backgroundImage: 'repeating-linear-gradient(-45deg, currentColor 0 2px, transparent 2px 5px)', opacity: 0.6},
+  reveal: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockStart: 10},
+  facts: {margin: 0},
+  fact: {display: 'grid', gridTemplateColumns: '92px minmax(0, 1fr)', columnGap: 12, minHeight: 32, alignItems: 'center', fontSize: 14, lineHeight: '20px'},
+  factName: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, fontVariantNumeric: 'tabular-nums'},
+  bad: {color: 'var(--color-text-error)', fontWeight: 600},
+  seals: {display: 'flex', flexDirection: 'column', gap: 0, marginBlockStart: 10},
+  sealRow: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', height: 40, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  sealOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  code: {fontFamily: 'var(--font-family-code)', fontSize: 13, fontWeight: 400},
+});
+
+const ROOT = {
+  '--color-accent': 'light-dark(#7A4B12, #EDBB7A)',
+  '--au-tint': 'light-dark(#F5E6D0, #3A2D1C)',
+  '--au-dot': 'light-dark(#C08A45, #C8954F)',
+  '--au-line': 'light-dark(#C5D0DC, #464A52)',
+  '--au-old': 'light-dark(#FCE9EB, #3B2227)',
+  '--au-new': 'light-dark(#E2F3E4, #1D3323)',
+} as CSSProperties;
+
+// ============= PARTS =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="none" stroke="var(--color-on-accent)" strokeWidth="2.200"><rect x="6" y="10" width="10" height="8" rx="4" /><rect x="12" y="10" width="10" height="8" rx="4" /></g>
+    </svg>
+  );
 }
 
-// ---------------------------------------------------------------------------
-// DIFF BLOCK — JSON-ish before/after rendering with -/+ gutters, tinted
-// lines, and lock glyphs on masked comp amounts.
-// ---------------------------------------------------------------------------
-
-function DiffLineRow({line}: {line: DiffLine}) {
-  const tint =
-    line.kind === 'removed'
-      ? styles.diffLineRemoved
-      : line.kind === 'added'
-        ? styles.diffLineAdded
-        : undefined;
+/** A small stamp drawn from the code, so a changed code looks different. */
+function Stamp({code, isOk, isBad, size = 20}: {code: string; isOk: boolean; isBad: boolean; size?: number}) {
+  const bits = parseInt(code.slice(0, 6), 16);
+  const ink = isOk ? 'var(--color-success)' : isBad ? 'var(--color-error)' : 'var(--color-accent)';
+  const cells: [number, number][] = [];
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 2; x++) {
+      if ((bits >> (y * 2 + x)) & 1) cells.push([x, y], [3 - x, y]);
+    }
+  }
   return (
-    <div style={{...styles.diffLine, ...tint}}>
-      <span style={styles.diffGutter} aria-hidden="true">
-        {line.kind === 'removed' ? '−' : line.kind === 'added' ? '+' : ''}
-      </span>
-      <span>
-        {line.text}
-        {line.isMasked === true ? (
-          <span
-            style={styles.maskGlyph}
-            role="img"
-            aria-label="Value masked — comp.reveal permission required">
-            <Icon icon={LockIcon} size="xsm" color="inherit" />
-          </span>
-        ) : null}
-      </span>
+    <svg viewBox="0 0 20 20" aria-hidden {...stylex.props(s.stamp)} style={{width: size, height: size}}>
+      <rect width="20" height="20" rx="5.500" fill={ink} opacity=".18" />
+      {cells.map(c => <rect key={`${c[0]}-${c[1]}`} x={3.2 + c[0] * 3.4} y={3.2 + c[1] * 3.4} width="3.400" height="3.400" fill={ink} />)}
+    </svg>
+  );
+}
+
+interface HourProps {
+  label: string;
+  count: number;
+  isBad: boolean;
+  isOn: boolean;
+  isDim: boolean;
+  onPick: () => void;
+}
+function Hour({label, count, isBad, isOn, isDim, onPick}: HourProps) {
+  if (count === 0) return <span aria-hidden {...stylex.props(s.hour)} style={{cursor: 'default', background: 'none'}}><span {...stylex.props(s.hourNone)} /></span>;
+  const size = 6 + Math.min(4, count) * 3;
+  return (
+    <button type="button" title={label} aria-label={label} aria-pressed={isOn} onClick={onPick} {...stylex.props(s.hour, isOn && s.hourOn)}>
+      <span {...stylex.props(s.blob, isBad && s.blobBad, isDim && s.blobDim)} style={{width: size, height: size}} />
+    </button>
+  );
+}
+
+function WeekDay({name, isOn, onPick}: {name: string; isOn: boolean; onPick: () => void}) {
+  return <button type="button" aria-pressed={isOn} onClick={onPick} {...stylex.props(s.weekDay, isOn && s.weekDayOn)}>{name}</button>;
+}
+
+function Row({entry, isOn, isOk, onOpen}: {entry: Entry; isOn: boolean; isOk: boolean; onOpen: () => void}) {
+  const {isBad} = entry;
+  return (
+    <li>
+      <button type="button" aria-current={isOn || undefined} onClick={onOpen} {...stylex.props(s.row, isOn && s.rowOn)}>
+        <span {...stylex.props(s.link, s.linkPhone)}><span {...stylex.props(s.linkLine, isOk && s.linkLineOk)} /><Stamp code={entry.seal} isOk={isOk} isBad={isBad} /></span>
+        <span {...stylex.props(s.time)}>{clock(entry.at)}</span>
+        <span {...stylex.props(s.who)}><span {...stylex.props(s.whoFace)}><Avatar name={entry.who} size={24} /></span>{entry.who}</span>
+        <span {...stylex.props(s.did, isBad && s.didBad)}>{entry.did} {entry.target}</span>
+        <span {...stylex.props(s.sys)}>{entry.system}</span>
+      </button>
+    </li>
+  );
+}
+
+type LineKind = 'same' | 'old' | 'new';
+function DiffLine({kind, name, value, isHidden}: {kind: LineKind; name: string; value: Value; isHidden: boolean}) {
+  return (
+    <span {...stylex.props(s.line, kind === 'same' && s.lineSame, kind === 'old' && s.lineOld, kind === 'new' && s.lineNew)}>
+      <span>{kind === 'old' ? '-' : kind === 'new' ? '+' : ' '}</span>
+      <span style={{paddingInlineStart: 14}}>&quot;{name}&quot;: {isHidden ? <span role="img" aria-label="Hidden" {...stylex.props(s.mask)} /> : show(value)},</span>
+    </span>
+  );
+}
+
+function SealRow({entry, word, isOn, isOk}: {entry: Entry | undefined; word: string; isOn: boolean; isOk: boolean}) {
+  return (
+    <div {...stylex.props(s.sealRow, isOn && s.sealOn)}>
+      <span {...stylex.props(s.link)}><span {...stylex.props(s.linkLine, isOk && s.linkLineOk)} />{entry ? <Stamp code={entry.seal} isOk={isOk} isBad={false} /> : <span {...stylex.props(s.hourNone)} />}</span>
+      <span>{entry ? `${word}, ${entry.n}` : 'Nothing after it yet'}</span>
+      <span {...stylex.props(s.code)}>{entry?.seal ?? ''}</span>
     </div>
   );
 }
 
-function CompDiffBlock() {
-  return (
-    <VStack gap={2}>
-      <div style={styles.diffBlock}>
-        <div style={styles.diffHeader}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" size="sm">
-                comp_record — before / after
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              3 fields changed · 1 added
-            </Text>
-          </HStack>
-        </div>
-        <div role="figure" aria-label="Compensation record change, before and after">
-          {COMP_DIFF.map((line, index) => (
-            <DiffLineRow key={index} line={line} />
-          ))}
-        </div>
-      </div>
-      <div style={styles.maskNote}>
-        <Icon icon={LockIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary">
-              Comp amounts are masked. Revealing values requires the{' '}
-              <span style={styles.mono}>comp.reveal</span> permission — your
-              role <strong>Audit Viewer</strong> carries{' '}
-              <span style={styles.mono}>audit.read</span> only.
-            </Text>
-            <div>
-              <Button label="Request reveal access" variant="secondary" size="sm" isDisabled />
-            </div>
-          </VStack>
-        </StackItem>
-      </div>
-    </VStack>
-  );
-}
+// ============= PAGE =============
 
-function PayloadBlock({eventId, lines}: {eventId: string; lines: string[]}) {
-  return (
-    <div style={styles.diffBlock}>
-      <div style={styles.diffHeader}>
-        <Text type="label" size="sm">
-          Event payload
-        </Text>
+const PAGE = 14;
+
+export default function WorkforceAuditLog() {
+  const hasPanel = useMediaQuery('(min-width: 1100px)');
+  const isPhone = useMediaQuery('(max-width: 699px)');
+  const [log, setLog] = useState(START);
+  const [openN, setOpenN] = useState(START.find(e => e.did === 'changed the pay of')!.n);
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [who, setWho] = useState('all');
+  const [system, setSystem] = useState('all');
+  const [day, setDay] = useState<number | null>(null);
+  const [hour, setHour] = useState<number | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+  const [checked, setChecked] = useState<number | null>(null);
+  const [shown, setShown] = useState<number[]>([]);
+
+  const words = query.trim().toLowerCase();
+  const base = useMemo(() => log.filter(e => (who === 'all' || e.who === who) && (system === 'all' || e.system === system) && `${e.who} ${e.did} ${e.target} ${e.system} ${e.ip} ${e.place}`.toLowerCase().includes(words)), [log, who, system, words]);
+  const rows = useMemo(() => base.filter(e => (day === null || e.day === day) && (hour === null || Math.floor(e.at / 60) === hour)).reverse(), [base, day, hour]);
+  const visible = rows.slice(0, limit);
+  const days = [...new Set(visible.map(e => e.day))];
+  const at = Math.max(0, log.findIndex(e => e.n === openN));
+  const entry = log[at];
+  const isFiltered = Boolean(words) || who !== 'all' || system !== 'all' || day !== null;
+
+  // Work every seal out again, oldest first, a few at a time.
+  const isChecking = checked !== null && checked < log.length;
+  useEffect(() => {
+    if (!isChecking) return;
+    const timer = setTimeout(() => {
+      const upTo = Math.min(log.length, (checked ?? 0) + 3);
+      let isGood = true;
+      for (let i = checked ?? 0; i < upTo; i++) isGood = isGood && stamp(log[i - 1]?.seal ?? '000000000000', log[i]) === log[i].seal;
+      setChecked(isGood ? upTo : null);
+    }, 40);
+    return () => clearTimeout(timer);
+  }, [isChecking, checked, log]);
+  const isOk = (e: Entry) => checked !== null && e.n - log[0].n < checked;
+
+  const append = (did: string, target: string, sys: System, after: Data) => {
+    const last = log[log.length - 1];
+    const raw: Raw = {day: 6, at: Math.max(NOW, last.at) + 1, who: 'You', did, target, system: sys, before: {}, after, hidden: [], isBad: false, ip: PLACE.You[0], place: PLACE.You[1]};
+    setLog([...log, {...raw, n: last.n + 1, seal: stamp(last.seal, raw)}]);
+    if (checked === log.length) setChecked(log.length + 1);
+  };
+  const exportCsv = () => {
+    const cell = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
+    const lines = [['Record', 'Date', 'Time', 'Person', 'Action', 'Target', 'System', 'Address', 'Place', 'Seal'], ...rows.map(e => [e.n, `${DAYS[e.day]}, 2026`, clock(e.at), e.who, e.did, e.target, e.system, e.ip, e.place, e.seal])];
+    const url = URL.createObjectURL(new Blob([lines.map(l => l.map(cell).join(',')).join('\n')], {type: 'text/csv'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'kestrel-record.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    append('exported', `${rows.length} records`, 'Settings', {file: 'kestrel-record.csv', records: rows.length});
+  };
+  const clear = () => {
+    setQuery('');
+    setWho('all');
+    setSystem('all');
+    setDay(null);
+    setHour(null);
+    setLimit(PAGE);
+  };
+  const pickHour = (d: number, h: number | null) => {
+    const isSame = day === d && hour === h;
+    setDay(isSame ? null : d);
+    setHour(isSame ? null : h);
+    setLimit(PAGE);
+  };
+  const open = (n: number) => {
+    setOpenN(n);
+    if (!hasPanel) setIsOpen(true);
+  };
+  const lookAtNight = () => {
+    clear();
+    setDay(6);
+    setHour(2);
+    setOpenN(log.find(e => e.isBad)!.n);
+  };
+
+  const keys = [...new Set([...Object.keys(entry.before), ...Object.keys(entry.after)])];
+  const isRevealed = shown.includes(entry.n);
+  const isMasked = entry.hidden.length > 0 && !isRevealed;
+  const people = [...new Set(log.map(e => e.who))];
+
+  const detail = (
+    <div {...stylex.props(s.detail)}>
+      <div {...stylex.props(s.detailTop)}>
+        <Avatar name={entry.who} size={40} />
+        <p {...stylex.props(s.quiet)}>Record {entry.n}<br />{dayName(entry.day)} at {clock(entry.at)}</p>
+        <span {...stylex.props(s.gap)} />
+        {!hasPanel && <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setIsOpen(false)} />}
       </div>
-      <div role="figure" aria-label={`Payload for event ${eventId}`}>
-        {lines.map((text, index) => (
-          <DiffLineRow key={index} line={{kind: 'same', text}} />
-        ))}
-      </div>
+      <h2 {...stylex.props(s.detailTitle)}>{entry.who} {entry.did} {entry.target}</h2>
+      <section>
+        <h3 {...stylex.props(s.h3)}>What changed</h3>
+        <code {...stylex.props(s.diff)} style={{display: 'block'}}>
+          <span {...stylex.props(s.line, s.lineSame)}><span />{'{'}</span>
+          {keys.map(k => {
+            const old = entry.before[k];
+            const next = entry.after[k];
+            const isHidden = isMasked && entry.hidden.includes(k);
+            if (old === next) return <DiffLine key={k} kind="same" name={k} value={old} isHidden={isHidden} />;
+            return <span key={k}>{old !== undefined && <DiffLine kind="old" name={k} value={old} isHidden={isHidden} />}{next !== undefined && <DiffLine kind="new" name={k} value={next} isHidden={isHidden} />}</span>;
+          })}
+          <span {...stylex.props(s.line, s.lineSame)}><span />{'}'}</span>
+        </code>
+        {isMasked && (
+          <div {...stylex.props(s.reveal)}>
+            <p {...stylex.props(s.quiet)} style={{fontSize: 13}}>Looking adds a record with your name.</p>
+            <span style={{flexShrink: 0}}><Button label="Show amounts" variant="secondary" size="sm" icon={<Icon icon={EyeIcon} size="sm" />} onClick={() => { setShown([...shown, entry.n]); append('looked at amounts in', `record ${entry.n}`, entry.system, {record: entry.n, about: entry.target}); }} /></span>
+          </div>
+        )}
+      </section>
+      <section>
+        <h3 {...stylex.props(s.h3)}>From</h3>
+        <dl {...stylex.props(s.facts)} style={{marginBlockStart: 4}}>
+          <div {...stylex.props(s.fact)}><dt {...stylex.props(s.factName)}>Place</dt><Fact value={entry.place} isBad={entry.isBad} /></div>
+          <div {...stylex.props(s.fact)}><dt {...stylex.props(s.factName)}>Address</dt><Fact value={entry.ip} isBad={entry.isBad} /></div>
+          <div {...stylex.props(s.fact)}><dt {...stylex.props(s.factName)}>System</dt><Fact value={entry.system} isBad={false} /></div>
+        </dl>
+      </section>
+      <section>
+        <h3 {...stylex.props(s.h3)}>Its place in the line</h3>
+        <div {...stylex.props(s.seals)}>
+          <SealRow entry={log[at + 1]} word="Next" isOn={false} isOk={log[at + 1] ? isOk(log[at + 1]) : false} />
+          <SealRow entry={entry} word="This one" isOn isOk={isOk(entry)} />
+          {at > 0 && <SealRow entry={log[at - 1]} word="Before" isOn={false} isOk={isOk(log[at - 1])} />}
+        </div>
+        <p {...stylex.props(s.quiet)} style={{fontSize: 13, marginBlockStart: 8}}>Each code is made from the record and the code before it. Change one and every code after it stops matching.</p>
+      </section>
     </div>
   );
-}
 
-// ---------------------------------------------------------------------------
-// EXPANDED DETAIL — full-width row under an event: request metadata +
-// hash-chain link on the left, comp diff / payload on the right.
-// ---------------------------------------------------------------------------
-
-function ChainLink({event}: {event: AuditEvent}) {
-  return (
-    <VStack gap={1}>
-      <div style={styles.chainRow}>
-        <Icon icon={Link2Icon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary" style={styles.mono}>
-          prev {event.prevHash}… → this {event.hash}…
-        </Text>
-      </div>
-      {event.integrity === 'verified' ? (
-        <div style={styles.chainRow}>
-          <span style={{...styles.systemGlyph, color: VERIFIED_COLOR}}>
-            <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-          </span>
-          <Text type="supporting" color="secondary">
-            Chain link verified against anchor batch #4,411
-          </Text>
-        </div>
-      ) : (
-        <div style={styles.chainRow}>
-          <Icon icon={TimerIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Sealing — anchor batch #4,412 publishes 10:00 UTC
-          </Text>
-        </div>
-      )}
-    </VStack>
-  );
-}
-
-function ExpandedDetail({event, colCount}: {event: AuditEvent; colCount: number}) {
-  const payload = EVENT_PAYLOAD[event.id];
-  return (
-    <TableRow>
-      <TableCell colSpan={colCount} style={styles.detailCell}>
-        <div style={styles.detailGrid}>
-          <div style={styles.detailMeta}>
-            <VStack gap={3}>
-              <MetadataList columns={1} label={{position: 'start', width: 104}}>
-                <MetadataListItem label="Event ID">
-                  <Text type="body" style={styles.mono}>
-                    {event.id} · {event.requestId}
-                  </Text>
-                </MetadataListItem>
-                <MetadataListItem label="Recorded">
-                  <Text type="body" hasTabularNumbers>
-                    {utcDay(event.at)} 2026 · {utcTime(event.at)} UTC
-                  </Text>
-                </MetadataListItem>
-                <MetadataListItem label="Actor">
-                  <Text type="body">
-                    {event.actor} · {ACTOR_ROLE[event.actor] ?? 'Kestrel Labs'}
-                  </Text>
-                </MetadataListItem>
-                <MetadataListItem label="Auth">
-                  <Text type="body">{event.authMethod}</Text>
-                </MetadataListItem>
-                <MetadataListItem label="Source">
-                  <VStack gap={0}>
-                    <Text type="body" style={styles.mono}>
-                      {event.ip}
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      {event.location}
-                    </Text>
-                  </VStack>
-                </MetadataListItem>
-                <MetadataListItem label="Severity">
-                  <Token
-                    size="sm"
-                    color={SEVERITY_META[ACTIONS[event.actionId].severity].token}
-                    label={SEVERITY_META[ACTIONS[event.actionId].severity].label}
-                  />
-                </MetadataListItem>
-              </MetadataList>
-              <Divider />
-              <ChainLink event={event} />
-            </VStack>
-          </div>
-          <div style={styles.detailDiff}>
-            {event.actionId === 'comp.change.applied' ? (
-              <CompDiffBlock />
-            ) : payload !== undefined ? (
-              <PayloadBlock eventId={event.id} lines={payload} />
-            ) : (
-              <Text type="supporting" color="secondary">
-                No structured payload — this event records the action line
-                above verbatim. Full context is available in the SIEM stream.
-              </Text>
-            )}
-          </div>
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// EVENT TABLE — children-mode Table. Fixed-width columns carry both width
-// and minWidth on the header cell (Table cells have max-width: 0).
-// ---------------------------------------------------------------------------
-
-const COL = {
-  chevron: {width: 36, minWidth: 36},
-  time: {width: 118, minWidth: 118},
-  actor: {minWidth: 180},
-  action: {width: 168, minWidth: 168},
-  target: {minWidth: 220},
-  source: {width: 190, minWidth: 190},
-  integrity: {width: 110, minWidth: 110},
-} as const;
-
-function EventRow({
-  event,
-  isExpanded,
-  colCount,
-  showSource,
-  showIntegrity,
-  onToggle,
-}: {
-  event: AuditEvent;
-  isExpanded: boolean;
-  colCount: number;
-  showSource: boolean;
-  showIntegrity: boolean;
-  onToggle: (id: string) => void;
-}) {
-  const action = ACTIONS[event.actionId];
-  const severity = SEVERITY_META[action.severity];
-  const system = SYSTEM_META[event.system];
+  const checkWord = checked === null ? 'Check every seal' : isChecking ? `Checking ${checked} of ${log.length}` : `All ${log.length} seals match`;
 
   return (
-    <>
-      <TableRow
-        tabIndex={0}
-        aria-expanded={isExpanded}
-        onClick={() => onToggle(event.id)}
-        onKeyDown={keyEvent => {
-          if (keyEvent.key === 'Enter' || keyEvent.key === ' ') {
-            keyEvent.preventDefault();
-            onToggle(event.id);
-          }
-        }}
-        style={isExpanded ? styles.eventRowExpanded : styles.eventRow}>
-        <TableCell>
-          <span style={styles.chevronCell} aria-hidden="true">
-            <Icon
-              icon={isExpanded ? ChevronDownIcon : ChevronRightIcon}
-              size="sm"
-              color="inherit"
-            />
-          </span>
-        </TableCell>
-        <TableCell>
-          <VStack gap={0}>
-            <Text type="body" style={styles.mono}>
-              {utcTime(event.at)}
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {utcDay(event.at)} · UTC
-            </Text>
-          </VStack>
-        </TableCell>
-        <TableCell scope="row">
-          <HStack gap={2} vAlign="center">
-            <Avatar name={event.actor} size="sm" />
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <VStack gap={0}>
-                <Text type="body" maxLines={1}>
-                  {event.actor}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {ACTOR_ROLE[event.actor] ?? 'Kestrel Labs'}
-                </Text>
-              </VStack>
-            </StackItem>
-          </HStack>
-        </TableCell>
-        <TableCell>
-          <VStack gap={1}>
-            <div>
-              <Token size="sm" color={severity.token} label={action.verb} />
-            </div>
-            <Text type="supporting" color="secondary" style={styles.mono} maxLines={1}>
-              {event.actionId}
-            </Text>
-          </VStack>
-        </TableCell>
-        <TableCell>
-          <HStack gap={2} vAlign="center">
-            <span style={{...styles.systemGlyph, color: system.color}}>
-              <Icon icon={system.icon} size="sm" color="inherit" />
-            </span>
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <VStack gap={0}>
-                <Text type="body" maxLines={1}>
-                  {event.target}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {system.label} · {event.detail}
-                </Text>
-              </VStack>
-            </StackItem>
-          </HStack>
-        </TableCell>
-        {showSource ? (
-          <TableCell>
-            <VStack gap={0}>
-              <Text type="body" style={styles.mono}>
-                {event.ip}
-              </Text>
-              <HStack gap={1} vAlign="center">
-                <Icon icon={GlobeIcon} size="xsm" color="secondary" />
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {event.location}
-                </Text>
-              </HStack>
-            </VStack>
-          </TableCell>
-        ) : null}
-        {showIntegrity ? (
-          <TableCell>
-            {event.integrity === 'verified' ? (
-              <HStack gap={1} vAlign="center">
-                <span
-                  style={{...styles.systemGlyph, color: VERIFIED_COLOR}}
-                  role="img"
-                  aria-label="Hash chain verified">
-                  <Icon icon={ShieldCheckIcon} size="sm" color="inherit" />
-                </span>
-                <Text type="supporting" color="secondary" style={styles.mono}>
-                  {event.hash}…
-                </Text>
-              </HStack>
-            ) : (
-              <HStack gap={1} vAlign="center">
-                <Icon icon={TimerIcon} size="sm" color="secondary" />
-                <Text type="supporting" color="secondary">
-                  Sealing
-                </Text>
-              </HStack>
-            )}
-          </TableCell>
-        ) : null}
-      </TableRow>
-      {isExpanded ? <ExpandedDetail event={event} colCount={colCount} /> : null}
-    </>
-  );
-}
-
-function EventTable({
-  events,
-  expandedIds,
-  showSource,
-  showIntegrity,
-  onToggle,
-  onClearFilters,
-}: {
-  events: AuditEvent[];
-  expandedIds: Set<string>;
-  showSource: boolean;
-  showIntegrity: boolean;
-  onToggle: (id: string) => void;
-  onClearFilters: () => void;
-}) {
-  const colCount = 5 + (showSource ? 1 : 0) + (showIntegrity ? 1 : 0);
-
-  if (events.length === 0) {
-    return (
-      <div style={styles.tableEmpty}>
-        <EmptyState
-          isCompact
-          icon={<Icon icon={SearchIcon} size="lg" />}
-          title="No events match these filters"
-          description="Widen the date range or clear the actor, action, and system filters. Retained events are never deleted — they are just outside this view."
-          actions={
-            <Button label="Clear filters" variant="secondary" size="sm" onClick={onClearFilters} />
-          }
-        />
-      </div>
-    );
-  }
-
-  return (
-    <Table density="compact" dividers="rows" hasHover>
-      <TableHeader>
-        <TableRow isHeaderRow>
-          <TableHeaderCell scope="col" style={COL.chevron}>
-            <span style={styles.visuallyHidden}>Expand</span>
-          </TableHeaderCell>
-          <TableHeaderCell scope="col" style={COL.time}>
-            Time (UTC)
-          </TableHeaderCell>
-          <TableHeaderCell scope="col" style={COL.actor}>
-            Actor
-          </TableHeaderCell>
-          <TableHeaderCell scope="col" style={COL.action}>
-            Action
-          </TableHeaderCell>
-          <TableHeaderCell scope="col" style={COL.target}>
-            Target
-          </TableHeaderCell>
-          {showSource ? (
-            <TableHeaderCell scope="col" style={COL.source}>
-              Source
-            </TableHeaderCell>
-          ) : null}
-          {showIntegrity ? (
-            <TableHeaderCell scope="col" style={COL.integrity}>
-              Integrity
-            </TableHeaderCell>
-          ) : null}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {events.map(event => (
-          <EventRow
-            key={event.id}
-            event={event}
-            isExpanded={expandedIds.has(event.id)}
-            colCount={colCount}
-            showSource={showSource}
-            showIntegrity={showIntegrity}
-            onToggle={onToggle}
-          />
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const FAILED_LOGINS = EVENTS.filter(
-  event => event.actionId === 'auth.login.failed',
-);
-
-export default function WorkforceAuditLogTemplate() {
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
-  // The comp-change event starts expanded so the masked before/after diff
-  // is visible on first paint.
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(
-    () => new Set(['ev-04']),
-  );
-  const [isBannerVisible, setIsBannerVisible] = useState(true);
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract: <=1160px drops the Source column; <=900px also
-  // drops Integrity (both stay available in the expanded detail).
-  const isNarrow = useMediaQuery('(max-width: 1160px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
-  const showSource = !isNarrow;
-  const showIntegrity = !isCompact;
-
-  const visibleEvents = useMemo(() => applyFilters(EVENTS, filters), [filters]);
-  const counts = useMemo(() => severityCounts(visibleEvents), [visibleEvents]);
-
-  const hasActiveFilters =
-    filters.actor !== 'all' ||
-    filters.category !== 'all' ||
-    filters.system !== 'all' ||
-    filters.range !== DEFAULT_FILTERS.range ||
-    filters.query.trim().length > 0;
-
-  const toggleExpanded = (id: string) => {
-    setExpandedIds(previous => {
-      const next = new Set(previous);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const clearFilters = () => {
-    setFilters(DEFAULT_FILTERS);
-    setAnnouncement('Filters cleared');
-  };
-
-  // Banner pivot: focus the trail on the 3 failed admin sign-ins.
-  const focusSuspiciousActivity = () => {
-    setFilters({...DEFAULT_FILTERS, actor: 'Tom Okonkwo', category: 'auth', range: '24h'});
-    setExpandedIds(new Set(['ev-01']));
-    setAnnouncement('Filtered to authentication events for Tom Okonkwo in the last 24 hours');
-  };
-
-  const queueExport = (format: string) => {
-    setAnnouncement(
-      `${format} export queued — ${visibleEvents.length} events, delivery to your secure inbox is itself audited`,
-    );
-  };
-
-  // ----- header: title, chain-integrity chip, export controls -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ShieldCheckIcon} size="md" color="secondary" />
-          <Heading level={1}>Audit log</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · Workforce platform
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <span style={styles.integrityChip}>
-          <span style={{...styles.systemGlyph, color: VERIFIED_COLOR}}>
-            <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-          </span>
-          Hash chain verified · {TOTAL_RETAINED} events
-        </span>
-        <ButtonGroup label="Export audit events" size="sm">
-          <Button
-            label="Export CSV"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={DownloadIcon} size="sm" />}
-            onClick={() => queueExport('CSV')}
-          />
-          <DropdownMenu
-            button={{
-              label: 'More export options',
-              variant: 'secondary',
-              size: 'sm',
-              isIconOnly: true,
-              icon: <Icon icon={ChevronDownIcon} size="sm" />,
-            }}
-            hasChevron={false}
-            menuWidth={260}
-            items={[
-              {
-                label: 'CSV — filtered view',
-                icon: <Icon icon={FileSpreadsheetIcon} size="sm" color="inherit" />,
-                onClick: () => queueExport('CSV'),
-              },
-              {
-                label: 'JSON — filtered view',
-                icon: <Icon icon={FileJsonIcon} size="sm" color="inherit" />,
-                onClick: () => queueExport('JSON'),
-              },
-              {
-                label: 'Replay range to SIEM',
-                icon: <Icon icon={RadioTowerIcon} size="sm" color="inherit" />,
-                onClick: () => queueExport('SIEM replay'),
-              },
-            ]}
-          />
-        </ButtonGroup>
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- suspicious-activity banner: 3 failed admin sign-ins -----
-  const banner =
-    isBannerVisible && FAILED_LOGINS.length > 0 ? (
-      <div style={styles.bannerWrap}>
-        <Banner
-          status="error"
-          title={`Suspicious activity — ${FAILED_LOGINS.length} failed admin sign-ins for Tom Okonkwo`}
-          description={`${FAILED_LOGINS.length} consecutive failures from unrecognized IP 185.220.101.47 (Frankfurt, DE) between 09:12 and 09:14 UTC today. Tom's last verified sign-in was from SF HQ yesterday; his account is locked pending MFA re-verification.`}
-          endContent={
-            <Button
-              label="Review these events"
-              variant="secondary"
-              size="sm"
-              onClick={focusSuspiciousActivity}
-            />
-          }
-          isDismissable
-          onDismiss={() => setIsBannerVisible(false)}
-        />
-      </div>
-    ) : null;
-
-  // ----- filter bar: actor / action / system selectors + range chips -----
-  const filterBar = (
-    <HStack gap={2} vAlign="center" wrap="wrap" style={styles.filterBar}>
-      <Selector
-        label="Actor"
-        isLabelHidden
-        options={ACTOR_OPTIONS}
-        value={filters.actor}
-        onChange={value => setFilters(previous => ({...previous, actor: value}))}
-        size="sm"
-        width={170}
-      />
-      <Selector
-        label="Action type"
-        isLabelHidden
-        options={CATEGORY_OPTIONS}
-        value={filters.category}
-        onChange={value =>
-          setFilters(previous => ({
-            ...previous,
-            category: value as ActionCategory | 'all',
-          }))
-        }
-        size="sm"
-        width={180}
-      />
-      <Selector
-        label="Target system"
-        isLabelHidden
-        options={SYSTEM_OPTIONS}
-        value={filters.system}
-        onChange={value =>
-          setFilters(previous => ({...previous, system: value as SystemId | 'all'}))
-        }
-        size="sm"
-        width={150}
-      />
-      {/* Date-range chips — labels measured to fit on one line. */}
-      <SegmentedControl
-        label="Date range"
-        value={filters.range}
-        onChange={value =>
-          setFilters(previous => ({...previous, range: value as RangeId}))
-        }
-        size="sm">
-        {RANGE_IDS.map(range => (
-          <SegmentedControlItem key={range} label={range} value={range} />
-        ))}
-      </SegmentedControl>
-      {hasActiveFilters ? (
-        <Button
-          label="Clear"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={XIcon} size="sm" />}
-          onClick={clearFilters}
-        />
-      ) : null}
-      <StackItem size="fill" />
-      <TextInput
-        label="Search events"
-        isLabelHidden
-        size="sm"
-        width={isCompact ? 180 : 260}
-        placeholder="Search actor, target, IP…"
-        startIcon={<Icon icon={SearchIcon} size="sm" />}
-        value={filters.query}
-        onChange={value => setFilters(previous => ({...previous, query: value}))}
-        hasClear
-      />
-    </HStack>
-  );
-
-  // ----- summary strip: visible count + per-severity chips -----
-  const summaryStrip = (
-    <HStack gap={2} vAlign="center" wrap="wrap" style={styles.summaryStrip}>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        Showing {visibleEvents.length} of {TOTAL_RETAINED} retained events ·
-        last {filters.range} · times in UTC
-      </Text>
-      <StackItem size="fill" />
-      {SEVERITY_ORDER.map(severity => (
-        <span key={severity} style={styles.countChip}>
-          <span
-            style={{...styles.sevDot, backgroundColor: SEVERITY_META[severity].dot}}
-            aria-hidden="true"
-          />
-          {counts[severity]} {SEVERITY_META[severity].label.toLowerCase()}
-        </span>
-      ))}
-    </HStack>
-  );
-
-  // ----- footer: retention-policy note + live SIEM stream status -----
-  const footer = (
-    <LayoutFooter hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap" style={styles.footerBar}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ArchiveIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Retention: 7 years (SOX / SOC 2) · events are immutable and
-            hash-chained · oldest retained event 12 Jul 2019
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <HStack gap={2} vAlign="center">
-          <StatusDot variant="success" label="SIEM stream live" isPulsing />
-          <Icon icon={RadioTowerIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            SIEM stream · Splunk HEC · 0 backlog · last delivery 09:29:47 UTC
-          </Text>
-        </HStack>
-      </HStack>
-    </LayoutFooter>
-  );
-
-  return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={2} xstyle={s.brand}>Audit log</Heading>
+              <span {...stylex.props(s.gap)} />
+              <Button label={checkWord} variant="ghost" isIconOnly={isPhone && checked === null} icon={<Icon icon={ShieldCheckIcon} size="sm" color={checked === log.length ? 'success' : 'inherit'} />} isDisabled={isChecking} onClick={() => setChecked(0)} />
+              <Button label="Export" variant="secondary" isIconOnly={isPhone} icon={<Icon icon={DownloadIcon} size="sm" />} isDisabled={rows.length === 0} onClick={exportCsv} />
+            </div>
+          </LayoutHeader>
+        }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.top)}>
+                <div {...stylex.props(s.topWords)}>
+                  <h1 {...stylex.props(s.title)}>Someone tried Sam’s password at 2 AM</h1>
+                  <p {...stylex.props(s.sub)}>Three wrong tries from Bucharest. Sam’s account locked itself and nobody got in.</p>
+                </div>
+                <Button label="Look at it" variant="primary" onClick={lookAtNight} />
               </div>
-              {banner}
-              {filterBar}
-              {summaryStrip}
-              <Divider />
-              <div style={styles.tableScroll}>
-                <EventTable
-                  events={visibleEvents}
-                  expandedIds={expandedIds}
-                  showSource={showSource}
-                  showIntegrity={showIntegrity}
-                  onToggle={toggleExpanded}
-                  onClearFilters={clearFilters}
-                />
+
+              <div {...stylex.props(s.week)} role="group" aria-label="Records by day and hour">
+                {DAYS.map((name, d) => [
+                  <WeekDay key={name} name={isPhone ? WEEKDAYS[d] : d === 6 ? 'Today' : name} isOn={day === d} onPick={() => pickHour(d, null)} />,
+                  ...Array.from({length: 24}, (_, h) => {
+                    const mine = base.filter(e => e.day === d && Math.floor(e.at / 60) === h);
+                    const isOn = day === d && hour === h;
+                    return <Hour key={`${name}-${h}`} label={`${name}, ${clock(h * 60)}: ${mine.length} ${mine.length === 1 ? 'record' : 'records'}`} count={mine.length} isBad={mine.some(e => e.isBad)} isOn={isOn} isDim={day !== null && (day !== d || (hour !== null && hour !== h))} onPick={() => pickHour(d, h)} />;
+                  }),
+                ])}
               </div>
+              <div {...stylex.props(s.hourNames)} aria-hidden><span /><span>Midnight</span><span>6 AM</span><span>Noon</span><span>6 PM</span></div>
+
+              <div {...stylex.props(s.bar)}>
+                <div {...stylex.props(s.search)}><TextInput label="Search records" isLabelHidden placeholder="Search" startIcon={SearchIcon} value={query} onChange={v => { setQuery(v); setLimit(PAGE); }} hasClear width="100%" /></div>
+                <div {...stylex.props(s.pick)}><Selector label="Person" isLabelHidden width="100%" value={who} onChange={setWho} options={[{value: 'all', label: 'Anyone'}, ...people.map(p => ({value: p, label: p}))]} /></div>
+                <div {...stylex.props(s.pick)}><Selector label="System" isLabelHidden width="100%" value={system} onChange={setSystem} options={[{value: 'all', label: 'All systems'}, ...SYSTEMS.map(x => ({value: x, label: x}))]} /></div>
+                {isFiltered && <Button label="Clear" variant="ghost" onClick={clear} />}
+                <span {...stylex.props(s.count)} aria-live="polite">{rows.length} {rows.length === 1 ? 'record' : 'records'}</span>
+              </div>
+
+              {rows.length === 0 ? (
+                <EmptyState title="No records match" description="Try another person, system or day." actions={<Button label="Show everything" variant="secondary" onClick={clear} />} />
+              ) : (
+                days.map(d => (
+                  <section key={d}>
+                    <h2 {...stylex.props(s.day)}>{dayName(d)}</h2>
+                    <ol {...stylex.props(s.list)}>{visible.filter(e => e.day === d).map(e => <Row key={e.n} entry={e} isOn={hasPanel && e.n === entry.n} isOk={isOk(e)} onOpen={() => open(e.n)} />)}</ol>
+                  </section>
+                ))
+              )}
+              {rows.length > limit && <div {...stylex.props(s.more)}><Button label={`Show ${Math.min(PAGE, rows.length - limit)} more`} variant="ghost" onClick={() => setLimit(limit + PAGE)} /></div>}
             </div>
           </LayoutContent>
         }
-        footer={footer}
+        end={hasPanel ? <LayoutPanel hasDivider width={420} padding={0} label="Record">{detail}</LayoutPanel> : undefined}
       />
+      {!hasPanel && <Drawer isOpen={isOpen} onOpenChange={setIsOpen} side="end" width={isPhone ? '100%' : 420} experimental={{isFullWidthOnMobile: true}} padding={0} label={`Record ${entry.n}`}>{detail}</Drawer>}
     </div>
   );
+}
+
+function Fact({value, isBad}: {value: string; isBad: boolean}) {
+  return <dd {...stylex.props(s.factValue, isBad && s.bad)}>{value}</dd>;
 }

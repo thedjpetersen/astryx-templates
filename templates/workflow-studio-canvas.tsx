@@ -3,2014 +3,739 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs "Engineering
- *   day-one setup" employee-lifecycle workflow (node graph, per-node config
- *   fields, 30-day run stats, last-5 run history with fixed ISO timestamps
- *   in June/July 2026). No clocks, no randomness, no network media.
- * @output Workflow Studio (Automation Canvas) — a Rippling-style
- *   workforce-automation builder. A left palette rail of trigger /
- *   condition / action node types grouped by pillar app (HR, IT, Finance,
- *   Comms) with a search filter; a pannable, zoomable canvas rendering the
- *   live workflow as connected node tiles (employee-starts trigger →
- *   department condition with labeled Yes/No branches → four fan-out
- *   actions: create GitHub account, add to Slack channels, order laptop,
- *   schedule buddy lunch; plus a dashed parallel badge-provisioning branch
- *   and a join node) over an SVG bezier edge layer with typed connector
- *   labels; a red validation badge on the misconfigured laptop node; a
- *   right config panel for the selected node (editable fields, error
- *   FieldStatus, test-run controls, node stats); zoom controls + issues
- *   chip in the canvas toolbar; and a pinned run-history strip (last 5
- *   runs — success / failed / running / skipped; the failed run
- *   deep-links to its failing node).
- * @position Page template; emitted by `astryx template workflow-studio-canvas`
+ * Kestrel Workflows: what happens when someone is hired, drawn as steps.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (workflow title, Live/version badges, Test + Publish actions)
- *   | palette rail 264 (search + grouped node-type tiles, scrolls)
- *   | content (canvas toolbar, two-axis canvas scroller with background
- *   pan, pinned run-history strip) | end config panel 340 (scrolls).
- * Container policy: app-shell archetype — frame rows and panels only; no
- *   Cards. Canvas node tiles are absolutely positioned styled buttons,
- *   palette tiles are styled buttons, run chips are styled buttons.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens used
- *   for pillar chips, node rails, and typed edges (the demo does not
- *   inject `--color-data-categorical-*`), plus the standing red pair for
- *   error edges/badges.
+ * Frame: LayoutHeader 56 (mark, what needs fixing, publish) | LayoutContent (a
+ * canvas you can pan and zoom, with the test bar on top and the step dock at
+ * the bottom) | LayoutPanel end 344 (the chosen step, or the test run).
+ *
+ * A test run is a person walking through the graph. A dot follows the lines,
+ * each step shows what it made, and the side not taken fades out.
  *
  * Responsive contract:
- * - > 1280px: full three-region frame.
- * - <= 1280px: the config panel is dropped (node selection still
- *   highlights on canvas; the validation chip stays in the toolbar).
- * - <= 960px: the palette rail is dropped; the canvas + run strip remain.
- *   The header row wraps instead of clipping the action buttons.
- * - The canvas scroller is the one deliberate two-axis scroll region
- *   (documented pan + zoom); palette and config panel scroll vertically,
- *   the run strip scrolls horizontally on narrow viewports. `minHeight: 0`
- *   is held down every flex chain.
+ * - >=1040px: canvas and panel side by side.
+ * - <1040px: the panel opens as a bottom sheet when a step is tapped.
+ * - <640px: steps get narrower so both sides of a split stay in view.
+ *
+ * Fixture policy: three fixed people, fixed durations. The run plays on a frame
+ * counter; nothing reads the clock and nothing is random.
  */
 
-import {useMemo, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, useRef} from 'react';
-import {
-  AlertTriangleIcon,
-  ArrowLeftIcon,
-  BadgeCheckIcon,
-  BanknoteIcon,
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  CreditCardIcon,
-  FilterIcon,
-  FlagIcon,
-  GitBranchIcon,
-  GitPullRequestIcon,
-  HashIcon,
-  IdCardIcon,
-  LandmarkIcon,
-  LaptopIcon,
-  MailIcon,
-  MaximizeIcon,
-  MegaphoneIcon,
-  MinusCircleIcon,
-  MinusIcon,
-  PlayIcon,
-  PlusIcon,
-  RocketIcon,
-  SearchIcon,
-  UserMinusIcon,
-  UserPlusIcon,
-  UtensilsIcon,
-  XCircleIcon,
-  XIcon,
-  ZapIcon,
-  type LucideIcon,
-} from 'lucide-react';
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Field} from '@astryxdesign/core/Field';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
-import {Icon} from '@astryxdesign/core/Icon';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon, type IconType} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
 import {Switch} from '@astryxdesign/core/Switch';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {useToast} from '@astryxdesign/core/Toast';
+import {CalendarIcon, ClockIcon, CloudIcon, GitBranchIcon, HashIcon, KeyRoundIcon, LaptopIcon, ListChecksIcon, MailIcon, MinusIcon, PhoneIcon, PlayIcon, PlusIcon, ScanIcon, SplitIcon, StampIcon, Trash2Icon, Undo2Icon, UserPlusIcon, UtensilsIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// GEOMETRY — the node layout and the SVG edge layer share these; every px on
-// the canvas derives from the same unscaled unit grid so zoom keeps nodes,
-// edges, and labels registered.
-// ---------------------------------------------------------------------------
+// ============= STEPS =============
 
-const NODE_W = 236;
-const NODE_H = 96;
-// 72 fits the end tiles' three text rows (kind row + title + stats); at 56
-// the title span (overflow: hidden) flex-shrinks to zero height.
-const END_H = 72;
-const CANVAS_W = 1264;
-const CANVAS_H = 712;
-const ZOOM_LEVELS = [0.5, 0.67, 0.8, 1, 1.25, 1.5] as const;
+type Kind = 'hired' | 'email' | 'split' | 'github' | 'laptop' | 'crm' | 'phone' | 'slack' | 'lunch' | 'wait' | 'approve' | 'task' | 'meet' | 'account';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  headerRow: {padding: 'var(--spacing-2) var(--spacing-4)'},
-  headerTitleBlock: {minWidth: 0},
-  // Palette rail --------------------------------------------------------
-  paletteFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  paletteSearch: {flexShrink: 0, padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)'},
-  paletteScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 var(--spacing-3) var(--spacing-3)'},
-  paletteGroupHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3) var(--spacing-1) var(--spacing-1)',
-  },
-  paletteTile: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    padding: '6px 8px',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    background: 'var(--color-background-surface)',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'start',
-    cursor: 'grab',
-  },
-  paletteGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    flexShrink: 0,
-  },
-  paletteTileText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column'},
-  paletteHint: {flexShrink: 0, padding: 'var(--spacing-2) var(--spacing-3)'},
-  // Canvas region --------------------------------------------------------
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  canvasToolbar: {
-    flexShrink: 0,
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  zoomReadout: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    minWidth: 40,
-    textAlign: 'center',
-  },
-  issueChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 10px',
-    borderRadius: 999,
-    border: '1px solid light-dark(#DC2626, #F87171)',
-    color: 'light-dark(#DC2626, #F87171)',
-    background: 'light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.14))',
-    font: 'inherit',
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-  cleanChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // The one deliberate two-axis scroll region on the page; background drag
-  // pans it (cursor flips to grabbing while a pan is live). A subtle token
-  // dot-grid marks the surface as a canvas.
-  canvasScroll: {
-    flex: 1,
-    minHeight: 0,
-    position: 'relative',
-    overflow: 'auto',
-    cursor: 'grab',
-    touchAction: 'pan-x pan-y',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  canvasScrollPanning: {cursor: 'grabbing', userSelect: 'none'},
-  // Zoom wrapper: sized to CANVAS_* × zoom so the scroller's extent tracks
-  // the scaled surface; the surface itself scales from the top-left corner.
-  canvasZoomBox: {position: 'relative', overflow: 'hidden'},
-  canvasSurface: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: CANVAS_W,
-    height: CANVAS_H,
-    transformOrigin: '0 0',
-    backgroundImage:
-      'radial-gradient(circle, var(--color-border) 1px, transparent 1px)',
-    backgroundSize: '24px 24px',
-  },
-  edgeLayer: {position: 'absolute', inset: 0, pointerEvents: 'none'},
-  edgeLabel: {
-    position: 'absolute',
-    transform: 'translate(-50%, -50%)',
-    padding: '1px 8px',
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-surface)',
-    pointerEvents: 'none',
-  },
-  // Canvas node tiles — plain buttons styled as tiles so the whole node is
-  // one click target (no nested interactive containers).
-  node: {
-    position: 'absolute',
-    width: NODE_W,
-    height: NODE_H,
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    padding: '8px 10px',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderLeftWidth: 4,
-    borderRadius: 10,
-    background: 'var(--color-background-surface)',
-    boxShadow: 'var(--shadow-low, 0 1px 2px rgba(0, 0, 0, 0.08))',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-  },
-  nodeEnd: {
-    height: END_H,
-    justifyContent: 'center',
-    borderStyle: 'dashed',
-    borderLeftStyle: 'solid',
-    background: 'var(--color-background-muted)',
-    boxShadow: 'none',
-  },
-  nodeSelected: {boxShadow: 'inset 0 0 0 1px var(--color-accent), 0 0 0 2px var(--color-accent)'},
-  nodeHeaderRow: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  nodeKindTag: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
-  },
-  nodeAppTag: {
-    marginInlineStart: 'auto',
-    fontSize: 10,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    color: 'var(--color-text-secondary)',
-  },
-  nodeTitle: {
-    fontSize: 13,
-    fontWeight: 600,
-    lineHeight: 1.25,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  nodeSummary: {
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  nodeStats: {
-    marginTop: 'auto',
-    fontSize: 10.5,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
-  // Validation badge — anchored to the tile's top-right corner glyph-style.
-  nodeErrorBadge: {
-    position: 'absolute',
-    top: -9,
-    right: -9,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 20,
-    height: 20,
-    borderRadius: '50%',
-    background: 'light-dark(#DC2626, #F87171)',
-    color: 'light-dark(#FFFFFF, #1B1B1F)',
-    fontSize: 11,
-    fontWeight: 700,
-    boxShadow: '0 0 0 2px var(--color-background-body)',
-  },
-  // Run-history strip ----------------------------------------------------
-  runStrip: {
-    flexShrink: 0,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    background: 'var(--color-background-surface)',
-  },
-  // Mask fade lives on this NON-scrolling wrapper, never the scroller — on
-  // the scroller the mask stretches over the full scrollWidth and scrolls
-  // with the content instead of pinning to the clip edge. The fade dissolves
-  // whichever run chip the scroll edge slices (a failed chip's red border
-  // would otherwise clip to a stray red arc at the strip edge). The ramp
-  // reaches full transparency a beat BEFORE the clip edge so even a
-  // few-pixel sliver of a sliced chip dissolves instead of rendering solid.
-  runStripWrap: {
-    minWidth: 0,
-    maskImage:
-      'linear-gradient(to right, black calc(100% - var(--spacing-12)), transparent calc(100% - var(--spacing-1)))',
-    WebkitMaskImage:
-      'linear-gradient(to right, black calc(100% - var(--spacing-12)), transparent calc(100% - var(--spacing-1)))',
-  },
-  runStripScroll: {display: 'flex', gap: 'var(--spacing-2)', overflowX: 'auto', paddingBottom: 2},
-  runChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: '6px 10px',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    background: 'var(--color-background-body)',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  runId: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-  },
-  runMeta: {fontSize: 11, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
-  // Config panel ---------------------------------------------------------
-  configFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  configHeader: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  configScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  configGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    flexShrink: 0,
-  },
-  tokenWrap: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6},
-  testResult: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    background: 'var(--color-background-muted)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-  // Blocked-but-primary Publish: the library's 0.5-opacity disabled wash
-  // collapses to charcoal-on-mid-gray in dark mode (accent is a light pill
-  // there). Pin the pill to a dimmed accent mix and keep the on-accent text
-  // at full alpha so the button reads as a proper — if muted — primary in
-  // both schemes. Inline style outranks the library's atomic CSS.
-  publishBlocked: {
-    opacity: 1,
-    backgroundColor: 'color-mix(in srgb, var(--color-accent) 72%, var(--color-background-body))',
-  },
-};
-
-// The library TextArea pins the native resize grip to the inner textarea's
-// bottom-right corner, where a full last line ("…#eng-onboarding,") collides
-// with it. Scope an override that drops the grip and reserves end padding;
-// !important outranks the library's atomic CSS (same idiom as
-// doc-share-publish's .share-embed).
-const CONFIG_TEXTAREA_CSS = `
-.wsc-config-textarea textarea {
-  resize: none !important;
-  padding-inline-end: var(--spacing-2) !important;
-}`;
-
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140-person platform company). This is the live
-// "Engineering day-one setup" workflow owned by Tom Okonkwo (IT admin):
-// 8 trigger fires in the last 30 days — 4 succeeded, 1 failed at the laptop
-// step, 1 is running (Ken Tanaka), 2 took the No branch (non-Engineering
-// hires). Every count repeated across the header, node footers, and the run
-// strip reconciles with that ledger.
-// ---------------------------------------------------------------------------
-
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const PILLAR_COLOR = {
-  hr: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  it: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  finance: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  comms: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  ops: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
-
-const PILLAR_TINT = {
-  hr: 'light-dark(rgba(11, 153, 31, 0.12), rgba(52, 199, 89, 0.18))',
-  it: 'light-dark(rgba(1, 113, 227, 0.12), rgba(76, 158, 255, 0.18))',
-  finance: 'light-dark(rgba(235, 110, 0, 0.12), rgba(255, 147, 48, 0.18))',
-  comms: 'light-dark(rgba(107, 30, 253, 0.10), rgba(157, 107, 255, 0.18))',
-  ops: 'light-dark(rgba(14, 126, 139, 0.12), rgba(51, 184, 199, 0.18))',
-} as const;
-
-const ERROR_COLOR = 'light-dark(#DC2626, #F87171)';
-
-type Pillar = keyof typeof PILLAR_COLOR;
-type NodeKind = 'trigger' | 'condition' | 'action' | 'end';
-
-const KIND_LABEL: Record<NodeKind, string> = {
-  trigger: 'Trigger',
-  condition: 'Condition',
-  action: 'Action',
-  end: 'End',
-};
-
-type FieldKind = 'text' | 'select' | 'textarea' | 'switch' | 'tokens';
-
-type ConfigField = {
+interface Field {
   id: string;
   label: string;
-  kind: FieldKind;
-  /** text/textarea/select: string · switch: boolean · tokens: string[] */
-  value: string | boolean | readonly string[];
-  options?: readonly {value: string; label: string}[];
-  hint?: string;
-  /** Shown while the (editable) value is empty — drives the page-wide
-   * validation count. */
-  requiredError?: string;
-  placeholder?: string;
-};
+  type: 'pick' | 'text' | 'area' | 'switch';
+  options?: string[];
+  missing?: string;
+}
 
-type FlowNode = {
+interface KindDef {
+  name: string;
+  icon: IconType;
+  color: string;
+  role: string;
+  fields: Field[];
+  start: Record<string, string>;
+  /** Shown under the name, read from the values. */
+  line: (v: Record<string, string>) => string;
+  made: (v: Record<string, string>, who: Person) => string;
+  took: string;
+}
+
+interface Person {
   id: string;
-  kind: NodeKind;
-  pillar: Pillar;
-  app: string;
-  title: string;
-  summary: string;
-  icon: LucideIcon;
-  x: number;
-  y: number;
-  /** Footer readout, already reconciled with the 30-day ledger. */
-  stats: string;
-  fields: ConfigField[];
-  lastEditedBy: string;
-  lastEditedAt: string;
-  runs30d: string;
-  avgDuration: string;
-};
+  name: string;
+  first: string;
+  team: string;
+  starts: string;
+}
 
-// ---- Palette: node types grouped by pillar app -----------------------------
-
-type PaletteEntry = {
-  id: string;
-  label: string;
-  kind: Exclude<NodeKind, 'end'>;
-  icon: LucideIcon;
-};
-
-type PaletteGroup = {
-  id: Pillar;
-  label: string;
-  app: string;
-  entries: PaletteEntry[];
-};
-
-const PALETTE_GROUPS: PaletteGroup[] = [
-  {
-    id: 'hr',
-    label: 'HR',
-    app: 'Kestrel People',
-    entries: [
-      {id: 'p-emp-starts', label: 'Employee starts', kind: 'trigger', icon: UserPlusIcon},
-      {id: 'p-emp-exits', label: 'Employee exits', kind: 'trigger', icon: UserMinusIcon},
-      {id: 'p-dept-is', label: 'Department is…', kind: 'condition', icon: FilterIcon},
-      {id: 'p-assign-plan', label: 'Assign onboarding plan', kind: 'action', icon: FlagIcon},
-      {id: 'p-buddy-lunch', label: 'Schedule buddy lunch', kind: 'action', icon: UtensilsIcon},
-    ],
-  },
-  {
-    id: 'it',
-    label: 'IT',
-    app: 'Kestrel Devices',
-    entries: [
-      {id: 'p-github', label: 'Create GitHub account', kind: 'action', icon: GitPullRequestIcon},
-      {id: 'p-laptop', label: 'Order laptop', kind: 'action', icon: LaptopIcon},
-      {id: 'p-badge', label: 'Provision access badge', kind: 'action', icon: IdCardIcon},
-      {id: 'p-device-enrolled', label: 'Device enrolled…', kind: 'condition', icon: BadgeCheckIcon},
-      {id: 'p-suspend', label: 'Suspend accounts', kind: 'action', icon: MinusCircleIcon},
-    ],
-  },
-  {
-    id: 'finance',
-    label: 'Finance',
-    app: 'Kestrel Payroll',
-    entries: [
-      {id: 'p-payroll', label: 'Add to payroll', kind: 'action', icon: BanknoteIcon},
-      {id: 'p-card', label: 'Issue corporate card', kind: 'action', icon: CreditCardIcon},
-      {id: 'p-cost-center', label: 'Cost center is…', kind: 'condition', icon: LandmarkIcon},
-    ],
-  },
-  {
-    id: 'comms',
-    label: 'Comms',
-    app: 'Slack + Email',
-    entries: [
-      {id: 'p-slack', label: 'Add to Slack channels', kind: 'action', icon: HashIcon},
-      {id: 'p-welcome', label: 'Send welcome email', kind: 'action', icon: MailIcon},
-      {id: 'p-announce', label: 'Post to #people-ops', kind: 'action', icon: MegaphoneIcon},
-    ],
-  },
+const PEOPLE: Person[] = [
+  {id: 'ava', name: 'Ava Lindqvist', first: 'Ava', team: 'Engineering', starts: 'July 20'},
+  {id: 'leo', name: 'Leo Fontaine', first: 'Leo', team: 'Sales', starts: 'July 20'},
+  {id: 'noor', name: 'Noor Haddad', first: 'Noor', team: 'Engineering', starts: 'August 3'},
 ];
 
-// ---- Canvas nodes -----------------------------------------------------------
+const KINDS: Record<Kind, KindDef> = {
+  hired: {name: 'New hire', icon: UserPlusIcon, color: '#0C6E7D', role: 'Starts the workflow', took: '0.1 s', start: {when: '7 days before'}, fields: [{id: 'when', label: 'Run', type: 'pick', options: ['As soon as they sign', '7 days before', 'On their first day']}], line: v => v.when, made: (_, p) => `${p.first} starts ${p.starts}`},
+  email: {name: 'Work email', icon: MailIcon, color: '#C2410C', role: 'Google Workspace', took: '2.4 s', start: {shape: 'first name', groups: 'Everyone'}, fields: [{id: 'shape', label: 'Address', type: 'pick', options: ['first name', 'first.last']}, {id: 'groups', label: 'Add to group', type: 'pick', options: ['Everyone', 'New people', 'No group']}], line: v => `${v.shape}@kestrel.co`, made: (v, p) => (v.shape === 'first name' ? `${p.first.toLowerCase()}@kestrel.co` : `${p.name.toLowerCase().replace(' ', '.')}@kestrel.co`)},
+  split: {name: 'Which team?', icon: SplitIcon, color: '#6D28D9', role: 'Splits the path', took: '0.1 s', start: {team: 'Engineering'}, fields: [{id: 'team', label: 'Yes if the team is', type: 'pick', options: ['Engineering', 'Sales', 'Design']}], line: v => `Is it ${v.team}?`, made: (v, p) => (p.team === v.team ? `Yes, ${p.team}` : `No, ${p.team}`)},
+  github: {name: 'GitHub', icon: GitBranchIcon, color: '#2B323C', role: 'Makes an account', took: '3.1 s', start: {team: 'platform', role: 'Can write'}, fields: [{id: 'team', label: 'Add to team', type: 'pick', options: ['platform', 'web', 'mobile']}, {id: 'role', label: 'Access', type: 'pick', options: ['Can read', 'Can write']}], line: v => `Team ${v.team}`, made: (v, p) => `${p.first.toLowerCase()}-kestrel`},
+  laptop: {name: 'Laptop', icon: LaptopIcon, color: '#1D4ED8', role: 'Orders from the IT store', took: '1.8 s', start: {model: '', home: 'yes'}, fields: [{id: 'model', label: 'Model', type: 'pick', options: ['MacBook Pro 14', 'MacBook Air 15', 'ThinkPad X1'], missing: 'Pick a model'}, {id: 'home', label: 'Ship to their home', type: 'switch'}], line: v => v.model || 'Pick a model', made: () => 'Arrives July 16'},
+  crm: {name: 'Salesforce', icon: CloudIcon, color: '#0369A1', role: 'Makes an account', took: '4.0 s', start: {role: 'Sales seat'}, fields: [{id: 'role', label: 'Role', type: 'pick', options: ['Sales seat', 'Manager seat', 'Read only']}], line: v => v.role, made: (_, p) => `${p.first} can sign in`},
+  phone: {name: 'Phone number', icon: PhoneIcon, color: '#15803D', role: 'Aircall', took: '1.2 s', start: {area: '775'}, fields: [{id: 'area', label: 'Area code', type: 'pick', options: ['775', '415', '212']}], line: v => `Area code ${v.area}`, made: v => `(${v.area}) 555-0148`},
+  slack: {name: 'Slack welcome', icon: HashIcon, color: '#A21C5B', role: 'Posts a message', took: '0.6 s', start: {channel: 'team-news', text: 'Say hi to {name}, who joins {team} on {start}.'}, fields: [{id: 'channel', label: 'Channel', type: 'pick', options: ['team-news', 'general', 'random']}, {id: 'text', label: 'Message', type: 'area', missing: 'Write a message'}], line: v => `#${v.channel}`, made: v => `Posted in #${v.channel}`},
+  lunch: {name: 'Buddy lunch', icon: UtensilsIcon, color: '#B45309', role: 'Books a table', took: '0.9 s', start: {who: 'Someone on their team', budget: '40'}, fields: [{id: 'who', label: 'With', type: 'pick', options: ['Someone on their team', 'Their manager']}, {id: 'budget', label: 'Budget in dollars', type: 'text', missing: 'Set a budget'}], line: v => `First Friday, $${v.budget}`, made: v => (v.who === 'Their manager' ? 'With Marcus, July 24' : 'With Tess, July 24')},
+  wait: {name: 'Wait', icon: ClockIcon, color: '#52606D', role: 'Holds here', took: '3 days', start: {days: '3 days'}, fields: [{id: 'days', label: 'For', type: 'pick', options: ['1 day', '3 days', '1 week']}], line: v => v.days, made: () => 'Skipped in the test'},
+  approve: {name: 'Approval', icon: StampIcon, color: '#9F1239', role: 'Someone says yes', took: '0.2 s', start: {who: 'Their manager'}, fields: [{id: 'who', label: 'Who decides', type: 'pick', options: ['Their manager', 'Finance', 'IT']}], line: v => v.who, made: v => `${v.who} said yes`},
+  task: {name: 'Task', icon: ListChecksIcon, color: '#4D7C0F', role: 'Gives someone a job', took: '0.3 s', start: {what: 'Set up their desk'}, fields: [{id: 'what', label: 'What to do', type: 'text', missing: 'Say what to do'}], line: v => v.what || 'Say what to do', made: () => 'Given to Sam Whitlock'},
+  meet: {name: 'Meeting', icon: CalendarIcon, color: '#0F766E', role: 'Google Calendar', took: '0.8 s', start: {what: 'First day hello'}, fields: [{id: 'what', label: 'Title', type: 'text', missing: 'Name the meeting'}], line: v => v.what || 'Name the meeting', made: (_, p) => `${p.starts} at 10 AM`},
+  account: {name: 'Account', icon: KeyRoundIcon, color: '#7C2D92', role: 'Makes an account', took: '1.5 s', start: {app: 'Figma'}, fields: [{id: 'app', label: 'App', type: 'pick', options: ['Figma', 'Notion', 'Linear', 'Zoom']}], line: v => v.app, made: (v, p) => `${p.first} can use ${v.app}`},
+};
+const DOCK: Kind[] = ['wait', 'approve', 'task', 'meet', 'account'];
 
-const NODES: FlowNode[] = [
-  {
-    id: 'trigger',
-    kind: 'trigger',
-    pillar: 'hr',
-    app: 'Kestrel People',
-    title: 'Employee starts',
-    summary: 'New hire record reaches start date',
-    icon: ZapIcon,
-    x: 32,
-    y: 262,
-    stats: '8 fires · 30d',
-    runs30d: '8 fires',
-    avgDuration: '—',
-    lastEditedBy: 'Tom Okonkwo',
-    lastEditedAt: '2026-06-12T17:20:00Z',
-    fields: [
-      {
-        id: 'source',
-        label: 'Source event',
-        kind: 'select',
-        value: 'hire-start',
-        options: [
-          {value: 'hire-start', label: 'HRIS — new hire reaches start date'},
-          {value: 'hire-created', label: 'HRIS — new hire record created'},
-          {value: 'manual', label: 'Manual — run for a chosen employee'},
-        ],
-      },
-      {
-        id: 'offset',
-        label: 'Fire at',
-        kind: 'select',
-        value: 'start-0800',
-        options: [
-          {value: 'start-0800', label: 'On start date · 08:00 employee-local'},
-          {value: 'start-minus-3', label: '3 days before start date'},
-          {value: 'start-minus-7', label: '7 days before start date'},
-        ],
-        hint: 'Kestrel start dates are always Mondays; 6 of the last 8 fires were SF HQ hires.',
-      },
-      {
-        id: 'contractors',
-        label: 'Include contractors',
-        kind: 'switch',
-        value: false,
-      },
-    ],
-  },
-  {
-    id: 'condition',
-    kind: 'condition',
-    pillar: 'hr',
-    app: 'Kestrel People',
-    title: 'Department = Engineering',
-    summary: 'employee.department equals "Engineering"',
-    icon: GitBranchIcon,
-    x: 336,
-    y: 262,
-    stats: '8 checks · 6 Yes / 2 No',
-    runs30d: '8 evaluations',
-    avgDuration: '0.1s',
-    lastEditedBy: 'Dana Whitfield',
-    lastEditedAt: '2026-06-12T17:24:00Z',
-    fields: [
-      {
-        id: 'attribute',
-        label: 'Attribute',
-        kind: 'select',
-        value: 'department',
-        options: [
-          {value: 'department', label: 'employee.department'},
-          {value: 'office', label: 'employee.office'},
-          {value: 'employment-type', label: 'employee.employment_type'},
-        ],
-      },
-      {
-        id: 'operator',
-        label: 'Operator',
-        kind: 'select',
-        value: 'equals',
-        options: [
-          {value: 'equals', label: 'equals'},
-          {value: 'not-equals', label: 'does not equal'},
-          {value: 'in', label: 'is one of'},
-        ],
-      },
-      {
-        id: 'value',
-        label: 'Value',
-        kind: 'select',
-        value: 'engineering',
-        options: [
-          {value: 'engineering', label: 'Engineering (52 people)'},
-          {value: 'design', label: 'Design (18 people)'},
-          {value: 'gtm', label: 'GTM (34 people)'},
-          {value: 'ops', label: 'Ops (16 people)'},
-          {value: 'finance', label: 'Finance (8 people)'},
-          {value: 'people', label: 'People (12 people)'},
-        ],
-        hint: '2 of the last 8 hires (GTM, Ops) took the No branch and were skipped.',
-      },
-    ],
-  },
-  {
-    id: 'github',
-    kind: 'action',
-    pillar: 'it',
-    app: 'GitHub',
-    title: 'Create GitHub account',
-    summary: 'kestrel-labs org · team eng-core',
-    icon: GitPullRequestIcon,
-    x: 648,
-    y: 36,
-    stats: '6 runs · 100%',
-    runs30d: '6 runs',
-    avgDuration: '4.2s',
-    lastEditedBy: 'Tom Okonkwo',
-    lastEditedAt: '2026-06-12T17:31:00Z',
-    fields: [
-      {
-        id: 'org',
-        label: 'Organization',
-        kind: 'select',
-        value: 'kestrel-labs',
-        options: [{value: 'kestrel-labs', label: 'kestrel-labs'}],
-      },
-      {
-        id: 'team',
-        label: 'Team',
-        kind: 'select',
-        value: 'eng-core',
-        options: [
-          {value: 'eng-core', label: 'eng-core (52 members)'},
-          {value: 'eng-platform', label: 'eng-platform (14 members)'},
-          {value: 'eng-oncall', label: 'eng-oncall (9 members)'},
-        ],
-      },
-      {
-        id: 'role',
-        label: 'Role',
-        kind: 'select',
-        value: 'member',
-        options: [
-          {value: 'member', label: 'Member'},
-          {value: 'maintainer', label: 'Maintainer'},
-        ],
-      },
-      {id: 'invite', label: 'Email invite on create', kind: 'switch', value: true},
-    ],
-  },
-  {
-    id: 'slack',
-    kind: 'action',
-    pillar: 'comms',
-    app: 'Slack',
-    title: 'Add to Slack channels',
-    summary: '#eng-core, #kestrel-all + 2 more',
-    icon: HashIcon,
-    x: 648,
-    y: 164,
-    stats: '6 runs · 100%',
-    runs30d: '6 runs',
-    avgDuration: '2.8s',
-    lastEditedBy: 'Dana Whitfield',
-    lastEditedAt: '2026-06-30T09:05:00Z',
-    fields: [
-      {
-        id: 'workspace',
-        label: 'Workspace',
-        kind: 'select',
-        value: 'kestrel',
-        options: [{value: 'kestrel', label: 'kestrel-labs.slack.com'}],
-      },
-      {
-        id: 'channels',
-        label: 'Channels',
-        kind: 'tokens',
-        value: ['#eng-core', '#kestrel-all', '#new-hires', '#eng-onboarding'],
-        hint: 'Private channels need svc-people-ops invited first.',
-      },
-      {
-        id: 'message',
-        label: 'Invite message',
-        kind: 'textarea',
-        value:
-          'Welcome to Kestrel Engineering, {{employee.first_name}}! Your buddy is {{buddy.name}} — say hi in #eng-onboarding.',
-      },
-      {
-        id: 'run-as',
-        label: 'Run as',
-        kind: 'select',
-        value: 'svc-people-ops',
-        options: [
-          {value: 'svc-people-ops', label: 'svc-people-ops (service account)'},
-          {value: 'dana', label: 'Dana Whitfield'},
-        ],
-      },
-      {id: 'notify-owners', label: 'Notify channel owners', kind: 'switch', value: true},
-    ],
-  },
-  {
-    id: 'laptop',
-    kind: 'action',
-    pillar: 'it',
-    app: 'Kestrel Devices',
-    title: 'Order laptop',
-    summary: 'MacBook Pro 14″ · Engineering standard',
-    icon: LaptopIcon,
-    x: 648,
-    y: 292,
-    stats: '6 runs · 1 error',
-    runs30d: '6 runs · 1 failed',
-    avgDuration: '9.4s',
-    lastEditedBy: 'Tom Okonkwo',
-    lastEditedAt: '2026-07-01T16:42:00Z',
-    fields: [
-      {
-        id: 'vendor',
-        label: 'Vendor',
-        kind: 'select',
-        value: 'apple-biz',
-        options: [
-          {value: 'apple-biz', label: 'Apple Business — MacBook Pro 14″ M4'},
-          {value: 'cdw', label: 'CDW — ThinkPad X1 Carbon'},
-        ],
-      },
-      {
-        id: 'config',
-        label: 'Configuration',
-        kind: 'select',
-        value: 'eng-standard',
-        options: [
-          {value: 'eng-standard', label: '32 GB / 1 TB — Engineering standard'},
-          {value: 'eng-max', label: '64 GB / 2 TB — ML workstation'},
-        ],
-      },
-      {
-        id: 'ship-to',
-        label: 'Shipping address',
-        kind: 'text',
-        value: '',
-        placeholder: 'Map a field or pick an office…',
-        requiredError:
-          'Required — map employee.home_address or pick an office. Run #1282 (Ines Marchetti) failed on this step.',
-        hint: 'Remote-US hires need a mapped home address; SF HQ and Lisbon hires can ship to the office.',
-      },
-      {
-        id: 'cost-center',
-        label: 'Cost center',
-        kind: 'select',
-        value: 'eng-52',
-        options: [
-          {value: 'eng-52', label: 'ENG-52 · Engineering'},
-          {value: 'ops-16', label: 'OPS-16 · Ops'},
-        ],
-      },
-      {id: 'rush', label: 'Rush shipping (2-day)', kind: 'switch', value: false},
-    ],
-  },
-  {
-    id: 'lunch',
-    kind: 'action',
-    pillar: 'hr',
-    app: 'Kestrel People',
-    title: 'Schedule buddy lunch',
-    summary: 'First week · Thursday 12:30 local',
-    icon: UtensilsIcon,
-    x: 648,
-    y: 420,
-    stats: '6 runs · 100%',
-    runs30d: '6 runs',
-    avgDuration: '1.6s',
-    lastEditedBy: 'Dana Whitfield',
-    lastEditedAt: '2026-06-19T11:12:00Z',
-    fields: [
-      {
-        id: 'pool',
-        label: 'Buddy pool',
-        kind: 'select',
-        value: 'eng-buddies',
-        options: [
-          {value: 'eng-buddies', label: 'Engineering buddies (12 volunteers)'},
-          {value: 'all-buddies', label: 'All-company buddies (31 volunteers)'},
-        ],
-      },
-      {
-        id: 'window',
-        label: 'Scheduling window',
-        kind: 'select',
-        value: 'first-week-thu',
-        options: [
-          {value: 'first-week-thu', label: 'First week · Thursday 12:30'},
-          {value: 'first-week-any', label: 'First week · any open slot'},
-          {value: 'second-week', label: 'Second week'},
-        ],
-      },
-      {
-        id: 'calendar',
-        label: 'Calendar',
-        kind: 'select',
-        value: 'kestrel-cal',
-        options: [{value: 'kestrel-cal', label: 'Kestrel Calendar — invite both parties'}],
-      },
-      {id: 'reminder', label: 'Remind buddy the day before', kind: 'switch', value: true},
-    ],
-  },
-  {
-    id: 'skip',
-    kind: 'end',
-    pillar: 'hr',
-    app: 'Kestrel People',
-    title: 'End — skip Engineering setup',
-    summary: 'Non-Engineering hires exit here',
-    icon: MinusCircleIcon,
-    x: 336,
-    y: 436,
-    stats: '2 exits · 30d',
-    runs30d: '2 exits',
-    avgDuration: '—',
-    lastEditedBy: 'Dana Whitfield',
-    lastEditedAt: '2026-06-12T17:26:00Z',
-    fields: [
-      {
-        id: 'note-people-ops',
-        label: 'Note skip in #people-ops',
-        kind: 'switch',
-        value: true,
-        hint: 'Mara Okafor (GTM) and Diego Serrano (Ops) exited here in the last 30 days.',
-      },
-    ],
-  },
-  {
-    id: 'badge',
-    kind: 'action',
-    pillar: 'ops',
-    app: 'Kestrel Devices',
-    title: 'Provision access badge',
-    summary: 'SF HQ template · zones: Lobby, Floor 3',
-    icon: IdCardIcon,
-    x: 336,
-    y: 548,
-    stats: '8 runs · 100%',
-    runs30d: '8 runs',
-    avgDuration: '3.1s',
-    lastEditedBy: 'Tom Okonkwo',
-    lastEditedAt: '2026-06-24T15:02:00Z',
-    fields: [
-      {
-        id: 'template',
-        label: 'Badge template',
-        kind: 'select',
-        value: 'sf-employee',
-        options: [
-          {value: 'sf-employee', label: 'SF HQ — Employee'},
-          {value: 'lisbon-employee', label: 'Lisbon — Employee'},
-          {value: 'visitor', label: 'Visitor (30-day)'},
-        ],
-      },
-      {
-        id: 'zones',
-        label: 'Access zones',
-        kind: 'tokens',
-        value: ['Lobby', 'Floor 3', 'Lab'],
-      },
-      {
-        id: 'photo',
-        label: 'Photo source',
-        kind: 'select',
-        value: 'hris-photo',
-        options: [
-          {value: 'hris-photo', label: 'HRIS profile photo'},
-          {value: 'capture', label: 'Capture at front desk'},
-        ],
-        hint: 'Runs for every hire in parallel with the department check.',
-      },
-    ],
-  },
-  {
-    id: 'pickup',
-    kind: 'action',
-    pillar: 'ops',
-    app: 'Kestrel Devices',
-    title: 'Schedule badge pickup',
-    summary: 'SF HQ front desk · day one, 09:00',
-    icon: CalendarClockIcon,
-    x: 648,
-    y: 548,
-    stats: '8 runs · 100%',
-    runs30d: '8 runs',
-    avgDuration: '0.9s',
-    lastEditedBy: 'Tom Okonkwo',
-    lastEditedAt: '2026-06-24T15:04:00Z',
-    fields: [
-      {
-        id: 'location',
-        label: 'Pickup location',
-        kind: 'select',
-        value: 'sf-front-desk',
-        options: [
-          {value: 'sf-front-desk', label: 'SF HQ front desk'},
-          {value: 'lisbon-reception', label: 'Lisbon reception'},
-          {value: 'mail', label: 'Mail to home address (Remote-US)'},
-        ],
-      },
-      {id: 'notify-security', label: 'Notify security desk', kind: 'switch', value: true},
-    ],
-  },
-  {
-    id: 'complete',
-    kind: 'end',
-    pillar: 'hr',
-    app: 'Kestrel People',
-    title: 'Mark day-one setup complete',
-    summary: 'Joins all branches · posts summary',
-    icon: RocketIcon,
-    x: 960,
-    y: 282,
-    stats: '4 completed · 30d',
-    runs30d: '4 completions',
-    avgDuration: '—',
-    lastEditedBy: 'Dana Whitfield',
-    lastEditedAt: '2026-06-12T17:40:00Z',
-    fields: [
-      {
-        id: 'summary-channel',
-        label: 'Post summary to #people-ops',
-        kind: 'switch',
-        value: true,
-      },
-      {
-        id: 'close-tasks',
-        label: 'Close onboarding tasks in Kestrel People',
-        kind: 'switch',
-        value: true,
-        hint: 'Ava Lindqvist and Ken Tanaka stay mid-onboarding elsewhere — this closes day-one setup only.',
-      },
-    ],
-  },
-];
-
-const NODE_BY_ID = new Map(NODES.map(node => [node.id, node]));
-
-// ---- Typed edges ------------------------------------------------------------
-
-type EdgeType = 'flow' | 'yes' | 'no' | 'parallel';
-
-type FlowEdge = {
+interface Step {
   id: string;
+  kind: Kind;
+  values: Record<string, string>;
+}
+interface Link {
   from: string;
   to: string;
-  type: EdgeType;
-  label?: string;
-};
-
-const EDGES: FlowEdge[] = [
-  {id: 'e-trigger-condition', from: 'trigger', to: 'condition', type: 'flow', label: 'then'},
-  {id: 'e-trigger-badge', from: 'trigger', to: 'badge', type: 'parallel', label: 'parallel'},
-  {id: 'e-condition-github', from: 'condition', to: 'github', type: 'yes', label: 'Yes'},
-  {id: 'e-condition-slack', from: 'condition', to: 'slack', type: 'yes'},
-  {id: 'e-condition-laptop', from: 'condition', to: 'laptop', type: 'yes'},
-  {id: 'e-condition-lunch', from: 'condition', to: 'lunch', type: 'yes'},
-  {id: 'e-condition-skip', from: 'condition', to: 'skip', type: 'no', label: 'No'},
-  {id: 'e-badge-pickup', from: 'badge', to: 'pickup', type: 'flow'},
-  {id: 'e-github-complete', from: 'github', to: 'complete', type: 'flow'},
-  {id: 'e-slack-complete', from: 'slack', to: 'complete', type: 'flow'},
-  {id: 'e-laptop-complete', from: 'laptop', to: 'complete', type: 'flow'},
-  {id: 'e-lunch-complete', from: 'lunch', to: 'complete', type: 'flow'},
-  {id: 'e-pickup-complete', from: 'pickup', to: 'complete', type: 'flow'},
-];
-
-const EDGE_STROKE: Record<EdgeType, {stroke: string; dash?: string}> = {
-  flow: {stroke: 'var(--color-border)'},
-  yes: {stroke: PILLAR_COLOR.hr},
-  no: {stroke: ERROR_COLOR, dash: '6 4'},
-  parallel: {stroke: PILLAR_COLOR.comms, dash: '6 4'},
-};
-
-const EDGE_LABEL_COLOR: Record<EdgeType, string> = {
-  flow: 'var(--color-text-secondary)',
-  yes: PILLAR_COLOR.hr,
-  no: ERROR_COLOR,
-  parallel: PILLAR_COLOR.comms,
-};
-
-// ---- Run history (last 5 of the 8 runs in the 30-day window; the 3 older
-// runs — Lena Fischer ✓ Jun 22, Diego Serrano skipped Jun 20, Noor Haddad ✓
-// Jun 17 — complete the ledger the node footers report) -----------------------
-
-type RunStatus = 'success' | 'failed' | 'running' | 'skipped';
-
-type RunRecord = {
-  id: string;
-  employee: string;
-  department: string;
-  status: RunStatus;
-  startedAt: string;
-  detail: string;
-  /** Set on failed runs — clicking the chip selects this node. */
-  failedNodeId?: string;
-};
-
-const RUNS: RunRecord[] = [
-  {
-    id: '#1284',
-    employee: 'Ken Tanaka',
-    department: 'Engineering',
-    status: 'running',
-    startedAt: '2026-07-03T15:00:00Z',
-    detail: '4 of 9 steps',
-  },
-  {
-    id: '#1283',
-    employee: 'Ava Lindqvist',
-    department: 'Engineering',
-    status: 'success',
-    startedAt: '2026-07-02T15:00:00Z',
-    detail: '41s',
-  },
-  {
-    id: '#1282',
-    employee: 'Ines Marchetti',
-    department: 'Engineering',
-    status: 'failed',
-    startedAt: '2026-07-01T15:00:00Z',
-    detail: 'Order laptop',
-    failedNodeId: 'laptop',
-  },
-  {
-    id: '#1281',
-    employee: 'Mara Okafor',
-    department: 'GTM',
-    status: 'skipped',
-    startedAt: '2026-06-29T15:00:00Z',
-    detail: 'No branch',
-  },
-  {
-    id: '#1280',
-    employee: 'Rohan Mehta',
-    department: 'Engineering',
-    status: 'success',
-    startedAt: '2026-06-26T15:00:00Z',
-    detail: '38s',
-  },
-];
-
-const RUN_STATUS_META: Record<
-  RunStatus,
-  {label: string; dot: 'success' | 'error' | 'accent' | 'neutral'; icon: LucideIcon}
-> = {
-  success: {label: 'Success', dot: 'success', icon: CheckCircle2Icon},
-  failed: {label: 'Failed', dot: 'error', icon: XCircleIcon},
-  running: {label: 'Running', dot: 'accent', icon: PlayIcon},
-  skipped: {label: 'Skipped', dot: 'neutral', icon: MinusCircleIcon},
-};
-
-// ---------------------------------------------------------------------------
-// GEOMETRY HELPERS
-// ---------------------------------------------------------------------------
-
-function nodeHeight(node: FlowNode): number {
-  return node.kind === 'end' ? END_H : NODE_H;
+  side?: 'Yes' | 'No';
+}
+interface Flow {
+  steps: Step[];
+  links: Link[];
 }
 
-type EdgeGeometry = {d: string; midX: number; midY: number};
+const step = (kind: Kind): Step => ({id: kind, kind, values: KINDS[kind].start});
+const START: Flow = {
+  steps: (['hired', 'email', 'split', 'github', 'laptop', 'crm', 'phone', 'slack', 'lunch'] as Kind[]).map(step),
+  links: [
+    {from: 'hired', to: 'email'},
+    {from: 'email', to: 'split'},
+    {from: 'split', to: 'github', side: 'Yes'},
+    {from: 'split', to: 'laptop', side: 'Yes'},
+    {from: 'split', to: 'crm', side: 'No'},
+    {from: 'split', to: 'phone', side: 'No'},
+    {from: 'github', to: 'slack'},
+    {from: 'laptop', to: 'slack'},
+    {from: 'crm', to: 'slack'},
+    {from: 'phone', to: 'slack'},
+    {from: 'slack', to: 'lunch'},
+  ],
+};
+
+function problemOf(one: Step): string | null {
+  const field = KINDS[one.kind].fields.find(f => f.missing && !one.values[f.id]?.trim());
+  return field?.missing ?? null;
+}
+
+// ============= LAYOUT AND RUN =============
+
+type Spots = Record<string, {x: number; y: number}>;
+
+const laneId = (link: Link, row: number) => `${link.from}>${link.to}@${row}`;
+const LANE = 10;
 
 /**
- * Cubic bezier from the source's right port to the target's left port.
- * With symmetric control offsets the true t=0.5 point is the port midpoint,
- * so edge labels sit exactly on their line at every zoom level.
+ * Rows by longest path; then each row slides toward its neighbors. A line that
+ * skips rows gets a narrow lane in each one, so it never runs behind a step.
  */
-function edgeGeometry(edge: FlowEdge): EdgeGeometry | null {
-  const from = NODE_BY_ID.get(edge.from);
-  const to = NODE_BY_ID.get(edge.to);
-  if (from === undefined || to === undefined) {
-    return null;
-  }
-  // Vertically stacked pair (the condition's No branch drops straight down
-  // to its end marker): use bottom → top ports instead of a backward loop.
-  if (from.x === to.x) {
-    const sx = from.x + NODE_W / 2;
-    const sy = from.y + nodeHeight(from);
-    const ty = to.y;
-    return {
-      d: `M ${sx} ${sy} C ${sx} ${sy + 24}, ${sx} ${ty - 24}, ${sx} ${ty}`,
-      midX: sx,
-      midY: (sy + ty) / 2,
-    };
-  }
-  const sx = from.x + NODE_W;
-  const sy = from.y + nodeHeight(from) / 2;
-  const tx = to.x;
-  const ty = to.y + nodeHeight(to) / 2;
-  const bend = Math.min(64, Math.max(32, (tx - sx) / 2));
-  return {
-    d: `M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}`,
-    midX: (sx + tx) / 2,
-    midY: (sy + ty) / 2,
+function tidy(flow: Flow, width: number, gap: number, stepY: number): Spots {
+  const depth: Record<string, number> = {};
+  const rowOf = (id: string): number => {
+    if (depth[id] !== undefined) return depth[id];
+    const above = flow.links.filter(l => l.to === id);
+    depth[id] = above.length === 0 ? 0 : 1 + Math.max(...above.map(l => rowOf(l.from)));
+    return depth[id];
   };
+  flow.steps.forEach(one => rowOf(one.id));
+  const rows: string[][] = [];
+  const add = (id: string, row: number) => (rows[row] ??= []).push(id);
+  flow.steps.forEach(one => add(one.id, depth[one.id]));
+  const pairs: {from: string; to: string; isNo: boolean}[] = [];
+  for (const link of flow.links) {
+    let from = link.from;
+    for (let row = depth[link.from] + 1; row < depth[link.to]; row++) {
+      const id = laneId(link, row);
+      depth[id] = row;
+      add(id, row);
+      pairs.push({from, to: id, isNo: link.side === 'No'});
+      from = id;
+    }
+    pairs.push({from, to: link.to, isNo: link.side === 'No'});
+  }
+  const x: Record<string, number> = {};
+  const wide = (id: string) => (id.includes('>') ? LANE : width);
+  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
+  rows.forEach((row, d) => {
+    const pull = (id: string) => (d === 0 ? 0 : mean(pairs.filter(p => p.to === id).map(p => x[p.from] + (p.isNo ? 1 : 0))));
+    row.sort((a, b) => pull(a) - pull(b));
+    const total = row.reduce((sum, id) => sum + wide(id) + gap, -gap);
+    let at = -total / 2;
+    for (const id of row) {
+      x[id] = at + wide(id) / 2;
+      at += wide(id) + gap;
+    }
+  });
+  for (let pass = 0; pass < 120; pass++) {
+    for (const row of rows) {
+      const want = row.map(id => mean(pairs.filter(p => p.to === id || p.from === id).map(p => x[p.to === id ? p.from : p.to])));
+      const placed: number[] = [];
+      want.forEach((w, i) => placed.push(i === 0 ? w : Math.max(w, placed[i - 1] + (wide(row[i - 1]) + wide(row[i])) / 2 + gap)));
+      const shift = mean(want.map((w, i) => w - placed[i]));
+      row.forEach((id, i) => (x[id] = placed[i] + shift));
+    }
+  }
+  // Steps that follow one another with nothing beside them share one column.
+  for (let row = rows.length - 2; row >= 0; row--) {
+    if (rows[row].length === 1 && rows[row + 1].length === 1) x[rows[row][0]] = x[rows[row + 1][0]];
+  }
+  return Object.fromEntries(Object.keys(x).map(id => [id, {x: Math.round(x[id]), y: depth[id] * stepY}]));
 }
 
-// Precomputed once — node positions are static fixtures.
-const EDGE_GEOMETRY = EDGES.map(edge => ({edge, geometry: edgeGeometry(edge)})).filter(
-  (entry): entry is {edge: FlowEdge; geometry: EdgeGeometry} => entry.geometry !== null,
-);
+interface Trace {
+  id: string;
+  start: number;
+  end: number;
+  result: 'done' | 'failed' | 'skipped' | 'stopped';
+}
+const WORK = 26;
+const TRAVEL = 20;
 
-// ---------------------------------------------------------------------------
-// SUB-COMPONENTS
-// ---------------------------------------------------------------------------
-
-function PaletteTile({entry, pillar}: {entry: PaletteEntry; pillar: Pillar}) {
-  return (
-    <button
-      type="button"
-      style={styles.paletteTile}
-      title="Drag onto the canvas to add this step"
-      aria-label={`${entry.label} — ${KIND_LABEL[entry.kind]} block`}>
-      <span
-        style={{
-          ...styles.paletteGlyph,
-          backgroundColor: PILLAR_TINT[pillar],
-          color: PILLAR_COLOR[pillar],
-        }}>
-        <Icon icon={entry.icon} size="sm" color="inherit" />
-      </span>
-      <span style={styles.paletteTileText}>
-        <Text type="label">{entry.label}</Text>
-        <Text type="supporting" color="secondary">
-          {KIND_LABEL[entry.kind]}
-        </Text>
-      </span>
-    </button>
-  );
+/** Frame numbers for every step, given who is walking through. */
+function simulate(flow: Flow, who: Person): Trace[] {
+  const out: Record<string, Trace> = {};
+  const visit = (id: string): Trace => {
+    if (out[id]) return out[id];
+    const one = flow.steps.find(x => x.id === id)!;
+    const above = flow.links.filter(l => l.to === id).map(l => {
+      const parent = visit(l.from);
+      const from = flow.steps.find(x => x.id === l.from)!;
+      const isOff = l.side !== undefined && (l.side === 'Yes') !== (from.values.team === who.team);
+      return isOff ? {...parent, result: 'skipped' as const} : parent;
+    });
+    const live = above.filter(t => t.result !== 'skipped');
+    const start = live.length ? Math.max(...live.map(t => t.end)) + TRAVEL : 0;
+    const result = above.length && !live.length ? 'skipped' : live.some(t => t.result === 'failed' || t.result === 'stopped') ? 'stopped' : problemOf(one) ? 'failed' : 'done';
+    out[id] = {id, start, end: start + WORK, result};
+    return out[id];
+  };
+  flow.steps.forEach(one => visit(one.id));
+  return Object.values(out).sort((a, b) => a.start - b.start);
 }
 
-function CanvasNodeTile({
-  node,
-  isSelected,
-  errorCount,
-  onSelect,
-}: {
-  node: FlowNode;
-  isSelected: boolean;
-  errorCount: number;
-  onSelect: (id: string) => void;
-}) {
-  const accent = PILLAR_COLOR[node.pillar];
-  const isEnd = node.kind === 'end';
-  return (
-    <button
-      type="button"
-      data-wsc-node
-      onClick={() => onSelect(node.id)}
-      aria-pressed={isSelected}
-      aria-label={`${node.title} — ${KIND_LABEL[node.kind]}${
-        errorCount > 0 ? `, ${errorCount} validation error` : ''
-      }`}
-      style={{
-        ...styles.node,
-        ...(isEnd ? styles.nodeEnd : undefined),
-        ...(isSelected ? styles.nodeSelected : undefined),
-        left: node.x,
-        top: node.y,
-        borderLeftColor: accent,
-        ...(errorCount > 0 && !isSelected
-          ? {borderColor: ERROR_COLOR, borderLeftColor: ERROR_COLOR}
-          : undefined),
-      }}>
-      <span style={styles.nodeHeaderRow}>
-        <span style={{display: 'inline-flex', color: accent}}>
-          <Icon icon={node.icon} size="xsm" color="inherit" />
-        </span>
-        <span style={{...styles.nodeKindTag, color: accent}}>{KIND_LABEL[node.kind]}</span>
-        <span style={styles.nodeAppTag}>{node.app}</span>
-      </span>
-      <span style={styles.nodeTitle}>{node.title}</span>
-      {!isEnd && <span style={styles.nodeSummary}>{node.summary}</span>}
-      <span style={styles.nodeStats}>{node.stats}</span>
-      {errorCount > 0 && (
-        <span style={styles.nodeErrorBadge} aria-hidden="true">
-          {errorCount}
-        </span>
-      )}
-    </button>
-  );
+type Look = 'idle' | 'working' | 'done' | 'failed' | 'skipped' | 'stopped';
+function lookAt(trace: Trace | undefined, frame: number): Look {
+  if (!trace) return 'idle';
+  if (trace.result === 'skipped') return frame >= trace.start ? 'skipped' : 'idle';
+  if (trace.result === 'stopped') return 'stopped';
+  if (frame < trace.start) return 'idle';
+  if (frame < trace.end) return 'working';
+  return trace.result;
 }
 
-// ---- Config field control ---------------------------------------------------
+// ============= STYLES =============
 
-type FieldValue = string | boolean | readonly string[];
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const turn = stylex.keyframes({to: {transform: 'rotate(360deg)'}});
 
-function ConfigFieldControl({
-  nodeId,
-  field,
-  value,
-  onChange,
-}: {
-  nodeId: string;
-  field: ConfigField;
-  value: FieldValue;
-  onChange: (nodeId: string, fieldId: string, value: FieldValue) => void;
-}) {
-  const hint =
-    field.hint !== undefined ? (
-      <Text type="supporting" color="secondary">
-        {field.hint}
-      </Text>
-    ) : null;
-
-  if (field.kind === 'switch') {
-    return (
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label">{field.label}</Text>
-          </StackItem>
-          <Switch
-            label={field.label}
-            isLabelHidden
-            value={value === true}
-            onChange={next => onChange(nodeId, field.id, next)}
-          />
-        </HStack>
-        {hint}
-      </VStack>
-    );
-  }
-
-  if (field.kind === 'tokens') {
-    const tokens = Array.isArray(value) ? (value as readonly string[]) : [];
-    return (
-      <Field label={field.label} inputID={`wsc-${nodeId}-${field.id}`}>
-        <VStack gap={1}>
-          <div id={`wsc-${nodeId}-${field.id}`} style={styles.tokenWrap}>
-            {tokens.map(token => (
-              <Token key={token} size="sm" color="gray" label={token} />
-            ))}
-            <Button label="Add" variant="ghost" size="sm" icon={<Icon icon={PlusIcon} size="sm" />} />
-          </div>
-          {hint}
-        </VStack>
-      </Field>
-    );
-  }
-
-  if (field.kind === 'select') {
-    return (
-      <VStack gap={1}>
-        <Selector
-          label={field.label}
-          options={field.options !== undefined ? [...field.options] : []}
-          value={typeof value === 'string' ? value : ''}
-          onChange={next => onChange(nodeId, field.id, next)}
-          size="sm"
-        />
-        {hint}
-      </VStack>
-    );
-  }
-
-  if (field.kind === 'textarea') {
-    return (
-      <VStack gap={1}>
-        {/* Scoped grip/padding override — see CONFIG_TEXTAREA_CSS. */}
-        <div className="wsc-config-textarea">
-          {/* 4 rows: with the reserved end padding the canonical invite
-              message wraps to four lines — keep them all visible. */}
-          <TextArea
-            label={field.label}
-            rows={4}
-            width="100%"
-            value={typeof value === 'string' ? value : ''}
-            onChange={next => onChange(nodeId, field.id, next)}
-          />
-        </div>
-        {hint}
-      </VStack>
-    );
-  }
-
-  // text — the only kind that can carry a requiredError while empty.
-  const text = typeof value === 'string' ? value : '';
-  const hasError = field.requiredError !== undefined && text.trim().length === 0;
-  return (
-    <VStack gap={1}>
-      <TextInput
-        label={field.label}
-        size="sm"
-        width="100%"
-        placeholder={field.placeholder}
-        value={text}
-        onChange={next => onChange(nodeId, field.id, next)}
-      />
-      {hasError && (
-        <FieldStatus variant="detached" type="error" message={field.requiredError ?? ''} />
-      )}
-      {hint}
-    </VStack>
-  );
-}
-
-// ---- Config side panel -------------------------------------------------------
-
-type TestResult = {ok: boolean; message: string};
-
-const TEST_EMPLOYEE_OPTIONS = [
-  {value: 'ava', label: 'Ava Lindqvist — Engineering · starts Jul 6'},
-  {value: 'ken', label: 'Ken Tanaka — Engineering · starts Jul 6'},
-];
-
-function ConfigPanel({
-  node,
-  values,
-  errorCount,
-  testEmployee,
-  testResult,
-  onFieldChange,
-  onTestEmployeeChange,
-  onTestRun,
-  onClose,
-}: {
-  node: FlowNode;
-  values: Record<string, FieldValue>;
-  errorCount: number;
-  testEmployee: string;
-  testResult: TestResult | undefined;
-  onFieldChange: (nodeId: string, fieldId: string, value: FieldValue) => void;
-  onTestEmployeeChange: (value: string) => void;
-  onTestRun: (nodeId: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <div style={styles.configFill}>
-      <div style={styles.configHeader}>
-        <HStack gap={3} vAlign="center">
-          <span
-            style={{
-              ...styles.configGlyph,
-              backgroundColor: PILLAR_TINT[node.pillar],
-              color: PILLAR_COLOR[node.pillar],
-            }}>
-            <Icon icon={node.icon} size="sm" color="inherit" />
-          </span>
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Heading level={3}>{node.title}</Heading>
-              <HStack gap={2} vAlign="center">
-                <Badge label={KIND_LABEL[node.kind]} variant="neutral" />
-                <Text type="supporting" color="secondary">
-                  {node.app}
-                </Text>
-              </HStack>
-            </VStack>
-          </StackItem>
-          <IconButton
-            label="Close configuration panel"
-            tooltip="Close"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={XIcon} size="sm" />}
-            onClick={onClose}
-          />
-        </HStack>
-      </div>
-      <div style={styles.configScroll}>
-        <VStack gap={4}>
-          {errorCount > 0 && (
-            <Banner
-              status="error"
-              title={`${errorCount} validation error`}
-              description="Publishing is blocked until every required field on this step is mapped."
-            />
-          )}
-          {node.fields.map(field => (
-            <ConfigFieldControl
-              key={field.id}
-              nodeId={node.id}
-              field={field}
-              value={values[`${node.id}.${field.id}`] ?? field.value}
-              onChange={onFieldChange}
-            />
-          ))}
-
-          <Divider />
-
-          <VStack gap={2}>
-            <Text type="label">Test run</Text>
-            <Selector
-              label="Sample employee"
-              options={TEST_EMPLOYEE_OPTIONS}
-              value={testEmployee}
-              onChange={onTestEmployeeChange}
-              size="sm"
-            />
-            <Button
-              label="Test-run this step"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={PlayIcon} size="sm" />}
-              onClick={() => onTestRun(node.id)}
-            />
-            {testResult !== undefined && (
-              <div style={styles.testResult}>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    flexShrink: 0,
-                    marginTop: 2,
-                    color: testResult.ok ? PILLAR_COLOR.hr : ERROR_COLOR,
-                  }}>
-                  <Icon icon={testResult.ok ? CheckCircle2Icon : XCircleIcon} size="sm" color="inherit" />
-                </span>
-                <Text type="supporting" color="secondary">
-                  {testResult.message}
-                </Text>
-              </div>
-            )}
-          </VStack>
-
-          <Divider />
-
-          <MetadataList columns={1} label={{position: 'start', width: 104}}>
-            <MetadataListItem label="Runs (30d)">
-              <Text type="supporting" hasTabularNumbers>
-                {node.runs30d}
-              </Text>
-            </MetadataListItem>
-            <MetadataListItem label="Avg duration">
-              <Text type="supporting" hasTabularNumbers>
-                {node.avgDuration}
-              </Text>
-            </MetadataListItem>
-            <MetadataListItem label="Last edited">
-              <HStack gap={2} vAlign="center">
-                <Avatar name={node.lastEditedBy} size="sm" />
-                <VStack gap={0}>
-                  <Text type="supporting" color="secondary">
-                    {node.lastEditedBy}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    <Timestamp value={node.lastEditedAt} format="date" />
-                  </Text>
-                </VStack>
-              </HStack>
-            </MetadataListItem>
-          </MetadataList>
-        </VStack>
-      </div>
-    </div>
-  );
-}
-
-// ---- Run-history strip --------------------------------------------------------
-
-const RUN_DATE_LABEL: Record<string, string> = {
-  '#1284': 'Jul 3 · 08:00',
-  '#1283': 'Jul 2 · 08:00',
-  '#1282': 'Jul 1 · 08:00',
-  '#1281': 'Jun 29 · 08:00',
-  '#1280': 'Jun 26 · 08:00',
-};
-
-function RunChip({run, onJumpToNode}: {run: RunRecord; onJumpToNode: (nodeId: string) => void}) {
-  const meta = RUN_STATUS_META[run.status];
-  const body = (
-    <>
-      <StatusDot variant={meta.dot} label={meta.label} isPulsing={run.status === 'running'} />
-      <VStack gap={0}>
-        <HStack gap={2} vAlign="center">
-          <Text type="label">{run.employee}</Text>
-          <span style={styles.runId}>{run.id}</span>
-        </HStack>
-        <span style={styles.runMeta}>
-          {RUN_DATE_LABEL[run.id]} · {meta.label}
-          {run.status === 'skipped' ? ` (${run.department})` : ''} · {run.detail}
-        </span>
-      </VStack>
-    </>
-  );
-  if (run.failedNodeId !== undefined) {
-    const failedNodeId = run.failedNodeId;
-    return (
-      <Tooltip content="Jump to the failing step">
-        <button
-          type="button"
-          style={{...styles.runChip, borderColor: ERROR_COLOR}}
-          onClick={() => onJumpToNode(failedNodeId)}>
-          {body}
-        </button>
-      </Tooltip>
-    );
-  }
-  return <div style={{...styles.runChip, cursor: 'default'}}>{body}</div>;
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-function buildInitialValues(): Record<string, FieldValue> {
-  const values: Record<string, FieldValue> = {};
-  for (const node of NODES) {
-    for (const field of node.fields) {
-      values[`${node.id}.${field.id}`] = field.value;
-    }
-  }
-  return values;
-}
-
-export default function WorkflowStudioCanvasTemplate() {
-  const isConfigHidden = useMediaQuery('(max-width: 1280px)');
-  const isCompact = useMediaQuery('(max-width: 960px)');
-
-  const [selectedId, setSelectedId] = useState<string | null>('slack');
-  const [zoomIdx, setZoomIdx] = useState(3); // 100%
-  const [query, setQuery] = useState('');
-  const [fieldValues, setFieldValues] = useState<Record<string, FieldValue>>(buildInitialValues);
-  const [testEmployee, setTestEmployee] = useState('ava');
-  const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
-  const [announcement, setAnnouncement] = useState('');
-  const [isPanning, setIsPanning] = useState(false);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const panRef = useRef<{startX: number; startY: number; scrollLeft: number; scrollTop: number} | null>(
-    null,
-  );
-
-  const zoom = ZOOM_LEVELS[zoomIdx];
-
-  // ---- validation: the laptop step's shipping address is the one required
-  // field left unmapped; every issue count on the page derives from here, so
-  // fixing the field inline clears the badge, the chip, and unblocks Publish.
-  const shipTo = fieldValues['laptop.ship-to'];
-  const laptopErrors = typeof shipTo === 'string' && shipTo.trim().length === 0 ? 1 : 0;
-  const errorsByNode: Record<string, number> = {laptop: laptopErrors};
-  const totalErrors = laptopErrors;
-
-  const selectedNode = selectedId !== null ? NODE_BY_ID.get(selectedId) : undefined;
-
-  // ---- handlers ----
-  const handleFieldChange = (nodeId: string, fieldId: string, value: FieldValue) => {
-    setFieldValues(prev => ({...prev, [`${nodeId}.${fieldId}`]: value}));
-    if (nodeId === 'laptop' && fieldId === 'ship-to' && typeof value === 'string') {
-      if (value.trim().length > 0 && laptopErrors === 1) {
-        setAnnouncement('Validation error resolved — the workflow can be published.');
-      }
-    }
-  };
-
-  const handleSelect = (id: string) => {
-    setSelectedId(id);
-    const node = NODE_BY_ID.get(id);
-    if (node !== undefined) {
-      setAnnouncement(`${node.title} selected.`);
-    }
-  };
-
-  const handleTestRun = (nodeId: string) => {
-    const node = NODE_BY_ID.get(nodeId);
-    if (node === undefined) {
-      return;
-    }
-    const employee = testEmployee === 'ava' ? 'Ava Lindqvist' : 'Ken Tanaka';
-    const failing = (errorsByNode[nodeId] ?? 0) > 0;
-    const result: TestResult = failing
-      ? {
-          ok: false,
-          message: `Test failed for ${employee} — Shipping address is required. Map employee.home_address or pick an office, then re-run.`,
-        }
-      : {
-          ok: true,
-          message: `Test passed for ${employee} in ${node.avgDuration === '—' ? '0.2s' : node.avgDuration} (sandbox — no real accounts touched).`,
-        };
-    setTestResults(prev => ({...prev, [nodeId]: result}));
-    setAnnouncement(result.ok ? `Test passed for ${node.title}.` : `Test failed for ${node.title}.`);
-  };
-
-  const zoomOut = () => setZoomIdx(idx => Math.max(0, idx - 1));
-  const zoomIn = () => setZoomIdx(idx => Math.min(ZOOM_LEVELS.length - 1, idx + 1));
-  const zoomFit = () => setZoomIdx(1); // 67% shows the full graph at 1440x900
-
-  // ---- background pan (org-chart-explorer idiom) ----
-  const handlePanStart = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('[data-wsc-node]') !== null) {
-      return;
-    }
-    const scroller = scrollRef.current;
-    if (scroller === null) {
-      return;
-    }
-    panRef.current = {
-      startX: event.clientX,
-      startY: event.clientY,
-      scrollLeft: scroller.scrollLeft,
-      scrollTop: scroller.scrollTop,
-    };
-    setIsPanning(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handlePanMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const pan = panRef.current;
-    const scroller = scrollRef.current;
-    if (pan === null || scroller === null) {
-      return;
-    }
-    scroller.scrollLeft = pan.scrollLeft - (event.clientX - pan.startX);
-    scroller.scrollTop = pan.scrollTop - (event.clientY - pan.startY);
-  };
-
-  const handlePanEnd = () => {
-    panRef.current = null;
-    setIsPanning(false);
-  };
-
-  // ---- palette (search-filtered) ----
-  const filteredGroups = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle.length === 0) {
-      return PALETTE_GROUPS;
-    }
-    return PALETTE_GROUPS.map(group => ({
-      ...group,
-      entries: group.entries.filter(entry => entry.label.toLowerCase().includes(needle)),
-    })).filter(group => group.entries.length > 0);
-  }, [query]);
-
-  // ---- header ----
-  const publishButton = (
-    <Button
-      label="Publish"
-      variant="primary"
-      size="sm"
-      icon={<Icon icon={RocketIcon} size="sm" color="inherit" />}
-      isDisabled={totalErrors > 0}
-      style={totalErrors > 0 ? styles.publishBlocked : undefined}
-      onClick={() => setAnnouncement('Version 15 published.')}
-    />
-  );
-  const header = (
-    <LayoutHeader>
-      <HStack gap={3} vAlign="center" style={styles.headerRow} wrap="wrap">
-        <IconButton
-          label="Back to all workflows"
-          tooltip="All workflows"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-        />
-        <StackItem size="fill" style={styles.headerTitleBlock}>
-          <VStack gap={0}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Heading level={2}>Engineering day-one setup</Heading>
-              <Badge label="Live" variant="success" />
-              <Badge label="v14" variant="neutral" />
-            </HStack>
-            <Text type="supporting" color="secondary">
-              Onboarding · Owned by Tom Okonkwo · 8 runs in the last 30 days · Autosaved Jul 3,
-              08:12
-            </Text>
-          </VStack>
-        </StackItem>
-        <HStack gap={2} vAlign="center">
-          <Button
-            label="Test workflow"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={PlayIcon} size="sm" />}
-            onClick={() =>
-              setAnnouncement('Sandbox run queued for Ava Lindqvist — watch the run strip.')
-            }
-          />
-          {totalErrors > 0 ? (
-            <Tooltip content={`Resolve ${totalErrors} validation error to publish`}>
-              <span>{publishButton}</span>
-            </Tooltip>
-          ) : (
-            publishButton
-          )}
-        </HStack>
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ---- palette rail ----
-  const palette = (
-    <div style={styles.paletteFill}>
-      <div style={styles.paletteSearch}>
-        <TextInput
-          label="Search step blocks"
-          isLabelHidden
-          size="sm"
-          width="100%"
-          placeholder="Search blocks…"
-          startIcon={<Icon icon={SearchIcon} size="sm" />}
-          value={query}
-          onChange={setQuery}
-        />
-      </div>
-      <div style={styles.paletteScroll}>
-        {filteredGroups.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            No blocks match “{query.trim()}”.
-          </Text>
-        ) : (
-          filteredGroups.map(group => (
-            <VStack key={group.id} gap={1}>
-              <div style={styles.paletteGroupHeader}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    flexShrink: 0,
-                    backgroundColor: PILLAR_COLOR[group.id],
-                  }}
-                />
-                <Text type="label">{group.label}</Text>
-                <StackItem size="fill" />
-                <Text type="supporting" color="secondary">
-                  {group.app}
-                </Text>
-              </div>
-              {group.entries.map(entry => (
-                <PaletteTile key={entry.id} entry={entry} pillar={group.id} />
-              ))}
-            </VStack>
-          ))
-        )}
-      </div>
-      <Divider />
-      <div style={styles.paletteHint}>
-        <Text type="supporting" color="secondary">
-          Drag a block onto the canvas to add a step. Grants, seats, and orders stay in sync with
-          Kestrel Devices and Payroll.
-        </Text>
-      </div>
-    </div>
-  );
-
-  // ---- canvas toolbar ----
-  const canvasToolbar = (
-    <HStack gap={3} vAlign="center" style={styles.canvasToolbar} wrap="wrap">
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {NODES.length} blocks · {EDGES.length} connections
-      </Text>
-      <StackItem size="fill" />
-      {totalErrors > 0 ? (
-        <button type="button" style={styles.issueChip} onClick={() => handleSelect('laptop')}>
-          <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-          {totalErrors} issue
-        </button>
-      ) : (
-        <span style={styles.cleanChip}>
-          <span style={{display: 'inline-flex', color: PILLAR_COLOR.hr}}>
-            <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-          </span>
-          No issues
-        </span>
-      )}
-      <HStack gap={1} vAlign="center">
-        <IconButton
-          label="Zoom out"
-          tooltip="Zoom out"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={MinusIcon} size="sm" />}
-          isDisabled={zoomIdx === 0}
-          onClick={zoomOut}
-        />
-        <span style={styles.zoomReadout}>{Math.round(zoom * 100)}%</span>
-        <IconButton
-          label="Zoom in"
-          tooltip="Zoom in"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-          isDisabled={zoomIdx === ZOOM_LEVELS.length - 1}
-          onClick={zoomIn}
-        />
-        <IconButton
-          label="Fit workflow to view"
-          tooltip="Fit to view"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={MaximizeIcon} size="sm" />}
-          onClick={zoomFit}
-        />
-      </HStack>
-    </HStack>
-  );
+const s = stylex.create({
+  root: {height: '100dvh', color: 'var(--color-text-primary)'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, paddingInline: {default: 20, [PHONE]: 14}},
+  brand: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  quiet: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  live: {fontSize: 13, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', display: {default: 'inline', [PHONE]: 'none'}},
+  gap: {flex: 1},
+  fixes: {display: 'inline-flex', alignItems: 'center', gap: 7, height: 32, paddingInline: 12, borderWidth: 0, borderRadius: 16, font: 'inherit', fontSize: 14, fontWeight: 600, color: 'var(--color-text-error)', cursor: 'pointer', whiteSpace: 'nowrap', backgroundColor: {default: 'var(--wf-bad)', [HOVER]: {default: 'var(--wf-bad)', ':hover': 'var(--color-error-muted)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
 
   // ---- canvas ----
-  const edgeTypes: EdgeType[] = ['flow', 'yes', 'no', 'parallel'];
-  const canvas = (
-    <div
-      ref={scrollRef}
-      role="group"
-      aria-label="Workflow canvas — Engineering day-one setup"
-      style={{
-        ...styles.canvasScroll,
-        ...(isPanning ? styles.canvasScrollPanning : undefined),
-      }}
-      onPointerDown={handlePanStart}
-      onPointerMove={handlePanMove}
-      onPointerUp={handlePanEnd}
-      onPointerCancel={handlePanEnd}>
-      <div
-        style={{
-          ...styles.canvasZoomBox,
-          width: CANVAS_W * zoom,
-          height: CANVAS_H * zoom,
-        }}>
-        <div style={{...styles.canvasSurface, transform: `scale(${zoom})`}}>
-          <svg width={CANVAS_W} height={CANVAS_H} style={styles.edgeLayer} aria-hidden="true">
-            <defs>
-              {edgeTypes.map(type => (
-                <marker
-                  key={type}
-                  id={`wsc-arrow-${type}`}
-                  viewBox="0 0 8 8"
-                  refX={7}
-                  refY={4}
-                  markerWidth={7}
-                  markerHeight={7}
-                  orient="auto-start-reverse">
-                  <path d="M 0 0 L 8 4 L 0 8 z" fill={EDGE_STROKE[type].stroke} />
-                </marker>
-              ))}
-            </defs>
-            {EDGE_GEOMETRY.map(({edge, geometry}) => (
-              <path
-                key={edge.id}
-                d={geometry.d}
-                fill="none"
-                stroke={EDGE_STROKE[edge.type].stroke}
-                strokeWidth={1.75}
-                strokeDasharray={EDGE_STROKE[edge.type].dash}
-                markerEnd={`url(#wsc-arrow-${edge.type})`}
-              />
-            ))}
-          </svg>
-          {EDGE_GEOMETRY.filter(({edge}) => edge.label !== undefined).map(({edge, geometry}) => (
-            <span
-              key={`label-${edge.id}`}
-              style={{
-                ...styles.edgeLabel,
-                left: geometry.midX,
-                top: geometry.midY,
-                color: EDGE_LABEL_COLOR[edge.type],
-              }}
-              aria-hidden="true">
-              {edge.label}
-            </span>
-          ))}
-          {NODES.map(node => (
-            <CanvasNodeTile
-              key={node.id}
-              node={node}
-              isSelected={node.id === selectedId}
-              errorCount={errorsByNode[node.id] ?? 0}
-              onSelect={handleSelect}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  canvas: {position: 'relative', height: '100%', overflow: 'hidden', touchAction: 'none', cursor: {default: 'grab', ':active': 'grabbing'}, backgroundColor: 'var(--wf-floor)', backgroundImage: 'radial-gradient(var(--wf-dot) 1.2px, transparent 1.4px)', userSelect: 'none'},
+  world: {position: 'absolute', insetInlineStart: 0, insetBlockStart: 0, width: 0, height: 0, transformOrigin: '0 0'},
+  lines: {position: 'absolute', insetInlineStart: 0, insetBlockStart: 0, width: 1, height: 1, overflow: 'visible', pointerEvents: 'none'},
+  side: {position: 'absolute', transform: 'translate(-50%, -50%)', paddingInline: 11, height: 24, borderRadius: 12, fontSize: 13, lineHeight: '24px', fontWeight: 600, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--wf-edge)', color: 'var(--color-text-secondary)', pointerEvents: 'none'},
+  sideOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', boxShadow: 'none'},
+  node: {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    display: 'grid',
+    gridTemplateColumns: {default: '36px minmax(0, 1fr)', [PHONE]: '28px minmax(0, 1fr)'},
+    columnGap: {default: 11, [PHONE]: 8},
+    alignItems: 'center',
+    height: 62,
+    paddingInline: {default: 12, [PHONE]: 9},
+    borderWidth: 0,
+    borderRadius: 16,
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: {default: '0 0 0 1px var(--wf-edge), 0 2px 6px rgba(15, 30, 50, .07)', [HOVER]: {default: '0 0 0 1px var(--wf-edge), 0 2px 6px rgba(15, 30, 50, .07)', ':hover': '0 0 0 1px var(--wf-line), 0 6px 16px rgba(15, 30, 50, .13)'}},
+    cursor: 'pointer',
+    touchAction: 'none',
+    transition: {default: 'opacity .25s, box-shadow .15s', [CALM]: 'none'},
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  nodeRound: {borderRadius: 31},
+  nodeDone: {boxShadow: '0 0 0 1.5px var(--color-accent), 0 2px 6px rgba(15, 30, 50, .07)'},
+  nodeBad: {boxShadow: '0 0 0 2px var(--color-error), 0 2px 6px rgba(15, 30, 50, .07)'},
+  nodeOn: {boxShadow: '0 0 0 2.5px var(--color-accent), 0 0 0 6px var(--wf-halo)'},
+  nodeOnBad: {boxShadow: '0 0 0 2.5px var(--color-error), 0 0 0 6px var(--wf-bad)'},
+  nodeOff: {opacity: 0.42},
+  badge: {position: 'absolute', insetBlockStart: -7, insetInlineEnd: 12, width: 18, height: 18, borderRadius: '50%', boxShadow: '0 0 0 3px var(--color-background-surface)', backgroundColor: 'var(--color-background-surface)'},
+  tile: {display: 'grid', placeItems: 'center', width: {default: 36, [PHONE]: 28}, height: {default: 36, [PHONE]: 28}, borderRadius: {default: 11, [PHONE]: 9}, color: '#FFFFFF', flexShrink: 0},
+  tileRound: {borderRadius: '50%'},
+  nodeName: {display: 'block', fontSize: 14, lineHeight: '19px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  nodeLine: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  bad: {color: 'var(--color-text-error)'},
+  spin: {animationName: turn, animationDuration: {default: '.8s', [CALM]: '0s'}, animationTimingFunction: 'linear', animationIterationCount: 'infinite', transformOrigin: '9px 9px'},
 
-  // ---- run-history strip ----
-  const runStrip = (
-    <div style={styles.runStrip}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="label">Last 5 runs</Text>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            30 days: 8 runs · 4 completed · 2 skipped · 1 failed · 1 running
-          </Text>
-        </HStack>
-        <div style={styles.runStripWrap}>
-          <div style={styles.runStripScroll}>
-            {RUNS.map(run => (
-              <RunChip key={run.id} run={run} onJumpToNode={handleSelect} />
-            ))}
-          </div>
-        </div>
-      </VStack>
-    </div>
-  );
+  // ---- floating bars ----
+  floatTop: {position: 'absolute', insetBlockStart: {default: 16, [PHONE]: 12}, insetInlineStart: {default: 16, [PHONE]: 12}, display: 'flex', alignItems: 'center', gap: 8, padding: 6, borderRadius: 18, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', cursor: 'default'},
+  who: {width: {default: 190, [PHONE]: 164}},
+  dock: {position: 'absolute', insetBlockEnd: {default: 16, [PHONE]: 12}, insetInlineStart: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 2, padding: 6, borderRadius: 20, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', cursor: 'default', maxWidth: 'calc(100% - 24px)', boxSizing: 'border-box'},
+  dockItem: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, width: {default: 76, [PHONE]: 66}, height: 62, padding: 0, borderWidth: 0, borderRadius: 14, font: 'inherit', fontSize: 13, lineHeight: '16px', color: 'inherit', cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  dockTile: {display: 'grid', placeItems: 'center', width: 30, height: 30, borderRadius: 10, color: '#FFFFFF'},
+  zoom: {position: 'absolute', insetBlockEnd: {default: 16, [PHONE]: 'auto'}, insetBlockStart: {default: 'auto', [PHONE]: 12}, insetInlineEnd: {default: 16, [PHONE]: 12}, display: 'flex', flexDirection: 'column', padding: 4, borderRadius: 18, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', cursor: 'default'},
 
-  // ---- frame ----
+  // ---- panel ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 20, padding: 20},
+  stepTop: {display: 'flex', alignItems: 'center', gap: 12},
+  stepName: {margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.02em'},
+  fields: {display: 'flex', flexDirection: 'column', gap: 18},
+  result: {display: 'flex', flexDirection: 'column', gap: 4, padding: 14, borderRadius: 14, backgroundColor: 'var(--wf-halo)'},
+  resultBad: {backgroundColor: 'var(--wf-bad)'},
+  resultWord: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  resultText: {fontSize: 15, lineHeight: '21px', fontWeight: 600, overflowWrap: 'anywhere'},
+  trace: {listStyle: 'none', margin: 0, padding: 0},
+  traceRow: {position: 'relative', display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr) auto', columnGap: 12, width: 'calc(100% + 20px)', marginInline: -10, padding: '9px 10px', borderWidth: 0, borderRadius: 12, font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  traceGlyph: {paddingBlockStart: 1},
+  traceName: {display: 'block', fontWeight: 600},
+  traceNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', overflowWrap: 'anywhere'},
+  traceTook: {fontSize: 13, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  runTop: {display: 'flex', alignItems: 'center', gap: 12},
+  sheet: {paddingBlockEnd: 24},
+});
+
+const ROOT = {
+  '--color-accent': 'light-dark(#0C6E7D, #6CD0E0)',
+  '--wf-floor': 'light-dark(#EAF0F7, #141416)',
+  '--wf-dot': 'light-dark(#CBD6E3, #2A2B30)',
+  '--wf-edge': 'light-dark(rgba(20, 50, 80, .12), rgba(255, 255, 255, .13))',
+  '--wf-line': 'light-dark(#A5B4C5, #595F69)',
+  '--wf-halo': 'light-dark(#D9EDF1, #1B3439)',
+  '--wf-bad': 'light-dark(#FCE4E7, #43232A)',
+} as CSSProperties;
+
+// ============= PARTS =============
+
+function Mark() {
   return (
-    <div style={styles.root}>
-      <style>{CONFIG_TEXTAREA_CSS}</style>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M8.500 14h3c3 0 2.500-5 5.500-5h1.500M11.500 14c3 0 2.500 5 5.500 5h1.500" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+      <g fill="var(--color-on-accent)"><circle cx="8" cy="14" r="2.500" /><circle cx="20" cy="9" r="2.500" /><circle cx="20" cy="19" r="2.500" /></g>
+    </svg>
+  );
+}
+
+const LOOK_WORD: Record<Look, string> = {idle: 'Waiting', working: 'Working', done: 'Done', failed: 'Failed', skipped: 'Not taken', stopped: 'Didn’t run'};
+
+function LookGlyph({look}: {look: Look}) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" role="img" aria-label={LOOK_WORD[look]}>
+      {look === 'done' && <><circle cx="9" cy="9" r="8.500" fill="var(--color-accent)" /><path d="m5.500 9.300 2.300 2.300 4.700-5" fill="none" stroke="var(--color-on-accent)" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" /></>}
+      {look === 'failed' && <><circle cx="9" cy="9" r="8.500" fill="var(--color-error)" /><path d="M9 4.800v5" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" /><circle cx="9" cy="12.800" r="1.200" fill="#FFFFFF" /></>}
+      {look === 'working' && <g {...stylex.props(s.spin)}><circle cx="9" cy="9" r="7.500" fill="none" stroke="var(--wf-halo)" strokeWidth="2.200" /><path d="M9 1.500A7.500 7.500 0 0 1 16.500 9" fill="none" stroke="var(--color-accent)" strokeWidth="2.200" strokeLinecap="round" /></g>}
+      {(look === 'idle' || look === 'stopped') && <circle cx="9" cy="9" r="7.500" fill="none" stroke="var(--wf-line)" strokeWidth="1.600" />}
+      {look === 'skipped' && <path d="M5 9h8" stroke="var(--wf-line)" strokeWidth="2" strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+interface NodeCardProps {
+  one: Step;
+  look: Look;
+  isOn: boolean;
+  width: number;
+  spot: {x: number; y: number};
+  note: string;
+  onGrab: (e: PointerEvent<HTMLButtonElement>, id: string) => void;
+  onOpen: (id: string) => void;
+}
+
+function NodeCard({one, look, isOn, width, spot, note, onGrab, onOpen}: NodeCardProps) {
+  const def = KINDS[one.kind];
+  const problem = problemOf(one);
+  const isBad = Boolean(problem);
+  const isRound = one.kind === 'hired' || one.kind === 'split';
+  const isOff = look === 'skipped';
+  const isDone = look === 'done';
+  return (
+    <button
+      type="button"
+      aria-pressed={isOn}
+      aria-label={`${def.name}, ${note}`}
+      onPointerDown={e => onGrab(e, one.id)}
+      onClick={() => onOpen(one.id)}
+      {...stylex.props(s.node, isRound && s.nodeRound, isDone && s.nodeDone, isBad && s.nodeBad, isOn && s.nodeOn, isOn && isBad && s.nodeOnBad, isOff && !isOn && s.nodeOff)}
+      style={{width, left: spot.x - width / 2, top: spot.y}}>
+      <span {...stylex.props(s.tile, isRound && s.tileRound)} style={{backgroundColor: def.color}}><Icon icon={def.icon} size="sm" color="inherit" /></span>
+      <span style={{minWidth: 0}}>
+        <span {...stylex.props(s.nodeName)}>{def.name}</span>
+        <span {...stylex.props(s.nodeLine, isBad && s.bad)}>{note}</span>
+      </span>
+      {look !== 'idle' && look !== 'skipped' && look !== 'stopped' && <span {...stylex.props(s.badge)}><LookGlyph look={look} /></span>}
+    </button>
+  );
+}
+
+// ============= PAGE =============
+
+const NODE_H = 62;
+/** How far the Yes and No ports sit from the middle of a split. */
+const PORT = 44;
+
+export default function WorkflowStudioCanvas() {
+  const toast = useToast();
+  const hasPanel = useMediaQuery('(min-width: 1040px)');
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const nodeW = isPhone ? 168 : 216;
+  const gapX = isPhone ? 14 : 26;
+  const stepY = NODE_H + (isPhone ? 45 : 56);
+
+  const [flow, setFlow] = useState(START);
+  const [past, setPast] = useState<Flow[]>([]);
+  const [moved, setMoved] = useState<Spots>({});
+  const [chosen, setChosen] = useState('laptop');
+  const [tab, setTab] = useState<'step' | 'run'>('step');
+  const [isSheet, setIsSheet] = useState(false);
+  const [whoId, setWhoId] = useState('ava');
+  const [frame, setFrame] = useState(9999);
+  const [isStale, setIsStale] = useState(false);
+  const [version, setVersion] = useState(7);
+  const [isDirty, setIsDirty] = useState(true);
+  const [view, setView] = useState({x: 0, y: 0, k: 1});
+  const [serial, setSerial] = useState(1);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const grab = useRef<{id: string | null; x: number; y: number; at: {x: number; y: number}; didMove: boolean} | null>(null);
+  const wasDrag = useRef(false);
+
+  const who = PEOPLE.find(p => p.id === whoId)!;
+  const base = useMemo(() => tidy(flow, nodeW, gapX, stepY), [flow, nodeW, gapX, stepY]);
+  const spots: Spots = {...base, ...moved};
+  const traces = useMemo(() => simulate(flow, who), [flow, who]);
+  const last = Math.max(...traces.filter(t => t.result === 'done' || t.result === 'failed').map(t => t.end));
+  const isRunning = !isStale && frame < last;
+  const current = flow.steps.find(x => x.id === chosen) ?? flow.steps[0];
+  const problems = flow.steps.filter(x => problemOf(x));
+  const failed = traces.find(t => t.result === 'failed');
+
+  const lookOf = (id: string): Look => (isStale ? 'idle' : lookAt(traces.find(t => t.id === id), frame));
+
+  // The run plays forward one frame at a time.
+  useEffect(() => {
+    if (!isRunning) return;
+    const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let handle = requestAnimationFrame(function next() {
+      setFrame(f => (isCalm ? 9999 : f + 1));
+      handle = requestAnimationFrame(next);
+    });
+    return () => cancelAnimationFrame(handle);
+  }, [isRunning]);
+
+  const fit = useCallback(() => {
+    const box = canvasRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const all = Object.values(base);
+    const minX = Math.min(...all.map(p => p.x)) - nodeW / 2;
+    const maxX = Math.max(...all.map(p => p.x)) + nodeW / 2;
+    const maxY = Math.max(...all.map(p => p.y)) + NODE_H;
+    const top = 74;
+    const bottom = 112;
+    const k = isPhone ? 1 : Math.min(1, (box.width - 40) / (maxX - minX), (box.height - top - bottom) / maxY);
+    setView({x: isPhone ? box.width / 2 : (box.width - (maxX + minX) * k) / 2, y: isPhone ? 78 : top + Math.max(0, (box.height - top - bottom - maxY * k) / 2), k});
+  }, [base, isPhone, nodeW]);
+
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  useLayoutEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => fitRef.current());
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // A new row can push the last step under the dock, so refit when steps change.
+  const count = flow.steps.length;
+  useLayoutEffect(() => fitRef.current(), [count]);
+
+  const zoomBy = useCallback((factor: number, at?: {x: number; y: number}) => {
+    setView(v => {
+      const box = canvasRef.current?.getBoundingClientRect();
+      const k = Math.min(1.6, Math.max(0.4, v.k * factor));
+      const cx = at?.x ?? (box?.width ?? 0) / 2;
+      const cy = at?.y ?? (box?.height ?? 0) / 2;
+      return {k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k};
+    });
+  }, []);
+
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = element.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) zoomBy(Math.exp(-e.deltaY / 240), {x: e.clientX - box.left, y: e.clientY - box.top});
+      else setView(v => ({...v, x: v.x - e.deltaX, y: v.y - e.deltaY}));
+    };
+    element.addEventListener('wheel', wheel, {passive: false});
+    return () => element.removeEventListener('wheel', wheel);
+  }, [zoomBy]);
+
+  const onGrab = (e: PointerEvent<HTMLButtonElement>, id: string) => {
+    e.stopPropagation();
+    grab.current = {id, x: e.clientX, y: e.clientY, at: spots[id], didMove: false};
+    wasDrag.current = false;
+  };
+  const onFloor = (e: PointerEvent<HTMLDivElement>) => {
+    grab.current = {id: null, x: e.clientX, y: e.clientY, at: {x: view.x, y: view.y}, didMove: false};
+  };
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    const g = grab.current;
+    if (!g || e.buttons === 0) return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (!g.didMove && Math.hypot(dx, dy) < 5) return;
+    g.didMove = true;
+    if (g.id) {
+      wasDrag.current = true;
+      const id = g.id;
+      setMoved(m => ({...m, [id]: {x: Math.round((g.at.x + dx / view.k) / 4) * 4, y: Math.round((g.at.y + dy / view.k) / 4) * 4}}));
+    } else setView(v => ({...v, x: g.at.x + dx, y: g.at.y + dy}));
+  };
+  const onDrop = () => { grab.current = null; };
+
+  const open = (id: string) => {
+    if (wasDrag.current) {
+      wasDrag.current = false;
+      return;
+    }
+    setChosen(id);
+    setTab('step');
+    if (!hasPanel) setIsSheet(true);
+  };
+
+  const change = (next: Flow) => {
+    setPast([...past, flow]);
+    setFlow(next);
+    setIsStale(true);
+    setIsDirty(true);
+  };
+  const setValue = (field: string, value: string) => change({...flow, steps: flow.steps.map(x => (x.id === current.id ? {...x, values: {...x.values, [field]: value}} : x))});
+  const add = (kind: Kind) => {
+    const id = `${kind}-${serial}`;
+    const isSplit = current.kind === 'split';
+    const next: Link[] = flow.links.map(l => (l.from === current.id && (!isSplit || l.side === 'Yes') ? {from: id, to: l.to} : l));
+    change({steps: [...flow.steps, {id, kind, values: KINDS[kind].start}], links: [...next, {from: current.id, to: id, side: isSplit ? 'Yes' : undefined}]});
+    setSerial(serial + 1);
+    setMoved({});
+    setChosen(id);
+    setTab('step');
+  };
+  const remove = () => {
+    const above = flow.links.filter(l => l.to === current.id);
+    const below = flow.links.filter(l => l.from === current.id);
+    const rest = flow.links.filter(l => l.to !== current.id && l.from !== current.id);
+    const joined = above.flatMap(a => below.map(b => ({from: a.from, to: b.to, side: a.side}))).filter(j => !rest.some(r => r.from === j.from && r.to === j.to));
+    change({steps: flow.steps.filter(x => x.id !== current.id), links: [...rest, ...joined]});
+    setMoved({});
+    setChosen(above[0]?.from ?? 'hired');
+    setIsSheet(false);
+  };
+  const undo = () => {
+    if (past.length === 0) return;
+    setFlow(past[past.length - 1]);
+    setPast(past.slice(0, -1));
+    setIsStale(true);
+  };
+  const run = () => {
+    setIsStale(false);
+    setFrame(0);
+    setTab('run');
+  };
+
+  // ---- lines ----
+  const lines = flow.links.map(link => {
+    const a = spots[link.from];
+    const b = spots[link.to];
+    const outs = flow.links.filter(l => l.from === link.from).sort((p, q) => spots[p.to].x - spots[q.to].x);
+    const ins = flow.links.filter(l => l.to === link.to).sort((p, q) => spots[p.from].x - spots[q.from].x);
+    const x1 = link.side ? a.x + (link.side === 'Yes' ? -PORT : PORT) : a.x + (outs.indexOf(link) - (outs.length - 1) / 2) * 16;
+    const x2 = b.x + (ins.indexOf(link) - (ins.length - 1) / 2) * 16;
+    const y1 = a.y + NODE_H + (link.side ? 17 : 0);
+    const y2 = b.y - 7;
+    // Straight through each lane, curved between rows.
+    const lanes = Object.keys(base).filter(id => id.startsWith(`${link.from}>${link.to}@`)).map(id => base[id]).sort((p, q) => p.y - q.y);
+    const stops = [{x: x1, y: y1}, ...lanes.flatMap(p => [{x: p.x, y: p.y}, {x: p.x, y: p.y + NODE_H}]), {x: x2, y: y2}];
+    const curves = stops.slice(1).map((end, i) => ({p: stops[i], q: end, bend: Math.max(20, Math.abs(end.y - stops[i].y) * 0.55)}));
+    const d = `M${x1} ${y1}${curves.map(c => `C${c.p.x} ${c.p.y + c.bend} ${c.q.x} ${c.q.y - c.bend} ${c.q.x} ${c.q.y}`).join('')}`;
+    const at = (u: number) => {
+      const i = Math.min(curves.length - 1, Math.floor(u * curves.length));
+      const {p, q, bend} = curves[i];
+      const w = u * curves.length - i;
+      const v = 1 - w;
+      return {x: (v * v * v + 3 * v * v * w) * p.x + (3 * v * w * w + w * w * w) * q.x, y: v * v * v * p.y + 3 * v * v * w * (p.y + bend) + 3 * v * w * w * (q.y - bend) + w * w * w * q.y};
+    };
+    const from = traces.find(t => t.id === link.from)!;
+    const to = traces.find(t => t.id === link.to)!;
+    const parent = flow.steps.find(x => x.id === link.from)!;
+    const isTaken = !isStale && from.result === 'done' && (link.side === undefined || (link.side === 'Yes') === (parent.values.team === who.team));
+    const u = (frame - from.end) / TRAVEL;
+    return {link, d, tip: `M${x2 - 4.5} ${y2 - 5}L${x2} ${y2}L${x2 + 4.5} ${y2 - 5}`, isLit: isTaken && u >= 0, isOff: !isStale && frame >= from.end && !isTaken, dot: isTaken && u >= 0 && u <= 1 && frame <= to.start ? at(u) : null};
+  });
+
+  const nodeNote = (one: Step) => {
+    const look = lookOf(one.id);
+    return look === 'done' ? KINDS[one.kind].made(one.values, who) : KINDS[one.kind].line(one.values);
+  };
+
+  const def = KINDS[current.kind];
+  const look = lookOf(current.id);
+  const problem = problemOf(current);
+  const okCount = traces.filter(t => t.result === 'done').length;
+  const runWord = isStale ? 'Not run since your last change' : isRunning ? `${who.first} is on the way` : failed ? `Stopped at ${KINDS[flow.steps.find(x => x.id === failed.id)!.kind].name}` : `All ${okCount} steps worked`;
+
+  const panel = (
+    <div {...stylex.props(s.panel, !hasPanel && s.sheet)}>
+      <SegmentedControl label="Panel" layout="fill" value={tab} onChange={v => setTab(v as 'step' | 'run')}>
+        <SegmentedControlItem value="step" label="Step" />
+        <SegmentedControlItem value="run" label="Test run" />
+      </SegmentedControl>
+      {tab === 'step' ? (
+        <>
+          <div {...stylex.props(s.stepTop)}>
+            <span {...stylex.props(s.tile)} style={{backgroundColor: def.color, width: 44, height: 44, borderRadius: 14}}><Icon icon={def.icon} size="md" color="inherit" /></span>
+            <div style={{flex: 1, minWidth: 0}}>
+              <h2 {...stylex.props(s.stepName)}>{def.name}</h2>
+              <p {...stylex.props(s.quiet)}>{def.role}</p>
+            </div>
+            {current.kind !== 'hired' && current.kind !== 'split' && <IconButton label={`Remove ${def.name}`} variant="ghost" icon={<Icon icon={Trash2Icon} size="sm" />} onClick={remove} />}
+          </div>
+          <div {...stylex.props(s.fields)}>
+            {def.fields.map(f => {
+              const value = current.values[f.id] ?? '';
+              const status = f.missing && !value.trim() ? ({type: 'error', message: f.missing} as const) : undefined;
+              if (f.type === 'switch') return <Switch key={f.id} label={f.label} labelPosition="start" labelSpacing="spread" width="100%" value={value === 'yes'} onChange={on => setValue(f.id, on ? 'yes' : 'no')} />;
+              if (f.type === 'pick') return <Selector key={f.id} label={f.label} width="100%" placeholder="Choose one" value={value || undefined} status={status} onChange={v => setValue(f.id, v)} options={(f.options ?? []).map(o => ({value: o, label: o}))} />;
+              if (f.type === 'area') return <TextArea key={f.id} label={f.label} width="100%" rows={3} value={value} status={status} onChange={v => setValue(f.id, v)} />;
+              return <TextInput key={f.id} label={f.label} width="100%" value={value} status={status} onChange={v => setValue(f.id, v)} />;
+            })}
+          </div>
+          {look === 'done' && <div {...stylex.props(s.result)}><span {...stylex.props(s.resultWord)}>For {who.first}, in {def.took}</span><span {...stylex.props(s.resultText)}>{def.made(current.values, who)}</span></div>}
+          {look === 'failed' && <div {...stylex.props(s.result, s.resultBad)}><span {...stylex.props(s.resultWord)}>Stopped here for {who.first}</span><span {...stylex.props(s.resultText)}>The IT store needs a model to order.</span></div>}
+          {look === 'skipped' && <p {...stylex.props(s.quiet)}>{who.first} is in {who.team}, so this step was not used.</p>}
+          {look === 'stopped' && <p {...stylex.props(s.quiet)}>This step runs once everything before it works.</p>}
+          {isStale && !problem && <Button label={`Test with ${who.first}`} variant="secondary" width="100%" icon={<Icon icon={PlayIcon} size="sm" />} onClick={run} />}
+        </>
+      ) : (
+        <>
+          <div {...stylex.props(s.runTop)}>
+            <Avatar name={who.name} size={40} />
+            <div><h2 {...stylex.props(s.stepName)}>{who.name}</h2><p {...stylex.props(s.quiet)} aria-live="polite">{runWord}</p></div>
+          </div>
+          <ol {...stylex.props(s.trace)}>
+            {traces.filter(t => t.result !== 'skipped').map(t => {
+              const one = flow.steps.find(x => x.id === t.id)!;
+              const its = lookOf(t.id);
+              return (
+                <li key={t.id}>
+                  <button type="button" onClick={() => { setChosen(t.id); setTab('step'); }} {...stylex.props(s.traceRow)}>
+                    <span {...stylex.props(s.traceGlyph)}><LookGlyph look={its} /></span>
+                    <span><span {...stylex.props(s.traceName)}>{KINDS[one.kind].name}</span><span {...stylex.props(s.traceNote)}>{its === 'done' ? KINDS[one.kind].made(one.values, who) : its === 'failed' ? problemOf(one) : LOOK_WORD[its]}</span></span>
+                    <span {...stylex.props(s.traceTook)}>{its === 'done' ? KINDS[one.kind].took : ''}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <div {...stylex.props(s.root)} style={ROOT}>
       <Layout
         height="fill"
-        header={header}
-        start={
-          isCompact ? undefined : (
-            <LayoutPanel width={264} padding={0} hasDivider label="Step block palette">
-              {palette}
-            </LayoutPanel>
-          )
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={1} xstyle={s.brand}>New hire setup</Heading>
+              <span {...stylex.props(s.live)}>Version {version} is live</span>
+              <span {...stylex.props(s.gap)} />
+              {problems.length > 0 && <button type="button" onClick={() => open(problems[0].id)} {...stylex.props(s.fixes)}>{isPhone ? `Fix ${problems.length}` : `${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to fix`}</button>}
+              <IconButton label="Undo" variant="ghost" icon={<Icon icon={Undo2Icon} size="sm" />} isDisabled={past.length === 0} onClick={undo} />
+              <Button label={isDirty ? 'Publish' : 'Published'} variant="primary" isDisabled={problems.length > 0 || !isDirty} onClick={() => { setVersion(version + 1); setIsDirty(false); toast({body: `Version ${version + 1} is live. The next new hire gets it.`}); }} />
+            </div>
+          </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
+          <LayoutContent padding={0} isScrollable={false}>
+            <div ref={canvasRef} onPointerDown={onFloor} onPointerMove={onMove} onPointerUp={onDrop} onPointerCancel={onDrop} {...stylex.props(s.canvas)} style={{backgroundSize: `${22 * view.k}px ${22 * view.k}px`, backgroundPosition: `${view.x}px ${view.y}px`}}>
+              <div {...stylex.props(s.world)} style={{transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`}}>
+                <svg {...stylex.props(s.lines)} aria-hidden>
+                  {[...lines].sort((a, b) => Number(a.isLit) - Number(b.isLit)).map(({link, d, tip, isLit, isOff}) => (
+                    <g key={`${link.from}-${link.to}`} fill="none" stroke={isLit ? 'var(--color-accent)' : 'var(--wf-line)'} strokeWidth={isLit ? 2.5 : 1.75} strokeLinecap="round" strokeLinejoin="round" opacity={isOff ? 0.5 : 1}>
+                      <path d={d} strokeDasharray={isOff ? '2 6' : undefined} />
+                      <path d={tip} />
+                    </g>
+                  ))}
+                  {lines.map(({link, dot}) => dot && <g key={`dot-${link.from}-${link.to}`}><circle cx={dot.x} cy={dot.y} r="11" fill="var(--color-accent)" opacity=".2" /><circle cx={dot.x} cy={dot.y} r="6" fill="var(--color-accent)" /></g>)}
+                </svg>
+                {flow.steps.map(one => <NodeCard key={one.id} one={one} look={lookOf(one.id)} isOn={one.id === current.id && (hasPanel || isSheet)} width={nodeW} spot={spots[one.id]} note={nodeNote(one)} onGrab={onGrab} onOpen={open} />)}
+                {(['Yes', 'No'] as const).map(side => {
+                  const mine = lines.filter(l => l.link.side === side);
+                  if (mine.length === 0) return null;
+                  const spot = spots[mine[0].link.from];
+                  const isLit = mine[0].isLit;
+                  return <span key={side} {...stylex.props(s.side, isLit && s.sideOn)} style={{left: spot.x + (side === 'Yes' ? -PORT : PORT), top: spot.y + NODE_H + 5}}>{side}</span>;
+                })}
               </div>
-              {canvasToolbar}
-              {canvas}
-              {runStrip}
+
+              <div {...stylex.props(s.floatTop)} onPointerDown={e => e.stopPropagation()}>
+                <div {...stylex.props(s.who)}><Selector label="Test with" isLabelHidden width="100%" variant="ghost" value={whoId} onChange={v => { setWhoId(v); setIsStale(true); }} options={PEOPLE.map(p => ({value: p.id, label: isPhone ? `${p.first}, ${p.team}` : `${p.name}`, description: p.team}))} /></div>
+                <Button label={isPhone ? 'Test' : isRunning ? 'Running' : 'Run a test'} variant="secondary" icon={<Icon icon={PlayIcon} size="sm" />} isDisabled={isRunning} onClick={run} />
+              </div>
+              <div {...stylex.props(s.zoom)} onPointerDown={e => e.stopPropagation()}>
+                <IconButton label="Zoom in" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => zoomBy(1.2)} />
+                <IconButton label="Zoom out" variant="ghost" icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => zoomBy(1 / 1.2)} />
+                <IconButton label="Tidy and fit" variant="ghost" icon={<Icon icon={ScanIcon} size="sm" />} onClick={() => { setMoved({}); fit(); }} />
+              </div>
+              <div role="group" aria-label={`Add a step after ${def.name}`} {...stylex.props(s.dock)} onPointerDown={e => e.stopPropagation()}>
+                {DOCK.map(kind => (
+                  <button key={kind} type="button" title={`Add after ${def.name}`} onClick={() => add(kind)} {...stylex.props(s.dockItem)}>
+                    <span {...stylex.props(s.dockTile)} style={{backgroundColor: KINDS[kind].color}}><Icon icon={KINDS[kind].icon} size="sm" color="inherit" /></span>
+                    {KINDS[kind].name}
+                  </button>
+                ))}
+              </div>
             </div>
           </LayoutContent>
         }
-        end={
-          !isConfigHidden && selectedNode !== undefined ? (
-            <LayoutPanel width={340} padding={0} hasDivider label="Step configuration">
-              <ConfigPanel
-                node={selectedNode}
-                values={fieldValues}
-                errorCount={errorsByNode[selectedNode.id] ?? 0}
-                testEmployee={testEmployee}
-                testResult={testResults[selectedNode.id]}
-                onFieldChange={handleFieldChange}
-                onTestEmployeeChange={setTestEmployee}
-                onTestRun={handleTestRun}
-                onClose={() => setSelectedId(null)}
-              />
-            </LayoutPanel>
-          ) : undefined
-        }
+        end={hasPanel ? <LayoutPanel hasDivider width={344} padding={0} label="Step">{panel}</LayoutPanel> : undefined}
       />
+      {!hasPanel && <BottomSheet isOpen={isSheet} onOpenChange={setIsSheet} label={def.name} padding={0}>{panel}</BottomSheet>}
     </div>
   );
 }
