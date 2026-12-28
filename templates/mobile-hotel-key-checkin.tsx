@@ -3,2204 +3,843 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Maya Okafor's day-of arrival at The
- *   Ardmore Hotel (Thu Jul 2 – Sun Jul 5 · 3 nights, Visa ··4417): two
- *   floor-14 room offers (1408 · King · Courtyard · 1 door from the
- *   elevator; 1412 · King corner · 3 doors · quieter end), a folio that
- *   reconciles line-by-line ($240 × 3 = $720; taxes $108; resort fee
- *   $35 × 3 = $105; 720 + 108 = 828; 828 + 105 = 933 → TOTAL $933), a
- *   10-event arrival timeline (4 visible + 'Show 6 more'; user actions
- *   prepend 'Just now' events → 11, 12, …), and three request chips. No
- *   Date.now(), no Math.random(), no network media — the hero is a
- *   stylized SVG facade, thumbs are id-derived gradients.
- * @output Foyer — Arrival & Room Key: a 390px MOBILE hotel check-in
- *   surface. A transparent-over-hero navBar (arch-keyhole Foyer mark,
- *   RefreshCw) flips to blur+hairline via an IntersectionObserver
- *   sentinel at the hero's bottom; below the 208px hero one dense scroll
- *   body runs arrival readiness rail (4 gating stages, 'x OF 4 READY'
- *   cross-check), stay timeline, room card (offer → assigned anatomy with
- *   live folio), request chips with undo-over-confirm, and — at stage 4
- *   only — the inline key coin. Two two-detent sheets: a room-select
- *   sheet with an SVG floor-strip radiogroup, and a key sheet holding the
- *   160px hold-to-unlock KeyCoin (1200ms arm, 8s auto-relock sweep, ring
- *   C = 2·π·68 = 427.26). The keyhole circle of the nav mark IS the
- *   unlock ring reused at 24px.
- * @position Page template; emitted by `astryx template mobile-hotel-key-checkin`
+ * Foyer: arriving at a hotel. Pick a window, get a door, open it.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the
- *   390px stage IS the phone viewport (no simulated OS chrome — the
- *   navBar at y=0 is the first pixel; the hero slides under it via
- *   marginTop:-52). All overlays (scrim, sheets, toast-when-locked) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While a
- *   sheet is open shell locks to {height:'100dvh', overflow:'hidden'}
- *   and restores on close. The stage clips to --radius-container; shell
- *   paints full-bleed square.
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 16 / 60 for rail-dot rows); no
- *   desktop Layout frames, no side asides, no tables. No tabBar — the
- *   primary verb lives in the sticky footer.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT (Foyer green). Sanctioned non-token literals, each with
- *   contrast math at the declaration: BRAND_FILL_TEXT, REST_FILL (the
- *   ≥3:1 meaningful-rest-fill pair for the unlock-ring track and
- *   non-offer floor rooms — per the batch-2 amendment these may NOT use
- *   hairline tokens), NAV_ON_HERO, the hero/thumb art stops (decorative,
- *   non-text), and the foundations scrim pair.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px
- *   card gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky
- *   top z20 (paddingInline 8, grid '1fr auto 1fr'), transparent at rest,
- *   blur(12px) color-mix 86% + hairline once the hero sentinel scrolls
- *   under; hero 208px full-bleed (scrim rgba(0,0,0,0)→0.55, name 22/700
- *   white, dates 13/500 at 0.85 white); readiness rows 64px (28px disc,
- *   2px connector); timeline rows 60px two-line (28px rail-dot column,
- *   dividers inset 60); room offer/media rows 72px (48px thumb, 12px
- *   radius); folio detail block 96px (4 × 24px lines); request chips
- *   36px visual in 44px hit wrappers; key coin 160px (ring r=68 stroke
- *   8, C=427.26) with 24px block padding; sheets: 24px grabber zone
- *   (36×5 pill 8px from top), 52px header, detents 55% / calc(100% −
- *   56px); buttons 48px primary / 36px secondary / 44×44 icon;
- *   stickyFooter 16px padding z20; toastDock sticky-in-flow above the
- *   footer at rest, absolute insetInline 16 bottom 76 z30 ONLY while the
- *   shell is scroll-locked. TYPE (Figtree via --font-family-body):
- *   22/700 hero name · 17/600 nav+sheet titles · 16/400–600 body ·
- *   13/400 secondary · 11/500 overlines+subtitle floor; tabular-nums on
- *   countdown, folio, and every counter. Touch: every target ≥44×44
- *   with ≥8px clearance or merged full-row; every gesture has a visible
- *   button path (hold-to-unlock ships 'Unlock door'/'Relock now'
- *   buttons + Enter/Space; the strip radiogroup ships the two offer
- *   rows; the sheet grabber is a real button).
+ * Frame, before check-in: header | the hotel front with the free rooms lit | the
+ * picked room and what is behind its window | dock.
+ * Frame, after check-in: header | your door | hold to unlock | the stay.
  *
- * Responsive contract:
- * - Fluid 320–430px: hero stays 208px (art covers); FloorStrip scales
- *   via width:100% + viewBox '0 0 358 96' (offer hit buttons keep 44px
- *   via min sizes positioned by %, offers 2 columns apart so hits stay
- *   ≥8px clear at 320); key coin stays 160px centered; chips flexWrap;
- *   folio rows space-between; timeline times min-width 72 right-aligned
- *   tabular; nav title max 200px ellipsized. Zero horizontal scroll —
- *   overflowX:'clip' is backstop only.
- * - Desktop stage (~1045px): measured via useElementWidth ResizeObserver
- *   on the wrapper (container width, not viewport) — at ≥720px the
- *   shell renders as a centered phone column (maxWidth 430, marginInline
- *   auto, borderInline hairline). No adaptive relayout — arrival is
- *   deliberately phone geometry.
+ * The hotel front is the room picker: every lit tag is a real room, on its real
+ * floor. The room picture is the same drawing you see when the door swings open.
+ * The lock holds for eight seconds, then closes again.
+ *
+ * Responsive contract: one 430px column at every width, full height. On a phone
+ * it is the screen; on a desktop it is centered on the page background.
+ *
+ * Color policy: tokens for chrome, one brass and one green. The building is a
+ * picture: early evening in light mode, night in dark mode.
+ *
+ * Fixture policy: one fixed stay, July 2 to July 5. No clock is read.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  BellRingIcon,
-  CheckIcon,
-  DoorOpenIcon,
-  KeyRoundIcon,
-  LockIcon,
-  RefreshCwIcon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CheckIcon, ChevronRightIcon, LockIcon, PlusIcon, ReceiptIcon, WifiIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-// THE quarantined brand literal (Foyer green). #0E6B5C on #FFFFFF ≈ 6.9:1
-// (passes 4.5:1); #5FD4BF on the dark card (~#1C1C1E) ≈ 8.2:1.
-const BRAND_ACCENT = 'light-dark(#0E6B5C, #5FD4BF)';
-// Text over a BRAND_ACCENT fill. Light: #FFFFFF on #0E6B5C ≈ 6.9:1. Dark:
-// white on #5FD4BF fails (~1.7:1), so the dark side flips to a near-black
-// green — #06312A on #5FD4BF ≈ 9.6:1.
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #06312A)';
-// Brand-tinted wash (12%) for the mark chip and selected-offer surfaces.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// MEANINGFUL REST FILL (amendment: ≥3:1 vs the ACTUAL surface, never a
-// hairline token) — the unlock ring's idle track and the non-offer room
-// rects on the floor strip. #6F7D78 on the white card ≈ 4.4:1; #8A9993 on
-// the dark card (~#1C1C1E) ≈ 5.0:1 — both clear the 3:1 boundary law.
-const REST_FILL = 'light-dark(#6F7D78, #8A9993)';
-// Nav icons while the navBar is transparent over the hero: white on the
-// hero art's darkest-to-lightest top stops (#0B4038–#17564A) ≈ 11–8:1.
-const NAV_ON_HERO = '#FFFFFF';
-// Hero text: white 22px/700 + rgba(255,255,255,0.85) 13px over the
-// rgba(0,0,0,0)→0.55 scrim. Worst case (lightest art stop #2E7D6D under
-// 0.55 black → composite ≈ #14382F): white ≈ 12.3:1, 85% white ≈ 8.6:1 —
-// both clear 4.6:1 (stress fixture 7).
-const HERO_TEXT_DIM = 'rgba(255, 255, 255, 0.85)';
-// Hero facade art stops (decorative SVG art, never text-bearing).
-const ART_SKY_TOP = 'light-dark(#0B4038, #08312B)';
-const ART_SKY_BOT = 'light-dark(#2E7D6D, #1E5A4E)';
-const ART_FACADE = 'light-dark(#0A332C, #072722)';
-const ART_WINDOW = 'light-dark(#F4C97B, #D9A94F)';
-const ART_WINDOW_DIM = 'light-dark(#7FA79B, #58857A)';
-// Id-derived thumb gradients (stylized room art — no photos).
-const THUMB_1408 = 'linear-gradient(135deg, light-dark(#0E6B5C, #1E5A4E), light-dark(#7FB8A8, #3F8375))';
-const THUMB_1412 = 'linear-gradient(135deg, light-dark(#8A6D2F, #6E5626), light-dark(#E3C57E, #B99852))';
-// Sheet scrim per the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — :focus-visible rings, button reset, visually-hidden h1
-// helper, ring animations (arm 1200ms / relock sweep 8000ms), the arming
-// dots, and the reduced-motion guard that collapses all of them.
-// ---------------------------------------------------------------------------
-
-const FOYER_CSS = `
-.fyr-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.fyr-btn:disabled { cursor: default; }
-.fyr-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.fyr-anim { transition: transform 240ms ease, opacity 240ms ease; }
-.fyr-fade { transition: opacity 240ms ease; }
-@keyframes fyr-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.fyr-sheet-in { animation: fyr-sheet-in 240ms ease; }
-/* Hold-to-unlock arm: dashoffset 427.26 -> 0 over 1200ms. Early release
-   removes the class and the base 200ms transition rewinds the ring. */
-@keyframes fyr-arm {
-  from { stroke-dashoffset: 427.26; }
-  to { stroke-dashoffset: 0; }
-}
-.fyr-arming { animation: fyr-arm 1200ms linear forwards; }
-/* 8s auto-relock: the same ring sweeps 0 -> 427.26 over 8000ms. */
-@keyframes fyr-relock {
-  from { stroke-dashoffset: 0; }
-  to { stroke-dashoffset: 427.26; }
-}
-.fyr-relocking { animation: fyr-relock 8000ms linear forwards; }
-/* Three haptic-style tick dots under the coin fill at 400/800/1200ms. */
-@keyframes fyr-dot { to { opacity: 1; } }
-.fyr-dot { opacity: 0.25; animation: fyr-dot 1ms linear forwards paused; }
-.fyr-dot-live { animation-play-state: running; }
-.fyr-dot-1 { animation-delay: 400ms; }
-.fyr-dot-2 { animation-delay: 800ms; }
-.fyr-dot-3 { animation-delay: 1200ms; }
-.fyr-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .fyr-anim, .fyr-fade { transition: none; }
-  .fyr-sheet-in, .fyr-arming, .fyr-relocking, .fyr-dot { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Measured wrapper — useElementWidth watches CONTAINER width (the demo's
-  // desktop stage is ~1045px inside a 1440px window; viewport queries
-  // alone cannot tell the two stages apart).
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while a sheet is open — absolute overlays anchor to the
-  // visible screen; restored on close.
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  // Desktop stage ≥720px container width: centered phone column.
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; starts transparent + no hairline over
-  // the hero (which slides under via marginTop:-52), flips to blur+hairline
-  // once the hero-bottom sentinel scrolls under (IntersectionObserver).
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'transparent',
-    borderBottom: '1px solid transparent',
-  },
-  navBarSolid: {
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  // Center title stack — opacity 0→1 on the sentinel trigger; title 17/600
-  // max 200px ellipsized; subtitle 11/500 tabular (secondary token on the
-  // 86% blur surface ≈ the token's own body-surface contrast — passes).
-  navCenter: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 0,
-    minWidth: 0,
-  },
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    lineHeight: 1.2,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  navSubtitle: {
-    fontSize: 11,
-    fontWeight: 500,
-    lineHeight: 1.2,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // HERO — 208px full-bleed stylized SVG facade; slides under the
-  // transparent navBar (marginTop −52); content bottom-anchored at 16px.
-  hero: {
-    position: 'relative',
-    height: 208,
-    marginTop: -52,
-    overflow: 'hidden',
-  },
-  heroArt: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
-  heroScrim: {
-    position: 'absolute',
-    inset: 0,
-    background: 'linear-gradient(to bottom, rgba(0,0,0,0) 30%, rgba(0,0,0,0.55) 100%)',
-  },
-  heroContent: {
-    position: 'absolute',
-    insetInline: 16,
-    bottom: 16,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  heroName: {
-    margin: 0,
-    fontSize: 22,
-    fontWeight: 700,
-    lineHeight: 1.2,
-    color: '#FFFFFF',
-    display: '-webkit-box',
-    WebkitLineClamp: 2,
-    WebkitBoxOrient: 'vertical',
-    overflow: 'hidden',
-  },
-  heroDates: {
-    fontSize: 13,
-    fontWeight: 500,
-    color: HERO_TEXT_DIM,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  sentinel: {height: 1},
-  main: {flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: 24},
-  // sectionHeader — 13/600 uppercase 0.06em at 32px (16 gutter + 16 card
-  // pad), 20px top / 8px bottom; sectionRow adds a trailing counter.
-  sectionRow: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    margin: '20px 0 8px',
-    paddingInline: 32,
-    gap: 8,
-  },
-  sectionHeader: {
-    margin: 0,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  sectionTrailing: {
-    fontSize: 13,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    color: BRAND_ACCENT,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  requestsBadge: {
-    minWidth: 16,
-    height: 16,
-    display: 'inline-grid',
-    placeItems: 'center',
-    borderRadius: 999,
-    paddingInline: 5,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  updatedCaption: {
-    margin: '-4px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-  },
-  // Inset-grouped listCard — 16px gutter inset, 12px radius, hairline.
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  // Timeline dividers inset 60 (16 gutter + 28 rail col + 16 gap).
-  rowDividerRail: {height: 1, background: 'var(--color-border)', marginInlineStart: 60},
-  // READINESS RAIL — 64px stage rows: 28px disc, 2px connector column,
-  // 16/500 label, trailing 13/400 status.
-  stageRow: {
-    position: 'relative',
-    height: 64,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 16,
-    paddingInline: 16,
-  },
-  stageDiscCol: {
-    position: 'relative',
-    width: 28,
-    height: '100%',
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // 2px vertical connector segments above/below each disc; done segments
-  // BRAND_ACCENT, else --color-border (passive separator — token legal).
-  stageConnTop: {position: 'absolute', top: 0, bottom: 'calc(50% + 14px)', left: 13, width: 2},
-  stageConnBot: {position: 'absolute', top: 'calc(50% + 14px)', bottom: 0, left: 13, width: 2},
-  stageDisc: {
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    position: 'relative',
-    zIndex: 1,
-  },
-  // done: brand fill + 16px white Check (#FFF on #0E6B5C ≈ 6.9:1; dark side
-  // uses BRAND_FILL_TEXT #06312A on #5FD4BF ≈ 9.6:1).
-  stageDiscDone: {background: BRAND_ACCENT, color: BRAND_FILL_TEXT},
-  // active: 2px BRAND_ACCENT ring (interactive-adjacent state boundary —
-  // brand pair ≥3:1 vs card by the accent's own 6.9/8.2 contrast).
-  stageDiscActive: {
-    border: `2px solid ${BRAND_ACCENT}`,
-    color: BRAND_ACCENT,
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    background: 'var(--color-background-card)',
-  },
-  // locked: 2px --color-border ring + 14px Lock in text-secondary (status
-  // is icon-encoded, ring is passive).
-  stageDiscLocked: {
-    border: '2px solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    background: 'var(--color-background-card)',
-  },
-  stageLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  stageStatus: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // TIMELINE — 60px two-line rows, 28px rail-dot column.
-  timelineRow: {
-    height: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 16,
-    paddingInline: 16,
-  },
-  railDotCol: {width: 28, flexShrink: 0, display: 'grid', placeItems: 'center'},
-  railDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    background: BRAND_ACCENT,
-  },
-  railDotMuted: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    background: REST_FILL,
-  },
-  timelineText: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-  },
-  timelinePrimary: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  timelineSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  timelineTime: {
-    minWidth: 72,
-    textAlign: 'right',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  loadMoreRow: {
-    width: '100%',
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 16,
-    fontWeight: 500,
-    color: BRAND_ACCENT,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  terminalCaption: {
-    marginTop: 8,
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // ROOM CARD — 72px offer/media rows (48px thumb, 12px radius).
-  offerRow: {
-    width: '100%',
-    height: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  roomThumb: {
-    width: 48,
-    height: 48,
-    flexShrink: 0,
-    borderRadius: 12,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    // Room number sits on the darker gradient start (#0E6B5C / #8A6D2F):
-    // white ≈ 6.9:1 / 5.6:1.
-    textShadow: '0 1px 2px rgba(0,0,0,0.35)',
-  },
-  offerText: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-  },
-  offerPrimary: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  offerSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  offerRadio: {
-    width: 24,
-    height: 24,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // Unselected radio boundary: interactive control boundary — REST_FILL
-  // (≥3:1 vs card, amendment), NOT the hairline token.
-  offerRadioOff: {border: `2px solid ${REST_FILL}`},
-  offerRadioOn: {background: BRAND_ACCENT, color: BRAND_FILL_TEXT},
-  cardPad: {padding: 16},
-  primaryBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  secondaryBtn: {
-    width: '100%',
-    height: 36,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // FOLIO — 96px detail block: 4 × 24px lines, space-between so amounts
-  // never collide at 320.
-  folio: {paddingInline: 16, paddingBlock: 4},
-  folioLine: {
-    height: 24,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  folioTotal: {
-    height: 24,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // GATED placeholder — 64px collapsed muted card, inert.
-  gatedCard: {
-    marginInline: 16,
-    height: 64,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-    background: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 13,
-  },
-  // REQUEST chips — 36px visual pills inside 44px-tall hit wrappers, 8px
-  // gaps, flexWrap for 320.
-  chipRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingInline: 16,
-    marginBottom: 12,
-  },
-  chipHit: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    borderRadius: 999,
-  },
-  chip: {
-    height: 36,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 14,
-    borderRadius: 999,
-    border: `1px solid ${REST_FILL}`,
-    background: 'var(--color-background-card)',
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    color: 'var(--color-text-primary)',
-  },
-  chipSent: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  requestRow: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  requestLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  requestMeta: {fontSize: 13, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
-  // KEY SECTION — 160px coin centered, 24px block padding.
-  keySection: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 12,
-    paddingBlock: 24,
-  },
-  coinBtn: {
-    position: 'relative',
-    width: 160,
-    height: 160,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    touchAction: 'none',
-    color: BRAND_ACCENT,
-  },
-  coinCenter: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 4,
-    pointerEvents: 'none',
-  },
-  coinNumeral: {
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-  },
-  coinDots: {display: 'flex', gap: 8, height: 8},
-  coinDot: {width: 8, height: 8, borderRadius: '50%', background: BRAND_ACCENT},
-  coinCaption: {fontSize: 13, color: 'var(--color-text-secondary)', textAlign: 'center'},
-  // STICKY FOOTER — bottom 0 z20, blur surface, one 48px brand CTA.
-  stickyFooter: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    padding: 16,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  // TOAST DOCK — sticky-in-flow above the footer at rest (amendment: the
-  // shell grows with content, so document-absolute pins off-viewport);
-  // flips to absolute insetInline 16 bottom 76 z30 ONLY while the shell
-  // is scroll-locked at 100dvh.
-  toastDock: {
-    position: 'sticky',
-    bottom: 96,
-    zIndex: 30,
-    display: 'flex',
-    justifyContent: 'center',
-    paddingInline: 16,
-    pointerEvents: 'none',
-  },
-  toastDockLocked: {
-    position: 'absolute',
-    insetInline: 16,
-    bottom: 76,
-    zIndex: 30,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    paddingInline: 16,
-    pointerEvents: 'auto',
-  },
-  toastMsg: {
-    fontSize: 13,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastRule: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  toastUndo: {
-    height: 48,
-    minWidth: 44,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  // SHEETS — scrim z40 + sheet z41, absolute inside shell.
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {fontSize: 17, fontWeight: 600, textAlign: 'center', margin: 0},
-  sheetBody: {flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px'},
-  sheetFooter: {
-    flexShrink: 0,
-    padding: 16,
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  // FLOOR STRIP — fluid SVG (viewBox 0 0 358 96) + % positioned 44px
-  // offer hit buttons (offers are 2 columns apart: 2 × 38px pitch = 76px
-  // ≥ 52px needed for two 44px hits with 8px clearance at 320).
-  stripWrap: {position: 'relative', width: '100%'},
-  stripSvg: {display: 'block', width: '100%', height: 'auto'},
-  stripHit: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    transform: 'translate(-50%, -50%)',
-  },
-  stripCaption: {
-    marginTop: 8,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  doorLine: {
-    textAlign: 'center',
-    fontSize: 16,
-    fontWeight: 500,
-    fontVariantNumeric: 'tabular-nums',
-    marginBottom: 12,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — identity consts, dual fields, cross-checking aggregates.
-// Ledger (verified by hand): folio 240×3 = 720; 720+108 = 828; 105 = 35×3;
-// 828+105 = 933 ✓. Timeline 4 visible + 6 hidden = 10 ✓; assign → 11,
-// each unlock → +1. Readiness counter = count(done): 2 → 3 → 4 ✓.
-// ---------------------------------------------------------------------------
-
-const GUEST = 'Maya Okafor';
-const HOTEL = 'The Ardmore Hotel';
-const STAY = 'Thu Jul 2 – Sun Jul 5';
 const NIGHTS = 3;
-const CARD = 'Visa ·· 4417';
 
-interface RoomOffer {
-  id: string;
-  floor: number;
+type View = 'harbor' | 'garden' | 'rooftops';
+type Room = {
+  number: number;
+  floor: string;
   bed: string;
-  view: string;
-  doorsFromElevator: number;
-  // Dual-field discipline: precomputed display strings beside the numbers.
-  distanceLabel: string;
-  detailLabel: string; // the 1412 line is the 1-line clamp stress
-  captionLabel: string;
-  thumb: string;
-}
-
-const ROOMS: RoomOffer[] = [
-  {
-    id: '1408',
-    floor: 14,
-    bed: 'King',
-    view: 'Courtyard',
-    doorsFromElevator: 1,
-    distanceLabel: '1 door from elevator',
-    detailLabel: 'King · Courtyard · 1 door from elevator',
-    captionLabel: 'Rm 1408 · 1 door from elevator · courtyard',
-    thumb: THUMB_1408,
-  },
-  {
-    id: '1412',
-    floor: 14,
-    bed: 'King corner',
-    view: 'Courtyard',
-    doorsFromElevator: 3,
-    // Stress fixture 1: clamps to one line beside the radio at 320px.
-    detailLabel: 'King corner, courtyard, high floor, quieter end',
-    distanceLabel: '3 doors from elevator',
-    captionLabel: 'Rm 1412 · 3 doors · corner, courtyard, quieter',
-    thumb: THUMB_1412,
-  },
-];
-
-// FOLIO in cents — rendered as all four lines so the sum is checkable:
-// 24000×3 = 72000; taxes 10800; 3500×3 = 10500; 72000+10800+10500 = 93300.
-const FOLIO_RATE_CENTS = 24000;
-const FOLIO_TAX_CENTS = 10800;
-const FOLIO_FEE_CENTS = 3500;
-const FOLIO_TOTAL_CENTS = FOLIO_RATE_CENTS * NIGHTS + FOLIO_TAX_CENTS + FOLIO_FEE_CENTS * NIGHTS; // 93300
-
-interface StayEvent {
-  id: string;
-  label: string;
-  detail: string;
-  time: string;
-  fresh?: boolean; // 'Just now' user-action prepends get the brand rail dot
-}
-
-// 4 visible + 'Show 6 more' = 10 (cross-check law). Newest first.
-const TIMELINE_VISIBLE: StayEvent[] = [
-  {id: 'ev_prep', label: 'Room being prepared', detail: 'Housekeeping · floor 14', time: '12:38 PM'},
-  {id: 'ev_card', label: 'Card on file', detail: CARD, time: '9:02 AM'},
-  {id: 'ev_id', label: 'ID verified', detail: `Front desk · ${GUEST}`, time: '9:02 AM'},
-  {id: 'ev_conf', label: 'Reservation confirmed', detail: 'Ardmore reservations', time: '8:47 AM'},
-];
-
-const TIMELINE_HIDDEN: StayEvent[] = [
-  {id: 'ev_pref', label: 'Stay preferences saved', detail: 'Quiet floor · king bed', time: 'Yesterday'},
-  {id: 'ev_auth', label: 'Prepayment authorized', detail: CARD, time: 'Yesterday'},
-  {id: 'ev_upgr', label: 'Upgrade offer viewed', detail: 'Corner king · declined', time: 'Tue Jun 30'},
-  {id: 'ev_mod', label: 'Reservation modified', detail: '3 nights confirmed', time: 'Mon Jun 29'},
-  {id: 'ev_email', label: 'Confirmation email sent', detail: 'maya.okafor@…', time: 'Jun 12'},
-  {id: 'ev_created', label: 'Reservation created', detail: 'Foyer app', time: 'Jun 12'},
-];
-
-interface RequestChip {
-  id: string;
-  label: string;
-}
-
-const REQUEST_CHIPS: RequestChip[] = [
-  {id: 'req_pillows', label: 'Extra pillows'},
-  {id: 'req_late', label: 'Late checkout · 1 PM'},
-  {id: 'req_amenity', label: 'Welcome amenity'},
-];
-
-const STAGE_LABELS = ['ID verified', 'Card on file', 'Room assigned', 'Key issued'];
-
-// KeyCoin ring geometry — r=68 stroke 8 inside the 160px box.
-// C = 2·π·68 = 427.26 (strokeDasharray; arm animates 427.26→0, relock 0→427.26).
-const RING_R = 68;
-const RING_C = 427.26;
-const ARM_MS = 1200;
-const RELOCK_MS = 8000;
-
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — stayStore: a single flat state object + one update(patch)
-// helper; every surface (rail counter, navBar subtitle, timeline, footer CTA,
-// both sheets, both KeyCoin instances) derives from it.
-// ---------------------------------------------------------------------------
-
-type Stage = 'assigning' | 'assigned' | 'keyed';
-type DoorState = 'idle' | 'arming' | 'unlocked' | 'relocked';
-type Overlay = null | 'roomSheet' | 'keySheet';
-
-interface StayToast {
-  seq: number;
-  msg: string;
-  undoId: string | null;
-}
-
-interface StayStore {
-  stage: Stage;
-  selectedOffer: string;
-  roomId: string | null;
-  doorState: DoorState;
-  relockSeconds: number; // 8 → 1 while unlocked (visible text; aria-hidden)
-  overlay: Overlay;
-  sheetDetent: 'medium' | 'large';
-  timeline: StayEvent[]; // newest first; user actions PREPEND 'Just now'
-  hiddenCount: number; // 6 → 0 after 'Show 6 more' (4 + 6 = 10)
-  requests: string[]; // sent chip ids, in send order
-  refreshed: boolean; // static 'Updated just now' caption
-  toast: StayToast | null; // ONE toast, no timers, Undo where applicable
-}
-
-const INITIAL_STORE: StayStore = {
-  stage: 'assigning',
-  selectedOffer: '1408',
-  roomId: null,
-  doorState: 'idle',
-  relockSeconds: 8,
-  overlay: null,
-  sheetDetent: 'medium',
-  timeline: TIMELINE_VISIBLE,
-  hiddenCount: TIMELINE_HIDDEN.length,
-  requests: [],
-  refreshed: false,
-  toast: null,
+  view: View;
+  viewName: string;
+  rate: number;
+  about: string;
+  /** Where the window sits on the building: column and row. */
+  column: number;
+  row: number;
 };
 
-function useStayStore() {
-  const [store, setStore] = useState<StayStore>(INITIAL_STORE);
-  // Functional setState so callbacks stay stable and patches never race.
-  const update = useCallback((patch: Partial<StayStore>) => {
-    setStore(prev => ({...prev, ...patch}));
-  }, []);
-  return {store, update, setStore};
+const ROOMS: Room[] = [
+  {
+    number: 1408,
+    floor: '14th floor',
+    bed: 'King bed',
+    view: 'harbor',
+    viewName: 'Harbor view',
+    rate: 240,
+    about: 'The top corner. Boats all evening, and the sun comes in around 7.',
+    column: 5,
+    row: 0,
+  },
+  {
+    number: 1103,
+    floor: '11th floor',
+    bed: 'Queen bed',
+    view: 'rooftops',
+    viewName: 'City view',
+    rate: 220,
+    about: 'Looks west over the old town. Two doors from the elevator.',
+    column: 1,
+    row: 2,
+  },
+  {
+    number: 905,
+    floor: '9th floor',
+    bed: 'King bed',
+    view: 'garden',
+    viewName: 'Garden view',
+    rate: 205,
+    about: 'The quiet side. No street noise, and the garden opens at 6.',
+    column: 4,
+    row: 4,
+  },
+];
+
+const EXTRAS = ['Feather-free pillows', 'Late checkout, 1 PM', 'Crib', 'Iron and board'];
+
+// ============= HOTEL FRONT =============
+
+const FRONT = {x: 62, y: 92, stepX: 39.5, stepY: 38, width: 24, height: 27};
+
+function windowAt(column: number, row: number): [number, number] {
+  return [FRONT.x + column * FRONT.stepX, FRONT.y + row * FRONT.stepY];
 }
 
-/**
- * Container-width hook (grid-feeder-console pattern): the desktop stage is
- * ~1045px inside a 1440px window, so only a ResizeObserver on the wrapper
- * can tell the 390px mobile stage from the desktop stage.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
+/** Rooms with somebody home: a warm window, picked once by hand. */
+const HOME = new Set(['0-0', '3-0', '2-1', '6-1', '0-2', '4-2', '5-3', '1-3', '6-4', '0-4', '2-5', '3-5', '5-5']);
 
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-/** Cents → '$933.00' → rendered without cents when even: '$720'. */
-function fmtUsd(cents: number): string {
-  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
-}
-
-// ---------------------------------------------------------------------------
-// FOYER MARK — keyhole cut from a rounded door-arch; the keyhole circle IS
-// the unlock progress ring reused at 24px (stroke flips to BRAND_ACCENT
-// while the door is unlocked — REST_FILL track otherwise, ≥3:1 pair).
-// ---------------------------------------------------------------------------
-
-function FoyerMark({unlocked}: {unlocked: boolean}) {
+function Front({picked, onPick}: {picked: Room; onPick: (room: Room) => void}) {
   return (
-    <svg width={24} height={24} viewBox="0 0 24 24" fill="none" aria-hidden>
-      {/* Door arch: rounded-top outline. */}
-      <path
-        d="M4 22V12a8 8 0 0 1 16 0v10"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-      {/* The keyhole circle = the 24px unlock ring. */}
-      <circle
-        cx={12}
-        cy={12.5}
-        r={3.4}
-        stroke={unlocked ? BRAND_ACCENT : REST_FILL}
-        strokeWidth={2}
-        className="fyr-fade"
-      />
-      <path d="M12 15.9v3.1" stroke={unlocked ? BRAND_ACCENT : REST_FILL} strokeWidth={2} strokeLinecap="round" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// HERO ART — stylized SVG facade of The Ardmore (deterministic pattern; no
-// network photos). Windows light on a fixed (row + col) % 3 rhythm.
-// ---------------------------------------------------------------------------
-
-function HeroArt() {
-  const windows: ReactNode[] = [];
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 9; col++) {
-      const lit = (row + col) % 3 === 0;
-      windows.push(
+    <div {...stylex.props(s.front)}>
+      <svg viewBox="0 0 390 372" aria-hidden="true" {...stylex.props(s.fill)}>
+        <defs>
+          <linearGradient id="hk-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--sky-hi)" />
+            <stop offset="0.62" stopColor="var(--sky-mid)" />
+            <stop offset="1" stopColor="var(--sky-low)" />
+          </linearGradient>
+          <linearGradient id="hk-stone" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="var(--stone-lo)" />
+            <stop offset="0.14" stopColor="var(--stone)" />
+            <stop offset="0.86" stopColor="var(--stone)" />
+            <stop offset="1" stopColor="var(--stone-lo)" />
+          </linearGradient>
+          <radialGradient id="hk-halo">
+            <stop offset="0" stopColor="#FFD98A" stopOpacity="0.95" />
+            <stop offset="1" stopColor="#FFD98A" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="390" height="372" fill="url(#hk-sky)" />
+        <path d="M350 39A13 13 0 1 0 360 58A11 11 0 0 1 350 39Z" fill="#FFF4D6" />
         <path
-          key={`w-${row}-${col}`}
-          d={`M ${52 + col * 32} ${86 + row * 30} v -8 a 6 6 0 0 1 12 0 v 8 z`}
-          fill={lit ? ART_WINDOW : ART_WINDOW_DIM}
-          opacity={lit ? 0.95 : 0.5}
-        />,
-      );
-    }
-  }
-  return (
-    <svg
-      style={styles.heroArt}
-      viewBox="0 0 390 208"
-      preserveAspectRatio="xMidYMax slice"
-      aria-hidden>
-      <defs>
-        <linearGradient id="fyr-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={ART_SKY_TOP} />
-          <stop offset="1" stopColor={ART_SKY_BOT} />
-        </linearGradient>
-      </defs>
-      <rect width="390" height="208" fill="url(#fyr-sky)" />
-      {/* Facade mass with a grand arched entrance. */}
-      <rect x="36" y="62" width="318" height="146" rx="6" fill={ART_FACADE} />
-      <rect x="24" y="54" width="342" height="10" rx="4" fill={ART_FACADE} />
-      {windows}
-      {/* Entrance arch + warm glow — echoes the Foyer mark. */}
-      <path d="M177 208v-22a18 18 0 0 1 36 0v22z" fill={ART_WINDOW} opacity={0.9} />
-      <path d="M183 208v-16a12 12 0 0 1 24 0v16z" fill={ART_SKY_TOP} opacity={0.55} />
-    </svg>
-  );
-}
+          d="M0 250H22V214H40V262H58V372H0ZM332 372V228H350V204H372V244H390V372Z"
+          fill="var(--far)"
+        />
 
-// ---------------------------------------------------------------------------
-// READINESS RAIL — 4 × 64px stage rows in an ordered list; discs 28px with
-// 2px connector segments (done = BRAND_ACCENT, else --color-border, passive).
-// The 'x OF 4 READY' counter equals count(done) by derivation, never a
-// hardcoded string.
-// ---------------------------------------------------------------------------
+        {/* Roof line and sign */}
+        <rect x="176" y="10" width="38" height="16" fill="var(--stone)" />
+        <path d="M195 -4V10" stroke="var(--stone)" strokeWidth="2" />
+        <path d="M128 48L148 26H242L262 48Z" fill="var(--stone)" />
+        <rect x="112" y="46" width="166" height="26" fill="url(#hk-stone)" />
+        <text x="195" y="65" textAnchor="middle" {...stylex.props(s.sign)}>
+          THE ARDMORE
+        </text>
 
-interface StageView {
-  label: string;
-  state: 'done' | 'active' | 'locked';
-  status: string;
-  step: number;
-}
-
-function ReadinessRail({stages}: {stages: StageView[]}) {
-  return (
-    <ol style={{listStyle: 'none', margin: 0, padding: 0}}>
-      {stages.map((stage, index) => (
-        <li key={stage.label}>
-          {index > 0 ? <div style={styles.rowDivider} /> : null}
-          <div style={styles.stageRow}>
-          <span style={styles.stageDiscCol} aria-hidden>
-            {index > 0 ? (
-              <span
-                style={{
-                  ...styles.stageConnTop,
-                  background: stages[index - 1].state === 'done' && stage.state === 'done'
-                    ? BRAND_ACCENT
-                    : 'var(--color-border)',
-                }}
-              />
-            ) : null}
-            {index < stages.length - 1 ? (
-              <span
-                style={{
-                  ...styles.stageConnBot,
-                  background: stage.state === 'done' && stages[index + 1].state === 'done'
-                    ? BRAND_ACCENT
-                    : 'var(--color-border)',
-                }}
-              />
-            ) : null}
-            <span
-              style={{
-                ...styles.stageDisc,
-                ...(stage.state === 'done'
-                  ? styles.stageDiscDone
-                  : stage.state === 'active'
-                    ? styles.stageDiscActive
-                    : styles.stageDiscLocked),
-              }}>
-              {stage.state === 'done' ? (
-                <Icon icon={CheckIcon} size="sm" color="inherit" />
-              ) : stage.state === 'active' ? (
-                stage.step
-              ) : (
-                <Icon icon={LockIcon} size="sm" color="inherit" />
-              )}
-            </span>
-          </span>
-          <span style={styles.stageLabel}>
-            {stage.label}
-            {stage.state === 'done' ? <span className="fyr-vh"> complete</span> : null}
-          </span>
-          <span style={styles.stageStatus}>{stage.status}</span>
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// FLOOR STRIP — inline SVG cross-section of floor 14 (viewBox 0 0 358 96,
-// width 100%, scales 288–398 across the 320–430 stage). 12 room rects
-// 24×34 rx4 in two facing rows (38px column pitch), 20px corridor, 30×34
-// elevator core between columns 3 and 4, 16×16 ICE square far right. The
-// two OFFER rooms are real 44×44 radio buttons overlaid by % position
-// (offers sit 2 columns apart: 2 × 38 = 76px ≥ 52px needed, so hits keep
-// ≥8px clearance at every width). Non-offer rooms rest at REST_FILL
-// (explicit ≥3:1 pair vs the card — amendment). SVG text uses
-// var(--color-text-primary), never --color-text.
-// ---------------------------------------------------------------------------
-
-const STRIP_COLS = [8, 46, 84, 158, 196, 234]; // room column x origins
-const STRIP_TOP_ROOMS = ['1401', '1403', '1405', '1407', '1409', '1411']; // city side
-const STRIP_BOT_ROOMS = ['1402', '1404', '1406', '1408', '1410', '1412']; // courtyard side
-
-interface FloorStripProps {
-  selectedOffer: string;
-  onSelect: (roomId: string) => void;
-}
-
-function FloorStrip({selectedOffer, onSelect}: FloorStripProps) {
-  const offerIds = ROOMS.map(room => room.id);
-  const onRadioKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    event.preventDefault();
-    const next = offerIds.find(id => id !== selectedOffer);
-    if (next == null) return;
-    onSelect(next);
-    const target = event.currentTarget.querySelector<HTMLElement>(`[data-room="${next}"]`);
-    target?.focus();
-  };
-  const hitLeftPct = (roomId: string): number => {
-    const col = STRIP_BOT_ROOMS.indexOf(roomId);
-    return ((STRIP_COLS[col] + 12) / 358) * 100;
-  };
-  const selectedRoom = ROOMS.find(room => room.id === selectedOffer) ?? ROOMS[0];
-  return (
-    <div>
-      <div
-        style={styles.stripWrap}
-        role="radiogroup"
-        aria-label="Choose your room on floor 14"
-        onKeyDown={onRadioKeyDown}>
-        <svg style={styles.stripSvg} viewBox="0 0 358 96" aria-hidden>
-          {/* City-side row (top). */}
-          {STRIP_TOP_ROOMS.map((roomId, col) => (
-            <rect key={roomId} x={STRIP_COLS[col]} y={6} width={24} height={34} rx={4} fill={REST_FILL} opacity={0.6} />
-          ))}
-          {/* Courtyard row (bottom) — offers get ring/fill treatment. */}
-          {STRIP_BOT_ROOMS.map((roomId, col) => {
-            const isOffer = offerIds.includes(roomId);
-            const isSelected = roomId === selectedOffer;
-            if (!isOffer) {
-              return <rect key={roomId} x={STRIP_COLS[col]} y={56} width={24} height={34} rx={4} fill={REST_FILL} opacity={0.6} />;
-            }
+        {/* Body */}
+        <rect x="48" y="72" width="294" height="258" fill="url(#hk-stone)" />
+        <rect x="42" y="70" width="306" height="7" fill="var(--trim)" />
+        <rect x="44" y="318" width="302" height="6" fill="var(--trim)" />
+        {Array.from({length: 8}, (_, i) => (
+          <rect key={i} x={52 + i * 39.5} y="78" width="4" height="240" fill="var(--stone-lo)" opacity="0.55" />
+        ))}
+        {Array.from({length: 6}, (_, row) =>
+          Array.from({length: 7}, (_, column) => {
+            const [x, y] = windowAt(column, row);
+            const isHome = HOME.has(`${column}-${row}`);
+            const isFree = ROOMS.some(room => room.column === column && room.row === row);
+            const isPicked = picked.column === column && picked.row === row;
             return (
-              <g key={roomId}>
-                <rect
-                  x={STRIP_COLS[col]}
-                  y={56}
-                  width={24}
-                  height={34}
-                  rx={4}
-                  style={{
-                    fill: isSelected ? BRAND_ACCENT : 'var(--color-background-muted)',
-                    stroke: BRAND_ACCENT,
-                    strokeWidth: 2,
-                  }}
+              <g key={`${column}-${row}`}>
+                {isPicked && <circle cx={x + 12} cy={y + 13} r="42" fill="url(#hk-halo)" />}
+                <path
+                  d={`M${x} ${y + 27}V${y + 6}Q${x} ${y} ${x + 6} ${y}H${x + 18}Q${x + 24} ${y} ${x + 24} ${y + 6}V${y + 27}Z`}
+                  fill={isPicked ? '#FFE7AE' : isFree ? '#F2BC5B' : isHome ? 'var(--lit)' : 'var(--glass)'}
                 />
-                {/* Last two digits at 11px (the full number lives in the
-                    caption + offer rows — 4 digits cannot pass 11px in a
-                    24px rect). Selected: BRAND_FILL_TEXT on brand ≈ 6.9:1. */}
-                <text
-                  x={STRIP_COLS[col] + 12}
-                  y={77}
-                  textAnchor="middle"
-                  fontSize={11}
-                  fontWeight={700}
-                  style={{fill: isSelected ? BRAND_FILL_TEXT : BRAND_ACCENT}}>
-                  {roomId.slice(2)}
-                </text>
+                <path d={`M${x + 12} ${y}V${y + 27}`} stroke="var(--stone-lo)" strokeWidth="1.6" />
+                <rect x={x - 2} y={y + 27} width="28" height="3" fill="var(--trim)" />
               </g>
             );
-          })}
-          {/* Elevator core between columns 3 and 4 (adjacent to 1406/1407). */}
-          <rect x={118} y={31} width={30} height={34} rx={4} style={{fill: 'var(--color-background-muted)', stroke: 'var(--color-border)'}} />
-          <path
-            d="M130 40l3-4 3 4M130 56l3 4 3-4"
-            fill="none"
-            stroke="var(--color-text-primary)"
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {/* Ice machine at the far right end. */}
-          <rect x={330} y={40} width={16} height={16} rx={3} style={{fill: 'var(--color-background-muted)', stroke: 'var(--color-border)'}} />
-          <text x={338} y={70} textAnchor="middle" fontSize={11} fontWeight={600} style={{fill: 'var(--color-text-primary)'}}>
-            ICE
-          </text>
-        </svg>
-        {/* Transparent 44×44 radio hits over the two offer rooms only. */}
-        {ROOMS.map(room => (
-          <button
-            key={room.id}
-            type="button"
-            data-room={room.id}
-            role="radio"
-            aria-checked={room.id === selectedOffer}
-            aria-label={`Room ${room.id}, courtyard side, ${room.distanceLabel}`}
-            className="fyr-btn fyr-focusable"
-            style={{...styles.stripHit, left: `${hitLeftPct(room.id)}%`, top: '76%'}}
-            tabIndex={room.id === selectedOffer ? 0 : -1}
-            onClick={() => onSelect(room.id)}
-          />
+          }),
+        )}
+
+        {/* Street level */}
+        <rect x="48" y="324" width="294" height="34" fill="var(--stone-lo)" />
+        {[66, 108, 258, 300].map(x => (
+          <rect key={x} x={x} y="332" width="26" height="26" rx="2" fill="#FFD27A" opacity="0.85" />
         ))}
-      </div>
-      <div style={styles.stripCaption}>{selectedRoom.captionLabel}</div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// KEY COIN — 160px circular hold-to-unlock <button>; SVG ring r=68 stroke 8
-// (C = 427.26). pointerdown arms a 1200ms fill; early release rewinds over
-// 200ms with ZERO store writes (stress fixture 4); ≥1200ms — or the
-// 'Unlock door' button, or Enter/Space — unlocks; unlocked runs the 8s
-// relock sweep with an aria-hidden numeral. Reduced motion: no sweeps —
-// the ring jumps full/empty, arming shows a static 'Keep holding…' label.
-// Rendered both inline (stage 4) and inside the key sheet — same store.
-// ---------------------------------------------------------------------------
-
-interface KeyCoinProps {
-  doorState: DoorState;
-  relockSeconds: number;
-  roomId: string;
-  reducedMotion: boolean;
-  onArmStart: () => void;
-  onArmCancel: () => void;
-  onInstantUnlock: () => void;
-  coinRef?: RefObject<HTMLButtonElement | null>;
-}
-
-function KeyCoin({doorState, relockSeconds, roomId, reducedMotion, onArmStart, onArmCancel, onInstantUnlock, coinRef}: KeyCoinProps) {
-  const arming = doorState === 'arming';
-  const unlocked = doorState === 'unlocked';
-  // Ring class drives the two sweeps; reduced motion removes both (CSS
-  // guard) so the ring reads as a static full/empty fill.
-  const ringClass = arming ? 'fyr-arming' : unlocked ? 'fyr-relocking' : undefined;
-  const baseOffset = unlocked ? 0 : RING_C;
-  const caption =
-    doorState === 'relocked'
-      ? 'Hold to unlock again'
-      : unlocked
-        ? 'Unlocked'
-        : arming && reducedMotion
-          ? 'Keep holding…'
-          : 'Hold to unlock';
-  return (
-    <div style={styles.keySection}>
-      <button
-        type="button"
-        ref={coinRef}
-        className="fyr-btn fyr-focusable"
-        style={styles.coinBtn}
-        aria-label={`Hold to unlock room ${roomId}`}
-        onPointerDown={event => {
-          if (event.pointerType === 'mouse' && event.button !== 0) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          onArmStart();
-        }}
-        onPointerUp={onArmCancel}
-        onPointerCancel={onArmCancel}
-        onKeyDown={event => {
-          // Keyboard path: Enter/Space trigger the no-hold unlock.
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          onInstantUnlock();
-        }}>
-        <svg width={160} height={160} viewBox="0 0 160 160" fill="none" aria-hidden>
-          {/* Idle ring track — REST_FILL, the ≥3:1 meaningful rest fill. */}
-          <circle cx={80} cy={80} r={RING_R} stroke={REST_FILL} strokeWidth={8} opacity={0.45} />
-          <circle
-            cx={80}
-            cy={80}
-            r={RING_R}
-            stroke={BRAND_ACCENT}
-            strokeWidth={8}
-            strokeLinecap="round"
-            className={ringClass}
-            strokeDasharray={RING_C}
-            strokeDashoffset={baseOffset}
-            transform="rotate(-90 80 80)"
-            style={{transition: arming ? undefined : 'stroke-dashoffset 200ms linear'}}
-          />
-        </svg>
-        <span style={{...styles.coinCenter, position: 'absolute', inset: 0, display: 'grid', placeItems: 'center'}}>
-          <span style={styles.coinCenter}>
-            {unlocked ? (
-              <Icon icon={DoorOpenIcon} size="lg" color="inherit" />
-            ) : (
-              // 48px keyhole glyph from the brand mark.
-              <svg width={48} height={48} viewBox="0 0 48 48" fill="none" aria-hidden>
-                <circle cx={24} cy={20} r={7} stroke="currentColor" strokeWidth={3.5} />
-                <path d="M24 27v10" stroke="currentColor" strokeWidth={3.5} strokeLinecap="round" />
-              </svg>
-            )}
-            {unlocked ? (
-              <span style={styles.coinNumeral} aria-hidden>
-                {relockSeconds}s
-              </span>
-            ) : null}
-          </span>
-        </span>
-      </button>
-      {/* Haptic-style tick dots fill at 400/800/1200ms while arming. */}
-      <span style={styles.coinDots} aria-hidden>
-        {[1, 2, 3].map(dot => (
-          <span
-            key={dot}
-            className={`fyr-dot fyr-dot-${dot}${arming && !reducedMotion ? ' fyr-dot-live' : ''}`}
-            style={{...styles.coinDot, opacity: arming ? undefined : 0.25}}
-          />
+        <rect x="172" y="330" width="46" height="28" fill="#FFE2A3" />
+        <path d="M195 330V358" stroke="var(--stone-lo)" strokeWidth="2.4" />
+        <path d="M150 324H240L250 336H140Z" fill="var(--awning)" />
+        <path d="M140 336H250V340Q243 345 236 340T222 340T208 340T194 340T180 340T166 340T152 340L140 341Z" fill="var(--awning)" />
+        <rect y="358" width="390" height="14" fill="var(--street)" />
+        {[28, 362].map(x => (
+          <g key={x}>
+            <circle cx={x} cy="318" r="22" fill="url(#hk-halo)" opacity="0.6" />
+            <path d={`M${x} 358V322`} stroke="var(--street)" strokeWidth="3" />
+            <circle cx={x} cy="318" r="5" fill="#FFF1C9" />
+          </g>
         ))}
-      </span>
-      <span style={styles.coinCaption}>{caption}</span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SHEET CHROME — 24px grabber zone (real 'Resize sheet' button toggling
-// medium/large), 52px header with 44×44 X, focus-trapped dialog. The single
-// `overlay` enum in stayStore means two sheets can never stack (stress 8).
-// ---------------------------------------------------------------------------
-
-interface SheetProps {
-  titleId: string;
-  title: string;
-  detent: 'medium' | 'large';
-  onDetentChange: (detent: 'medium' | 'large') => void;
-  onClose: () => void;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  footer: ReactNode;
-  children: ReactNode;
-}
-
-function Sheet({titleId, title, detent, onDetentChange, onClose, sheetRef, footer, children}: SheetProps) {
-  return (
-    <div
-      ref={sheetRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      tabIndex={-1}
-      className="fyr-sheet-in"
-      onKeyDown={event => trapTabKey(event, sheetRef.current)}
-      style={{
-        ...styles.sheet,
-        height: detent === 'medium' ? '55%' : 'calc(100% - 56px)',
-      }}>
-      <button
-        type="button"
-        className="fyr-btn fyr-focusable"
-        style={styles.grabberZone}
-        aria-label="Resize sheet"
-        onClick={() => onDetentChange(detent === 'medium' ? 'large' : 'medium')}>
-        <span style={styles.grabberPill} aria-hidden />
-      </button>
-      <div style={styles.sheetHeader}>
-        <span aria-hidden />
-        <h2 id={titleId} style={styles.sheetTitle}>
-          {title}
-        </h2>
-        <button
-          type="button"
-          className="fyr-btn fyr-focusable"
-          style={styles.iconBtn}
-          aria-label="Close sheet"
-          onClick={onClose}>
-          <Icon icon={XIcon} size="md" color="inherit" />
-        </button>
+      </svg>
+      <div role="radiogroup" aria-label="Free rooms">
+        {ROOMS.map(room => {
+          const [x, y] = windowAt(room.column, room.row);
+          const isPicked = room.number === picked.number;
+          return (
+            <button
+              key={room.number}
+              type="button"
+              role="radio"
+              aria-checked={isPicked}
+              aria-label={`Room ${room.number}, ${room.floor}, ${room.viewName}`}
+              onClick={() => onPick(room)}
+              {...stylex.props(shell.tap, s.spot)}
+              style={{insetInlineStart: `${((x + 12) / 390) * 100}%`, insetBlockStart: `${((y + 13) / 372) * 100}%`}}>
+              <span {...stylex.props(s.tag, isPicked && s.tagOn)}>{room.number}</span>
+            </button>
+          );
+        })}
       </div>
-      <div style={styles.sheetBody}>{children}</div>
-      <div style={styles.sheetFooter}>{footer}</div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= ROOM =============
 
-export default function MobileHotelKeyCheckinTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+const OUTSIDE: Record<View, ReactNode> = {
+  harbor: (
+    <>
+      <rect x="150" y="12" width="164" height="112" fill="url(#hk-out)" />
+      <circle cx="270" cy="66" r="13" fill="#FFF0C2" />
+      <rect x="150" y="78" width="164" height="46" fill="#2F6C8C" />
+      <path d="M258 82H284M254 90H288M262 98H280" stroke="#FFE2A0" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M150 78Q176 66 206 78Z" fill="#26445A" />
+      <path d="M196 94L204 66V94ZM206 94V72L216 94Z" fill="#FFFFFF" />
+      <path d="M190 96H222L216 103H196Z" fill="#8E2F26" />
+    </>
+  ),
+  rooftops: (
+    <>
+      <rect x="150" y="12" width="164" height="112" fill="url(#hk-out)" />
+      <path d="M150 78H170V62L184 52L198 62V84H214V56H232V74L248 64L264 74V60H286V80H314V124H150Z" fill="#5B4A6A" />
+      <path d="M150 96L176 82L202 96V88H228L246 78L268 92H290L314 82V124H150Z" fill="#B4573B" />
+      <path d="M221 44V30L228 22L235 30V60H221Z" fill="#46395A" />
+      {[180, 240, 252, 274].map(x => (
+        <rect key={x} x={x} y="72" width="4" height="5" fill="#FFD98A" />
+      ))}
+    </>
+  ),
+  garden: (
+    <>
+      <rect x="150" y="12" width="164" height="112" fill="url(#hk-out)" />
+      <path d="M150 88Q196 72 240 84T314 78V124H150Z" fill="#5F9060" />
+      <path d="M150 104Q210 90 314 106V124H150Z" fill="#477A4E" />
+      {[[170, 74, 17], [204, 66, 21], [288, 68, 20]].map(([x, y, r]) => (
+        <g key={x}>
+          <path d={`M${x} ${y}V${y + 34}`} stroke="#4A3527" strokeWidth="4" />
+          <circle cx={x} cy={y} r={r} fill="#2F6440" />
+          <circle cx={x - 5} cy={y - 5} r={r * 0.6} fill="#418054" />
+        </g>
+      ))}
+      <path d="M244 124Q240 106 252 96" stroke="#E8D6A8" strokeWidth="7" fill="none" />
+    </>
+  ),
+};
 
-  const {store, update, setStore} = useStayStore();
-
-  // Focus + timer plumbing (refs for transient values, never state).
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheetOpenerRef = useRef<HTMLElement | null>(null);
-  const coinInlineRef = useRef<HTMLButtonElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const armTimerRef = useRef<number | null>(null);
-  const relockTimerRef = useRef<number | null>(null);
-  const relockIntervalRef = useRef<number | null>(null);
-  const prevDoorRef = useRef<DoorState>('idle');
-  // Mirror of store.doorState for timer callbacks (transient read — never
-  // a render subscription).
-  const doorRef = useRef<DoorState>('idle');
-  const toastSeqRef = useRef(0);
-  const enterSeqRef = useRef(0);
-  const didLoadMoreRef = useRef(false);
-
-  // NavBar transparency — IntersectionObserver sentinel at the hero's
-  // bottom; flips to blur+hairline once the hero has scrolled under the
-  // 52px navBar line.
-  const [navSolid, setNavSolid] = useState(false);
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (sentinel == null) return undefined;
-    const observer = new IntersectionObserver(
-      entries => {
-        const entry = entries[0];
-        if (entry == null) return;
-        setNavSolid(!entry.isIntersecting && entry.boundingClientRect.top < 52);
-      },
-      {rootMargin: '-52px 0px 0px 0px'},
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
-
-  doorRef.current = store.doorState;
-
-  // DERIVED (during render, never effects) --------------------------------
-  const assignedRoom = store.roomId != null ? ROOMS.find(room => room.id === store.roomId) ?? null : null;
-  const readyCount = 2 + (store.stage !== 'assigning' ? 1 : 0) + (store.stage === 'keyed' ? 1 : 0);
-  const stages: StageView[] = [
-    {label: STAGE_LABELS[0], state: 'done', status: '9:02 AM', step: 1},
-    {label: STAGE_LABELS[1], state: 'done', status: '9:02 AM', step: 2},
-    store.stage === 'assigning'
-      ? {label: STAGE_LABELS[2], state: 'active', status: 'In progress', step: 3}
-      : {label: STAGE_LABELS[2], state: 'done', status: 'Just now', step: 3},
-    store.stage === 'keyed'
-      ? {label: STAGE_LABELS[3], state: 'done', status: 'Just now', step: 4}
-      : store.stage === 'assigned'
-        ? {label: STAGE_LABELS[3], state: 'active', status: 'In progress', step: 4}
-        : {label: STAGE_LABELS[3], state: 'locked', status: 'Waiting', step: 4},
-  ];
-  const totalEvents = store.timeline.length + store.hiddenCount;
-  const navSubtitle =
-    store.doorState === 'unlocked'
-      ? 'Key active'
-      : store.roomId != null
-        ? `Room ${store.roomId}`
-        : 'Arriving today';
-  const locked = store.overlay != null;
-
-  const toastPatch = (msg: string, undoId: string | null = null): Partial<StayStore> => {
-    toastSeqRef.current += 1;
-    return {toast: {seq: toastSeqRef.current, msg, undoId}};
-  };
-
-  // SHEET LIFECYCLE --------------------------------------------------------
-  const openSheet = (overlay: 'roomSheet' | 'keySheet', opener: HTMLElement | null) => {
-    sheetOpenerRef.current = opener ?? (document.activeElement as HTMLElement | null);
-    update({overlay, sheetDetent: 'medium'});
-  };
-  const cancelArm = useCallback(() => {
-    if (armTimerRef.current != null) {
-      window.clearTimeout(armTimerRef.current);
-      armTimerRef.current = null;
-    }
-    setStore(prev => (prev.doorState === 'arming' ? {...prev, doorState: prevDoorRef.current} : prev));
-  }, [setStore]);
-  const closeSheet = useCallback(() => {
-    cancelArm();
-    update({overlay: null, sheetDetent: 'medium'});
-    sheetOpenerRef.current?.focus();
-  }, [cancelArm, update]);
-
-  // Focus into an opening sheet with preventScroll (amendment: a plain
-  // .focus() scroll-reveals the animating sheet inside the locked
-  // overflow-hidden column); scrollTop reset is the belt to the suspender.
-  useEffect(() => {
-    if (store.overlay != null) {
-      sheetRef.current?.focus({preventScroll: true});
-      if (shellRef.current != null) shellRef.current.scrollTop = 0;
-    }
-  }, [store.overlay]);
-
-  // Escape closes the topmost overlay only (single overlay enum → the
-  // sheet IS the topmost whenever one is open).
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (store.overlay != null) closeSheet();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store.overlay, closeSheet]);
-
-  // Timer hygiene on unmount.
-  useEffect(
-    () => () => {
-      if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current);
-      if (relockTimerRef.current != null) window.clearTimeout(relockTimerRef.current);
-      if (relockIntervalRef.current != null) window.clearInterval(relockIntervalRef.current);
-    },
-    [],
+function RoomPicture({room, slice}: {room: Room; slice?: boolean}) {
+  return (
+    <svg
+      viewBox={slice ? '96 0 200 300' : '0 0 350 176'}
+      preserveAspectRatio="xMidYMid slice"
+      role="img"
+      aria-label={`${room.bed} beside a window, ${room.viewName.toLowerCase()}`}
+      {...stylex.props(s.fill)}>
+      <defs>
+        <linearGradient id="hk-out" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#6D86C4" />
+          <stop offset="1" stopColor="#FFC08A" />
+        </linearGradient>
+      </defs>
+      <rect width="350" height="300" fill="#E9DCC6" />
+      <rect y="142" width="350" height="160" fill="#8B6243" />
+      <rect y="142" width="350" height="5" fill="#C9B391" />
+      {OUTSIDE[room.view]}
+      <path d="M150 12H314V124H150ZM232 12V124" fill="none" stroke="#FBF7EE" strokeWidth="5" />
+      <path d="M138 6H164Q160 70 146 130H136ZM326 6H300Q304 70 318 130H328Z" fill="#1F6655" />
+      <path d="M130 6H334" stroke="#B88A3C" strokeWidth="4" strokeLinecap="round" />
+      <path d="M44 40V66" stroke="#B88A3C" strokeWidth="2" />
+      <path d="M30 66H58L52 48H36Z" fill="#FFE6A6" />
+      <rect x="4" y="84" width="118" height="54" rx="8" fill="#1F6655" />
+      <rect x="0" y="116" width="196" height="42" rx="8" fill="#FBF8F1" />
+      <path d="M96 116H188Q196 116 196 124V158H96Z" fill="#C98B3F" />
+      <path d="M96 128H196" stroke="#A86E2A" strokeWidth="3" />
+      <rect x="10" y="102" width="44" height="22" rx="8" fill="#FFFFFF" />
+      <rect x="50" y="102" width="44" height="22" rx="8" fill="#F1E9DB" />
+      <path d="M6 158V170M190 158V170" stroke="#4A3123" strokeWidth="5" />
+      <rect x="226" y="128" width="52" height="6" rx="2" fill="#5A3B28" />
+      <path d="M232 134V164M272 134V164" stroke="#5A3B28" strokeWidth="4" />
+      <path d="M246 128V116M258 128V114" stroke="#4E7B53" strokeWidth="2" />
+      <circle cx="246" cy="113" r="5" fill="#D9604A" />
+      <circle cx="258" cy="110" r="5" fill="#E58C6E" />
+      <path d="M96 200H350V300H60Z" fill="#1F6655" opacity="0.5" />
+    </svg>
   );
+}
 
-  // CONSEQUENCE CHAINS -----------------------------------------------------
+// ============= DOOR =============
 
-  // (2) Assign: one beat flips readiness stage 3 (counter 2→3 OF 4), swaps
-  // the room card to assigned anatomy + folio, prepends the timeline,
-  // rewrites the navBar subtitle and footer CTA, closes the sheet, toasts.
-  const assignRoom = () => {
-    setStore(prev => {
-      const room = ROOMS.find(offer => offer.id === prev.selectedOffer) ?? ROOMS[0];
-      return {
-        ...prev,
-        stage: 'assigned',
-        roomId: room.id,
-        overlay: null,
-        sheetDetent: 'medium',
-        timeline: [
-          {id: `ev_assign_${room.id}`, label: `Room ${room.id} assigned`, detail: `Floor ${room.floor} · ${room.view} side`, time: 'Just now', fresh: true},
-          ...prev.timeline,
-        ],
-        ...toastPatch(`Room ${room.id} assigned`),
-      };
-    });
-    sheetOpenerRef.current?.focus();
+function Door({room, isOpen, share}: {room: Room; isOpen: boolean; share: number}) {
+  const light = isOpen ? '#48E08B' : share > 0 ? '#FFC94D' : '#E0533F';
+  return (
+    <div {...stylex.props(s.hall)}>
+      <svg viewBox="0 0 390 356" aria-hidden="true" {...stylex.props(s.fill)}>
+        <rect width="390" height="356" fill="var(--wall)" />
+        {Array.from({length: 14}, (_, i) => (
+          <rect key={i} x={i * 30} width="13" height="250" fill="var(--wall-stripe)" />
+        ))}
+        <rect y="240" width="390" height="92" fill="var(--panel)" />
+        <rect y="236" width="390" height="6" fill="#B88A3C" />
+        <rect y="326" width="390" height="30" fill="var(--carpet)" />
+        {[48, 342].map(x => (
+          <g key={x}>
+            <path d={`M${x - 40} 0L${x - 12} 92H${x + 12}L${x + 40} 0Z`} fill="#FFE3A1" opacity="0.32" />
+            <path d={`M${x - 12} 92H${x + 12}L${x + 34} 200H${x - 34}Z`} fill="#FFE3A1" opacity="0.2" />
+            <rect x={x - 12} y="80" width="24" height="26" rx="4" fill="#FFF0CC" />
+            <rect x={x - 4} y="104" width="8" height="12" fill="#B88A3C" />
+          </g>
+        ))}
+        <rect x="101" y="14" width="188" height="314" fill="var(--frame)" />
+      </svg>
+      <div {...stylex.props(s.opening)}>
+        <RoomPicture room={room} slice />
+        <div {...stylex.props(s.leaf, isOpen && s.leafOpen)}>
+          <svg viewBox="0 0 168 304" aria-hidden="true" {...stylex.props(s.fill)}>
+            <rect width="168" height="304" fill="var(--door)" />
+            <rect x="0" width="4" height="304" fill="#000" opacity="0.22" />
+            {[
+              [20, 74, 128, 92],
+              [20, 186, 128, 96],
+            ].map(([x, y, width, height]) => (
+              <g key={y} fill="none">
+                <rect x={x} y={y} width={width} height={height} rx="3" stroke="#000" strokeOpacity="0.28" strokeWidth="3" />
+                <rect x={x + 2} y={y + 3} width={width - 2} height={height - 2} rx="3" stroke="#FFF" strokeOpacity="0.14" strokeWidth="2" />
+              </g>
+            ))}
+            <text x="84" y="50" textAnchor="middle" {...stylex.props(s.doorNumber)}>
+              {room.number}
+            </text>
+            <circle cx="84" cy="104" r="4" fill="#D9AE5C" />
+            <rect x="136" y="150" width="22" height="58" rx="6" fill="#D9AE5C" />
+            <rect x="139" y="153" width="16" height="22" rx="3" fill="#1A1D1B" />
+            <circle cx="147" cy="164" r="4.4" fill={light} />
+            <path d="M147 190H120" stroke="#F1D08A" strokeWidth="8" strokeLinecap="round" />
+            <circle cx="147" cy="190" r="7" fill="#C39543" />
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============= HOLD =============
+
+const HOLD_MS = 1100;
+const OPEN_SECONDS = 8;
+
+/** Press and keep pressing. Letting go early runs the ring back. */
+function HoldKey({share, setShare, onDone}: {share: number; setShare: (share: number) => void; onDone: () => void}) {
+  const frame = useRef(0);
+  const start = useRef(0);
+  const stop = () => {
+    cancelAnimationFrame(frame.current);
+    setShare(0);
   };
-
-  const clearRelockTimers = () => {
-    if (relockTimerRef.current != null) {
-      window.clearTimeout(relockTimerRef.current);
-      relockTimerRef.current = null;
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const run = (time: number) => {
+    if (start.current === 0) start.current = time;
+    const next = Math.min(1, (time - start.current) / HOLD_MS);
+    setShare(next);
+    if (next < 1) frame.current = requestAnimationFrame(run);
+    else {
+      setShare(0);
+      onDone();
     }
-    if (relockIntervalRef.current != null) {
-      window.clearInterval(relockIntervalRef.current);
-      relockIntervalRef.current = null;
-    }
   };
+  const around = 2 * Math.PI * 58;
+  return (
+    <button
+      type="button"
+      aria-label="Unlock the door"
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        start.current = 0;
+        frame.current = requestAnimationFrame(run);
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onContextMenu={event => event.preventDefault()}
+      onClick={event => {
+        // From a keyboard or a screen reader there is nothing to hold.
+        if (event.detail === 0) onDone();
+      }}
+      {...stylex.props(shell.tap, s.hold)}>
+      <svg width="132" height="132" viewBox="0 0 132 132" aria-hidden="true">
+        <circle cx="66" cy="66" r="58" fill="none" stroke="var(--color-accent-muted)" strokeWidth="8" />
+        <circle
+          cx="66"
+          cy="66"
+          r="58"
+          fill="none"
+          stroke="var(--brass)"
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={`${share * around} ${around}`}
+          opacity={share > 0 ? 1 : 0}
+          transform="rotate(-90 66 66)"
+        />
+        <circle cx="66" cy="66" r={48 - share * 4} fill="var(--color-accent)" />
+        <g fill="none" stroke="var(--color-on-accent)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="66" cy="56" r="9" />
+          <path d="M66 65V86M66 78H74M66 86H72" />
+        </g>
+      </svg>
+    </button>
+  );
+}
 
-  // (4b) Relock — countdown end or 'Relock now'.
-  const relock = useCallback(() => {
-    clearRelockTimers();
-    setStore(prev =>
-      prev.doorState === 'unlocked'
-        ? {...prev, doorState: 'relocked', relockSeconds: 8, ...toastPatch('Door relocked')}
-        : prev,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setStore]);
+// ============= STYLES =============
 
-  // (4) SIGNATURE — unlock (hold completion, 'Unlock door', or Enter/Space):
-  // ring solid, glyph → DoorOpen, 8s relock sweep starts, timeline prepends
-  // 'Entered room …', readiness stage 4 flips exactly once (double-unlock
-  // stays 4 OF 4 — stress fixture 3), subtitle → 'Key active', toast.
-  const unlockNow = useCallback(() => {
-    if (doorRef.current === 'unlocked') return; // no timer restarts (stress 3)
-    if (armTimerRef.current != null) {
-      window.clearTimeout(armTimerRef.current);
-      armTimerRef.current = null;
-    }
-    clearRelockTimers();
-    enterSeqRef.current += 1;
-    const seq = enterSeqRef.current;
-    setStore(prev => {
-      if (prev.roomId == null || prev.doorState === 'unlocked') return prev;
-      return {
-        ...prev,
-        stage: 'keyed',
-        doorState: 'unlocked',
-        relockSeconds: 8,
-        timeline: [
-          {id: `ev_enter_${seq}`, label: `Entered room ${prev.roomId}`, detail: 'Mobile key · Foyer', time: 'Just now', fresh: true},
-          ...prev.timeline,
-        ],
-        ...toastPatch('Door unlocked'),
-      };
-    });
-    relockIntervalRef.current = window.setInterval(() => {
-      setStore(prev =>
-        prev.doorState === 'unlocked' ? {...prev, relockSeconds: Math.max(1, prev.relockSeconds - 1)} : prev,
-      );
-    }, 1000);
-    relockTimerRef.current = window.setTimeout(relock, RELOCK_MS);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setStore, relock]);
+const PALETTE = {
+  '--canvas': 'light-dark(#FFFFFF, #0F1513)',
+  '--color-background-body': 'light-dark(#EDF1EF, #070A09)',
+  '--color-background-muted': 'light-dark(rgba(20,30,40,.06), rgba(255,255,255,.1))',
+  '--color-accent': 'light-dark(#14594A, #7FD1BA)',
+  '--color-text-accent': 'light-dark(#14594A, #8FDCC6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06231C)',
+  '--color-accent-muted': 'light-dark(#DFEDE8, #1B332D)',
+  '--brass': 'light-dark(#B07B1E, #E9BC62)',
+  '--sky-hi': 'light-dark(#5F7FC2, #0C1430)',
+  '--sky-mid': 'light-dark(#C9A9C4, #232A55)',
+  '--sky-low': 'light-dark(#FFC48C, #4B3A5E)',
+  '--far': 'light-dark(#8E83A6, #171C38)',
+  '--stone': 'light-dark(#EAD9C2, #6E6573)',
+  '--stone-lo': 'light-dark(#C7AE94, #473F52)',
+  '--trim': 'light-dark(#FFF5E4, #8E8391)',
+  '--glass': 'light-dark(#6B7DA3, #1B2140)',
+  '--lit': 'light-dark(#D9A766, #A97B45)',
+  '--awning': '#1F6655',
+  '--street': 'light-dark(#57505F, #14131F)',
+  '--sign': 'light-dark(#14594A, #FFE0A0)',
+  '--wall': 'light-dark(#DCE8E2, #22332E)',
+  '--wall-stripe': 'light-dark(#D1E0D9, #263A34)',
+  '--panel': 'light-dark(#F6F3EA, #2C3E38)',
+  '--carpet': 'light-dark(#8C3B3B, #4B2023)',
+  '--frame': 'light-dark(#FBF8F0, #3C4F48)',
+  '--door': 'light-dark(#1C5C4D, #17483C)',
+} as unknown as CSSProperties;
 
-  // Hold-to-unlock arming: pointerdown starts the 1200ms fill; early
-  // release rewinds 200ms with zero store writes beyond the transient
-  // arming flag (stress fixture 4).
-  const armStart = () => {
-    if (store.roomId == null || store.doorState === 'unlocked' || store.doorState === 'arming') return;
-    prevDoorRef.current = store.doorState;
-    update({doorState: 'arming'});
-    armTimerRef.current = window.setTimeout(unlockNow, ARM_MS);
-  };
+const shell = stylex.create({
+  page: {
+    display: 'flex',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
+  },
+  phone: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    width: '100%',
+    maxWidth: '430px',
+    height: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--canvas)',
+    borderInlineWidth: {default: '0px', '@media (min-width: 640px)': '1px'},
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--color-border)',
+  },
+  header: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: '10px',
+    minHeight: '56px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '10px',
+    paddingBlockStart: 'max(4px, env(safe-area-inset-top))',
+  },
+  scroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+  },
+  dock: {
+    position: 'relative',
+    display: 'flex',
+    flexShrink: 0,
+    gap: '10px',
+    paddingInline: '20px',
+    paddingBlockStart: '12px',
+    paddingBlockEnd: 'max(18px, env(safe-area-inset-bottom))',
+    backgroundColor: 'var(--canvas)',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  brand: {margin: 0, fontSize: '20px', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.015em'},
+  title: {
+    margin: 0,
+    fontSize: '28px',
+    lineHeight: '33px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+  },
+  section: {margin: 0, fontSize: '19px', lineHeight: '25px', fontWeight: 700, letterSpacing: '-0.01em'},
+  body: {margin: 0, fontSize: '15px', lineHeight: '21px'},
+  strong: {margin: 0, fontSize: '16px', lineHeight: '22px', fontWeight: 600},
+  note: {margin: 0, fontSize: '14px', lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    touchAction: 'manipulation',
+  },
+  cta: {height: '50px', fontSize: '16px', fontWeight: 600},
+  sheet: {maxWidth: '430px'},
+  sheetBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '18px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
+  },
+});
 
-  // (5) Requests — undo-over-confirm: execute immediately, one persistent
-  // toast with Undo; badge equals rows 0→1→2→3; undo preserves order for
-  // the remaining rows (stress fixture 6).
-  const sendRequest = (chip: RequestChip) => {
-    setStore(prev =>
-      prev.requests.includes(chip.id)
-        ? prev
-        : {...prev, requests: [...prev.requests, chip.id], ...toastPatch(`Request sent · ${chip.label}`, chip.id)},
-    );
-  };
-  const undoRequest = (undoId: string) => {
-    setStore(prev => ({
-      ...prev,
-      requests: prev.requests.filter(id => id !== undoId),
-      ...toastPatch('Removed'),
-    }));
-  };
+const s = stylex.create({
+  front: {position: 'relative', aspectRatio: '390 / 372'},
+  fill: {display: 'block', width: '100%', height: '100%'},
+  sign: {
+    fontSize: '14px',
+    fontWeight: 700,
+    letterSpacing: '0.16em',
+    fill: 'var(--sign)',
+  },
+  spot: {
+    position: 'absolute',
+    display: 'grid',
+    placeItems: 'center',
+    width: '64px',
+    height: '52px',
+    marginInlineStart: '-32px',
+    marginBlockStart: '-26px',
+    borderRadius: '16px',
+  },
+  tag: {
+    paddingInline: '9px',
+    paddingBlock: '4px',
+    borderRadius: '12px',
+    fontSize: '14px',
+    lineHeight: '18px',
+    fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
+    color: '#2B2110',
+    backgroundColor: '#FFFFFF',
+    boxShadow: '0 2px 8px rgba(20,16,40,.35)',
+    transitionProperty: 'transform',
+    transitionDuration: '180ms',
+  },
+  tagOn: {color: '#FFFFFF', backgroundColor: '#14594A', transform: 'scale(1.14)'},
+  about: {paddingInline: '20px', paddingBlockStart: '18px', paddingBlockEnd: '22px'},
+  topLine: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '12px'},
+  price: {fontSize: '17px', fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
+  facts: {marginBlockStart: '2px'},
+  picture: {
+    height: '176px',
+    marginBlockStart: '16px',
+    marginBlockEnd: '14px',
+    borderRadius: '20px',
+    overflow: 'hidden',
+  },
+  dates: {textAlign: 'end', paddingInlineEnd: '10px'},
 
-  // Timeline load-more — appends the fixture batch, announces via the one
-  // region, moves focus to the first new row (arithmetic recomputes:
-  // 4 + 6 = 10, prepends push to 11/12/13 — never a hardcoded total).
-  const loadMore = () => {
-    didLoadMoreRef.current = true;
-    setStore(prev => ({
-      ...prev,
-      timeline: [...prev.timeline, ...TIMELINE_HIDDEN],
-      hiddenCount: 0,
-      ...toastPatch('6 more events loaded'),
-    }));
-  };
+  hall: {position: 'relative', aspectRatio: '390 / 356'},
+  opening: {
+    position: 'absolute',
+    insetInlineStart: '28.46%',
+    insetBlockStart: '6.74%',
+    width: '43.08%',
+    height: '85.4%',
+    overflow: 'hidden',
+    perspective: '900px',
+    backgroundColor: '#E9DCC6',
+  },
+  leaf: {
+    position: 'absolute',
+    inset: 0,
+    transformOrigin: 'left center',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '900ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    transitionTimingFunction: 'cubic-bezier(.3,.7,.2,1)',
+  },
+  leafOpen: {transform: 'rotateY(-74deg)'},
+  doorNumber: {fontSize: '30px', fontWeight: 700, letterSpacing: '0.06em', fill: '#F1D08A'},
+  keyArea: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '10px',
+    paddingBlockStart: '18px',
+    paddingBlockEnd: '22px',
+    paddingInline: '20px',
+    textAlign: 'center',
+  },
+  hold: {width: '132px', height: '132px', borderRadius: '50%', touchAction: 'none', userSelect: 'none'},
+  opened: {
+    display: 'grid',
+    placeItems: 'center',
+    width: '132px',
+    height: '132px',
+    borderRadius: '50%',
+    fontSize: '48px',
+    fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-success)',
+    backgroundColor: 'var(--color-success-muted)',
+  },
+  lines: {margin: 0, paddingInline: '20px', listStyleType: 'none'},
+  line: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    width: '100%',
+    minHeight: '56px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  value: {fontSize: '15px', fontWeight: 600, textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  extrasTitle: {paddingInline: '20px', paddingBlockStart: '24px', paddingBlockEnd: '12px'},
+  extras: {display: 'flex', flexWrap: 'wrap', gap: '8px', paddingInline: '20px', paddingBlockEnd: '32px'},
+  extra: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '7px',
+    height: '44px',
+    paddingInline: '15px',
+    borderRadius: '22px',
+    fontSize: '15px',
+    fontWeight: 500,
+    backgroundColor: {default: 'var(--color-background-muted)', ':hover': 'var(--color-overlay-pressed)'},
+  },
+  extraOn: {color: 'var(--color-text-accent)', backgroundColor: 'var(--color-accent-muted)', fontWeight: 600},
+  bill: {display: 'grid', gridTemplateColumns: '1fr auto', rowGap: '12px', margin: 0, fontSize: '16px', lineHeight: '22px'},
+  billValue: {margin: 0, textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  total: {
+    paddingBlockStart: '12px',
+    fontSize: '19px',
+    fontWeight: 700,
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+});
+
+// ============= PAGE =============
+
+export default function MobileHotelKeyCheckin() {
+  const [room, setRoom] = useState(ROOMS[0]);
+  const [isIn, setIsIn] = useState(false);
+  const [share, setShare] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const [extras, setExtras] = useState<string[]>([]);
+  const [isBillOpen, setIsBillOpen] = useState(false);
+  const isOpen = seconds > 0;
+
   useEffect(() => {
-    if (didLoadMoreRef.current && store.hiddenCount === 0) {
-      didLoadMoreRef.current = false;
-      document.getElementById('fyr-ev-ev_pref')?.focus();
-    }
-  }, [store.hiddenCount]);
+    if (seconds === 0) return;
+    const timer = setTimeout(() => setSeconds(each => each - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds]);
 
-  const refresh = () => {
-    update({refreshed: true, ...toastPatch('Updated just now')});
-  };
-  const scrollToTop = () => {
-    wrapRef.current?.scrollIntoView({behavior: reducedMotion ? 'auto' : 'smooth', block: 'start'});
-  };
-  const anchorKeyCoin = () => {
-    coinInlineRef.current?.scrollIntoView({behavior: reducedMotion ? 'auto' : 'smooth', block: 'center'});
-    coinInlineRef.current?.focus({preventScroll: true});
-  };
+  const open = useCallback(() => setSeconds(OPEN_SECONDS), []);
 
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(locked ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-  // Nav icons over the hero: NAV_ON_HERO white (≈8–11:1 on the art's top
-  // stops); token secondary once the blur surface is under them.
-  const navIconColor = navSolid ? 'var(--color-text-secondary)' : NAV_ON_HERO;
-
-  const doorLine =
-    store.doorState === 'unlocked' ? (
-      <>
-        Unlocked · relocks in <span aria-hidden>{store.relockSeconds}s</span>
-        <span className="fyr-vh">a few seconds</span>
-      </>
-    ) : store.doorState === 'arming' ? (
-      'Keep holding…'
-    ) : store.doorState === 'relocked' ? (
-      'Relocked · hold to unlock again'
-    ) : (
-      'Locked · hold the coin to unlock'
-    );
-
-  const footerCta =
-    store.stage === 'assigning' ? (
-      <button
-        type="button"
-        className="fyr-btn fyr-focusable"
-        style={styles.primaryBtn}
-        onClick={event => openSheet('roomSheet', event.currentTarget)}>
-        Choose your room
-      </button>
-    ) : store.stage === 'assigned' ? (
-      <button
-        type="button"
-        className="fyr-btn fyr-focusable"
-        style={styles.primaryBtn}
-        onClick={event => openSheet('keySheet', event.currentTarget)}>
-        Open key
-      </button>
-    ) : (
-      <button type="button" className="fyr-btn fyr-focusable" style={styles.primaryBtn} onClick={anchorKeyCoin}>
-        Hold to unlock
-      </button>
-    );
+  const nights = room.rate * NIGHTS;
+  const tax = Math.round(nights * 0.15);
+  const resort = 35 * NIGHTS;
+  const total = nights + tax + resort;
 
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{FOYER_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        <header style={{...styles.navBar, ...(navSolid ? styles.navBarSolid : null)}}>
-          <div style={styles.navLeading}>
-            <button
-              type="button"
-              className="fyr-btn fyr-focusable"
-              style={{...styles.iconBtn, color: navSolid ? BRAND_ACCENT : NAV_ON_HERO}}
-              aria-label="Foyer — back to top"
-              onClick={scrollToTop}>
-              <FoyerMark unlocked={store.doorState === 'unlocked'} />
-            </button>
-          </div>
-          <div
-            style={{...styles.navCenter, opacity: navSolid ? 1 : 0}}
-            className="fyr-fade"
-            aria-hidden={!navSolid}>
-            <span style={styles.navTitle}>Foyer · Ardmore</span>
-            <span style={styles.navSubtitle}>{navSubtitle}</span>
-          </div>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="fyr-btn fyr-focusable"
-              style={{...styles.iconBtn, color: navIconColor}}
-              aria-label="Refresh arrival status"
-              onClick={refresh}>
-              <Icon icon={RefreshCwIcon} size="md" color="inherit" />
-            </button>
-          </div>
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div {...stylex.props(shell.phone)}>
+        <header {...stylex.props(shell.header)}>
+          <svg width="26" height="28" viewBox="0 0 26 28" aria-hidden="true">
+            <path d="M2 27V12Q2 1 13 1T24 12V27Z" fill="var(--color-accent)" />
+            <circle cx="13" cy="13" r="4" fill="var(--canvas)" />
+            <path d="M13 14L16.5 22H9.5Z" fill="var(--canvas)" />
+          </svg>
+          <Heading level={1} xstyle={[shell.brand, shell.grow]}>
+            {isIn ? `Room ${room.number}` : 'Welcome, Maya'}
+          </Heading>
+          <span {...stylex.props(shell.note, s.dates)}>July 2 to 5</span>
         </header>
 
-        <div style={styles.hero}>
-          <HeroArt />
-          <div style={styles.heroScrim} aria-hidden />
-          <div style={styles.heroContent}>
-            <h1 style={styles.heroName}>{HOTEL}</h1>
-            <span style={styles.heroDates}>
-              {STAY} · {NIGHTS} nights
-            </span>
-            <span style={{...styles.heroDates, fontWeight: 400}}>Reserved for {GUEST}</span>
-          </div>
-        </div>
-        <div ref={sentinelRef} style={styles.sentinel} aria-hidden />
-
-        <main style={styles.main}>
-          <div style={styles.sectionRow}>
-            <h2 style={styles.sectionHeader}>Arrival readiness</h2>
-            {/* Counter equals count(done) — 2 → 3 → 4, cross-check law. */}
-            <span style={styles.sectionTrailing}>{readyCount} OF 4 READY</span>
-          </div>
-          <div style={styles.listCard}>
-            <ReadinessRail stages={stages} />
-          </div>
-
-          <div style={styles.sectionRow}>
-            <h2 style={styles.sectionHeader}>Stay timeline</h2>
-          </div>
-          {store.refreshed ? <div style={styles.updatedCaption}>Updated just now</div> : null}
-          <div style={styles.listCard}>
-            {store.timeline.map((event, index) => (
-              <div key={event.id}>
-                {index > 0 ? <div style={styles.rowDividerRail} /> : null}
-                <div style={styles.timelineRow} id={`fyr-ev-${event.id}`} tabIndex={-1}>
-                  <span style={styles.railDotCol} aria-hidden>
-                    <span style={event.fresh ? styles.railDot : styles.railDotMuted} />
-                  </span>
-                  <span style={styles.timelineText}>
-                    <span style={styles.timelinePrimary}>{event.label}</span>
-                    <span style={styles.timelineSecondary}>{event.detail}</span>
-                  </span>
-                  <span style={styles.timelineTime}>{event.time}</span>
+        {isIn ? (
+          <main key="in" {...stylex.props(shell.scroll)}>
+            <Door room={room} isOpen={isOpen} share={share} />
+            <div {...stylex.props(s.keyArea)}>
+              {isOpen ? (
+                <div aria-hidden="true" {...stylex.props(s.opened)}>
+                  {seconds}
                 </div>
-              </div>
-            ))}
-            {store.hiddenCount > 0 ? (
-              <>
-                <div style={styles.rowDividerRail} />
-                <button type="button" className="fyr-btn fyr-focusable" style={styles.loadMoreRow} onClick={loadMore}>
-                  Show {store.hiddenCount} more
-                </button>
-              </>
-            ) : null}
-          </div>
-          {store.hiddenCount === 0 ? (
-            // Terminal caption recomputes from the live array: 10 → 11 → 12…
-            <div style={styles.terminalCaption}>All {store.timeline.length} events</div>
-          ) : null}
-
-          <div style={styles.sectionRow}>
-            <h2 style={styles.sectionHeader}>Your room</h2>
-          </div>
-          {store.stage === 'assigning' ? (
-            <div style={styles.listCard}>
-              {ROOMS.map((room, index) => (
-                <div key={room.id}>
-                  {index > 0 ? <div style={styles.rowDividerRail} /> : null}
-                  <button
-                    type="button"
-                    className="fyr-btn fyr-focusable"
-                    style={styles.offerRow}
-                    aria-label={`Room ${room.id}, ${room.bed}, ${room.distanceLabel} — compare on floor map`}
-                    onClick={event => {
-                      update({selectedOffer: room.id});
-                      openSheet('roomSheet', event.currentTarget);
-                    }}>
-                    <span style={{...styles.roomThumb, background: room.thumb}} aria-hidden>
-                      {room.id}
-                    </span>
-                    <span style={styles.offerText}>
-                      <span style={styles.offerPrimary}>Room {room.id}</span>
-                      <span style={styles.offerSecondary}>{room.detailLabel}</span>
-                    </span>
-                  </button>
-                </div>
-              ))}
-              <div style={styles.rowDivider} />
-              <div style={styles.cardPad}>
-                <button
-                  type="button"
-                  className="fyr-btn fyr-focusable"
-                  style={styles.primaryBtn}
-                  onClick={event => openSheet('roomSheet', event.currentTarget)}>
-                  Compare on floor map
-                </button>
-              </div>
+              ) : (
+                <HoldKey share={share} setShare={setShare} onDone={open} />
+              )}
+              <p aria-live="polite" {...stylex.props(shell.strong)}>
+                {isOpen ? 'Unlocked. Come on in.' : share > 0 ? 'Keep holding' : 'Hold to unlock'}
+              </p>
             </div>
-          ) : assignedRoom != null ? (
-            <div style={styles.listCard}>
-              <div style={styles.offerRow}>
-                <span style={{...styles.roomThumb, background: assignedRoom.thumb}} aria-hidden>
-                  {assignedRoom.id}
+            <ul {...stylex.props(s.lines)}>
+              <li {...stylex.props(s.line)}>
+                <Icon icon={WifiIcon} size="md" />
+                <span {...stylex.props(shell.body, shell.grow)}>Ardmore Guest</span>
+                <span {...stylex.props(s.value)}>lantern-{room.number}</span>
+              </li>
+              <li {...stylex.props(s.line)}>
+                <Icon icon={LockIcon} size="md" />
+                <span {...stylex.props(shell.body, shell.grow)}>This key works until</span>
+                <span {...stylex.props(s.value)}>
+                  Sunday, {extras.includes(EXTRAS[1]) ? '1 PM' : '11 AM'}
                 </span>
-                <span style={styles.offerText}>
-                  <span style={styles.offerPrimary}>Room {assignedRoom.id}</span>
-                  <span style={styles.offerSecondary}>
-                    Floor {assignedRoom.floor} · {assignedRoom.bed} · {assignedRoom.view}
-                  </span>
-                </span>
-              </div>
-              <div style={styles.rowDivider} />
-              {/* FOLIO — all four lines render so the sum is checkable:
-                  720 + 108 = 828; 828 + 105 = 933. */}
-              <div style={styles.folio}>
-                <div style={styles.folioLine}>
-                  <span>Rate · {fmtUsd(FOLIO_RATE_CENTS)} × {NIGHTS} nights</span>
-                  <span>{fmtUsd(FOLIO_RATE_CENTS * NIGHTS)}</span>
-                </div>
-                <div style={styles.folioLine}>
-                  <span>Taxes</span>
-                  <span>{fmtUsd(FOLIO_TAX_CENTS)}</span>
-                </div>
-                <div style={styles.folioLine}>
-                  <span>Resort fee · {fmtUsd(FOLIO_FEE_CENTS)} × {NIGHTS}</span>
-                  <span>{fmtUsd(FOLIO_FEE_CENTS * NIGHTS)}</span>
-                </div>
-                <div style={styles.folioTotal}>
-                  <span>Total · {CARD}</span>
-                  <span>{fmtUsd(FOLIO_TOTAL_CENTS)}</span>
-                </div>
-              </div>
-              <div style={styles.rowDivider} />
-              <div style={styles.cardPad}>
-                <button
-                  type="button"
-                  className="fyr-btn fyr-focusable"
-                  style={styles.primaryBtn}
-                  onClick={event => openSheet('keySheet', event.currentTarget)}>
-                  Open key
+              </li>
+              <li>
+                <button type="button" onClick={() => setIsBillOpen(true)} {...stylex.props(shell.tap, s.line)}>
+                  <Icon icon={ReceiptIcon} size="md" />
+                  <span {...stylex.props(shell.body, shell.grow)}>Your bill, Visa ending 4417</span>
+                  <span {...stylex.props(s.value)}>${total}</span>
+                  <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
                 </button>
-              </div>
-            </div>
-          ) : null}
-
-          <div style={styles.sectionRow}>
-            <h2 style={styles.sectionHeader}>
-              Requests{' '}
-              {store.requests.length > 0 ? (
-                <span style={styles.requestsBadge}>{store.requests.length}</span>
-              ) : null}
-            </h2>
-          </div>
-          <div style={styles.chipRow}>
-            {REQUEST_CHIPS.map(chip => {
-              const sent = store.requests.includes(chip.id);
-              return (
-                <span key={chip.id} style={styles.chipHit}>
-                  <button
-                    type="button"
-                    className="fyr-btn fyr-focusable"
-                    style={{...styles.chip, ...(sent ? styles.chipSent : null)}}
-                    aria-pressed={sent}
-                    disabled={sent}
-                    onClick={() => sendRequest(chip)}>
-                    {sent ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : null}
-                    {chip.label}
-                  </button>
-                </span>
-              );
-            })}
-          </div>
-          {store.requests.length > 0 ? (
-            <div style={styles.listCard}>
-              {store.requests.map((id, index) => {
-                const chip = REQUEST_CHIPS.find(candidate => candidate.id === id);
-                if (chip == null) return null;
+              </li>
+            </ul>
+            <Heading level={2} xstyle={[shell.section, s.extrasTitle]}>
+              Send something up
+            </Heading>
+            <div {...stylex.props(s.extras)}>
+              {EXTRAS.map(extra => {
+                const isOn = extras.includes(extra);
                 return (
-                  <div key={id}>
-                    {index > 0 ? <div style={styles.rowDivider} /> : null}
-                    <div style={styles.requestRow}>
-                      <Icon icon={BellRingIcon} size="sm" color="secondary" />
-                      <span style={styles.requestLabel}>{chip.label}</span>
-                      <span style={styles.requestMeta}>Sent · Just now</span>
-                    </div>
-                  </div>
+                  <button
+                    key={extra}
+                    type="button"
+                    aria-pressed={isOn}
+                    onClick={() =>
+                      setExtras(list => (isOn ? list.filter(each => each !== extra) : [...list, extra]))
+                    }
+                    {...stylex.props(shell.tap, s.extra, isOn && s.extraOn)}>
+                    <Icon icon={isOn ? CheckIcon : PlusIcon} size="sm" />
+                    {extra}
+                  </button>
                 );
               })}
             </div>
-          ) : null}
+          </main>
+        ) : (
+          <main key="out" {...stylex.props(shell.scroll)}>
+            <Front picked={room} onPick={setRoom} />
+            <section aria-live="polite" {...stylex.props(s.about)}>
+              <div {...stylex.props(s.topLine)}>
+                <Heading level={2} xstyle={shell.title}>
+                  Room {room.number}
+                </Heading>
+                <span {...stylex.props(s.price)}>${room.rate} a night</span>
+              </div>
+              <p {...stylex.props(shell.body, s.facts)}>
+                {room.floor}, {room.bed.toLowerCase()}, {room.viewName.toLowerCase()}
+              </p>
+              <div {...stylex.props(s.picture)}>
+                <RoomPicture room={room} />
+              </div>
+              <p {...stylex.props(shell.note)}>{room.about}</p>
+            </section>
+          </main>
+        )}
 
-          <div style={styles.sectionRow}>
-            <h2 style={styles.sectionHeader}>Room key</h2>
-          </div>
-          {store.stage === 'assigning' ? (
-            // Gated placeholder — inert, no focusables (a11y plan).
-            <div style={styles.gatedCard} aria-disabled="true">
-              <Icon icon={LockIcon} size="sm" color="secondary" />
-              Unlocks after room is assigned
-            </div>
-          ) : store.stage === 'assigned' ? (
-            <div style={styles.listCard}>
-              <button
-                type="button"
-                className="fyr-btn fyr-focusable"
-                style={{...styles.requestRow, width: '100%', height: 60}}
-                onClick={event => openSheet('keySheet', event.currentTarget)}>
-                <Icon icon={KeyRoundIcon} size="sm" color="secondary" />
-                <span style={styles.offerText}>
-                  <span style={styles.offerPrimary}>Key issued to this phone</span>
-                  <span style={styles.offerSecondary}>Open the key, then hold to unlock</span>
-                </span>
-              </button>
-            </div>
+        <footer {...stylex.props(shell.dock)}>
+          {isIn ? (
+            <Button
+              label={isOpen ? 'Lock it now' : 'Pick a different room'}
+              variant="secondary"
+              width="100%"
+              xstyle={shell.cta}
+              onClick={() => {
+                if (isOpen) setSeconds(0);
+                else setIsIn(false);
+              }}
+            />
           ) : (
-            // Stage 4 only: the inline key coin — same component + store as
-            // the sheet's coin.
-            <KeyCoin
-              doorState={store.doorState}
-              relockSeconds={store.relockSeconds}
-              roomId={store.roomId ?? ''}
-              reducedMotion={reducedMotion}
-              onArmStart={armStart}
-              onArmCancel={cancelArm}
-              onInstantUnlock={unlockNow}
-              coinRef={coinInlineRef}
+            <Button
+              label={`Check in to ${room.number}`}
+              variant="primary"
+              width="100%"
+              xstyle={shell.cta}
+              onClick={() => setIsIn(true)}
             />
           )}
-        </main>
-
-        {/* THE one polite live region — sticky-in-flow above the footer at
-            rest; absolute bottom 76 ONLY while the shell is scroll-locked
-            (amendment: absolute pins to the DOCUMENT bottom otherwise). */}
-        <div style={locked ? styles.toastDockLocked : styles.toastDock} aria-live="polite">
-          {store.toast != null ? (
-            <div key={store.toast.seq} style={styles.toast} className="fyr-fade">
-              <span style={styles.toastMsg}>{store.toast.msg}</span>
-              {store.toast.undoId != null ? (
-                <>
-                  <span style={styles.toastRule} aria-hidden />
-                  <button
-                    type="button"
-                    className="fyr-btn fyr-focusable"
-                    style={styles.toastUndo}
-                    onClick={() => undoRequest(store.toast?.undoId ?? '')}>
-                    Undo
-                  </button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <footer style={styles.stickyFooter}>{footerCta}</footer>
-
-        {store.overlay != null ? <div style={styles.sheetScrim} onClick={closeSheet} aria-hidden /> : null}
-        {store.overlay === 'roomSheet' ? (
-          <Sheet
-            titleId="fyr-room-title"
-            title="Choose your room"
-            detent={store.sheetDetent}
-            onDetentChange={detent => update({sheetDetent: detent})}
-            onClose={closeSheet}
-            sheetRef={sheetRef}
-            footer={
-              <button type="button" className="fyr-btn fyr-focusable" style={styles.primaryBtn} onClick={assignRoom}>
-                Assign Room {store.selectedOffer}
-              </button>
-            }>
-            <FloorStrip selectedOffer={store.selectedOffer} onSelect={roomId => update({selectedOffer: roomId})} />
-            <div style={{height: 12}} />
-            {/* The two offer rows are the same radio choice as the strip —
-                the mandatory non-SVG button path. */}
-            <div role="radiogroup" aria-label="Room offers">
-              {ROOMS.map((room, index) => {
-                const selected = room.id === store.selectedOffer;
-                return (
-                  <div key={room.id}>
-                    {index > 0 ? <div style={styles.rowDividerRail} /> : null}
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      className="fyr-btn fyr-focusable"
-                      style={{...styles.offerRow, paddingInline: 0}}
-                      onClick={() => update({selectedOffer: room.id})}>
-                      <span style={{...styles.roomThumb, background: room.thumb}} aria-hidden>
-                        {room.id}
-                      </span>
-                      <span style={styles.offerText}>
-                        <span style={styles.offerPrimary}>Room {room.id}</span>
-                        <span style={styles.offerSecondary}>{room.detailLabel}</span>
-                      </span>
-                      <span style={{...styles.offerRadio, ...(selected ? styles.offerRadioOn : styles.offerRadioOff)}} aria-hidden>
-                        {selected ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : null}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </Sheet>
-        ) : null}
-        {store.overlay === 'keySheet' ? (
-          <Sheet
-            titleId="fyr-key-title"
-            title={`Room ${store.roomId ?? ''} key`}
-            detent={store.sheetDetent}
-            onDetentChange={detent => update({sheetDetent: detent})}
-            onClose={closeSheet}
-            sheetRef={sheetRef}
-            footer={
-              <>
-                <button
-                  type="button"
-                  className="fyr-btn fyr-focusable"
-                  style={{
-                    ...styles.primaryBtn,
-                    ...(store.doorState === 'unlocked'
-                      ? {background: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'}
-                      : null),
-                  }}
-                  disabled={store.doorState === 'unlocked'}
-                  onClick={unlockNow}>
-                  Unlock door
-                </button>
-                <button
-                  type="button"
-                  className="fyr-btn fyr-focusable"
-                  style={{...styles.secondaryBtn, ...(store.doorState !== 'unlocked' ? {opacity: 0.45} : null)}}
-                  disabled={store.doorState !== 'unlocked'}
-                  onClick={relock}>
-                  Relock now
-                </button>
-              </>
-            }>
-            <div style={styles.doorLine} role="presentation">
-              {doorLine}
-            </div>
-            <KeyCoin
-              doorState={store.doorState}
-              relockSeconds={store.relockSeconds}
-              roomId={store.roomId ?? ''}
-              reducedMotion={reducedMotion}
-              onArmStart={armStart}
-              onArmCancel={cancelArm}
-              onInstantUnlock={unlockNow}
-            />
-          </Sheet>
-        ) : null}
+        </footer>
       </div>
+
+      <BottomSheet
+        isOpen={isBillOpen}
+        onOpenChange={setIsBillOpen}
+        label="Your bill"
+        height="hug"
+        padding={5}
+        xstyle={shell.sheet}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <Heading level={2} xstyle={shell.title}>
+            Your bill
+          </Heading>
+          <dl {...stylex.props(s.bill)}>
+            <dt>
+              Room {room.number}, {NIGHTS} nights at ${room.rate}
+            </dt>
+            <dd {...stylex.props(s.billValue)}>${nights}</dd>
+            <dt>Tax, 15%</dt>
+            <dd {...stylex.props(s.billValue)}>${tax}</dd>
+            <dt>Resort fee, $35 a night</dt>
+            <dd {...stylex.props(s.billValue)}>${resort}</dd>
+            <dt {...stylex.props(s.total)}>Total</dt>
+            <dd {...stylex.props(s.billValue, s.total)}>${total}</dd>
+          </dl>
+          <p {...stylex.props(shell.note)}>Held on Visa ending 4417. Charged at checkout.</p>
+          <Button
+            label="Done"
+            variant="primary"
+            width="100%"
+            xstyle={shell.cta}
+            onClick={() => setIsBillOpen(false)}
+          />
+        </div>
+      </BottomSheet>
     </div>
   );
 }
-
-
-

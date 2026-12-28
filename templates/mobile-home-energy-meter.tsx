@@ -3,2030 +3,744 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Wattling whole-home meter over a
- *   scripted 4:00–7:00 PM window: 19 ticks (10-minute steps, LIVE_TICK 18 =
- *   7:00 PM), five appliances with full 19-length watt arrays (Heat Pump
- *   cycling 2850→2910→3150, Dryer 5400 W through 6:00 PM then off, EV
- *   ramping 0→3600→7200 from 5:40 PM, Refrigerator with a 420 W defrost
- *   bump at 5:00–5:10, Everything-else 620→780). TOTAL_BY_TICK derives by
- *   summation (anchors: t0 9020 · t11=t12 16440 day peak · t18 11280);
- *   KWH_CUM anchors 38.000 kWh at 4:00 PM → 68.28 kWh at 7:00 PM; RATE
- *   $0.31/kWh → $21.17 today. No Date.now(), no Math.random(), no network.
- * @output Wattling — Home Energy Meter: a 390px MOBILE playback instrument,
- *   not a dashboard poster. NavBar (sparrow mark · 'Wattling' over a
- *   state-driven 'Live · 7:00 PM' subtitle · LivePill) over a 240° dial
- *   gauge (needle + decaying peak-hold ghost + 44px kW readout), five
- *   FLIP-ranked ApplianceStreamBars, a 19-point TimeScrubStrip with a
- *   draggable playhead that IS a keyboard slider, and a CostTicker.
- *   Signature move: ONE MeterClock store owns time — mode 'live'|'pinned'
- *   plus cursor 0–18 — so one scrub snapshots the needle, FLIP-reorders the
- *   bars, freezes the ticker, and rewrites the navBar subtitle in lockstep;
- *   'Return to Live' plays a deterministic 60 ms/tick catch-up sweep
- *   through the missed ticks. Non-gesture path: a two-detent 'Jump to time'
- *   sheet with a 44px snap-scroll time list (flat rows, no OS drum-roll).
- *   Usage/Devices/Settings tabs are real lightweight screens whose fixtures
- *   reconcile on screen (52.28 metered + 16.00 pre-4PM = 68.28 kWh).
- * @position Page template; emitted by `astryx template mobile-home-energy-meter`
+ * Wattling: what the house is drawing right now, and what it drew earlier.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome: no status bar,
- *   notch, home indicator, or bezel — the navBar at y=0 is the first
- *   pixel). All overlays (scrim, sheet) are position:'absolute' INSIDE
- *   shell; position:fixed is banned. While the sheet is open, shell locks
- *   to {height:'100dvh', overflow:'hidden'} and restores on close. The
- *   toastDock is sticky-in-flow (bottom 76 above the 64px tabBar), NOT
- *   shell-absolute — the shell grows with content, so absolute bottom pins
- *   to the document bottom on tall scrolls (foundations amendment).
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 16 / 56 where rows lead with the
- *   40px icon tile); no desktop Layout frames, no asides, no tables.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT (Wattling leaf-green — raw spec #5C940D is only ~3.9:1 on
- *   white so it is quarantined out of ALL text/fill use; the shipped pair
- *   is #4C7A0B/#A9E34B with math at the declaration). REST_FILL is the one
- *   sanctioned non-brand literal pair: dial track, bar tracks, and the
- *   switch OFF track are MEANINGFUL rest fills / interactive boundaries, so
- *   per the foundations amendment they carry an explicit light-dark() pair
- *   at ≥3:1 against their ACTUAL card surface (math at the declaration) —
- *   hairline/muted tokens stay reserved for passive separators.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px card
- *   gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky top z20
- *   (paddingInline 8, grid '1fr auto 1fr', blur surface + always-on 1px
- *   bottom hairline — always-on chosen, noted); tabBar 64px sticky bottom
- *   z20, 4 tabItems flex:1, 24px icon over 11px/500 label, 4px gap;
- *   appliance rows 60px (16px/500 + 13px/400, 2px gap) · utility rows 44px
- *   · sheet time rows 44px; sectionHeader 13px/600 uppercase 0.06em at 32px
- *   from stage edge, 20px top / 8px bottom. TYPE (Figtree via
- *   --font-family-body): 44/700 dial readout (the one sanctioned oversize)
- *   · 22/700 cost figure · 17/600 nav + card titles · 16/400 body + row
- *   primary (the floor) · 13/400 meta · 11/500 pills + tab labels; nothing
- *   under 11px; tabular-nums on every updating numeral. Buttons: 48px
- *   primary full-width, 36px secondary inline, 44×44 icon buttons; every
- *   touch target ≥44×44 with ≥8px clearance or merged full-row. Corners:
- *   cards 12 · icon tiles 8 · bar tracks 4 · pills/dots/thumb 999 · sheet
- *   '16px 16px 0 0' · band 8 · shell 0 (stage clips at --radius-container).
+ * Frame: header | the house, cut open, with power running to each thing that is
+ * on | total and cost at that moment | three hours you can scrub | everything
+ * ranked by draw | what changed.
  *
- * Responsive contract:
- * - Author at 390, clean 320–430: zero width:390 literals — shell 100%,
- *   cards auto within 16px gutters, gauge SVG width 100% maxWidth 326 with
- *   intrinsic aspect via viewBox, sparkline width 100% height 96
- *   preserveAspectRatio none (vector-effect keeps strokes honest), bar
- *   widths percentage-of-track (px only in comments for the 390 case). At
- *   320: appliance names ellipsize before the minWidth-64 watts column;
- *   'Jump to time' + 'Return to Live' stay side-by-side. overflowX:'clip'
- *   is the backstop, not the plan.
- * - Desktop stage (~1045px): measured via useElementWidth on the wrapper
- *   (container width, not viewport — the demo stage sits inside a 1440px
- *   window) — at ≥720px the shell becomes a centered phone column
- *   (maxWidth 430, marginInline auto, borderInline hairline). No adaptive
- *   relayout; the dial anatomy is deliberately phone geometry.
+ * One value, the minute, drives the whole page. Move it and the sky, the cables,
+ * the total, the running cost and the order of the list all follow. At the right
+ * edge the page is live.
+ *
+ * Responsive contract: one 430px column at every width, full height. On a phone
+ * it is the screen; on a desktop it is centered on the page background.
+ *
+ * Color policy: tokens for chrome, one hue per appliance. The house is a picture
+ * and its light follows the hour on the scrubber, not the color scheme.
+ *
+ * Fixture policy: a fixed 4:00 to 7:00 PM recording on an October day.
  */
 
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
-  RefObject,
-  UIEvent as ReactUIEvent,
-} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 
-import {
-  BarChart3Icon,
-  CarIcon,
-  ChevronRightIcon,
-  GaugeIcon,
-  HouseIcon,
-  PlugIcon,
-  RadioIcon,
-  RefrigeratorIcon,
-  SettingsIcon,
-  ShirtIcon,
-  ThermometerIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {Icon} from '@astryxdesign/core/Icon';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CarIcon, FanIcon, HomeIcon, PlugIcon, RefrigeratorIcon, WashingMachineIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-// THE quarantined brand literal (Wattling leaf-green). Raw spec #5C940D is
-// only ~3.9:1 on white → quarantined out of text/fill use entirely. Shipped
-// pair: #4C7A0B on #FFFFFF ≈ 5.2:1 (L 0.155; (1.05)/(0.205) — passes 4.5:1);
-// #A9E34B on the dark card (~#1C1A17, L 0.0098) ≈ 11.5:1.
-const BRAND_ACCENT = 'light-dark(#4C7A0B, #A9E34B)';
-// Text over a BRAND_ACCENT fill. Light: #FFFFFF on #4C7A0B ≈ 5.2:1. Dark:
-// white on #A9E34B fails, so the dark side flips to near-black green —
-// #1E2A07 (L ≈ 0.017) on #A9E34B (L 0.637) ≈ 10.3:1.
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #1E2A07)';
-// Brand-tinted wash for the LIVE pill / icon tiles (background only; text
-// on it stays BRAND_ACCENT which keeps ≥4.5:1 vs the near-white/near-black
-// blend).
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// MEANINGFUL REST FILLS + INTERACTIVE BOUNDARIES (foundations amendment):
-// the dial track, load-bar tracks, and switch OFF track encode real state
-// (capacity remaining / off), so they get an explicit ≥3:1 pair vs their
-// ACTUAL surface — the white/dark CARD, not the body. Light #838B7B:
-// L ≈ 0.246 → vs #FFFFFF card (1.05)/(0.296) ≈ 3.55:1 ✓. Dark #6E7566:
-// L ≈ 0.171 → vs #1C1A17 card (0.221)/(0.0598) ≈ 3.7:1 ✓.
-const REST_FILL = 'light-dark(#838B7B, #6E7566)';
-// Sheet scrim per the mobile foundations (verbatim).
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
+type Load = 'car' | 'heat' | 'dryer' | 'fridge' | 'rest';
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, visually-hidden h1,
-// the LIVE pulse dot, and the reduced-motion guard. Transitions animate
-// transform/opacity only (the dial's stroke-dasharray ease is the SVG
-// analogue of scaleX along the arc path — the sanctioned exception, noted)
-// and every one collapses under prefers-reduced-motion.
-// ---------------------------------------------------------------------------
-
-const WATTLING_CSS = `
-.wtl-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.wtl-btn:disabled { cursor: default; }
-.wtl-focusable:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-.wtl-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-/* Needle ease between ticks — transform only. */
-.wtl-needle { transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1); }
-/* Fill arc ease — stroke-dasharray along a pathLength-normalized arc is
-   the arc-space scaleX; collapses to instant under reduced motion. */
-.wtl-arc { transition: stroke-dasharray 400ms cubic-bezier(0.22, 1, 0.36, 1); }
-/* Peak-hold ghost decay: 40% → 20% opacity, 2 s AFTER the needle drops
-   below it (transition-delay carries the 2 s; opacity only). */
-.wtl-ghost { transition: opacity 300ms linear 2000ms; }
-/* FLIP rank move — transform only, applied per-row from JS. */
-.wtl-flip { will-change: transform; }
-.wtl-fade { transition: opacity 240ms ease; }
-@keyframes wtl-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.wtl-sheet-in { animation: wtl-sheet-in 240ms ease; }
-@keyframes wtl-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(0.6); opacity: 0.55; }
-}
-.wtl-live-dot { animation: wtl-pulse 1.6s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .wtl-needle, .wtl-arc, .wtl-ghost, .wtl-fade { transition: none; }
-  .wtl-sheet-in { animation: none; }
-  /* Pulse removed entirely — the static dot still encodes LIVE. */
-  .wtl-live-dot { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES — kit vocabulary names are binding: shell, navBar, tabBar, tabItem,
-// sheetScrim, sheet, listCard, rowDivider, sectionHeader, toastDock.
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Measured wrapper — container width, not viewport (demo desktop stage is
-  // ~1045px inside a 1440px window).
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while the sheet is open; restored on close.
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  // Desktop stage ≥720px container width: centered phone column.
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; paddingInline 8; blur surface; the 1px
-  // bottom hairline is ALWAYS ON (chosen over scroll-wired, noted).
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  // 44×44 brand-mark button holding the 28px sparrow.
-  brandBtn: {width: 44, height: 44, display: 'grid', placeItems: 'center', borderRadius: 12},
-  navCenter: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 1,
-    maxWidth: 200,
-    overflow: 'hidden',
-  },
-  navTitle: {fontSize: 17, fontWeight: 600, lineHeight: '20px', whiteSpace: 'nowrap'},
-  // State-driven subtitle: 'Live · 7:00 PM' / 'Pinned · 5:50 PM'.
-  navSubtitle: {
-    fontSize: 11,
-    fontWeight: 500,
-    lineHeight: '13px',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // LivePill — 44px hit wrapping a 28px pill; LIVE = brand tint + pulsing
-  // dot; PINNED = muted pill with time + 12px radio glyph.
-  livePillHit: {height: 44, display: 'flex', alignItems: 'center', borderRadius: 999},
-  livePill: {
-    height: 28,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 10,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  livePillLive: {background: BRAND_TINT_12, color: BRAND_ACCENT},
-  livePillPinned: {
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-primary)',
-  },
-  liveDot: {width: 8, height: 8, borderRadius: 999, background: BRAND_ACCENT},
-  main: {flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: 24},
-  // Inset-grouped listCard — 16px gutter inset, 12px radius, hairline.
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  // sectionHeader — 13/600 uppercase 0.06em at 32px from the stage edge,
-  // 20px top / 8px bottom (24px section rhythm carried by the 20+4).
-  sectionHeader: {
-    margin: '20px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  // 56px inset where rows lead with the 40px icon tile (16 pad + 40 tile).
-  rowDividerDeep: {height: 1, background: 'var(--color-border)', marginInlineStart: 56},
-  // DIAL CARD — 12px below navBar, padding 16, gauge SVG centered.
-  dialCard: {
-    marginTop: 12,
-    marginInline: 16,
-    padding: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  dialSvgWrap: {position: 'relative', width: '100%', maxWidth: 326},
-  dialSvg: {display: 'block', width: '100%', height: 'auto'},
-  // HTML readout overlaid at the gauge center (cy 124 of viewBox 200 = 62%).
-  dialReadout: {
-    position: 'absolute',
-    left: '50%',
-    top: '58%',
-    transform: 'translate(-50%, -50%)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 2,
-    pointerEvents: 'none',
-    textAlign: 'center',
-    width: '100%',
-  },
-  dialKwRow: {display: 'flex', alignItems: 'baseline', gap: 4},
-  // 44/700 — the one sanctioned oversize numeral; tabular so 6.17 → 16.44
-  // never shifts the caption.
-  dialKw: {fontSize: 44, fontWeight: 700, lineHeight: 1.05, fontVariantNumeric: 'tabular-nums'},
-  dialUnit: {fontSize: 17, fontWeight: 600, color: 'var(--color-text-secondary)'},
-  dialCaption: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // APPLIANCE ROWS — 60px; 40px icon tile radius 8; bar under the text.
-  applianceRow: {
-    width: '100%',
-    height: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  iconTile: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 8,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  appText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6},
-  appName: {
-    fontSize: 16,
-    fontWeight: 500,
-    lineHeight: '18px',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Load-bar track: 8px tall, radius 4, REST_FILL (meaningful rest fill —
-  // capacity headroom — ≥3:1 vs card per the amendment; math at the const).
-  // Track spans the text column (~270px at 390; fluid below). Width is set
-  // directly (no transition) — the FLIP + needle carry the motion.
-  barTrack: {
-    position: 'relative',
-    width: '100%',
-    height: 8,
-    borderRadius: 4,
-    background: REST_FILL,
-    overflow: 'hidden',
-  },
-  barFill: {
-    position: 'absolute',
-    insetBlock: 0,
-    insetInlineStart: 0,
-    borderRadius: 4,
-    background: BRAND_ACCENT,
-  },
-  // 0 W renders a 2px stub instead of a fill.
-  barStub: {
-    position: 'absolute',
-    insetBlock: 0,
-    insetInlineStart: 0,
-    width: 2,
-    background: BRAND_ACCENT,
-  },
-  appWatts: {
-    flexShrink: 0,
-    minWidth: 64,
-    textAlign: 'right',
-    fontSize: 16,
-    fontWeight: 400,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  appIdle: {
-    flexShrink: 0,
-    minWidth: 64,
-    textAlign: 'right',
-    fontSize: 13,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-  },
-  // TIME SCRUB STRIP — card padding 16; 96px sparkline; axis row; buttons.
-  scrubCard: {padding: 16, display: 'flex', flexDirection: 'column', gap: 8},
-  scrubStrip: {position: 'relative', width: '100%', height: 96, touchAction: 'pan-y'},
-  sparkSvg: {display: 'block', width: '100%', height: 96},
-  playhead: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 2,
-    marginLeft: -1,
-    background: BRAND_ACCENT,
-    pointerEvents: 'none',
-  },
-  // 44×44 slider hit wrapping the 20px thumb, vertically centered.
-  playheadHit: {
-    position: 'absolute',
-    top: '50%',
-    width: 44,
-    height: 44,
-    marginLeft: -22,
-    marginTop: -22,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 999,
-    touchAction: 'none',
-  },
-  playheadThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 999,
-    background: BRAND_ACCENT,
-    border: `2px solid ${BRAND_FILL_TEXT}`,
-    boxShadow: '0 1px 4px var(--color-shadow)',
-  },
-  axisRow: {display: 'flex', justifyContent: 'space-between'},
-  axisLabel: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // 36px button row: secondary 'Jump to time' leading, brand 'Return to
-  // Live' trailing (only when pinned; ≥16px dead space between).
-  scrubBtnRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 16,
-    minHeight: 36,
-    marginTop: 4,
-  },
-  jumpBtn: {
-    height: 36,
-    paddingInline: 12,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    display: 'inline-flex',
-    alignItems: 'center',
-    color: 'var(--color-text-primary)',
-  },
-  liveBtn: {
-    height: 36,
-    paddingInline: 12,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 13,
-    fontWeight: 600,
-    display: 'inline-flex',
-    alignItems: 'center',
-  },
-  // COST TICKER — overline / 22px figure / meta / pinned caption.
-  costCard: {padding: 16, display: 'flex', flexDirection: 'column', gap: 4},
-  costOverline: {
-    margin: 0,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  costFigure: {fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
-  costMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  costAsOf: {fontSize: 13, fontWeight: 500, color: BRAND_ACCENT, fontVariantNumeric: 'tabular-nums'},
-  // TOAST DOCK — sticky-in-flow (height 0) 76px above the viewport bottom
-  // (64 tabBar + 12); the ONE polite live region. Absolute-in-shell would
-  // pin to the document bottom on tall scrolls (amendment).
-  toastDock: {
-    position: 'sticky',
-    bottom: 76,
-    zIndex: 30,
-    height: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    paddingInline: 16,
-    pointerEvents: 'none',
-  },
-  toast: {
-    position: 'absolute',
-    bottom: 0,
-    maxWidth: 'calc(100% - 32px)',
-    minHeight: 40,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    fontSize: 13,
-    fontWeight: 500,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // TAB BAR — exactly 64px, 4 tabItems flex:1, 24px icon over 11px label.
-  tabBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    display: 'flex',
-    height: 64,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabItemActive: {color: BRAND_ACCENT},
-  tabLabel: {fontSize: 11, fontWeight: 500, lineHeight: '13px', whiteSpace: 'nowrap'},
-  tabLabelActive: {fontWeight: 600},
-  // UTILITY ROWS (Settings / Usage) — 44px; DEVICES rows — 60px.
-  utilityRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-  },
-  utilLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    fontWeight: 400,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  utilValue: {
-    fontSize: 16,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  chev: {display: 'inline-flex', color: 'var(--color-text-secondary)'},
-  // Switch per the inputControls contract — 51×31 track, 27px thumb; the
-  // whole 44px row is the role="switch" button. OFF track uses REST_FILL
-  // (interactive boundary at rest → ≥3:1 vs card per the amendment).
-  switchTrack: {
-    position: 'relative',
-    width: 51,
-    height: 31,
-    borderRadius: 999,
-    flexShrink: 0,
-  },
-  switchThumb: {
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    width: 27,
-    height: 27,
-    borderRadius: 999,
-    background: '#FFFFFF',
-    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
-    transition: 'transform 200ms ease',
-  },
-  deviceRow: {
-    width: '100%',
-    height: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  deviceText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  deviceMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Reconciliation caption under the Devices card — the cross-sum is
-  // literally on screen (stress fixture 6).
-  cardCaption: {
-    margin: '8px 32px 0',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  summaryRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    background: 'var(--color-background-muted)',
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // SHEET — scrim z40 + sheet z41, absolute inside shell (foundations).
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-    touchAction: 'none',
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {margin: 0, fontSize: 17, fontWeight: 600, textAlign: 'center'},
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // Snap-scroll time list — the ONE legal inner scroller (open sheet only).
-  sheetListWrap: {position: 'relative', flex: 1, minHeight: 0},
-  sheetList: {
-    position: 'relative',
-    zIndex: 1,
-    height: '100%',
-    overflowY: 'auto',
-    scrollSnapType: 'y mandatory',
-  },
-  // 44px center highlight band — muted fill, hairline top/bottom, radius 8.
-  // Passive selection marker (NOT an interactive boundary), so muted/hairline
-  // tokens are legal here. Flat rows, no 3D drum-roll transform.
-  sheetBand: {
-    position: 'absolute',
-    insetInline: 16,
-    top: 'calc(50% - 22px)',
-    height: 44,
-    borderRadius: 8,
-    background: 'var(--color-background-muted)',
-    borderTop: '1px solid var(--color-border)',
-    borderBottom: '1px solid var(--color-border)',
-    pointerEvents: 'none',
-  },
-  timeRow: {
-    width: '100%',
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 16,
-    fontWeight: 400,
-    fontVariantNumeric: 'tabular-nums',
-    scrollSnapAlign: 'center',
-  },
-  timeRowSelected: {fontWeight: 600, color: BRAND_ACCENT},
-  sheetFooter: {
-    flexShrink: 0,
-    padding: 16,
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-  },
-  confirmBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    display: 'grid',
-    placeItems: 'center',
-  },
+/** Watts every ten minutes, 4:00 PM to 7:00 PM. */
+const WATTS: Record<Load, number[]> = {
+  car: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7200, 7200, 7200, 7200, 7200, 7200, 7200, 7200],
+  heat: [0, 0, 3150, 3150, 3150, 0, 0, 0, 3150, 3150, 0, 3150, 3150, 3150, 0, 0, 3150, 3150, 3150],
+  dryer: [0, 0, 0, 0, 0, 0, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 0, 0, 0, 0, 0, 0],
+  fridge: [150, 150, 0, 0, 150, 150, 150, 0, 0, 150, 150, 0, 150, 150, 0, 0, 150, 150, 150],
+  rest: [420, 440, 430, 460, 520, 560, 540, 610, 640, 690, 720, 690, 740, 860, 910, 880, 820, 790, 780],
 };
+const LAST = 18;
+/** Used between midnight and 4:00 PM. */
+const EARLIER_KWH = 16;
+const RATE = 0.31;
 
-// ---------------------------------------------------------------------------
-// FIXTURES — module-scope consts, identity ids, dual fields, cross-checked
-// aggregates. One scripted clock: 19 ticks, 10-minute steps, 4:00–7:00 PM.
-// ---------------------------------------------------------------------------
-
-const TICK_COUNT = 19;
-const LIVE_TICK = 18;
-/** TICK_LABELS[0] = '4:00 PM' … TICK_LABELS[18] = '7:00 PM'. */
-const TICK_LABELS: string[] = Array.from({length: TICK_COUNT}, (_, t) => {
-  const min = t * 10;
-  const hour = 4 + Math.floor(min / 60);
-  return `${hour}:${String(min % 60).padStart(2, '0')} PM`;
-});
-
-type ApplianceId = 'hvac' | 'dryer' | 'ev' | 'fridge' | 'other';
-
-interface Appliance {
-  id: ApplianceId;
-  name: string;
-  icon: typeof ThermometerIcon;
-}
-
-const APPLIANCES: Appliance[] = [
-  {id: 'hvac', name: 'Heat Pump (HVAC)', icon: ThermometerIcon},
-  {id: 'dryer', name: 'Dryer', icon: ShirtIcon},
-  {id: 'ev', name: 'EV Charger', icon: CarIcon},
-  {id: 'fridge', name: 'Refrigerator', icon: RefrigeratorIcon},
-  {id: 'other', name: 'Everything else', icon: HouseIcon},
+const LOADS: {id: Load; name: string; icon: typeof CarIcon}[] = [
+  {id: 'car', name: 'Car charger', icon: CarIcon},
+  {id: 'heat', name: 'Heat pump', icon: FanIcon},
+  {id: 'dryer', name: 'Dryer', icon: WashingMachineIcon},
+  {id: 'fridge', name: 'Fridge', icon: RefrigeratorIcon},
+  {id: 'rest', name: 'Everything else', icon: PlugIcon},
 ];
+/** Bottom to top in the chart, steadiest first. */
+const STACK: Load[] = ['rest', 'fridge', 'heat', 'dryer', 'car'];
 
-// Full 19-length watt arrays (W). Narrative: HVAC compressor cycles (off at
-// t2–t3 and t7–t8 — stress fixture 1's TWO idle rows at t2), stage-up to
-// 2910 at t9 and 3150 at t13; Dryer runs 5400 through t12 then shuts off;
-// EV ramps 3600 at t10 → 7200 from t11 (the signature FLIP overtake of the
-// dryer); Refrigerator defrost bump 420 at t6–t7; Everything-else steps
-// 620 → 780 at t9 (evening lights).
-const WATTS_BY_TICK: Record<ApplianceId, number[]> = {
-  hvac: [2850, 2850, 0, 0, 2850, 2850, 2850, 0, 0, 2910, 2910, 2910, 2910, 3150, 3150, 3150, 3150, 3150, 3150],
-  dryer: [5400, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 5400, 0, 0, 0, 0, 0, 0],
-  ev: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3600, 7200, 7200, 7200, 7200, 7200, 7200, 7200, 7200],
-  fridge: [150, 150, 150, 150, 150, 150, 420, 420, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150],
-  other: [620, 620, 620, 620, 620, 620, 620, 620, 620, 780, 780, 780, 780, 780, 780, 780, 780, 780, 780],
-};
+function clock(tick: number): string {
+  const minutes = tick * 10;
+  return `${4 + Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} PM`;
+}
 
-// TOTAL_BY_TICK derives by summation. Anchor cross-checks (hand-verified):
-// t0  2850+5400+0+150+620    = 9020
-// t2     0+5400+0+150+620    = 6170
-// t6  2850+5400+0+420+620    = 9290
-// t10 2910+5400+3600+150+780 = 12840
-// t11 = t12 2910+5400+7200+150+780 = 16440 (day peak; t12 label '6:00 PM')
-// t13 3150+0+7200+150+780    = 11280 = t18 (live)
-const TOTAL_BY_TICK: number[] = Array.from({length: TICK_COUNT}, (_, t) =>
-  APPLIANCES.reduce((sum, appliance) => sum + WATTS_BY_TICK[appliance.id][t], 0),
+function wattsAt(tick: number, delayed: boolean): Record<Load, number> {
+  const now = {} as Record<Load, number>;
+  for (const load of LOADS) now[load.id] = WATTS[load.id][tick];
+  if (delayed && tick === LAST) now.car = 0;
+  return now;
+}
+
+function sum(now: Record<Load, number>): number {
+  return Object.values(now).reduce((all, watts) => all + watts, 0);
+}
+
+function costAt(tick: number): number {
+  let kwh = EARLIER_KWH;
+  for (let i = 0; i < tick; i++) kwh += sum(wattsAt(i, false)) / 6000;
+  return kwh * RATE;
+}
+
+function say(watts: number): string {
+  return watts >= 1000 ? `${(watts / 1000).toFixed(1)} kW` : `${watts} W`;
+}
+
+/** What switched on or off at each step, newest first. */
+const CHANGES = Array.from({length: LAST}, (_, i) => LAST - i).flatMap(tick =>
+  LOADS.filter(load => load.id !== 'rest' && load.id !== 'fridge').flatMap(load => {
+    const before = WATTS[load.id][tick - 1];
+    const after = WATTS[load.id][tick];
+    if (before > 0 === after > 0) return [];
+    return [{tick, load, isOn: after > 0, watts: Math.max(before, after)}];
+  }),
 );
 
-// Dial range 0–18 kW, so the 16440 peak sits at 91.3% of the 240° arc.
-const DIAL_MAX_WATTS = 18000;
-const BAR_MAX_WATTS = 7200; // EV at full draw = full track
+// ============= HOUSE =============
 
-// ENERGY. Interval kWh = TOTAL_BY_TICK[t]/6000 (10 min = 1/6 h). Cumulative
-// watt-ticks stay INTEGER so no float drift reaches the ledger:
-// CUM_WTICKS[t] = Σ TOTAL_BY_TICK[0..t-1]. Cross-check of the full window,
-// Σ TOTAL_BY_TICK[0..17] = 4×9020 + 3×6170 + 9290 + 6440 + 9240 + 12840 +
-// 2×16440 + 5×11280 = 36080+18510+9290+6440+9240+12840+32880+56400 =
-// 181680 W-ticks → /6000 = 30.28 kWh, so KWH_CUM[18] = 38.000 + 30.28 =
-// 68.28 kWh exactly.
-const CUM_WTICKS: number[] = TOTAL_BY_TICK.reduce<number[]>((acc, _, t) => {
-  acc.push(t === 0 ? 0 : acc[t - 1] + TOTAL_BY_TICK[t - 1]);
-  return acc;
-}, []);
-// Midnight-to-4-PM anchor (metered 22.00 + unmetered 16.00 — see DEVICES).
-const KWH_AT_4PM = 38;
-const RATE_PER_KWH = 0.31;
-/** KWH_CUM[t] = 38.000 + CUM_WTICKS[t]/6000. */
-function kwhCumAt(tick: number): number {
-  return KWH_AT_4PM + CUM_WTICKS[tick] / 6000;
-}
-// Cost anchors: t0 38.00×0.31 = $11.78; t11 KWH_CUM = 38 + 92400/6000 =
-// 53.40 → 53.40×0.31 = 16.554 → $16.55; t12 = 38 + 108840/6000 = 56.14 →
-// $17.40 (17.4034 — stress fixture 2's on-screen mid-window arithmetic);
-// t18 68.28×0.31 = 21.1668 → $21.17.
-function costCentsAt(tick: number): number {
-  return Math.round(kwhCumAt(tick) * RATE_PER_KWH * 100);
-}
-
-// PEAK_HOLD anchor: the day peak seen before mount.
-const INITIAL_PEAK = {watts: 16440, label: 'Peak 16.44 kW · 6:00 PM'};
-
-// USAGE tab — 7 fixed days; the trailing 'Today' row derives LIVE from
-// KWH_CUM[cursor] so the week total re-sums when you pin. Fixed-six sum:
-// 26.40+31.80+29.20+30.10+28.90+30.22 = 176.62; at live cursor +68.28 =
-// 244.90 kWh. DEVIATION from spec (noted): the spec's 7th value 38.28
-// ('today's projected') contradicts its own KWH_CUM[18] = 68.28 already
-// consumed by 7:00 PM; the cross-check law (today's row ties to KWH_CUM)
-// is kept exact instead.
-const USAGE_DAYS: Array<{id: string; day: string; kwh: number}> = [
-  {id: 'day_0628', day: 'Sun Jun 28', kwh: 26.4},
-  {id: 'day_0629', day: 'Mon Jun 29', kwh: 31.8},
-  {id: 'day_0630', day: 'Tue Jun 30', kwh: 29.2},
-  {id: 'day_0701', day: 'Wed Jul 1', kwh: 30.1},
-  {id: 'day_0702', day: 'Thu Jul 2', kwh: 28.9},
-  {id: 'day_0703', day: 'Fri Jul 3', kwh: 30.22},
+const SKIES: {at: number; top: string; low: string; ground: string}[] = [
+  {at: 0, top: '#5FA6DC', low: '#CFE8F5', ground: '#6E9A5B'},
+  {at: 9, top: '#5E8FC9', low: '#F7DDB4', ground: '#66894F'},
+  {at: 13, top: '#4A5896', low: '#F59E6C', ground: '#46603F'},
+  {at: 16, top: '#262F63', low: '#A8607F', ground: '#2B3E33'},
+  {at: 18, top: '#141A3D', low: '#43406F', ground: '#1D2B2A'},
 ];
-const USAGE_FIXED_SUM = 176.62; // Σ of the six rows above, verified
 
-// DEVICES tab — today's per-device metered kWh. 14.20+21.60+9.00+1.10+6.38
-// = 52.28 ('Metered today'); subset note: excludes 16.00 kWh consumed
-// before 4:00 PM on the unmetered legacy circuit, and 52.28+16.00 = 68.28
-// ties to KWH_CUM[18]. DEVIATION from spec (noted): the spec listed the
-// dryer/EV values swapped (dryer 9.00, ev 21.60), but the dryer alone drew
-// 11.70 kWh inside the 4–7 PM window (5400×13/6000) — impossible under a
-// 9.00 daily total — while the EV's window draw is EXACTLY 9.00 kWh
-// (54000/6000; it first plugged in at 5:40 PM). Swapped, every per-device
-// figure ≥ its window draw AND the pre-4-PM metered remainder reconciles:
-// (14.20−6.94)+(21.60−11.70)+(9.00−9.00)+(1.10−0.54)+(6.38−2.10) =
-// 7.26+9.90+0+0.56+4.28 = 22.00 = 38.00 − 16.00 unmetered. ✓
-const DEVICE_KWH_TODAY: Record<ApplianceId, number> = {
-  hvac: 14.2,
-  dryer: 21.6,
-  ev: 9.0,
-  fridge: 1.1,
-  other: 6.38,
+function blend(a: string, b: string, t: number): string {
+  const read = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `rgb(${[0, 1, 2].map(i => Math.round(read(a, i) + (read(b, i) - read(a, i)) * t)).join()})`;
+}
+
+function skyAt(tick: number) {
+  const next = Math.max(1, SKIES.findIndex(sky => sky.at >= tick));
+  const from = SKIES[next - 1];
+  const to = SKIES[next];
+  const t = (tick - from.at) / (to.at - from.at);
+  return {
+    top: blend(from.top, to.top, t),
+    low: blend(from.low, to.low, t),
+    ground: blend(from.ground, to.ground, t),
+  };
+}
+
+/** Where each cable runs, from the meter on the left wall. */
+const CABLES: Record<Load, string> = {
+  heat: 'M96 226H74V262H52',
+  rest: 'M96 210V132H176V112',
+  fridge: 'M106 232H118',
+  dryer: 'M104 214H111V181H207V206',
+  car: 'M96 248V276H270V238H284',
 };
-const DEVICES_METERED_SUM = 52.28;
-const PRE_4PM_UNMETERED = 16;
 
-// SETTINGS tab — 4 utility rows (one is the working switch).
-const SETTINGS_ROWS: Array<{id: string; label: string; value: string}> = [
-  {id: 'set_rate', label: 'Rate plan', value: '$0.31/kWh flat'},
-  {id: 'set_meter', label: 'Meter', value: 'WTL-2209 · Cellar'},
-  {id: 'set_home', label: 'Household', value: 'Maple Ct · 2,140 sq ft'},
-];
-
-// ---------------------------------------------------------------------------
-// FORMATTERS — pure, deterministic (no toLocaleString: comma placement is
-// hand-rolled so SSR/CSR and every demo locale agree).
-// ---------------------------------------------------------------------------
-
-/** 11280 → '11.28' (kW, 2 decimals). */
-function fmtKw(watts: number): string {
-  return (watts / 1000).toFixed(2);
-}
-
-/** 7200 → '7,200'. */
-function fmtWatts(watts: number): string {
-  return watts >= 1000
-    ? `${Math.floor(watts / 1000)},${String(watts % 1000).padStart(3, '0')}`
-    : String(watts);
-}
-
-/** Cents → '$21.17'. */
-function fmtUsd(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
-/** 68.28 → '68.28' (kWh, 2 decimals). */
-function fmtKwh(kwh: number): string {
-  return kwh.toFixed(2);
-}
-
-// ---------------------------------------------------------------------------
-// DIAL GEOMETRY — 240° arc gauge, viewBox 0 0 260 200, center (130, 124),
-// arc radius 110, strokeWidth 14. Angles measured from 12 o'clock,
-// clockwise positive: GAUGE_START −120° → GAUGE_END +120° (the spec's
-// '−210° + watts/18000 × 240°' states the same sweep in the east-zero
-// convention). deg(watts) = −120 + watts/18000 × 240; live 11280 → +30.4°;
-// peak 16440 → +99.2°.
-// ---------------------------------------------------------------------------
-
-const DIAL_CX = 130;
-const DIAL_CY = 124;
-const DIAL_R = 110;
-const GAUGE_SWEEP = 240;
-const GAUGE_START = -120;
-
-function dialDeg(watts: number): number {
-  return GAUGE_START + (Math.min(watts, DIAL_MAX_WATTS) / DIAL_MAX_WATTS) * GAUGE_SWEEP;
-}
-
-function dialPolar(deg: number, radius: number): {x: number; y: number} {
-  const rad = (deg * Math.PI) / 180;
-  return {x: DIAL_CX + radius * Math.sin(rad), y: DIAL_CY - radius * Math.cos(rad)};
-}
-
-/** Full 240° track path (fill arc reuses it via pathLength/dasharray). */
-function dialTrackPath(): string {
-  const from = dialPolar(GAUGE_START, DIAL_R);
-  const to = dialPolar(GAUGE_START + GAUGE_SWEEP, DIAL_R);
-  return `M ${from.x.toFixed(2)} ${from.y.toFixed(2)} A ${DIAL_R} ${DIAL_R} 0 1 1 ${to.x.toFixed(2)} ${to.y.toFixed(2)}`;
-}
-const DIAL_TRACK_D = dialTrackPath();
-
-// ---------------------------------------------------------------------------
-// HOOKS — container width (grid-feeder-console pattern) + measured height
-// for the sheet's snap list spacers.
-// ---------------------------------------------------------------------------
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-function useElementHeight(ref: RefObject<HTMLDivElement | null>): number {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setHeight(rect.height);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return height;
-}
-
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// WATTLING MARK — 28px inline SVG sparrow whose wing is a single
-// pulse-waveform stroke: body silhouette fill var(--color-text-primary)
-// (NOT --color-text, which does not exist), wing stroke BRAND_ACCENT 2px,
-// M-shaped waveform of 4 segments.
-// ---------------------------------------------------------------------------
-
-function WattlingMark() {
+function Cable({id, watts}: {id: Load; watts: number}) {
+  const width = watts > 0 ? 2.5 + (watts / 7200) * 5.5 : 2;
   return (
-    <svg width={28} height={28} viewBox="0 0 28 28" fill="none" aria-hidden>
-      {/* Sparrow silhouette: round breast, notched tail, short beak. */}
+    <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+      <path d={CABLES[id]} stroke="#1B2130" strokeOpacity="0.28" strokeWidth={Math.max(3, width + 1.5)} />
+      {watts > 0 && (
+        <>
+          <path d={CABLES[id]} stroke={`var(--pic-${id})`} strokeWidth={width} />
+          <path
+            d={CABLES[id]}
+            stroke="#FFFFFF"
+            strokeWidth={Math.max(1.4, width * 0.42)}
+            strokeDasharray="3 15"
+            {...stylex.props(s.flow)}
+            style={{animationDuration: `${Math.round(2600 - (watts / 7200) * 1900)}ms`}}
+          />
+        </>
+      )}
+    </g>
+  );
+}
+
+function House({tick, now}: {tick: number; now: Record<Load, number>}) {
+  const sky = skyAt(tick);
+  const dark = Math.min(1, Math.max(0, (tick - 8) / 7));
+  const glow = 0.25 + dark * 0.75;
+  const sunY = 70 + tick * 11;
+  const wall = blend('#FFF6E6', '#F9DFAE', dark);
+  const side = blend('#E7EDF2', '#5B6484', dark);
+  return (
+    <svg viewBox="0 0 390 300" role="img" aria-label={`The house at ${clock(tick)}`} {...stylex.props(s.house)}>
+      <defs>
+        <linearGradient id="hm-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={sky.top} />
+          <stop offset="1" stopColor={sky.low} />
+        </linearGradient>
+        <radialGradient id="hm-lamp">
+          <stop offset="0" stopColor="#FFE9A8" />
+          <stop offset="1" stopColor="#FFE9A8" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="390" height="300" fill="url(#hm-sky)" />
+      {[[30, 40], [78, 22], [120, 58], [292, 30], [338, 62], [364, 24], [250, 18], [16, 96]].map(([x, y]) => (
+        <circle key={x} cx={x} cy={y} r="1.3" fill="#FFFFFF" opacity={Math.max(0, dark * 1.6 - 0.8)} />
+      ))}
+      <circle cx="334" cy={sunY} r="19" fill="#FFF1C9" opacity={Math.max(0, 1 - dark * 0.7)} />
+      <path d="M0 236Q70 196 150 222T320 206T390 214V300H0Z" fill={sky.ground} opacity="0.55" />
+      <rect y="266" width="390" height="34" fill={sky.ground} />
+
+      {/* Garage */}
+      <rect x="250" y="156" width="118" height="112" fill={side} />
+      <rect x="258" y="166" width="102" height="102" fill={blend('#F4F0E7', '#D9BE8E', dark)} />
+      <path d="M242 160L258 142H360L376 160Z" fill={blend('#7A4A3A', '#3B2838', dark)} />
+
+      {/* House shell */}
+      <rect x="86" y="96" width="166" height="172" fill={side} />
+      <rect x="94" y="104" width="150" height="74" fill={wall} />
+      <rect x="94" y="184" width="66" height="84" fill={wall} />
+      <rect x="166" y="184" width="78" height="84" fill={blend('#EAF3F4', '#E6D3A8', dark)} />
+      <path d="M72 102L169 34L266 102Z" fill={blend('#8E5442', '#43293B', dark)} />
+      <path d="M72 102L169 34L266 102" fill="none" stroke="#FFFFFF" strokeOpacity="0.16" strokeWidth="2" />
+      <rect x="208" y="44" width="16" height="34" fill={blend('#8E5442', '#43293B', dark)} />
+
+      {/* Upstairs: lamp, sofa, screen */}
+      <circle cx="176" cy="120" r="46" fill="url(#hm-lamp)" opacity={glow * 0.9} />
+      <path d="M176 104V113" stroke="#4B4038" strokeWidth="1.6" />
+      <path d="M166 122L171 113H181L186 122Z" fill="#E0793F" />
+      <rect x="108" y="150" width="52" height="16" rx="5" fill="#4F6D8F" />
+      <rect x="104" y="156" width="60" height="16" rx="5" fill="#5F80A6" />
+      <path d="M108 172V178M160 172V178" stroke="#33291F" strokeWidth="2.4" />
+      <rect x="200" y="138" width="36" height="24" rx="2" fill="#20242F" />
+      <rect x="203" y="141" width="30" height="18" fill="#7FC4E8" opacity={0.4 + dark * 0.6} />
+      <rect x="196" y="166" width="42" height="12" rx="1" fill="#9A6A45" />
+
+      {/* Kitchen: fridge and counter */}
+      <rect x="118" y="206" width="28" height="62" rx="4" fill="#F7F9FA" stroke="#8D98A3" strokeWidth="1.4" />
+      <path d="M118 228H146" stroke="#8D98A3" strokeWidth="1.4" />
+      <path d="M123 213V221M123 234V246" stroke="#8D98A3" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="140" cy="214" r="2.4" fill={now.fridge > 0 ? 'var(--pic-fridge)' : '#C3CBD2'} />
+
+      {/* Laundry: dryer */}
+      <rect x="186" y="206" width="42" height="62" rx="4" fill="#F7F9FA" stroke="#8D98A3" strokeWidth="1.4" />
+      <path d="M186 219H228" stroke="#8D98A3" strokeWidth="1.2" />
+      <circle cx="207" cy="242" r="14" fill="#2C3645" stroke="#8D98A3" strokeWidth="2.4" />
+      <g {...stylex.props(now.dryer > 0 && s.tumble)}>
+        <path d="M197 244Q202 234 209 240T217 243Q214 252 207 252T197 244Z" fill={now.dryer > 0 ? 'var(--pic-dryer)' : '#5C6675'} />
+      </g>
+
+      {/* Heat pump */}
+      <rect x="16" y="236" width="42" height="32" rx="3" fill="#EDF0F2" stroke="#8D98A3" strokeWidth="1.4" />
+      <circle cx="37" cy="252" r="11.5" fill="#39424F" />
+      <g {...stylex.props(now.heat > 0 && s.spin)}>
+        {[0, 120, 240].map(turn => (
+          <path
+            key={turn}
+            d="M37 252Q32 245 37 242Q43 244 37 252Z"
+            transform={`rotate(${turn} 37 252)`}
+            fill={now.heat > 0 ? 'var(--pic-heat)' : '#8D98A3'}
+          />
+        ))}
+      </g>
+
+      {/* Car */}
+      <ellipse cx="312" cy="268" rx="44" ry="3.5" fill="#000" opacity="0.2" />
       <path
-        d="M25.6 8.2 22.8 9c.3-1-.1-2-1.1-2.8-1.3-1-3.2-1.6-5.2-1.6-6 0-11 4.4-11.7 10.2-.3 2.6.5 5 2.1 6.9L2.6 25h9.9c6.1 0 11.1-4.5 11.8-10.4.2-1.6 0-3.1-.5-4.5l1.8-1.9Z"
-        fill="var(--color-text-primary)"
+        d="M272 258Q270 244 282 242L292 228Q295 224 301 224H322Q328 224 332 229L341 241Q353 243 353 253V260Q353 263 349 263H276Q272 263 272 258Z"
+        fill="#C94B3E"
       />
-      {/* Wing = one pulse waveform, 4 segments (flat · up · down · flat). */}
-      <path
-        d="M6.8 15.2h3l1.7-4.2 2.5 7 1.8-4.4h3.4"
-        stroke={BRAND_ACCENT}
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M289 241L297 230H309V241ZM313 230H322L332 241H313Z" fill="#253041" />
+      <path d="M348 249H353V253H346Z" fill="#FFE9A8" />
+      {[290, 335].map(cx => (
+        <g key={cx}>
+          <circle cx={cx} cy="262" r="8" fill="#1D222B" />
+          <circle cx={cx} cy="262" r="3.4" fill="#9AA5B1" />
+        </g>
+      ))}
+
+      <rect x="264" y="222" width="12" height="20" rx="3" fill="#F7F9FA" stroke="#8D98A3" strokeWidth="1.2" />
+      {(Object.keys(CABLES) as Load[]).map(id => (
+        <Cable key={id} id={id} watts={now[id]} />
+      ))}
+      <rect x="86" y="208" width="20" height="40" rx="4" fill="#DDE3E8" stroke="#56616D" strokeWidth="1.4" />
+      <circle cx="96" cy="220" r="6.5" fill="#FFFFFF" stroke="#56616D" strokeWidth="1.2" />
+      <path d="M97 215L93 221H96L95 225L99 219H96Z" fill="#E08A00" />
+      <path d="M91 232H101M91 236H101M91 240H98" stroke="#56616D" strokeWidth="1.2" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// LIVE DIAL METER — 240° arc gauge. Layers bottom→top: REST_FILL track,
-// BRAND fill arc (pathLength 240, dasharray = sweep°, eased 400ms), the
-// peak-hold ghost tick (3×18, 40% → decays to 20% opacity 2 s after the
-// needle drops below it; static under reduced motion), the needle
-// (transform rotate, eased 400ms), hub. HTML center readout overlays. The
-// dial is role='img' with a computed label — the toastDock announces.
-// ---------------------------------------------------------------------------
+// ============= CHART =============
 
-interface LiveDialMeterProps {
-  watts: number;
-  peakWatts: number;
-  peakLabel: string;
-  mode: 'live' | 'pinned';
-  cursorLabel: string;
-  reducedMotion: boolean;
-}
+const CHART = {width: 350, height: 132, max: 17};
 
-function LiveDialMeter({watts, peakWatts, peakLabel, mode, cursorLabel, reducedMotion}: LiveDialMeterProps) {
-  const sweepDeg = ((Math.min(watts, DIAL_MAX_WATTS) / DIAL_MAX_WATTS) * GAUGE_SWEEP).toFixed(2);
-  const needleDeg = dialDeg(watts);
-  const ghostDeg = dialDeg(peakWatts);
-  const needleBelowPeak = watts < peakWatts;
-  // Reduced motion: decay removed entirely — static 40% marker persists.
-  const ghostOpacity = reducedMotion ? 0.4 : needleBelowPeak ? 0.2 : 0.4;
-  return (
-    <div style={styles.dialSvgWrap}>
-      <svg
-        style={styles.dialSvg}
-        viewBox="0 0 260 200"
-        role="img"
-        aria-label={`Whole-home load ${fmtKw(watts)} kilowatts, ${mode === 'live' ? 'live at' : 'pinned to'} ${cursorLabel}. ${peakLabel}.`}>
-        {/* Track — meaningful rest fill (headroom to 18 kW): REST_FILL pair
-            ≥3:1 vs the card in both schemes (math at the const). */}
-        <path d={DIAL_TRACK_D} stroke={REST_FILL} strokeWidth={14} strokeLinecap="round" fill="none" />
-        {/* Fill arc — dasharray over pathLength 240 = degrees drawn. */}
-        <path
-          d={DIAL_TRACK_D}
-          pathLength={GAUGE_SWEEP}
-          stroke={BRAND_ACCENT}
-          strokeWidth={14}
-          strokeLinecap="round"
-          fill="none"
-          className="wtl-arc"
-          strokeDasharray={`${sweepDeg} ${GAUGE_SWEEP}`}
-        />
-        {/* Peak-hold ghost — 3×18 tick spanning the ring band, rendered
-            BEHIND the needle so t12's coincidence never z-fights. */}
-        <g
-          className="wtl-ghost"
-          style={{
-            opacity: ghostOpacity,
-            transform: `rotate(${ghostDeg}deg)`,
-            transformOrigin: `${DIAL_CX}px ${DIAL_CY}px`,
-            transformBox: 'view-box',
-          }}>
-          <rect x={DIAL_CX - 1.5} y={DIAL_CY - DIAL_R - 9} width={3} height={18} rx={1.5} fill="var(--color-text-primary)" />
-        </g>
-        {/* Needle — eased 400ms cubic-bezier(0.22,1,0.36,1) between ticks;
-            instant under reduced motion (CSS media guard). */}
-        <g
-          className="wtl-needle"
-          style={{
-            transform: `rotate(${needleDeg}deg)`,
-            transformOrigin: `${DIAL_CX}px ${DIAL_CY}px`,
-            transformBox: 'view-box',
-          }}>
-          {/* Outer pointer segment (r 62→96) — stops well short of the
-              center so the 44px readout stays unobstructed. */}
-          <line
-            x1={DIAL_CX}
-            y1={DIAL_CY - 62}
-            x2={DIAL_CX}
-            y2={DIAL_CY - DIAL_R + 14}
-            stroke="var(--color-text-primary)"
-            strokeWidth={3}
-            strokeLinecap="round"
-          />
-        </g>
-        {/* 0 / 18 kW range labels at the arc ends. */}
-        <text x={35} y={196} textAnchor="middle" fontSize={11} fontWeight={500} fill="var(--color-text-secondary)">
-          0
-        </text>
-        <text x={225} y={196} textAnchor="middle" fontSize={11} fontWeight={500} fill="var(--color-text-secondary)">
-          18 kW
-        </text>
-      </svg>
-      <div style={styles.dialReadout} aria-hidden>
-        <span style={styles.dialKwRow}>
-          <span style={styles.dialKw}>{fmtKw(watts)}</span>
-          <span style={styles.dialUnit}>kW</span>
-        </span>
-        <span style={styles.dialCaption}>{peakLabel}</span>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// APPLIANCE STREAM BARS — five 60px rows sorted by current watts desc,
-// stable tiebreak by APPLIANCES index (the only equal values are 0 W).
-// FLIP: row pitch is exactly 61px (60 row + 1 divider), so prior offsets
-// are arithmetic — apply inverted translateY, then release into a 300ms
-// transform-only transition (instant under reduced motion). Bar width % =
-// watts/7200 (≈px of the ~270px text column at 390); 0 W renders a 2px
-// stub + 'Idle' meta. Rows are real buttons announcing '<name>: <watts> W'
-// through the single toastDock.
-// ---------------------------------------------------------------------------
-
-const ROW_PITCH = 61;
-
-interface ApplianceStreamBarsProps {
-  cursor: number;
-  reducedMotion: boolean;
-  onAnnounce: (text: string) => void;
-}
-
-function ApplianceStreamBars({cursor, reducedMotion, onAnnounce}: ApplianceStreamBarsProps) {
-  const ranked = APPLIANCES.map((appliance, index) => ({
-    appliance,
-    index,
-    watts: WATTS_BY_TICK[appliance.id][cursor],
-  })).sort((a, b) => b.watts - a.watts || a.index - b.index);
-
-  const rowRefs = useRef<Map<ApplianceId, HTMLDivElement>>(new Map());
-  const prevOrderRef = useRef<ApplianceId[]>(ranked.map(r => r.appliance.id));
-
-  useLayoutEffect(() => {
-    const prevOrder = prevOrderRef.current;
-    const nextOrder = ranked.map(r => r.appliance.id);
-    prevOrderRef.current = nextOrder;
-    if (reducedMotion) return;
-    nextOrder.forEach((id, newIndex) => {
-      const prevIndex = prevOrder.indexOf(id);
-      if (prevIndex === -1 || prevIndex === newIndex) return;
-      const el = rowRefs.current.get(id);
-      if (el == null) return;
-      const delta = (prevIndex - newIndex) * ROW_PITCH;
-      el.style.transition = 'none';
-      el.style.transform = `translateY(${delta}px)`;
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          el.style.transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
-          el.style.transform = '';
-        });
-      });
-    });
+function stackPaths() {
+  const base = Array.from({length: LAST + 1}, () => 0);
+  return STACK.map(id => {
+    const low = [...base];
+    WATTS[id].forEach((watts, i) => (base[i] += watts / 1000));
+    const y = (kw: number) => (CHART.height - (kw / CHART.max) * CHART.height).toFixed(1);
+    const x = (i: number) => ((i / LAST) * CHART.width).toFixed(1);
+    const up = base.map((kw, i) => `${i === 0 ? 'M' : 'L'}${x(i)} ${y(kw)}`).join('');
+    const down = low
+      .map((kw, i) => `L${x(i)} ${y(kw)}`)
+      .reverse()
+      .join('');
+    return {id, d: `${up}${down}Z`};
   });
-
-  return (
-    <div style={styles.listCard}>
-      {ranked.map(({appliance, watts}, rank) => (
-        <div
-          key={appliance.id}
-          className="wtl-flip"
-          ref={el => {
-            if (el != null) rowRefs.current.set(appliance.id, el);
-            else rowRefs.current.delete(appliance.id);
-          }}
-          style={{position: 'relative', background: 'var(--color-background-card)'}}>
-          <button
-            type="button"
-            className="wtl-btn wtl-focusable"
-            style={styles.applianceRow}
-            aria-label={appliance.name}
-            onClick={() =>
-              onAnnounce(
-                watts === 0 ? `${appliance.name}: idle` : `${appliance.name}: ${fmtWatts(watts)} W`,
-              )
-            }>
-            <span style={styles.iconTile} aria-hidden>
-              <Icon icon={appliance.icon} size="md" color="inherit" />
-            </span>
-            <span style={styles.appText}>
-              <span style={styles.appName}>{appliance.name}</span>
-              <span style={styles.barTrack} aria-hidden>
-                {watts === 0 ? (
-                  <span style={styles.barStub} />
-                ) : (
-                  <span
-                    style={{
-                      ...styles.barFill,
-                      width: `${Math.min(100, (watts / BAR_MAX_WATTS) * 100)}%`,
-                    }}
-                  />
-                )}
-              </span>
-            </span>
-            {watts === 0 ? (
-              <span style={styles.appIdle}>Idle</span>
-            ) : (
-              <span style={styles.appWatts}>{fmtWatts(watts)} W</span>
-            )}
-          </button>
-          {rank < ranked.length - 1 ? <div style={styles.rowDividerDeep} /> : null}
-        </div>
-      ))}
-    </div>
-  );
 }
+const PATHS = stackPaths();
 
-// ---------------------------------------------------------------------------
-// TIME SCRUB STRIP — 19-point sparkline (SVG width 100%, height 96,
-// preserveAspectRatio none, non-scaling strokes), draggable 2px playhead
-// whose 44×44 thumb IS a keyboard slider (role slider, ArrowLeft/Right one
-// tick, Home → tick 0, End → return to live). Pointer maps clientX to the
-// nearest tick. The visible button path lives directly below: 'Jump to
-// time' (always) + 'Return to Live' (pinned only).
-// ---------------------------------------------------------------------------
-
-// Sparkline geometry: viewBox 0 0 180 96, x = t×10, y = 92 − total/18000×88.
-const SPARK_POINTS = TOTAL_BY_TICK.map((total, t) => {
-  const x = t * 10;
-  const y = 92 - (total / DIAL_MAX_WATTS) * 88;
-  return `${x},${y.toFixed(1)}`;
-}).join(' ');
-
-interface TimeScrubStripProps {
-  cursor: number;
-  mode: 'live' | 'pinned';
-  onScrubTo: (tick: number, announce: boolean) => void;
-  onReturnToLive: () => void;
-  onOpenJumpSheet: (opener: HTMLElement) => void;
-}
-
-function TimeScrubStrip({cursor, mode, onScrubTo, onReturnToLive, onOpenJumpSheet}: TimeScrubStripProps) {
-  const stripRef = useRef<HTMLDivElement | null>(null);
-  const draggingRef = useRef(false);
-
-  const tickFromClientX = (clientX: number): number => {
-    const rect = stripRef.current?.getBoundingClientRect();
-    if (rect == null || rect.width === 0) return cursor;
-    const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    return Math.round(frac * LIVE_TICK);
+/** The last three hours, stacked. Drag anywhere on it to go to that minute. */
+function Scrubber({tick, onChange}: {tick: number; onChange: (tick: number) => void}) {
+  const box = useRef<HTMLDivElement>(null);
+  const pick = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = box.current?.getBoundingClientRect();
+    if (!rect) return;
+    const share = (event.clientX - rect.left) / rect.width;
+    onChange(Math.min(LAST, Math.max(0, Math.round(share * LAST))));
   };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    draggingRef.current = true;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    onScrubTo(tickFromClientX(event.clientX), false);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
-    onScrubTo(tickFromClientX(event.clientX), false);
-  };
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
-    draggingRef.current = false;
-    // Announce only on settle — never per move (a11y plan).
-    onScrubTo(tickFromClientX(event.clientX), true);
-  };
-
-  const onThumbKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      onScrubTo(Math.max(0, cursor - 1), false);
-    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      onScrubTo(Math.min(LIVE_TICK, cursor + 1), false);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      onScrubTo(0, true);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      onReturnToLive();
-    }
-  };
-
-  const pct = (cursor / LIVE_TICK) * 100;
-  return (
-    <div style={{...styles.listCard, ...styles.scrubCard}}>
-      <div
-        ref={stripRef}
-        style={styles.scrubStrip}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}>
-        <svg style={styles.sparkSvg} viewBox="0 0 180 96" preserveAspectRatio="none" aria-hidden>
-          <polyline
-            points={SPARK_POINTS}
-            fill="none"
-            stroke="var(--color-text-secondary)"
-            strokeWidth={1.5}
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
-        <div style={{...styles.playhead, left: `${pct}%`}} aria-hidden />
-        <button
-          type="button"
-          className="wtl-btn wtl-focusable"
-          style={{...styles.playheadHit, left: `${pct}%`}}
-          role="slider"
-          aria-label="Playback time"
-          aria-valuemin={0}
-          aria-valuemax={LIVE_TICK}
-          aria-valuenow={cursor}
-          aria-valuetext={`${TICK_LABELS[cursor]}${mode === 'live' ? ' (live)' : ''}`}
-          onKeyDown={onThumbKeyDown}>
-          <span style={styles.playheadThumb} aria-hidden />
-        </button>
-      </div>
-      <div style={styles.axisRow} aria-hidden>
-        <span style={styles.axisLabel}>4 PM</span>
-        <span style={styles.axisLabel}>5 PM</span>
-        <span style={styles.axisLabel}>6 PM</span>
-        <span style={styles.axisLabel}>7 PM</span>
-      </div>
-      <div style={styles.scrubBtnRow}>
-        <button
-          type="button"
-          className="wtl-btn wtl-focusable"
-          style={styles.jumpBtn}
-          onClick={event => onOpenJumpSheet(event.currentTarget)}>
-          Jump to time
-        </button>
-        {mode === 'pinned' ? (
-          <button type="button" className="wtl-btn wtl-focusable" style={styles.liveBtn} onClick={onReturnToLive}>
-            Return to Live
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// JUMP TO TIME SHEET — two detents (medium 55% / large calc(100% − 56px));
-// 24px grabber zone whose 36×5 pill is a REAL button toggling detents;
-// 52px header + 44×44 X; content is the one legal inner scroller: a
-// snap-scroll list of 19 flat 44px rows (every row directly tappable — NOT
-// an OS drum-roll clone), a 44px center highlight band marking the
-// selection; sticky 48px confirm footer whose label tracks the selection.
-// Spacers of (H−44)/2 make scrollTop = index×44 hold at BOTH detents, so a
-// detent toggle re-centers losslessly.
-// ---------------------------------------------------------------------------
-
-interface JumpToTimeSheetProps {
-  detent: 'medium' | 'large';
-  selection: number;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  onDetentToggle: () => void;
-  onSelect: (tick: number) => void;
-  onConfirm: () => void;
-  onClose: () => void;
-}
-
-function JumpToTimeSheet({detent, selection, sheetRef, onDetentToggle, onSelect, onConfirm, onClose}: JumpToTimeSheetProps) {
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const listHeight = useElementHeight(listRef);
-  const spacer = Math.max(0, (listHeight - 44) / 2);
-  const didCenterRef = useRef(false);
-
-  // Center the current selection once the scroller has a measured height;
-  // re-run on detent change (scrollTop = index×44 is height-independent,
-  // but the browser may clamp during the resize).
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (list == null || listHeight === 0) return;
-    if (!didCenterRef.current) {
-      didCenterRef.current = true;
-    }
-    list.scrollTop = selection * 44;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listHeight, detent]);
-
-  const onScroll = (event: ReactUIEvent<HTMLDivElement>) => {
-    const idx = Math.min(LIVE_TICK, Math.max(0, Math.round(event.currentTarget.scrollTop / 44)));
-    if (idx !== selection) onSelect(idx);
-  };
-
-  const confirmLabel =
-    selection === LIVE_TICK ? `Go live · ${TICK_LABELS[LIVE_TICK]}` : `Pin to ${TICK_LABELS[selection]}`;
-
+  const place = (tick / LAST) * 100;
   return (
     <div
-      ref={sheetRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="wtl-jump-title"
-      tabIndex={-1}
-      className="wtl-sheet-in"
-      onKeyDown={event => trapTabKey(event, sheetRef.current)}
-      style={{
-        ...styles.sheet,
-        height: detent === 'medium' ? '55%' : 'calc(100% - 56px)',
-      }}>
-      <button
-        type="button"
-        className="wtl-btn wtl-focusable"
-        style={styles.grabberZone}
-        aria-label="Resize sheet"
-        onClick={onDetentToggle}>
-        <span style={styles.grabberPill} aria-hidden />
-      </button>
-      <div style={styles.sheetHeader}>
-        <span aria-hidden />
-        <h2 id="wtl-jump-title" style={styles.sheetTitle}>
-          Jump to time
-        </h2>
-        <button type="button" className="wtl-btn wtl-focusable" style={styles.iconBtn} aria-label="Close sheet" onClick={onClose}>
-          <Icon icon={XIcon} size="md" color="inherit" />
-        </button>
-      </div>
-      <div style={styles.sheetListWrap}>
-        <div style={styles.sheetBand} aria-hidden />
-        <div ref={listRef} style={styles.sheetList} onScroll={onScroll}>
-          <div style={{height: spacer}} aria-hidden />
-          {TICK_LABELS.map((label, tick) => (
-            <button
-              key={label}
-              type="button"
-              className="wtl-btn wtl-focusable"
-              style={tick === selection ? {...styles.timeRow, ...styles.timeRowSelected} : styles.timeRow}
-              aria-pressed={tick === selection}
-              onClick={() => {
-                onSelect(tick);
-                listRef.current?.scrollTo({top: tick * 44});
-              }}>
-              {label}
-              {tick === LIVE_TICK ? ' · Live' : ''}
-            </button>
-          ))}
-          <div style={{height: spacer}} aria-hidden />
-        </div>
-      </div>
-      <div style={styles.sheetFooter}>
-        <button type="button" className="wtl-btn wtl-focusable" style={styles.confirmBtn} onClick={onConfirm}>
-          {confirmLabel}
-        </button>
-      </div>
+      ref={box}
+      role="slider"
+      tabIndex={0}
+      aria-label="Time"
+      aria-valuemin={0}
+      aria-valuemax={LAST}
+      aria-valuenow={tick}
+      aria-valuetext={`${clock(tick)}, ${say(sum(wattsAt(tick, false)))}`}
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        pick(event);
+      }}
+      onPointerMove={event => {
+        if (event.buttons > 0) pick(event);
+      }}
+      onKeyDown={event => {
+        const step = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 6, PageDown: -6}[event.key];
+        if (event.key === 'Home') onChange(0);
+        else if (event.key === 'End') onChange(LAST);
+        else if (step) onChange(Math.min(LAST, Math.max(0, tick + step)));
+        else return;
+        event.preventDefault();
+      }}
+      {...stylex.props(s.scrubber)}>
+      <svg viewBox={`0 0 ${CHART.width} ${CHART.height}`} preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.chart)}>
+        {PATHS.map(path => (
+          <path key={path.id} d={path.d} fill={`var(--${path.id})`} stroke="var(--canvas)" strokeWidth="1" />
+        ))}
+        <rect
+          x={(tick / LAST) * CHART.width}
+          y="0"
+          width={CHART.width - (tick / LAST) * CHART.width}
+          height={CHART.height}
+          fill="var(--canvas)"
+          opacity="0.72"
+        />
+      </svg>
+      <span {...stylex.props(s.playhead)} style={{insetInlineStart: `${place}%`}}>
+        <span {...stylex.props(s.grip)} />
+      </span>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// SETTINGS SWITCH ROW — the ENTIRE 44px row is the role='switch' button
-// (inputControls contract); 51×31 track, 27px thumb travelling 20px. ON
-// track = BRAND_ACCENT; OFF track = REST_FILL (interactive boundary at
-// rest → ≥3:1 vs the card per the amendment, NOT the foundations' 14%
-// alpha wash — math at the const).
-// ---------------------------------------------------------------------------
+// ============= STYLES =============
 
-interface SwitchRowProps {
-  label: string;
-  checked: boolean;
-  onToggle: () => void;
-}
+const PALETTE = {
+  '--canvas': 'light-dark(#FFFFFF, #0F1218)',
+  '--color-background-body': 'light-dark(#EDF0F3, #07090D)',
+  '--color-background-muted': 'light-dark(rgba(20,30,40,.06), rgba(255,255,255,.1))',
+  '--color-accent': 'light-dark(#1F5FBF, #8AB8FF)',
+  '--color-text-accent': 'light-dark(#1F5FBF, #8AB8FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #04152F)',
+  '--car': 'light-dark(#2F6FDB, #5E9BFF)',
+  '--heat': 'light-dark(#E4572E, #FF7F57)',
+  '--dryer': 'light-dark(#D99A00, #F2BC3B)',
+  '--fridge': 'light-dark(#0E9C8A, #35CDB8)',
+  '--rest': 'light-dark(#8A94A3, #77839A)',
+  '--pic-car': '#3F86FF',
+  '--pic-heat': '#FF6A3D',
+  '--pic-dryer': '#FFB800',
+  '--pic-fridge': '#19BFA9',
+  '--pic-rest': '#FFFFFF',
+  '--live': 'light-dark(#177A3D, #5FD98A)',
+} as unknown as CSSProperties;
 
-function SwitchRow({label, checked, onToggle}: SwitchRowProps) {
-  return (
-    <button
-      type="button"
-      className="wtl-btn wtl-focusable"
-      style={styles.utilityRow}
-      role="switch"
-      aria-checked={checked}
-      onClick={onToggle}>
-      <span style={styles.utilLabel}>{label}</span>
-      <span
-        style={{...styles.switchTrack, background: checked ? BRAND_ACCENT : REST_FILL}}
-        aria-hidden>
-        <span
-          style={{
-            ...styles.switchThumb,
-            transform: checked ? 'translateX(20px)' : undefined,
-          }}
-        />
-      </span>
-    </button>
-  );
-}
+const spin = stylex.keyframes({to: {transform: 'rotate(360deg)'}});
+const flow = stylex.keyframes({to: {strokeDashoffset: '-72px'}});
 
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — MeterClockStore. mode + cursor drive EVERY time-coupled
-// surface (dial, bars, ticker, subtitle, pill, Usage 'Today' row); sweep is
-// the only interval and it is user-initiated, terminates deterministically
-// at tick 18, and never runs ambiently in live mode.
-// ---------------------------------------------------------------------------
-
-type TabId = 'meter' | 'usage' | 'devices' | 'settings';
-
-interface MeterState {
-  mode: 'live' | 'pinned';
-  cursor: number; // 0–18
-  sweeping: boolean;
-  peakHoldWatts: number;
-  peakHoldLabel: string;
-  sheetOpen: boolean;
-  sheetDetent: 'medium' | 'large';
-  sheetSelection: number;
-  activeTab: TabId;
-  tabState: {
-    usage: {selectedDay: string | null};
-    devices: {selectedId: ApplianceId | null};
-    settings: {alerts: boolean};
-  };
-  toast: {seq: number; text: string} | null;
-}
-
-const INITIAL_STATE: MeterState = {
-  mode: 'live',
-  cursor: LIVE_TICK,
-  sweeping: false,
-  peakHoldWatts: INITIAL_PEAK.watts,
-  peakHoldLabel: INITIAL_PEAK.label,
-  sheetOpen: false,
-  sheetDetent: 'medium',
-  sheetSelection: LIVE_TICK,
-  activeTab: 'meter',
-  tabState: {
-    usage: {selectedDay: null},
-    devices: {selectedId: null},
-    settings: {alerts: true},
+const shell = stylex.create({
+  page: {
+    display: 'flex',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
   },
-  toast: null,
-};
+  phone: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    width: '100%',
+    maxWidth: '430px',
+    height: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--canvas)',
+    borderInlineWidth: {default: '0px', '@media (min-width: 640px)': '1px'},
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--color-border)',
+  },
+  header: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: '10px',
+    minHeight: '56px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '10px',
+    paddingBlockStart: 'max(4px, env(safe-area-inset-top))',
+  },
+  scroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  brand: {margin: 0, fontSize: '20px', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.015em'},
+  section: {margin: 0, fontSize: '19px', lineHeight: '25px', fontWeight: 700, letterSpacing: '-0.01em'},
+  strong: {margin: 0, fontSize: '16px', lineHeight: '22px', fontWeight: 600},
+  note: {margin: 0, fontSize: '14px', lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    touchAction: 'manipulation',
+  },
+});
 
-const TABS: Array<{id: TabId; label: string; icon: typeof GaugeIcon}> = [
-  {id: 'meter', label: 'Meter', icon: GaugeIcon},
-  {id: 'usage', label: 'Usage', icon: BarChart3Icon},
-  {id: 'devices', label: 'Devices', icon: PlugIcon},
-  {id: 'settings', label: 'Settings', icon: SettingsIcon},
-];
+const s = stylex.create({
+  time: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '7px',
+    paddingInlineEnd: '10px',
+    fontSize: '15px',
+    lineHeight: '20px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  back: {height: '44px', marginInlineEnd: '8px'},
+  dot: {width: '9px', height: '9px', borderRadius: '50%', backgroundColor: 'var(--live)'},
+  house: {display: 'block', width: '100%', height: 'auto'},
+  flow: {
+    animationName: {default: flow, '@media (prefers-reduced-motion: reduce)': 'none'},
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+  },
+  spin: {
+    transformOrigin: '37px 252px',
+    animationName: {default: spin, '@media (prefers-reduced-motion: reduce)': 'none'},
+    animationDuration: '900ms',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+  },
+  tumble: {
+    transformOrigin: '207px 242px',
+    animationName: {default: spin, '@media (prefers-reduced-motion: reduce)': 'none'},
+    animationDuration: '1700ms',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+  },
+  now: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingInline: '20px',
+    paddingBlockStart: '14px',
+  },
+  kw: {
+    margin: 0,
+    fontSize: '56px',
+    lineHeight: '58px',
+    fontWeight: 700,
+    letterSpacing: '-0.04em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  unit: {marginInlineStart: '6px', fontSize: '22px', fontWeight: 600, letterSpacing: 0, color: 'var(--color-text-secondary)'},
+  cost: {paddingBlockEnd: '7px', textAlign: 'end'},
+  costSum: {fontSize: '20px', lineHeight: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  scrubber: {
+    position: 'relative',
+    marginInline: '20px',
+    marginBlockStart: '12px',
+    cursor: 'ew-resize',
+    touchAction: 'pan-y',
+    borderRadius: '4px',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '6px',
+  },
+  chart: {display: 'block', width: '100%', height: '104px'},
+  playhead: {
+    position: 'absolute',
+    insetBlock: '-2px',
+    width: '2px',
+    marginInlineStart: '-1px',
+    backgroundColor: 'var(--color-text-primary)',
+    pointerEvents: 'none',
+  },
+  grip: {
+    position: 'absolute',
+    insetBlockEnd: '-10px',
+    insetInlineStart: '-10px',
+    width: '22px',
+    height: '22px',
+    borderRadius: '50%',
+    borderWidth: '3px',
+    borderStyle: 'solid',
+    borderColor: 'var(--color-text-primary)',
+    backgroundColor: 'var(--canvas)',
+    boxSizing: 'border-box',
+  },
+  axis: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    paddingInline: '20px',
+    paddingBlockStart: '14px',
+    paddingBlockEnd: '6px',
+    fontSize: '13px',
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  list: {margin: 0, paddingInline: '20px', listStyleType: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '24px 1fr auto',
+    alignItems: 'center',
+    columnGap: '14px',
+    minHeight: '60px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--canvas)',
+  },
+  off: {color: 'var(--color-text-secondary)'},
+  bar: {
+    height: '6px',
+    marginBlockStart: '5px',
+    borderRadius: '3px',
+    transformOrigin: 'left',
+    transitionProperty: 'width',
+    transitionDuration: {default: '320ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  watts: {fontSize: '16px', lineHeight: '22px', fontWeight: 600, textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  heading: {paddingInline: '20px', paddingBlockStart: '26px', paddingBlockEnd: '8px'},
+  tip: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '14px',
+    marginInline: '20px',
+    marginBlockStart: '18px',
+    paddingBlock: '16px',
+    paddingInline: '18px',
+    borderRadius: '20px',
+    cursor: 'pointer',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  change: {
+    display: 'grid',
+    gridTemplateColumns: '72px 1fr auto',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: '48px',
+    fontSize: '15px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  end: {height: '28px'},
+});
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-export default function MobileHomeEnergyMeterTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+export default function MobileHomeEnergyMeter() {
+  const [tick, setTick] = useState(LAST);
+  const [isDelayed, setIsDelayed] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const isLive = tick === LAST;
+  const now = wattsAt(tick, isDelayed);
+  const total = sum(now);
+  const ranked = [...LOADS].sort((a, b) => now[b.id] - now[a.id]);
 
-  const [state, setState] = useState<MeterState>(INITIAL_STATE);
-  const update = useCallback((patch: Partial<MeterState>) => {
-    setState(prev => ({...prev, ...patch}));
-  }, []);
-  const updateTab = useCallback(
-    <K extends TabId & keyof MeterState['tabState']>(id: K, patch: Partial<MeterState['tabState'][K]>) => {
-      setState(prev => ({
-        ...prev,
-        tabState: {...prev.tabState, [id]: {...prev.tabState[id], ...patch}},
-      }));
-    },
-    [],
-  );
-
-  const toastSeqRef = useRef(0);
-  const toastPatch = (text: string) => {
-    toastSeqRef.current += 1;
-    return {toast: {seq: toastSeqRef.current, text}};
-  };
-  const announce = (text: string) => update(toastPatch(text));
-
-  // Focus plumbing — the sheet restores its opener on every close path.
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheetOpenerRef = useRef<HTMLElement | null>(null);
-
-  // Derived — every consumer reads the same cursor.
-  const watts = TOTAL_BY_TICK[state.cursor];
-  const cursorLabel = TICK_LABELS[state.cursor];
-  const costCents = costCentsAt(state.cursor);
-  const kwhCum = kwhCumAt(state.cursor);
-  const subtitle = state.mode === 'live' ? `Live · ${cursorLabel}` : `Pinned · ${cursorLabel}`;
-  const weekTotal = USAGE_FIXED_SUM + kwhCum;
-
-  // SCRUB — one patch moves the whole surface (dial, bars, ticker, navBar
-  // subtitle, LivePill). Announce only on settle, never per move/keystroke.
-  const scrubTo = (tick: number, announceSettle: boolean) => {
-    setState(prev => {
-      const next: MeterState = {
-        ...prev,
-        sweeping: false,
-        cursor: tick,
-        mode: tick === LIVE_TICK ? 'live' : 'pinned',
-        peakHoldWatts: Math.max(prev.peakHoldWatts, TOTAL_BY_TICK[tick]),
-        peakHoldLabel:
-          TOTAL_BY_TICK[tick] > prev.peakHoldWatts
-            ? `Peak ${fmtKw(TOTAL_BY_TICK[tick])} kW · ${TICK_LABELS[tick]}`
-            : prev.peakHoldLabel,
-      };
-      if (announceSettle) {
-        toastSeqRef.current += 1;
-        next.toast = {
-          seq: toastSeqRef.current,
-          text: tick === LIVE_TICK ? `Back to live · ${TICK_LABELS[LIVE_TICK]}` : `Pinned to ${TICK_LABELS[tick]}`,
-        };
-      }
-      return next;
-    });
-  };
-
-  // RETURN TO LIVE — deterministic catch-up sweep, 60 ms/tick (≤ ~1.1 s
-  // from t0), user-initiated, self-terminating at tick 18. The peak hold
-  // resets to the departure tick and re-accumulates through the sweep.
-  // Under reduced motion the sweep is a single jump and the toast alone
-  // narrates (peak = max over the skipped range, same arithmetic).
-  const returnToLive = () => {
-    setState(prev => {
-      if (prev.cursor === LIVE_TICK && prev.mode === 'live') {
-        toastSeqRef.current += 1;
-        return {...prev, toast: {seq: toastSeqRef.current, text: `Live · ${TICK_LABELS[LIVE_TICK]}`}};
-      }
-      if (reducedMotion) {
-        let peak = TOTAL_BY_TICK[prev.cursor];
-        let peakTick = prev.cursor;
-        for (let t = prev.cursor + 1; t <= LIVE_TICK; t++) {
-          if (TOTAL_BY_TICK[t] > peak) {
-            peak = TOTAL_BY_TICK[t];
-            peakTick = t;
-          }
-        }
-        toastSeqRef.current += 1;
-        return {
-          ...prev,
-          mode: 'live',
-          cursor: LIVE_TICK,
-          sweeping: false,
-          peakHoldWatts: peak,
-          peakHoldLabel: `Peak ${fmtKw(peak)} kW · ${TICK_LABELS[peakTick]}`,
-          toast: {seq: toastSeqRef.current, text: `Back to live · ${TICK_LABELS[LIVE_TICK]}`},
-        };
-      }
-      return {
-        ...prev,
-        sweeping: true,
-        peakHoldWatts: TOTAL_BY_TICK[prev.cursor],
-        peakHoldLabel: `Peak ${fmtKw(TOTAL_BY_TICK[prev.cursor])} kW · ${TICK_LABELS[prev.cursor]}`,
-      };
-    });
-  };
-
-  // The sweep interval — mounted only while sweeping; cleared on unmount.
+  // Coming back to live replays what was missed instead of jumping over it.
   useEffect(() => {
-    if (!state.sweeping) return undefined;
-    const id = setInterval(() => {
-      setState(prev => {
-        if (!prev.sweeping) return prev;
-        const next = Math.min(LIVE_TICK, prev.cursor + 1);
-        const nextWatts = TOTAL_BY_TICK[next];
-        const peaked = nextWatts > prev.peakHoldWatts;
-        const base = {
-          ...prev,
-          cursor: next,
-          peakHoldWatts: peaked ? nextWatts : prev.peakHoldWatts,
-          peakHoldLabel: peaked ? `Peak ${fmtKw(nextWatts)} kW · ${TICK_LABELS[next]}` : prev.peakHoldLabel,
-        };
-        if (next >= LIVE_TICK) {
-          toastSeqRef.current += 1;
-          return {
-            ...base,
-            mode: 'live' as const,
-            sweeping: false,
-            toast: {seq: toastSeqRef.current, text: `Back to live · ${TICK_LABELS[LIVE_TICK]}`},
-          };
-        }
-        return base;
-      });
-    }, 60);
-    return () => clearInterval(id);
-  }, [state.sweeping]);
-
-  // SHEET lifecycle — focus in with preventScroll (a plain .focus() would
-  // scroll-reveal the animating sheet inside the locked overflow-hidden
-  // column and beach it mid-screen — foundations amendment), restore to
-  // the opener on every close path.
-  const openJumpSheet = (opener: HTMLElement) => {
-    sheetOpenerRef.current = opener;
-    update({sheetOpen: true, sheetDetent: 'medium', sheetSelection: state.cursor});
-  };
-  const closeSheet = () => {
-    update({sheetOpen: false});
-    sheetOpenerRef.current?.focus();
-  };
-  const confirmSheet = () => {
-    const sel = state.sheetSelection;
-    setState(prev => ({
-      ...prev,
-      sheetOpen: false,
-      sweeping: false,
-      cursor: sel,
-      mode: sel === LIVE_TICK ? 'live' : 'pinned',
-      peakHoldWatts: Math.max(prev.peakHoldWatts, TOTAL_BY_TICK[sel]),
-      ...toastPatch(
-        sel === LIVE_TICK ? `Back to live · ${TICK_LABELS[LIVE_TICK]}` : `Pinned to ${TICK_LABELS[sel]}`,
-      ),
-    }));
-    sheetOpenerRef.current?.focus();
-  };
-  useEffect(() => {
-    if (state.sheetOpen) sheetRef.current?.focus({preventScroll: true});
-  }, [state.sheetOpen]);
-  // Escape closes the topmost overlay only — the sheet is the sole overlay.
-  useEffect(() => {
-    if (!state.sheetOpen) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeSheet();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.sheetOpen]);
-
-  // TABS — switching sets activeTab only (tab-scoped state persists in
-  // tabState); an open sheet closes (an overlay belongs to its moment);
-  // re-tapping the active tab scrolls the demo scroller to top — the one
-  // legal reset.
-  const onTabPress = (id: TabId) => {
-    if (id === state.activeTab) {
-      shellRef.current?.scrollIntoView({block: 'start', behavior: 'auto'});
+    if (!isPlaying) return;
+    if (tick === LAST) {
+      setIsPlaying(false);
       return;
     }
-    update({activeTab: id, sheetOpen: false});
+    const timer = setTimeout(() => setTick(each => each + 1), 110);
+    return () => clearTimeout(timer);
+  }, [isPlaying, tick]);
+
+  const go = (next: number) => {
+    setIsPlaying(false);
+    setTick(next);
   };
 
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(state.sheetOpen ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
+  // Rows glide to their new place when the order changes.
+  const rows = useRef(new Map<Load, HTMLLIElement>());
+  const tops = useRef(new Map<Load, number>());
+  const order = ranked.map(load => load.id).join();
+  useLayoutEffect(() => {
+    rows.current.forEach((row, id) => {
+      const top = row.offsetTop;
+      const before = tops.current.get(id);
+      tops.current.set(id, top);
+      if (before !== undefined && before !== top && !isStill) {
+        row.animate([{transform: `translateY(${before - top}px)`}, {transform: 'none'}], {
+          duration: 340,
+          easing: 'cubic-bezier(.2,.8,.2,1)',
+        });
+      }
+    });
+  }, [order, isStill]);
 
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{WATTLING_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <button
-              type="button"
-              className="wtl-btn wtl-focusable"
-              style={styles.brandBtn}
-              aria-label="Wattling — whole-home meter WTL-2209"
-              onClick={() => announce('Wattling · meter WTL-2209 · Maple Ct')}>
-              <WattlingMark />
-            </button>
-          </div>
-          <div style={styles.navCenter}>
-            <span style={styles.navTitle}>Wattling</span>
-            <span style={styles.navSubtitle}>{subtitle}</span>
-          </div>
-          <div style={styles.navTrailing}>
-            {/* LivePill — the mode indicator AND the persistent
-                return-to-live button. Pulse dies under reduced motion; the
-                static dot still encodes LIVE. */}
-            <button
-              type="button"
-              className="wtl-btn wtl-focusable"
-              style={styles.livePillHit}
-              aria-label={
-                state.mode === 'live'
-                  ? `Live at ${cursorLabel}`
-                  : `Pinned to ${cursorLabel} — return to live`
-              }
-              onClick={returnToLive}>
-              {state.mode === 'live' ? (
-                <span style={{...styles.livePill, ...styles.livePillLive}}>
-                  <span className="wtl-live-dot" style={styles.liveDot} aria-hidden />
-                  LIVE
-                </span>
-              ) : (
-                <span style={{...styles.livePill, ...styles.livePillPinned}}>
-                  {cursorLabel}
-                  <Icon icon={RadioIcon} size="xsm" color="inherit" />
-                </span>
-              )}
-            </button>
-          </div>
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div {...stylex.props(shell.phone)}>
+        <header {...stylex.props(shell.header)}>
+          <Icon icon={HomeIcon} size="md" color="accent" />
+          <Heading level={1} xstyle={[shell.brand, shell.grow]}>
+            14 Fernhill Road
+          </Heading>
+          {isLive ? (
+            <span {...stylex.props(s.time)}>
+              <span {...stylex.props(s.dot)} />
+              Live
+            </span>
+          ) : (
+            <Button
+              label="Back to live"
+              variant="secondary"
+              xstyle={s.back}
+              onClick={() => (isStill ? go(LAST) : setIsPlaying(true))}
+            />
+          )}
         </header>
 
-        <main style={styles.main}>
-          <h1 className="wtl-vh">Wattling home energy meter</h1>
+        <main {...stylex.props(shell.scroll)}>
+          <House tick={tick} now={now} />
 
-          {state.activeTab === 'meter' ? (
-            <>
-              <section aria-label="Whole-home load">
-                <div style={styles.dialCard}>
-                  <h2 className="wtl-vh">Whole-home load</h2>
-                  <LiveDialMeter
-                    watts={watts}
-                    peakWatts={state.peakHoldWatts}
-                    peakLabel={state.peakHoldLabel}
-                    mode={state.mode}
-                    cursorLabel={cursorLabel}
-                    reducedMotion={reducedMotion}
-                  />
-                </div>
-              </section>
+          <div {...stylex.props(s.now)}>
+            <div>
+              <p {...stylex.props(shell.note)}>{isLive ? 'Drawing now' : `At ${clock(tick)}`}</p>
+              <p {...stylex.props(s.kw)}>
+                {(total / 1000).toFixed(1)}
+                <span {...stylex.props(s.unit)}>kW</span>
+              </p>
+            </div>
+            <div {...stylex.props(s.cost)}>
+              <p {...stylex.props(shell.note)}>Cost so far today</p>
+              <p {...stylex.props(s.costSum)}>${costAt(tick).toFixed(2)}</p>
+            </div>
+          </div>
 
-              <section aria-label="By appliance">
-                <h2 style={styles.sectionHeader}>By appliance</h2>
-                <ApplianceStreamBars cursor={state.cursor} reducedMotion={reducedMotion} onAnnounce={announce} />
-              </section>
+          <Scrubber tick={tick} onChange={go} />
+          <div aria-hidden="true" {...stylex.props(s.axis)}>
+            <span>4 PM</span>
+            <span>5 PM</span>
+            <span>6 PM</span>
+            <span>7 PM</span>
+          </div>
 
-              <section aria-label="Last 3 hours">
-                <h2 style={styles.sectionHeader}>Last 3 hours</h2>
-                <TimeScrubStrip
-                  cursor={state.cursor}
-                  mode={state.mode}
-                  onScrubTo={scrubTo}
-                  onReturnToLive={returnToLive}
-                  onOpenJumpSheet={openJumpSheet}
-                />
-              </section>
-
-              <section aria-label="Today so far">
-                <div style={{...styles.listCard, ...styles.costCard, marginTop: 24}}>
-                  <h2 style={styles.costOverline}>Today so far</h2>
-                  <span style={styles.costFigure}>{fmtUsd(costCents)}</span>
-                  <span style={styles.costMeta}>
-                    {fmtKwh(kwhCum)} kWh · ${RATE_PER_KWH.toFixed(2)}/kWh
+          <ul {...stylex.props(s.list)}>
+            {ranked.map(load => {
+              const watts = now[load.id];
+              return (
+                <li
+                  key={load.id}
+                  ref={row => {
+                    if (row) rows.current.set(load.id, row);
+                    else rows.current.delete(load.id);
+                  }}
+                  {...stylex.props(s.row, watts === 0 && s.off)}>
+                  <span style={{color: watts > 0 ? `var(--${load.id})` : undefined, display: 'flex'}}>
+                    <Icon icon={load.icon} size="lg" />
                   </span>
-                  {state.mode === 'pinned' ? <span style={styles.costAsOf}>as of {cursorLabel}</span> : null}
-                </div>
-              </section>
-            </>
-          ) : null}
-
-          {state.activeTab === 'usage' ? (
-            <section aria-label="Usage — last 7 days">
-              <h2 style={styles.sectionHeader}>Last 7 days</h2>
-              <div style={styles.listCard}>
-                {USAGE_DAYS.map(day => (
-                  <div key={day.id}>
-                    <button
-                      type="button"
-                      className="wtl-btn wtl-focusable"
-                      style={{
-                        ...styles.utilityRow,
-                        ...(state.tabState.usage.selectedDay === day.id ? {background: BRAND_TINT_12} : null),
-                      }}
-                      aria-pressed={state.tabState.usage.selectedDay === day.id}
-                      onClick={() => {
-                        updateTab('usage', {selectedDay: day.id});
-                        announce(`${day.day}: ${fmtKwh(day.kwh)} kWh`);
-                      }}>
-                      <span style={styles.utilLabel}>{day.day}</span>
-                      <span style={styles.utilValue}>{fmtKwh(day.kwh)} kWh</span>
-                    </button>
-                    <div style={styles.rowDivider} />
+                  <div>
+                    <div {...stylex.props(shell.strong)}>{load.name}</div>
+                    {watts > 0 ? (
+                      <div
+                        {...stylex.props(s.bar)}
+                        style={{width: `${Math.max(1.5, (watts / 7200) * 100)}%`, backgroundColor: `var(--${load.id})`}}
+                      />
+                    ) : null}
                   </div>
-                ))}
-                {/* 'Today' derives LIVE from KWH_CUM[cursor] — pin 5:50 PM
-                    on the Meter tab and this row (and the week total) drops
-                    with it. */}
+                  <span {...stylex.props(s.watts)}>{watts > 0 ? say(watts) : 'Off'}</span>
+                </li>
+              );
+            })}
+          </ul>
+
+          <label {...stylex.props(s.tip)}>
+            <div {...stylex.props(shell.grow)}>
+              <p {...stylex.props(shell.strong)}>Charge the car after 11 PM</p>
+              <p {...stylex.props(shell.note)}>
+                {isDelayed ? 'Paused. It starts at 11 and is full by 5:30 AM.' : 'Night power costs 12 cents, not 31. Saves about $6.80.'}
+              </p>
+            </div>
+            <Switch
+              label="Charge the car after 11 PM"
+              isLabelHidden
+              value={isDelayed}
+              onChange={on => {
+                setIsDelayed(on);
+                go(LAST);
+              }}
+            />
+          </label>
+
+          <Heading level={2} xstyle={[shell.section, s.heading]}>
+            What changed
+          </Heading>
+          <ul {...stylex.props(s.list)}>
+            {CHANGES.map(change => (
+              <li key={`${change.tick}-${change.load.id}`}>
                 <button
                   type="button"
-                  className="wtl-btn wtl-focusable"
-                  style={{
-                    ...styles.utilityRow,
-                    ...(state.tabState.usage.selectedDay === 'day_today' ? {background: BRAND_TINT_12} : null),
-                  }}
-                  aria-pressed={state.tabState.usage.selectedDay === 'day_today'}
-                  onClick={() => {
-                    updateTab('usage', {selectedDay: 'day_today'});
-                    announce(`Today so far: ${fmtKwh(kwhCum)} kWh`);
-                  }}>
-                  <span style={styles.utilLabel}>Today · so far</span>
-                  <span style={{...styles.utilValue, color: BRAND_ACCENT, fontWeight: 600}}>
-                    {fmtKwh(kwhCum)} kWh
+                  onClick={() => go(change.tick)}
+                  {...stylex.props(shell.tap, s.change)}>
+                  <span {...stylex.props(shell.note, shell.num)}>{clock(change.tick)}</span>
+                  <span>
+                    {change.load.name} {change.isOn ? 'on' : 'off'}
+                  </span>
+                  <span {...stylex.props(shell.note, shell.num)}>
+                    {change.isOn ? '+' : '−'}
+                    {say(change.watts)}
                   </span>
                 </button>
-                {/* 176.62 + 68.28 = 244.90 at live (math at USAGE_DAYS). */}
-                <div style={styles.summaryRow}>
-                  <span style={{flex: 1}}>Week total</span>
-                  <span>{fmtKwh(weekTotal)} kWh</span>
-                </div>
-              </div>
-            </section>
-          ) : null}
-
-          {state.activeTab === 'devices' ? (
-            <section aria-label="Devices — metered today">
-              <h2 style={styles.sectionHeader}>Metered today</h2>
-              <div style={styles.listCard}>
-                {APPLIANCES.map((appliance, index) => (
-                  <div key={appliance.id}>
-                    {index > 0 ? <div style={styles.rowDividerDeep} /> : null}
-                    <button
-                      type="button"
-                      className="wtl-btn wtl-focusable"
-                      style={{
-                        ...styles.deviceRow,
-                        ...(state.tabState.devices.selectedId === appliance.id ? {background: BRAND_TINT_12} : null),
-                      }}
-                      aria-pressed={state.tabState.devices.selectedId === appliance.id}
-                      onClick={() => {
-                        updateTab('devices', {selectedId: appliance.id});
-                        announce(`${appliance.name}: ${fmtKwh(DEVICE_KWH_TODAY[appliance.id])} kWh today`);
-                      }}>
-                      <span style={styles.iconTile} aria-hidden>
-                        <Icon icon={appliance.icon} size="md" color="inherit" />
-                      </span>
-                      <span style={styles.deviceText}>
-                        <span style={styles.appName}>{appliance.name}</span>
-                        <span style={styles.deviceMeta}>
-                          now {WATTS_BY_TICK[appliance.id][state.cursor] === 0 ? 'idle' : `${fmtWatts(WATTS_BY_TICK[appliance.id][state.cursor])} W`}
-                        </span>
-                      </span>
-                      <span style={styles.appWatts}>{fmtKwh(DEVICE_KWH_TODAY[appliance.id])} kWh</span>
-                    </button>
-                  </div>
-                ))}
-                {/* 14.20+21.60+9.00+1.10+6.38 = 52.28 (math at the const). */}
-                <div style={styles.summaryRow}>
-                  <span style={{flex: 1}}>Metered today</span>
-                  <span>{fmtKwh(DEVICES_METERED_SUM)} kWh</span>
-                </div>
-              </div>
-              {/* Stress fixture 6 — the cross-sum is literally on screen. */}
-              <p style={styles.cardCaption}>
-                plus {fmtKwh(PRE_4PM_UNMETERED)} kWh before 4:00 PM = {fmtKwh(DEVICES_METERED_SUM + PRE_4PM_UNMETERED)} kWh
-              </p>
-            </section>
-          ) : null}
-
-          {state.activeTab === 'settings' ? (
-            <section aria-label="Settings">
-              <h2 style={styles.sectionHeader}>Meter settings</h2>
-              <div style={styles.listCard}>
-                {SETTINGS_ROWS.map(row => (
-                  <div key={row.id}>
-                    <button
-                      type="button"
-                      className="wtl-btn wtl-focusable"
-                      style={styles.utilityRow}
-                      onClick={() => announce(`${row.label}: ${row.value}`)}>
-                      <span style={styles.utilLabel}>{row.label}</span>
-                      <span style={styles.utilValue}>{row.value}</span>
-                      <span style={styles.chev} aria-hidden>
-                        <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
-                      </span>
-                    </button>
-                    <div style={styles.rowDivider} />
-                  </div>
-                ))}
-                <SwitchRow
-                  label="High-usage alerts"
-                  checked={state.tabState.settings.alerts}
-                  onToggle={() => {
-                    const next = !state.tabState.settings.alerts;
-                    updateTab('settings', {alerts: next});
-                    announce(next ? 'High-usage alerts on' : 'High-usage alerts off');
-                  }}
-                />
-              </div>
-            </section>
-          ) : null}
+              </li>
+            ))}
+          </ul>
+          <div {...stylex.props(s.end)} />
         </main>
-
-        {/* toastDock — the ONE polite live region; sticky-in-flow above the
-            tabBar (amendment: never shell-absolute on a scrolling view).
-            One toast at a time, NO auto-dismiss timers — the next
-            announcement replaces it. */}
-        <div style={styles.toastDock} aria-live="polite">
-          {state.toast != null ? (
-            <div key={state.toast.seq} style={styles.toast} className="wtl-fade">
-              {state.toast.text}
-            </div>
-          ) : null}
-        </div>
-
-        <nav style={styles.tabBar} aria-label="Wattling sections">
-          {TABS.map(tab => {
-            const isActive = tab.id === state.activeTab;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                className="wtl-btn wtl-focusable"
-                style={isActive ? {...styles.tabItem, ...styles.tabItemActive} : styles.tabItem}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => onTabPress(tab.id)}>
-                <Icon icon={tab.icon} size="md" color="inherit" />
-                <span style={isActive ? {...styles.tabLabel, ...styles.tabLabelActive} : styles.tabLabel}>
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {state.sheetOpen ? <div style={styles.sheetScrim} onClick={closeSheet} aria-hidden /> : null}
-        {state.sheetOpen ? (
-          <JumpToTimeSheet
-            detent={state.sheetDetent}
-            selection={state.sheetSelection}
-            sheetRef={sheetRef}
-            onDetentToggle={() => update({sheetDetent: state.sheetDetent === 'medium' ? 'large' : 'medium'})}
-            onSelect={tick => update({sheetSelection: tick})}
-            onConfirm={confirmSheet}
-            onClose={closeSheet}
-          />
-        ) : null}
       </div>
     </div>
   );
