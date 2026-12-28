@@ -4,20 +4,18 @@ const template = {
   type: 'page',
   name: 'Public Changelog',
   description:
-    "Art-directed public changelog for a fictional accounting platform ('Ledgerline'): a condensing scroll-spy navbar over a product-theater hero — gradient-ink display headline under a drifting aurora field and grain, count-up stats, a validating subscribe capture, an RSS-copy chip, and a perspective-staged release-console mock orbited by parallaxing satellite cards. A floating New/Improved/Fixed/Security filter toolbar bleeds across the hero boundary and live-filters twelve month-grouped releases (sticky month labels, version chips, tag Badges, a schematic reconciliation screenshot, a draggable before/after slider with keyboard fallbacks, a Breaking callout with a CodeBlock migration diff, and a staggered Load-more). A pinned scroll story advances a three-state release-pipeline mock from a clickable numeral rail, and a scheme-locked dark subscribe band adds glass cards with a pointer-tracked spotlight. Choose over saas-landing-page when the surface is a release-notes archive rather than a product pitch; element-width breakpoints and reduced-motion gating keep it working in the inline demo stage and at 390px.",
+    'Public changelog for a drawing tool ("Splay") where the big releases can be used on the page: a box that snaps to its neighbours as you drag it, a smooth corner with its curvature comb, a poster whose ink follows its background, and a spring you can tune and play. The year sits at the top as stacks of changes on a time axis. Tell it which version you have and it counts what you missed, marks those releases, and draws a line where you left off. Filters by kind and a search that marks its matches stay in reach. Choose it for release notes that should be read and tried, not skimmed.',
   category: 'Marketing - Public Changelog',
   componentsUsed: [
-    'Badge',
     'Button',
-    'CodeBlock',
+    'DropdownMenu',
     'EmptyState',
     'Icon',
     'Layout',
-    'StatusDot',
-    'Text',
+    'SegmentedControl',
+    'Selector',
+    'Slider',
     'TextInput',
-    'Toast',
-    'ToggleButton',
   ],
 } satisfies AstryxPageTemplate;
 

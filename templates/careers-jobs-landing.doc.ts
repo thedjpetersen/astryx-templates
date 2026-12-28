@@ -4,16 +4,19 @@ const template = {
   type: 'page',
   name: 'Careers Page',
   description:
-    'Art-directed careers landing page for a fictional 60-person startup: a transparent-to-glass sticky navbar with scroll-spy anchors (hamburger at compact widths), an aurora-lit hero with 76px gradient-ink display type, count-up stats, and a perspective-staged photo-collage theater with bobbing satellite cards that parallax toward the pointer, an asymmetric offset values split, a dot-grid benefits band, a roles list live-filtered by department chips and a location Selector with inline expansion into a validating application mini-form and success state, a pinned scroll-story hiring process with a clickable step rail, a scheme-locked dark quote band with pointer spotlight and glass carousel, and an overlapping open-application card above the dark sitemap footer. Choose it over saas-landing-page when the page sells a team and open roles rather than a product.',
+    'Jobs page for a small company ("Longtable") drawn as one long dinner table: 55 illustrated people and 11 empty red chairs, one for each open role. Pressing a chair opens that role in the list; filtering by team, place, or search dims everyone else at the table; applying seats you with a name card. Below it: role rows that open in place with a pay range drawn to one scale, a calculator for what a year is worth (pay, shares, health, retirement), and a four-step hiring timeline. Choose it when the page sells a team and its open roles rather than a product.',
   category: 'Marketing - Careers Page',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Divider',
-    'Grid',
+    'Dialog',
+    'DropdownMenu',
+    'EmptyState',
     'Icon',
     'Layout',
+    'SegmentedControl',
     'Selector',
+    'Slider',
+    'TextArea',
     'TextInput',
   ],
 } satisfies AstryxPageTemplate;

@@ -4,20 +4,16 @@ const template = {
   type: 'page',
   name: 'Company About Page Example',
   description:
-    'Marketing about page with a scroll-spying section subnav: narrative header, mission prose, a count-up stats band (Grid of animated figures with Replay), an alternating 2019–2026 milestone timeline with an Expanded/Condensed SegmentedControl, a 3x2 values Card grid, a leadership grid with gradient-initial avatars and keyboard-accessible bio Popovers, an investors/press wordmark row, and a careers CTA panel whose role Cards fire application Toasts.',
+    'About page for a small manufacturer ("Larder", a home battery maker) whose history is the building it lives in: a cutaway of an old bakery where a year slider takes the boards off one room at a time, and pressing a room says what goes on inside. Below it: nine public promises marked kept, late, or broken, a strip of six drawn portraits that widen with a bio, an ownership bar you can compare across three years, and a visit form that draws you at the front door. Choose it when the page has to tell a company story with candor rather than sell a product.',
   category: 'Marketing - Company About Page Example',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'Divider',
-    'Grid',
+    'DropdownMenu',
     'Icon',
     'Layout',
-    'Popover',
     'SegmentedControl',
-    'Toast',
-    'Token',
+    'Slider',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

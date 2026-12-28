@@ -4,16 +4,16 @@ const template = {
   type: 'page',
   name: 'Agency Portfolio Landing',
   description:
-    'Awwwards-bar studio site for a fictional product design agency ("Fathom & Co"): a navbar that condenses onto a tinted hairline surface on scroll, an 80px gradient-ink statement hero over an aurora-and-grain field with bobbing parallax satellite cards and the looping client-monogram marquee (pauses on hover, static under reduced motion), an asymmetric offset case-study grid whose cards raise/glow on hover and expand an inline challenge/approach/results panel with a count-up metric trio, a proof strip straddling into a dot-grid capabilities band with a sticky oversized-numeral rail, a pinned scroll-story process section with a clickable step rail, a scheme-locked dark press band with glass quote cards and a pointer-tracked spotlight, a team strip, and an availability card with a validating budget/timeline/email inquiry form. Choose it over saas-landing-page when the surface is a services/portfolio studio rather than a product with pricing tiers.',
+    'Home page for a small design studio ("Offcut") whose work is cut-paper pictures. The first screen is an index of five clients in large type; pointing at a name repaints the whole page in that client\'s colour and swaps the bespoke SVG picture. Below it: case tiles that play a three-frame reel on hover (picture, close crop, wordmark) with a filter by kind of work, a case dialog with previous and next, a price list that stacks paper as you choose and adds up cost and weeks, and a plain list of people. Choose it for a studio or portfolio where the pictures should be the page and not sit in cards.',
   category: 'Marketing - Agency Portfolio Landing',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Divider',
+    'CheckboxInput',
+    'Dialog',
+    'DropdownMenu',
     'Icon',
     'Layout',
-    'Selector',
-    'Text',
+    'SegmentedControl',
     'TextInput',
   ],
 } satisfies AstryxPageTemplate;

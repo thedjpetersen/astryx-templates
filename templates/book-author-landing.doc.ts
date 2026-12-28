@@ -4,20 +4,17 @@ const template = {
   type: 'page',
   name: 'Book Launch Landing',
   description:
-    'Launch page for a technical book ("The Interface Layer" by an invented author): sticky anchor navbar, a split hero whose signature moment is a 3D CSS book cover with spine and page edges that sways idly and straightens on hover, invented pseudo-retailer buttons, a count-up stats band, a sample-chapter reader with three fixture pages, page-turn slides and a progress bar, a six-card learn grid expanding into a 12-chapter Collapsible outline, a five-quote praise wall, an author bio split with speaking/press chips, a three-format pricing row with a highlighted bundle and launch-week bonus list, a validating free-chapter email capture, and a footer with an ISBN mono row. Choose it over saas-landing-page when the surface is a single product launch (book, course, or artifact) rather than a multi-feature SaaS pitch.',
+    'Launch page for a single book ("A Millimetre a Year", about lichen and time). The hero is a 3D slate-bound book whose cover grows real-looking SVG lichen as you drag a slider in years, and opens when pressed. Below it: a two-page reader with turning leaves and chapter jumps, a tool that dates a patch of lichen from its species and width beside a coin for scale, the author with talks you can save a seat at, and an edition picker that feeds an order dialog. Serif display type on one strong colour. Choose it when one published object, such as a book, a record, or a report, deserves the whole page.',
   category: 'Marketing - Book Launch Landing',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'Collapsible',
-    'Divider',
-    'Grid',
+    'Dialog',
+    'DropdownMenu',
     'Icon',
+    'IconButton',
     'Layout',
+    'Slider',
     'TextInput',
-    'Toast',
-    'Token',
   ],
 } satisfies AstryxPageTemplate;
 

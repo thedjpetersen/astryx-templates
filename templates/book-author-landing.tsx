@@ -3,1668 +3,770 @@
 'use client';
 
 /**
- * @file book-author-landing.tsx
- * @input Deterministic fixtures only (the fictional technical book "The
- *   Interface Layer" by invented author Imogen Hale, Foldcase Press: four
- *   nav anchors, hero copy with four invented pseudo-retailer buttons,
- *   four count-up stats, three fixture sample pages of chapter prose, six
- *   what-you-will-learn cards, a 12-chapter outline with page counts and
- *   summaries, five praise quotes with roles, an author bio with
- *   speaking/press chips, three purchase formats with a highlighted
- *   bundle and launch-week bonus list, and an ISBN/publisher footer row)
- * @output Art-directed book-launch landing page. The sticky navbar starts
- *   transparent and gains a tinted color-mix surface, hairline, and
- *   slightly reduced height after 24px of scroll. The hero is staged
- *   product theater over an aurora field (three drifting color-mix blobs
- *   + a grain texture overlay): 40-76px display serif headline with a
- *   gradient-ink key phrase, sheen-sweep CTA buttons, and the signature
- *   3D CSS book cover (idle sway on a setInterval, straightens on hover)
- *   restaged with an accent under-glow, pointer parallax driven by CSS
- *   vars (mouse only, off when stacked/reduced), and three bobbing
- *   satellite mini-cards (reader metric, mini praise quote, page/diagram
- *   chip). A floating glass stats card with count-up tickers straddles
- *   the hero/sample band boundary. Below: the sample-chapter reader
- *   (three fixture pages, direction-aware page-turn slide, progress bar,
- *   prev/next controls) in a floating frame; a dot-grid texture band
- *   with the six-card learn grid and 12-chapter Collapsible-Set
- *   accordion; a five-card praise wall with hover-raise depth; the
- *   author bio split; a three-format pricing row over a second aurora
- *   with the highlighted Bundle floated a tier above its siblings; the
- *   scheme-locked dark newsletter band elevated with gradient glows,
- *   grain, a pointer-tracked radial spotlight, and a glass capture card
- *   (validating email form); and the ISBN footer. Reveals rise 16px with
- *   a slight scale settle and fire once via IntersectionObserver; ALL
- *   motion is gated by prefers-reduced-motion (reveals render visible,
- *   counters render final, aurora/bob/parallax/sheen render static).
- * @position Page template; emitted by `astryx template book-author-landing`
+ * Book Author Landing — the launch page for "A Millimetre a Year", a book
+ * about lichen and patience by Maren Oakes.
  *
- * Frame: Layout height="fill", content-only — a landing page owns its own
- * chrome, so there is no LayoutHeader. LayoutContent (padding 0) hosts a
- * single scroll container div; the navbar inside it is position:sticky
- * top:0 and anchors smooth-scroll the container under a sticky-nav
- * allowance. A centered 1080px column carries each section; full-bleed
- * bands (aurora hero, dot-grid inside band, author band, aurora formats,
- * dark newsletter, footer) paint edge to edge around their own inner
- * columns and clip their own blur bleed. The Toast sits fixed
- * bottom-right.
+ * Frame: LayoutHeader (title, links, order) | LayoutContent, one scrolling
+ * page: the book, a chapter to read, a way to date the lichen on your own
+ * wall, the author and her talks, the editions, footer.
  *
- * Interaction contract:
- * - Nav anchors and both hero CTAs smooth-scroll to real section ids; the
- *   compact menu button opens a dropdown that closes on Escape (refocusing
- *   the trigger), outside pointerdown, or any selection.
- * - The 3D cover sways between two poses on a 3.2s setInterval (long CSS
- *   transition); pointer hover straightens it to near-flat and pauses the
- *   sway; prefers-reduced-motion renders a flat, static cover. The whole
- *   composition parallaxes ±7-9px toward the pointer over the hero band
- *   via --px/--py CSS vars set from onPointerMove (mouse pointers only;
- *   off when stacked or reduced; satellites counter-move).
- * - The sample reader's prev/next buttons page through 3 fixture pages
- *   with a keyed slide-in animation (direction-aware, skipped under
- *   reduced motion) and drive a determinate progress bar.
- * - The chapter-outline toggle expands a 12-chapter accordion; each
- *   chapter is a controlled Collapsible tracked in a Set so several can
- *   be open at once (chapter 1 ships open).
- * - Stats count up from 0 on first reveal via a fixed 30-step setInterval
- *   ramp (~900ms, cubic ease-out; reduced motion renders final values).
- * - The newsletter form validates (empty + format errors inline) and
- *   success swaps the form for a confirmation echoing the address with a
- *   "Use a different email" reset. The band tracks the pointer with a
- *   radial spotlight via --mx/--my vars (static under reduced motion).
- * - Retailer, format, and footer resource buttons fire named receipt
- *   Toasts (they would leave the page in a real deployment).
+ * The cover is alive. Lichen grows across it at the speed the book describes,
+ * so a slider in years ages the object in front of you until it swallows the
+ * author's name. Open the book and the first page is there.
  *
- * Color policy: token/light-dark hybrid. ONE quarantined accent literal
- * (ember terracotta, see ACCENT) carries the brand; every aurora blob,
- * glow, ink gradient, and hover ring is DERIVED from it via color-mix
- * with tokens — no new color literals. Literal colors are KEPT only on
- * deliberately scheme-locked art surfaces, each with colorScheme:'dark'
- * in its style: the book cover (front, spine, page edges), the author
- * portrait tile, the newsletter band, and the footer — cover art and
- * dark bands must not reflow with the app theme. Text sitting on those
- * locked surfaces (DARK_TEXT*) is literal on purpose. Shadow depth tiers
- * use the neutral rgba stack from the polish contract (SHADOW_RAISED /
- * SHADOW_FLOATING + hairline inset for glass).
+ * Responsive contract:
+ * - >=1000px: words left, book right. The reader shows two pages.
+ * - 641-999px: book under the words, two pages.
+ * - <=640px: a smaller book, one page at a time, links in a menu.
  *
- * Responsive contract (element-measured; the inline demo stage is
- * ~1045px, so the page observes its own width with a ResizeObserver
- * instead of viewport media queries):
- * - Column: max-width 1080px, centered; bands bleed full width.
- * - >960px: nav shows inline anchors + CTA; hero is an asymmetric split
- *   (copy 1.15fr / staged cover 0.85fr) with 76px display type; learn
- *   grid 3-up; praise 3-up; formats 3-up with the Bundle floated -10px.
- * - <=960px: nav links collapse behind a 44px menu button + dropdown;
- *   the hero stacks (staged cover centered below copy); parallax off;
- *   headline 62px.
- * - <=720px: headline 50px; author split stacks; reader controls wrap;
- *   grids drop to 2-up then 1-up via Grid minWidth; formats stack and
- *   the Bundle un-floats; section paddings tighten to 64px.
- * - <=560px: headline 40px, satellite cards hide to protect the 390px
- *   phone artboard, stat sizes step down, retailer buttons wrap
- *   full-width, and the newsletter form stacks its button under the
- *   input. Holds at 390px with no overflow-x (aurora bands clip their
- *   own blur bleed with overflow:hidden).
- * - Tap targets: nav links, menu button, reader controls, and retailer
- *   buttons are 40px+; nothing on the page requires hover (cover hover,
- *   parallax, spotlight, and hover-raise are decorative only).
+ * Container policy: the book, the open pages, and the stone are objects.
+ * Talks and editions are rows.
+ *
+ * Fixture policy: fixed text, prices, and dates, with the present held at
+ * 2027. Lichen comes from a seeded generator. No clocks or network images.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {Slider} from '@astryxdesign/core/Slider';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
-import {
-  ActivityIcon,
-  ArrowRightIcon,
-  BookOpenIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
-  ExternalLinkIcon,
-  GaugeIcon,
-  GitBranchIcon,
-  LayersIcon,
-  MailCheckIcon,
-  MenuIcon,
-  MicIcon,
-  NewspaperIcon,
-  PenLineIcon,
-  QuoteIcon,
-  SendIcon,
-  ShieldAlertIcon,
-  SparklesIcon,
-  SplitIcon,
-  XIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {ArrowLeftIcon, ArrowRightIcon, CheckIcon, MenuIcon} from 'lucide-react';
 
-type Glyph = ComponentType<SVGProps<SVGSVGElement>>;
+// ============= LICHEN =============
 
-// ============= PAINT CONSTANTS =============
+type Species = 'map' | 'sunburst' | 'shield' | 'rim';
+interface Shape {
+  edge: string;
+  inner: string;
+  core: string;
+  dots: string;
+}
 
-/**
- * Quarantined brand accent — ember terracotta, the only accent literal on
- * the page. Contrast math: light #9A3B16 on white = 7.0:1 (AAA normal
- * text); dark #F09B76 on a ~#1C1C1F app-dark surface = 7.8:1. Both clear
- * WCAG AA for text and UI at every size used here.
- */
-const ACCENT = 'light-dark(#9A3B16, #F09B76)';
-/** 12% wash of the same accent for tinted chips/fills (no new literal). */
-const ACCENT_TINT = `color-mix(in srgb, ${ACCENT} 12%, transparent)`;
-/** 32% mix for meter borders and hover rings. */
-const ACCENT_EDGE = `color-mix(in srgb, ${ACCENT} 32%, transparent)`;
-/** 45% mix for the cover under-glow and CTA glow shadows. */
-const ACCENT_GLOW = `color-mix(in srgb, ${ACCENT} 45%, transparent)`;
+/** Seeded, so the same lichen grows every time. */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return state / 4294967296;
+  };
+}
 
-// Aurora blob paints — the accent color-mixed with system tokens, then
-// faded toward transparent (no new literals; see Color policy).
-const AURORA_A = `color-mix(in srgb, ${ACCENT} 50%, transparent)`;
-const AURORA_B = `color-mix(in srgb, color-mix(in srgb, ${ACCENT} 42%, var(--color-icon-blue)) 42%, transparent)`;
-const AURORA_C = `color-mix(in srgb, color-mix(in srgb, ${ACCENT} 38%, var(--color-success)) 36%, transparent)`;
+/** A lobed outline of radius 100 around the origin. */
+function outline(random: () => number, scale: number, lobes: number, depth: number): string {
+  const phases = [random() * 6.28, random() * 6.28, random() * 6.28];
+  const points: string[] = [];
+  for (let i = 0; i < 168; i++) {
+    const a = (i / 168) * Math.PI * 2;
+    const drift = 1 + 0.09 * Math.sin(a * 2 + phases[0]) + 0.05 * Math.sin(a * 3 + phases[1]);
+    const lobe = 1 - depth * Math.abs(Math.sin((a * lobes) / 2 + phases[2] + 0.7 * Math.sin(a * 5 + phases[0]))) ** 6;
+    const r = 100 * scale * drift * lobe;
+    points.push(`${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`);
+  }
+  return `M${points.join('L')}Z`;
+}
 
-// Depth tiers (values from the polish contract; neutral shadow stack).
-const SHADOW_RAISED =
-  '0 1px 2px rgba(0,0,0,0.06), 0 8px 24px -12px rgba(0,0,0,0.18)';
-const SHADOW_FLOATING = `${SHADOW_RAISED}, 0 24px 48px -24px rgba(0,0,0,0.28)`;
-const HAIRLINE_INSET =
-  'inset 0 0 0 1px color-mix(in srgb, var(--color-border) 60%, transparent)';
+/** Fruiting cups or cracked plates, packed the way seeds pack in a sunflower. */
+function dots(random: () => number, count: number, reach: number, size: number): string {
+  let d = '';
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.39996 + random() * 0.3;
+    const far = Math.sqrt((i + 0.5) / count) * reach;
+    const r = size * (0.7 + random() * 0.6);
+    const x = Math.cos(a) * far;
+    const y = Math.sin(a) * far;
+    d += `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r.toFixed(1)} ${(r * 0.88).toFixed(1)} 0 1 0 ${(r * 2).toFixed(1)} 0a${r.toFixed(1)} ${(r * 0.88).toFixed(1)} 0 1 0 ${(-r * 2).toFixed(1)} 0`;
+  }
+  return d;
+}
 
-// Scheme-locked dark surfaces (cover art, newsletter band, footer) use
-// literal paint with colorScheme:'dark' so they read identically in both
-// app themes — see Color policy in the header.
-const DARK_TEXT = '#FFFFFF';
-const DARK_TEXT_SOFT = 'rgba(231, 225, 212, 0.82)';
-const DARK_TEXT_FAINT = 'rgba(231, 225, 212, 0.6)';
-const DARK_CHIP_BORDER = 'rgba(231, 225, 212, 0.26)';
-const DARK_GLASS = 'rgba(231, 225, 212, 0.07)';
-const ERROR_ON_DARK = '#FECACA';
+function makeShape(species: Species, seed: number): Shape {
+  const random = seeded(seed);
+  const [lobes, depth] = {map: [11, 0.07], sunburst: [30, 0.2], shield: [22, 0.24], rim: [13, 0.08]}[species];
+  return {
+    edge: outline(random, 1, lobes, depth),
+    inner: outline(random, species === 'map' ? 0.9 : 0.8, lobes, depth * 0.7),
+    core: outline(random, 0.5, Math.round(lobes / 2), depth * 0.5),
+    dots: {
+      map: () => dots(random, 150, 88, 6.7),
+      sunburst: () => dots(random, 46, 50, 5),
+      shield: () => dots(random, 26, 36, 3.4),
+      rim: () => dots(random, 74, 80, 4.6),
+    }[species](),
+  };
+}
 
-/** Grain texture: inline SVG feTurbulence data URI, tiled at 4% opacity. */
-const GRAIN_URI =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E\")";
+const PAINT: Record<Species, {edge: string; inner: string; core: string; dots: string}> = {
+  map: {edge: '#15181A', inner: '#23281C', core: '#23281C', dots: '#CBD63B'},
+  sunburst: {edge: '#FFC021', inner: '#F79A15', core: '#E9790C', dots: '#B94A06'},
+  shield: {edge: '#D3DDD2', inner: '#B4C4B8', core: '#93A89C', dots: '#6A5648'},
+  rim: {edge: '#F1EFE2', inner: '#DEDCCB', core: '#D2D0BF', dots: '#4A4238'},
+};
 
-/** Sticky-nav height allowance for smooth-scroll targets. */
-const NAV_ALLOWANCE = 76;
+function LichenBody({species, shape}: {species: Species; shape: Shape}) {
+  const paint = PAINT[species];
+  return (
+    <>
+      <path d={shape.edge} fill="#0B0D0E" opacity="0.35" transform="translate(1.5 3)" />
+      <path d={shape.edge} fill={paint.edge} />
+      <path d={shape.inner} fill={paint.inner} />
+      <path d={shape.core} fill={paint.core} />
+      <path d={shape.dots} fill={paint.dots} />
+    </>
+  );
+}
 
-/** Sheen sweep for CTAs — the existing #FFFFFF literal, mixed down. */
-const SHEEN_GRADIENT = `linear-gradient(115deg, transparent 32%, color-mix(in srgb, ${DARK_TEXT} 32%, transparent) 50%, transparent 68%)`;
+const SPECIMENS: Record<Species, Shape> = {map: makeShape('map', 11), sunburst: makeShape('sunburst', 5), shield: makeShape('shield', 23), rim: makeShape('rim', 8)};
 
-/**
- * Keyframes + hover classes. The reduce media block backstops the JS
- * gating for every animated class on the page.
- */
-const MOTION_CSS = `
-@keyframes bal-page-next {
-  from { opacity: 0; transform: translateX(24px); }
-  to { opacity: 1; transform: translateX(0); }
+interface Patch {
+  species: Species;
+  x: number;
+  y: number;
+  /** Radius when it runs out of room. */
+  full: number;
+  born: number;
+  shape: Shape;
 }
-@keyframes bal-page-prev {
-  from { opacity: 0; transform: translateX(-24px); }
-  to { opacity: 1; transform: translateX(0); }
+/** Where lichen lands on the cover. The last few reach the words. */
+const PATCHES: Patch[] = (
+  [
+    ['sunburst', 296, 392, 92, 0],
+    ['shield', 118, 470, 104, 6],
+    ['map', 214, 548, 70, 18],
+    ['rim', 366, 516, 74, 24],
+    ['map', 26, 356, 58, 34],
+    ['sunburst', 40, 590, 66, 40],
+    ['rim', 196, 372, 48, 58],
+    ['map', 384, 300, 46, 70],
+    ['sunburst', 318, 604, 48, 74],
+    ['shield', 300, 268, 44, 104],
+    ['sunburst', 14, 246, 58, 128],
+    ['rim', 104, 292, 50, 146],
+    ['map', 214, 232, 60, 172],
+    ['shield', 390, 176, 74, 178],
+    ['sunburst', 122, 152, 70, 206],
+    ['rim', 262, 110, 78, 226],
+    ['map', 24, 66, 82, 236],
+    ['sunburst', 372, 26, 74, 258],
+    ['shield', 164, 22, 72, 270],
+  ] as [Species, number, number, number, number][]
+).map(([species, x, y, full, born], i) => ({species, x, y, full, born, shape: makeShape(species, 31 + i * 17)}));
+
+// ============= FIXTURES =============
+
+const NOW = 2027;
+interface Kind {
+  id: Species;
+  name: string;
+  latin: string;
+  /** Outward growth in millimetres each year. */
+  rate: number;
+  where: string;
 }
-@keyframes bal-aurora-a {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(48px, -32px, 0) scale(1.12); }
-  100% { transform: translate3d(-28px, 26px, 0) scale(0.94); }
+const KINDS: Kind[] = [
+  {id: 'map', name: 'Map lichen', latin: 'Rhizocarpon geographicum', rate: 0.45, where: 'Bare rock and old slate, high up. Yellow-green with black borders, like a map of small countries.'},
+  {id: 'sunburst', name: 'Sunburst lichen', latin: 'Xanthoria parietina', rate: 2.1, where: 'Roofs, gravestones, and the wall where the gulls sit. It likes salt and droppings.'},
+  {id: 'shield', name: 'Crottle', latin: 'Parmelia saxatilis', rate: 2.8, where: 'Shaded walls and oak bark. Grey, leafy, and once used to dye tweed brown.'},
+  {id: 'rim', name: 'Black shields', latin: 'Tephromela atra', rate: 0.9, where: 'Churches near the sea. White crust with cups as dark as poppy seeds.'},
+];
+const EVENTS = [
+  {year: 1759, text: 'Before Halley’s comet came back on time'},
+  {year: 1804, text: 'Before the first steam railway'},
+  {year: 1876, text: 'Before the telephone'},
+  {year: 1903, text: 'Before anyone had flown'},
+  {year: 1928, text: 'Before sliced bread'},
+  {year: 1957, text: 'Before the first satellite'},
+  {year: 1969, text: 'Before anyone stood on the moon'},
+  {year: 1989, text: 'Before the web'},
+  {year: 2007, text: 'Before you had a phone with no buttons'},
+  {year: 2027, text: 'Quite recently, for a lichen'},
+];
+
+interface Page {
+  chapter: string;
+  title?: string;
+  text: string[];
+  figure?: Species;
+  caption?: string;
 }
-@keyframes bal-aurora-b {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-52px, 30px, 0) scale(1.1); }
-  100% { transform: translate3d(32px, -22px, 0) scale(0.96); }
-}
-@keyframes bal-bob {
-  from { transform: translateY(-6px); }
-  to { transform: translateY(7px); }
-}
-.bal-cta {
-  position: relative;
-  overflow: hidden;
-  transition: transform 180ms ease, box-shadow 180ms ease;
-}
-.bal-cta::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: ${SHEEN_GRADIENT};
-  transform: translateX(-160%);
-  transition: transform 640ms ease;
-  pointer-events: none;
-}
-.bal-cta:hover::after { transform: translateX(160%); }
-.bal-cta:hover { transform: translateY(-1px); }
-.bal-cta:active { transform: translateY(0) scale(0.98); }
-.bal-raise {
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.bal-raise:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 0 0 1px ${ACCENT_EDGE}, ${SHADOW_FLOATING} !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .bal-page, .bal-aurora, .bal-bob { animation: none !important; }
-  .bal-cta, .bal-raise { transition: none !important; }
-  .bal-cta::after { display: none; }
-  .bal-cta:hover, .bal-raise:hover { transform: none !important; }
-}
-`;
+const CHAPTERS = [
+  {name: 'The wall', at: 0},
+  {name: 'Two of them', at: 4},
+  {name: 'What stone keeps', at: 6},
+];
+const PAGES: Page[] = [
+  {
+    chapter: 'The wall',
+    title: 'The wall',
+    text: [
+      'The wall behind my mother’s house was built in 1911 by a man who was paid by the yard and hurried. You can see where he hurried. The stones near the gate sit like loaves. The stones by the road sit like teeth.',
+      'I had walked past it for thirty years before I noticed that it was orange. Not painted. Orange in patches, each about the size of a plate, each with a paler rim, as if the wall had been set for dinner and then stood on its side.',
+    ],
+  },
+  {
+    chapter: 'The wall',
+    text: [
+      'I drew round one of them in pencil. I was forty-one, out of work, and not well, and it seemed a reasonable thing to do with a Tuesday.',
+      'A year later I came back with the same pencil. The orange had gone past my line by the thickness of a coin.',
+    ],
+    figure: 'sunburst',
+    caption: 'Sunburst lichen. The pencil line is still there, some way in.',
+  },
+  {
+    chapter: 'The wall',
+    text: [
+      'Two millimetres. I measured it four times. In that year I had moved house, buried a dog, and learned to say the word “remission” without lowering my voice. The lichen had gone two millimetres and it had not stopped once.',
+      'I did the sum on the back of a seed packet. If it had always gone at that pace, it had landed on the wall in the spring my mother was born.',
+    ],
+  },
+  {
+    chapter: 'The wall',
+    text: [
+      'She came out to see what I was laughing at. I told her the wall was her age. She looked at it for a long time, the way you would look at someone across a waiting room.',
+      '“It’s kept better than me,” she said, and went in to put the kettle on.',
+      'That was the first page of this book, though I did not know it, and wrote it down only so as not to lose the number.',
+    ],
+  },
+  {
+    chapter: 'Two of them',
+    title: 'Two of them',
+    text: [
+      'A lichen is not a plant. It is not really an “it”. It is a fungus that has taken in an alga, or been moved in on, and the two have stayed together so long that nobody can agree which one owns the house.',
+      'The fungus builds the walls. The alga does the cooking.',
+    ],
+    figure: 'shield',
+    caption: 'Crottle. Leafy, grey, and a couple.',
+  },
+  {
+    chapter: 'Two of them',
+    text: [
+      'Apart, in a dish in a laboratory, they do badly. The fungus is a smear. The alga is a green film you would wipe off a window. Neither looks like anything you would draw round.',
+      'Together they can live on glass. They have lived outside a space station for eighteen months and come home hungry. I asked the woman who ran that experiment what surprised her most. She thought about it. “That they never blamed each other,” she said.',
+    ],
+  },
+  {
+    chapter: 'What stone keeps',
+    title: 'What stone keeps',
+    text: [
+      'Go to a graveyard with a ruler. The stones are dated for you. Find the largest circle on each one, measure across it, and write down the year cut into the stone above.',
+      'By the third row you have a clock. By the last row you can read the wall outside, which nobody dated at all.',
+    ],
+    figure: 'map',
+    caption: 'Map lichen. The black border is where one ends and the next begins.',
+  },
+  {
+    chapter: 'What stone keeps',
+    text: [
+      'Geologists use it to date landslides. A man in Norway used it to win an argument about a boundary. I used it to find my grandmother, whose name had gone from the stone but whose lichen had not.',
+      'It was a hundred and four millimetres across. I sat down next to it. We were, near enough, the same distance from the beginning.',
+    ],
+  },
+];
+
+const TALKS = [
+  {id: 't1', day: '4 March', place: 'Toppings, Edinburgh', what: 'Launch night, with a wall', seats: 22},
+  {id: 't2', day: '11 March', place: 'Natural History Museum, London', what: 'In conversation with a mycologist', seats: 140},
+  {id: 't3', day: '20 March', place: 'St Mary’s churchyard, Whitby', what: 'Bring a ruler and a coat', seats: 9},
+  {id: 't4', day: '2 April', place: 'Hay, in the big tent', what: 'Reading and questions', seats: 310},
+];
+const EDITIONS = [
+  {id: 'hard', name: 'Hardback', note: '312 pages, sewn, with forty drawings', price: 28},
+  {id: 'ebook', name: 'E-book', note: 'Drawings in colour, any reader', price: 14},
+  {id: 'audio', name: 'Audiobook', note: 'Read by Maren, seven hours, one dog', price: 22},
+  {id: 'stone', name: 'Slate edition', note: 'Bound in real slate, numbered, 200 made', price: 160},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  page: {
-    position: 'relative',
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-  },
-  column: {
-    width: '100%',
-    maxWidth: 1080,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-  },
-  columnPhone: {
-    paddingInline: 'var(--spacing-4)',
-  },
-  section: {
-    paddingBlock: 104,
-  },
-  sectionCompact: {
-    paddingBlock: 64,
-  },
-  // ---- sticky navbar (transparent → tinted surface after 24px) ----
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 30,
-    backgroundColor: 'transparent',
-    borderBottom: '1px solid transparent',
-    transition:
-      'background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease',
-  },
-  navBarScrolled: {
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 88%, transparent)',
-    backdropFilter: 'blur(10px)',
-    WebkitBackdropFilter: 'blur(10px)',
-    borderBottom: '1px solid var(--color-border)',
-    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-  },
-  navInner: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 1080,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    paddingInline: 'var(--spacing-4)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-  },
-  brandTile: {
-    width: 34,
-    height: 34,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    backgroundColor: ACCENT_TINT,
-    border: `1px solid ${ACCENT_EDGE}`,
-    color: ACCENT,
-  },
-  navLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  menuButton: {
-    width: 44,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    cursor: 'pointer',
-    padding: 0,
-    flexShrink: 0,
-    color: 'var(--color-text-primary)',
-  },
-  navMenu: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 'var(--spacing-4)',
-    left: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-3)',
-    zIndex: 40,
-  },
-  navMenuLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 8,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
-  },
-  // ---- layered atmosphere ----
-  auroraLayer: {
-    position: 'absolute',
-    inset: 0,
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
-  auroraBlob: {
-    position: 'absolute',
-    borderRadius: '50%',
-    filter: 'blur(84px)',
-    pointerEvents: 'none',
-  },
-  grain: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: GRAIN_URI,
-    backgroundSize: '160px 160px',
-    opacity: 0.04,
-    pointerEvents: 'none',
-  },
-  // ---- hero band + product theater ----
-  heroBand: {
-    position: 'relative',
-    overflow: 'hidden',
-    borderBottom: '1px solid var(--color-border)',
-    background: `linear-gradient(180deg, transparent 44%, color-mix(in srgb, ${ACCENT} 5%, transparent) 100%)`,
-  },
-  heroRow: {
-    position: 'relative',
-    zIndex: 2,
-    display: 'flex',
-    gap: 'var(--spacing-8)',
-    alignItems: 'center',
-  },
-  heroRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-6)',
-  },
-  heroText: {
-    flex: '1.15 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  heroHeadline: {
-    fontWeight: 700,
-    lineHeight: 1.02,
-    letterSpacing: '-0.03em',
-    margin: 0,
-    fontFamily: "Georgia, 'Times New Roman', serif",
-  },
-  heroInk: {
-    backgroundImage: `linear-gradient(96deg, ${ACCENT} 8%, color-mix(in srgb, ${ACCENT} 55%, var(--color-text-primary)) 92%)`,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    color: 'transparent',
-    WebkitTextFillColor: 'transparent',
-  },
-  heroSubcopy: {
-    fontSize: 18,
-    lineHeight: 1.55,
-    color: 'var(--color-text-secondary)',
-    maxWidth: '56ch',
-    margin: 0,
-  },
-  ctaPrimary: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    height: 48,
-    paddingInline: 22,
-    borderRadius: 12,
-    border: 'none',
-    cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 700,
-    backgroundColor: ACCENT,
-    color: 'light-dark(#FFFFFF, #0B1220)',
-    boxShadow: `0 12px 28px -12px ${ACCENT_GLOW}, ${SHADOW_RAISED}`,
-  },
-  ctaSecondary: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    height: 48,
-    paddingInline: 20,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 600,
-    backgroundColor: 'var(--color-background-card)',
-    color: 'var(--color-text-primary)',
-    boxShadow: SHADOW_RAISED,
-  },
-  retailerButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 44,
-    paddingInline: 16,
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-    boxShadow: SHADOW_RAISED,
-  },
-  // ---- staged cover (parallax + under-glow + satellites) ----
-  coverStage: {
-    flex: '0.85 1 0',
-    minWidth: 0,
-    position: 'relative',
-    display: 'flex',
-    justifyContent: 'center',
-    paddingBlock: 'var(--spacing-6)',
-    perspective: 1200,
-  },
-  coverParallax: {
-    position: 'relative',
-    transform:
-      'translate3d(calc(var(--px, 0) * 9px), calc(var(--py, 0) * 7px), 0)',
-    transition: 'transform 480ms cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  coverGlow: {
-    position: 'absolute',
-    bottom: -4,
-    left: '50%',
-    transform: 'translateX(-50%)',
-    width: 260,
-    height: 48,
-    borderRadius: '50%',
-    background: `radial-gradient(closest-side, ${ACCENT_GLOW}, transparent)`,
-    filter: 'blur(18px)',
-    opacity: 0.75,
-    pointerEvents: 'none',
-  },
-  satellite: {
-    position: 'absolute',
-    zIndex: 3,
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 92%, transparent)',
-    boxShadow: `${SHADOW_FLOATING}, ${HAIRLINE_INSET}`,
-    padding: '10px 14px',
-    transform:
-      'translate3d(calc(var(--px, 0) * -7px), calc(var(--py, 0) * -5px), 0)',
-    transition: 'transform 480ms cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  coverBook: {
-    position: 'relative',
-    transformStyle: 'preserve-3d',
-  },
-  coverFront: {
-    position: 'relative',
-    boxSizing: 'border-box',
-    borderRadius: '4px 10px 10px 4px',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    backgroundImage: [
-      'radial-gradient(90% 60% at 85% 8%, rgba(240, 155, 118, 0.42), transparent 60%)',
-      'linear-gradient(160deg, #22304E 0%, #0B1220 62%)',
-    ].join(', '),
-    boxShadow: '0 24px 48px rgba(11, 18, 32, 0.35)',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    padding: '22px 24px',
-  },
-  coverSpine: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    height: '100%',
-    width: 36,
-    colorScheme: 'dark',
-    background: 'linear-gradient(180deg, #16213A 0%, #0B1220 100%)',
-    borderRadius: '4px 0 0 4px',
-    transform: 'translateX(-18px) rotateY(90deg)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coverSpineText: {
-    writingMode: 'vertical-rl',
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.14em',
-    color: DARK_TEXT_SOFT,
-    whiteSpace: 'nowrap',
-  },
-  coverPages: {
-    position: 'absolute',
-    top: '1.5%',
-    right: 0,
-    height: '97%',
-    width: 34,
-    background:
-      'repeating-linear-gradient(180deg, #E7E1D4 0px, #E7E1D4 2px, #CFC7B4 3px, #E7E1D4 4px)',
-    transform: 'translateX(17px) rotateY(90deg)',
-    borderRadius: 2,
-  },
-  coverEyebrow: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.22em',
-    textTransform: 'uppercase',
-    color: DARK_TEXT_FAINT,
-  },
-  coverTitle: {
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontWeight: 700,
-    lineHeight: 1.1,
-    letterSpacing: '-0.01em',
-    margin: 0,
-  },
-  coverSubtitle: {
-    fontSize: 12,
-    lineHeight: 1.5,
-    color: DARK_TEXT_SOFT,
-    margin: 0,
-  },
-  coverAuthor: {
-    fontSize: 13,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: DARK_TEXT_SOFT,
-  },
-  // ---- floating stats card (crosses the hero/sample band boundary) ----
-  statsWrap: {
-    position: 'relative',
-    zIndex: 2,
-  },
-  statsCard: {
-    borderRadius: 24,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: `${SHADOW_FLOATING}, ${HAIRLINE_INSET}`,
-    padding: 'var(--spacing-6)',
-  },
-  statValue: {
-    fontSize: 40,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-    color: ACCENT,
-  },
-  statValuePhone: {
-    fontSize: 30,
-  },
-  // ---- section intro ----
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 24,
-    paddingInline: 10,
-    borderRadius: 999,
-    backgroundColor: ACCENT_TINT,
-    border: `1px solid ${ACCENT_EDGE}`,
-  },
-  sectionHeading: {
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    letterSpacing: '-0.02em',
-    lineHeight: 1.12,
-  },
-  // ---- sample reader ----
-  readerFrame: {
-    borderRadius: 'var(--radius-container, 14px)',
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    overflow: 'hidden',
-    boxShadow: `${SHADOW_FLOATING}, ${HAIRLINE_INSET}`,
-    maxWidth: 760,
-    marginInline: 'auto',
-  },
-  readerChrome: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderBottom: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  readerBody: {
-    padding: 'var(--spacing-6)',
-    minHeight: 300,
-    boxSizing: 'border-box',
-    overflow: 'hidden',
-  },
-  readerBodyPhone: {
-    padding: 'var(--spacing-4)',
-    minHeight: 380,
-  },
-  proseTitle: {
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontSize: 22,
-    fontWeight: 700,
-    margin: '0 0 var(--spacing-3) 0',
-  },
-  prose: {
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontSize: 16,
-    lineHeight: 1.7,
-    margin: 0,
-  },
-  progressTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-border)',
-    overflow: 'hidden',
-    flex: '1 1 0',
-    minWidth: 80,
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: ACCENT,
-    transition: 'width 320ms ease',
-  },
-  readerControls: {
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  // ---- inside the book (dot-grid texture band) ----
-  insideBand: {
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage:
-      'radial-gradient(circle, color-mix(in srgb, var(--color-border) 55%, transparent) 1px, transparent 1.5px)',
-    backgroundSize: '26px 26px',
-    borderBlock: '1px solid var(--color-border)',
-  },
-  learnCard: {
-    boxShadow: SHADOW_RAISED,
-    height: '100%',
-    boxSizing: 'border-box',
-  },
-  learnGlyph: {
-    width: 38,
-    height: 38,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    backgroundColor: ACCENT_TINT,
-    color: ACCENT,
-  },
-  chapterNumber: {
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 12,
-    fontWeight: 700,
-    color: ACCENT,
-    width: 26,
-    flexShrink: 0,
-  },
-  // ---- praise ----
-  quoteGlyph: {
-    color: ACCENT,
-    display: 'inline-flex',
-  },
-  // ---- author (portrait tile scheme-locked; see Color policy) ----
-  authorBand: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderBlock: '1px solid var(--color-border)',
-  },
-  portraitTile: {
-    width: 190,
-    height: 190,
-    flexShrink: 0,
-    borderRadius: 24,
-    colorScheme: 'dark',
-    backgroundImage: [
-      'radial-gradient(80% 70% at 80% 12%, rgba(240, 155, 118, 0.5), transparent 62%)',
-      'linear-gradient(150deg, #22304E 0%, #0B1220 70%)',
-    ].join(', '),
-    color: DARK_TEXT,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontSize: 56,
-    fontWeight: 700,
-    boxShadow: SHADOW_FLOATING,
-    transform: 'rotate(-2deg)',
-  },
-  // ---- formats (second aurora field) ----
-  formatsBand: {
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  formatCard: {
-    boxShadow: SHADOW_RAISED,
-    height: '100%',
-    boxSizing: 'border-box',
-  },
-  formatCardHighlighted: {
-    borderColor: ACCENT,
-    boxShadow: `0 0 0 1px ${ACCENT_EDGE}, ${SHADOW_FLOATING}`,
-  },
-  formatPrice: {
-    fontSize: 36,
-    fontWeight: 700,
-    letterSpacing: '-0.02em',
-    lineHeight: 1.1,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  checkGlyph: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    marginTop: 2,
-    color: 'var(--color-success, light-dark(#1E8E3E, #6DD58C))',
-  },
-  bonusList: {
-    borderRadius: 10,
-    backgroundColor: ACCENT_TINT,
-    border: `1px solid ${ACCENT_EDGE}`,
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  // ---- newsletter band (scheme-locked signature dark section) ----
-  newsletterBand: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    backgroundImage: [
-      'radial-gradient(70% 90% at 85% 0%, rgba(240, 155, 118, 0.28), transparent 60%)',
-      'radial-gradient(50% 70% at 8% 100%, rgba(34, 48, 78, 0.9), transparent 70%)',
-      'linear-gradient(180deg, #16213A 0%, #0B1220 100%)',
-    ].join(', '),
-  },
-  spotlight: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-    background:
-      'radial-gradient(420px circle at var(--mx, 72%) var(--my, 18%), rgba(240, 155, 118, 0.16), transparent 70%)',
-  },
-  glassCard: {
-    position: 'relative',
-    zIndex: 2,
-    maxWidth: 720,
-    marginInline: 'auto',
-    borderRadius: 24,
-    backgroundColor: DARK_GLASS,
-    boxShadow: `inset 0 0 0 1px ${DARK_CHIP_BORDER}, ${SHADOW_FLOATING}`,
-    padding: 'var(--spacing-8)',
-  },
-  glassCardPhone: {
-    padding: 'var(--spacing-5)',
-  },
-  emailRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    width: '100%',
-    maxWidth: 460,
-  },
-  emailRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    maxWidth: 'none',
-  },
-  emailInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  emailError: {
-    fontSize: 13,
-    margin: 0,
-    color: ERROR_ON_DARK,
-  },
-  successDisc: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    border: `1px solid ${DARK_CHIP_BORDER}`,
-    backgroundColor: 'rgba(231, 225, 212, 0.12)',
-    color: DARK_TEXT,
-  },
-  // ---- footer (scheme-locked; see Color policy) ----
-  footer: {
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    backgroundColor: '#0B1220',
-  },
-  footerInner: {
-    width: '100%',
-    maxWidth: 1080,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: 'var(--spacing-8) var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  footerInnerPhone: {
-    padding: 'var(--spacing-6) var(--spacing-4)',
-  },
-  footerLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: 36,
-    padding: 0,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    color: DARK_TEXT_FAINT,
-    textAlign: 'left',
-  },
-  isbnRow: {
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 12,
-    letterSpacing: '0.02em',
-    color: DARK_TEXT_FAINT,
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
-};
+const theme = {
+  '--color-accent': 'light-dark(#1F2527, #FFC021)',
+  '--color-text-accent': 'light-dark(#1F2527, #FFC021)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1A1405)',
+  '--color-accent-muted': 'light-dark(rgba(31, 37, 39, 0.1), rgba(255, 192, 33, 0.16))',
+  '--color-neutral': 'light-dark(rgba(31, 37, 39, 0.1), rgba(236, 236, 224, 0.15))',
+  '--color-background-body': 'light-dark(#F6F7F3, #14181A)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1D2225)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1D2225)',
+  '--color-text-primary': 'light-dark(#1F2527, #ECECE0)',
+  '--color-text-secondary': 'light-dark(#565E60, #A9AEA9)',
+  '--color-border': 'light-dark(rgba(31, 37, 39, 0.16), rgba(236, 236, 224, 0.16))',
+  '--color-track': 'light-dark(rgba(31, 37, 39, 0.22), rgba(236, 236, 224, 0.26))',
+  '--text-label-size': '15px',
+  '--bk-hero': 'light-dark(#F7B21C, #1F2629)',
+  '--bk-hero-ink': 'light-dark(#241A02, #FFC021)',
+  '--bk-hero-soft': 'light-dark(#4A3806, #C9CDC4)',
+  '--bk-paper': 'light-dark(#FFFEF9, #262C2F)',
+  '--bk-gutter': 'light-dark(rgba(60, 50, 20, 0.16), rgba(0, 0, 0, 0.42))',
+} as CSSProperties;
 
-// ============= DATA =============
-// Deterministic fixtures for the fictional book "The Interface Layer".
-// No Date.now, no randomness, no network assets, no real retailers.
+const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 999px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const BOOK = {
-  title: 'The Interface Layer',
-  subtitle:
-    'A field guide to designing the seams where software meets people — ' +
-    'API contracts, error states, naming, and the budget every interface spends.',
-  author: 'Imogen Hale',
-  publisher: 'Foldcase Press',
-  shipDate: 'Ships July 22, 2026',
-  isbn: 'ISBN 978-1-7355421-3-8',
-  edition: 'First edition · July 2026',
-};
+const turnOn = stylex.keyframes({from: {transform: 'rotateY(0deg)'}, to: {transform: 'rotateY(-180deg)'}});
+const turnBack = stylex.keyframes({from: {transform: 'rotateY(-180deg)'}, to: {transform: 'rotateY(0deg)'}});
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateX(12px)'}});
 
-type SectionId = 'sample' | 'inside' | 'praise' | 'author' | 'formats';
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
+  wrap: {maxWidth: 1272, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
+  top: {backgroundColor: 'var(--bk-hero)'},
+  header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1200, marginInline: 'auto', color: 'var(--bk-hero-ink)'},
+  brand: {marginInlineEnd: 'auto', fontFamily: SERIF, fontSize: 20, fontWeight: 600, letterSpacing: '-0.01em', whiteSpace: 'nowrap'},
+  links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
 
-const NAV_ANCHORS: readonly {id: SectionId; label: string}[] = [
-  {id: 'sample', label: 'Sample'},
-  {id: 'inside', label: 'Inside the book'},
-  {id: 'praise', label: 'Praise'},
-  {id: 'author', label: 'Author'},
-];
+  // ---- hero ----
+  hero: {position: 'relative', backgroundColor: 'var(--bk-hero)', color: 'var(--bk-hero-ink)', overflow: 'hidden'},
+  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 560px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: {default: 40, [PHONE]: 24}, alignItems: 'center', paddingBlockStart: {default: 20, [PHONE]: 20}, paddingBlockEnd: {default: 64, [PHONE]: 44}},
+  h1: {margin: 0, color: 'inherit', fontFamily: SERIF, fontSize: {default: 'clamp(80px, 7.5vw, 110px)', [STACK]: 96, [PHONE]: 62}, lineHeight: 0.93, fontWeight: 500, letterSpacing: '-0.045em'},
+  by: {margin: 0, marginBlockStart: {default: 24, [PHONE]: 16}, color: 'inherit', fontFamily: SERIF, fontSize: {default: 25, [PHONE]: 21}, lineHeight: 1.3},
+  lede: {margin: 0, marginBlockStart: 18, color: 'var(--bk-hero-soft)', fontSize: 18, lineHeight: '28px', maxWidth: 440, textWrap: 'pretty'},
+  actions: {display: 'flex', flexWrap: 'wrap', gap: 10, marginBlockStart: 30},
+  cta: {height: 48, paddingInline: 24, fontSize: 17},
 
-/** Invented pseudo-retailers — bordered wordmark buttons, no real marks. */
-const RETAILERS: readonly string[] = [
-  'PAGEFEED',
-  'INKWELL BOOKS',
-  'BOOKROW',
-  'PAPER & TWINE',
-];
+  // ---- the book ----
+  stage: {display: 'grid', justifyItems: 'center', rowGap: {default: 44, [PHONE]: 28}, paddingBlockStart: {default: 26, [PHONE]: 6}},
+  room: {position: 'relative', width: {default: 396, [PHONE]: 232}, height: {default: 580, [PHONE]: 340}, perspective: {default: 2200, [PHONE]: 1400}},
+  book: {position: 'absolute', inset: 0, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', transformStyle: 'preserve-3d', transform: 'rotateX(7deg) rotateY(-27deg) rotateZ(1.5deg)', transitionProperty: 'transform', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.8, 0.3, 1)', outlineWidth: 0},
+  bookOpen: {transform: {default: 'translateX(39%) rotateX(9deg) rotateY(-9deg) scale(0.78)', [PHONE]: 'translateX(26%) rotateX(10deg) rotateY(-8deg) scale(0.62)'}},
+  face: {position: 'absolute', inset: 0, backfaceVisibility: 'hidden'},
+  back: {position: 'absolute', inset: 0, backgroundColor: '#23292C', transform: {default: 'translateZ(-29px)', [PHONE]: 'translateZ(-18px)'}, borderRadius: '2px 4px 4px 2px'},
+  shade: {position: 'absolute', inset: '9% 0% 3% 8%', backgroundColor: 'rgba(24, 14, 0, 0.42)', filter: 'blur(22px)', transform: {default: 'translateZ(-60px) translate(28px, 12px)', [PHONE]: 'translateZ(-40px) translate(20px, 16px)'}},
+  foreEdge: {position: 'absolute', insetBlock: 6, insetInlineEnd: 5, width: {default: 56, [PHONE]: 34}, transformOrigin: 'right center', transform: {default: 'translateZ(-28px) rotateY(90deg)', [PHONE]: 'translateZ(-17px) rotateY(90deg)'}, backgroundImage: 'repeating-linear-gradient(90deg, #FBF6E6 0 1.5px, #D3C9AC 1.5px 2.5px)', boxShadow: 'inset 0 0 14px rgba(60,40,0,0.3)'},
+  footEdge: {position: 'absolute', insetInline: 5, insetBlockEnd: 6, height: {default: 56, [PHONE]: 34}, transformOrigin: 'center bottom', transform: {default: 'translateZ(-28px) rotateX(-90deg)', [PHONE]: 'translateZ(-17px) rotateX(-90deg)'}, backgroundImage: 'repeating-linear-gradient(0deg, #EFE8D2 0 1.5px, #C2B796 1.5px 2.5px)'},
+  leaf: {position: 'absolute', insetBlock: 6, insetInlineStart: 0, insetInlineEnd: 5, transform: {default: 'translateZ(27px)', [PHONE]: 'translateZ(16px)'}, backgroundColor: '#FFFDF4', color: '#23292C', fontFamily: SERIF, textAlign: 'start', paddingInline: {default: 44, [PHONE]: 24}, paddingBlock: {default: 52, [PHONE]: 26}, boxShadow: 'inset 34px 0 40px -28px rgba(60,40,0,0.4)'},
+  leafTitle: {display: 'block', fontSize: {default: 32, [PHONE]: 20}, lineHeight: 1.2, marginBlockEnd: {default: 22, [PHONE]: 10}},
+  leafText: {display: 'block', fontSize: {default: 19, [PHONE]: 13}, lineHeight: {default: '31px', [PHONE]: '20px'}},
+  // Both faces of the cover hang on the book itself, so the whole book shares one depth order.
+  hinge: {transformOrigin: 'left center', transitionProperty: 'transform', transitionDuration: {default: '1100ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.45, 0.05, 0.2, 1)'},
+  front: {transform: {default: 'translateZ(29px) rotateY(0deg)', [PHONE]: 'translateZ(18px) rotateY(0deg)'}},
+  frontOpen: {transform: {default: 'translateZ(29px) rotateY(-158deg)', [PHONE]: 'translateZ(18px) rotateY(-158deg)'}},
+  lining: {transform: {default: 'translateZ(29px) rotateY(0deg) translateX(100%) rotateY(180deg)', [PHONE]: 'translateZ(18px) rotateY(0deg) translateX(100%) rotateY(180deg)'}},
+  liningOpen: {transform: {default: 'translateZ(29px) rotateY(-158deg) translateX(100%) rotateY(180deg)', [PHONE]: 'translateZ(18px) rotateY(-158deg) translateX(100%) rotateY(180deg)'}},
+  board: {borderRadius: '2px 5px 5px 2px', overflow: 'hidden', boxShadow: {default: 'inset 0 0 0 1px rgba(255,255,255,0.08)', ':is(button:focus-visible *)': 'inset 0 0 0 5px #FFFFFF'}},
+  inside: {borderRadius: '5px 2px 2px 5px', overflow: 'hidden', backgroundColor: '#37524A', boxShadow: 'inset -30px 0 40px -20px rgba(0,0,0,0.45)'},
+  coverArt: {display: 'block', width: '100%', height: '100%'},
+  grow: {transitionProperty: 'transform', transitionDuration: {default: '700ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.3, 1)'},
+  dial: {width: '100%', maxWidth: 440},
+  dialHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBlockEnd: 4},
+  dialYears: {fontFamily: SERIF, fontSize: 25, lineHeight: '32px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
 
-interface Stat {
-  id: string;
-  value: number;
-  label: string;
-}
+  // ---- shared ----
+  section: {paddingBlockStart: {default: 116, [PHONE]: 76}},
+  h2: {margin: 0, color: 'inherit', fontFamily: SERIF, fontSize: {default: 62, [PHONE]: 42}, lineHeight: 1.02, fontWeight: 500, letterSpacing: '-0.035em', textWrap: 'balance'},
+  sub: {margin: 0, marginBlockStart: 16, color: 'var(--color-text-secondary)', fontSize: 18, lineHeight: '28px', maxWidth: 480, textWrap: 'pretty'},
+  strong: {fontWeight: 650},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
 
-const STATS: readonly Stat[] = [
-  {id: 'pages', value: 312, label: 'pages in hardcover'},
-  {id: 'chapters', value: 12, label: 'chapters plus a field kit'},
-  {id: 'diagrams', value: 88, label: 'diagrams and figures'},
-  {id: 'readers', value: 9214, label: 'early-access readers'},
-];
+  // ---- reader ----
+  readHead: {display: 'flex', alignItems: 'end', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap', marginBlockEnd: 32},
+  chapters: {display: 'flex', flexWrap: 'wrap', gap: 4, marginInlineStart: {default: 0, [PHONE]: -12}},
+  spread: {position: 'relative', display: 'grid', gridTemplateColumns: {default: '1fr 1fr', [PHONE]: '1fr'}, height: {default: 640, [PHONE]: 590}, perspective: 2600, backgroundColor: 'var(--bk-paper)', borderRadius: 3, boxShadow: '0 0 0 1px var(--color-border), 5px 5px 0 -1px var(--bk-paper), 5px 5px 0 0 var(--color-border), 10px 10px 0 -1px var(--bk-paper), 10px 10px 0 0 var(--color-border), 0 34px 60px -30px rgba(30,24,6,0.4)'},
+  page: {position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minWidth: 0, paddingInline: {default: 'clamp(32px, 5vw, 76px)', [PHONE]: 24}, paddingBlockStart: {default: 56, [PHONE]: 34}, paddingBlockEnd: {default: 26, [PHONE]: 18}, backgroundColor: 'var(--bk-paper)', fontFamily: SERIF, fontSize: {default: 21.5, [STACK]: 18}, lineHeight: {default: '34px', [STACK]: '29px'}},
+  pageLeft: {backgroundImage: {default: 'linear-gradient(to left, var(--bk-gutter), transparent 9%)', [PHONE]: 'none'}},
+  pageRight: {backgroundImage: 'linear-gradient(to right, var(--bk-gutter), transparent 9%)'},
+  pageTitle: {margin: 0, marginBlockEnd: 26, color: 'inherit', fontFamily: 'inherit', fontSize: {default: 38, [PHONE]: 31}, lineHeight: 1.1, fontWeight: 500, letterSpacing: '-0.02em'},
+  para: {margin: 0, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textIndent: {default: '1.4em', ':first-of-type': 0}, hyphens: 'auto', textWrap: 'pretty'},
+  figure: {display: 'flex', alignItems: 'center', gap: 20, margin: 0, marginBlockStart: 26},
+  figureArt: {flexShrink: 0, width: {default: 184, [PHONE]: 104}, height: {default: 184, [PHONE]: 104}},
+  figcap: {fontSize: 16, lineHeight: '23px', fontStyle: 'italic', color: 'var(--color-text-secondary)'},
+  folio: {marginBlockStart: 'auto', textAlign: 'center', fontSize: 15, color: 'var(--color-text-secondary)'},
+  turning: {position: 'absolute', insetBlock: 0, insetInlineStart: '50%', width: '50%', transformStyle: 'preserve-3d', transformOrigin: 'left center', animationDuration: '760ms', animationTimingFunction: 'cubic-bezier(0.45, 0.05, 0.25, 1)', animationFillMode: 'both'},
+  turnOn: {animationName: turnOn},
+  turnBack: {animationName: turnBack},
+  verso: {transform: 'rotateY(180deg)'},
+  arrive: {animationName: {default: 'none', [PHONE]: arrive, [REDUCED]: 'none'}, animationDuration: '260ms'},
+  pager: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginBlockStart: 34},
 
-interface SamplePage {
-  id: string;
-  heading: string | null;
-  pageLabel: string;
-  paragraphs: readonly string[];
-}
+  // ---- the stone ----
+  stone: {position: 'relative', marginBlockStart: {default: 116, [PHONE]: 76}, overflow: 'hidden', backgroundColor: '#2B3235', color: '#F3F2E6', colorScheme: 'dark'},
+  grain: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  stoneIn: {position: 'relative', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 480px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 56, rowGap: 28, alignItems: 'center', paddingBlock: {default: 96, [PHONE]: 60}},
+  onStone: {color: '#C6CBC3'},
+  kinds: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, marginBlockStart: 30},
+  kind: {display: 'grid', justifyItems: 'center', alignContent: 'start', gap: 8, padding: 6, paddingBlockEnd: 10, borderWidth: 0, borderRadius: 10, backgroundColor: {default: 'transparent', ':hover': 'rgba(255,255,255,0.07)'}, color: 'inherit', font: 'inherit', fontSize: 15, lineHeight: '19px', cursor: 'pointer', outlineStyle: 'solid', outlineWidth: {default: 0, ':focus-visible': 2}, outlineColor: '#FFC021'},
+  kindOn: {backgroundColor: {default: 'rgba(255,255,255,0.14)', ':hover': 'rgba(255,255,255,0.14)'}},
+  kindArt: {width: '100%', maxWidth: 84, aspectRatio: 1},
+  where: {margin: 0, marginBlockStart: 18, marginBlockEnd: 16, minHeight: 78, color: '#C6CBC3', fontSize: 17, lineHeight: '26px', textWrap: 'pretty'},
+  answer: {display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', marginBlockStart: 28},
+  answerBig: {fontFamily: SERIF, fontSize: {default: 92, [PHONE]: 68}, lineHeight: 1, letterSpacing: '-0.04em', color: '#FFC021', fontVariantNumeric: 'tabular-nums'},
+  rock: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
 
-const SAMPLE_PAGES: readonly SamplePage[] = [
-  {
-    id: 'p1',
-    heading: '1 · The Seam',
-    pageLabel: 'p. 3',
-    paragraphs: [
-      'Every system you have ever cursed at failed you at a seam. The ' +
-        'database did its job; the API did its job; the button did its ' +
-        'job. What failed was the place where they met — the layer where ' +
-        "one thing's assumptions quietly became another thing's problem.",
-      'We give this layer almost no budget, no owner, and no name. This ' +
-        'book is about naming it. The interface layer is not the pixels, ' +
-        'and it is not the endpoints. It is the set of promises that ' +
-        'travel between them: what a field means, when it may be empty, ' +
-        'who gets told when it changes.',
-    ],
-  },
-  {
-    id: 'p2',
-    heading: null,
-    pageLabel: 'p. 4',
-    paragraphs: [
-      'Start small: an address form, and the shipping API behind it. The ' +
-        'API accepts a region code; the form shows a Province dropdown. ' +
-        'Somewhere between them a translation happens — and nobody wrote ' +
-        'it down. When the API adds territories, the dropdown silently ' +
-        'does not. No test fails, because no contract exists to fail.',
-      'The bug report, when it arrives, will be filed against the form, ' +
-        "triaged to the frontend team, and closed as 'works as intended.' " +
-        'The seam swallowed it. Chapter 3 builds the tool for this: the ' +
-        'interface contract, a one-page artifact that outlives both the ' +
-        'form and the API that made it necessary.',
-    ],
-  },
-  {
-    id: 'p3',
-    heading: null,
-    pageLabel: 'p. 5',
-    paragraphs: [
-      'You already employ interface designers; you just have not told ' +
-        'them. The engineer who decided timestamps would be UTC ' +
-        'everywhere made an interface decision. So did whoever made ' +
-        'deletion soft by default, and whoever wrote the error message ' +
-        "that says 'something went wrong.'",
-      'The question is not whether these decisions get made — it is ' +
-        'whether they get made once, on purpose, where everyone can see ' +
-        'them, or a hundred times, by accident, where nobody can. The ' +
-        'chapters ahead are a field kit for making them on purpose. We ' +
-        'start where all good field work starts: by walking the boundary ' +
-        'and drawing a map.',
-    ],
-  },
-];
+  // ---- author ----
+  author: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 440px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 96, rowGap: 40},
+  talk: {display: 'grid', gridTemplateColumns: {default: '108px minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr) auto'}, alignItems: 'center', columnGap: 20, paddingBlock: 18, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  talkDay: {fontFamily: SERIF, fontSize: 20, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  save: {minWidth: 116},
 
-interface LearnItem {
-  id: string;
-  title: string;
-  copy: string;
-  icon: Glyph;
-}
+  // ---- quote and editions ----
+  quote: {margin: 0, fontFamily: SERIF, fontSize: {default: 'clamp(40px, 4.2vw, 60px)', [PHONE]: 31}, lineHeight: 1.14, letterSpacing: '-0.025em', maxWidth: 1040, textWrap: 'balance'},
+  source: {marginBlockStart: 20, color: 'var(--color-text-secondary)'},
+  editions: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 440px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 96, rowGap: 32, alignItems: 'start'},
+  edition: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr) auto', alignItems: 'center', width: '100%', columnGap: 12, paddingBlock: 16, paddingInline: 0, borderWidth: 0, borderBlockStartWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, color: 'inherit', font: 'inherit', textAlign: 'start', cursor: 'pointer', outlineStyle: 'solid', outlineWidth: {default: 0, ':focus-visible': 2}, outlineColor: 'var(--color-accent)'},
+  editionName: {fontFamily: SERIF, fontSize: 25, lineHeight: '32px'},
+  radio: {width: 20, height: 20, borderRadius: '50%', borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--color-text-secondary)'},
+  radioOn: {borderWidth: 6, borderColor: 'var(--color-accent)'},
+  price: {fontFamily: SERIF, fontSize: 25, fontVariantNumeric: 'tabular-nums'},
+  buy: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', paddingBlockStart: 22, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
 
-const LEARN_ITEMS: readonly LearnItem[] = [
-  {
-    id: 'boundary',
-    title: 'Draw the boundary',
-    copy: 'Find the real interface surfaces hiding in your architecture — and decide what belongs to the layer.',
-    icon: SplitIcon,
-  },
-  {
-    id: 'contracts',
-    title: 'Contracts before components',
-    copy: 'Write one-page interface contracts so the UI and the API can evolve without breaking each other.',
-    icon: PenLineIcon,
-  },
-  {
-    id: 'errors',
-    title: 'Errors are interfaces too',
-    copy: 'Design failure states people can actually recover from, instead of apologizing in a modal.',
-    icon: ShieldAlertIcon,
-  },
-  {
-    id: 'versioning',
-    title: 'Versioning without whiplash',
-    copy: 'Ship breaking changes with grace periods, deprecation windows, and honest migration notes.',
-    icon: GitBranchIcon,
-  },
-  {
-    id: 'legibility',
-    title: 'The legibility budget',
-    copy: 'Measure how much complexity an interface can expose before users stop reading it at all.',
-    icon: GaugeIcon,
-  },
-  {
-    id: 'instrument',
-    title: 'Instrument the seam',
-    copy: 'Put telemetry where users and systems misunderstand each other — not just where code crashes.',
-    icon: ActivityIcon,
-  },
-];
+  footer: {marginBlockStart: {default: 116, [PHONE]: 76}, paddingBlock: 40, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', color: 'var(--color-text-secondary)', fontSize: 16},
+  footIn: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16},
+  footLinks: {display: 'flex', flexWrap: 'wrap', columnGap: 20},
+  footLink: {color: 'inherit', textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 3},
+  order: {display: 'grid', gap: 18, paddingInline: 16, paddingBlockEnd: 12},
+  orderFoot: {display: 'flex', justifyContent: 'flex-end'},
+});
 
-interface Chapter {
-  id: string;
-  number: number;
-  title: string;
-  pages: number;
-  summary: string;
-}
+// ============= THE BOOK =============
 
-const CHAPTERS: readonly Chapter[] = [
-  {
-    id: 'ch1',
-    number: 1,
-    title: 'The Seam',
-    pages: 18,
-    summary:
-      'Why every memorable system failure is an interface failure, and why the layer where things meet gets no budget, no owner, and no name.',
-  },
-  {
-    id: 'ch2',
-    number: 2,
-    title: 'Boundaries and Budgets',
-    pages: 24,
-    summary:
-      'Walking the boundary of a real system: which surfaces are interfaces, which are plumbing, and how to split attention between them.',
-  },
-  {
-    id: 'ch3',
-    number: 3,
-    title: 'Contracts Before Components',
-    pages: 26,
-    summary:
-      'The one-page interface contract: fields, meanings, empty states, and change notices — written before anyone opens a design tool.',
-  },
-  {
-    id: 'ch4',
-    number: 4,
-    title: 'Naming the Nouns',
-    pages: 22,
-    summary:
-      'Why a product with three names for the same object is lying to someone, and a working process for settling vocabulary disputes.',
-  },
-  {
-    id: 'ch5',
-    number: 5,
-    title: 'State You Can See',
-    pages: 28,
-    summary:
-      'Making system state legible: optimistic updates, sync indicators, and the difference between loading, empty, and broken.',
-  },
-  {
-    id: 'ch6',
-    number: 6,
-    title: 'Errors Are Interfaces Too',
-    pages: 24,
-    summary:
-      'A taxonomy of failure states, recovery paths that respect the user’s work, and why "something went wrong" is a design smell.',
-  },
-  {
-    id: 'ch7',
-    number: 7,
-    title: 'Versioning Without Whiplash',
-    pages: 26,
-    summary:
-      'Deprecation windows, grace periods, and migration notes — shipping breaking changes so consumers feel escorted, not evicted.',
-  },
-  {
-    id: 'ch8',
-    number: 8,
-    title: 'The Legibility Budget',
-    pages: 20,
-    summary:
-      'Every interface spends attention. How to measure the budget, when to spend it on power, and when to spend it on calm.',
-  },
-  {
-    id: 'ch9',
-    number: 9,
-    title: 'Latency Is a Material',
-    pages: 22,
-    summary:
-      'Designing with time instead of around it: perceived speed, honest progress, and the 400ms where trust is won or lost.',
-  },
-  {
-    id: 'ch10',
-    number: 10,
-    title: 'Instrumenting the Seam',
-    pages: 24,
-    summary:
-      'Telemetry for misunderstanding: measuring where people retry, abandon, and route around the interface you shipped.',
-  },
-  {
-    id: 'ch11',
-    number: 11,
-    title: 'Interfaces at Organizational Scale',
-    pages: 26,
-    summary:
-      'Conway’s law as a design constraint: team boundaries, platform teams, and who owns a seam that crosses three orgs.',
-  },
-  {
-    id: 'ch12',
-    number: 12,
-    title: 'A Field Kit',
-    pages: 16,
-    summary:
-      'The checklists, worksheets, and review questions from the book, collected in a form you can bring to Monday’s meeting.',
-  },
-];
-
-interface Praise {
-  id: string;
-  quote: string;
-  name: string;
-  role: string;
-}
-
-const PRAISE: readonly Praise[] = [
-  {
-    id: 'pr1',
-    quote:
-      'The rare technical book that changes how you argue in design reviews. We quote the legibility budget weekly.',
-    name: 'Priya Raman',
-    role: 'Staff Engineer, Hexbyte',
-  },
-  {
-    id: 'pr2',
-    quote:
-      'I bought ten copies for my team and watched our API and design reviews merge into one conversation.',
-    name: 'Marcus Webb',
-    role: 'VP of Design, Northlight',
-  },
-  {
-    id: 'pr3',
-    quote:
-      'Chapter 6 alone is worth the cover price. Our error states went from apologies to actual interfaces.',
-    name: 'Sofia Lindqvist',
-    role: 'API Platform Lead, Fielder',
-  },
-  {
-    id: 'pr4',
-    quote: 'Reads like a field manual for distributed systems that finally remembered humans are on the other end.',
-    name: 'Tom Arceneaux',
-    role: 'Author, Queueing for Humans',
-  },
-  {
-    id: 'pr5',
-    quote:
-      'Our onboarding assigns it before week one. New engineers arrive at their first review already speaking contract.',
-    name: 'Dana Okafor',
-    role: 'Engineering Director, Polaris',
-  },
-];
-
-const AUTHOR = {
-  name: 'Imogen Hale',
-  initials: 'IH',
-  bio1:
-    'Imogen Hale has spent fourteen years working the seam — building ' +
-    'design systems at Lumen Labs and public APIs at Fielder, usually at ' +
-    'the same time, usually because nobody else would claim the space ' +
-    'between them.',
-  bio2:
-    'She writes Seams, a weekly letter on interface design read by ' +
-    '22,000 engineers and designers, and has taught the material in this ' +
-    'book to more than forty teams on four continents.',
-  chips: [
-    {id: 'keynote', label: 'Keynote · Interface 2025', icon: MicIcon},
-    {id: 'podcast', label: 'Frontier Radio, ep. 118', icon: MicIcon},
-    {id: 'press', label: 'Systems Weekly profile', icon: NewspaperIcon},
-    {id: 'talks', label: '40+ talks · 12 countries', icon: MicIcon},
-  ] as readonly {id: string; label: string; icon: Glyph}[],
-};
-
-interface BookFormat {
-  id: string;
-  name: string;
-  price: number;
-  tagline: string;
-  features: readonly string[];
-  cta: string;
-  isHighlighted?: boolean;
-  savingsNote?: string;
-}
-
-const FORMATS: readonly BookFormat[] = [
-  {
-    id: 'hardcover',
-    name: 'Hardcover',
-    price: 39,
-    tagline: 'Cloth-bound, stitched, built to be lent out',
-    features: [
-      '312 pages, cloth cover, ribbon bookmark',
-      '88 diagrams printed in two colors',
-      'Ships worldwide from July 22',
-    ],
-    cta: 'Buy hardcover',
-  },
-  {
-    id: 'ebook',
-    name: 'Ebook',
-    price: 24,
-    tagline: 'PDF + ePub, DRM-free, yours forever',
-    features: [
-      'Instant download, read anywhere',
-      'Lifetime updates to every edition',
-      'Searchable, with linked figure index',
-    ],
-    cta: 'Buy ebook',
-  },
-  {
-    id: 'bundle',
-    name: 'Bundle',
-    price: 49,
-    tagline: 'Hardcover + ebook, plus the launch-week extras',
-    features: [
-      'Everything in both formats',
-      'Read the ebook today, lend the hardcover later',
-    ],
-    cta: 'Get the bundle',
-    isHighlighted: true,
-    savingsNote: 'Best value · save $14',
-  },
-];
-
-/** Launch-week bonuses shown on the highlighted Bundle card. */
-const LAUNCH_BONUSES: readonly string[] = [
-  'Field Kit worksheet pack (fillable PDF)',
-  '90-minute live walkthrough with Imogen · Aug 6',
-  'Annotated figure library for team workshops',
-];
-
-const LAUNCH_NOTE = 'Launch-week bonuses included on orders through July 29.';
-
-const NEWSLETTER = {
-  heading: 'Read Chapter 1 free',
-  copy:
-    'Join 22,000 readers of Seams and get the full first chapter — plus ' +
-    'one letter a week on interface design. Unsubscribe anytime.',
-};
-
-// ============= HELPERS =============
-
-function validateEmail(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return 'Enter your email to get the chapter.';
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-    return "That doesn't look like an email address.";
-  }
-  return null;
-}
-
-/** Element-measured width (the inline demo stage never fires viewport MQs). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** True when the OS asks for reduced motion; reveals then render static. */
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) {
-      return undefined;
-    }
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
-
-/** Fire-once viewport reveal; reduced motion (or no IO) renders visible. */
-function useRevealOnce(reduced: boolean): {
-  ref: RefObject<HTMLDivElement | null>;
-  isVisible: boolean;
-} {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  useEffect(() => {
-    if (reduced) {
-      setIsVisible(true);
-      return undefined;
-    }
-    const element = ref.current;
-    if (element == null || typeof IntersectionObserver === 'undefined') {
-      setIsVisible(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setIsVisible(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.12},
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [reduced]);
-  return {ref, isVisible};
-}
-
-/**
- * Count from 0 to target once active: 30 fixed setInterval steps (~900ms)
- * with a cubic ease-out. Reduced motion renders the final value at once.
- */
-function useCountUp(target: number, isActive: boolean, reduced: boolean): number {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (!isActive) {
-      return undefined;
-    }
-    if (reduced) {
-      setValue(target);
-      return undefined;
-    }
-    const steps = 30;
-    let step = 0;
-    const timer = setInterval(() => {
-      step += 1;
-      const t = step / steps;
-      const eased = 1 - Math.pow(1 - t, 3);
-      setValue(Math.round(target * eased));
-      if (step >= steps) {
-        clearInterval(timer);
-      }
-    }, 30);
-    return () => clearInterval(timer);
-  }, [isActive, reduced, target]);
-  return value;
-}
-
-// ============= SMALL PIECES =============
-
-/** Rise + settle scroll reveal wrapper (16px + scale .985, fires once). */
-function Reveal({
-  reduced,
-  delay = 0,
-  children,
-}: {
-  reduced: boolean;
-  delay?: number;
-  children: ReactNode;
-}) {
-  const {ref, isVisible} = useRevealOnce(reduced);
+/** Rough slate: turbulence lit from the upper left. */
+function SlateFilter({id}: {id: string}) {
   return (
-    <div
-      ref={ref}
-      style={{
-        opacity: isVisible ? 1 : 0,
-        transform: isVisible ? 'none' : 'translateY(16px) scale(0.985)',
-        transition: reduced
-          ? 'none'
-          : `opacity 560ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, transform 560ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`,
-      }}>
-      {children}
+    <filter id={id} x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012 0.05" numOctaves="4" seed="9" />
+      <feDiffuseLighting lightingColor="#7C878B" surfaceScale="2.6" diffuseConstant="0.72">
+        <feDistantLight azimuth="235" elevation="42" />
+      </feDiffuseLighting>
+      <feComposite operator="in" in2="SourceGraphic" />
+    </filter>
+  );
+}
+
+function Cover({years}: {years: number}) {
+  return (
+    <svg viewBox="0 0 410 600" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.coverArt)}>
+      <SlateFilter id="bk-slate" />
+      <rect width="410" height="600" fill="#2B3235" />
+      <rect width="410" height="600" fill="#2B3235" filter="url(#bk-slate)" opacity="0.62" />
+      <g fill="#F7F5E8" fontFamily={SERIF}>
+        <text x="34" y="92" fontSize="68" letterSpacing="-0.04em">
+          A Milli-
+        </text>
+        <text x="34" y="154" fontSize="68" letterSpacing="-0.04em">
+          metre
+        </text>
+        <text x="34" y="216" fontSize="68" letterSpacing="-0.04em">
+          a Year
+        </text>
+        <text x="36" y="262" fontSize="23">
+          Maren Oakes
+        </text>
+      </g>
+      {PATCHES.map((patch, i) => {
+        const size = Math.max(0, Math.min(patch.full, (years - patch.born) * 0.78)) / 100;
+        return (
+          <g key={i} transform={`translate(${patch.x} ${patch.y})`}>
+            <g style={{transform: `scale(${size.toFixed(3)})`}} {...stylex.props(s.grow)}>
+              <LichenBody species={patch.species} shape={patch.shape} />
+            </g>
+          </g>
+        );
+      })}
+      <rect x="0" width="22" height="600" fill="url(#bk-hinge)" />
+      <linearGradient id="bk-hinge">
+        <stop offset="0" stopColor="#000" stopOpacity="0.35" />
+        <stop offset="0.55" stopColor="#fff" stopOpacity="0.1" />
+        <stop offset="0.7" stopColor="#000" stopOpacity="0.34" />
+        <stop offset="1" stopColor="#000" stopOpacity="0" />
+      </linearGradient>
+    </svg>
+  );
+}
+
+function Book({years, isOpen, onToggle}: {years: number; isOpen: boolean; onToggle: () => void}) {
+  return (
+    <div {...stylex.props(s.room)}>
+      <button type="button" aria-label={isOpen ? 'Close the book' : 'Open the book'} onClick={onToggle} {...stylex.props(s.book, isOpen && s.bookOpen)}>
+        <span {...stylex.props(s.shade)} />
+        <span {...stylex.props(s.back)} />
+        <span {...stylex.props(s.foreEdge)} />
+        <span {...stylex.props(s.footEdge)} />
+        <span {...stylex.props(s.leaf)}>
+          <span {...stylex.props(s.leafTitle)}>For my mother, who is older than the wall</span>
+          <span {...stylex.props(s.leafText)}>and who asked, when I told her what I was writing, whether anything happens in it.</span>
+        </span>
+          <span {...stylex.props(s.face, s.board, s.hinge, s.front, isOpen && s.frontOpen)}>
+            <Cover years={years} />
+          </span>
+          <span {...stylex.props(s.face, s.inside, s.hinge, s.lining, isOpen && s.liningOpen)}>
+            <svg viewBox="0 0 410 600" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.coverArt)}>
+              {PATCHES.slice(0, 12).map((patch, i) => (
+                <path key={i} d={patch.shape.edge} transform={`translate(${patch.x} ${patch.y}) scale(${(patch.full / 80).toFixed(2)})`} fill="none" stroke="#CBD63B" strokeOpacity="0.8" strokeWidth="1" />
+              ))}
+            </svg>
+          </span>
+      </button>
     </div>
   );
 }
 
-/** Section intro: accent eyebrow chip + display serif heading + copy. */
-function SectionIntro({
-  eyebrow,
-  title,
-  copy,
-  align = 'center',
-  compact = false,
-}: {
-  eyebrow: string;
-  title: string;
-  copy?: string;
-  align?: 'center' | 'start';
-  compact?: boolean;
-}) {
-  return (
-    <VStack gap={3} hAlign={align === 'center' ? 'center' : 'start'}>
-      <span style={styles.eyebrow}>{eyebrow}</span>
-      <Heading
-        level={2}
-        style={{...styles.sectionHeading, fontSize: compact ? 30 : 38}}>
-        {title}
-      </Heading>
-      {copy !== undefined && (
-        <Text
-          type="supporting"
-          color="secondary"
-          justify={align === 'center' ? 'center' : 'start'}
-          style={{maxWidth: 560}}>
-          {copy}
-        </Text>
-      )}
-    </VStack>
-  );
+function ageOfCover(years: number): string {
+  if (years === 0) return 'Fresh from the printer';
+  if (years < 60) return 'The first patches take hold';
+  if (years < 150) return 'About as old as your street';
+  if (years < 260) return 'Closing in on the title';
+  if (years < 330) return 'Maren has disappeared';
+  return 'It belongs to the lichen now';
 }
 
-/** One count-up stat cell in the floating stats card. */
-function StatCell({
-  stat,
-  isActive,
-  reduced,
-  isPhone,
-}: {
-  stat: Stat;
-  isActive: boolean;
-  reduced: boolean;
-  isPhone: boolean;
-}) {
-  const value = useCountUp(stat.value, isActive, reduced);
+// ============= READER =============
+
+function PageView({index, side}: {index: number; side: 'left' | 'right'}) {
+  const page = PAGES[index];
   return (
-    <VStack gap={1} hAlign="center">
-      <span
-        style={{
-          ...styles.statValue,
-          ...(isPhone ? styles.statValuePhone : null),
-        }}>
-        {value.toLocaleString('en-US')}
-      </span>
-      <Text type="supporting" color="secondary" justify="center">
-        {stat.label}
-      </Text>
-    </VStack>
-  );
-}
-
-/** Green check row used by the format cards. */
-function CheckRow({label}: {label: string}) {
-  return (
-    <HStack gap={2} vAlign="start">
-      <span style={styles.checkGlyph} aria-hidden="true">
-        <Icon icon={CheckIcon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <Text size="sm">{label}</Text>
-      </StackItem>
-    </HStack>
-  );
-}
-
-/**
- * 3D-ish book cover: front face, spine, and page edges in a preserve-3d
- * box. Idle sway alternates between two poses on a setInterval; hover
- * straightens; reduced motion renders a flat, static cover. The hero
- * stages this inside a parallax wrapper with under-glow and satellites.
- */
-function BookCover({reduced, width}: {reduced: boolean; width: number}) {
-  const [isHovered, setIsHovered] = useState(false);
-  const [swayTick, setSwayTick] = useState(false);
-  useEffect(() => {
-    if (reduced || isHovered) {
-      return undefined;
-    }
-    const timer = setInterval(() => setSwayTick(current => !current), 3200);
-    return () => clearInterval(timer);
-  }, [reduced, isHovered]);
-
-  const height = Math.round(width * 1.5);
-  let transform = 'none';
-  let transition = 'none';
-  if (!reduced) {
-    if (isHovered) {
-      transform = 'rotateY(4deg)';
-      transition = 'transform 600ms ease';
-    } else {
-      transform = swayTick ? 'rotateY(28deg)' : 'rotateY(18deg)';
-      transition = 'transform 3200ms ease-in-out';
-    }
-  }
-
-  return (
-    <div
-      role="img"
-      aria-label={`Cover of ${BOOK.title} by ${BOOK.author}`}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      style={{
-        ...styles.coverBook,
-        width,
-        height,
-        transform,
-        transition,
-      }}>
-      {!reduced && (
-        <>
-          <div style={{...styles.coverSpine, height}} aria-hidden="true">
-            <span style={styles.coverSpineText}>
-              {BOOK.title.toUpperCase()} · {BOOK.author.toUpperCase()}
-            </span>
-          </div>
-          <div style={styles.coverPages} aria-hidden="true" />
-        </>
-      )}
-      <div
-        style={{
-          ...styles.coverFront,
-          width,
-          height,
-          transform: reduced ? 'none' : 'translateZ(18px)',
-        }}>
-        <VStack gap={3}>
-          <span style={styles.coverEyebrow}>{BOOK.publisher}</span>
-          {/* Schematic stacked-planes motif: three offset layers. */}
-          <svg
-            width={width - 48}
-            height={72}
-            viewBox="0 0 200 72"
-            aria-hidden="true">
-            <rect
-              x={40}
-              y={6}
-              width={120}
-              height={16}
-              rx={4}
-              fill="none"
-              stroke="rgba(231, 225, 212, 0.4)"
-              strokeWidth={1.5}
-            />
-            <rect
-              x={26}
-              y={28}
-              width={148}
-              height={16}
-              rx={4}
-              fill="rgba(240, 155, 118, 0.28)"
-              stroke="#F09B76"
-              strokeWidth={1.5}
-            />
-            <rect
-              x={12}
-              y={50}
-              width={176}
-              height={16}
-              rx={4}
-              fill="none"
-              stroke="rgba(231, 225, 212, 0.4)"
-              strokeWidth={1.5}
-            />
+    <div {...stylex.props(s.page, side === 'left' && s.pageLeft, side === 'right' && s.pageRight)}>
+      {page.title && <h3 {...stylex.props(s.pageTitle)}>{page.title}</h3>}
+      {page.text.map(text => (
+        <p key={text} {...stylex.props(s.para)}>
+          {text}
+        </p>
+      ))}
+      {page.figure && (
+        <figure {...stylex.props(s.figure)}>
+          <svg viewBox="-116 -116 232 232" aria-hidden {...stylex.props(s.figureArt)}>
+            <LichenBody species={page.figure} shape={SPECIMENS[page.figure]} />
+            {page.figure === 'sunburst' && <circle r="62" fill="none" stroke="#2B3235" strokeWidth="1.6" strokeDasharray="5 1.5" />}
           </svg>
-        </VStack>
-        <VStack gap={2}>
-          <p style={{...styles.coverTitle, fontSize: width < 230 ? 26 : 30}}>
-            The Interface Layer
+          <figcaption {...stylex.props(s.figcap)}>{page.caption}</figcaption>
+        </figure>
+      )}
+      <span {...stylex.props(s.folio)}>{index + 11}</span>
+    </div>
+  );
+}
+
+function Reader() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [at, setAt] = useState(0);
+  const [turn, setTurn] = useState<{to: number; isForward: boolean} | null>(null);
+  useEffect(() => {
+    if (!turn) return;
+    const timer = window.setTimeout(() => {
+      setAt(turn.to);
+      setTurn(null);
+    }, 760);
+    return () => window.clearTimeout(timer);
+  }, [turn]);
+  const step = isPhone ? 1 : 2;
+  const here = isPhone ? at : at - (at % 2);
+  const goTo = (to: number) => {
+    if (turn || to === here || to < 0 || to >= PAGES.length) return;
+    if (isPhone || isStill) setAt(to);
+    else setTurn({to, isForward: to > here});
+  };
+  const target = turn ? turn.to : here;
+  const chapter = CHAPTERS.filter(item => item.at <= target).at(-1);
+  // While a leaf is in the air, the pages under it are already the next ones.
+  const left = turn && !turn.isForward ? turn.to : here;
+  const right = turn && turn.isForward ? turn.to + 1 : here + 1;
+  return (
+    <>
+      <div {...stylex.props(s.readHead)}>
+        <h2 {...stylex.props(s.h2)}>Read some of it</h2>
+        <div role="group" aria-label="Chapters" {...stylex.props(s.chapters)}>
+          {CHAPTERS.map(item => {
+            const isOn = item === chapter;
+            return <Button key={item.name} size="lg" variant={isOn ? 'secondary' : 'ghost'} aria-pressed={isOn} label={item.name} onClick={() => goTo(item.at)} />;
+          })}
+        </div>
+      </div>
+      <div aria-live="polite" {...stylex.props(s.spread)}>
+        <div key={`l${isPhone ? here : 'x'}`} {...stylex.props(s.arrive)}>
+          <PageView index={left} side="left" />
+        </div>
+        {!isPhone && <PageView index={right} side="right" />}
+        {turn && (
+          <div {...stylex.props(s.turning, turn.isForward ? s.turnOn : s.turnBack)}>
+            <div {...stylex.props(s.face)}>
+              <PageView index={turn.isForward ? here + 1 : turn.to + 1} side="right" />
+            </div>
+            <div {...stylex.props(s.face, s.verso)}>
+              <PageView index={turn.isForward ? turn.to : here} side="left" />
+            </div>
+          </div>
+        )}
+      </div>
+      <div {...stylex.props(s.pager)}>
+        <IconButton size="lg" label="Page back" icon={<Icon icon={ArrowLeftIcon} size="md" color="inherit" />} isDisabled={target === 0} onClick={() => goTo(here - step)} />
+        <span {...stylex.props(s.num, s.quiet)}>{isPhone ? `Page ${target + 11}` : `Pages ${target + 11} and ${target + 12}`}</span>
+        <IconButton size="lg" label="Page forward" icon={<Icon icon={ArrowRightIcon} size="md" color="inherit" />} isDisabled={target + step >= PAGES.length} onClick={() => goTo(here + step)} />
+      </div>
+    </>
+  );
+}
+
+// ============= THE STONE =============
+
+function Stone() {
+  const [kindId, setKindId] = useState<Species>('sunburst');
+  const [width, setWidth] = useState(164);
+  const kind = KINDS.find(item => item.id === kindId) ?? KINDS[0];
+  const age = Math.round(width / 2 / kind.rate);
+  const year = NOW - age;
+  const event = EVENTS.find(item => year < item.year) ?? EVENTS[EVENTS.length - 1];
+  // The drawing is to scale: 2.4 units to the millimetre, beside a 23 mm coin.
+  const k = 2.4;
+  return (
+    <div {...stylex.props(s.wrap, s.stoneIn)}>
+      <div>
+        <h2 {...stylex.props(s.h2)}>How old is yours?</h2>
+        <p {...stylex.props(s.sub, s.onStone)}>Find the biggest one on your wall, measure straight across it, and match it here.</p>
+        <div role="radiogroup" aria-label="Kind of lichen" {...stylex.props(s.kinds)}>
+          {KINDS.map(item => {
+            const isOn = item.id === kindId;
+            return (
+              <button key={item.id} type="button" role="radio" aria-checked={isOn} onClick={() => setKindId(item.id)} {...stylex.props(s.kind, isOn && s.kindOn)}>
+                <svg viewBox="-114 -114 228 228" aria-hidden {...stylex.props(s.kindArt)}>
+                  <LichenBody species={item.id} shape={SPECIMENS[item.id]} />
+                </svg>
+                {item.name}
+              </button>
+            );
+          })}
+        </div>
+        <p {...stylex.props(s.where)}>
+          <em>{kind.latin}.</em> {kind.where}
+        </p>
+        <div {...stylex.props(s.dialHead)}>
+          <span>Across the widest part</span>
+          <span {...stylex.props(s.strong, s.num)}>{width} mm</span>
+        </div>
+        <Slider label="Width in millimetres" isLabelHidden valueDisplay="none" min={6} max={180} value={width} onChange={setWidth} formatValue={value => `${value} mm`} />
+      </div>
+      <div>
+        <svg viewBox="0 0 600 470" role="img" aria-label={`${kind.name}, ${width} millimetres across, beside a coin`} {...stylex.props(s.rock)}>
+          <g transform="translate(300 236)">
+            <g style={{transform: `scale(${((width * k) / 200).toFixed(3)})`}} {...stylex.props(s.grow)}>
+              <LichenBody species={kind.id} shape={SPECIMENS[kind.id]} />
+            </g>
+          </g>
+          <g transform="translate(548 408)">
+            <circle r={(23 * k) / 2} cy="3" fill="#0B0D0E" opacity="0.4" />
+            <circle r={(23 * k) / 2} fill="#C98F5A" />
+            <circle r={(23 * k) / 2 - 3} fill="none" stroke="#8A5628" strokeWidth="1.2" />
+            <text textAnchor="middle" y="8" fontFamily={SERIF} fontSize="23" fill="#5C3412">
+              2p
+            </text>
+          </g>
+        </svg>
+        <div aria-live="polite" {...stylex.props(s.answer)}>
+          <span {...stylex.props(s.answerBig)}>{year}</span>
+          <span>
+            {age} years old
+            <br />
+            <span {...stylex.props(s.onStone)}>{event.text}</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============= AUTHOR AND EDITIONS =============
+
+function Talks() {
+  const [saved, setSaved] = useState<string[]>([]);
+  return (
+    <div>
+      {TALKS.map(talk => {
+        const isSaved = saved.includes(talk.id);
+        return (
+          <div key={talk.id} {...stylex.props(s.talk)}>
+            <span {...stylex.props(s.talkDay)}>{talk.day}</span>
+            <span>
+              <span {...stylex.props(s.strong)}>{talk.place}</span>
+              <br />
+              <span {...stylex.props(s.quiet, s.num)}>
+                {talk.what}. {talk.seats - (isSaved ? 1 : 0)} seats left.
+              </span>
+            </span>
+            <Button
+              size="lg"
+              variant={isSaved ? 'primary' : 'secondary'}
+              aria-pressed={isSaved}
+              label={isSaved ? 'Saved' : 'Save a seat'}
+              icon={isSaved ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined}
+              onClick={() => setSaved(now => (isSaved ? now.filter(id => id !== talk.id) : [...now, talk.id]))}
+              xstyle={s.save}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Order({edition, onClose}: {edition: (typeof EDITIONS)[number]; onClose: () => void}) {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [isDone, setDone] = useState(false);
+  const submit = () => {
+    if (/^\S+@\S+\.\S+$/.test(email.trim())) setDone(true);
+    else setError(email.trim() === '' ? 'Enter your email' : 'That address is missing something');
+  };
+  return (
+    <>
+      <DialogHeader title={isDone ? 'It is on its way, slowly' : `${edition.name}, $${edition.price}`} onOpenChange={onClose} />
+      <div {...stylex.props(s.order)}>
+        {isDone ? (
+          <p role="status" {...stylex.props(s.sub)}>
+            We wrote to {email.trim()} with a link to pay. Books leave the warehouse on 4 March, which for a lichen is tomorrow.
           </p>
-          <p style={styles.coverSubtitle}>
-            A field guide to the seams where software meets people
-          </p>
-        </VStack>
-        <span style={styles.coverAuthor}>{BOOK.author}</span>
+        ) : (
+          <TextInput
+            type="email"
+            size="lg"
+            label="Your email"
+            description="We send a link to pay, then nothing else"
+            value={email}
+            onChange={value => {
+              setEmail(value);
+              setError('');
+            }}
+            onEnter={submit}
+            status={error ? {type: 'error', message: error} : undefined}
+            width="100%"
+          />
+        )}
+        <div {...stylex.props(s.orderFoot)}>{isDone ? <Button size="lg" variant="primary" label="Done" onClick={onClose} /> : <Button size="lg" variant="primary" label="Reserve a copy" onClick={submit} />}</div>
+      </div>
+    </>
+  );
+}
+
+function Editions({picked, onPick, onOrder}: {picked: string; onPick: (id: string) => void; onOrder: () => void}) {
+  const edition = EDITIONS.find(item => item.id === picked) ?? EDITIONS[0];
+  return (
+    <div>
+      <div role="radiogroup" aria-label="Edition">
+        {EDITIONS.map(item => {
+          const isOn = item.id === picked;
+          return (
+            <button key={item.id} type="button" role="radio" aria-checked={isOn} onClick={() => onPick(item.id)} {...stylex.props(s.edition)}>
+              <span {...stylex.props(s.radio, isOn && s.radioOn)} />
+              <span>
+                <span {...stylex.props(s.editionName)}>{item.name}</span>
+                <br />
+                <span {...stylex.props(s.quiet)}>{item.note}</span>
+              </span>
+              <span {...stylex.props(s.price)}>${item.price}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.buy)}>
+        <span {...stylex.props(s.quiet)}>Out on 4 March {NOW}</span>
+        <Button variant="primary" label={`Order the ${edition.name.toLowerCase()}`} onClick={onOrder} xstyle={s.cta} />
       </div>
     </div>
   );
@@ -1672,1181 +774,134 @@ function BookCover({reduced, width}: {reduced: boolean; width: number}) {
 
 // ============= PAGE =============
 
-export default function BookAuthorLandingTemplate() {
-  const reduced = usePrefersReducedMotion();
-
-  // ---- element-measured responsive breakpoints ----
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isNavCollapsed = wrapWidth > 0 && wrapWidth <= 960;
-  const isStacked = isNavCollapsed;
-  const isCompact = wrapWidth > 0 && wrapWidth <= 720;
-  const isPhone = wrapWidth > 0 && wrapWidth <= 560;
-
-  // ---- nav (compact menu + scrolled surface) ----
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const navRef = useRef<HTMLElement | null>(null);
-  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  // ---- smooth scroll ----
-  const pageRef = useRef<HTMLDivElement | null>(null);
-  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
-
-  // ---- hero parallax + newsletter spotlight (CSS vars, no re-render) ----
-  const heroBandRef = useRef<HTMLDivElement | null>(null);
-  const newsletterRef = useRef<HTMLDivElement | null>(null);
-
-  // ---- sample reader ----
-  const [reader, setReader] = useState<{
-    page: number;
-    direction: 'next' | 'prev' | null;
-  }>({page: 0, direction: null});
-
-  // ---- chapter outline ----
-  const [isOutlineOpen, setIsOutlineOpen] = useState(false);
-  const [openChapters, setOpenChapters] = useState<Set<string>>(
-    () => new Set([CHAPTERS[0].id]),
-  );
-
-  // ---- stats card reveal (shared by all four count-ups) ----
-  const statsReveal = useRevealOnce(reduced);
-
-  // ---- newsletter capture ----
-  const [email, setEmail] = useState('');
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [confirmedEmail, setConfirmedEmail] = useState<string | null>(null);
-
-  // ---- toast (keyed so repeat clicks re-announce) ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-
-  // Compact menu dismisses on Escape (refocusing the trigger) and on any
-  // pointerdown outside the sticky navbar.
-  useEffect(() => {
-    if (!isMenuOpen) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsMenuOpen(false);
-        menuTriggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const nav = navRef.current;
-      if (
-        nav !== null &&
-        event.target instanceof Node &&
-        !nav.contains(event.target)
-      ) {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [isMenuOpen]);
-
-  // ---- interactions ----
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
-  };
-
-  const jumpToSection = (id: SectionId) => {
-    const container = pageRef.current;
-    const section = sectionRefs.current[id];
-    setIsMenuOpen(false);
-    if (container === null || section === null || section === undefined) {
-      return;
-    }
-    container.scrollTo({
-      top: section.offsetTop - NAV_ALLOWANCE,
-      behavior: reduced ? 'auto' : 'smooth',
-    });
-  };
-
-  const registerSection = (id: SectionId) => (node: HTMLElement | null) => {
-    sectionRefs.current[id] = node;
-  };
-
-  const turnPage = (delta: 1 | -1) => {
-    setReader(previous => {
-      const next = Math.min(
-        SAMPLE_PAGES.length - 1,
-        Math.max(0, previous.page + delta),
-      );
-      if (next === previous.page) {
-        return previous;
-      }
-      return {page: next, direction: delta === 1 ? 'next' : 'prev'};
-    });
-  };
-
-  const toggleChapter = (id: string, isOpen: boolean) => {
-    setOpenChapters(previous => {
-      const next = new Set(previous);
-      if (isOpen) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
-
-  const submitNewsletter = () => {
-    const error = validateEmail(email);
-    if (error !== null) {
-      setEmailError(error);
-      return;
-    }
-    setConfirmedEmail(email.trim());
-    setEmail('');
-    setEmailError(null);
-  };
-
-  /** Nav surface state: transparent at top, tinted hairline after 24px. */
-  const onPageScroll = () => {
-    const container = pageRef.current;
-    if (container !== null) {
-      setIsScrolled(container.scrollTop > 24);
-    }
-  };
-
-  /** Hero parallax: ±1 pointer vars on the band (mouse only). */
-  const onHeroPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (reduced || isStacked || event.pointerType !== 'mouse') {
-      return;
-    }
-    const band = heroBandRef.current;
-    if (band === null) {
-      return;
-    }
-    const rect = band.getBoundingClientRect();
-    const px = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const py = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    band.style.setProperty('--px', px.toFixed(3));
-    band.style.setProperty('--py', py.toFixed(3));
-  };
-
-  const onHeroPointerLeave = () => {
-    const band = heroBandRef.current;
-    if (band !== null) {
-      band.style.setProperty('--px', '0');
-      band.style.setProperty('--py', '0');
-    }
-  };
-
-  /** Dark-band spotlight: pointer position vars (static under reduced). */
-  const onNewsletterPointerMove = (
-    event: ReactPointerEvent<HTMLDivElement>,
-  ) => {
-    if (reduced) {
-      return;
-    }
-    const band = newsletterRef.current;
-    if (band === null) {
-      return;
-    }
-    const rect = band.getBoundingClientRect();
-    band.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`);
-    band.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`);
-  };
-
-  const column = {
-    ...styles.column,
-    ...(isPhone ? styles.columnPhone : null),
-  };
-  const sectionPad = {
-    ...styles.section,
-    ...(isCompact ? styles.sectionCompact : null),
-  };
-
-  // ============= NAVBAR =============
-
-  const navbar = (
-    <nav
-      ref={navRef}
-      style={{...styles.navBar, ...(isScrolled ? styles.navBarScrolled : null)}}
-      aria-label="Book site">
-      <div
-        style={{
-          ...styles.navInner,
-          minHeight: isScrolled ? 52 : 64,
-          paddingBlock: isScrolled ? 4 : 8,
-        }}>
-        <HStack gap={2} vAlign="center">
-          <div style={styles.brandTile} aria-hidden="true">
-            <Icon icon={LayersIcon} size="sm" color="inherit" />
-          </div>
-          <Text type="label" style={{whiteSpace: 'nowrap'}}>
-            {BOOK.title}
-          </Text>
-        </HStack>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        {!isNavCollapsed &&
-          NAV_ANCHORS.map(anchor => (
-            <button
-              key={anchor.id}
-              type="button"
-              style={styles.navLink}
-              onClick={() => jumpToSection(anchor.id)}>
-              {anchor.label}
-            </button>
-          ))}
-        <Button
-          label="Get the book"
-          variant="primary"
-          size="sm"
-          onClick={() => jumpToSection('formats')}
-        />
-        {isNavCollapsed && (
-          <button
-            ref={menuTriggerRef}
-            type="button"
-            aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={isMenuOpen}
-            style={styles.menuButton}
-            onClick={() => setIsMenuOpen(open => !open)}>
-            <Icon icon={isMenuOpen ? XIcon : MenuIcon} size="sm" color="inherit" />
-          </button>
-        )}
-        {isNavCollapsed && isMenuOpen && (
-          <div style={styles.navMenu} role="menu" aria-label="Sections">
-            <VStack gap={1}>
-              {NAV_ANCHORS.map(anchor => (
-                <button
-                  key={anchor.id}
-                  type="button"
-                  role="menuitem"
-                  style={styles.navMenuLink}
-                  onClick={() => jumpToSection(anchor.id)}>
-                  {anchor.label}
-                </button>
-              ))}
-              <Divider />
-              <button
-                type="button"
-                role="menuitem"
-                style={{...styles.navMenuLink, color: ACCENT}}
-                onClick={() => jumpToSection('formats')}>
-                <Icon icon={ArrowRightIcon} size="sm" color="inherit" />
-                Get the book
-              </button>
-            </VStack>
-          </div>
-        )}
-      </div>
-    </nav>
-  );
-
-  // ============= HERO (aurora field + staged product theater) =============
-
-  const heroFontSize =
-    wrapWidth > 960 ? 76 : wrapWidth > 720 ? 62 : wrapWidth > 560 ? 50 : 40;
-
-  const heroAurora = (
-    <div style={styles.auroraLayer} aria-hidden="true">
-      <div
-        className="bal-aurora"
-        style={{
-          ...styles.auroraBlob,
-          width: 540,
-          height: 540,
-          top: -180,
-          left: -140,
-          background: AURORA_A,
-          opacity: 0.5,
-          animation: reduced
-            ? undefined
-            : 'bal-aurora-a 38s ease-in-out infinite alternate',
-        }}
-      />
-      <div
-        className="bal-aurora"
-        style={{
-          ...styles.auroraBlob,
-          width: 440,
-          height: 440,
-          top: 30,
-          right: -160,
-          background: AURORA_B,
-          opacity: 0.45,
-          animation: reduced
-            ? undefined
-            : 'bal-aurora-b 44s ease-in-out infinite alternate',
-          animationDelay: reduced ? undefined : '-12s',
-        }}
-      />
-      <div
-        className="bal-aurora"
-        style={{
-          ...styles.auroraBlob,
-          width: 380,
-          height: 380,
-          bottom: -200,
-          left: '32%',
-          background: AURORA_C,
-          opacity: 0.4,
-          animation: reduced
-            ? undefined
-            : 'bal-aurora-a 32s ease-in-out infinite alternate',
-          animationDelay: reduced ? undefined : '-20s',
-        }}
-      />
-    </div>
-  );
-
-  const satellites = !isPhone && (
-    <>
-      <div style={{...styles.satellite, top: 18, left: '3%'}}>
-        <div
-          className="bal-bob"
-          style={{
-            animation: reduced
-              ? undefined
-              : 'bal-bob 7s ease-in-out infinite alternate',
-            animationDelay: reduced ? undefined : '-2.4s',
-          }}>
-          <HStack gap={2} vAlign="center">
-            <span style={{color: ACCENT, display: 'inline-flex'}}>
-              <Icon icon={ActivityIcon} size="sm" color="inherit" />
-            </span>
-            <VStack gap={0}>
-              <Text size="sm" weight="bold">
-                9,214 readers
-              </Text>
-              <Text type="supporting" color="secondary">
-                in early access
-              </Text>
-            </VStack>
-          </HStack>
-        </div>
-      </div>
-      <div style={{...styles.satellite, bottom: 56, left: '1%', maxWidth: 236}}>
-        <div
-          className="bal-bob"
-          style={{
-            animation: reduced
-              ? undefined
-              : 'bal-bob 8.5s ease-in-out infinite alternate',
-            animationDelay: reduced ? undefined : '-5.1s',
-          }}>
-          <VStack gap={1}>
-            <span style={styles.quoteGlyph} aria-hidden="true">
-              <Icon icon={QuoteIcon} size="xsm" color="inherit" />
-            </span>
-            <Text size="sm" style={{lineHeight: 1.45}}>
-              Worth the cover price.
-            </Text>
-            <Text type="supporting" color="secondary">
-              Sofia Lindqvist · Fielder
-            </Text>
-          </VStack>
-        </div>
-      </div>
-      <div style={{...styles.satellite, top: 108, right: '2%'}}>
-        <div
-          className="bal-bob"
-          style={{
-            animation: reduced
-              ? undefined
-              : 'bal-bob 6.2s ease-in-out infinite alternate',
-            animationDelay: reduced ? undefined : '-3.7s',
-          }}>
-          <HStack gap={2} vAlign="center">
-            <span style={{color: ACCENT, display: 'inline-flex'}}>
-              <Icon icon={BookOpenIcon} size="sm" color="inherit" />
-            </span>
-            <Text size="sm" weight="semibold" style={{whiteSpace: 'nowrap'}}>
-              312 pages · 88 diagrams
-            </Text>
-          </HStack>
-        </div>
-      </div>
-    </>
-  );
-
-  const hero = (
-    <div
-      ref={heroBandRef}
-      style={styles.heroBand}
-      onPointerMove={onHeroPointerMove}
-      onPointerLeave={onHeroPointerLeave}>
-      {heroAurora}
-      <div style={styles.grain} aria-hidden="true" />
-      <div
-        style={{
-          ...column,
-          paddingTop: isPhone ? 48 : 80,
-          paddingBottom: isPhone ? 104 : 140,
-        }}>
-        <div
-          style={{
-            ...styles.heroRow,
-            ...(isStacked ? styles.heroRowStacked : null),
-          }}>
-          <div style={styles.heroText}>
-            <HStack gap={2} wrap="wrap">
-              <Token
-                label={`New from ${BOOK.publisher}`}
-                size="sm"
-                color="orange"
-              />
-              <Token label={BOOK.shipDate} size="sm" color="gray" />
-            </HStack>
-            <h1 style={{...styles.heroHeadline, fontSize: heroFontSize}}>
-              The <span style={styles.heroInk}>Interface Layer</span>
-            </h1>
-            <p style={styles.heroSubcopy}>{BOOK.subtitle}</p>
-            <Text size="sm" color="secondary">
-              By {BOOK.author} · 312 pages · Hardcover, ebook, and bundle
-            </Text>
-            <HStack gap={2} wrap="wrap">
-              <button
-                type="button"
-                className="bal-cta"
-                style={styles.ctaPrimary}
-                onClick={() => jumpToSection('sample')}>
-                <Icon icon={BookOpenIcon} size="sm" color="inherit" />
-                Read a sample
-              </button>
-              <button
-                type="button"
-                className="bal-cta"
-                style={styles.ctaSecondary}
-                onClick={() => jumpToSection('formats')}>
-                See formats & pricing
-                <Icon icon={ArrowRightIcon} size="sm" color="inherit" />
-              </button>
-            </HStack>
-            <VStack gap={2}>
-              <Text type="supporting" color="secondary">
-                Available at launch from
-              </Text>
-              <HStack gap={2} wrap="wrap">
-                {RETAILERS.map(retailer => (
-                  <button
-                    key={retailer}
-                    type="button"
-                    className="bal-raise"
-                    style={{
-                      ...styles.retailerButton,
-                      ...(isPhone ? {flex: '1 1 40%'} : null),
-                    }}
-                    onClick={() =>
-                      fireToast(`Opening the ${retailer} listing (demo).`)
-                    }>
-                    {retailer}
-                    <Icon icon={ExternalLinkIcon} size="xsm" color="inherit" />
-                  </button>
-                ))}
-              </HStack>
-            </VStack>
-          </div>
-          <div style={styles.coverStage}>
-            <div style={styles.coverGlow} aria-hidden="true" />
-            <div style={styles.coverParallax}>
-              <BookCover reduced={reduced} width={isPhone ? 208 : 250} />
-            </div>
-            {satellites}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  // ==== FLOATING STATS CARD (crosses the hero/sample boundary) ====
-
-  const statsBand = (
-    <div
-      style={{
-        ...column,
-        ...styles.statsWrap,
-        marginTop: isPhone ? -64 : -76,
-      }}>
-      <div ref={statsReveal.ref} style={styles.statsCard}>
-        <Grid columns={{minWidth: isPhone ? 130 : 200, max: 4}} gap={4}>
-          {STATS.map(stat => (
-            <StatCell
-              key={stat.id}
-              stat={stat}
-              isActive={statsReveal.isVisible}
-              reduced={reduced}
-              isPhone={isPhone}
-            />
-          ))}
-        </Grid>
-      </div>
-    </div>
-  );
-
-  // ============= SAMPLE READER =============
-
-  const currentPage = SAMPLE_PAGES[reader.page];
-  const readerProgress = ((reader.page + 1) / SAMPLE_PAGES.length) * 100;
-
-  const sampleSection = (
-    <section
-      ref={registerSection('sample')}
-      aria-label="Read a sample"
-      style={{...column, ...sectionPad}}>
-      <Reveal reduced={reduced}>
-        <VStack gap={6}>
-          <SectionIntro
-            eyebrow="Read a sample"
-            title="Chapter 1 — The Seam"
-            copy="Three pages from the opening chapter, exactly as they appear in the hardcover."
-            compact={isCompact}
-          />
-          <div style={styles.readerFrame}>
-            <div style={styles.readerChrome}>
-              <Icon icon={BookOpenIcon} size="sm" color="secondary" />
-              <StackItem size="fill">
-                <Text size="sm" color="secondary">
-                  {BOOK.title} · {currentPage.pageLabel}
-                </Text>
-              </StackItem>
-              <Text size="sm" color="secondary">
-                Sample edition
-              </Text>
-            </div>
-            <div
-              style={{
-                ...styles.readerBody,
-                ...(isPhone ? styles.readerBodyPhone : null),
-              }}>
-              <div
-                key={currentPage.id}
-                className="bal-page"
-                style={{
-                  animation:
-                    reduced || reader.direction === null
-                      ? 'none'
-                      : `${
-                          reader.direction === 'next'
-                            ? 'bal-page-next'
-                            : 'bal-page-prev'
-                        } 280ms ease`,
-                }}>
-                {currentPage.heading !== null && (
-                  <p style={styles.proseTitle}>{currentPage.heading}</p>
-                )}
-                <VStack gap={3}>
-                  {currentPage.paragraphs.map(paragraph => (
-                    <p key={paragraph.slice(0, 24)} style={styles.prose}>
-                      {paragraph}
-                    </p>
-                  ))}
-                </VStack>
-              </div>
-            </div>
-            <div style={styles.readerControls}>
-              <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-                <Button
-                  label="Previous"
-                  variant="secondary"
-                  size="sm"
-                  isDisabled={reader.page === 0}
-                  icon={<Icon icon={ChevronLeftIcon} size="sm" color="inherit" />}
-                  onClick={() => turnPage(-1)}
-                />
-                <Button
-                  label="Next page"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={ChevronRightIcon} size="sm" color="inherit" />}
-                  isDisabled={reader.page === SAMPLE_PAGES.length - 1}
-                  onClick={() => turnPage(1)}
-                />
-                <div
-                  style={styles.progressTrack}
-                  role="progressbar"
-                  aria-label="Sample progress"
-                  aria-valuemin={1}
-                  aria-valuemax={SAMPLE_PAGES.length}
-                  aria-valuenow={reader.page + 1}>
-                  <div
-                    style={{...styles.progressFill, width: `${readerProgress}%`}}
-                  />
-                </div>
-                <Text size="sm" color="secondary" style={{whiteSpace: 'nowrap'}}>
-                  Page {reader.page + 1} of {SAMPLE_PAGES.length}
-                </Text>
-              </HStack>
-            </div>
-          </div>
-        </VStack>
-      </Reveal>
+function Section({children, sectionRef}: {children: ReactNode; sectionRef?: RefObject<HTMLElement | null>}) {
+  return (
+    <section ref={sectionRef} {...stylex.props(s.wrap, s.section)}>
+      {children}
     </section>
   );
+}
 
-  // ============= INSIDE THE BOOK (dot-grid band) =============
-
-  const insideSection = (
-    <div style={styles.insideBand}>
-      <section
-        ref={registerSection('inside')}
-        aria-label="Inside the book"
-        style={{...column, ...sectionPad}}>
-        <VStack gap={6}>
-          <Reveal reduced={reduced}>
-            <SectionIntro
-              eyebrow="Inside the book"
-              title="What you'll learn"
-              copy="Six working ideas, developed across twelve chapters and a field kit you can bring to Monday's review."
-              compact={isCompact}
-            />
-          </Reveal>
-          <Grid columns={{minWidth: 264, max: 3}} gap={3}>
-            {LEARN_ITEMS.map((item, index) => (
-              <Reveal key={item.id} reduced={reduced} delay={index * 70}>
-                <Card
-                  padding={4}
-                  className="bal-raise"
-                  style={styles.learnCard}>
-                  <VStack gap={3}>
-                    <div style={styles.learnGlyph} aria-hidden="true">
-                      <Icon icon={item.icon} size="sm" color="inherit" />
-                    </div>
-                    <Text type="label">{item.title}</Text>
-                    <Text size="sm" color="secondary">
-                      {item.copy}
-                    </Text>
-                  </VStack>
-                </Card>
-              </Reveal>
-            ))}
-          </Grid>
-          <Reveal reduced={reduced} delay={120}>
-            <VStack gap={3} hAlign="center">
-              <Button
-                label={
-                  isOutlineOpen
-                    ? 'Hide the chapter outline'
-                    : 'See the full chapter outline (12 chapters)'
-                }
-                variant="secondary"
-                icon={
-                  <Icon
-                    icon={isOutlineOpen ? ChevronUpIcon : ChevronDownIcon}
-                    size="sm"
-                    color="inherit"
-                  />
-                }
-                onClick={() => setIsOutlineOpen(open => !open)}
-              />
-              {isOutlineOpen && (
-                <VStack gap={2} style={{width: '100%', maxWidth: 760}}>
-                  {CHAPTERS.map(chapter => (
-                    <Card key={chapter.id} padding={2}>
-                      <Collapsible
-                        isOpen={openChapters.has(chapter.id)}
-                        onOpenChange={isOpen =>
-                          toggleChapter(chapter.id, isOpen)
-                        }
-                        trigger={
-                          <HStack gap={2} vAlign="center">
-                            <span style={styles.chapterNumber}>
-                              {String(chapter.number).padStart(2, '0')}
-                            </span>
-                            <StackItem size="fill">
-                              <Text size="sm" weight="semibold">
-                                {chapter.title}
-                              </Text>
-                            </StackItem>
-                            <Text
-                              size="sm"
-                              color="secondary"
-                              style={{whiteSpace: 'nowrap'}}>
-                              {chapter.pages} pp.
-                            </Text>
-                          </HStack>
-                        }>
-                        <Text size="sm" color="secondary">
-                          {chapter.summary}
-                        </Text>
-                      </Collapsible>
-                    </Card>
-                  ))}
-                  <Text type="supporting" color="secondary" justify="center">
-                    276 chapter pages plus front matter, figure index, and the
-                    printed field kit — 312 pages in all.
-                  </Text>
-                </VStack>
-              )}
-            </VStack>
-          </Reveal>
-        </VStack>
-      </section>
-    </div>
-  );
-
-  // ============= PRAISE =============
-
-  const praiseSection = (
-    <section
-      ref={registerSection('praise')}
-      aria-label="Praise for the book"
-      style={{...column, ...sectionPad}}>
-      <VStack gap={6}>
-        <Reveal reduced={reduced}>
-          <SectionIntro
-            eyebrow="Praise"
-            title="What early readers say"
-            copy="From the 9,214 engineers and designers who read the early-access edition."
-            compact={isCompact}
-          />
-        </Reveal>
-        <Grid columns={{minWidth: 280, max: 3}} gap={3}>
-          {PRAISE.map((entry, index) => (
-            <Reveal key={entry.id} reduced={reduced} delay={index * 70}>
-              <Card padding={4} className="bal-raise" style={styles.learnCard}>
-                <VStack gap={3}>
-                  <span style={styles.quoteGlyph} aria-hidden="true">
-                    <Icon icon={QuoteIcon} size="sm" color="inherit" />
-                  </span>
-                  <Text size="sm" style={{lineHeight: 1.6}}>
-                    {entry.quote}
-                  </Text>
-                  <VStack gap={0}>
-                    <Text size="sm" weight="semibold">
-                      {entry.name}
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      {entry.role}
-                    </Text>
-                  </VStack>
-                </VStack>
-              </Card>
-            </Reveal>
-          ))}
-        </Grid>
-      </VStack>
-    </section>
-  );
-
-  // ============= AUTHOR =============
-
-  const authorSection = (
-    <div style={styles.authorBand}>
-      <section
-        ref={registerSection('author')}
-        aria-label="About the author"
-        style={{...column, ...sectionPad}}>
-        <Reveal reduced={reduced}>
-          <div
-            style={{
-              display: 'flex',
-              gap: 'var(--spacing-7, 40px)',
-              alignItems: isCompact ? 'center' : 'flex-start',
-              flexDirection: isCompact ? 'column' : 'row',
-            }}>
-            <div style={styles.portraitTile} aria-hidden="true">
-              {AUTHOR.initials}
-            </div>
-            <VStack gap={3} hAlign={isCompact ? 'center' : 'start'}>
-              <SectionIntro
-                eyebrow="About the author"
-                title={AUTHOR.name}
-                align={isCompact ? 'center' : 'start'}
-                compact={isCompact}
-              />
-              <Text
-                size="sm"
-                color="secondary"
-                style={{lineHeight: 1.65, maxWidth: 640}}
-                justify={isCompact ? 'center' : 'start'}>
-                {AUTHOR.bio1}
-              </Text>
-              <Text
-                size="sm"
-                color="secondary"
-                style={{lineHeight: 1.65, maxWidth: 640}}
-                justify={isCompact ? 'center' : 'start'}>
-                {AUTHOR.bio2}
-              </Text>
-              <HStack gap={2} wrap="wrap">
-                {AUTHOR.chips.map(chip => (
-                  <Token
-                    key={chip.id}
-                    label={chip.label}
-                    size="sm"
-                    color="gray"
-                    icon={<Icon icon={chip.icon} size="xsm" color="inherit" />}
-                  />
-                ))}
-              </HStack>
-            </VStack>
-          </div>
-        </Reveal>
-      </section>
-    </div>
-  );
-
-  // ============= FORMATS (second aurora field) =============
-
-  const formatsSection = (
-    <div style={styles.formatsBand}>
-      <div style={styles.auroraLayer} aria-hidden="true">
-        <div
-          className="bal-aurora"
-          style={{
-            ...styles.auroraBlob,
-            width: 460,
-            height: 460,
-            top: -180,
-            right: -140,
-            background: AURORA_B,
-            opacity: 0.4,
-            animation: reduced
-              ? undefined
-              : 'bal-aurora-b 42s ease-in-out infinite alternate',
-          }}
-        />
-        <div
-          className="bal-aurora"
-          style={{
-            ...styles.auroraBlob,
-            width: 400,
-            height: 400,
-            bottom: -160,
-            left: -120,
-            background: AURORA_A,
-            opacity: 0.35,
-            animation: reduced
-              ? undefined
-              : 'bal-aurora-a 36s ease-in-out infinite alternate',
-            animationDelay: reduced ? undefined : '-16s',
-          }}
-        />
-      </div>
-      <section
-        ref={registerSection('formats')}
-        aria-label="Formats and pricing"
-        style={{...column, ...sectionPad, position: 'relative', zIndex: 1}}>
-        <VStack gap={6}>
-          <Reveal reduced={reduced}>
-            <SectionIntro
-              eyebrow="Get the book"
-              title="Choose your format"
-              copy={LAUNCH_NOTE}
-              compact={isCompact}
-            />
-          </Reveal>
-          <Grid columns={{minWidth: 264, max: 3}} gap={3}>
-            {FORMATS.map((format, index) => (
-              <Reveal key={format.id} reduced={reduced} delay={index * 90}>
-                <Card
-                  padding={5}
-                  className={format.isHighlighted ? undefined : 'bal-raise'}
-                  style={
-                    format.isHighlighted
-                      ? {
-                          ...styles.formatCard,
-                          ...styles.formatCardHighlighted,
-                          transform: isCompact ? undefined : 'translateY(-10px)',
-                        }
-                      : styles.formatCard
-                  }>
-                  <VStack gap={3}>
-                    <HStack gap={2} vAlign="center" wrap="wrap">
-                      <Text type="label">{format.name}</Text>
-                      {format.savingsNote !== undefined && (
-                        <Badge variant="orange" label={format.savingsNote} />
-                      )}
-                    </HStack>
-                    <span style={styles.formatPrice}>${format.price}</span>
-                    <Text size="sm" color="secondary">
-                      {format.tagline}
-                    </Text>
-                    <VStack gap={2}>
-                      {format.features.map(feature => (
-                        <CheckRow key={feature} label={feature} />
-                      ))}
-                    </VStack>
-                    {format.isHighlighted && (
-                      <div style={styles.bonusList}>
-                        <HStack gap={2} vAlign="center">
-                          <Icon icon={SparklesIcon} size="sm" color="inherit" />
-                          <Text size="sm" weight="semibold">
-                            Launch-week bonuses
-                          </Text>
-                        </HStack>
-                        {LAUNCH_BONUSES.map(bonus => (
-                          <Text key={bonus} size="sm" color="secondary">
-                            {bonus}
-                          </Text>
-                        ))}
-                      </div>
-                    )}
-                    <Button
-                      label={format.cta}
-                      variant={format.isHighlighted ? 'primary' : 'secondary'}
-                      onClick={() =>
-                        fireToast(
-                          `Checkout — ${format.name} ($${format.price}) added (demo).`,
-                        )
-                      }
-                    />
-                  </VStack>
-                </Card>
-              </Reveal>
-            ))}
-          </Grid>
-        </VStack>
-      </section>
-    </div>
-  );
-
-  // ============= NEWSLETTER (signature dark band) =============
-
-  const newsletterBand = (
-    <div
-      ref={newsletterRef}
-      style={styles.newsletterBand}
-      onPointerMove={onNewsletterPointerMove}>
-      <div style={styles.spotlight} aria-hidden="true" />
-      <div style={styles.grain} aria-hidden="true" />
-      <div style={{...column, ...sectionPad, position: 'relative', zIndex: 2}}>
-        <div
-          style={{
-            ...styles.glassCard,
-            ...(isPhone ? styles.glassCardPhone : null),
-          }}>
-          <Reveal reduced={reduced}>
-            <VStack gap={4} hAlign="center">
-              <Heading
-                level={2}
-                style={{
-                  ...styles.sectionHeading,
-                  fontSize: isCompact ? 30 : 38,
-                  color: DARK_TEXT,
-                }}>
-                {NEWSLETTER.heading}
-              </Heading>
-              <Text
-                size="sm"
-                color="inherit"
-                justify="center"
-                style={{color: DARK_TEXT_SOFT, maxWidth: 520, lineHeight: 1.6}}>
-                {NEWSLETTER.copy}
-              </Text>
-              {confirmedEmail === null ? (
-                <VStack gap={2} hAlign="center" style={{width: '100%'}}>
-                  <div
-                    style={{
-                      ...styles.emailRow,
-                      ...(isPhone ? styles.emailRowStacked : null),
-                      marginInline: 'auto',
-                    }}>
-                    <div style={styles.emailInput}>
-                      <TextInput
-                        label="Email address"
-                        isLabelHidden
-                        type="email"
-                        value={email}
-                        placeholder="you@example.com"
-                        width="100%"
-                        onChange={value => {
-                          setEmail(value);
-                          if (emailError !== null) {
-                            setEmailError(null);
-                          }
-                        }}
-                        onEnter={submitNewsletter}
-                      />
-                    </div>
-                    <Button
-                      label="Send me Chapter 1"
-                      variant="primary"
-                      icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-                      onClick={submitNewsletter}
-                    />
-                  </div>
-                  {emailError !== null && (
-                    <p style={styles.emailError} role="alert">
-                      {emailError}
-                    </p>
-                  )}
-                </VStack>
-              ) : (
-                <HStack gap={3} vAlign="center" wrap="wrap" hAlign="center">
-                  <div style={styles.successDisc} aria-hidden="true">
-                    <Icon icon={MailCheckIcon} size="sm" color="inherit" />
-                  </div>
-                  <VStack gap={0} hAlign="start">
-                    <Text weight="semibold" color="inherit">
-                      Chapter 1 is on its way to {confirmedEmail}
-                    </Text>
-                    <Text
-                      type="supporting"
-                      color="inherit"
-                      style={{color: DARK_TEXT_FAINT}}>
-                      Check your inbox in the next few minutes.
-                    </Text>
-                  </VStack>
-                  <Button
-                    label="Use a different email"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setConfirmedEmail(null)}
-                  />
-                </HStack>
-              )}
-            </VStack>
-          </Reveal>
-        </div>
-      </div>
-    </div>
-  );
-
-  // ============= FOOTER =============
-
-  const footer = (
-    <footer style={styles.footer} aria-label="Site footer">
-      <div
-        style={{
-          ...styles.footerInner,
-          ...(isPhone ? styles.footerInnerPhone : null),
-        }}>
-        <HStack gap={4} vAlign="start" wrap="wrap">
-          <StackItem size="fill">
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <div style={styles.brandTile} aria-hidden="true">
-                  <Icon icon={LayersIcon} size="sm" color="inherit" />
-                </div>
-                <Text type="label" color="inherit">
-                  {BOOK.title}
-                </Text>
-              </HStack>
-              <Text
-                type="supporting"
-                color="inherit"
-                style={{color: DARK_TEXT_FAINT, maxWidth: 380}}>
-                A {BOOK.publisher} book by {BOOK.author}. {BOOK.shipDate}.
-              </Text>
-            </VStack>
-          </StackItem>
-          <VStack gap={1}>
-            <Text
-              size="sm"
-              weight="semibold"
-              color="inherit"
-              style={{color: DARK_TEXT_SOFT}}>
-              The book
-            </Text>
-            <button
-              type="button"
-              style={styles.footerLink}
-              onClick={() => jumpToSection('sample')}>
-              Read a sample
-            </button>
-            <button
-              type="button"
-              style={styles.footerLink}
-              onClick={() => jumpToSection('inside')}>
-              Chapter outline
-            </button>
-            <button
-              type="button"
-              style={styles.footerLink}
-              onClick={() => jumpToSection('formats')}>
-              Formats & pricing
-            </button>
-          </VStack>
-          <VStack gap={1}>
-            <Text
-              size="sm"
-              weight="semibold"
-              color="inherit"
-              style={{color: DARK_TEXT_SOFT}}>
-              Elsewhere
-            </Text>
-            <button
-              type="button"
-              style={styles.footerLink}
-              onClick={() => fireToast('Opening the Seams newsletter (demo).')}>
-              Seams newsletter
-            </button>
-            <button
-              type="button"
-              style={styles.footerLink}
-              onClick={() => fireToast('Opening the press kit (demo).')}>
-              Press kit
-            </button>
-            <button
-              type="button"
-              style={styles.footerLink}
-              onClick={() => fireToast('Opening speaking inquiries (demo).')}>
-              Speaking inquiries
-            </button>
-          </VStack>
-        </HStack>
-        <Divider />
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <span style={styles.isbnRow}>
-              {BOOK.isbn} · {BOOK.publisher} · {BOOK.edition}
-            </span>
-          </StackItem>
-          <Text
-            type="supporting"
-            color="inherit"
-            style={{color: DARK_TEXT_FAINT}}>
-            © 2026 {AUTHOR.name}. All rights reserved.
-          </Text>
-        </HStack>
-      </div>
-    </footer>
-  );
-
-  // ============= FRAME =============
+export default function BookAuthorLanding() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [years, setYears] = useState(116);
+  const [isOpen, setOpen] = useState(false);
+  const [picked, setPicked] = useState('hard');
+  const [isOrdering, setOrdering] = useState(false);
+  const readRef = useRef<HTMLElement>(null);
+  const stoneRef = useRef<HTMLElement>(null);
+  const talksRef = useRef<HTMLElement>(null);
+  const go = (ref: RefObject<HTMLElement | null>) => ref.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  const links = [
+    {label: 'Read', onClick: () => go(readRef)},
+    {label: 'Date your wall', onClick: () => go(stoneRef)},
+    {label: 'Talks', onClick: () => go(talksRef)},
+  ];
+  const edition = EDITIONS.find(item => item.id === picked) ?? EDITIONS[0];
+  const onHero = {'--color-text-primary': 'var(--bk-hero-ink)'} as CSSProperties;
+  const onStone = {'--color-accent': '#FFC021', '--color-track': 'rgba(255,255,255,0.24)', '--color-text-primary': '#F3F2E6'} as CSSProperties;
 
   return (
-    <div ref={wrapRef} style={{height: '100%'}}>
-      <style>{MOTION_CSS}</style>
+    <div style={theme} {...stylex.props(s.root)}>
       <Layout
         height="fill"
-        content={
-          <LayoutContent padding={0} role="main" label="Book launch page">
-            <div ref={pageRef} style={styles.page} onScroll={onPageScroll}>
-              {navbar}
-              {hero}
-              {statsBand}
-              {sampleSection}
-              {insideSection}
-              {praiseSection}
-              {authorSection}
-              {formatsSection}
-              {newsletterBand}
-              {footer}
+        header={
+          <LayoutHeader xstyle={s.top}>
+            <div style={onHero} {...stylex.props(s.header)}>
+              <span {...stylex.props(s.brand)}>Maren Oakes</span>
+              <nav aria-label="Main" {...stylex.props(s.links)}>
+                {links.map(link => (
+                  <Button key={link.label} variant="ghost" label={link.label} onClick={link.onClick} />
+                ))}
+              </nav>
+              <Button variant="primary" label="Order" onClick={() => setOrdering(true)} />
+              {isPhone && <DropdownMenu hasChevron={false} button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />}} items={links} />}
             </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main>
+              <section style={onHero} {...stylex.props(s.hero)}>
+                <div {...stylex.props(s.wrap, s.heroIn)}>
+                  <div>
+                    <h1 {...stylex.props(s.h1)}>
+                      A Millimetre
+                      <br />a Year
+                    </h1>
+                    <p {...stylex.props(s.by)}>What lichen knows about time</p>
+                    <p {...stylex.props(s.lede)}>The slowest thing on your street is alive. Maren Oakes drew round it in pencil and went back every spring for nine years.</p>
+                    <div {...stylex.props(s.actions)}>
+                      <Button variant="primary" label={`Order it, $${EDITIONS[0].price}`} onClick={() => setOrdering(true)} xstyle={s.cta} />
+                      <Button variant="ghost" label="Read a chapter" onClick={() => go(readRef)} xstyle={s.cta} />
+                    </div>
+                  </div>
+                  <div {...stylex.props(s.stage)}>
+                    <Book years={years} isOpen={isOpen} onToggle={() => setOpen(now => !now)} />
+                    <div {...stylex.props(s.dial)}>
+                      <div aria-live="polite" {...stylex.props(s.dialHead)}>
+                        <span>{ageOfCover(years)}</span>
+                        <span {...stylex.props(s.dialYears)}>{years} years</span>
+                      </div>
+                      <Slider label="Years left outside" isLabelHidden valueDisplay="none" min={0} max={380} step={2} value={years} onChange={setYears} formatValue={value => `${value} years`} />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <Section sectionRef={readRef}>
+                <Reader />
+              </Section>
+
+              <section ref={stoneRef} style={onStone} {...stylex.props(s.stone)}>
+                <svg aria-hidden {...stylex.props(s.grain)}>
+                  <SlateFilter id="bk-wall" />
+                  <rect width="100%" height="100%" fill="#2B3235" filter="url(#bk-wall)" opacity="0.5" />
+                </svg>
+                <Stone />
+              </section>
+
+              <Section>
+                <blockquote {...stylex.props(s.quote)}>“I finished it, went outside, and apologised to my garden wall. Then I measured it.”</blockquote>
+                <div {...stylex.props(s.source)}>Idris Penhallow, in the Harbour Review</div>
+              </Section>
+
+              <Section sectionRef={talksRef}>
+                <div {...stylex.props(s.author)}>
+                  <div>
+                    <h2 {...stylex.props(s.h2)}>Meet Maren</h2>
+                    <p {...stylex.props(s.sub)}>Maren Oakes was a bus timetable planner until 2018. She now spends most days within a mile of her mother’s house in Whitby, on her knees, with a ruler. This is her first book.</p>
+                  </div>
+                  <Talks />
+                </div>
+              </Section>
+
+              <Section>
+                <div {...stylex.props(s.editions)}>
+                  <h2 {...stylex.props(s.h2)}>Four ways to keep it</h2>
+                  <Editions picked={picked} onPick={setPicked} onOrder={() => setOrdering(true)} />
+                </div>
+              </Section>
+            </main>
+
+            <footer {...stylex.props(s.footer)}>
+              <div {...stylex.props(s.wrap, s.footIn)}>
+                <span>Published by Drystone Press, Leeds. ISBN 978‑1‑80000‑417‑3.</span>
+                <nav aria-label="Footer" {...stylex.props(s.footLinks)}>
+                  {['Press kit', 'Foreign rights', 'Reading groups'].map(link => (
+                    <a key={link} href="#book-author-landing" {...stylex.props(s.footLink)}>
+                      {link}
+                    </a>
+                  ))}
+                </nav>
+              </div>
+            </footer>
           </LayoutContent>
         }
       />
-
-      {/* Interaction receipt toast: keyed so repeat clicks re-announce. */}
-      {toast !== null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      )}
+      <Dialog isOpen={isOrdering} onOpenChange={() => setOrdering(false)} width={440} purpose="form">
+        {isOrdering && <Order edition={edition} onClose={() => setOrdering(false)} />}
+      </Dialog>
     </div>
   );
 }

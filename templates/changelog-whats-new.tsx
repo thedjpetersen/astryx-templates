@@ -3,2936 +3,706 @@
 'use client';
 
 /**
- * @file changelog-whats-new.tsx
- * @input Deterministic fixtures only (the fictional "Ledgerline" accounting
- *   platform's public changelog: three header count-up stats, four filter
- *   tags with precomputed item counts, and twelve release entries spanning
- *   April–July 2026 — each with a semver version, ISO date, title, and
- *   tagged bullet items; one entry carries a schematic reconciliation
- *   screenshot, one carries a draggable before/after editor comparison,
- *   and one is a Breaking release with a warning callout and a diff-style
- *   migration snippet; the last four entries sit behind a Load-more; plus
- *   a three-step release-pipeline story with per-step schematic mocks)
- * @output Art-directed public changelog page: a nav that starts transparent
- *   over the hero and condenses to a tinted hairline bar after 24px of
- *   scroll (brand mark, three smooth-scrolling anchor links with
- *   scroll-spy, an Open-app CTA with a hover sheen, and a hamburger
- *   dropdown at compact widths); a product-theater hero under a drifting
- *   aurora field and grain texture — display headline with a gradient-ink
- *   phrase, count-up stats, a validating subscribe capture, an RSS-copy
- *   chip, and a perspective-staged "release console" mock orbited by three
- *   bobbing satellite cards that parallax toward the pointer; a floating
- *   filter toolbar (New/Improved/Fixed/Security ToggleButtons with per-tag
- *   counts, Showing-N summary, Clear) that bleeds across the hero/entries
- *   boundary and live-filters the month-grouped entries (sticky month
- *   labels, version chips, tag Badges, two media blocks, the Breaking
- *   callout with a CodeBlock migration diff, a staggered Load-more, and an
- *   EmptyState fallback); a pinned scroll-story section where progress
- *   through a tall band advances a three-state release-pipeline mock with
- *   a clickable oversized-numeral step rail; a scheme-locked dark
- *   subscribe band with glass cards, gradient glows, and a
- *   pointer-tracked spotlight; and a footer linking to docs and status.
- *   Every reveal, count-up, drift, bob, and slide is gated by
- *   prefers-reduced-motion; every CTA fires a receipt Toast.
- * @position Page template; emitted by `astryx template changelog-whats-new`
+ * Changelog What's New — a year of releases for Splay, a drawing tool for
+ * people who design screens.
  *
- * Frame: Layout height="fill", content-only — a public changelog owns its
- * own chrome, so there is no LayoutHeader. LayoutContent (padding 0) hosts
- * a measured wrapper (useElementWidth ResizeObserver — the inline demo
- * stage is ~1045px, so viewport media queries never fire there) around a
- * single scroll container; inside it the navbar is position:sticky top:0
- * (transparent at rest, tinted after 24px), the hero band tucks under it
- * with a negative margin, month labels are sticky just below it, and a
- * centered 1120px column carries the entries. The pinned story is a
- * sticky stage inside a tall container whose scroll progress is computed
- * against the measured scroll-container height. The Toast sits fixed
- * bottom-right.
+ * Frame: LayoutHeader (mark, links, open) | LayoutContent, one scrolling
+ * page: the year at a glance, filters that stay in reach, the releases, and a
+ * way to hear about the next one.
  *
- * Interaction contract:
- * - Nav anchors (Latest / Breaking change / Subscribe) smooth-scroll the
- *   container under the sticky nav (instant under reduced motion) and an
- *   onScroll spy highlights the section above the fold (aria-current). At
- *   compact widths the anchors collapse behind a hamburger whose dropdown
- *   closes on Escape, outside pointerdown, or any selection.
- * - Tag ToggleButtons multi-select; active tags filter bullet items, hide
- *   entries and months left empty, recompute the "Showing N updates
- *   across M releases" line, and surface a Clear-filters action plus an
- *   EmptyState fallback. Counts on each toggle cover all twelve releases.
- * - Both email captures validate on submit (empty + format errors inline,
- *   cleared on typing) and flip to a confirmed card with a reset action.
- *   The RSS chip copies the feed URL (clipboard best-effort), swaps its
- *   label to "Copied" for a beat, and fires a receipt Toast.
- * - The before/after slider drags via pointer capture, steps with arrow
- *   keys on the role="slider" handle (Home/End snap), and offers
- *   Before / Split / After buttons as a no-drag fallback. Reduced motion
- *   drops the settle transition, never the functionality.
- * - The pipeline story pins its stage while scroll progress advances three
- *   discrete mock states; the numbered steps are also buttons that jump
- *   the scroll position. Under reduced motion (or where the container
- *   cannot be measured) it renders as a static stacked sequence.
- * - Hero satellites bob on independent negative-delay keyframes and
- *   parallax ±8px toward the pointer; both are off under reduced motion
- *   and at ≤720px widths.
- * - Load more appends four older releases; each rises in with a
- *   staggered delay (instant when reduced motion) and the button gives
- *   way to an end-of-archive note.
- * - Entry cards rise+fade on first view via IntersectionObserver with a
- *   70ms sibling stagger (rendered visible under reduced motion or where
- *   IO is unavailable); header stats roll up in ~900ms on first view and
- *   snap under reduced motion.
+ * Every big release can be used on the page. Drag the box and it snaps, pull a
+ * corner and see its curve, change the bounce and play it. Say which version
+ * you have and the page marks what is new to you.
  *
- * Color policy: token-pure with ONE quarantined accent literal (see
- * ACCENT below) whose washes, auroras, glows, and glass strokes are all
- * derived via color-mix (with tokens or the white/black keywords) so the
- * hue has a single source of truth. Status tints (warning callout, match
- * chips) use var(--color-*) tokens or explicit light-dark() pairs. The
- * brand tile and the scheme-locked dark band paint white-on-ink on
- * purpose — deliberate brand art that reads identically in both themes.
+ * Responsive contract:
+ * - >=1000px: dates in a left column that follows you, releases right.
+ * - 641-999px: dates sit above each release.
+ * - <=640px: demos crop to their subject, search drops under the filters, links move
+ *   to a menu.
  *
- * Responsive contract (element-width breakpoints, not viewport):
- * - >1000px: hero is a 7/5 copy + theater split with a 76px display
- *   title; entries are a 140px meta rail + body grid; nav shows inline
- *   anchors + CTA; the story stage is a 340px step rail beside the mock.
- * - <=1000px: the theater drops below the hero copy; satellites tighten.
- * - <=900px: the entry rail folds into an inline meta row above each
- *   body; the media figures keep full width.
- * - <=720px: nav anchors collapse behind the hamburger dropdown; the
- *   filter toolbar wraps; parallax is disabled; the story rail stacks
- *   above the mock viewport.
- * - <=560px: the display title steps down, both email forms stack the
- *   button under the input, slider fallback buttons stretch full-width,
- *   and footer columns drop to a single column. Everything holds at
- *   390px in the phone artboard with no overflow-x (the scroll container
- *   clips X).
- * - Tap targets: nav links, hamburger, story steps, and month rows are
- *   40px+; nothing on the page requires hover.
+ * Container policy: only the demos are framed. Changes are plain lines of text
+ * with the kind of change in front.
+ *
+ * Fixture policy: ten fixed releases from 2026. No clocks or randomness; the
+ * spring only moves when you press play.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {CodeBlock} from '@astryxdesign/core/CodeBlock';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Text} from '@astryxdesign/core/Text';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Toast} from '@astryxdesign/core/Toast';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {
-  ArrowRightIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  FilterXIcon,
-  GitMergeIcon,
-  GripVerticalIcon,
-  MailCheckIcon,
-  MegaphoneIcon,
-  MenuIcon,
-  PenLineIcon,
-  RssIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react';
+import {CheckIcon, LinkIcon, MenuIcon, PlayIcon, SearchIcon} from 'lucide-react';
 
-// ============= PAINT CONSTANTS =============
+// ============= FIXTURES =============
 
-/**
- * Quarantined accent literal — Ledgerline's "ledger green".
- * Contrast math: light #047857 on #FFFFFF ≈ 5.7:1 (AA for normal text
- * and UI); dark #34D399 on the ~#141A21 dark body ≈ 8.6:1. Every wash,
- * aurora, glow, and glass stroke below is color-mix-derived from this
- * single literal (mixed with tokens or the white/black keywords) so the
- * hue has exactly one source of truth; everything else is token-pure.
- */
-const ACCENT = 'light-dark(#047857, #34D399)';
-const ACCENT_WASH = `color-mix(in srgb, ${ACCENT} 7%, transparent)`;
-const ACCENT_SOFT = `color-mix(in srgb, ${ACCENT} 13%, transparent)`;
-const ACCENT_BORDER = `color-mix(in srgb, ${ACCENT} 32%, transparent)`;
-
-/** Aurora hues: the accent bent toward neighboring data/status tokens. */
-const AURORA_A = `color-mix(in srgb, ${ACCENT} 62%, var(--color-data-categorical-blue))`;
-const AURORA_B = `color-mix(in srgb, ${ACCENT} 55%, var(--color-success))`;
-const AURORA_C = `color-mix(in srgb, ${ACCENT} 70%, var(--color-data-categorical-teal))`;
-
-/** Scheme-locked ink for the signature dark band (identical both themes). */
-const INK = `color-mix(in srgb, ${ACCENT} 9%, black)`;
-const INK_GLASS = 'color-mix(in srgb, white 7%, transparent)';
-const INK_HAIRLINE = 'color-mix(in srgb, white 14%, transparent)';
-const INK_TEXT = 'color-mix(in srgb, white 96%, transparent)';
-const INK_TEXT_DIM = 'color-mix(in srgb, white 70%, transparent)';
-
-/** Depth tiers — used verbatim wherever a surface lifts off the page. */
-const SHADOW_RAISED =
-  '0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px -12px rgba(0, 0, 0, 0.18)';
-const SHADOW_FLOATING =
-  '0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px -12px rgba(0, 0, 0, 0.18), ' +
-  '0 24px 48px -24px rgba(0, 0, 0, 0.28)';
-const SHADOW_GLASS = `inset 0 0 0 1px ${INK_HAIRLINE}, 0 24px 48px -24px rgba(0, 0, 0, 0.55)`;
-
-/** Grain texture: inline SVG feTurbulence data-URI, painted at ~4%. */
-const GRAIN =
-  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' ' +
-  'width=\'180\' height=\'180\'%3E%3Cfilter id=\'g\'%3E%3CfeTurbulence ' +
-  'type=\'fractalNoise\' baseFrequency=\'0.82\' numOctaves=\'2\' ' +
-  'stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'180\' ' +
-  'height=\'180\' filter=\'url(%23g)\' opacity=\'0.55\'/%3E%3C/svg%3E")';
-
-const MONO = 'var(--font-family-mono, ui-monospace, monospace)';
-
-/** Decelerate bezier shared by reveals, lifts, and the sticky nav. */
-const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
-
-/** Condensed sticky-nav height; month labels + scroll math allow for it. */
-const NAV_HEIGHT = 61;
-const NAV_REST_HEIGHT = 77;
-const NAV_ALLOWANCE = 84;
-const SPY_OFFSET = 150;
-/** Offset at which the pinned story stage sticks under the nav. */
-const STORY_STICKY_TOP = NAV_HEIGHT + 16;
+type Kind = 'new' | 'better' | 'fixed';
+type Demo = 'snap' | 'corner' | 'contrast' | 'spring';
+interface Change {
+  kind: Kind;
+  text: string;
+}
+interface Release {
+  version: string;
+  date: string;
+  /** Day of the year, for the strip at the top. */
+  day: number;
+  title: string;
+  lead: string;
+  demo?: Demo;
+  changes: Change[];
+}
+const KIND_NAME: Record<Kind, string> = {new: 'New', better: 'Better', fixed: 'Fixed'};
+const RELEASES: Release[] = [
+  {
+    version: '4.6', date: '15 December', day: 349, title: 'Things line up', demo: 'snap',
+    lead: 'Move a shape and it finds the edges and middles around it. Pink lines show what it lined up with, and how far away that is.',
+    changes: [
+      {kind: 'new', text: 'Shapes snap to the edges and middles of their neighbours'},
+      {kind: 'new', text: 'Hold Option to see every distance at once'},
+      {kind: 'better', text: 'Arrow keys now move by the grid you set, not always by one'},
+      {kind: 'better', text: 'Guides stay sharp when you zoom past 800%'},
+      {kind: 'fixed', text: 'Locked layers no longer pull on things you drag'},
+    ],
+  },
+  {
+    version: '4.5', date: '18 November', day: 322, title: 'Corners with no corner in them', demo: 'corner',
+    lead: 'A plain rounded corner turns all at once. A smooth one eases into it, the way a phone’s does. The pink comb shows how sharply the edge is bending.',
+    changes: [
+      {kind: 'new', text: 'Smooth corners on any shape, from none to full'},
+      {kind: 'new', text: 'Show the comb with Shift C'},
+      {kind: 'better', text: 'Smooth corners export as real curves to SVG and PDF'},
+      {kind: 'fixed', text: 'A radius bigger than its shape no longer turns it inside out'},
+    ],
+  },
+  {
+    version: '4.4', date: '21 October', day: 294, title: 'Words pick their own ink', demo: 'contrast',
+    lead: 'Tie the text colour to what is behind it. Change the background and the words shift just far enough to stay readable.',
+    changes: [
+      {kind: 'new', text: 'Text colour can follow its background'},
+      {kind: 'new', text: 'Choose how strict to be, per file or per layer'},
+      {kind: 'better', text: 'The picker marks colours that would be hard to read'},
+      {kind: 'fixed', text: 'Wide-gamut colours no longer dull when pasted'},
+      {kind: 'fixed', text: 'Eyedropper works on a second display'},
+    ],
+  },
+  {
+    version: '4.3', date: '16 September', day: 259, title: 'Two hundred people, one file',
+    lead: 'We rebuilt how a file is shared. It opens in under a second and stays quick with a whole company inside.',
+    changes: [
+      {kind: 'better', text: 'Large files open four times faster'},
+      {kind: 'better', text: 'Cursors no longer stutter past forty people'},
+      {kind: 'new', text: 'Follow someone by pressing their face'},
+      {kind: 'fixed', text: 'Undo only takes back your own changes'},
+    ],
+  },
+  {
+    version: '4.2', date: '12 August', day: 224, title: 'Motion you can feel', demo: 'spring',
+    lead: 'Set how far something overshoots and how long it takes. The curve is the movement, so what you see is what ships.',
+    changes: [
+      {kind: 'new', text: 'Springs, set by bounce and time instead of stiffness and mass'},
+      {kind: 'new', text: 'Copy any spring as CSS, Swift, or Kotlin'},
+      {kind: 'better', text: 'Previews respect the reduced motion setting'},
+      {kind: 'fixed', text: 'Loops no longer skip a frame at the join'},
+    ],
+  },
+  {
+    version: '4.1', date: '8 July', day: 189, title: 'A quieter inspector',
+    lead: 'The panel on the right now shows what you have set and hides what you have not. It is a third shorter for most layers.',
+    changes: [
+      {kind: 'better', text: 'Empty settings fold away until you need them'},
+      {kind: 'better', text: 'Type a sum in any number box, such as 320/3'},
+      {kind: 'fixed', text: 'Tab moves in the order you see'},
+    ],
+  },
+  {
+    version: '4.0', date: '3 June', day: 154, title: 'Splay for the browser',
+    lead: 'The whole app now runs in a tab. Files made in version 3 open as they were, and version 3 can still read them.',
+    changes: [
+      {kind: 'new', text: 'Open any file in the browser, no install'},
+      {kind: 'new', text: 'Work on a train and it catches up later'},
+      {kind: 'new', text: 'Plug-ins run in their own room and must ask to leave it'},
+      {kind: 'better', text: 'One shortcut list for Mac, Windows, and the web'},
+      {kind: 'fixed', text: 'Fonts load before the page does'},
+      {kind: 'fixed', text: 'Print has margins again'},
+    ],
+  },
+  {
+    version: '3.9', date: '22 April', day: 112, title: 'Tables that behave',
+    lead: 'Draw a table once and drag the columns. Rows keep their height and text wraps where you would expect.',
+    changes: [
+      {kind: 'new', text: 'Tables, with columns that stretch, hug, or hold'},
+      {kind: 'better', text: 'Paste from a spreadsheet and keep the widths'},
+      {kind: 'fixed', text: 'Dividers line up at half pixels'},
+    ],
+  },
+  {
+    version: '3.8', date: '11 March', day: 70, title: 'Find it again',
+    lead: 'Search now looks inside every file you can open: layer names, words, and colours.',
+    changes: [
+      {kind: 'new', text: 'Search across files with Command K'},
+      {kind: 'new', text: 'Look for a colour and see where it is used'},
+      {kind: 'fixed', text: 'Archived files stay out of the way'},
+    ],
+  },
+  {
+    version: '3.7', date: '28 January', day: 28, title: 'Small repairs',
+    lead: 'We spent January on the list of things that annoyed you. This is the part that fits on a page.',
+    changes: [
+      {kind: 'fixed', text: 'Double-click selects the word, not the word and a space'},
+      {kind: 'fixed', text: 'Dragging a guide off the page removes it'},
+      {kind: 'fixed', text: 'Copy as PNG keeps clear backgrounds clear'},
+      {kind: 'better', text: 'Quitting is instant'},
+    ],
+  },
+];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ALL_CHANGES = RELEASES.flatMap(release => release.changes);
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  measure: {
-    height: '100%',
-  },
-  // Scroll container: owns scroll-spy, nav condensation, story progress.
-  page: {
-    position: 'relative',
-    height: '100%',
-    overflowY: 'auto',
-    overflowX: 'hidden',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // ---- sticky navbar (transparent at rest, tinted after 24px) ----
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 30,
-    backgroundColor: 'transparent',
-    borderBottom: '1px solid transparent',
-    transition: `background-color 220ms ${EASE_OUT}, border-color 220ms ${EASE_OUT}`,
-  },
-  navBarScrolled: {
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 92%, transparent)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navInner: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: '10px var(--spacing-4)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 56,
-    transition: `padding 220ms ${EASE_OUT}`,
-  },
-  navInnerScrolled: {
-    padding: '2px var(--spacing-4)',
-  },
-  // Brand art: white monogram on the accent gradient — identical in both
-  // themes on purpose (see Color policy in the header block).
-  brandTile: {
-    width: 34,
-    height: 34,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    background: `linear-gradient(135deg, ${ACCENT}, color-mix(in srgb, ${ACCENT} 55%, black))`,
-    boxShadow: SHADOW_RAISED,
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-  },
-  brandName: {
-    fontSize: 16,
-    fontWeight: 700,
-    letterSpacing: '-0.01em',
-    whiteSpace: 'nowrap',
-  },
-  brandSuffix: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    borderLeft: '1px solid var(--color-border)',
-    paddingLeft: 'var(--spacing-2)',
-    whiteSpace: 'nowrap',
-  },
-  // 40px text buttons so anchors share one tap-target contract.
-  navLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    fontFamily: 'inherit',
-  },
-  navLinkActive: {
-    color: ACCENT,
-    backgroundColor: ACCENT_SOFT,
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    padding: 0,
-    flexShrink: 0,
-    color: 'inherit',
-  },
-  menuPanel: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 'var(--spacing-4)',
-    left: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-3)',
-    zIndex: 40,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-  },
-  menuLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 8,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
-    fontFamily: 'inherit',
-  },
-  // ---- hero band (aurora field + grain + product theater) ----
-  heroBand: {
-    position: 'relative',
-    overflow: 'hidden',
-    marginTop: -NAV_REST_HEIGHT,
-    borderBottom: '1px solid var(--color-border)',
-    backgroundImage: `linear-gradient(180deg, ${ACCENT_WASH}, transparent 85%)`,
-  },
-  auroraBlob: {
-    position: 'absolute',
-    borderRadius: '50%',
-    filter: 'blur(90px)',
-    pointerEvents: 'none',
-  },
-  grainOverlay: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: GRAIN,
-    opacity: 0.04,
-    pointerEvents: 'none',
-  },
-  heroInner: {
-    position: 'relative',
-    zIndex: 1,
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: `${NAV_REST_HEIGHT + 56}px var(--spacing-5) 72px`,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  heroInnerCompact: {
-    padding: `${NAV_REST_HEIGHT + 28}px var(--spacing-4) 56px`,
-    gap: 'var(--spacing-5)',
-  },
-  heroGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 7fr) minmax(0, 5fr)',
-    gap: 'var(--spacing-8)',
-    alignItems: 'center',
-  },
-  heroGridStacked: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-    alignItems: 'stretch',
-  },
-  heroCopy: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-4)',
-    minWidth: 0,
-  },
-  eyebrowChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    height: 26,
-    paddingInline: 12,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-    backgroundColor: ACCENT_WASH,
-    border: `1px solid ${ACCENT_BORDER}`,
-  },
-  // Display title: sized per measured tier in the component (76px at wide
-  // widths, never under 56px at full width).
-  pageTitle: {
-    fontWeight: 730,
-    letterSpacing: '-0.03em',
-    lineHeight: 1.02,
-    margin: 0,
-  },
-  // Gradient ink for the key phrase — accent-derived, clipped to text.
-  titleInk: {
-    backgroundImage: `linear-gradient(98deg, ${ACCENT} 10%, ${AURORA_A} 55%, ${AURORA_C} 95%)`,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    WebkitTextFillColor: 'transparent',
-    color: 'transparent',
-  },
-  subcopy: {
-    fontSize: 17,
-    lineHeight: 1.6,
-    color: 'var(--color-text-secondary)',
-    maxWidth: '56ch',
-    margin: 0,
-  },
-  statsRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2) var(--spacing-7)',
-  },
-  statValue: {
-    fontSize: 32,
-    fontWeight: 730,
-    lineHeight: 1.1,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  statLabel: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-  },
-  subscribeRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    maxWidth: 520,
-    width: '100%',
-  },
-  subscribeRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    maxWidth: 'none',
-  },
-  emailInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  emailError: {
-    fontSize: 13,
-    margin: 0,
-    color: 'var(--color-error, light-dark(#B3261E, #F2B8B5))',
-  },
-  emailErrorDark: {
-    color:
-      'color-mix(in srgb, var(--color-error, light-dark(#B3261E, #F2B8B5)) 45%, white)',
-  },
-  successDisc: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  // ---- product theater ----
-  theater: {
-    position: 'relative',
-    minWidth: 0,
-  },
-  theaterPerspective: {
-    transform: 'perspective(1600px) rotateX(5deg) rotateY(-7deg)',
-    transition: `transform 420ms ${EASE_OUT}`,
-    willChange: 'transform',
-  },
-  consoleWindow: {
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_FLOATING,
-  },
-  consoleChrome: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '10px 14px',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  consoleTabs: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '12px 14px 0',
-    flexWrap: 'wrap',
-  },
-  consoleTab: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 24,
-    paddingInline: 10,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 700,
-    color: 'var(--color-text-secondary)',
-    border: '1px solid transparent',
-    whiteSpace: 'nowrap',
-  },
-  consoleTabActive: {
-    color: ACCENT,
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-  },
-  consoleBody: {
-    padding: 14,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 10,
-  },
-  consoleRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    padding: '8px 10px',
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    minWidth: 0,
-  },
-  consoleVersion: {
-    fontFamily: MONO,
-    fontSize: 12,
-    fontWeight: 700,
-    color: ACCENT,
-    flexShrink: 0,
-  },
-  consoleRowTitle: {
-    fontSize: 12.5,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    minWidth: 0,
-    flex: '1 1 auto',
-  },
-  consoleRowMeta: {
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  consoleProgress: {
-    flex: '0 0 64px',
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  consoleProgressFill: {
-    height: '100%',
-    borderRadius: 3,
-    backgroundColor: ACCENT,
-    opacity: 0.8,
-  },
-  consoleChart: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 8,
-    height: 72,
-    padding: '4px 4px 0',
-  },
-  consoleBar: {
-    flex: '1 1 0',
-    borderRadius: '4px 4px 2px 2px',
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-  },
-  consoleBarHot: {
-    backgroundColor: `color-mix(in srgb, ${ACCENT} 55%, transparent)`,
-  },
-  consoleChartCaption: {
-    fontSize: 10.5,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    fontWeight: 700,
-    color: 'var(--color-text-secondary)',
-  },
-  satellite: {
-    position: 'absolute',
-    zIndex: 2,
-    transition: `transform 420ms ${EASE_OUT}`,
-    willChange: 'transform',
-  },
-  satelliteCard: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    padding: '10px 14px',
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 88%, transparent)',
-    boxShadow: SHADOW_FLOATING,
-    whiteSpace: 'nowrap',
-  },
-  satelliteTitle: {
-    fontSize: 12.5,
-    fontWeight: 700,
-    lineHeight: 1.2,
-  },
-  satelliteMeta: {
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    lineHeight: 1.3,
-  },
-  satelliteSpark: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 3,
-    height: 26,
-  },
-  satelliteSparkBar: {
-    width: 5,
-    borderRadius: 2,
-    backgroundColor: `color-mix(in srgb, ${ACCENT} 55%, transparent)`,
-  },
-  // ---- floating filter toolbar (crosses the hero/entries boundary) ----
-  // Rendered OUTSIDE the overflow-hidden hero band and pulled up over its
-  // border with a negative top margin so the card straddles the boundary.
-  filterBarWrap: {
-    position: 'relative',
-    zIndex: 6,
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: '0 var(--spacing-5)',
-    marginTop: -36,
-  },
-  filterBar: {
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-  },
-  filterLabel: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    marginRight: 'var(--spacing-1)',
-  },
-  filterSummary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    marginLeft: 'auto',
-    whiteSpace: 'nowrap',
-  },
-  // ---- entries column ----
-  column: {
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: '76px var(--spacing-5) 104px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  columnCompact: {
-    padding: '64px var(--spacing-4) 64px',
-  },
-  // Sticky month label: pins just under the sticky navbar while its
-  // month's entries scroll past; opaque so entries slide underneath.
-  monthHeader: {
-    position: 'sticky',
-    top: NAV_HEIGHT - 1,
-    zIndex: 5,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-2)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  monthLabel: {
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  monthRule: {
-    flex: '1 1 0',
-    height: 1,
-    backgroundColor: 'var(--color-border)',
-  },
-  monthGroup: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  entryGrid: {
-    display: 'grid',
-    gridTemplateColumns: '140px minmax(0, 1fr)',
-    gap: 'var(--spacing-5)',
-    alignItems: 'start',
-  },
-  entryStacked: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  entryRail: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-  },
-  entryRailInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-  },
-  versionChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 26,
-    paddingInline: 10,
-    borderRadius: 999,
-    fontFamily: MONO,
-    fontSize: 13,
-    fontWeight: 600,
-    color: ACCENT,
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-    whiteSpace: 'nowrap',
-  },
-  // Depth + hover lift live on the .cwn-card class so :hover can retier.
-  entryBody: {
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    minWidth: 0,
-  },
-  entryTitle: {
-    fontSize: 20,
-    fontWeight: 700,
-    letterSpacing: '-0.015em',
-    lineHeight: 1.25,
-    margin: 0,
-  },
-  itemList: {
-    listStyle: 'none',
-    margin: 0,
-    padding: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  itemRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-  },
-  itemBadge: {
-    flexShrink: 0,
-    marginTop: 1,
-  },
-  itemText: {
-    fontSize: 14,
-    lineHeight: 1.55,
-    color: 'var(--color-text-primary)',
-    minWidth: 0,
-  },
-  // ---- media blocks ----
-  mediaFigure: {
-    margin: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  mediaCaption: {
-    fontSize: 13,
-    lineHeight: 1.5,
-    color: 'var(--color-text-secondary)',
-  },
-  mockWindow: {
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_RAISED,
-  },
-  mockChrome: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '8px 12px',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  mockDot: {
-    width: 9,
-    height: 9,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-border)',
-  },
-  mockTitle: {
-    marginLeft: 6,
-    fontSize: 11,
-    fontFamily: MONO,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  matchBody: {
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  matchHeadRow: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 56px minmax(0, 1fr)',
-    gap: 10,
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  matchRow: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 56px minmax(0, 1fr)',
-    gap: 10,
-    alignItems: 'center',
-  },
-  matchBar: {
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-  },
-  matchBarStrong: {
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-  },
-  matchChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 20,
-    borderRadius: 10,
-    fontFamily: MONO,
-    fontSize: 10,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-  },
-  matchChipHigh: {
-    color: ACCENT,
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-  },
-  matchChipLow: {
-    color: 'var(--color-warning, light-dark(#92400E, #FCD34D))',
-    backgroundColor:
-      'light-dark(rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.16))',
-    border:
-      '1px solid light-dark(rgba(180, 83, 9, 0.3), rgba(245, 158, 11, 0.35))',
-  },
-  matchChipNone: {
-    color: 'var(--color-text-secondary)',
-    border: '1px dashed var(--color-border)',
-  },
-  // ---- before/after slider ----
-  sliderStage: {
-    position: 'relative',
-    height: 230,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    overflow: 'hidden',
-    touchAction: 'none',
-    userSelect: 'none',
-    backgroundColor: 'var(--color-background-muted)',
-    boxShadow: SHADOW_RAISED,
-  },
-  sliderStageCompact: {
-    height: 190,
-  },
-  sliderPane: {
-    position: 'absolute',
-    inset: 0,
-    padding: 'var(--spacing-3)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  sliderOverlay: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    overflow: 'hidden',
-    borderRight: `2px solid ${ACCENT}`,
-    backgroundColor: 'var(--color-background-body)',
-    backgroundImage: `linear-gradient(180deg, ${ACCENT_WASH}, transparent)`,
-    boxSizing: 'border-box',
-  },
-  sliderOverlayInner: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-  },
-  paneChip: {
-    position: 'absolute',
-    top: 10,
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 22,
-    paddingInline: 8,
-    borderRadius: 11,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    zIndex: 2,
-  },
-  paneChipAfter: {
-    left: 10,
-    color: ACCENT,
-    borderColor: ACCENT_BORDER,
-  },
-  paneChipBefore: {
-    right: 10,
-  },
-  paneWindow: {
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    padding: 10,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-    flex: '1 1 auto',
-    minHeight: 0,
-    overflow: 'hidden',
-  },
-  paneBar: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-    flexShrink: 0,
-  },
-  paneBarAccent: {
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-  },
-  paneModal: {
-    alignSelf: 'center',
-    width: '72%',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_RAISED,
-    padding: 10,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-    marginTop: -34,
-  },
-  paneRowSplit: {
-    display: 'flex',
-    gap: 6,
-    alignItems: 'center',
-  },
-  sliderHandle: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 40,
-    marginLeft: -20,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'transparent',
-    border: 'none',
-    padding: 0,
-    cursor: 'ew-resize',
-    zIndex: 3,
-  },
-  sliderGrip: {
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'var(--color-background-body)',
-    border: `1px solid ${ACCENT_BORDER}`,
-    boxShadow: SHADOW_RAISED,
-    color: ACCENT,
-  },
-  sliderButtons: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  // ---- breaking callout ----
-  breakingCallout: {
-    borderRadius: 12,
-    border:
-      '1px solid light-dark(rgba(180, 83, 9, 0.35), rgba(245, 158, 11, 0.4))',
-    backgroundColor:
-      'light-dark(rgba(245, 158, 11, 0.09), rgba(245, 158, 11, 0.12))',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  breakingHead: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    color: 'var(--color-warning, light-dark(#92400E, #FCD34D))',
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-  },
-  breakingText: {
-    fontSize: 13,
-    lineHeight: 1.55,
-    margin: 0,
-    color: 'var(--color-text-primary)',
-  },
-  // ---- load more / end note ----
-  loadMoreWrap: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  // ---- pinned pipeline story ----
-  storyBand: {
-    position: 'relative',
-    borderTop: '1px solid var(--color-border)',
-    backgroundImage:
-      'radial-gradient(color-mix(in srgb, var(--color-text-primary) 7%, transparent) 1px, transparent 1px)',
-    backgroundSize: '22px 22px',
-  },
-  storyStage: {
-    position: 'sticky',
-    top: STORY_STICKY_TOP,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    boxSizing: 'border-box',
-    overflow: 'hidden',
-  },
-  storyInner: {
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: '0 var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  storyStaticInner: {
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: '104px var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  storyHeading: {
-    fontSize: 38,
-    fontWeight: 720,
-    letterSpacing: '-0.025em',
-    lineHeight: 1.08,
-    margin: 0,
-  },
-  storyHeadingCompact: {
-    fontSize: 28,
-  },
-  storyGrid: {
-    display: 'grid',
-    gridTemplateColumns: '340px minmax(0, 1fr)',
-    gap: 'var(--spacing-8)',
-    alignItems: 'stretch',
-  },
-  storyGridStacked: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  storyRail: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-  },
-  storyStep: {
-    position: 'relative',
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    padding: '12px 12px 12px 0',
-    minHeight: 44,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    fontFamily: 'inherit',
-    borderRadius: 12,
-  },
-  storyStepNum: {
-    width: 58,
-    flexShrink: 0,
-    fontSize: 40,
-    fontWeight: 750,
-    lineHeight: 1,
-    letterSpacing: '-0.03em',
-    fontVariantNumeric: 'tabular-nums',
-    color: 'color-mix(in srgb, var(--color-text-primary) 18%, transparent)',
-    transition: `color 240ms ${EASE_OUT}`,
-    textAlign: 'left',
-  },
-  storyStepNumActive: {
-    color: ACCENT,
-  },
-  storyStepTitle: {
-    fontSize: 17,
-    fontWeight: 700,
-    letterSpacing: '-0.01em',
-    lineHeight: 1.3,
-    color: 'var(--color-text-primary)',
-    margin: 0,
-  },
-  storyStepCopy: {
-    fontSize: 13.5,
-    lineHeight: 1.55,
-    color: 'var(--color-text-secondary)',
-    margin: '4px 0 0',
-    maxWidth: '38ch',
-  },
-  storyStepRowCompact: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  storyStepCompact: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
-    paddingInline: 12,
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    fontFamily: 'inherit',
-    fontSize: 13,
-    fontWeight: 700,
-    color: 'var(--color-text-primary)',
-  },
-  storyStepCompactActive: {
-    borderColor: ACCENT_BORDER,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  storyProgressTrack: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-border)',
-    overflow: 'hidden',
-    marginTop: 'var(--spacing-3)',
-  },
-  storyProgressFill: {
-    height: '100%',
-    width: '100%',
-    borderRadius: 2,
-    backgroundColor: ACCENT,
-    transformOrigin: 'left',
-  },
-  storyViewport: {
-    position: 'relative',
-    minHeight: 320,
-  },
-  storyState: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    transition: `opacity 480ms ${EASE_OUT}, transform 480ms ${EASE_OUT}`,
-  },
-  pipeWindow: {
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_FLOATING,
-  },
-  pipeBody: {
-    padding: 14,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  pipeRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    padding: '7px 10px',
-    borderRadius: 9,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    minWidth: 0,
-  },
-  pipeHash: {
-    fontFamily: MONO,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  pipeText: {
-    fontSize: 12.5,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    minWidth: 0,
-    flex: '1 1 auto',
-  },
-  pipeTagChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 20,
-    paddingInline: 8,
-    borderRadius: 999,
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.05em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid ${ACCENT_BORDER}`,
-    flexShrink: 0,
-  },
-  // ---- scheme-locked dark subscribe band ----
-  darkBand: {
-    position: 'relative',
-    overflow: 'hidden',
-    backgroundColor: INK,
-    color: INK_TEXT,
-  },
-  darkGlow: {
-    position: 'absolute',
-    borderRadius: '50%',
-    filter: 'blur(90px)',
-    pointerEvents: 'none',
-  },
-  darkSpotlight: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-    background:
-      'radial-gradient(360px circle at var(--mx, 72%) var(--my, 24%), color-mix(in srgb, white 7%, transparent), transparent 72%)',
-  },
-  darkInner: {
-    position: 'relative',
-    zIndex: 1,
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: '112px var(--spacing-5)',
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 6fr) minmax(0, 5fr)',
-    gap: 'var(--spacing-8)',
-    alignItems: 'center',
-  },
-  darkInnerStacked: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    padding: '64px var(--spacing-4)',
-    gap: 'var(--spacing-5)',
-  },
-  darkEyebrow: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: `color-mix(in srgb, ${ACCENT} 80%, white)`,
-  },
-  darkTitle: {
-    fontSize: 40,
-    fontWeight: 730,
-    letterSpacing: '-0.025em',
-    lineHeight: 1.06,
-    margin: 0,
-    color: INK_TEXT,
-  },
-  darkTitleCompact: {
-    fontSize: 30,
-  },
-  darkCopy: {
-    fontSize: 15.5,
-    lineHeight: 1.6,
-    color: INK_TEXT_DIM,
-    margin: 0,
-    maxWidth: '48ch',
-  },
-  glassCard: {
-    borderRadius: 18,
-    backgroundColor: INK_GLASS,
-    boxShadow: SHADOW_GLASS,
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  glassMetaRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2) var(--spacing-4)',
-  },
-  glassMeta: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    fontSize: 12.5,
-    color: INK_TEXT_DIM,
-  },
-  darkResetButton: {
-    border: 'none',
-    backgroundColor: 'transparent',
-    color: INK_TEXT_DIM,
-    fontSize: 13,
-    fontWeight: 600,
-    cursor: 'pointer',
-    padding: '8px 4px',
-    fontFamily: 'inherit',
-    textDecoration: 'underline',
-    textUnderlineOffset: 3,
-  },
-  // ---- footer ----
-  footer: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  footerInner: {
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: 'var(--spacing-7) var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  footerCols: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-6)',
-  },
-  footerCol: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-    minWidth: 140,
-  },
-  footerHeading: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    marginBottom: 'var(--spacing-1)',
-  },
-  footerLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 32,
-    padding: 0,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'left',
-    fontFamily: 'inherit',
-  },
-  footerMeta: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 'var(--spacing-2) var(--spacing-4)',
-    borderTop: '1px solid var(--color-border)',
-    paddingTop: 'var(--spacing-4)',
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
-};
+const theme = {
+  '--color-accent': 'light-dark(#C4006F, #FF7CBE)',
+  '--color-text-accent': 'light-dark(#C4006F, #FF8FC8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #35001E)',
+  '--color-accent-muted': 'light-dark(rgba(196, 0, 111, 0.1), rgba(255, 124, 190, 0.16))',
+  '--color-neutral': 'light-dark(rgba(18, 18, 23, 0.07), rgba(236, 236, 242, 0.13))',
+  '--color-background-body': 'light-dark(#FFFFFF, #0F0F12)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A1A1F)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A1A1F)',
+  '--color-text-primary': 'light-dark(#121217, #ECECF2)',
+  '--color-text-secondary': 'light-dark(#5D5D69, #9F9FAD)',
+  '--color-border': 'light-dark(rgba(18, 18, 23, 0.13), rgba(236, 236, 242, 0.15))',
+  '--color-track': 'light-dark(rgba(18, 18, 23, 0.18), rgba(236, 236, 242, 0.24))',
+  '--text-label-size': '15px',
+  '--sp-stage': 'light-dark(#F1F1F4, #18181D)',
+  '--sp-dot': 'light-dark(#CFCFD8, #34343D)',
+  '--sp-shape': 'light-dark(#FFFFFF, #2B2B33)',
+  '--sp-line': 'light-dark(#B9B9C6, #565662)',
+  '--sp-ink': 'light-dark(#121217, #ECECF2)',
+} as CSSProperties;
 
-// ============= DATA =============
-// Deterministic fixtures for the fictional Ledgerline accounting platform.
-// No Date.now, no randomness, no network assets.
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 999px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const BRAND = {
-  name: 'Ledgerline',
-  suffix: 'Changelog',
-  feedUrl: 'https://ledgerline.com/changelog.xml',
-};
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
+  wrap: {maxWidth: 1232, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
+  top: {backgroundColor: 'var(--color-background-body)'},
+  header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1160, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 9, marginInlineEnd: 'auto', fontSize: 20, fontWeight: 680, letterSpacing: '-0.035em'},
+  links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
 
-type SectionId = 'latest' | 'breaking' | 'subscribe';
+  // ---- hero ----
+  hero: {paddingBlockStart: {default: 56, [PHONE]: 24}},
+  heroIn: {display: 'flex', alignItems: 'end', justifyContent: 'space-between', gap: 32, flexWrap: 'wrap'},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 92, [STACK]: 76, [PHONE]: 52}, lineHeight: 0.94, fontWeight: 620, letterSpacing: '-0.065em'},
+  mine: {display: 'grid', gap: 8, width: {default: 270, [PHONE]: '100%'}},
+  quiet: {color: 'var(--color-text-secondary)'},
+  strong: {fontWeight: 650},
+  pink: {color: 'var(--color-text-accent)', fontWeight: 650},
+  num: {fontVariantNumeric: 'tabular-nums'},
 
-const NAV_ANCHORS: readonly {id: SectionId; label: string}[] = [
-  {id: 'latest', label: 'Latest'},
-  {id: 'breaking', label: 'Breaking change'},
-  {id: 'subscribe', label: 'Subscribe'},
+  // ---- the year ----
+  year: {position: 'relative', height: {default: 148, [PHONE]: 112}, marginBlockStart: {default: 44, [PHONE]: 30}, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  bar: {position: 'absolute', insetBlockEnd: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 6, width: {default: 60, [PHONE]: 30}, height: '100%', padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', font: 'inherit', fontSize: {default: 15, [PHONE]: 14}, lineHeight: '18px', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', transform: 'translateX(-50%)', borderRadius: 6, outlineStyle: 'solid', outlineWidth: {default: 0, ':focus-visible': 2}, outlineColor: 'var(--color-accent)', outlineOffset: 2},
+  barMine: {color: 'var(--color-text-accent)', fontWeight: 650},
+  bricks: {display: 'grid', gap: {default: 3, [PHONE]: 2}, width: {default: 34, [PHONE]: 20}},
+  brick: {height: {default: 13, [PHONE]: 9}, borderRadius: 2, backgroundColor: {default: 'var(--color-track)', ':is(button:hover *)': 'var(--color-text-primary)'}, transitionProperty: 'background-color', transitionDuration: '160ms'},
+  brickMine: {backgroundColor: {default: 'var(--color-accent)', ':is(button:hover *)': 'var(--color-text-primary)'}},
+  months: {display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', marginBlockStart: 8, color: 'var(--color-text-secondary)', fontSize: 15},
+  month: {visibility: {default: 'visible', [PHONE]: 'hidden'}},
+  monthKept: {visibility: 'visible'},
+
+  // ---- filters ----
+  bar2: {position: 'sticky', insetBlockStart: 0, zIndex: 3, marginBlockStart: {default: 44, [PHONE]: 30}, backgroundColor: 'var(--color-background-body)', borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  filters: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: {default: 'nowrap', [PHONE]: 'wrap'}, paddingBlock: 12},
+  kinds: {display: 'flex', gap: 4, marginInlineStart: -12},
+  count: {marginInlineStart: 6, opacity: 0.7, fontVariantNumeric: 'tabular-nums'},
+  search: {width: {default: 260, [PHONE]: '100%'}},
+
+  // ---- releases ----
+  release: {display: 'grid', gridTemplateColumns: {default: '184px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 12, paddingBlockStart: {default: 80, [PHONE]: 52}, scrollMarginBlockStart: 40},
+  when: {position: {default: 'sticky', [STACK]: 'static'}, insetBlockStart: 96, alignSelf: 'start', display: {default: 'block', [STACK]: 'flex'}, gap: 12, alignItems: 'baseline'},
+  version: {fontSize: {default: 34, [STACK]: 24}, lineHeight: '38px', fontWeight: 600, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums'},
+  title: {margin: 0, color: 'inherit', fontSize: {default: 42, [PHONE]: 32}, lineHeight: 1.06, fontWeight: 600, letterSpacing: '-0.048em', textWrap: 'balance'},
+  lead: {margin: 0, marginBlockStart: 12, marginBlockEnd: 22, color: 'var(--color-text-secondary)', fontSize: 18, lineHeight: '28px', maxWidth: 640, textWrap: 'pretty'},
+  changes: {margin: 0, padding: 0, listStyle: 'none'},
+  change: {display: 'grid', gridTemplateColumns: '64px minmax(0, 1fr)', columnGap: 16, paddingBlock: 6},
+  mark: {backgroundColor: 'var(--color-accent-muted)', color: 'inherit', borderRadius: 3},
+  here: {display: 'flex', alignItems: 'center', gap: 16, marginBlockStart: {default: 80, [PHONE]: 52}, color: 'var(--color-text-accent)', fontWeight: 650},
+  hereLine: {flexGrow: 1, height: 2, backgroundColor: 'var(--color-accent)'},
+  empty: {paddingBlock: 96},
+
+  // ---- demos ----
+  stage: {position: 'relative', overflow: 'hidden', marginBlockEnd: 24, borderRadius: 10, backgroundColor: 'var(--sp-stage)'},
+  svg: {display: 'block', width: '100%', height: 'auto', touchAction: 'pan-y'},
+  drag: {cursor: {default: 'grab', ':active': 'grabbing'}, touchAction: 'none', outlineStyle: 'none'},
+  focus: {opacity: {default: 0, ':is(g:focus-visible > *)': 1}},
+  panel: {display: 'grid', gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr)) auto', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 14, alignItems: 'center', paddingInline: {default: 24, [PHONE]: 18}, paddingBlock: 18, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  panelPair: {gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}},
+  dialHead: {display: 'flex', justifyContent: 'space-between', gap: 12, marginBlockEnd: 2, fontSize: 16},
+  hint: {paddingInline: {default: 24, [PHONE]: 18}, paddingBlock: 14, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', color: 'var(--color-text-secondary)', fontSize: 16, lineHeight: '24px'},
+  poster: {display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: {default: 330, [PHONE]: 280}, padding: {default: 32, [PHONE]: 20}},
+  posterBig: {fontSize: {default: 124, [STACK]: 96, [PHONE]: 66}, lineHeight: 0.88, fontWeight: 700, letterSpacing: '-0.07em'},
+  posterFoot: {display: 'flex', justifyContent: 'space-between', gap: 16, fontSize: 18},
+
+  // ---- end ----
+  end: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 440px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 28, alignItems: 'end', marginBlockStart: {default: 128, [PHONE]: 84}, paddingBlockStart: {default: 64, [PHONE]: 44}, paddingBlockEnd: {default: 88, [PHONE]: 60}, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 60, [PHONE]: 42}, lineHeight: 1, fontWeight: 610, letterSpacing: '-0.058em', textWrap: 'balance'},
+  form: {display: 'grid', gap: 14},
+  formRow: {display: 'flex', gap: 8, alignItems: 'flex-start'},
+  grow: {flexGrow: 1, minWidth: 0},
+  footer: {display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, paddingBlockEnd: 40, color: 'var(--color-text-secondary)', fontSize: 16},
+  smooth: {transitionProperty: 'fill, background-color, color', transitionDuration: {default: '160ms', [REDUCED]: '0ms'}},
+});
+
+// ============= DEMO: SNAPPING =============
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const NEIGHBOURS: Box[] = [
+  {x: 40, y: 56, w: 130, h: 130},
+  {x: 360, y: 70, w: 120, h: 250},
+  {x: 60, y: 262, w: 176, h: 76},
 ];
+const REACH = 7;
 
-interface HeaderStat {
-  id: string;
-  value: number;
-  label: string;
+/** The closest edge or middle of a neighbour, if one is within reach. */
+function snapAxis(start: number, size: number, targets: number[]): {start: number; line: number | null} {
+  let best = {start, line: null as number | null, gap: REACH};
+  for (const offset of [0, size / 2, size]) {
+    for (const target of targets) {
+      const gap = Math.abs(start + offset - target);
+      if (gap < best.gap) best = {start: target - offset, line: target, gap};
+    }
+  }
+  return best;
 }
 
-const HEADER_STATS: readonly HeaderStat[] = [
-  {id: 'releases', value: 142, label: 'releases since 2020'},
-  {id: 'updates', value: 1246, label: 'updates shipped'},
-  {id: 'security', value: 38, label: 'security patches'},
-];
+function SnapDemo() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [box, setBox] = useState<Box>({x: 208, y: 70, w: 116, h: 92});
+  const svg = useRef<SVGSVGElement>(null);
+  const grip = useRef<{dx: number; dy: number} | null>(null);
+  const xs = NEIGHBOURS.flatMap(item => [item.x, item.x + item.w / 2, item.x + item.w]);
+  const ys = NEIGHBOURS.flatMap(item => [item.y, item.y + item.h / 2, item.y + item.h]);
 
-type TagId = 'new' | 'improved' | 'fixed' | 'security';
-
-const TAGS: readonly {id: TagId; label: string}[] = [
-  {id: 'new', label: 'New'},
-  {id: 'improved', label: 'Improved'},
-  {id: 'fixed', label: 'Fixed'},
-  {id: 'security', label: 'Security'},
-];
-
-const TAG_META: Record<TagId, {label: string; badge: BadgeVariant}> = {
-  new: {label: 'New', badge: 'green'},
-  improved: {label: 'Improved', badge: 'blue'},
-  fixed: {label: 'Fixed', badge: 'purple'},
-  security: {label: 'Security', badge: 'red'},
-};
-
-interface EntryItem {
-  id: string;
-  tag: TagId;
-  text: string;
-}
-
-interface Entry {
-  id: string;
-  version: string;
-  dateLabel: string;
-  month: string;
-  title: string;
-  items: readonly EntryItem[];
-  media?: 'reconciliation' | 'editor-slider';
-  mediaCaption?: string;
-  isBreaking?: boolean;
-  breakingNote?: string;
-  breakingSnippetTitle?: string;
-  breakingSnippet?: string;
-  /** Entries behind the Load-more control. */
-  isOlder?: boolean;
-}
-
-const MIGRATION_SNIPPET = [
-  '- signature = request.headers["X-Ledgerline-Signature"]',
-  '- valid = signature == sha256(static_secret + body)',
-  '+ signature = request.headers["X-Ledgerline-Signature-V2"]',
-  '+ timestamp = request.headers["X-Ledgerline-Timestamp"]',
-  '+ valid = signature == hmac_sha256(signing_key, f"{timestamp}.{body}")',
-].join('\n');
-
-const ENTRIES: readonly Entry[] = [
-  {
-    id: 'v2-14',
-    version: 'v2.14',
-    dateLabel: 'Jul 9, 2026',
-    month: 'July 2026',
-    title: 'Reconciliation, redesigned',
-    media: 'reconciliation',
-    mediaCaption:
-      'The new reconciliation workspace — every suggested match carries a ' +
-      'confidence score, and anything above 95% can be accepted in bulk.',
-    items: [
-      {
-        id: 'v2-14-1',
-        tag: 'new',
-        text:
-          'Reconciliation workspace: bank lines and ledger entries sit side ' +
-          'by side, with a confidence score on every suggested match.',
-      },
-      {
-        id: 'v2-14-2',
-        tag: 'new',
-        text:
-          'Accept every match above 95% confidence in one click — our ' +
-          'largest beta customer cleared 1,900 lines in 40 seconds.',
-      },
-      {
-        id: 'v2-14-3',
-        tag: 'improved',
-        text:
-          'Statement imports parse about 40% faster, and OFX files that mix ' +
-          'currencies no longer stall the import queue.',
-      },
-      {
-        id: 'v2-14-4',
-        tag: 'fixed',
-        text:
-          'Transfers that settle across a month boundary are no longer ' +
-          'counted in both periods.',
-      },
-    ],
-  },
-  {
-    id: 'v2-13',
-    version: 'v2.13',
-    dateLabel: 'Jul 2, 2026',
-    month: 'July 2026',
-    title: 'Approval chains and streaming exports',
-    items: [
-      {
-        id: 'v2-13-1',
-        tag: 'new',
-        text:
-          'Approval chains: route any invoice over a threshold through up ' +
-          'to three reviewers, each with a per-step SLA timer.',
-      },
-      {
-        id: 'v2-13-2',
-        tag: 'improved',
-        text:
-          'CSV exports stream instead of buffering — a 250,000-row export ' +
-          'now finishes in under 20 seconds.',
-      },
-      {
-        id: 'v2-13-3',
-        tag: 'fixed',
-        text:
-          'The duplicate-invoice detector compares normalized supplier ' +
-          "names, so 'Acme GmbH' and 'ACME GmbH' finally collide.",
-      },
-      {
-        id: 'v2-13-4',
-        tag: 'security',
-        text:
-          'Session cookies moved to SameSite=Strict, and idle sessions now ' +
-          'expire after 12 hours.',
-      },
-    ],
-  },
-  {
-    id: 'v2-12',
-    version: 'v2.12',
-    dateLabel: 'Jun 25, 2026',
-    month: 'June 2026',
-    title: 'A calmer invoice editor',
-    media: 'editor-slider',
-    mediaCaption:
-      'Drag the divider — or use the buttons — to compare the old modal ' +
-      'stack with the single-pane editor.',
-    items: [
-      {
-        id: 'v2-12-1',
-        tag: 'improved',
-        text:
-          'The invoice editor was rebuilt as a single pane: line items, tax ' +
-          'treatment, and totals live together, and the modal-in-modal flow ' +
-          'is gone.',
-      },
-      {
-        id: 'v2-12-2',
-        tag: 'improved',
-        text:
-          'Keyboard-first entry: focus order follows the paper form, and ' +
-          'Cmd+Enter saves the draft and opens the next one.',
-      },
-      {
-        id: 'v2-12-3',
-        tag: 'fixed',
-        text:
-          'Reordering line items no longer resets unit prices that were ' +
-          'entered in a foreign currency.',
-      },
-    ],
-  },
-  {
-    id: 'v2-11',
-    version: 'v2.11',
-    dateLabel: 'Jun 18, 2026',
-    month: 'June 2026',
-    title: 'Multi-entity consolidation, in beta',
-    items: [
-      {
-        id: 'v2-11-1',
-        tag: 'new',
-        text:
-          'Consolidation (beta): roll up to five subsidiaries into one ' +
-          'group P&L, translated at month-end rates.',
-      },
-      {
-        id: 'v2-11-2',
-        tag: 'improved',
-        text:
-          'Chart-of-accounts search matches account codes as well as names ' +
-          '— type 6200 to jump straight to Travel.',
-      },
-      {
-        id: 'v2-11-3',
-        tag: 'fixed',
-        text:
-          'Fixed a rounding drift that could leave a group balance sheet ' +
-          'off by one cent per 10,000 translated lines.',
-      },
-      {
-        id: 'v2-11-4',
-        tag: 'fixed',
-        text: 'Year-end lock no longer blocks read-only exports for auditors.',
-      },
-    ],
-  },
-  {
-    id: 'v2-10',
-    version: 'v2.10',
-    dateLabel: 'Jun 11, 2026',
-    month: 'June 2026',
-    title: 'Webhook signatures v2',
-    isBreaking: true,
-    breakingNote:
-      'v1 static-secret signatures stop validating on August 15, 2026. ' +
-      'Update your verifier to the v2 rotating-key header before then — ' +
-      'for most integrations it is a three-line change.',
-    breakingSnippetTitle: 'webhooks/verify.py',
-    breakingSnippet: MIGRATION_SNIPPET,
-    items: [
-      {
-        id: 'v2-10-1',
-        tag: 'security',
-        text:
-          'Webhook payloads are now signed with rotating HMAC keys. New ' +
-          'endpoints get v2 signatures today; v1 secrets are retired on ' +
-          'August 15.',
-      },
-      {
-        id: 'v2-10-2',
-        tag: 'improved',
-        text:
-          'The delivery log shows response codes, retry timelines, and a ' +
-          'per-endpoint failure rate for the last 7 days.',
-      },
-    ],
-  },
-  {
-    id: 'v2-9',
-    version: 'v2.9',
-    dateLabel: 'Jun 4, 2026',
-    month: 'June 2026',
-    title: 'Recurring invoices and tidier statements',
-    items: [
-      {
-        id: 'v2-9-1',
-        tag: 'new',
-        text:
-          'Recurring invoices: weekly, monthly, or custom schedules with ' +
-          'automatic proration for mid-cycle starts.',
-      },
-      {
-        id: 'v2-9-2',
-        tag: 'improved',
-        text:
-          'Customer statements group by currency instead of interleaving, ' +
-          'and the PDF is about 30% lighter.',
-      },
-      {
-        id: 'v2-9-3',
-        tag: 'fixed',
-        text:
-          'Credit notes applied twice in the same session no longer double ' +
-          "the customer's open balance.",
-      },
-    ],
-  },
-  {
-    id: 'v2-8',
-    version: 'v2.8',
-    dateLabel: 'May 28, 2026',
-    month: 'May 2026',
-    title: 'Audit log filters and faster deprovisioning',
-    items: [
-      {
-        id: 'v2-8-1',
-        tag: 'new',
-        text:
-          'Audit log filters: slice every event by actor, entity, and date ' +
-          'range, then save the view for your next close.',
-      },
-      {
-        id: 'v2-8-2',
-        tag: 'security',
-        text:
-          'SCIM deprovisioning now revokes API tokens within 60 seconds of ' +
-          'a directory removal.',
-      },
-      {
-        id: 'v2-8-3',
-        tag: 'fixed',
-        text: 'Exported audit CSVs escape embedded commas in memo fields.',
-      },
-    ],
-  },
-  {
-    id: 'v2-7',
-    version: 'v2.7',
-    dateLabel: 'May 21, 2026',
-    month: 'May 2026',
-    title: 'Close checklist polish',
-    items: [
-      {
-        id: 'v2-7-1',
-        tag: 'improved',
-        text:
-          'The close checklist remembers per-person task order, and drag ' +
-          'handles work with a keyboard.',
-      },
-      {
-        id: 'v2-7-2',
-        tag: 'improved',
-        text: 'Attachment previews render inline for PDFs up to 25 MB.',
-      },
-      {
-        id: 'v2-7-3',
-        tag: 'fixed',
-        text:
-          'Reopening a closed period no longer clears reviewer sign-offs ' +
-          'from the previous run.',
-      },
-    ],
-  },
-  // ---- older releases, revealed by Load more ----
-  {
-    id: 'v2-6',
-    version: 'v2.6',
-    dateLabel: 'May 14, 2026',
-    month: 'May 2026',
-    title: 'VAT drafts for UK and EU schemes',
-    isOlder: true,
-    items: [
-      {
-        id: 'v2-6-1',
-        tag: 'new',
-        text:
-          'VAT return drafts for UK MTD and EU OSS schemes, pre-filled from ' +
-          'tagged transactions.',
-      },
-      {
-        id: 'v2-6-2',
-        tag: 'fixed',
-        text:
-          'Reverse-charge lines now land in the correct VAT box for ' +
-          'cross-border services.',
-      },
-    ],
-  },
-  {
-    id: 'v2-5',
-    version: 'v2.5',
-    dateLabel: 'May 7, 2026',
-    month: 'May 2026',
-    title: 'Quieter notifications',
-    isOlder: true,
-    items: [
-      {
-        id: 'v2-5-1',
-        tag: 'improved',
-        text:
-          'Notification digests batch mention alerts into one email per ' +
-          'hour instead of one per comment.',
-      },
-      {
-        id: 'v2-5-2',
-        tag: 'fixed',
-        text:
-          'Approval SLA timers now follow the approver’s timezone, not the ' +
-          'requester’s.',
-      },
-      {
-        id: 'v2-5-3',
-        tag: 'security',
-        text:
-          'Patched a low-severity XML parser advisory in statement imports ' +
-          '(no customer action needed).',
-      },
-    ],
-  },
-  {
-    id: 'v2-4',
-    version: 'v2.4',
-    dateLabel: 'Apr 23, 2026',
-    month: 'April 2026',
-    title: 'API v2 general availability',
-    isOlder: true,
-    items: [
-      {
-        id: 'v2-4-1',
-        tag: 'new',
-        text:
-          'Ledgerline API v2 is GA: cursor pagination, idempotency keys on ' +
-          'every write, and typed error envelopes.',
-      },
-      {
-        id: 'v2-4-2',
-        tag: 'improved',
-        text:
-          'Rate limits raised to 600 requests/min on Growth plans, with ' +
-          'headers that tell you when to back off.',
-      },
-    ],
-  },
-  {
-    id: 'v2-3',
-    version: 'v2.3',
-    dateLabel: 'Apr 9, 2026',
-    month: 'April 2026',
-    title: 'Small fixes across the ledger',
-    isOlder: true,
-    items: [
-      {
-        id: 'v2-3-1',
-        tag: 'improved',
-        text:
-          'Journal entry templates support formula cells — =debit(6200) * ' +
-          '0.21 fills the VAT line for you.',
-      },
-      {
-        id: 'v2-3-2',
-        tag: 'fixed',
-        text:
-          'Bulk-editing categories no longer collapses the transaction ' +
-          'list scroll position.',
-      },
-      {
-        id: 'v2-3-3',
-        tag: 'fixed',
-        text:
-          'The trial balance footer sums correctly when a filter hides ' +
-          'zero-balance accounts.',
-      },
-    ],
-  },
-];
-
-/** Per-tag item counts across all twelve releases (shown on the toggles). */
-const TAG_COUNTS: Record<TagId, number> = (() => {
-  const counts: Record<TagId, number> = {
-    new: 0,
-    improved: 0,
-    fixed: 0,
-    security: 0,
+  const place = (x: number, y: number) => {
+    const across = snapAxis(x, box.w, xs);
+    const down = snapAxis(y, box.h, ys);
+    setBox({...box, x: Math.round(Math.max(4, Math.min(516 - box.w, across.start))), y: Math.round(Math.max(4, Math.min(396 - box.h, down.start)))});
   };
-  for (const entry of ENTRIES) {
-    for (const item of entry.items) {
-      counts[item.tag] += 1;
-    }
-  }
-  return counts;
-})();
-
-/** Rows for the schematic reconciliation screenshot. */
-const MATCH_ROWS: readonly {
-  id: string;
-  left: number;
-  right: number;
-  chip: string;
-  grade: 'high' | 'low' | 'none';
-}[] = [
-  {id: 'm1', left: 82, right: 74, chip: '99%', grade: 'high'},
-  {id: 'm2', left: 64, right: 88, chip: '97%', grade: 'high'},
-  {id: 'm3', left: 90, right: 66, chip: '95%', grade: 'high'},
-  {id: 'm4', left: 58, right: 80, chip: '82%', grade: 'low'},
-  {id: 'm5', left: 72, right: 0, chip: '—', grade: 'none'},
-];
-
-/** Hero release-console fixtures. */
-const CONSOLE_ROWS: readonly {
-  id: string;
-  version: string;
-  title: string;
-  meta: string;
-  state: 'shipped' | 'review';
-  progress?: number;
-}[] = [
-  {
-    id: 'c1',
-    version: 'v2.15',
-    title: 'Draft — approval analytics',
-    meta: 'In review',
-    state: 'review',
-    progress: 64,
-  },
-  {
-    id: 'c2',
-    version: 'v2.14',
-    title: 'Reconciliation, redesigned',
-    meta: 'Shipped Jul 9',
-    state: 'shipped',
-  },
-  {
-    id: 'c3',
-    version: 'v2.13',
-    title: 'Approval chains and streaming exports',
-    meta: 'Shipped Jul 2',
-    state: 'shipped',
-  },
-];
-
-/** Updates-per-month bars for the hero console chart (Feb–Jul 2026). */
-const CONSOLE_BARS: readonly {id: string; height: number; hot?: boolean}[] = [
-  {id: 'feb', height: 34},
-  {id: 'mar', height: 48},
-  {id: 'apr', height: 42},
-  {id: 'may', height: 58},
-  {id: 'jun', height: 66},
-  {id: 'jul', height: 78, hot: true},
-];
-
-const SPARK_BARS: readonly number[] = [8, 12, 10, 16, 14, 20, 26];
-
-/** Pinned pipeline story: three states of the release train. */
-const STORY_STEPS: readonly {
-  id: string;
-  num: string;
-  title: string;
-  copy: string;
-}[] = [
-  {
-    id: 'merge',
-    num: '01',
-    title: 'Merge and tag',
-    copy:
-      'Every merged pull request boards the weekly release train, and the ' +
-      'train cuts a semver tag on Thursday morning.',
-  },
-  {
-    id: 'draft',
-    num: '02',
-    title: 'Draft the notes',
-    copy:
-      'The team turns the diff into human release notes — every line ' +
-      'tagged New, Improved, Fixed, or Security before review.',
-  },
-  {
-    id: 'publish',
-    num: '03',
-    title: 'Publish everywhere',
-    copy:
-      'The entry lands on this page, the RSS feed, and every subscriber ' +
-      'inbox at 9:00 London time. No release skips the log.',
-  },
-];
-
-const FOOTER_COLUMNS: readonly {
-  heading: string;
-  links: readonly string[];
-}[] = [
-  {heading: 'Product', links: ['Docs', 'Status', 'API reference', 'Pricing']},
-  {heading: 'Resources', links: ['Migration guides', 'Security', 'Roadmap']},
-  {heading: 'Company', links: ['About', 'Blog', 'Contact']},
-];
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-function validateEmail(raw: string): string | null {
-  const value = raw.trim();
-  if (value.length === 0) {
-    return 'Enter your email to subscribe.';
-  }
-  if (!EMAIL_PATTERN.test(value)) {
-    return 'That does not look like an email address.';
-  }
-  return null;
-}
-
-function formatInt(value: number): string {
-  return Math.round(value).toLocaleString('en-US');
-}
-
-// ============= HOOKS =============
-
-/**
- * Element-width breakpoints (ResizeObserver) — the demo's inline stage is
- * ~1045px wide inside a 1440px window, so viewport media queries never
- * fire there; the page must measure itself.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** Measured height of the scroll container — sizes the pinned story. */
-function useElementHeight(ref: RefObject<HTMLDivElement | null>): number {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setHeight(rect.height);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return height;
-}
-
-/** Live prefers-reduced-motion flag; false where matchMedia is missing. */
-function usePrefersReducedMotion(): boolean {
-  const [reduce, setReduce] = useState(false);
-  useEffect(() => {
-    if (
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function'
-    ) {
-      return undefined;
-    }
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduce(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduce(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduce;
-}
-
-/**
- * True once the node has intersected the viewport. Falls back to visible
- * when IntersectionObserver is unavailable so nothing renders hidden in
- * static environments.
- */
-function useInView(): [RefObject<HTMLDivElement | null>, boolean] {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (node == null) {
-      return undefined;
-    }
-    if (typeof IntersectionObserver === 'undefined') {
-      setInView(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.12},
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, inView];
-}
-
-/**
- * Eases 0 → target with requestAnimationFrame once `isActive` flips true.
- * ~900ms decelerate landing. Reduced motion (and rAF-less environments)
- * snap straight to the target.
- */
-function useCountUp(
-  target: number,
-  isActive: boolean,
-  reduceMotion: boolean,
-  durationMs = 900,
-): number {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (!isActive) {
-      setValue(0);
-      return undefined;
-    }
-    if (reduceMotion || typeof requestAnimationFrame === 'undefined') {
-      setValue(target);
-      return undefined;
-    }
-    let frame = 0;
-    let startedAt: number | null = null;
-    const tick = (now: number) => {
-      if (startedAt === null) {
-        startedAt = now;
-      }
-      const progress = Math.min(1, (now - startedAt) / durationMs);
-      // ease-out cubic: fast start, gentle landing on the fixture value.
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(target * eased);
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
-      }
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, isActive, reduceMotion, durationMs]);
-  return isActive && value > target ? target : value;
-}
-
-// ============= PIECES =============
-
-/**
- * Rise+fade+settle scroll reveal (translateY 16px + scale .985 → identity
- * over 560ms decelerate); parents stagger children via delayMs. Renders
- * visible under reduced motion.
- */
-function Reveal({
-  children,
-  delayMs = 0,
-  reduceMotion,
-}: {
-  children: ReactNode;
-  delayMs?: number;
-  reduceMotion: boolean;
-}) {
-  const [ref, inView] = useInView();
-  const shown = reduceMotion || inView;
-  return (
-    <div
-      ref={ref}
-      style={{
-        opacity: shown ? 1 : 0,
-        transform: shown ? 'none' : 'translateY(16px) scale(0.985)',
-        transition: reduceMotion
-          ? 'none'
-          : `opacity 560ms ${EASE_OUT} ${delayMs}ms, transform 560ms ${EASE_OUT} ${delayMs}ms`,
-      }}>
-      {children}
-    </div>
-  );
-}
-
-/** One count-up figure in the hero stats row. */
-function CountUpStat({
-  stat,
-  isActive,
-  reduceMotion,
-}: {
-  stat: HeaderStat;
-  isActive: boolean;
-  reduceMotion: boolean;
-}) {
-  const value = useCountUp(stat.value, isActive, reduceMotion);
-  return (
-    <div>
-      <div style={styles.statValue}>{formatInt(value)}</div>
-      <div style={styles.statLabel}>{stat.label}</div>
-    </div>
-  );
-}
-
-/**
- * Validating email capture; success flips to a confirmed card with a
- * reset. The hero and the dark band each own an independent copy; the
- * dark band passes tone="dark" so its copy stays legible on ink.
- */
-function EmailCapture({
-  inputLabel,
-  buttonLabel,
-  confirmedNote,
-  isStacked,
-  onSubscribed,
-  trailing,
-  tone = 'light',
-}: {
-  inputLabel: string;
-  buttonLabel: string;
-  confirmedNote: string;
-  isStacked: boolean;
-  onSubscribed: (email: string) => void;
-  trailing?: ReactNode;
-  tone?: 'light' | 'dark';
-}) {
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState<string | null>(null);
-  const isDark = tone === 'dark';
-
-  const submit = () => {
-    const nextError = validateEmail(value);
-    if (nextError !== null) {
-      setError(nextError);
-      return;
-    }
-    const trimmed = value.trim();
-    setValue('');
-    setError(null);
-    setConfirmed(trimmed);
-    onSubscribed(trimmed);
+  const point = (event: PointerEvent<SVGGElement>) => {
+    const matrix = svg.current?.getScreenCTM()?.inverse();
+    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix);
+    return {x: at.x, y: at.y};
   };
-
-  if (confirmed !== null) {
-    return (
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <div style={styles.successDisc}>
-          <Icon icon={MailCheckIcon} size="md" color="inherit" />
-        </div>
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <span
-              style={{
-                fontSize: 14,
-                fontWeight: 700,
-                color: isDark ? INK_TEXT : 'var(--color-text-primary)',
-              }}>
-              You&rsquo;re on the list
-            </span>
-            <span
-              style={{
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: isDark ? INK_TEXT_DIM : 'var(--color-text-secondary)',
-              }}>
-              {confirmedNote.replace('{email}', confirmed)}
-            </span>
-          </VStack>
-        </StackItem>
-        {isDark ? (
-          <button
-            type="button"
-            style={styles.darkResetButton}
-            onClick={() => setConfirmed(null)}>
-            Use a different email
-          </button>
-        ) : (
-          <Button
-            label="Use a different email"
-            variant="ghost"
-            size="sm"
-            onClick={() => setConfirmed(null)}
-          />
-        )}
-      </HStack>
-    );
-  }
-
-  return (
-    <VStack gap={1}>
-      <div
-        style={{
-          ...styles.subscribeRow,
-          ...(isStacked ? styles.subscribeRowStacked : null),
-        }}>
-        <div style={styles.emailInput}>
-          <TextInput
-            label={inputLabel}
-            isLabelHidden
-            placeholder="you@company.com"
-            value={value}
-            onChange={next => {
-              setValue(next);
-              setError(null);
-            }}
-          />
-        </div>
-        <span className="cwn-sheen">
-          <Button
-            label={buttonLabel}
-            variant="primary"
-            icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-            onClick={submit}
-          />
-        </span>
-        {trailing}
-      </div>
-      {error !== null && (
-        <p
-          style={{
-            ...styles.emailError,
-            ...(isDark ? styles.emailErrorDark : null),
-          }}
-          role="alert">
-          {error}
-        </p>
-      )}
-    </VStack>
-  );
-}
-
-/**
- * Product-theater hero art: a perspective-staged "release console" mock
- * (window chrome, tab rail, release rows, updates-per-month bars) orbited
- * by three satellite cards that bob on independent negative-delay
- * keyframes and parallax toward the pointer. All CSS-drawn; no assets.
- */
-function HeroTheater({
-  reduceMotion,
-  isPhone,
-  allowParallax,
-  parallaxX,
-  parallaxY,
-}: {
-  reduceMotion: boolean;
-  isPhone: boolean;
-  allowParallax: boolean;
-  parallaxX: number;
-  parallaxY: number;
-}) {
-  const shift = (factor: number) =>
-    allowParallax
-      ? `translate(${(parallaxX * 8 * factor).toFixed(1)}px, ${(
-          parallaxY * 7 * factor
-        ).toFixed(1)}px)`
-      : 'none';
-  const bob = (duration: number, delay: number) =>
-    reduceMotion ? undefined : `cwn-bob ${duration}s ease-in-out ${delay}s infinite`;
-
-  return (
-    <div style={styles.theater} aria-hidden="true">
-      <div
-        style={{
-          ...styles.theaterPerspective,
-          ...(reduceMotion || isPhone
-            ? {transform: 'none'}
-            : null),
-        }}>
-        <div
-          style={{
-            ...styles.consoleWindow,
-            transform: shift(-0.5),
-            transition: styles.satellite.transition,
-          }}>
-          <div style={styles.consoleChrome}>
-            <span style={styles.mockDot} />
-            <span style={styles.mockDot} />
-            <span style={styles.mockDot} />
-            <span style={styles.mockTitle}>
-              ledgerline.com/changelog — release console
-            </span>
-          </div>
-          <div style={styles.consoleTabs}>
-            <span style={{...styles.consoleTab, ...styles.consoleTabActive}}>
-              Releases
-            </span>
-            <span style={styles.consoleTab}>Drafts</span>
-            <span style={styles.consoleTab}>Feed</span>
-          </div>
-          <div style={styles.consoleBody}>
-            {CONSOLE_ROWS.map(row => (
-              <div key={row.id} style={styles.consoleRow}>
-                <StatusDot
-                  variant={row.state === 'shipped' ? 'success' : 'warning'}
-                  label={row.state === 'shipped' ? 'Shipped' : 'In review'}
-                />
-                <span style={styles.consoleVersion}>{row.version}</span>
-                <span style={styles.consoleRowTitle}>{row.title}</span>
-                {row.progress !== undefined ? (
-                  <span style={styles.consoleProgress}>
-                    <span
-                      style={{
-                        ...styles.consoleProgressFill,
-                        width: `${row.progress}%`,
-                        display: 'block',
-                      }}
-                    />
-                  </span>
-                ) : (
-                  <span style={styles.consoleRowMeta}>{row.meta}</span>
-                )}
-              </div>
-            ))}
-            <div style={styles.consoleChart}>
-              {CONSOLE_BARS.map(bar => (
-                <span
-                  key={bar.id}
-                  style={{
-                    ...styles.consoleBar,
-                    ...(bar.hot === true ? styles.consoleBarHot : null),
-                    height: `${bar.height}%`,
-                  }}
-                />
-              ))}
-            </div>
-            <span style={styles.consoleChartCaption}>
-              Updates shipped · Feb–Jul 2026
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Satellite: latest release receipt. */}
-      <div
-        style={{
-          ...styles.satellite,
-          top: isPhone ? -14 : -22,
-          right: isPhone ? 4 : -12,
-          transform: shift(1),
-        }}>
-        <div style={{animation: bob(7, -2)}}>
-          <div style={styles.satelliteCard}>
-            <StatusDot variant="success" label="Shipped" />
-            <div>
-              <div style={styles.satelliteTitle}>v2.14 shipped</div>
-              <div style={styles.satelliteMeta}>Thursday · Jul 9</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Satellite: cumulative updates metric with sparkline. */}
-      {!isPhone && (
-        <div
-          style={{
-            ...styles.satellite,
-            bottom: 34,
-            left: -14,
-            transform: shift(0.7),
-          }}>
-          <div style={{animation: bob(8.5, -4)}}>
-            <div style={styles.satelliteCard}>
-              <span style={styles.satelliteSpark}>
-                {SPARK_BARS.map((height, index) => (
-                  <span
-                    key={index}
-                    style={{...styles.satelliteSparkBar, height}}
-                  />
-                ))}
-              </span>
-              <div>
-                <div style={styles.satelliteTitle}>1,246 updates</div>
-                <div style={styles.satelliteMeta}>shipped since 2020</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Satellite: subscriber receipt toast. */}
-      <div
-        style={{
-          ...styles.satellite,
-          bottom: isPhone ? -16 : -24,
-          right: isPhone ? 12 : 36,
-          transform: shift(1.2),
-        }}>
-        <div style={{animation: bob(6.5, -1)}}>
-          <div style={styles.satelliteCard}>
-            <span style={{color: ACCENT, display: 'inline-flex'}}>
-              <Icon icon={MailCheckIcon} size="sm" color="inherit" />
-            </span>
-            <div>
-              <div style={styles.satelliteTitle}>Release notes sent</div>
-              <div style={styles.satelliteMeta}>Every Thursday · 9:00</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Schematic reconciliation screenshot (CSS-drawn; no network assets). */
-function ReconciliationMock() {
-  return (
-    <div
-      style={styles.mockWindow}
-      role="img"
-      aria-label="Stylized screenshot of the reconciliation workspace matching bank lines to ledger entries with confidence scores">
-      <div style={styles.mockChrome} aria-hidden="true">
-        <span style={styles.mockDot} />
-        <span style={styles.mockDot} />
-        <span style={styles.mockDot} />
-        <span style={styles.mockTitle}>
-          ledgerline.com/books/reconcile/operating-gbp
-        </span>
-      </div>
-      <div style={styles.matchBody} aria-hidden="true">
-        <div style={styles.matchHeadRow}>
-          <span>Bank lines</span>
-          <span style={{textAlign: 'center'}}>Match</span>
-          <span>Ledger entries</span>
-        </div>
-        {MATCH_ROWS.map(row => (
-          <div key={row.id} style={styles.matchRow}>
-            <div
-              style={{
-                ...styles.matchBar,
-                ...(row.grade === 'high' ? styles.matchBarStrong : null),
-                width: `${row.left}%`,
-              }}
-            />
-            <span
-              style={{
-                ...styles.matchChip,
-                ...(row.grade === 'high'
-                  ? styles.matchChipHigh
-                  : row.grade === 'low'
-                    ? styles.matchChipLow
-                    : styles.matchChipNone),
-              }}>
-              {row.chip}
-            </span>
-            {row.right > 0 ? (
-              <div
-                style={{
-                  ...styles.matchBar,
-                  ...(row.grade === 'high' ? styles.matchBarStrong : null),
-                  width: `${row.right}%`,
-                  justifySelf: 'end',
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  ...styles.matchBar,
-                  width: '46%',
-                  justifySelf: 'end',
-                  border: '1px dashed var(--color-border)',
-                  backgroundColor: 'transparent',
-                }}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Before/after comparison: a draggable divider over two tinted panes,
- * with Before / Split / After buttons and arrow-key support as no-drag
- * fallbacks. Reduced motion drops the settle transition only.
- */
-function BeforeAfterSlider({
-  reduceMotion,
-  isPhone,
-}: {
-  reduceMotion: boolean;
-  isPhone: boolean;
-}) {
-  const [percent, setPercent] = useState(50);
-  const [isDragging, setIsDragging] = useState(false);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-
-  const clamp = (next: number) => Math.min(92, Math.max(8, next));
-
-  const updateFromClientX = (clientX: number) => {
-    const stage = stageRef.current;
-    if (stage == null) {
-      return;
-    }
-    const rect = stage.getBoundingClientRect();
-    if (rect.width <= 0) {
-      return;
-    }
-    setPercent(clamp(((clientX - rect.left) / rect.width) * 100));
-  };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const lift = (event: PointerEvent<SVGGElement>) => {
+    const at = point(event);
+    grip.current = {dx: at.x - box.x, dy: at.y - box.y};
     event.currentTarget.setPointerCapture(event.pointerId);
-    setIsDragging(true);
-    updateFromClientX(event.clientX);
   };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (isDragging) {
-      updateFromClientX(event.clientX);
-    }
+  const move = (event: PointerEvent<SVGGElement>) => {
+    if (!grip.current) return;
+    const at = point(event);
+    place(at.x - grip.current.dx, at.y - grip.current.dy);
   };
-  const endDrag = () => setIsDragging(false);
-
-  const onHandleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      setPercent(previous => clamp(previous - 8));
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      setPercent(previous => clamp(previous + 8));
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      setPercent(8);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      setPercent(92);
-    }
+  const nudge = (event: KeyboardEvent<SVGGElement>) => {
+    const step = {ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8]}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    place(box.x + step[0], box.y + step[1]);
   };
 
-  const settle =
-    isDragging || reduceMotion ? 'none' : 'width 240ms ease, left 240ms ease';
+  // Lines are drawn from where the box is now, so they are always true.
+  const upright = xs.filter((x, i) => xs.indexOf(x) === i && [box.x, box.x + box.w / 2, box.x + box.w].some(edge => Math.abs(edge - x) < 0.6));
+  const level = ys.filter((y, i) => ys.indexOf(y) === i && [box.y, box.y + box.h / 2, box.y + box.h].some(edge => Math.abs(edge - y) < 0.6));
+  const right = NEIGHBOURS[1];
+  const gap = right.x - (box.x + box.w);
+  const middle = Math.max(right.y, Math.min(right.y + right.h, box.y + box.h / 2));
+  const isBeside = gap > 26 && box.y + box.h > right.y && box.y < right.y + right.h;
 
-  const paneRows = (accent: boolean) => (
-    <div style={styles.paneWindow}>
-      <div
-        style={{
-          ...styles.paneBar,
-          ...(accent ? styles.paneBarAccent : null),
-          width: '38%',
-        }}
-      />
-      {accent ? (
-        <>
-          <div style={styles.paneRowSplit}>
-            <div style={{...styles.paneBar, flex: '1 1 0'}} />
-            <div style={{...styles.paneBar, width: 56}} />
-            <div
-              style={{...styles.paneBar, ...styles.paneBarAccent, width: 44}}
-            />
+  return (
+    <div {...stylex.props(s.stage)}>
+      <svg ref={svg} viewBox={isPhone ? '0 0 520 400' : '-190 0 900 400'} {...stylex.props(s.svg)}>
+        <pattern id="sp-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="1.1" fill="var(--sp-dot)" />
+        </pattern>
+        <rect x="-190" width="900" height="400" fill="url(#sp-dots)" />
+        <g fill="var(--sp-shape)" stroke="var(--sp-line)" strokeWidth="1.5">
+          <circle cx={105} cy={121} r={65} />
+          <rect x={360} y={70} width={120} height={250} rx={18} />
+          <rect x={60} y={262} width={176} height={76} rx={38} />
+        </g>
+        <g fill="var(--sp-line)">
+          <rect x={380} y={92} width={80} height={66} rx={8} />
+          <rect x={380} y={176} width={80} height={8} rx={4} />
+          <rect x={380} y={194} width={56} height={8} rx={4} />
+          <circle cx={98} cy={300} r={20} />
+          <rect x={132} y={296} width={72} height={8} rx={4} />
+        </g>
+        <g stroke="var(--color-accent)" strokeWidth="1.5">
+          {upright.map(x => (
+            <line key={x} x1={x} x2={x} y1={0} y2={400} />
+          ))}
+          {level.map(y => (
+            <line key={y} x1={-190} x2={710} y1={y} y2={y} />
+          ))}
+        </g>
+        {isBeside && (
+          <g>
+            <path d={`M${box.x + box.w} ${middle}H${right.x}M${box.x + box.w + 1} ${middle - 6}v12M${right.x - 1} ${middle - 6}v12`} stroke="var(--color-accent)" strokeWidth="1.5" fill="none" />
+            <rect x={box.x + box.w + gap / 2 - 17} y={middle - 12} width="34" height="24" rx="5" fill="var(--color-accent)" />
+            <text x={box.x + box.w + gap / 2} y={middle + 5.5} textAnchor="middle" fontSize="15" fontWeight="650" fill="var(--color-on-accent)">
+              {gap}
+            </text>
+          </g>
+        )}
+        <g role="button" tabIndex={0} aria-label={`Box at ${box.x}, ${box.y}. Drag it or use the arrow keys`} onPointerDown={lift} onPointerMove={move} onPointerUp={() => (grip.current = null)} onPointerCancel={() => (grip.current = null)} onKeyDown={nudge} {...stylex.props(s.drag)}>
+          <rect x={box.x - 7} y={box.y - 7} width={box.w + 14} height={box.h + 14} rx={8} fill="none" stroke="var(--color-text-primary)" strokeWidth="2" {...stylex.props(s.focus)} />
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={4} fill="var(--sp-ink)" />
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={4} fill="none" stroke="var(--color-accent)" strokeWidth="2" />
+          {[0, 1].flatMap(i => [0, 1].map(j => <rect key={`${i}${j}`} x={box.x + i * box.w - 5} y={box.y + j * box.h - 5} width="10" height="10" rx="1.5" fill="#FFFFFF" stroke="var(--color-accent)" strokeWidth="2" />))}
+        </g>
+      </svg>
+      <div {...stylex.props(s.hint)}>Drag the box with the pink edge. {upright.length + level.length > 0 ? `Lined up on ${upright.length + level.length === 1 ? 'one side' : `${upright.length + level.length} sides`}.` : 'Not lined up with anything yet.'}</div>
+    </div>
+  );
+}
+
+// ============= DEMO: CORNERS =============
+
+type Pt = [number, number];
+const mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+/** One corner as a cubic. Smoothing starts the turn earlier and spreads it out. */
+function cornerCurve(radius: number, smooth: number): [Pt, Pt, Pt, Pt] {
+  const reach = radius * (1 + smooth * 0.75);
+  const pull = 0.4477 - smooth * 0.2;
+  return [[-reach, 0], [-reach * pull, 0], [0, reach * pull], [0, reach]];
+}
+
+/** Lines standing on the curve, as long as the curve is sharp. */
+function comb(curve: [Pt, Pt, Pt, Pt]): {from: Pt; to: Pt}[] {
+  const [a, b, c, d] = curve;
+  return Array.from({length: 33}, (_, i) => {
+    const t = i / 32;
+    const ab = mix(a, b, t);
+    const bc = mix(b, c, t);
+    const cd = mix(c, d, t);
+    const p = mix(ab, bc, t);
+    const q = mix(bc, cd, t);
+    const at = mix(p, q, t);
+    const dx = 3 * (q[0] - p[0]);
+    const dy = 3 * (q[1] - p[1]);
+    const ddx = 6 * (cd[0] - 2 * bc[0] + ab[0]);
+    const ddy = 6 * (cd[1] - 2 * bc[1] + ab[1]);
+    const speed = Math.hypot(dx, dy);
+    const bend = Math.abs(dx * ddy - dy * ddx) / speed ** 3;
+    const length = 9 + bend * 5200;
+    return {from: at, to: [at[0] + (dy / speed) * length, at[1] - (dx / speed) * length]};
+  });
+}
+
+function CornerDemo() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [radius, setRadius] = useState(84);
+  const [smooth, setSmooth] = useState(70);
+  const curve = cornerCurve(radius, smooth / 100);
+  const [a, b, c, d] = curve;
+  const size = 300;
+  const p = ([x, y]: Pt) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+  // The same corner, turned a quarter each time around a square.
+  const turn = (pt: Pt, i: number): Pt => {
+    const [x, y] = [pt[0] + size / 2, pt[1] - size / 2];
+    return ([[x, y], [-y, x], [-x, -y], [y, -x]] as Pt[])[i];
+  };
+  const outline = [0, 1, 2, 3].map(i => `${i === 0 ? 'M' : 'L'}${p(turn(a, i))}C${p(turn(b, i))} ${p(turn(c, i))} ${p(turn(d, i))}`).join('') + 'Z';
+  const teeth = comb(curve);
+  const crest = `M${teeth.map(tooth => p(turn(tooth.to, 0))).join('L')}`;
+  return (
+    <div {...stylex.props(s.stage)}>
+      <svg viewBox={isPhone ? '-215 -260 430 440' : '-430 -250 860 430'} role="img" aria-label={`A square with ${radius} point corners, ${smooth}% smooth`} {...stylex.props(s.svg)}>
+        <path d={outline} fill="var(--sp-ink)" />
+        <g stroke="var(--color-accent)" strokeWidth="1.3" fill="none">
+          {teeth.map((tooth, i) => (
+            <path key={i} d={`M${p(turn(tooth.from, 0))}L${p(turn(tooth.to, 0))}`} />
+          ))}
+          <path d={crest} strokeWidth="2.4" />
+        </g>
+        {[a, d].map((end, i) => {
+          const at = turn(end, 0);
+          return <circle key={i} cx={at[0]} cy={at[1]} r="5.5" fill="#FFFFFF" stroke="var(--color-accent)" strokeWidth="2" />;
+        })}
+      </svg>
+      <div {...stylex.props(s.panel, s.panelPair)}>
+        <div>
+          <div {...stylex.props(s.dialHead)}>
+            <span>Radius</span>
+            <span {...stylex.props(s.strong, s.num)}>{radius}</span>
           </div>
-          <div style={styles.paneRowSplit}>
-            <div style={{...styles.paneBar, flex: '1 1 0'}} />
-            <div style={{...styles.paneBar, width: 56}} />
-            <div
-              style={{...styles.paneBar, ...styles.paneBarAccent, width: 44}}
-            />
+          <Slider label="Radius" isLabelHidden valueDisplay="none" min={16} max={84} value={radius} onChange={setRadius} />
+        </div>
+        <div>
+          <div {...stylex.props(s.dialHead)}>
+            <span>Smooth</span>
+            <span {...stylex.props(s.strong, s.num)}>{smooth}%</span>
           </div>
-          <div style={styles.paneRowSplit}>
-            <div style={{...styles.paneBar, flex: '1 1 0'}} />
-            <div style={{...styles.paneBar, width: 56}} />
-            <div
-              style={{...styles.paneBar, ...styles.paneBarAccent, width: 44}}
-            />
+          <Slider label="Smooth" isLabelHidden valueDisplay="none" min={0} max={100} value={smooth} onChange={setSmooth} formatValue={value => `${value}%`} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============= DEMO: INK =============
+
+function hslToRgb(h: number, sat: number, l: number): [number, number, number] {
+  const k = (n: number) => (n + h / 30) % 12;
+  const f = (n: number) => l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0), f(8), f(4)];
+}
+function brightness(rgb: [number, number, number]): number {
+  const [r, g, b] = rgb.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** Walk the ink away from the paper until it can be read. */
+function inkFor(hue: number, paper: number, target: number): {light: number; ratio: number} {
+  const base = brightness(hslToRgb(hue, 0.78, paper));
+  const isDarker = contrast(base, 0) > contrast(base, 1);
+  for (let step = 0; step <= 100; step++) {
+    const light = isDarker ? paper - (step / 100) * paper : paper + (step / 100) * (1 - paper);
+    const ratio = contrast(base, brightness(hslToRgb(hue, 0.78, light)));
+    if (ratio >= target) return {light, ratio};
+  }
+  return {light: isDarker ? 0 : 1, ratio: contrast(base, isDarker ? 0 : 1)};
+}
+
+function ContrastDemo() {
+  const [hue, setHue] = useState(152);
+  const [paper, setPaper] = useState(62);
+  const [target, setTarget] = useState('4.5');
+  const ink = inkFor(hue, paper / 100, Number(target));
+  const back = `hsl(${hue} 78% ${paper}%)`;
+  const front = `hsl(${hue} 78% ${(ink.light * 100).toFixed(0)}%)`;
+  return (
+    <div {...stylex.props(s.stage)}>
+      <div style={{backgroundColor: back, color: front}} {...stylex.props(s.poster, s.smooth)}>
+        <span {...stylex.props(s.posterBig)}>
+          Open
+          <br />
+          late
+        </span>
+        <span {...stylex.props(s.posterFoot, s.num)}>
+          <span>Thursday until midnight</span>
+          <span>{ink.ratio.toFixed(1)} to 1</span>
+        </span>
+      </div>
+      <div {...stylex.props(s.panel)}>
+        <div>
+          <div {...stylex.props(s.dialHead)}>
+            <span>Background hue</span>
+            <span {...stylex.props(s.strong, s.num)}>{hue}°</span>
           </div>
-          <div
-            style={{
-              ...styles.paneBar,
-              ...styles.paneBarAccent,
-              width: '52%',
-              alignSelf: 'flex-end',
-              height: 14,
-            }}
-          />
-        </>
+          <Slider label="Background hue" isLabelHidden valueDisplay="none" min={0} max={359} value={hue} onChange={setHue} formatValue={value => `${value}°`} />
+        </div>
+        <div>
+          <div {...stylex.props(s.dialHead)}>
+            <span>Lightness</span>
+            <span {...stylex.props(s.strong, s.num)}>{paper}%</span>
+          </div>
+          <Slider label="Background lightness" isLabelHidden valueDisplay="none" min={8} max={94} value={paper} onChange={setPaper} formatValue={value => `${value}%`} />
+        </div>
+        <SegmentedControl label="How strict" value={target} onChange={setTarget}>
+          <SegmentedControlItem value="4.5" label="Clear" />
+          <SegmentedControlItem value="7" label="Clearer" />
+        </SegmentedControl>
+      </div>
+    </div>
+  );
+}
+
+// ============= DEMO: SPRING =============
+
+/** Where a spring is, from 0 to 1, a share of the way through its time. */
+function spring(t: number, bounce: number): number {
+  const damping = 1 - bounce * 0.86;
+  const speed = 9;
+  if (damping >= 0.999) return 1 - Math.exp(-speed * t) * (1 + speed * t);
+  const wave = speed * Math.sqrt(1 - damping * damping) * 1.55;
+  return 1 - Math.exp(-damping * speed * t) * (Math.cos(wave * t) + ((damping * speed) / wave) * Math.sin(wave * t));
+}
+
+function SpringDemo() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [bounce, setBounce] = useState(55);
+  const [time, setTime] = useState(900);
+  const [at, setAt] = useState(1);
+  const frame = useRef(0);
+  useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
+  const play = () => {
+    window.cancelAnimationFrame(frame.current);
+    let begin = 0;
+    const tick = (now: number) => {
+      begin ||= now;
+      const share = Math.min(1, (now - begin) / time);
+      setAt(share);
+      if (share < 1) frame.current = window.requestAnimationFrame(tick);
+    };
+    frame.current = window.requestAnimationFrame(tick);
+  };
+  const w = isPhone ? 260 : 540;
+  const h = 142;
+  const y = (value: number) => 284 - value * h;
+  const curve = `M${Array.from({length: 181}, (_, i) => `${(40 + (i / 180) * w).toFixed(1)} ${y(spring(i / 180, bounce / 100)).toFixed(1)}`).join('L')}`;
+  const value = spring(at, bounce / 100);
+  const lift = 40 + w + (isPhone ? 46 : 130);
+  return (
+    <div {...stylex.props(s.stage)}>
+      <svg viewBox={isPhone ? '0 -22 400 352' : '0 -22 860 352'} role="img" aria-label={`A spring with ${bounce}% bounce over ${time} milliseconds`} {...stylex.props(s.svg)}>
+        <g stroke="var(--sp-line)" strokeWidth="1.5" strokeDasharray="2 6" strokeLinecap="round">
+          <line x1="40" x2={lift + (isPhone ? 34 : 60)} y1={y(1)} y2={y(1)} />
+          <line x1="40" x2={lift + (isPhone ? 34 : 60)} y1={y(0)} y2={y(0)} />
+        </g>
+        <path d={curve} fill="none" stroke="var(--sp-ink)" strokeWidth="3.5" strokeLinejoin="round" />
+        <line x1={40 + at * w} x2={lift} y1={y(value)} y2={y(value)} stroke="var(--color-accent)" strokeWidth="1.5" />
+        <circle cx={40 + at * w} cy={y(value)} r="7" fill="#FFFFFF" stroke="var(--color-accent)" strokeWidth="3" />
+        <rect x={lift - 34} y={y(value) - 34} width="68" height="68" rx="20" fill="var(--color-accent)" />
+      </svg>
+      <div {...stylex.props(s.panel)}>
+        <div>
+          <div {...stylex.props(s.dialHead)}>
+            <span>Bounce</span>
+            <span {...stylex.props(s.strong, s.num)}>{bounce}%</span>
+          </div>
+          <Slider label="Bounce" isLabelHidden valueDisplay="none" min={0} max={100} value={bounce} onChange={setBounce} onChangeEnd={play} formatValue={number => `${number}%`} />
+        </div>
+        <div>
+          <div {...stylex.props(s.dialHead)}>
+            <span>Time</span>
+            <span {...stylex.props(s.strong, s.num)}>{time} ms</span>
+          </div>
+          <Slider label="Time" isLabelHidden valueDisplay="none" min={200} max={2000} step={50} value={time} onChange={setTime} onChangeEnd={play} formatValue={number => `${number} ms`} />
+        </div>
+        <Button size="lg" variant="primary" label="Play" icon={<Icon icon={PlayIcon} size="sm" color="inherit" />} onClick={play} />
+      </div>
+    </div>
+  );
+}
+
+const DEMOS: Record<Demo, () => ReactNode> = {snap: SnapDemo, corner: CornerDemo, contrast: ContrastDemo, spring: SpringDemo};
+
+// ============= RELEASES =============
+
+/** The change with the searched words marked. */
+function Marked({text, query}: {text: string; query: string}) {
+  const at = query === '' ? -1 : text.toLowerCase().indexOf(query);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark {...stylex.props(s.mark)}>{text.slice(at, at + query.length)}</mark>
+      {text.slice(at + query.length)}
+    </>
+  );
+}
+
+function ReleaseEntry({release, changes, query, isNew, entryRef}: {release: Release; changes: Change[]; query: string; isNew: boolean; entryRef: (element: HTMLElement | null) => void}) {
+  const Picture = release.demo ? DEMOS[release.demo] : null;
+  return (
+    <article ref={entryRef} {...stylex.props(s.release)}>
+      <div {...stylex.props(s.when)}>
+        <div {...stylex.props(s.version)}>{release.version}</div>
+        <div {...stylex.props(s.quiet)}>{release.date}</div>
+        {isNew && <div {...stylex.props(s.pink)}>New to you</div>}
+      </div>
+      <div>
+        <h2 {...stylex.props(s.title)}>
+          <Marked text={release.title} query={query} />
+        </h2>
+        <p {...stylex.props(s.lead)}>{release.lead}</p>
+        {Picture && <Picture />}
+        <ul {...stylex.props(s.changes)}>
+          {changes.map(change => (
+            <li key={change.text} {...stylex.props(s.change)}>
+              <span {...stylex.props(change.kind === 'new' ? s.pink : s.quiet)}>{KIND_NAME[change.kind]}</span>
+              <span>
+                <Marked text={change.text} query={query} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </article>
+  );
+}
+
+function Subscribe() {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [often, setOften] = useState('each');
+  const [isDone, setDone] = useState(false);
+  const [isCopied, setCopied] = useState(false);
+  const submit = () => {
+    if (/^\S+@\S+\.\S+$/.test(email.trim())) setDone(true);
+    else setError(email.trim() === '' ? 'Enter your email' : 'That address is missing something');
+  };
+  const copy = () => {
+    void navigator.clipboard?.writeText('https://splay.example/changes.xml').catch(() => undefined);
+    setCopied(true);
+  };
+  return (
+    <div {...stylex.props(s.form)}>
+      {isDone ? (
+        <p role="status" style={{margin: 0}} {...stylex.props(s.lead)}>
+          Done. {email.trim()} gets a note {often === 'each' ? 'with each release' : 'on the first of the month'}, with a demo you can play with.
+        </p>
       ) : (
         <>
-          <div style={{...styles.paneBar, width: '86%'}} />
-          <div style={{...styles.paneBar, width: '74%'}} />
-          <div style={{...styles.paneBar, width: '80%'}} />
+          <SegmentedControl label="How often" size="lg" layout="fill" value={often} onChange={setOften}>
+            <SegmentedControlItem value="each" label="Each release" />
+            <SegmentedControlItem value="month" label="Once a month" />
+          </SegmentedControl>
+          <div {...stylex.props(s.formRow)}>
+            <div {...stylex.props(s.grow)}>
+              <TextInput
+                type="email"
+                size="lg"
+                label="Your email"
+                isLabelHidden
+                placeholder="you@studio.com"
+                value={email}
+                onChange={value => {
+                  setEmail(value);
+                  setError('');
+                }}
+                onEnter={submit}
+                status={error ? {type: 'error', message: error} : undefined}
+                width="100%"
+              />
+            </div>
+            <Button size="lg" variant="primary" label="Tell me" onClick={submit} />
+          </div>
         </>
       )}
-    </div>
-  );
-
-  return (
-    <VStack gap={2}>
-      <div
-        ref={stageRef}
-        style={{
-          ...styles.sliderStage,
-          ...(isPhone ? styles.sliderStageCompact : null),
-        }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}>
-        {/* Base pane: the old modal-stack editor ("Before"). */}
-        <div style={styles.sliderPane} aria-hidden="true">
-          {paneRows(false)}
-          <div style={styles.paneModal}>
-            <div style={{...styles.paneBar, width: '48%'}} />
-            <div style={{...styles.paneBar, width: '84%'}} />
-            <div style={{...styles.paneBar, width: '66%'}} />
-          </div>
-        </div>
-        <span style={{...styles.paneChip, ...styles.paneChipBefore}}>
-          Before
-        </span>
-        {/* Overlay pane: the single-pane editor ("After"), clipped. */}
-        <div
-          style={{
-            ...styles.sliderOverlay,
-            width: `${percent}%`,
-            transition: settle,
-          }}
-          aria-hidden="true">
-          <div
-            style={{
-              ...styles.sliderOverlayInner,
-              width: `${10000 / percent}%`,
-            }}>
-            <div style={styles.sliderPane}>{paneRows(true)}</div>
-            <span style={{...styles.paneChip, ...styles.paneChipAfter}}>
-              After
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          role="slider"
-          aria-label="Compare the old and new invoice editor"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(percent)}
-          aria-valuetext={`${Math.round(percent)}% of the redesigned editor shown`}
-          onKeyDown={onHandleKeyDown}
-          style={{
-            ...styles.sliderHandle,
-            left: `${percent}%`,
-            transition: settle,
-          }}>
-          <span style={styles.sliderGrip}>
-            <Icon icon={GripVerticalIcon} size="sm" color="inherit" />
-          </span>
-        </button>
-      </div>
-      <div style={styles.sliderButtons}>
-        {(
-          [
-            {label: 'Before', target: 8},
-            {label: 'Split', target: 50},
-            {label: 'After', target: 92},
-          ] as const
-        ).map(preset => (
-          <div
-            key={preset.label}
-            style={isPhone ? {flex: '1 1 0', display: 'grid'} : undefined}>
-            <Button
-              label={preset.label}
-              variant="secondary"
-              size="sm"
-              onClick={() => setPercent(preset.target)}
-            />
-          </div>
-        ))}
-      </div>
-    </VStack>
-  );
-}
-
-/** One schematic mock per pipeline step (CSS-drawn; no assets). */
-function PipelineMock({step}: {step: number}) {
-  if (step === 0) {
-    return (
-      <div style={styles.pipeWindow} aria-hidden="true">
-        <div style={styles.mockChrome}>
-          <span style={styles.mockDot} />
-          <span style={styles.mockDot} />
-          <span style={styles.mockDot} />
-          <span style={styles.mockTitle}>release-train · thursday cut</span>
-        </div>
-        <div style={styles.pipeBody}>
-          {(
-            [
-              {hash: 'a41f20e', text: 'reconcile: bulk-accept above 95%'},
-              {hash: '9c07b31', text: 'imports: stream OFX parse queue'},
-              {hash: 'f5d2c88', text: 'transfers: month-boundary fix'},
-            ] as const
-          ).map(commit => (
-            <div key={commit.hash} style={styles.pipeRow}>
-              <span style={{color: ACCENT, display: 'inline-flex'}}>
-                <Icon icon={GitMergeIcon} size="sm" color="inherit" />
-              </span>
-              <span style={styles.pipeHash}>{commit.hash}</span>
-              <span style={styles.pipeText}>{commit.text}</span>
-              <span style={{color: ACCENT, display: 'inline-flex'}}>
-                <Icon icon={CheckIcon} size="sm" color="inherit" />
-              </span>
-            </div>
-          ))}
-          <div style={{...styles.pipeRow, borderStyle: 'dashed'}}>
-            <span style={styles.pipeTagChip}>tag</span>
-            <span style={{...styles.pipeText, fontFamily: MONO, fontWeight: 700}}>
-              v2.14
-            </span>
-            <span style={styles.pipeHash}>cut Jul 9 · 07:40</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  if (step === 1) {
-    return (
-      <div style={styles.pipeWindow} aria-hidden="true">
-        <div style={styles.mockChrome}>
-          <span style={styles.mockDot} />
-          <span style={styles.mockDot} />
-          <span style={styles.mockDot} />
-          <span style={styles.mockTitle}>notes/v2.14.md — draft</span>
-        </div>
-        <div style={styles.pipeBody}>
-          <div style={styles.pipeRow}>
-            <span style={{color: ACCENT, display: 'inline-flex'}}>
-              <Icon icon={PenLineIcon} size="sm" color="inherit" />
-            </span>
-            <span style={{...styles.pipeText, fontWeight: 700}}>
-              Reconciliation, redesigned
-            </span>
-            <span style={styles.pipeHash}>draft · 2 reviewers</span>
-          </div>
-          {(
-            [
-              {tag: 'New', text: 'Reconciliation workspace with confidence scores'},
-              {tag: 'New', text: 'Bulk-accept every match above 95%'},
-              {tag: 'Improved', text: 'Statement imports parse ~40% faster'},
-              {tag: 'Fixed', text: 'Month-boundary transfers counted once'},
-            ] as const
-          ).map(item => (
-            <div key={item.text} style={styles.pipeRow}>
-              <span style={styles.pipeTagChip}>{item.tag}</span>
-              <span style={styles.pipeText}>{item.text}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={styles.pipeWindow} aria-hidden="true">
-      <div style={styles.mockChrome}>
-        <span style={styles.mockDot} />
-        <span style={styles.mockDot} />
-        <span style={styles.mockDot} />
-        <span style={styles.mockTitle}>publish · v2.14 → everywhere</span>
-      </div>
-      <div style={styles.pipeBody}>
-        <div style={styles.pipeRow}>
-          <span style={{color: ACCENT, display: 'inline-flex'}}>
-            <Icon icon={MegaphoneIcon} size="sm" color="inherit" />
-          </span>
-          <span style={{...styles.pipeText, fontWeight: 700}}>
-            v2.14 — Reconciliation, redesigned
-          </span>
-          <span style={styles.pipeTagChip}>live</span>
-        </div>
-        {(
-          [
-            {icon: RssIcon, text: 'changelog.xml refreshed', meta: '09:00:02'},
-            {
-              icon: MailCheckIcon,
-              text: '18,402 subscriber emails queued',
-              meta: '09:00:05',
-            },
-            {
-              icon: CheckIcon,
-              text: 'ledgerline.com/changelog updated',
-              meta: '09:00:01',
-            },
-          ] as const
-        ).map(row => (
-          <div key={row.text} style={styles.pipeRow}>
-            <span style={{color: ACCENT, display: 'inline-flex'}}>
-              <Icon icon={row.icon} size="sm" color="inherit" />
-            </span>
-            <span style={styles.pipeText}>{row.text}</span>
-            <span style={styles.pipeHash}>{row.meta}</span>
-          </div>
-        ))}
+      <div>
+        <Button variant="ghost" label={isCopied ? 'Feed link copied' : 'Copy the feed link'} icon={<Icon icon={isCopied ? CheckIcon : LinkIcon} size="sm" color="inherit" />} onClick={copy} style={{marginInlineStart: -12}} />
       </div>
     </div>
   );
@@ -2940,1066 +710,172 @@ function PipelineMock({step}: {step: number}) {
 
 // ============= PAGE =============
 
-interface VisibleEntry {
-  entry: Entry;
-  items: readonly EntryItem[];
+function SplayMark() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
+      <path d="M12 21 3 5.5M12 21 21 5.5M12 21V3" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+      <circle cx="12" cy="20.5" r="3" fill="var(--color-accent)" />
+    </svg>
+  );
 }
 
-interface MonthGroup {
-  month: string;
-  entries: VisibleEntry[];
-}
+export default function ChangelogWhatsNew() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [mine, setMine] = useState('4.2');
+  const [kind, setKind] = useState<Kind | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const entries = useRef(new Map<string, HTMLElement>());
+  const endRef = useRef<HTMLElement>(null);
 
-export default function ChangelogWhatsNewTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isTheaterStacked = wrapWidth > 0 && wrapWidth <= 1000;
-  const isMid = wrapWidth > 0 && wrapWidth <= 900;
-  const isCompactNav = wrapWidth > 0 && wrapWidth <= 720;
-  const isPhone = wrapWidth > 0 && wrapWidth <= 560;
-  const reduceMotion = usePrefersReducedMotion();
+  const words = query.trim().toLowerCase();
+  const mineAt = RELEASES.findIndex(release => release.version === mine);
+  const missed = RELEASES.slice(0, mineAt);
+  const missedChanges = missed.reduce((sum, release) => sum + release.changes.length, 0);
+  const shown = RELEASES.map((release, at) => {
+    const isWhole = words !== '' && `${release.title} ${release.version}`.toLowerCase().includes(words);
+    return {release, at, changes: release.changes.filter(change => (kind === 'all' || change.kind === kind) && (words === '' || isWhole || change.text.toLowerCase().includes(words)))};
+  }).filter(item => item.changes.length > 0);
+  // The line sits above the version you have, or above the next older one that matches.
+  const hereAt = mineAt > 0 ? shown.findIndex(item => item.at >= mineAt) : -1;
 
-  const pageRef = useRef<HTMLDivElement | null>(null);
-  const pageHeight = useElementHeight(pageRef);
-  const navRef = useRef<HTMLElement | null>(null);
-  const storyTallRef = useRef<HTMLDivElement | null>(null);
-  const darkBandRef = useRef<HTMLElement | null>(null);
-  const sectionRefs = useRef<Partial<Record<SectionId, HTMLElement | null>>>(
-    {},
-  );
-
-  const [activeSection, setActiveSection] = useState<SectionId | null>(null);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [activeTags, setActiveTags] = useState<ReadonlySet<TagId>>(
-    () => new Set(),
-  );
-  const [showOlder, setShowOlder] = useState(false);
-  const [isFeedCopied, setIsFeedCopied] = useState(false);
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-  const [parallax, setParallax] = useState({x: 0, y: 0});
-  const [storyProgress, setStoryProgress] = useState(0);
-
-  const [statsRef, statsInView] = useInView();
-
-  // Display-type tier from the measured container (never <56px at wide).
-  const titleSize =
-    wrapWidth > 1000 ? 76 : wrapWidth > 720 ? 58 : wrapWidth > 560 ? 46 : 36;
-
-  // Pinned story geometry, sized against the measured scroll container.
-  const storyStageHeight =
-    pageHeight > 0
-      ? Math.max(380, Math.min(620, pageHeight - STORY_STICKY_TOP - 24))
-      : 480;
-  const storyTallHeight = Math.round(storyStageHeight * 2.8);
-  const storyStep = storyProgress < 1 / 3 ? 0 : storyProgress < 2 / 3 ? 1 : 2;
-  /** Static stacked sequence when motion is reduced or nothing measured. */
-  const isStoryStatic = reduceMotion || pageHeight === 0;
-
-  const allowParallax = !reduceMotion && !isCompactNav;
-
-  // Reset the transient "Copied" label on the RSS chip.
-  useEffect(() => {
-    if (!isFeedCopied) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setIsFeedCopied(false), 1800);
-    return () => clearTimeout(timer);
-  }, [isFeedCopied]);
-
-  // Close the compact-nav dropdown on Escape or outside pointerdown.
-  useEffect(() => {
-    if (!isMenuOpen) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsMenuOpen(false);
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const nav = navRef.current;
-      if (
-        nav !== null &&
-        event.target instanceof Node &&
-        !nav.contains(event.target)
-      ) {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [isMenuOpen]);
-
-  // ---- interactions ----
-
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
+  const clear = () => {
+    setKind('all');
+    setQuery('');
   };
-
-  const registerSection = (id: SectionId) => (node: HTMLElement | null) => {
-    sectionRefs.current[id] = node;
-    if (id === 'subscribe') {
-      darkBandRef.current = node;
-    }
+  const jump = (version: string) => {
+    clear();
+    window.requestAnimationFrame(() => entries.current.get(version)?.scrollIntoView({behavior: 'smooth', block: 'start'}));
   };
-
-  /** Smooth-scroll the container to a section, under the sticky nav. */
-  const jumpToSection = (id: SectionId) => {
-    setIsMenuOpen(false);
-    const container = pageRef.current;
-    const section = sectionRefs.current[id];
-    if (container == null || section == null) {
-      return;
-    }
-    setActiveSection(id);
-    const top =
-      section.getBoundingClientRect().top -
-      container.getBoundingClientRect().top +
-      container.scrollTop -
-      NAV_ALLOWANCE;
-    container.scrollTo({
-      top: Math.max(0, top),
-      behavior: reduceMotion ? 'auto' : 'smooth',
-    });
-  };
-
-  /** Step buttons on the story rail also drive the scroll position. */
-  const jumpToStoryStep = (index: number) => {
-    const container = pageRef.current;
-    const tall = storyTallRef.current;
-    if (container == null || tall == null) {
-      return;
-    }
-    const offsetTop =
-      tall.getBoundingClientRect().top -
-      container.getBoundingClientRect().top +
-      container.scrollTop;
-    const span = tall.offsetHeight - storyStageHeight;
-    const targets = [0.06, 0.5, 0.94] as const;
-    container.scrollTo({
-      top: offsetTop - STORY_STICKY_TOP + span * (targets[index] ?? 0.5),
-      behavior: reduceMotion ? 'auto' : 'smooth',
-    });
-  };
-
-  /**
-   * One scroll handler drives nav condensation, the scroll-spy, and the
-   * pinned-story progress (quantized so unchanged frames bail out).
-   */
-  const onPageScroll = () => {
-    const container = pageRef.current;
-    if (container == null) {
-      return;
-    }
-    const scrolledNow = container.scrollTop > 24;
-    setIsScrolled(previous =>
-      previous === scrolledNow ? previous : scrolledNow,
-    );
-    const containerTop = container.getBoundingClientRect().top;
-    let active: SectionId | null = null;
-    for (const anchor of NAV_ANCHORS) {
-      const section = sectionRefs.current[anchor.id];
-      if (
-        section != null &&
-        section.getBoundingClientRect().top - containerTop <= SPY_OFFSET
-      ) {
-        active = anchor.id;
-      }
-    }
-    setActiveSection(active);
-    const tall = storyTallRef.current;
-    if (tall != null && !isStoryStatic) {
-      const rect = tall.getBoundingClientRect();
-      const span = rect.height - storyStageHeight;
-      if (span > 0) {
-        const raw = (containerTop + STORY_STICKY_TOP - rect.top) / span;
-        const quantized =
-          Math.round(Math.min(1, Math.max(0, raw)) * 100) / 100;
-        setStoryProgress(previous =>
-          Math.abs(previous - quantized) < 0.01 ? previous : quantized,
-        );
-      }
-    }
-  };
-
-  /** Hero parallax: quantized pointer position so most moves bail out. */
-  const onHeroPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!allowParallax) {
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      return;
-    }
-    const x =
-      Math.round(
-        Math.max(
-          -1,
-          Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1),
-        ) * 10,
-      ) / 10;
-    const y =
-      Math.round(
-        Math.max(
-          -1,
-          Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1),
-        ) * 10,
-      ) / 10;
-    setParallax(previous =>
-      previous.x === x && previous.y === y ? previous : {x, y},
-    );
-  };
-
-  const onHeroPointerLeave = () => {
-    setParallax(previous =>
-      previous.x === 0 && previous.y === 0 ? previous : {x: 0, y: 0},
-    );
-  };
-
-  /** Dark-band spotlight: CSS vars set directly, no re-render needed. */
-  const onDarkPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (reduceMotion) {
-      return;
-    }
-    const band = darkBandRef.current;
-    if (band == null) {
-      return;
-    }
-    const rect = band.getBoundingClientRect();
-    band.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`);
-    band.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`);
-  };
-
-  const toggleTag = (tag: TagId, pressed: boolean) => {
-    setActiveTags(previous => {
-      const next = new Set(previous);
-      if (pressed) {
-        next.add(tag);
-      } else {
-        next.delete(tag);
-      }
-      return next;
-    });
-  };
-
-  const copyFeedUrl = () => {
-    try {
-      if (
-        typeof navigator !== 'undefined' &&
-        navigator.clipboard !== undefined
-      ) {
-        void navigator.clipboard.writeText(BRAND.feedUrl);
-      }
-    } catch {
-      // Clipboard access is best-effort; the toast still echoes the URL.
-    }
-    setIsFeedCopied(true);
-    fireToast(`Feed URL copied — ${BRAND.feedUrl}`);
-  };
-
-  // ---- filtering + grouping ----
-
-  const isFiltering = activeTags.size > 0;
-  const pool = showOlder ? ENTRIES : ENTRIES.filter(entry => !entry.isOlder);
-  const visibleEntries: VisibleEntry[] = pool
-    .map(entry => ({
-      entry,
-      items: isFiltering
-        ? entry.items.filter(item => activeTags.has(item.tag))
-        : entry.items,
-    }))
-    .filter(candidate => candidate.items.length > 0);
-
-  const groups: MonthGroup[] = [];
-  for (const candidate of visibleEntries) {
-    const last = groups[groups.length - 1];
-    if (last !== undefined && last.month === candidate.entry.month) {
-      last.entries.push(candidate);
-    } else {
-      groups.push({month: candidate.entry.month, entries: [candidate]});
-    }
-  }
-
-  const matchedItemCount = visibleEntries.reduce(
-    (sum, candidate) => sum + candidate.items.length,
-    0,
-  );
-
-  // Stagger indices for the four older entries revealed by Load more.
-  const olderIds = ENTRIES.filter(entry => entry.isOlder).map(
-    entry => entry.id,
-  );
-
-  // ============= CHROME =============
-
-  const anchorButtons = (compact: boolean) =>
-    NAV_ANCHORS.map(anchor => (
-      <button
-        key={anchor.id}
-        type="button"
-        style={{
-          ...(compact ? styles.menuLink : styles.navLink),
-          ...(!compact && activeSection === anchor.id
-            ? styles.navLinkActive
-            : null),
-        }}
-        aria-current={activeSection === anchor.id ? 'true' : undefined}
-        onClick={() => jumpToSection(anchor.id)}>
-        {anchor.label}
-      </button>
-    ));
-
-  const navbar = (
-    <nav
-      ref={navRef}
-      style={{
-        ...styles.navBar,
-        ...(isScrolled ? styles.navBarScrolled : null),
-      }}
-      aria-label="Changelog navigation">
-      <div
-        style={{
-          ...styles.navInner,
-          ...(isScrolled ? styles.navInnerScrolled : null),
-        }}>
-        <span style={styles.brandTile} aria-hidden="true">
-          L
-        </span>
-        <span style={styles.brandName}>{BRAND.name}</span>
-        {!isPhone && <span style={styles.brandSuffix}>{BRAND.suffix}</span>}
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        {!isCompactNav && (
-          <HStack gap={1} vAlign="center">
-            {anchorButtons(false)}
-            <span className="cwn-sheen">
-              <Button
-                label="Open Ledgerline"
-                variant="primary"
-                onClick={() => fireToast('Navbar — Open Ledgerline clicked.')}
-              />
-            </span>
-          </HStack>
-        )}
-        {isCompactNav && (
-          <button
-            type="button"
-            style={styles.iconButton}
-            aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={isMenuOpen}
-            onClick={() => setIsMenuOpen(previous => !previous)}>
-            <Icon
-              icon={isMenuOpen ? XIcon : MenuIcon}
-              size="md"
-              color="inherit"
-            />
-          </button>
-        )}
-        {isCompactNav && isMenuOpen && (
-          <div
-            style={styles.menuPanel}
-            role="menu"
-            aria-label="Changelog sections">
-            {anchorButtons(true)}
-            <div style={{display: 'grid'}}>
-              <Button
-                label="Open Ledgerline"
-                variant="primary"
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  fireToast('Menu — Open Ledgerline clicked.');
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </nav>
-  );
-
-  // ============= HERO =============
-
-  const rssChip = (
-    <Button
-      label={isFeedCopied ? 'Copied' : 'RSS'}
-      variant="secondary"
-      icon={
-        <Icon
-          icon={isFeedCopied ? CheckIcon : RssIcon}
-          size="sm"
-          color="inherit"
-        />
-      }
-      onClick={copyFeedUrl}
-    />
-  );
-
-  const filterBar = (
-    <div
-      style={styles.filterBar}
-      role="group"
-      aria-label="Filter updates by tag">
-      <span style={styles.filterLabel}>Filter</span>
-      {TAGS.map(tag => (
-        <ToggleButton
-          key={tag.id}
-          label={`${tag.label} · ${TAG_COUNTS[tag.id]}`}
-          size="sm"
-          isPressed={activeTags.has(tag.id)}
-          onPressedChange={pressed => toggleTag(tag.id, pressed)}
-        />
-      ))}
-      {isFiltering && (
-        <Button
-          label="Clear"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={FilterXIcon} size="sm" color="inherit" />}
-          onClick={() => setActiveTags(new Set())}
-        />
-      )}
-      {isFiltering && visibleEntries.length > 0 && !isPhone && (
-        <span style={styles.filterSummary}>
-          Showing {matchedItemCount}{' '}
-          {matchedItemCount === 1 ? 'update' : 'updates'} across{' '}
-          {visibleEntries.length}{' '}
-          {visibleEntries.length === 1 ? 'release' : 'releases'}
-        </span>
-      )}
-    </div>
-  );
-
-  const heroBand = (
-    <header
-      style={styles.heroBand}
-      onPointerMove={onHeroPointerMove}
-      onPointerLeave={onHeroPointerLeave}>
-      {/* Aurora field: accent-derived blobs drifting on long keyframes. */}
-      <div
-        style={{
-          ...styles.auroraBlob,
-          width: 520,
-          height: 520,
-          top: -180,
-          left: '-8%',
-          backgroundColor: `color-mix(in srgb, ${AURORA_A} 45%, transparent)`,
-          opacity: 0.5,
-          animation: reduceMotion
-            ? undefined
-            : 'cwn-drift-a 38s ease-in-out infinite alternate',
-        }}
-      />
-      <div
-        style={{
-          ...styles.auroraBlob,
-          width: 460,
-          height: 460,
-          top: -60,
-          right: '-12%',
-          backgroundColor: `color-mix(in srgb, ${AURORA_C} 42%, transparent)`,
-          opacity: 0.45,
-          animation: reduceMotion
-            ? undefined
-            : 'cwn-drift-b 44s ease-in-out infinite alternate',
-        }}
-      />
-      <div
-        style={{
-          ...styles.auroraBlob,
-          width: 560,
-          height: 560,
-          bottom: -240,
-          left: '28%',
-          backgroundColor: `color-mix(in srgb, ${AURORA_B} 38%, transparent)`,
-          opacity: 0.4,
-          animation: reduceMotion
-            ? undefined
-            : 'cwn-drift-a 52s ease-in-out infinite alternate-reverse',
-        }}
-      />
-      <div style={styles.grainOverlay} />
-      <div
-        style={{
-          ...styles.heroInner,
-          ...(isPhone ? styles.heroInnerCompact : null),
-        }}>
-        <div
-          style={
-            isTheaterStacked ? styles.heroGridStacked : styles.heroGrid
-          }>
-          <div style={styles.heroCopy}>
-            <span style={styles.eyebrowChip}>
-              Ledgerline · Product updates
-            </span>
-            <h1
-              style={{
-                ...styles.pageTitle,
-                fontSize: titleSize,
-                ...(isPhone ? {lineHeight: 1.08} : null),
-              }}>
-              What&rsquo;s new in{' '}
-              <span style={styles.titleInk}>Ledgerline</span>
-            </h1>
-            <p style={styles.subcopy}>
-              Every release, straight from the team that shipped it — new
-              features, quality-of-life fixes, and the occasional breaking
-              change with a migration path. Published every Thursday.
-            </p>
-            <div ref={statsRef} style={styles.statsRow}>
-              {HEADER_STATS.map(stat => (
-                <CountUpStat
-                  key={stat.id}
-                  stat={stat}
-                  isActive={statsInView}
-                  reduceMotion={reduceMotion}
-                />
-              ))}
-            </div>
-            <EmailCapture
-              inputLabel="Email for release notes"
-              buttonLabel="Subscribe"
-              confirmedNote="Release notes will land at {email} every Thursday."
-              isStacked={isPhone}
-              onSubscribed={email =>
-                fireToast(`Header subscribe — signed up ${email}.`)
-              }
-              trailing={rssChip}
-            />
-          </div>
-          <div
-            style={
-              isTheaterStacked
-                ? {padding: isPhone ? '20px 4px 28px' : '24px 28px 32px'}
-                : undefined
-            }>
-            <HeroTheater
-              reduceMotion={reduceMotion}
-              isPhone={isPhone}
-              allowParallax={allowParallax}
-              parallaxX={parallax.x}
-              parallaxY={parallax.y}
-            />
-          </div>
-        </div>
-      </div>
-    </header>
-  );
-
-  // ============= ENTRIES =============
-
-  const renderEntry = (candidate: VisibleEntry, indexInGroup: number) => {
-    const {entry, items} = candidate;
-    const olderIndex = olderIds.indexOf(entry.id);
-    const delayMs =
-      showOlder && olderIndex >= 0 ? olderIndex * 90 : indexInGroup * 70;
-
-    const rail = (
-      <div
-        style={{
-          ...styles.entryRail,
-          ...(isMid ? styles.entryRailInline : null),
-        }}>
-        <span style={styles.versionChip}>{entry.version}</span>
-        <Text type="supporting" color="secondary">
-          {entry.dateLabel}
-        </Text>
-        {entry.isBreaking === true && (
-          <Badge
-            variant="warning"
-            label="Breaking"
-            icon={<Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />}
-          />
-        )}
-      </div>
-    );
-
-    const body = (
-      <div className="cwn-card" style={styles.entryBody}>
-        <h3 style={styles.entryTitle}>{entry.title}</h3>
-        <ul style={styles.itemList}>
-          {items.map(item => (
-            <li key={item.id} style={styles.itemRow}>
-              <span style={styles.itemBadge}>
-                <Badge
-                  variant={TAG_META[item.tag].badge}
-                  label={TAG_META[item.tag].label}
-                />
-              </span>
-              <span style={styles.itemText}>{item.text}</span>
-            </li>
-          ))}
-        </ul>
-        {entry.media === 'reconciliation' && (
-          <figure style={styles.mediaFigure}>
-            <ReconciliationMock />
-            <figcaption style={styles.mediaCaption}>
-              {entry.mediaCaption}
-            </figcaption>
-          </figure>
-        )}
-        {entry.media === 'editor-slider' && (
-          <figure style={styles.mediaFigure}>
-            <BeforeAfterSlider reduceMotion={reduceMotion} isPhone={isPhone} />
-            <figcaption style={styles.mediaCaption}>
-              {entry.mediaCaption}
-            </figcaption>
-          </figure>
-        )}
-        {entry.isBreaking === true && entry.breakingNote !== undefined && (
-          <div style={styles.breakingCallout} role="note">
-            <span style={styles.breakingHead}>
-              <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-              Breaking change — action required
-            </span>
-            <p style={styles.breakingText}>{entry.breakingNote}</p>
-            {entry.breakingSnippet !== undefined && (
-              <CodeBlock
-                code={entry.breakingSnippet}
-                language="diff"
-                title={entry.breakingSnippetTitle}
-                hasCopyButton
-                onCopy={() => fireToast('Migration snippet copied.')}
-                width="100%"
-                size="sm"
-              />
-            )}
-          </div>
-        )}
-      </div>
-    );
-
-    return (
-      <Reveal key={entry.id} delayMs={delayMs} reduceMotion={reduceMotion}>
-        <article
-          ref={
-            entry.isBreaking === true ? registerSection('breaking') : undefined
-          }
-          aria-label={`${entry.version} — ${entry.title}`}
-          style={isMid ? styles.entryStacked : styles.entryGrid}>
-          {rail}
-          {body}
-        </article>
-      </Reveal>
-    );
-  };
-
-  const entriesColumn = (
-    <div
-      ref={registerSection('latest')}
-      style={{
-        ...styles.column,
-        ...(isCompactNav ? styles.columnCompact : null),
-      }}
-      aria-label="Release entries">
-      {isFiltering && visibleEntries.length > 0 && isPhone && (
-        <Text type="supporting" color="secondary">
-          Showing {matchedItemCount}{' '}
-          {matchedItemCount === 1 ? 'update' : 'updates'} across{' '}
-          {visibleEntries.length}{' '}
-          {visibleEntries.length === 1 ? 'release' : 'releases'}
-        </Text>
-      )}
-      {groups.map(group => (
-        <section
-          key={group.month}
-          style={styles.monthGroup}
-          aria-label={group.month}>
-          <div style={styles.monthHeader}>
-            <span style={styles.monthLabel}>{group.month}</span>
-            <span style={styles.monthRule} aria-hidden="true" />
-            <Badge
-              variant="neutral"
-              label={`${group.entries.length} ${
-                group.entries.length === 1 ? 'release' : 'releases'
-              }`}
-            />
-          </div>
-          {group.entries.map(renderEntry)}
-        </section>
-      ))}
-      {visibleEntries.length === 0 && (
-        <EmptyState
-          title="No updates match those filters"
-          description="Try widening the tag selection — every release carries at least one Improved or Fixed item."
-          icon={<Icon icon={FilterXIcon} size="lg" color="secondary" />}
-          actions={
-            <Button
-              label="Clear filters"
-              variant="secondary"
-              onClick={() => setActiveTags(new Set())}
-            />
-          }
-        />
-      )}
-      <div style={styles.loadMoreWrap}>
-        {!showOlder ? (
-          <Button
-            label="Load 4 older releases"
-            variant="secondary"
-            icon={<Icon icon={ChevronDownIcon} size="sm" color="inherit" />}
-            onClick={() => setShowOlder(true)}
-          />
-        ) : (
-          <Text type="supporting" color="secondary">
-            That&rsquo;s everything since April 2026 — older notes live in the
-            docs archive.
-          </Text>
-        )}
-      </div>
-    </div>
-  );
-
-  // ============= PINNED STORY =============
-
-  const storyStepContent = (index: number, isActive: boolean) => {
-    const step = STORY_STEPS[index];
-    return (
-      <>
-        <span
-          style={{
-            ...styles.storyStepNum,
-            ...(isActive ? styles.storyStepNumActive : null),
-          }}
-          aria-hidden="true">
-          {step.num}
-        </span>
-        <span style={{minWidth: 0}}>
-          <span style={{...styles.storyStepTitle, display: 'block'}}>
-            {step.title}
-          </span>
-          <span style={{...styles.storyStepCopy, display: 'block'}}>
-            {step.copy}
-          </span>
-        </span>
-      </>
-    );
-  };
-
-  const storyRailStep = (index: number, isActive: boolean) => (
-    <button
-      key={STORY_STEPS[index].id}
-      type="button"
-      style={styles.storyStep}
-      aria-current={isActive ? 'true' : undefined}
-      onClick={() => jumpToStoryStep(index)}>
-      {storyStepContent(index, isActive)}
-    </button>
-  );
-
-  const storyHeading = (
-    <div>
-      <span style={styles.eyebrowChip}>Behind the log</span>
-      <h2
-        style={{
-          ...styles.storyHeading,
-          ...(isPhone ? styles.storyHeadingCompact : null),
-          marginTop: 14,
-        }}>
-        How a release reaches this page
-      </h2>
-    </div>
-  );
-
-  const storySection = isStoryStatic ? (
-    // Reduced motion (or unmeasurable container): static stacked scene.
-    <section style={styles.storyBand} aria-label="How a release ships">
-      <div style={styles.storyStaticInner}>
-        {storyHeading}
-        {STORY_STEPS.map((step, index) => (
-          <div
-            key={step.id}
-            style={isCompactNav ? styles.storyGridStacked : styles.storyGrid}>
-            <div style={{...styles.storyStep, cursor: 'default'}}>
-              {storyStepContent(index, true)}
-            </div>
-            <PipelineMock step={index} />
-          </div>
-        ))}
-      </div>
-    </section>
-  ) : (
-    <section
-      ref={storyTallRef}
-      style={{...styles.storyBand, height: storyTallHeight}}
-      aria-label="How a release ships">
-      <div style={{...styles.storyStage, height: storyStageHeight}}>
-        <div style={styles.storyInner}>
-          {storyHeading}
-          <div
-            style={isCompactNav ? styles.storyGridStacked : styles.storyGrid}>
-            <div style={styles.storyRail}>
-              {isCompactNav ? (
-                // Condensed pill rail: all three steps stay clickable.
-                <div style={styles.storyStepRowCompact}>
-                  {STORY_STEPS.map((step, index) => (
-                    <button
-                      key={step.id}
-                      type="button"
-                      style={{
-                        ...styles.storyStepCompact,
-                        ...(index === storyStep
-                          ? styles.storyStepCompactActive
-                          : null),
-                      }}
-                      aria-current={index === storyStep ? 'true' : undefined}
-                      onClick={() => jumpToStoryStep(index)}>
-                      <span aria-hidden="true">{step.num}</span>
-                      {step.title}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                STORY_STEPS.map((step, index) =>
-                  storyRailStep(index, index === storyStep),
-                )
-              )}
-              <div
-                style={styles.storyProgressTrack}
-                role="progressbar"
-                aria-label="Release pipeline progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(storyProgress * 100)}>
-                <div
-                  style={{
-                    ...styles.storyProgressFill,
-                    transform: `scaleX(${storyProgress.toFixed(2)})`,
-                  }}
-                />
-              </div>
-            </div>
-            <div
-              style={{
-                ...styles.storyViewport,
-                minHeight: isCompactNav ? 260 : 320,
-              }}>
-              {STORY_STEPS.map((step, index) => (
-                <div
-                  key={step.id}
-                  style={{
-                    ...styles.storyState,
-                    opacity: index === storyStep ? 1 : 0,
-                    transform:
-                      index === storyStep
-                        ? 'none'
-                        : index < storyStep
-                          ? 'translateY(-18px) scale(0.985)'
-                          : 'translateY(18px) scale(0.985)',
-                    pointerEvents: index === storyStep ? 'auto' : 'none',
-                  }}>
-                  <PipelineMock step={index} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= DARK SUBSCRIBE BAND + FOOTER =============
-
-  const darkBand = (
-    <section
-      ref={registerSection('subscribe')}
-      style={styles.darkBand}
-      onPointerMove={onDarkPointerMove}
-      aria-label="Subscribe to release notes">
-      {/* Vibrant glows: the aurora system, restated on ink. */}
-      <div
-        style={{
-          ...styles.darkGlow,
-          width: 560,
-          height: 560,
-          top: -220,
-          right: '-6%',
-          backgroundColor: `color-mix(in srgb, ${ACCENT} 34%, transparent)`,
-          opacity: 0.55,
-          animation: reduceMotion
-            ? undefined
-            : 'cwn-drift-b 40s ease-in-out infinite alternate',
-        }}
-      />
-      <div
-        style={{
-          ...styles.darkGlow,
-          width: 480,
-          height: 480,
-          bottom: -220,
-          left: '-8%',
-          backgroundColor: `color-mix(in srgb, ${AURORA_A} 30%, transparent)`,
-          opacity: 0.5,
-          animation: reduceMotion
-            ? undefined
-            : 'cwn-drift-a 48s ease-in-out infinite alternate-reverse',
-        }}
-      />
-      {!reduceMotion && <div style={styles.darkSpotlight} />}
-      <div style={styles.grainOverlay} />
-      <div
-        style={{
-          ...(isMid ? styles.darkInnerStacked : styles.darkInner),
-          position: 'relative',
-          zIndex: 1,
-        }}>
-        <div>
-          <span style={styles.darkEyebrow}>Subscribe</span>
-          <h2
-            style={{
-              ...styles.darkTitle,
-              ...(isPhone ? styles.darkTitleCompact : null),
-              marginTop: 12,
-            }}>
-            Never miss a release
-          </h2>
-          <p style={{...styles.darkCopy, marginTop: 16}}>
-            One email per release, every Thursday. No product marketing, no
-            digest padding — just the notes on this page.
-          </p>
-        </div>
-        <div style={styles.glassCard}>
-          <EmailCapture
-            inputLabel="Email for release notes"
-            buttonLabel="Subscribe"
-            confirmedNote="Confirmation sent to {email} — see you Thursday."
-            isStacked={isPhone || !isMid}
-            tone="dark"
-            onSubscribed={email =>
-              fireToast(`Footer subscribe — signed up ${email}.`)
-            }
-          />
-          <div style={styles.glassMetaRow}>
-            {(
-              [
-                'One email per release',
-                '18,402 subscribers',
-                'Unsubscribe anytime',
-              ] as const
-            ).map(item => (
-              <span key={item} style={styles.glassMeta}>
-                <span
-                  style={{
-                    color: `color-mix(in srgb, ${ACCENT} 85%, white)`,
-                    display: 'inline-flex',
-                  }}>
-                  <Icon icon={CheckIcon} size="sm" color="inherit" />
-                </span>
-                {item}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  const footer = (
-    <footer style={styles.footer} aria-label="Footer">
-      <div style={styles.footerInner}>
-        <div
-          style={{
-            ...styles.footerCols,
-            ...(isPhone ? {flexDirection: 'column' as const} : null),
-          }}>
-          {FOOTER_COLUMNS.map(column => (
-            <div key={column.heading} style={styles.footerCol}>
-              <span style={styles.footerHeading}>{column.heading}</span>
-              {column.links.map(link => (
-                <button
-                  key={link}
-                  type="button"
-                  style={styles.footerLink}
-                  onClick={() => fireToast(`Footer — ${link} clicked.`)}>
-                  {link}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-        <div style={styles.footerMeta}>
-          <Text type="supporting" color="secondary">
-            © 2026 Ledgerline, Inc.
-          </Text>
-          <HStack gap={1} vAlign="center">
-            <StatusDot variant="success" label="All systems operational" />
-            <Text type="supporting" color="secondary">
-              All systems operational
-            </Text>
-          </HStack>
-          <Text type="supporting" color="secondary">
-            Current release: v2.14
-          </Text>
-        </div>
-      </div>
-    </footer>
-  );
-
-  // ============= FRAME =============
+  const links = [
+    {label: 'Get updates', onClick: () => endRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'})},
+  ];
 
   return (
-    <>
-      {/* Keyframes + hover tiers (transform/opacity only; hover motion is
-          wrapped in a no-preference media query so reduced motion stays
-          static, and box-shadow retiers apply everywhere). */}
-      <style>{`
-@keyframes cwn-drift-a { from { transform: translate3d(-4%, -6%, 0) scale(1); } to { transform: translate3d(7%, 9%, 0) scale(1.16); } }
-@keyframes cwn-drift-b { from { transform: translate3d(5%, 4%, 0) scale(1.08); } to { transform: translate3d(-8%, -6%, 0) scale(0.94); } }
-@keyframes cwn-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-.cwn-card { box-shadow: ${SHADOW_RAISED}; transition: transform 240ms ${EASE_OUT}, box-shadow 240ms ${EASE_OUT}; }
-.cwn-card:hover { box-shadow: 0 0 0 1px ${ACCENT_BORDER}, ${SHADOW_FLOATING}; }
-.cwn-sheen { position: relative; display: inline-flex; border-radius: 10px; overflow: hidden; isolation: isolate; transition: transform 180ms ${EASE_OUT}; }
-.cwn-sheen::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(115deg, transparent 32%, color-mix(in srgb, white 34%, transparent) 50%, transparent 68%); transform: translateX(-160%); }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .cwn-card:hover { transform: translateY(-3px); }
-  .cwn-sheen:hover { transform: translateY(-1px); }
-  .cwn-sheen:active { transform: scale(0.98); }
-  .cwn-sheen:hover::after { transform: translateX(160%); transition: transform 700ms ${EASE_OUT}; }
-}
-`}</style>
+    <div style={theme} {...stylex.props(s.root)}>
       <Layout
         height="fill"
-        content={
-          <LayoutContent padding={0} role="main" label="Ledgerline changelog">
-            {/* Measured wrapper: element-width breakpoints (see Responsive
-                contract) — the inline demo stage never fires viewport
-                media queries. */}
-            <div ref={wrapRef} style={styles.measure}>
-              <div ref={pageRef} style={styles.page} onScroll={onPageScroll}>
-                {navbar}
-                {heroBand}
-                {/* Floating toolbar deliberately crosses the band edge. */}
-                <div style={styles.filterBarWrap}>{filterBar}</div>
-                {entriesColumn}
-                {storySection}
-                {darkBand}
-                {footer}
+        header={
+          <LayoutHeader xstyle={s.top}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <SplayMark />
+                Splay
               </div>
+              <nav aria-label="Main" {...stylex.props(s.links)}>
+                {links.map(link => (
+                  <Button key={link.label} variant="ghost" label={link.label} onClick={link.onClick} />
+                ))}
+              </nav>
+              <Button variant="primary" label={`Update to ${RELEASES[0].version}`} isDisabled={mine === RELEASES[0].version} onClick={() => setMine(RELEASES[0].version)} />
+              {isPhone && <DropdownMenu hasChevron={false} button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />}} items={links} />}
             </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main>
+              <section {...stylex.props(s.wrap, s.hero)}>
+                <div {...stylex.props(s.heroIn)}>
+                  <h1 {...stylex.props(s.h1)}>What’s new</h1>
+                  <div {...stylex.props(s.mine)}>
+                    <Selector label="The version you have" size="lg" value={mine} onChange={value => setMine(value)} options={RELEASES.map(release => ({value: release.version, label: `Splay ${release.version}`}))} width="100%" />
+                    <span aria-live="polite">
+                      {missed.length === 0 ? (
+                        <span {...stylex.props(s.quiet)}>You have everything on this page</span>
+                      ) : (
+                        <>
+                          <span {...stylex.props(s.pink)}>{missedChanges} changes</span> since then
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </div>
+                <div {...stylex.props(s.year)}>
+                  {RELEASES.map((release, at) => {
+                    const isMissed = at < mineAt;
+                    return (
+                      <button key={release.version} type="button" aria-label={`Go to ${release.version}, ${release.date}, ${release.changes.length} changes`} onClick={() => jump(release.version)} style={{insetInlineStart: `${(release.day / 365) * 100}%`}} {...stylex.props(s.bar, isMissed && s.barMine)}>
+                        {release.version}
+                        <span {...stylex.props(s.bricks)}>
+                          {release.changes.map(change => (
+                            <span key={change.text} {...stylex.props(s.brick, isMissed && s.brickMine)} />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div aria-hidden {...stylex.props(s.months)}>
+                  {MONTHS.map((month, i) => (
+                    <span key={month} {...stylex.props(s.month, i % 3 === 0 && s.monthKept)}>
+                      {month}
+                    </span>
+                  ))}
+                </div>
+              </section>
+
+              <div {...stylex.props(s.bar2)}>
+                <div {...stylex.props(s.wrap, s.filters)}>
+                  <div role="group" aria-label="Kind of change" {...stylex.props(s.kinds)}>
+                    {(['all', 'new', 'better', 'fixed'] as const).map(item => {
+                      const isOn = kind === item;
+                      const name = item === 'all' ? 'All' : KIND_NAME[item];
+                      const count = item === 'all' ? ALL_CHANGES.length : ALL_CHANGES.filter(change => change.kind === item).length;
+                      return (
+                        <Button key={item} size="lg" variant={isOn ? 'secondary' : 'ghost'} aria-pressed={isOn} label={`${name}, ${count}`} onClick={() => setKind(item)}>
+                          {name}
+                          <span {...stylex.props(s.count)}>{count}</span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <div {...stylex.props(s.search)}>
+                    <TextInput size="lg" label="Search changes" isLabelHidden placeholder="Search changes" startIcon={SearchIcon} hasClear value={query} onChange={value => setQuery(value)} width="100%" />
+                  </div>
+                </div>
+              </div>
+
+              <div {...stylex.props(s.wrap)}>
+                {shown.map(({release, at, changes}, i) => (
+                  <div key={release.version}>
+                    {i === hereAt && (
+                      <div {...stylex.props(s.here)}>
+                        <span {...stylex.props(s.hereLine)} />
+                        You have {mine}
+                        <span {...stylex.props(s.hereLine)} />
+                      </div>
+                    )}
+                    <ReleaseEntry
+                      release={release}
+                      changes={changes}
+                      query={words}
+                      isNew={at < mineAt}
+                      entryRef={element => {
+                        if (element) entries.current.set(release.version, element);
+                        else entries.current.delete(release.version);
+                      }}
+                    />
+                  </div>
+                ))}
+                {shown.length === 0 && (
+                  <div {...stylex.props(s.empty)}>
+                    <EmptyState title={`Nothing about “${query.trim()}” this year`} description="It may be older. Version 3.6 and before are in the archive." actions={<Button size="lg" label="Show everything" onClick={clear} />} />
+                  </div>
+                )}
+
+                <section ref={endRef} {...stylex.props(s.end)}>
+                  <h2 {...stylex.props(s.h2)}>The next one is in January</h2>
+                  <Subscribe />
+                </section>
+                <footer {...stylex.props(s.footer)}>
+                  <span>Splay is made by nineteen people in Utrecht.</span>
+                  <span>Older versions stay free to download.</span>
+                </footer>
+              </div>
+            </main>
           </LayoutContent>
         }
       />
-
-      {/* Interaction receipt toast: keyed so repeat clicks re-announce. */}
-      {toast !== null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      )}
-    </>
+    </div>
   );
 }

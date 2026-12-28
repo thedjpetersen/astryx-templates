@@ -3,3703 +3,985 @@
 'use client';
 
 /**
- * @file conference-event-landing.tsx
- * @input Deterministic fixtures only (the fictional "Interface 2026" two-day
- *   dev conference in Lisbon: a countdown seeded at 86d 04:12:33, eight
- *   speakers with roles and talk titles, a two-day / three-track agenda of
- *   timed slots, three ticket tiers with seat counts (Early bird sold out,
- *   Regular featured, Team pack), venue address plus four travel notes, a
- *   three-tier sponsor wall of invented companies, past-edition stats and a
- *   five-tile photo collage, and footer link groups)
- * @output Full conference landing page, art-directed: a scroll-aware navbar
- *   (transparent at top, tinted blur surface + hairline after 24px), a
- *   product-theater hero — aurora field + grain, 76px gradient-ink headline,
- *   live ticking countdown, and a perspective-staged attendee-pass mock with
- *   three bobbing satellite cards that parallax toward the pointer — a
- *   stagger-revealed speaker grid with hover raise + accent glow, a Day 1 /
- *   Day 2 TabList agenda over a dot-grid band (three track columns collapse
- *   to per-track accordions when compact), ticket tiers with seats-left
- *   ProgressBar meters, a raised featured card, and an inline validating
- *   reserve-by-email flow, a pinned scroll-story venue scene (sticky
- *   schematic map whose tram line draws with scroll progress while four
- *   clickable travel steps light up), a tiered sponsor wall whose community
- *   tier loops as a marquee, a scheme-locked dark past-edition band with
- *   pointer spotlight, glass stat cards, count-ups and a photo collage, a
- *   floating newsletter card that overlaps the footer, and a sitemap footer.
- * @position Page template; emitted by `astryx template conference-event-landing`
+ * Conference Event Landing — the page for Interface 2026, two days of talks in
+ * an old tram depot in Lisbon.
  *
- * Frame: Layout height="fill", content-only — a landing page owns its own
- * chrome, so there is no LayoutHeader. LayoutContent (padding 0) hosts a
- * single scroll container; the navbar is position:sticky top:0 inside it,
- * full-bleed atmospheric bands alternate with plain bands, and each band
- * centers a 1120px content column. The compact nav dropdown drops absolutely
- * from the sticky navbar; the Toast sits fixed bottom-right.
+ * Frame: LayoutHeader (mark, links, tickets) | LayoutContent, one scrolling
+ * page: the tram map of the two days, the stop you are at, everyone who talks,
+ * your ticket, the way there, small print, footer.
  *
- * Interaction contract:
- * - Nav anchors (Speakers / Agenda / Tickets / Venue / Sponsors) and both
- *   hero CTAs smooth-scroll the container to real section ids with a
- *   sticky-nav allowance; the compact menu closes on Escape, outside
- *   pointerdown, or any selection.
- * - The hero countdown starts from the fixture 86d 04:12:33 and ticks down
- *   once per second via setInterval (no Date.now()); it keeps ticking under
- *   reduced motion because it is a clock, not decoration.
- * - Agenda Day 1 / Day 2 is a controlled TabList; wide widths render a
- *   time × 3-track table (shared slots span all tracks), compact widths
- *   render one Collapsible accordion per track plus an "Everyone" group.
- * - Live ticket CTAs open an inline reserve card (email regex validation
- *   with inline error text; success swaps to a confirmation echoing the
- *   address with a reset link). The Early bird tier is sold out: price
- *   struck through, meter full, button disabled.
- * - The venue scroll story pins a schematic map for ~840px of scroll; the
- *   four travel steps are ALSO buttons (keyboard path) that scroll the
- *   container to the matching progress point. At compact widths or under
- *   reduced motion it renders as a static stacked sequence whose step
- *   buttons switch the map highlight directly.
- * - The newsletter form repeats the same validate/confirm contract
- *   independently. Footer links that would leave the page fire a corner
- *   Toast so the wiring is provable.
+ * The programme is a tram map. Three rooms are three lines and every talk is a
+ * stop. Press a stop and your own route is redrawn through it, the tram moves
+ * there, and the ticket further down prints the same route.
  *
- * Motion policy (all gated by prefers-reduced-motion via matchMedia, plus a
- * scoped stylesheet `@media (prefers-reduced-motion: reduce)` block for the
- * CSS-driven pieces; transform/opacity/stroke-dashoffset only):
- * - Aurora blobs drift on 38-44s alternating keyframes; static when reduced.
- * - Hero satellites bob on 6.2-8.4s keyframes with negative delays and
- *   parallax ±8-10px toward the pointer (CSS vars set from onPointerMove;
- *   off under reduced motion and at stacked/touch widths).
- * - Section reveals: IntersectionObserver, fire once, 16px rise + 0.985
- *   scale, 600ms decelerate bezier; grids stagger children 70ms. Reduced
- *   motion renders everything visible immediately.
- * - Past-edition stats count up ~900ms decelerate on first view; reduced
- *   motion renders the final numbers. The countdown tick is exempt
- *   (informative). Marquee is 48s linear, pauses on hover, and renders as a
- *   static wrapped grid under reduced motion.
+ * Responsive contract:
+ * - >=1240px: the map runs left to right, 1200 wide, lines bleed off the page.
+ * - 641-1239px: the map runs top to bottom, one talk to a row, with a
+ *   line about each from 760px.
+ * - <=640px: same, with the ticket and the hill under their controls, and links
+ *   in a menu.
  *
- * Color policy: token-pure except ONE quarantined brand accent literal
- * (see ACCENT below, with contrast math). Every glow, aurora blob, gradient
- * ink, and glass surface derives from that literal or from design tokens
- * via color-mix(); the dark past-edition band is scheme-locked with
- * colorScheme:'dark' so the SAME tokens resolve to their dark values in
- * both themes (no second literal). Shadow tiers use the standard
- * rgba(0,0,0) depth recipe; grain is a monochrome feTurbulence data-URI at
- * 4% opacity.
+ * Container policy: the ticket is the only object with an edge. The map, the
+ * band for the current stop, and the ruled text carry the rest.
  *
- * Responsive contract (measured with a local ResizeObserver, NOT viewport
- * media queries — the inline demo stage is ~1045px inside a 1440px window):
- * - Content column: max-width 1120px, centered; atmospheric bands paint
- *   full-bleed behind it.
- * - >1020px: hero headline 76px; >980px hero splits copy | pass theater.
- * - <=980px: hero stacks and parallax turns off (touch widths).
- * - >860px: agenda renders the time × 3-track grid; speaker/tier/sponsor
- *   grids sit at their widest (Grid minWidth handles 4→3→2→1 drops).
- * - <=860px: agenda collapses to per-track accordions.
- * - <=780px: nav links collapse behind a menu button + dropdown panel; the
- *   venue story un-pins to a static stacked sequence; band padding drops
- *   112px → 64px.
- * - <=480px (phone artboard is a real 390px iframe): headline and countdown
- *   cells step down, satellite offsets pull inside the column, email forms
- *   stack the button under the input, stat tiles drop to 2-up, and action
- *   rows wrap — the page holds at 390px with no overflow-x.
+ * Fixture policy: two fixed days, 30 stops, fixed prices and hills. No clocks,
+ * randomness, or photos.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import {useRef, useState, type CSSProperties, type RefObject} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Token, type TokenColor} from '@astryxdesign/core/Token';
-import {
-  ArrowRightIcon,
-  BikeIcon,
-  CalendarDaysIcon,
-  CheckIcon,
-  HotelIcon,
-  MailIcon,
-  MapPinIcon,
-  MenuIcon,
-  MicIcon,
-  PlaneIcon,
-  SparklesIcon,
-  TicketIcon,
-  TrainFrontIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {ArrowLeftIcon, ArrowRightIcon, MenuIcon} from 'lucide-react';
 
-type Glyph = ComponentType<SVGProps<SVGSVGElement>>;
+// ============= FIXTURES =============
 
-// ============= BRAND ACCENT (quarantined literal) =============
-// The ONE allowed accent literal for the Interface 2026 brand (electric
-// fuchsia). Contrast math: light #A21CAF has relative luminance 0.116 →
-// 6.3:1 against white (passes AA for text and UI); dark #F0ABFC has
-// luminance 0.547 → 9.6:1 against a #1B1B1F-class dark body. Every other
-// color on the page is a design token or a color-mix() of this literal.
-const ACCENT = 'light-dark(#A21CAF, #F0ABFC)';
+type LineAt = 0 | 1 | 2;
+interface Line {
+  name: string;
+  room: string;
+  paint: string;
+  ink: string;
+}
+const LINES: Line[] = [
+  {name: 'Hands', room: 'the workshop', paint: 'var(--if-hands)', ink: '#1B1400'},
+  {name: 'Eyes', room: 'the paint hall', paint: 'var(--if-eyes)', ink: 'var(--if-eyes-ink)'},
+  {name: 'Words', room: 'the ticket office', paint: 'var(--if-words)', ink: 'var(--if-words-ink)'},
+];
 
-/** Accent tint at N% opacity — keeps all brand art on the single literal. */
-function accentMix(percent: number): string {
-  return `color-mix(in srgb, ${ACCENT} ${percent}%, transparent)`;
+interface Talk {
+  title: string;
+  who: string;
+  from: string;
+  text: string;
+  look: number;
 }
+/** One column of the map: a stop for everyone, or a choice of three. */
+interface Column {
+  time: string;
+  talks: Talk[];
+}
+const talk = (title: string, who: string, from: string, text: string, look: number): Talk => ({title, who, from, text, look});
+const LUNCH = 'Lunch';
+const DAYS: {id: string; name: string; short: string; columns: Column[]}[] = [
+  {
+    id: 'thu', name: 'Thursday 8 October', short: 'Thursday',
+    columns: [
+      {time: '9:30', talks: [talk('What a door handle knows', 'Teresa Leal', 'Hardware, Porto', 'A good handle tells you to push before you have read the sign. Teresa has made nine hundred of them and brought twelve for you to hold.', 1)]},
+      {time: '10:45', talks: [
+        talk('Buttons you can find blind', 'Ama Boateng', 'Cockpits', 'Pilots reach for the right switch in smoke. Ama shows how shape, gap, and click do the work, and what a car screen gave up.', 7),
+        talk('One pixel, nine arguments', 'Luca Ferri', 'Type and grids', 'A real thread from a real team about a single line. Luca reads all nine sides out loud, then says who was right.', 3),
+        talk('Stop saying oops', 'Ida Holm', 'Bank apps', 'Someone has just lost their rent. Ida rewrites forty error messages with you in the room, live, on paper.', 11),
+      ]},
+      {time: '11:45', talks: [
+        talk('Knobs came back', 'Ravi Nair', 'Synths and ovens', 'Every oven maker who took the knob away has put it back. Ravi has the sales figures and two of the ovens.', 5),
+        talk('Colour after dark', 'Mina Park', 'Night buses', 'Your palette was chosen at noon. Mina takes it onto a night bus and measures what is left.', 14),
+        talk('Names for things that move', 'Otto Lindqvist', 'Design systems', 'Drawer, sheet, tray, panel. Four teams, one object, and a glossary that ended a two-year fight.', 9),
+      ]},
+      {time: '12:45', talks: [talk(LUNCH, 'Sardines, or not sardines', 'The yard', 'Long tables outside if it is dry, inside the 1936 tram if it is not. Tell the kitchen what you cannot eat when you book.', 0)]},
+      {time: '14:00', talks: [
+        talk('Phones in wet hands', 'Grace Owusu', 'Fish markets', 'Ice, scales, gloves, and a payment to take. Grace tested one checkout on eleven fish stalls and threw most of it out.', 16),
+        talk('Charts for a full train', 'Paulo Neves', 'Newspapers', 'You have one hand, a small screen, and forty seconds. Paulo draws a budget that survives it.', 6),
+        talk('The shortest error', 'Yara Haddad', 'Developer tools', 'Three words can save an hour or cost one. Yara has read eleven thousand of them and kept a list.', 13),
+      ]},
+      {time: '15:00', talks: [
+        talk('Nobody swipes that way', 'Chen Wu', 'Gestures', 'Chen filmed two hundred thumbs. Very few of them do what the guidelines say, and the left-handed ones have given up.', 2),
+        talk('Motion you never notice', 'Sofia Brandt', 'Film titles', 'If someone praises the animation, it was too long. Sofia cuts one down frame by frame until nobody claps.', 8),
+        talk('Talking to a lift', 'Nils Aune', 'Voice', 'It has four words and no screen. Nils on writing for a machine that people only speak to when it is late.', 10),
+      ]},
+      {time: '16:15', talks: [talk('All of this broke once', 'Marta Reis', 'Runs the depot', 'Marta keeps ninety-year-old trams running. She ends the day with the drawer of parts that failed, and what each one taught.', 4)]},
+    ],
+  },
+  {
+    id: 'fri', name: 'Friday 9 October', short: 'Friday',
+    columns: [
+      {time: '9:30', talks: [talk('The machine that won', 'Jorge Pinto', 'Lisbon metro', 'Six ticket machines, one station, four weeks. Jorge let the queue decide, and it chose the ugliest.', 12)]},
+      {time: '10:45', talks: [
+        talk('Gloves, hooks, one thumb', 'Leila Amari', 'Prosthetics', 'Leila designs for hands that are not in the drawings. She will change how you think about a corner.', 17),
+        talk('Icons nobody agrees on', 'Tom Ashby', 'Signs', 'What does a cloud mean to you? Tom asked three thousand people and has bad news about yours.', 15),
+        talk('Right to left, properly', 'Noa Levi', 'Languages', 'It is more than turning the page round. Noa flips a real app on stage and finds what breaks.', 19),
+      ]},
+      {time: '11:45', talks: [
+        talk('A remote for my father', 'Kenji Mori', 'Television', 'Fifty-two buttons went down to five. His father uses three. Kenji on the two he argued for.', 18),
+        talk('Dark mode, the last tenth', 'Ada Nowak', 'Colour systems', 'The first nine tenths take a day. Ada covers shadows, photos, maps, and the logo nobody asked about.', 20),
+        talk('Legal text people finish', 'Rosa Vidal', 'Contracts', 'Rosa is a lawyer who counts how far people read. Her best contract is one page and it held up in court.', 21),
+      ]},
+      {time: '12:45', talks: [talk(LUNCH, 'Soup on the moving tram', 'The yard', 'The 1936 tram goes round the block while you eat. It is slow, and the soup is served in mugs for a reason.', 0)]},
+      {time: '14:00', talks: [
+        talk('Typing on glass at sea', 'Finn Dale', 'Boats', 'The floor moves, the screen is wet, and it matters. Finn on targets the size of a biscuit.', 22),
+        talk('Maps without north', 'Zuri Okeke', 'Wayfinding', 'People turn the map, so the map should turn first. Zuri rebuilt a hospital around that idea.', 23),
+        talk('Say it, then show it', 'Hugo Blanc', 'Radio', 'Hugo spent ten years explaining pictures to people who could not see them. Your alt text can do better.', 24),
+      ]},
+      {time: '15:00', talks: [
+        talk('A buzz for two cents', 'Priya Sen', 'Cheap phones', 'You do not need the good motor. Priya makes a bad one feel like a click, using only timing.', 25),
+        talk('Drawing with tables', 'Emil Sand', 'Spreadsheets', 'Emil has never opened a drawing app. He makes everything in cells, and it is annoyingly good.', 26),
+        talk('Goodbye screens', 'Anouk Roy', 'How things end', 'You planned the welcome for a month. Anouk plans the last screen, for the day someone leaves.', 27),
+      ]},
+      {time: '16:15', talks: [talk('Questions from the back', 'All 27 speakers', 'The yard', 'Everyone sits on the steps and answers what you wrote on the cards. Then somebody opens the good wine.', 28)]},
+    ],
+  },
+];
+const SPEAKERS = DAYS.flatMap((day, dayAt) => day.columns.flatMap((column, at) => column.talks.map((item, line) => ({dayAt, at, line: column.talks.length === 3 ? (line as LineAt) : null, who: item.who, title: item.title})))).filter(item => item.title !== LUNCH && !item.who.startsWith('All'));
 
-// Aurora bloom hues: the accent bent toward the blue and green TOKEN ramps
-// (no new literals — both arms are token-derived color-mixes).
-const BLOOM_COOL = `color-mix(in srgb, ${ACCENT} 55%, var(--color-text-blue, var(--color-accent)))`;
-const BLOOM_WARM = `color-mix(in srgb, ${ACCENT} 62%, var(--color-success, var(--color-accent)))`;
+type TicketId = 'both' | 'one' | 'student';
+const TICKETS: Record<TicketId, {label: string; price: number; left: number; note: string}> = {
+  both: {label: 'Both days', price: 420, left: 61, note: 'Everything, with lunch twice and the wine at the end.'},
+  one: {label: 'One day', price: 240, left: 118, note: 'The day you are looking at on the map, with lunch.'},
+  student: {label: 'Student', price: 90, left: 14, note: 'Both days. Bring anything with your name and a school on it.'},
+};
 
-// ============= DEPTH SYSTEM (shadow tiers) =============
-const SHADOW_RAISED =
-  '0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px -12px rgba(0, 0, 0, 0.18)';
-const SHADOW_FLOATING = `${SHADOW_RAISED}, 0 24px 48px -24px rgba(0, 0, 0, 0.3)`;
-const GLASS_INSET =
-  'inset 0 0 0 1px color-mix(in srgb, var(--color-border) 85%, transparent)';
+interface Start {
+  id: string;
+  name: string;
+  walk: number;
+  tram: string;
+  ride: number;
+  text: string;
+  /** Height above the river along the walk, in metres. */
+  hills: number[];
+}
+const STARTS: Start[] = [
+  {id: 'baixa', name: 'Baixa', walk: 52, tram: 'Tram 15', ride: 16, text: 'Flat the whole way, beside the river. Walk it once and have a coffee in Santos.', hills: [6, 6, 7, 8, 9, 8, 7, 9, 12, 11, 9, 10, 12]},
+  {id: 'alfama', name: 'Alfama', walk: 71, tram: 'Tram 28, then 15', ride: 34, text: 'Pretty and steep. The 28 is full after nine, so leave early or stand on the step like everyone else.', hills: [48, 40, 26, 12, 7, 6, 8, 9, 8, 10, 12, 10, 12]},
+  {id: 'graca', name: 'Graça', walk: 84, tram: 'Tram 28, then 15', ride: 41, text: 'You start on the highest hill in the city. Going is easy. Coming home is the talk nobody gave.', hills: [84, 78, 61, 44, 22, 9, 7, 8, 11, 9, 10, 11, 12]},
+  {id: 'principe', name: 'Príncipe Real', walk: 46, tram: 'Tram 25', ride: 19, text: 'Down one valley, up the next, down again. The 25 was built for exactly this.', hills: [72, 64, 41, 24, 30, 52, 58, 49, 33, 20, 12, 10, 12]},
+  {id: 'belem', name: 'Belém', walk: 38, tram: 'Tram 15', ride: 11, text: 'Flat, with the bridge over your head. Buy the custard tarts before nine or not at all.', hills: [5, 5, 6, 6, 7, 6, 8, 7, 8, 9, 10, 11, 12]},
+];
 
-/** Sticky-nav height; smooth-scroll and the pinned story allow for it. */
-const NAV_ALLOWANCE = 72;
-/** Extra scroll length the pinned venue story consumes (px, not vh — the
- * demo stage is an inline scrollport, so viewport units would lie). */
-const STORY_SCROLL = 840;
-/** Sticky offset of the story stage below the navbar. */
-const STORY_STAGE_TOP = NAV_ALLOWANCE + 12;
-
-// Grain texture: monochrome feTurbulence tile at 4% opacity (see Color
-// policy) — reads as paper in light mode and as film grain in dark mode.
-const GRAIN_URI =
-  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'180\' height=\'180\'%3E%3Cfilter id=\'g\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.8\' numOctaves=\'2\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'180\' height=\'180\' filter=\'url(%23g)\'/%3E%3C/svg%3E")';
-
-// Scoped stylesheet: aurora drift, satellite bob, the sponsor marquee,
-// button sheen sweeps, and card hover-raise need keyframes and
-// pseudo-classes that inline styles can't express. Everything is
-// transform/opacity-only and fully disabled under reduced motion.
-const SCOPE = 'cel-root';
-
-const TEMPLATE_CSS = `
-@keyframes cel-aurora-a {
-  from { transform: translate3d(-6%, -4%, 0) scale(1); }
-  to { transform: translate3d(7%, 6%, 0) scale(1.16); }
-}
-@keyframes cel-aurora-b {
-  from { transform: translate3d(5%, 3%, 0) scale(1.08); }
-  to { transform: translate3d(-6%, -5%, 0) scale(0.94); }
-}
-@keyframes cel-bob {
-  from { transform: translateY(-5px); }
-  to { transform: translateY(6px); }
-}
-@keyframes cel-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.${SCOPE} .cel-aurora { animation: cel-aurora-a 38s ease-in-out infinite alternate; }
-.${SCOPE} .cel-aurora-alt { animation: cel-aurora-b 44s ease-in-out infinite alternate; }
-.${SCOPE} .cel-bob { animation: cel-bob 7.2s ease-in-out -2.4s infinite alternate; }
-.${SCOPE} .cel-bob-2 { animation-duration: 8.4s; animation-delay: -5.1s; }
-.${SCOPE} .cel-bob-3 { animation-duration: 6.2s; animation-delay: -1.6s; }
-.${SCOPE} .cel-marquee-track {
-  display: flex;
-  width: max-content;
-  gap: var(--spacing-2);
-  animation: cel-marquee 48s linear infinite;
-}
-.${SCOPE} .cel-marquee:hover .cel-marquee-track { animation-play-state: paused; }
-.${SCOPE} .cel-btn {
-  position: relative;
-  display: inline-flex;
-  border-radius: 10px;
-  isolation: isolate;
-  transition: transform 0.18s ease;
-}
-.${SCOPE} .cel-btn:hover { transform: translateY(-1px); }
-.${SCOPE} .cel-btn:active { transform: translateY(0) scale(0.98); }
-.${SCOPE} .cel-btn .cel-sheen {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  border-radius: 10px;
-  overflow: hidden;
-}
-.${SCOPE} .cel-btn .cel-sheen::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -60%;
-  width: 55%;
-  background: linear-gradient(105deg, transparent, color-mix(in srgb, var(--color-background-body) 55%, transparent) 50%, transparent);
-  transform: translateX(-60%) skewX(-18deg);
-  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.${SCOPE} .cel-btn:hover .cel-sheen::before { transform: translateX(340%) skewX(-18deg); }
-.${SCOPE} .cel-raise { transition: transform 0.22s ease, box-shadow 0.22s ease; }
-.${SCOPE} .cel-raise:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 0 0 1px ${accentMix(45)}, ${SHADOW_FLOATING};
-}
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .cel-aurora,
-  .${SCOPE} .cel-aurora-alt,
-  .${SCOPE} .cel-bob,
-  .${SCOPE} .cel-marquee-track { animation: none; }
-  .${SCOPE} .cel-btn,
-  .${SCOPE} .cel-btn .cel-sheen::before,
-  .${SCOPE} .cel-raise { transition: none; }
-  .${SCOPE} .cel-btn:hover,
-  .${SCOPE} .cel-btn:active,
-  .${SCOPE} .cel-raise:hover { transform: none; }
-}
-`;
+const SMALL_PRINT = [
+  {title: 'If you cannot come', text: 'Full refund until 1 September. After that, give your ticket to anyone and tell us their name.'},
+  {title: 'If you cannot hear or see it', text: 'Live captions in Portuguese and English, a sign interpreter on every line, and front seats on request.'},
+  {title: 'If it is too much', text: 'The driver’s room is kept dark and quiet all day. Nobody will ask you what you do.'},
+  {title: 'If someone is unkind', text: 'Tell anyone in a yellow cap. They will act that hour, and you will not have to explain it twice.'},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Scroll container: hosts the sticky navbar and owns anchor scrolling.
-  page: {
-    position: 'relative',
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Centered content column used inside every full-bleed band.
-  column: {
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-  },
-  columnCompact: {
-    paddingInline: 'var(--spacing-4)',
-  },
-  // Layout rhythm: 112px section breath at wide, 64px compact.
-  band: {
-    position: 'relative',
-    paddingBlock: 112,
-  },
-  bandCompact: {
-    paddingBlock: 64,
-  },
-  bandMuted: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Dot-grid texture band (agenda) — hairline dots from the border token.
-  bandDots: {
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage:
-      'radial-gradient(color-mix(in srgb, var(--color-border) 75%, transparent) 1px, transparent 1px)',
-    backgroundSize: '24px 24px',
-  },
-  // ---- atmosphere layers ----
-  auroraField: {
+const theme = {
+  '--color-accent': 'light-dark(#15161A, #F5F3EC)',
+  '--color-text-accent': 'light-dark(#15161A, #F5F3EC)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #15161A)',
+  '--color-accent-muted': 'light-dark(rgba(21, 22, 26, 0.08), rgba(245, 243, 236, 0.14))',
+  '--color-neutral': 'light-dark(rgba(21, 22, 26, 0.08), rgba(245, 243, 236, 0.14))',
+  '--color-background-body': 'light-dark(#F5F3EC, #111216)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1C1E24)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1C1E24)',
+  '--color-text-primary': 'light-dark(#15161A, #F5F3EC)',
+  '--color-text-secondary': 'light-dark(#5B5B60, #A9A9AE)',
+  '--color-border': 'light-dark(rgba(21, 22, 26, 0.17), rgba(245, 243, 236, 0.18))',
+  '--text-label-size': '15px',
+  '--if-hands': 'light-dark(#FFBE0B, #FFC933)',
+  '--if-eyes': 'light-dark(#DB2F17, #FF7358)',
+  '--if-eyes-ink': 'light-dark(#FFFFFF, #2A0600)',
+  '--if-words': 'light-dark(#2150D8, #7FA5FF)',
+  '--if-words-ink': 'light-dark(#FFFFFF, #03113A)',
+  '--if-all': 'light-dark(#15161A, #F5F3EC)',
+  '--if-all-ink': 'light-dark(#F5F3EC, #15161A)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 999px)';
+const UPRIGHT = '@media (max-width: 1239px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
+  wrap: {maxWidth: 1272, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
+  top: {backgroundColor: 'var(--color-background-body)', borderBlockEndWidth: 0},
+  header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1200, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', fontSize: 20, fontWeight: 680, letterSpacing: '-0.035em'},
+  links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
+
+  // ---- hero ----
+  hero: {overflow: 'hidden', paddingBlockStart: {default: 20, [PHONE]: 10}},
+  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 360px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 14, alignItems: 'end'},
+  h1: {margin: 0, marginInlineStart: {default: -10, [PHONE]: -4}, color: 'inherit', fontSize: {default: 'clamp(150px, 14.2vw, 204px)', [STACK]: 'clamp(82px, 21.500vw, 170px)'}, lineHeight: 0.86, fontWeight: 660, letterSpacing: '-0.078em'},
+  when: {margin: 0, color: 'inherit', fontSize: {default: 27, [PHONE]: 24}, lineHeight: 1.18, fontWeight: 620, letterSpacing: '-0.035em'},
+  lede: {margin: 0, marginBlockStart: 8, fontSize: 17, lineHeight: '26px', textWrap: 'pretty', maxWidth: 520},
+  bar: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 32, rowGap: 16, marginBlockStart: {default: 36, [PHONE]: 26}},
+  legend: {display: 'flex', flexWrap: 'wrap', columnGap: 26, rowGap: 4},
+  legendItem: {display: 'flex', alignItems: 'center', gap: 9},
+  swatch: {width: 26, height: 10, borderRadius: 5, flexShrink: 0},
+  strong: {fontWeight: 650},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  // ---- the map, across ----
+  map: {position: 'relative', width: 1200, height: 464, marginBlockStart: 20},
+  rails: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, overflow: 'visible', pointerEvents: 'none'},
+  route: {transitionProperty: 'd', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0, 0.2, 1)'},
+  tram: {transitionProperty: 'transform', transitionDuration: {default: '700ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.45, 0, 0.2, 1)'},
+  time: {position: 'absolute', insetBlockStart: 0, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  stop: {
     position: 'absolute',
-    inset: 0,
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
-  grain: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: GRAIN_URI,
-    backgroundSize: '180px 180px',
-    opacity: 0.04,
-    pointerEvents: 'none',
-  },
-  // ---- sticky navbar (transparent → tinted blur after 24px) ----
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 30,
-    backgroundColor: 'transparent',
-    borderBottom: '1px solid transparent',
-    transition:
-      'background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease',
-  },
-  navBarScrolled: {
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(14px) saturate(1.3)',
-    WebkitBackdropFilter: 'blur(14px) saturate(1.3)',
-    borderBottom: '1px solid var(--color-border)',
-    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-  },
-  navInner: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 64,
-    transition: 'min-height 0.25s ease',
-  },
-  navInnerScrolled: {
-    minHeight: 52,
-  },
-  brandTile: {
-    width: 34,
-    height: 34,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    background: `linear-gradient(135deg, ${ACCENT}, ${accentMix(55)})`,
-    color: 'var(--color-background-body)',
-    boxShadow: SHADOW_RAISED,
-  },
-  navLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // 40px icon-only button (Astryx Button caps at 36px tap height).
-  iconButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
+    display: 'block',
     padding: 0,
-    flexShrink: 0,
-    color: 'var(--color-text-primary)',
-  },
-  // Dropdown panel behind the compact-nav menu button.
-  navMenu: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 'var(--spacing-4)',
-    left: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-3)',
-    zIndex: 40,
-  },
-  navMenuLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 8,
-    borderRadius: 8,
-    border: 'none',
+    paddingBlockStart: 40,
+    borderWidth: 0,
+    borderRadius: 6,
     backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
-  },
-  // ---- hero (product theater) ----
-  hero: {
-    position: 'relative',
-    overflow: 'hidden',
-    backgroundColor: accentMix(6),
-  },
-  heroSplit: {
-    position: 'relative',
-    zIndex: 1,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-8)',
-    paddingBlock: 96,
-  },
-  heroSplitStacked: {
-    flexDirection: 'column',
-    gap: 'var(--spacing-7)',
-    paddingBlock: 64,
-  },
-  heroCopy: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    textAlign: 'left',
-    gap: 'var(--spacing-5)',
-  },
-  heroCopyStacked: {
-    alignItems: 'center',
-    textAlign: 'center',
-  },
-  heroHeadline: {
-    fontWeight: 750,
-    lineHeight: 1.03,
-    letterSpacing: '-0.028em',
-    margin: 0,
-    maxWidth: 680,
-  },
-  // Gradient ink on the hero key phrase (accent → cool bloom → accent).
-  heroInk: {
-    backgroundImage: `linear-gradient(94deg, ${ACCENT} 5%, ${BLOOM_COOL} 55%, ${ACCENT} 100%)`,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    color: 'transparent',
-  },
-  heroSubcopy: {
-    fontSize: 17,
-    lineHeight: 1.55,
-    color: 'var(--color-text-secondary)',
-    maxWidth: '56ch',
-    margin: 0,
-  },
-  // ---- countdown ----
-  countdownRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  countdownCell: {
-    minWidth: 78,
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 12,
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 80%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 2,
-    boxSizing: 'border-box',
-  },
-  countdownCellPhone: {
-    minWidth: 64,
-    padding: 'var(--spacing-1) var(--spacing-2)',
-  },
-  countdownNumber: {
-    fontSize: 30,
-    fontWeight: 750,
-    lineHeight: 1.1,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  countdownNumberPhone: {
-    fontSize: 22,
-  },
-  countdownLabel: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  // ---- hero pass theater ----
-  theaterStage: {
-    position: 'relative',
-    flex: '0 0 400px',
-    minWidth: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    perspective: 1200,
-  },
-  theaterStageStacked: {
-    flex: '0 0 auto',
-    width: '100%',
-    paddingBlock: 'var(--spacing-4)',
-  },
-  theaterRings: {
-    position: 'absolute',
-    inset: -40,
-    width: 'calc(100% + 80px)',
-    height: 'calc(100% + 80px)',
-    pointerEvents: 'none',
-  },
-  passParallax: {
-    position: 'relative',
-    transform:
-      'rotateZ(-2deg) rotateY(calc(var(--cel-px, 0) * 5deg)) rotateX(calc(var(--cel-py, 0) * -4deg))',
-    transformStyle: 'preserve-3d',
-    transition: 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  passCard: {
-    position: 'relative',
-    width: 316,
-    maxWidth: '100%',
-    borderRadius: 20,
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_FLOATING}`,
-    overflow: 'hidden',
-    boxSizing: 'border-box',
-  },
-  passHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    backgroundImage: `linear-gradient(120deg, ${accentMix(30)}, ${accentMix(8)} 70%)`,
-  },
-  passBody: {
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  passMonogram: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
+    color: 'inherit',
+    font: 'inherit',
     fontSize: 16,
-    fontWeight: 800,
-    color: ACCENT,
-    backgroundColor: accentMix(12),
-    boxShadow: `inset 0 0 0 1px ${accentMix(35)}`,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineStyle: 'solid',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 4,
   },
-  passRule: {
-    height: 1,
-    backgroundImage:
-      'repeating-linear-gradient(90deg, var(--color-border) 0 6px, transparent 6px 12px)',
-  },
-  passFoot: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Satellite mini-cards: glass chips orbiting the pass.
-  satellite: {
-    position: 'absolute',
-    zIndex: 2,
-    borderRadius: 14,
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 88%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_FLOATING}`,
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    transition: 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  meterTrack: {
-    width: 128,
-    height: 5,
-    borderRadius: 999,
-    backgroundColor: accentMix(15),
-    overflow: 'hidden',
-  },
-  meterFill: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: ACCENT,
-    transformOrigin: 'left center',
-    transform: 'scaleX(0.77)',
-  },
-  clusterDisc: {
-    width: 26,
-    height: 26,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 10,
-    fontWeight: 800,
-    color: ACCENT,
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: `inset 0 0 0 1.5px ${accentMix(40)}`,
-  },
-  // ---- section intros ----
-  eyebrow: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-    paddingInline: 10,
-    paddingBlock: 4,
-    borderRadius: 999,
-    backgroundColor: accentMix(9),
-    boxShadow: `inset 0 0 0 1px ${accentMix(25)}`,
-  },
-  sectionTitle: {
-    fontSize: 38,
-    fontWeight: 700,
-    lineHeight: 1.08,
-    letterSpacing: '-0.022em',
-    margin: 0,
-  },
-  sectionTitleCompact: {
-    fontSize: 30,
-  },
+  stopTitle: {display: 'block', fontWeight: 620, letterSpacing: '-0.015em', textDecorationLine: {default: 'none', ':is(button:hover > *)': 'underline'}, textDecorationThickness: 2, textUnderlineOffset: 3},
+  stopWho: {display: 'block', color: 'var(--color-text-secondary)', fontSize: 15},
+  stopOff: {color: 'var(--color-text-secondary)'},
+  stopTitleOff: {fontWeight: 500},
+
+  // ---- the map, down ----
+  mapDown: {position: 'relative', marginBlockStart: 24, marginBlockEnd: 36},
+  row: {position: 'absolute', insetInlineStart: 86, insetInlineEnd: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingBlockStart: 0, fontSize: 18, lineHeight: '23px'},
+  rowText: {display: 'block', gridRow: '1 / 3', gridColumn: 2, alignSelf: 'center', color: 'var(--color-text-secondary)', fontSize: 17, lineHeight: '23px', textWrap: 'pretty'},
+  rowWide: {display: 'grid', gridTemplateColumns: '290px minmax(0, 1fr)', alignContent: 'center', columnGap: 28},
+
+  // ---- the stop ----
+  here: {overflow: 'hidden', transitionProperty: 'background-color', transitionDuration: '400ms'},
+  hereIn: {display: 'grid', gridTemplateColumns: {default: '264px minmax(0, 1fr) auto', [STACK]: '200px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: {default: 56, [STACK]: 32}, rowGap: 16, alignItems: 'end'},
+  bust: {display: 'block', width: {default: '100%', [PHONE]: 190}, height: 'auto', marginBlockStart: {default: 40, [PHONE]: 26}, order: {default: 0, [PHONE]: 2}},
+  hereText: {paddingBlock: {default: 56, [PHONE]: 32}, paddingBlockEnd: {default: 56, [PHONE]: 0}, alignSelf: 'center'},
+  hereTitle: {margin: 0, marginBlock: 6, color: 'inherit', fontSize: {default: 56, [PHONE]: 39}, lineHeight: 1, fontWeight: 620, letterSpacing: '-0.057em', textWrap: 'balance'},
+  hereBody: {margin: 0, marginBlockStart: 14, color: 'inherit', fontSize: 19, lineHeight: '29px', maxWidth: 580, minHeight: {default: 87, [PHONE]: 145}, textWrap: 'pretty'},
+  hereNav: {display: 'flex', gap: 8, paddingBlockEnd: {default: 56, [PHONE]: 32}, gridColumn: {default: 'auto', [STACK]: '1 / -1'}, order: {default: 0, [PHONE]: 1}},
+  sum: {paddingBlock: 18, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+
+  // ---- shared ----
+  section: {paddingBlockStart: {default: 120, [PHONE]: 80}},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 64, [PHONE]: 42}, lineHeight: 0.98, fontWeight: 630, letterSpacing: '-0.06em', textWrap: 'balance'},
+  sub: {margin: 0, marginBlockStart: 16, color: 'var(--color-text-secondary)', fontSize: 18, lineHeight: '28px', maxWidth: 480, textWrap: 'pretty'},
+
   // ---- speakers ----
-  speakerCard: {
-    borderRadius: 16,
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    boxSizing: 'border-box',
-  },
-  speakerArt: {
-    height: 92,
-    display: 'flex',
-    alignItems: 'flex-end',
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  speakerArtKeynote: {
-    height: 116,
-  },
-  speakerMonogram: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 16,
-    fontWeight: 800,
-    color: ACCENT,
-    backgroundColor: 'var(--color-background-body)',
-    border: `1px solid ${accentMix(35)}`,
-    boxShadow: SHADOW_RAISED,
-  },
-  speakerBody: {
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    flex: 1,
-  },
-  // ---- agenda ----
-  agendaGrid: {
-    display: 'grid',
-    gridTemplateColumns: '84px repeat(3, 1fr)',
-    gap: 'var(--spacing-2)',
-    alignItems: 'stretch',
-  },
-  agendaTime: {
-    fontSize: 12,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    paddingTop: 10,
-  },
-  agendaCell: {
-    borderRadius: 10,
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: GLASS_INSET,
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    boxSizing: 'border-box',
-  },
-  agendaShared: {
-    gridColumn: '2 / -1',
-    backgroundColor: accentMix(8),
-    boxShadow: `inset 0 0 0 1px ${accentMix(25)}`,
-  },
-  // ---- tickets ----
-  tierWrap: {
-    borderRadius: 'var(--radius-container, 16px)',
-    boxShadow: SHADOW_RAISED,
-    height: '100%',
-    boxSizing: 'border-box',
-  },
-  tierWrapFeatured: {
-    boxShadow: `0 0 0 1px ${ACCENT}, ${SHADOW_FLOATING}`,
-  },
-  tierPrice: {
-    fontSize: 36,
-    fontWeight: 750,
-    lineHeight: 1.1,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  tierPriceStruck: {
-    textDecoration: 'line-through',
-    color: 'var(--color-text-secondary)',
-  },
-  checkGlyph: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    marginTop: 2,
-    color: 'var(--color-success, light-dark(#1E8E3E, #6DD58C))',
-  },
-  // ---- venue scroll story ----
-  storyStage: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    alignItems: 'stretch',
-  },
-  storyStageStacked: {
-    flexDirection: 'column',
-  },
-  storyRail: {
-    position: 'relative',
-    flex: '0 0 340px',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    paddingLeft: 22,
-  },
-  storyRailStacked: {
-    flex: '1 1 auto',
-  },
-  railTrack: {
-    position: 'absolute',
-    left: 6,
-    top: 10,
-    bottom: 10,
-    width: 2,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-border)',
-  },
-  railFill: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 999,
-    backgroundColor: ACCENT,
-    transformOrigin: 'top center',
-    transition: 'transform 0.2s linear',
-  },
-  stepButton: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-    textAlign: 'left',
-    border: 'none',
-    cursor: 'pointer',
-    borderRadius: 14,
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-primary)',
-    transition: 'background-color 0.25s ease, box-shadow 0.25s ease',
-  },
-  stepButtonActive: {
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 85%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-  },
-  stepIndex: {
-    fontSize: 24,
-    fontWeight: 750,
-    lineHeight: 1,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-disabled, var(--color-text-secondary))',
-    transition: 'color 0.25s ease',
-    minWidth: 30,
-  },
-  stepIndexActive: {
-    color: ACCENT,
-  },
-  mapFrame: {
-    flex: '1 1 0',
-    minWidth: 0,
-    borderRadius: 16,
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_FLOATING}`,
-    overflow: 'hidden',
-    alignSelf: 'center',
-    width: '100%',
-  },
-  travelGlyph: {
-    width: 36,
-    height: 36,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    backgroundColor: accentMix(12),
-    color: ACCENT,
-  },
-  // ---- sponsors ----
-  sponsorTile: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2)',
-    borderRadius: 12,
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-    paddingInline: 'var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  sponsorMonogram: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    fontWeight: 800,
-    color: ACCENT,
-    backgroundColor: accentMix(12),
-    flexShrink: 0,
-  },
-  marquee: {
-    overflow: 'hidden',
-    WebkitMaskImage:
-      'linear-gradient(90deg, transparent, black 8%, black 92%, transparent)',
-    maskImage:
-      'linear-gradient(90deg, transparent, black 8%, black 92%, transparent)',
-  },
-  // ---- past edition (scheme-locked dark band) ----
-  darkBand: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-  },
-  spotlight: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-    background: `radial-gradient(560px circle at var(--cel-mx, 70%) var(--cel-my, 20%), ${accentMix(14)}, transparent 65%)`,
-  },
-  glassCard: {
-    borderRadius: 16,
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 55%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-    padding: 'var(--spacing-4)',
-    boxSizing: 'border-box',
-    height: '100%',
-  },
-  statNumber: {
-    fontSize: 44,
-    fontWeight: 750,
-    lineHeight: 1.05,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-    color: ACCENT,
-  },
-  statNumberPhone: {
-    fontSize: 30,
-  },
-  collageTile: {
-    position: 'relative',
-    borderRadius: 12,
-    overflow: 'hidden',
-    boxShadow: GLASS_INSET,
-    minHeight: 120,
-    display: 'flex',
-    alignItems: 'flex-end',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  collageCaption: {
-    margin: 'var(--spacing-2)',
-    paddingInline: 8,
-    paddingBlock: 3,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 82%, transparent)',
-    boxShadow: GLASS_INSET,
-  },
-  // ---- forms ----
-  emailRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    width: '100%',
-    maxWidth: 440,
-  },
-  emailRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    maxWidth: 'none',
-  },
-  emailInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  emailError: {
-    fontSize: 13,
-    margin: 0,
-    color: 'var(--color-error, light-dark(#B3261E, #F2B8B5))',
-  },
-  successDisc: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: accentMix(14),
-    color: ACCENT,
-  },
-  // ---- newsletter (floating card that crosses into the footer) ----
-  newsBand: {
-    position: 'relative',
-    zIndex: 2,
-    paddingTop: 112,
-    paddingBottom: 0,
-  },
-  newsBandCompact: {
-    paddingTop: 64,
-  },
-  newsCardWrap: {
-    borderRadius: 'var(--radius-container, 16px)',
-    boxShadow: SHADOW_FLOATING,
-    backgroundColor: 'var(--color-background-card)',
-    marginBottom: -76,
-  },
-  // ---- footer ----
-  footer: {
-    borderTop: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  footerLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: 32,
+  names: {margin: 0, marginBlockStart: {default: 36, [PHONE]: 24}, padding: 0, listStyle: 'none', display: 'flex', flexWrap: 'wrap', columnGap: {default: 26, [PHONE]: 16}, rowGap: {default: 10, [PHONE]: 6}},
+  name: {
     padding: 0,
-    border: 'none',
+    borderWidth: 0,
     backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    fontSize: {default: 46, [STACK]: 38, [PHONE]: 27},
+    lineHeight: 1.24,
+    fontWeight: 580,
+    letterSpacing: '-0.052em',
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
-    fontSize: 14,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'left',
+    backgroundImage: 'linear-gradient(var(--line), var(--line))',
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: {default: '0 94%', [PHONE]: '0 100%'},
+    backgroundSize: {default: '100% 6px', [PHONE]: '100% 4px', ':hover': '100% 88%'},
+    transitionProperty: 'background-size, color',
+    transitionDuration: {default: '200ms', [REDUCED]: '0ms'},
+    outlineStyle: 'solid',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 3,
   },
-  mono: {
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 13,
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
-};
+  nameInk: {color: {default: 'inherit', ':hover': 'var(--line-ink)'}},
 
-// ============= DATA =============
-// Deterministic fixtures for the fictional Interface 2026 conference.
-// No Date.now, no randomness, no network assets, no real logos.
+  // ---- ticket ----
+  buy: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 400px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 88, rowGap: 40, alignItems: 'center', marginBlockStart: {default: 44, [PHONE]: 28}},
+  form: {display: 'grid', gap: 18},
+  cta: {height: 48, paddingInline: 24, fontSize: 17},
+  ticket: {position: 'relative', borderRadius: 10, backgroundColor: '#FFBE0B', color: '#1B1400', transitionProperty: 'transform', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 1.4, 0.4, 1)', transform: 'rotate(-1.500deg)', maskImage: 'radial-gradient(circle 9px at 0 50%, transparent 98%, #000 100%), radial-gradient(circle 9px at 100% 50%, transparent 98%, #000 100%)', maskSize: '51% 27px', maskPosition: '0 0, 100% 0', maskRepeat: 'repeat-y'},
+  ticketPunched: {transform: 'rotate(1.200deg)'},
+  ticketTop: {display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, paddingInline: {default: 40, [PHONE]: 26}, paddingBlockStart: {default: 30, [PHONE]: 22}},
+  ticketName: {paddingInline: {default: 40, [PHONE]: 26}, fontSize: {default: 68, [PHONE]: 42}, lineHeight: 1.05, fontWeight: 640, letterSpacing: '-0.062em', marginBlockStart: {default: 18, [PHONE]: 12}, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  ticketRoute: {display: 'block', width: '100%', height: 'auto', marginBlock: {default: 14, [PHONE]: 8}},
+  ticketFoot: {display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: 16, marginInline: {default: 40, [PHONE]: 26}, paddingBlock: {default: '16px 26px', [PHONE]: '12px 20px'}, borderBlockStartWidth: 2, borderBlockStartStyle: 'dashed', borderBlockStartColor: 'rgba(27, 20, 0, 0.4)'},
+  ticketPrice: {fontSize: {default: 46, [PHONE]: 34}, lineHeight: 1, fontWeight: 640, letterSpacing: '-0.055em', fontVariantNumeric: 'tabular-nums'},
+  ticketLong: {fontSize: {default: 42, [PHONE]: 22}, lineHeight: {default: '71px', [PHONE]: '44px'}},
+  punch: {position: 'absolute', insetInlineEnd: {default: 214, [PHONE]: 26}, insetBlockEnd: {default: 32, [PHONE]: 'auto'}, insetBlockStart: {default: 'auto', [PHONE]: 56}, width: {default: 40, [PHONE]: 28}, height: {default: 40, [PHONE]: 28}, borderRadius: 20, backgroundColor: 'var(--color-background-body)'},
 
-const BRAND = {
-  name: 'Interface',
-  year: '2026',
-  dates: 'Oct 8–9, 2026',
-  city: 'Lisbon, Portugal',
-  venueShort: 'Pátio da Luz, Belém',
-};
+  // ---- hills ----
+  hills: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 500px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 24, alignItems: 'end'},
+  starts: {display: 'flex', flexWrap: 'wrap', gap: 4, marginInlineStart: -12, marginBlockStart: 24},
+  hillText: {margin: 0, fontSize: 18, lineHeight: '28px', minHeight: {default: 56, [PHONE]: 84}, textWrap: 'pretty'},
+  pair: {display: 'flex', gap: 44, marginBlockStart: 14},
+  big: {fontSize: 44, lineHeight: 1.05, fontWeight: 620, letterSpacing: '-0.055em', fontVariantNumeric: 'tabular-nums'},
+  hillArt: {display: 'block', width: '100%', height: {default: 350, [PHONE]: 270}, marginBlockStart: {default: 0, [PHONE]: 12}, overflow: 'visible'},
+  hillPath: {transitionProperty: 'd', transitionDuration: {default: '520ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0, 0.2, 1)'},
 
-/** Countdown fixture: 86d 04:12:33 until doors, ticked by setInterval. */
-const COUNTDOWN_START_SECONDS = 86 * 86400 + 4 * 3600 + 12 * 60 + 33;
+  // ---- small print ----
+  print: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [STACK]: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 28, paddingBlockStart: 28, borderBlockStartWidth: 2, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-text-primary)'},
+  printTitle: {margin: 0, marginBlockEnd: 4, color: 'inherit', fontSize: 19, lineHeight: '26px', fontWeight: 640, letterSpacing: '-0.025em'},
+  printText: {margin: 0, color: 'var(--color-text-secondary)', fontSize: 17, lineHeight: '26px', textWrap: 'pretty'},
+  footer: {marginBlockStart: {default: 104, [PHONE]: 72}},
+  strips: {display: 'grid', height: 36, gridTemplateRows: 'repeat(3, minmax(0, 1fr))'},
+  footIn: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16, paddingBlock: 36, color: 'var(--color-text-secondary)', fontSize: 16},
+  footLinks: {display: 'flex', flexWrap: 'wrap', columnGap: 20},
+  footLink: {color: 'inherit', textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 3},
+});
 
-type SectionId = 'speakers' | 'agenda' | 'tickets' | 'venue' | 'sponsors';
+// ============= DRAWING THE ROUTE =============
 
-const NAV_ANCHORS: readonly {id: SectionId; label: string}[] = [
-  {id: 'speakers', label: 'Speakers'},
-  {id: 'agenda', label: 'Agenda'},
-  {id: 'tickets', label: 'Tickets'},
-  {id: 'venue', label: 'Venue'},
-  {id: 'sponsors', label: 'Sponsors'},
-];
-
-/** Hero pass mock fixture (invented attendee; deterministic). */
-const PASS = {
-  holder: 'Rita Carvalho',
-  initials: 'RC',
-  role: 'Product Engineer · Porto',
-  tier: 'Regular · both days + workshops',
-  code: 'LIS-2026-0463',
-};
-
-/** Deterministic 9×9 QR-ish schematic pattern for the pass (no random). */
-const QR_CELLS: readonly boolean[] = Array.from(
-  {length: 81},
-  (_, index) => ((index * 7 + 3) % 11) % 3 === 0,
-);
-
-interface Speaker {
-  id: string;
-  name: string;
-  initials: string;
-  role: string;
-  company: string;
-  talk: string;
-  isKeynote?: boolean;
-  /** Gradient recipe for the card art — angle + two accent-mix strengths. */
-  angle: number;
-  mixA: number;
-  mixB: number;
-}
-
-const SPEAKERS: readonly Speaker[] = [
-  {
-    id: 'voss',
-    name: 'Mara Voss',
-    initials: 'MV',
-    role: 'Principal Engineer',
-    company: 'Fjord Systems',
-    talk: 'Opening keynote — The interface is the product',
-    isKeynote: true,
-    angle: 135,
-    mixA: 38,
-    mixB: 10,
-  },
-  {
-    id: 'ferreira',
-    name: 'Diego Ferreira',
-    initials: 'DF',
-    role: 'CTO',
-    company: 'Saltpan',
-    talk: 'Local-first sync, two years in production',
-    angle: 160,
-    mixA: 30,
-    mixB: 8,
-  },
-  {
-    id: 'raman',
-    name: 'Priya Raman',
-    initials: 'PR',
-    role: 'Staff Engineer',
-    company: 'Loomworks',
-    talk: 'Profiling the paint pipeline',
-    angle: 110,
-    mixA: 26,
-    mixB: 12,
-  },
-  {
-    id: 'lindqvist',
-    name: 'Tove Lindqvist',
-    initials: 'TL',
-    role: 'Accessibility Lead',
-    company: 'Brightline',
-    talk: 'Motion without motion sickness',
-    angle: 145,
-    mixA: 34,
-    mixB: 6,
-  },
-  {
-    id: 'diallo',
-    name: 'Amara Diallo',
-    initials: 'AD',
-    role: 'Founding Engineer',
-    company: 'Quill & Co',
-    talk: 'Typography is an API',
-    angle: 120,
-    mixA: 22,
-    mixB: 10,
-  },
-  {
-    id: 'mori',
-    name: 'Kenji Mori',
-    initials: 'KM',
-    role: 'Platform Lead',
-    company: 'Orbital',
-    talk: 'Rendering at the edge, 12 regions deep',
-    angle: 155,
-    mixA: 28,
-    mixB: 14,
-  },
-  {
-    id: 'almeida',
-    name: 'Sofia Almeida',
-    initials: 'SA',
-    role: 'Head of Design',
-    company: 'Ondagrid',
-    talk: 'Prototypes that survive contact with users',
-    angle: 100,
-    mixA: 32,
-    mixB: 8,
-  },
-  {
-    id: 'beck',
-    name: 'Jonas Beck',
-    initials: 'JB',
-    role: 'Design Engineer',
-    company: 'Tessel',
-    talk: 'Closing keynote — Design tokens at 60fps',
-    isKeynote: true,
-    angle: 140,
-    mixA: 40,
-    mixB: 12,
-  },
-];
-
-interface Track {
-  id: string;
-  name: string;
-  color: TokenColor;
-}
-
-const TRACKS: readonly Track[] = [
-  {id: 'main', name: 'Main Stage', color: 'purple'},
-  {id: 'systems', name: 'Systems', color: 'teal'},
-  {id: 'workshops', name: 'Workshops', color: 'orange'},
-];
-
-interface AgendaSession {
-  title: string;
-  speaker?: string;
-}
-
-interface AgendaSlot {
-  id: string;
-  time: string;
-  /** Present on all-attendee moments (keynotes, breaks, socials). */
-  shared?: AgendaSession;
-  /** Present on parallel slots — one session per track, TRACKS order. */
-  tracks?: readonly [AgendaSession, AgendaSession, AgendaSession];
-}
-
-interface AgendaDay {
-  id: 'day1' | 'day2';
-  label: string;
-  slots: readonly AgendaSlot[];
-}
-
-const AGENDA: readonly AgendaDay[] = [
-  {
-    id: 'day1',
-    label: 'Day 1 · Wed Oct 8',
-    slots: [
-      {
-        id: 'd1-doors',
-        time: '08:30',
-        shared: {title: 'Registration, coffee & pastéis de nata'},
-      },
-      {
-        id: 'd1-keynote',
-        time: '09:30',
-        shared: {
-          title: 'Opening keynote — The interface is the product',
-          speaker: 'Mara Voss',
-        },
-      },
-      {
-        id: 'd1-am',
-        time: '10:45',
-        tracks: [
-          {
-            title: 'Prototypes that survive contact with users',
-            speaker: 'Sofia Almeida',
-          },
-          {title: 'Profiling the paint pipeline', speaker: 'Priya Raman'},
-          {
-            title: 'Hands-on: interaction audits in 90 minutes',
-            speaker: 'Tove Lindqvist',
-          },
-        ],
-      },
-      {
-        id: 'd1-lunch',
-        time: '12:15',
-        shared: {title: 'Lunch — rooftop terrace'},
-      },
-      {
-        id: 'd1-pm1',
-        time: '13:30',
-        tracks: [
-          {title: 'Typography is an API', speaker: 'Amara Diallo'},
-          {
-            title: 'Local-first sync, two years in production',
-            speaker: 'Diego Ferreira',
-          },
-          {title: 'Build a token pipeline, end to end', speaker: 'Jonas Beck'},
-        ],
-      },
-      {
-        id: 'd1-pm2',
-        time: '15:15',
-        tracks: [
-          {
-            title: 'Panel — Small teams, sharp tools',
-            speaker: 'Almeida · Diallo · Ferreira',
-          },
-          {
-            title: 'Rendering at the edge, 12 regions deep',
-            speaker: 'Kenji Mori',
-          },
-          {title: 'Speaker office hours (drop in)'},
-        ],
-      },
-      {
-        id: 'd1-lightning',
-        time: '17:00',
-        shared: {title: 'Lightning talks — six talks, five minutes each'},
-      },
-      {
-        id: 'd1-social',
-        time: '18:30',
-        shared: {title: 'Sunset social — Miradouro de Santa Catarina'},
-      },
-    ],
-  },
-  {
-    id: 'day2',
-    label: 'Day 2 · Thu Oct 9',
-    slots: [
-      {id: 'd2-doors', time: '09:00', shared: {title: 'Doors & coffee'}},
-      {
-        id: 'd2-am1',
-        time: '09:45',
-        tracks: [
-          {title: 'Motion without motion sickness', speaker: 'Tove Lindqvist'},
-          {
-            title: 'Streaming UI over unreliable networks',
-            speaker: 'Diego Ferreira',
-          },
-          {
-            title: 'Hands-on: performance profiling clinic',
-            speaker: 'Priya Raman',
-          },
-        ],
-      },
-      {
-        id: 'd2-am2',
-        time: '11:30',
-        tracks: [
-          {title: 'Interfaces for agents and humans', speaker: 'Kenji Mori'},
-          {title: 'Undo as an architecture', speaker: 'Amara Diallo'},
-          {
-            title: 'Design–engineering pairing lab',
-            speaker: 'Sofia Almeida',
-          },
-        ],
-      },
-      {
-        id: 'd2-lunch',
-        time: '13:00',
-        shared: {title: 'Lunch — food-truck yard'},
-      },
-      {
-        id: 'd2-pm',
-        time: '14:15',
-        tracks: [
-          {title: 'The craft AMA — open Q&A with speakers'},
-          {title: 'Perf budgets that actually stick', speaker: 'Priya Raman'},
-          {
-            title: 'Ship a micro-interaction before 16:00',
-            speaker: 'Jonas Beck',
-          },
-        ],
-      },
-      {
-        id: 'd2-keynote',
-        time: '16:00',
-        shared: {
-          title: 'Closing keynote — Design tokens at 60fps',
-          speaker: 'Jonas Beck',
-        },
-      },
-      {
-        id: 'd2-close',
-        time: '17:30',
-        shared: {title: 'Closing remarks & a farewell porto tónico'},
-      },
-    ],
-  },
-];
-
-interface TicketTier {
-  id: string;
-  name: string;
-  price: string;
-  priceNote: string;
-  strikeNote?: string;
-  isSoldOut?: boolean;
-  isFeatured?: boolean;
-  seatsSold: number;
-  seatsTotal: number;
-  seatsNoun: string;
-  features: readonly string[];
-  cta: string;
-}
-
-const TIERS: readonly TicketTier[] = [
-  {
-    id: 'early',
-    name: 'Early bird',
-    price: '€420',
-    priceNote: 'per person · sold Mar–May',
-    isSoldOut: true,
-    seatsSold: 150,
-    seatsTotal: 150,
-    seatsNoun: 'seats',
-    features: [
-      'All talks, both days',
-      'Workshop track access',
-      'Lunch + specialty coffee cart',
-      'Talk video library after the event',
-    ],
-    cta: 'Sold out',
-  },
-  {
-    id: 'regular',
-    name: 'Regular',
-    price: '€560',
-    priceNote: 'per person · until Sep 26',
-    isFeatured: true,
-    seatsSold: 463,
-    seatsTotal: 600,
-    seatsNoun: 'seats',
-    features: [
-      'All talks + workshop track',
-      'Lunch both days + coffee cart',
-      'Video library + speaker slides',
-      'Sunset social on Day 1',
-      'Lightning-talk open mic entry',
-    ],
-    cta: 'Get a Regular ticket',
-  },
-  {
-    id: 'team',
-    name: 'Team pack',
-    price: '€2,240',
-    priceNote: 'five seats · €448 per seat',
-    strikeNote: 'Save €560 vs five Regular',
-    seatsSold: 28,
-    seatsTotal: 40,
-    seatsNoun: 'packs',
-    features: [
-      '5 × everything in Regular',
-      'Swap attendee names until Sep 25',
-      'Invoice billing (EU VAT handled)',
-      'Reserved table at the sunset social',
-    ],
-    cta: 'Get a Team pack',
-  },
-];
-
-const VENUE = {
-  name: 'Pátio da Luz',
-  address: 'Av. da Índia 122 · Belém, Lisbon',
-  blurb:
-    'A converted riverside warehouse ten minutes from the Jerónimos ' +
-    'cloisters: one main hall, two track rooms, and a rooftop terrace ' +
-    'over the Tejo where lunch is served both days.',
-};
-
-const TRAVEL_NOTES: readonly {
-  id: string;
-  icon: Glyph;
-  title: string;
-  copy: string;
-}[] = [
-  {
-    id: 'air',
-    icon: PlaneIcon,
-    title: 'From LIS airport',
-    copy: 'Metro red line to Cais do Sodré, then Tram 15E — about 40 minutes door to door.',
-  },
-  {
-    id: 'tram',
-    icon: TrainFrontIcon,
-    title: 'Tram 15E · stop “Belém”',
-    copy: 'The stop is 300 m from the venue doors. Trams run every 10 minutes until midnight.',
-  },
-  {
-    id: 'stay',
-    icon: HotelIcon,
-    title: 'Where to stay',
-    copy: 'Partner rates at three hotels in Belém and Alcântara — the booking code is in your ticket email.',
-  },
-  {
-    id: 'bike',
-    icon: BikeIcon,
-    title: 'By bike',
-    copy: 'The riverside cycle path passes the front door; racks and a lock-loan desk are inside the gate.',
-  },
-];
-
-interface SponsorTierGroup {
-  id: string;
-  label: string;
-  tileHeight: number;
-  monogramSize: number;
-  minWidth: number;
-  sponsors: readonly {id: string; name: string; monogram: string}[];
-}
-
-const SPONSOR_TIERS: readonly SponsorTierGroup[] = [
-  {
-    id: 'platinum',
-    label: 'Platinum',
-    tileHeight: 84,
-    monogramSize: 40,
-    minWidth: 220,
-    sponsors: [
-      {id: 'fjord', name: 'Fjord Systems', monogram: 'FS'},
-      {id: 'ondagrid', name: 'Ondagrid', monogram: 'OG'},
-      {id: 'tessel', name: 'Tessel', monogram: 'TS'},
-    ],
-  },
-  {
-    id: 'gold',
-    label: 'Gold',
-    tileHeight: 64,
-    monogramSize: 30,
-    minWidth: 170,
-    sponsors: [
-      {id: 'saltpan', name: 'Saltpan', monogram: 'SP'},
-      {id: 'loomworks', name: 'Loomworks', monogram: 'LW'},
-      {id: 'brightline', name: 'Brightline', monogram: 'BL'},
-      {id: 'orbital', name: 'Orbital', monogram: 'OR'},
-    ],
-  },
-  {
-    id: 'community',
-    label: 'Community',
-    tileHeight: 52,
-    monogramSize: 24,
-    minWidth: 150,
-    sponsors: [
-      {id: 'quill', name: 'Quill & Co', monogram: 'Q'},
-      {id: 'hexbyte', name: 'Hexbyte', monogram: 'HX'},
-      {id: 'polaris', name: 'Polaris', monogram: 'PL'},
-      {id: 'rua', name: 'Rua Studio', monogram: 'RS'},
-      {id: 'norte', name: 'Norte Café', monogram: 'NC'},
-      {id: 'ddl', name: 'Devs de Lisboa', monogram: 'DL'},
-    ],
-  },
-];
-
-/** Interface 2025 (Porto) recap numbers — count up on first view. */
-const PAST_STATS: readonly {
-  id: string;
-  target: number;
-  suffix: string;
-  label: string;
-}[] = [
-  {id: 'attendees', target: 1240, suffix: '', label: 'attendees in 2025'},
-  {id: 'talks', target: 42, suffix: '', label: 'talks & workshops'},
-  {id: 'countries', target: 31, suffix: '', label: 'countries represented'},
-  {id: 'return', target: 96, suffix: '%', label: 'said they would return'},
-];
-
-const COLLAGE_TILES: readonly {
-  id: string;
-  caption: string;
-  angle: number;
-  mixA: number;
-  mixB: number;
-  span2?: boolean;
-}[] = [
-  {
-    id: 'hall',
-    caption: 'Main hall, Porto 2025',
-    angle: 130,
-    mixA: 34,
-    mixB: 10,
-    span2: true,
-  },
-  {id: 'hallway', caption: 'The hallway track', angle: 100, mixA: 22, mixB: 8},
-  {id: 'live', caption: 'Live-coding night', angle: 155, mixA: 30, mixB: 14},
-  {id: 'rooftop', caption: 'Rooftop lunch', angle: 115, mixA: 26, mixB: 6},
-  {id: 'lab', caption: 'Workshop lab', angle: 145, mixA: 18, mixB: 10},
-];
-
-const FOOTER_GROUPS: readonly {
-  id: string;
-  heading: string;
-  links: readonly {label: string; anchor?: SectionId}[];
-}[] = [
-  {
-    id: 'conference',
-    heading: 'Conference',
-    links: [
-      {label: 'Speakers', anchor: 'speakers'},
-      {label: 'Agenda', anchor: 'agenda'},
-      {label: 'Tickets', anchor: 'tickets'},
-      {label: 'Venue & travel', anchor: 'venue'},
-    ],
-  },
-  {
-    id: 'community',
-    heading: 'Community',
-    links: [
-      {label: 'Code of conduct'},
-      {label: 'Volunteer crew'},
-      {label: 'Past editions'},
-      {label: 'Scholarship tickets'},
-    ],
-  },
-  {
-    id: 'contact',
-    heading: 'Contact',
-    links: [
-      {label: 'hello@interfaceconf.example'},
-      {label: 'Press kit'},
-      {label: 'Sponsor prospectus'},
-    ],
-  },
-];
-
-// ============= HELPERS =============
-
-/**
- * Measure the page's own width with a ResizeObserver — the inline demo
- * stage is ~1045px inside a 1440px window, so viewport media queries
- * never fire there.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** prefers-reduced-motion gate for reveals, count-ups, parallax, story. */
-function usePrefersReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) =>
-      setIsReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/** Fire-once IntersectionObserver flag for reveals and count-ups. */
-function useInViewOnce(
-  ref: RefObject<HTMLDivElement | null>,
-  isReduced: boolean,
-): boolean {
-  const [isSeen, setIsSeen] = useState(false);
-  useEffect(() => {
-    if (isSeen) {
-      return undefined;
-    }
-    if (isReduced || typeof IntersectionObserver === 'undefined') {
-      setIsSeen(true);
-      return undefined;
-    }
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setIsSeen(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.12},
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [isReduced, isSeen, ref]);
-  return isSeen;
-}
-
-/** rAF count-up toward target once active; ~900ms decelerate. Reduced
- * motion snaps to the final number. */
-function useCountUp(
-  target: number,
-  isActive: boolean,
-  isReduced: boolean,
-): number {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (!isActive) {
-      return undefined;
-    }
-    if (isReduced) {
-      setValue(target);
-      return undefined;
-    }
-    let frame = 0;
-    let startedAt: number | null = null;
-    const step = (timestamp: number) => {
-      if (startedAt === null) {
-        startedAt = timestamp;
-      }
-      const progress = Math.min(1, (timestamp - startedAt) / 900);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(Math.round(target * eased));
-      if (progress < 1) {
-        frame = requestAnimationFrame(step);
-      }
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [isActive, isReduced, target]);
-  return value;
-}
-
-function pad2(value: number): string {
-  return value.toString().padStart(2, '0');
-}
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function validateEmail(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return 'Enter an email address first.';
-  }
-  if (!EMAIL_RE.test(trimmed)) {
-    return 'That doesn’t look like an email address.';
-  }
-  return null;
-}
-
-interface EmailFormState {
-  value: string;
-  error: string | null;
-  confirmedEmail: string | null;
-}
-
-const EMPTY_EMAIL_FORM: EmailFormState = {
-  value: '',
-  error: null,
-  confirmedEmail: null,
-};
-
-/** Gradient art recipe shared by speaker cards and collage tiles. */
-function accentArt(angle: number, mixA: number, mixB: number): CSSProperties {
-  return {
-    backgroundImage: [
-      `linear-gradient(${angle}deg, ${accentMix(mixA)}, ${accentMix(mixB)})`,
-      `radial-gradient(80% 120% at 100% 0%, ${accentMix(Math.round(mixA / 2))}, transparent 60%)`,
-    ].join(', '),
-  };
-}
-
-/** Reveal choreography: 16px rise + 0.985 scale, 600ms decelerate, with a
- * per-child stagger delay. Everything visible immediately when reduced. */
-function revealStyle(
-  isSeen: boolean,
-  isReduced: boolean,
-  delayMs = 0,
-): CSSProperties {
-  if (isReduced) {
-    return {};
-  }
-  return {
-    opacity: isSeen ? 1 : 0,
-    transform: isSeen ? 'none' : 'translateY(16px) scale(0.985)',
-    transition: `opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms`,
-  };
-}
-
-// ============= SMALL PIECES =============
-
-/** Interface wordmark: accent gradient tile + name + year badge. */
-function BrandMark() {
-  return (
-    <HStack gap={2} vAlign="center">
-      <div style={styles.brandTile} aria-hidden="true">
-        <Icon icon={SparklesIcon} size="sm" color="inherit" />
-      </div>
-      <Text type="label">{BRAND.name}</Text>
-      <Badge variant="purple" label={BRAND.year} />
-    </HStack>
-  );
-}
-
-/** Sheen-sweep wrapper for primary Buttons: hover lift + traveling
- * highlight + pressed scale, all in the scoped stylesheet. */
-function Shine({children}: {children: ReactNode}) {
-  return (
-    <span className="cel-btn">
-      {children}
-      <span className="cel-sheen" aria-hidden="true" />
-    </span>
-  );
-}
-
-/** Scroll-reveal wrapper: fires once per section. */
-function Reveal({
-  isReduced,
-  delayMs = 0,
-  children,
-}: {
-  isReduced: boolean;
-  delayMs?: number;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const isSeen = useInViewOnce(ref, isReduced);
-  return (
-    <div ref={ref} style={revealStyle(isSeen, isReduced, delayMs)}>
-      {children}
-    </div>
-  );
-}
-
-/** Aurora field: drifting blurred bloom blobs behind a band. */
-function AuroraField({
-  blobs,
-}: {
-  blobs: readonly {
-    size: number;
-    top?: number | string;
-    left?: number | string;
-    right?: number | string;
-    bottom?: number | string;
-    color: string;
-    opacity: number;
-    isAlt?: boolean;
-  }[];
-}) {
-  return (
-    <div style={styles.auroraField} aria-hidden="true">
-      {blobs.map((blob, index) => (
-        <div
-          key={index}
-          className={blob.isAlt ? 'cel-aurora-alt' : 'cel-aurora'}
-          style={{
-            position: 'absolute',
-            width: blob.size,
-            height: blob.size,
-            top: blob.top,
-            left: blob.left,
-            right: blob.right,
-            bottom: blob.bottom,
-            borderRadius: '50%',
-            filter: 'blur(90px)',
-            opacity: blob.opacity,
-            background: `radial-gradient(closest-side, ${blob.color}, transparent 72%)`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** Grain texture overlay (see Color policy). */
-function Grain() {
-  return <div style={styles.grain} aria-hidden="true" />;
-}
-
-/** Section intro: eyebrow chip + display heading + supporting copy. */
-function SectionIntro({
-  eyebrow,
-  title,
-  description,
-  align = 'center',
-  isCompact,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-  align?: 'center' | 'start';
-  isCompact: boolean;
-}) {
-  const isCentered = align === 'center';
-  return (
-    <VStack gap={3} hAlign={isCentered ? 'center' : 'start'}>
-      <span style={styles.eyebrow}>{eyebrow}</span>
-      <h2
-        style={{
-          ...styles.sectionTitle,
-          ...(isCompact ? styles.sectionTitleCompact : null),
-          textAlign: isCentered ? 'center' : 'left',
-        }}>
-        {title}
-      </h2>
-      <div
-        style={{
-          maxWidth: '56ch',
-          textAlign: isCentered ? 'center' : 'left',
-        }}>
-        <Text
-          type="supporting"
-          color="secondary"
-          justify={isCentered ? 'center' : 'start'}>
-          {description}
-        </Text>
-      </div>
-    </VStack>
-  );
-}
-
-/** Green check bullet for ticket feature lists. */
-function CheckBullet({label}: {label: string}) {
-  return (
-    <HStack gap={2} vAlign="start">
-      <span style={styles.checkGlyph} aria-hidden="true">
-        <Icon icon={CheckIcon} size="xsm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <Text type="body">{label}</Text>
-      </StackItem>
-    </HStack>
-  );
-}
-
-/** One past-edition stat with its own count-up, on a glass card. */
-function StatCell({
-  target,
-  suffix,
-  label,
-  isActive,
-  isReduced,
-  isPhone,
-}: {
-  target: number;
-  suffix: string;
-  label: string;
-  isActive: boolean;
-  isReduced: boolean;
-  isPhone: boolean;
-}) {
-  const value = useCountUp(target, isActive, isReduced);
-  return (
-    <div style={styles.glassCard}>
-      <VStack gap={1} hAlign="center">
-        <span
-          style={{
-            ...styles.statNumber,
-            ...(isPhone ? styles.statNumberPhone : null),
-          }}>
-          {value.toLocaleString('en-US')}
-          {suffix}
-        </span>
-        <Text type="supporting" color="secondary" justify="center">
-          {label}
-        </Text>
-      </VStack>
-    </div>
-  );
+interface Point {
+  /** Along the day. */
+  t: number;
+  /** Which way across, at right angles to the day. */
+  c: number;
 }
 
 /**
- * Schematic map of Belém: streets, river, tram line, venue pin — now a
- * scroll-story stage. `activeStep` (0 air · 1 tram · 2 stay · 3 bike)
- * spotlights one journey layer; `drawProgress` 0..1 draws the tram line
- * via pathLength-normalized stroke-dashoffset.
+ * A line through every stop. It only changes line at a gate, the empty strip
+ * just before a column, so it never runs through a stop you did not pick.
  */
-function VenueMap({
-  activeStep,
-  drawProgress,
-}: {
-  activeStep: number;
-  drawProgress: number;
-}) {
-  const layer = (step: number): CSSProperties => ({
-    opacity: activeStep === step ? 1 : 0.16,
-    transition: 'opacity 0.45s ease',
-  });
+function ride(stops: Point[], gates: number[], isDown: boolean): string {
+  const at = (t: number, c: number) => (isDown ? `${c} ${t}` : `${t} ${c}`);
+  let d = `M${at(stops[0].t, stops[0].c)}`;
+  for (let i = 1; i < stops.length; i++) {
+    const from = stops[i - 1];
+    const to = stops[i];
+    const gate = gates[i];
+    const way = Math.sign(to.c - from.c);
+    // Every leg has the same commands, so the browser can move one into another.
+    const r = Math.min(12, Math.abs(to.c - from.c) / 2);
+    d += `L${at(gate - 12, from.c)}Q${at(gate, from.c)} ${at(gate, from.c + way * r)}L${at(gate, to.c - way * r)}Q${at(gate, to.c)} ${at(gate + 12, to.c)}L${at(to.t, to.c)}`;
+  }
+  return d;
+}
+
+/** The number 28 kind, seen from the side. The wheels touch y 0. */
+function Tram({k = 1}: {k?: number}) {
   return (
-    <svg
-      viewBox="0 0 640 340"
-      width="100%"
-      role="img"
-      aria-label="Schematic map: Pátio da Luz on Av. da Índia in Belém, near the Tram 15E stop, with the Tejo river to the south"
-      style={{display: 'block'}}>
-      <rect width="640" height="340" fill="var(--color-background-muted)" />
-      {/* street grid */}
-      <g stroke="var(--color-border)" strokeWidth="2">
-        <line x1="0" y1="64" x2="640" y2="64" />
-        <line x1="0" y1="128" x2="640" y2="128" />
-        <line x1="0" y1="192" x2="640" y2="192" />
-        <line x1="112" y1="0" x2="112" y2="212" />
-        <line x1="248" y1="0" x2="248" y2="212" />
-        <line x1="392" y1="0" x2="392" y2="212" />
-        <line x1="524" y1="0" x2="524" y2="212" />
-      </g>
-      {/* park block */}
-      <rect
-        x="404"
-        y="20"
-        width="104"
-        height="92"
-        rx="10"
-        fill="color-mix(in srgb, var(--color-success, light-dark(#1E8E3E, #6DD58C)) 18%, transparent)"
-      />
-      <text
-        x="456"
-        y="70"
-        textAnchor="middle"
-        fontSize="11"
-        fill="var(--color-text-secondary)">
-        Jardim
-      </text>
-      {/* step 0 — from LIS airport: metro leg dropping in from the north */}
-      <g style={layer(0)}>
-        <circle cx="60" cy="26" r="14" fill={accentMix(18)} />
-        <circle cx="60" cy="26" r="14" fill="none" stroke={ACCENT} strokeWidth="1.5" />
-        <text
-          x="82"
-          y="30"
-          fontSize="11"
-          fontWeight="700"
-          fill="var(--color-text-primary)">
-          LIS ✈
-        </text>
-        <polyline
-          points="60,40 60,120 96,168 130,208"
-          fill="none"
-          stroke={ACCENT}
-          strokeWidth="2.5"
-          strokeDasharray="3 6"
-          opacity="0.8"
-        />
-        <text x="18" y="120" fontSize="10" fill="var(--color-text-secondary)">
-          Metro
-        </text>
-      </g>
-      {/* step 1 — tram 15E line, drawn by scroll progress */}
-      <g style={layer(1)}>
-        <polyline
-          points="0,224 200,219 420,213 640,207"
-          fill="none"
-          stroke={ACCENT}
-          strokeWidth="2.5"
-          strokeDasharray="1"
-          strokeDashoffset={Math.max(0, 1 - drawProgress)}
-          pathLength={1}
-          opacity="0.85"
-        />
-        {[
-          {x: 150, y: 221},
-          {x: 330, y: 216},
-          {x: 540, y: 210},
-        ].map(stop => (
-          <circle
-            key={stop.x}
-            cx={stop.x}
-            cy={stop.y}
-            r="5"
-            fill="var(--color-background-body)"
-            stroke={ACCENT}
-            strokeWidth="2"
-          />
+    <g transform={`scale(${k})`}>
+      <path d="M-4-42 8-54M-6-42h12" stroke="var(--color-text-primary)" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="-15" cy="-4" r="4.500" fill="#15161A" stroke="var(--color-text-primary)" strokeWidth="1.500" />
+      <circle cx="15" cy="-4" r="4.500" fill="#15161A" stroke="var(--color-text-primary)" strokeWidth="1.500" />
+      <path d="M-34-8v-22c0-7 3-10 9-10h50c6 0 9 3 9 10v22Z" fill="#FFBE0B" stroke="var(--color-text-primary)" strokeWidth="2.500" />
+      <path d="M-34-20h68v12h-68Z" fill="#FFFFFF" stroke="var(--color-text-primary)" strokeWidth="2.500" />
+      <path d="M-28-34h11v10h-11ZM-13-34H-2v10h-11ZM2-34h11v10H2ZM17-34h11v10H17Z" fill="#15161A" />
+      <circle cx="31" cy="-14" r="2.600" fill="#FFBE0B" stroke="#15161A" strokeWidth="1.500" />
+    </g>
+  );
+}
+
+const lineOf = (column: Column, route: LineAt[], at: number): LineAt => {
+  // Columns 1, 2, 4 and 5 are choices. A shared stop keeps the line you are on.
+  const slot = [0, 0, 1, 1, 2, 3, 3][at];
+  return column.talks.length === 3 ? route[slot] : route[slot];
+};
+const SLOT_OF: Record<number, number> = {1: 0, 2: 1, 4: 2, 5: 3};
+
+interface MapProps {
+  columns: Column[];
+  route: LineAt[];
+  at: number;
+  onPick: (at: number, line: LineAt | null) => void;
+}
+
+const ACROSS = [14, 194, 366, 534, 718, 888, 1056];
+const ROWS = [80, 219, 358];
+
+function StopMarks({points, picked, isDown}: {points: {t: number; c: number; line: number; at: number}[]; picked: LineAt[]; isDown: boolean}) {
+  return (
+    <>
+      {points.map(point => {
+        const isOn = picked[SLOT_OF[point.at]] === point.line;
+        const [x, y] = isDown ? [point.c, point.t] : [point.t, point.c];
+        return <circle key={`${point.at}-${point.line}`} cx={x} cy={y} r={isDown ? 7.500 : 10} fill="var(--color-background-body)" stroke={isOn ? 'var(--color-text-primary)' : LINES[point.line].paint} strokeWidth={isDown ? 4.500 : 6} />;
+      })}
+    </>
+  );
+}
+
+function MapAcross({columns, route, at, onPick}: MapProps) {
+  const stops = columns.map((column, i) => ({t: ACROSS[i], c: ROWS[lineOf(column, route, i)]}));
+  const gates = ACROSS.map(x => x - 28);
+  const points = columns.flatMap((column, i) => (column.talks.length === 3 ? ROWS.map((c, line) => ({t: ACROSS[i], c, line, at: i})) : []));
+  return (
+    <div {...stylex.props(s.map)}>
+      <svg width="1200" height="464" aria-hidden {...stylex.props(s.rails)}>
+        {LINES.map((line, i) => (
+          <path key={line.name} d={`M-1200 ${ROWS[i]}H2600`} stroke={line.paint} strokeWidth="12" />
         ))}
-        <text x="18" y="214" fontSize="11" fill="var(--color-text-secondary)">
-          Tram 15E → Belém
-        </text>
+        <path d={ride(stops, gates, false)} fill="none" stroke="var(--color-background-body)" strokeWidth="24" strokeLinecap="round" strokeLinejoin="round" {...stylex.props(s.route)} />
+        <path d={ride(stops, gates, false)} fill="none" stroke="var(--color-text-primary)" strokeWidth="16" strokeLinecap="round" strokeLinejoin="round" {...stylex.props(s.route)} />
+        {columns.map((column, i) => column.talks.length === 1 && <rect key={column.time} x={ACROSS[i] - 14} y={ROWS[0] - 14} width="28" height={ROWS[2] - ROWS[0] + 28} rx="14" fill="var(--color-background-body)" stroke="var(--color-text-primary)" strokeWidth="6" />)}
+        <StopMarks points={points} picked={route} isDown={false} />
+        <g style={{transform: `translate(${stops[at].t}px, ${stops[at].c - 11}px)`}} {...stylex.props(s.tram)}>
+          <Tram k={0.8} />
+        </g>
+      </svg>
+      {columns.map((column, i) => {
+        const isShared = column.talks.length === 1;
+        return (
+          <div key={column.time}>
+            <span style={{insetInlineStart: ACROSS[i] + (isShared ? -14 : -10)}} {...stylex.props(s.time)}>
+              {column.time}
+            </span>
+            {column.talks.map((item, line) => {
+              const isOff = !isShared && route[SLOT_OF[i]] !== line;
+              const isHere = at === i && !isOff;
+              return (
+                <button
+                  key={item.title}
+                  type="button"
+                  aria-pressed={!isOff}
+                  aria-current={isHere ? 'step' : undefined}
+                  onClick={() => onPick(i, isShared ? null : (line as LineAt))}
+                  style={isShared ? {insetInlineStart: ACROSS[i] + 26, insetBlockStart: ROWS[0] - 20, width: 112} : {insetInlineStart: ACROSS[i] - 10, insetBlockStart: ROWS[line] - 20, width: 136}}
+                  {...stylex.props(s.stop, isOff && s.stopOff)}
+                >
+                  <span {...stylex.props(s.stopTitle, isOff && s.stopTitleOff)}>{item.title}</span>
+                  <span {...stylex.props(s.stopWho)}>{item.who}</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const RAILS = [12, 38, 64];
+const ROW_TALL = 66;
+const GAP = 34;
+
+function MapDown({columns, route, at, onPick}: MapProps) {
+  const isWide = useMediaQuery('(min-width: 760px)');
+  // Where each row starts, with a gap before every column for changing line.
+  const tops: number[] = [];
+  let y = 0;
+  for (const column of columns) {
+    tops.push(y);
+    y += column.talks.length * ROW_TALL + GAP;
+  }
+  const tall = y - GAP;
+  const middle = (i: number, line: number) => tops[i] + line * ROW_TALL + ROW_TALL / 2;
+  const stops = columns.map((column, i) => ({t: middle(i, column.talks.length === 3 ? route[SLOT_OF[i]] : 0), c: RAILS[lineOf(column, route, i)]}));
+  const gates = tops.map(top => top - GAP / 2);
+  const points = columns.flatMap((column, i) => (column.talks.length === 3 ? RAILS.map((c, line) => ({t: middle(i, line), c, line, at: i})) : []));
+  return (
+    <div style={{height: tall}} {...stylex.props(s.mapDown)}>
+      <svg width="80" height={tall} aria-hidden {...stylex.props(s.rails)}>
+        {LINES.map((line, i) => (
+          <path key={line.name} d={`M${RAILS[i]} -24V${tall + 200}`} stroke={line.paint} strokeWidth="7" />
+        ))}
+        <path d={ride(stops, gates, true)} fill="none" stroke="var(--color-background-body)" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" {...stylex.props(s.route)} />
+        <path d={ride(stops, gates, true)} fill="none" stroke="var(--color-text-primary)" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" {...stylex.props(s.route)} />
+        {columns.map((column, i) => column.talks.length === 1 && <rect key={column.time} x={RAILS[0] - 10} y={middle(i, 0) - 10} width={RAILS[2] - RAILS[0] + 20} height="20" rx="10" fill="var(--color-background-body)" stroke="var(--color-text-primary)" strokeWidth="4.500" />)}
+        <StopMarks points={points} picked={route} isDown />
+        <g style={{transform: `translate(${stops[at].c}px, ${stops[at].t - 4}px)`}} {...stylex.props(s.tram)}>
+          <Tram k={0.6} />
+        </g>
+      </svg>
+      {columns.flatMap((column, i) =>
+        column.talks.map((item, line) => {
+          const isShared = column.talks.length === 1;
+          const isOff = !isShared && route[SLOT_OF[i]] !== line;
+          return (
+            <button key={item.title} type="button" aria-pressed={!isOff} onClick={() => onPick(i, isShared ? null : (line as LineAt))} style={{insetBlockStart: tops[i] + line * ROW_TALL, height: ROW_TALL}} {...stylex.props(s.stop, s.row, isWide && s.rowWide, isOff && s.stopOff)}>
+              <span {...stylex.props(s.stopTitle, isOff && s.stopTitleOff)}>{item.title}</span>
+              <span {...stylex.props(s.stopWho, s.num)}>
+                {column.time}, {item.who}
+              </span>
+              {isWide && <span {...stylex.props(s.rowText)}>{item.text.slice(0, item.text.search(/[.?] /) + 1)}</span>}
+            </button>
+          );
+        }),
+      )}
+    </div>
+  );
+}
+
+// ============= WHO IS TALKING =============
+
+const SKIN = ['#EFC3A0', '#7B4B30', '#D29A70', '#5C3825', '#F4D3BC', '#B87D55'];
+const HAIR = ['#1C1512', '#6E3B1E', '#D8A24A', '#8C8E95', '#2F2347', '#B4502C'];
+
+function Hair({kind, fill}: {kind: number; fill: string}) {
+  switch (kind) {
+    case 0:
+      return <path d="M82 118c-6-50 16-78 60-78s66 28 60 78c-6-22-14-34-24-40-26 8-52 6-70-4-12 10-20 22-26 44Z" fill={fill} />;
+    case 1:
+      return (
+        <g fill={fill}>
+          {[[92, 92, 24], [104, 62, 26], [134, 42, 28], [168, 48, 27], [190, 76, 25], [196, 106, 19], [88, 118, 17]].map(([x, y, r]) => (
+            <circle key={x} cx={x} cy={y} r={r} />
+          ))}
+        </g>
+      );
+    case 2:
+      return <path d="M78 190c-10-90 4-150 64-150s74 60 64 150c-10 4-20 4-26 0 10-40 10-76 0-104h-76c-10 28-10 64 0 104-6 4-16 4-26 0Z" fill={fill} />;
+    case 3:
+      return (
+        <g fill={fill}>
+          <circle cx="142" cy="30" r="25" />
+          <path d="M82 122c-8-52 16-82 60-82s68 30 60 82c-8-28-24-46-60-46s-52 18-60 46Z" />
+        </g>
+      );
+    case 4:
+      return <path d="M88 104c0-34 20-58 54-58s54 24 54 58ZM84 104h134c10 0 10 14 0 14H84Z" fill={fill} />;
+    default:
+      return <path d="M84 116c-4-22 0-34 8-40-2 14 2 24 0 40ZM200 116c4-22 0-34-8-40 2 14-2 24 0 40Z" fill={fill} />;
+  }
+}
+
+/** Each speaker wears the next line's colour, so they stand out from their own. */
+const SHIRTS = ['#2150D8', '#FFBE0B', '#DB2F17'];
+
+function Bust({look, shirt}: {look: number; shirt: string}) {
+  const skin = SKIN[look % 6];
+  const hair = HAIR[(look * 5 + 1) % 6];
+  const kind = (look * 7 + 2) % 6;
+  const hasBeard = kind === 5 || look % 7 === 3;
+  return (
+    <svg viewBox="0 0 284 330" aria-hidden {...stylex.props(s.bust)}>
+      <path d="M118 176h48v60h-48Z" fill={skin} />
+      <path d="M118 196c14 12 34 12 48 0v16c-14 12-34 12-48 0Z" fill="#000000" opacity="0.15" />
+      <path d="M12 336c0-84 32-120 104-128 12 18 40 18 52 0 72 8 104 44 104 128Z" fill={shirt} />
+      <ellipse cx="142" cy="126" rx="54" ry="66" fill={skin} />
+      <circle cx="88" cy="132" r="10" fill={skin} />
+      <circle cx="196" cy="132" r="10" fill={skin} />
+      {hasBeard && <path d="M88 132c0 50 22 74 54 74s54-24 54-74c-8 18-18 24-30 20-14-5-34-5-48 0-12 4-22-2-30-20Z" fill={hair} />}
+      <Hair kind={kind} fill={hair} />
+      <circle cx="122" cy="126" r="5.500" fill="#15110E" />
+      <circle cx="164" cy="126" r="5.500" fill="#15110E" />
+      <path d="M144 130c-3 10-7 14-2 18h7" stroke="#15110E" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.45" />
+      <path d={look % 3 === 0 ? 'M126 168q17 13 34 0' : 'M130 169q14 5 28-1'} stroke={hasBeard ? '#FFF3EA' : '#15110E'} strokeWidth="4" strokeLinecap="round" fill="none" />
+      {look % 4 === 1 && <path d="M100 126a22 21 0 1 0 44 0a22 21 0 1 0 -44 0ZM144 126a22 21 0 1 0 44 0a22 21 0 1 0 -44 0Z" fill="none" stroke="#15110E" strokeWidth="4" />}
+      {look % 5 === 2 && <path d="M80 150a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM190 150a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z" fill="#FFBE0B" />}
+    </svg>
+  );
+}
+
+/** Lunch does not have a face, so it gets a tin. */
+function Tin() {
+  return (
+    <svg viewBox="0 0 284 330" aria-hidden {...stylex.props(s.bust)}>
+      <path d="M22 116c0-18 10-28 28-28h184c18 0 28 10 28 28v170c0 18-10 28-28 28H50c-18 0-28-10-28-28Z" fill="#DB2F17" />
+      <path d="M40 124c0-12 6-18 18-18h168c12 0 18 6 18 18v154c0 12-6 18-18 18H58c-12 0-18-6-18-18Z" fill="#FFE7AE" />
+      <path d="M22 100C16 60 40 34 76 36h132c36-2 60 24 54 64-6-14-16-20-30-20H52c-14 0-24 6-30 20Z" fill="#C9CDD2" />
+      <circle cx="142" cy="60" r="11" fill="none" stroke="#7B8087" strokeWidth="6" />
+      {[142, 200, 258].map((y, i) => (
+        <g key={y} transform={i === 1 ? `translate(284 ${y}) scale(-1 1)` : `translate(0 ${y})`}>
+          <path d="M56 0c18-28 92-32 138-4l32-20c-6 14-6 34 0 48l-32-20C148 32 74 28 56 0Z" fill="#6F8FA6" />
+          <path d="M66 6c30 16 84 18 124 0-44 26-100 22-124 0Z" fill="#E6EEF2" />
+          <circle cx="80" cy="-4" r="4.500" fill="#15161A" stroke="var(--color-text-primary)" strokeWidth="1.500" />
+          <path d="M102-16c8 10 8 20 0 32" stroke="#4E6A7E" strokeWidth="3.500" fill="none" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// ============= TICKET =============
+
+const TICKET_ROWS = [26, 60, 94];
+
+/** The same route as the map, small, in ink on the ticket. */
+function TicketRoute({days}: {days: {columns: Column[]; route: LineAt[]}[]}) {
+  const wide = 640 / days.length;
+  return (
+    <svg viewBox="0 0 640 120" aria-hidden {...stylex.props(s.ticketRoute)}>
+      <g stroke="#1B1400" strokeWidth="4" opacity="0.22">
+        {TICKET_ROWS.map(y => (
+          <path key={y} d={`M0 ${y}H640`} />
+        ))}
       </g>
-      {/* step 2 — partner hotels */}
-      <g style={layer(2)}>
-        {[
-          {x: 128, y: 76},
-          {x: 420, y: 140},
-        ].map(hotel => (
-          <g key={hotel.x}>
-            <rect
-              x={hotel.x}
-              y={hotel.y}
-              width="34"
-              height="30"
-              rx="8"
-              fill={accentMix(16)}
-              stroke={ACCENT}
-              strokeWidth="1.5"
-            />
-            <text
-              x={hotel.x + 17}
-              y={hotel.y + 20}
-              textAnchor="middle"
-              fontSize="13"
-              fontWeight="800"
-              fill={ACCENT}>
-              H
+      {days.map(({columns, route}, dayAt) => {
+        const step = (wide - 72) / 6;
+        const stops = columns.map((column, i) => ({t: dayAt * wide + 36 + i * step, c: TICKET_ROWS[lineOf(column, route, i)]}));
+        return (
+          <g key={dayAt}>
+            <path d={ride(stops, stops.map(stop => stop.t - step / 2), false)} stroke="#1B1400" strokeWidth="9" strokeLinecap="round" fill="none" />
+            {stops.map((stop, i) => (
+              <circle key={i} cx={stop.t} cy={stop.c} r="7" fill="#FFBE0B" stroke="#1B1400" strokeWidth="4" />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Tickets({dayAt, routes}: {dayAt: number; routes: LineAt[][]}) {
+  const [kind, setKind] = useState<TicketId>('both');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [errors, setErrors] = useState<{name?: string; email?: string}>({});
+  const [isPunched, setPunched] = useState(false);
+  const picked = TICKETS[kind];
+  const days = kind === 'one' ? [dayAt] : [0, 1];
+  const isLong = name.trim().length > 15;
+  const left = picked.left - (isPunched ? 1 : 0);
+  const submit = () => {
+    const next = {
+      name: name.trim() === '' ? 'Enter the name for your badge' : undefined,
+      email: /^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : email.trim() === '' ? 'Enter your email' : 'That address is missing something',
+    };
+    setErrors(next);
+    if (!next.name && !next.email) setPunched(true);
+  };
+  return (
+    <div {...stylex.props(s.buy)}>
+      {isPunched ? (
+        <div role="status" {...stylex.props(s.form)}>
+          <h3 {...stylex.props(s.when)}>See you on {DAYS[days[0]].short}, {name.trim().split(/\s+/)[0]}</h3>
+          <span>We sent the ticket to {email.trim()}. Change your route any time before the doors open and the ticket follows.</span>
+          <div>
+            <Button size="lg" variant="secondary" label="Get another" onClick={() => {
+              setPunched(false);
+              setName('');
+              setEmail('');
+            }} />
+          </div>
+        </div>
+      ) : (
+        <div {...stylex.props(s.form)}>
+          <div>
+            <SegmentedControl label="Ticket" size="lg" layout="fill" value={kind} onChange={value => setKind(value as TicketId)}>
+              {(Object.keys(TICKETS) as TicketId[]).map(id => (
+                <SegmentedControlItem key={id} value={id} label={TICKETS[id].label} />
+              ))}
+            </SegmentedControl>
+            <p style={{marginBlockStart: 12}} {...stylex.props(s.printText)}>
+              {picked.note}
+            </p>
+          </div>
+          <TextInput
+            size="lg"
+            label="Your name"
+            value={name}
+            onChange={value => {
+              setName(value);
+              setErrors({});
+            }}
+            status={errors.name ? {type: 'error', message: errors.name} : undefined}
+            width="100%"
+          />
+          <TextInput
+            size="lg"
+            type="email"
+            label="Your email"
+            value={email}
+            onChange={value => {
+              setEmail(value);
+              setErrors({});
+            }}
+            onEnter={submit}
+            status={errors.email ? {type: 'error', message: errors.email} : undefined}
+            width="100%"
+          />
+          <div style={{display: 'flex', alignItems: 'center', gap: 18}}>
+            <Button variant="primary" label={`Pay €${picked.price}`} onClick={submit} xstyle={s.cta} />
+            <span {...stylex.props(s.quiet, s.num)}>{left} left</span>
+          </div>
+        </div>
+      )}
+      <div {...stylex.props(s.ticket, isPunched && s.ticketPunched)}>
+        <div {...stylex.props(s.ticketTop)}>
+          <span {...stylex.props(s.strong)}>Interface 2026</span>
+          <span>{days.map(at => DAYS[at].short).join(' and ')}</span>
+        </div>
+        <div {...stylex.props(s.ticketName, isLong && s.ticketLong)}>{name.trim() || 'Your name'}</div>
+        <TicketRoute days={days.map(at => ({columns: DAYS[at].columns, route: routes[at]}))} />
+        <div {...stylex.props(s.ticketFoot)}>
+          <span>
+            {days.length * 6} talks, {days.length === 1 ? 'one lunch' : 'two lunches'}
+            <br />
+            Depósito de Santo Amaro
+          </span>
+          <span {...stylex.props(s.ticketPrice)}>€{picked.price}</span>
+        </div>
+        {isPunched && <span aria-hidden {...stylex.props(s.punch)} />}
+      </div>
+    </div>
+  );
+}
+
+// ============= THE WAY THERE =============
+
+function Hills() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [startId, setStartId] = useState('principe');
+  const start = STARTS.find(item => item.id === startId) ?? STARTS[0];
+  const wide = isPhone ? 350 : 1200;
+  const tall = isPhone ? 270 : 350;
+  const points = start.hills.map((height, i) => [(i / 12) * wide, tall - 58 - height * (isPhone ? 1.5 : 2.4)]);
+  // Rounded slopes: each point is reached along the flat.
+  const ground = points.slice(1).reduce((d, [x, y], i) => {
+    const [px, py] = points[i];
+    const half = (px + x) / 2;
+    return `${d}C${half} ${py.toFixed(1)} ${half} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+  }, `M-1200 ${points[0][1].toFixed(1)}L0 ${points[0][1].toFixed(1)}`);
+  const end = points[12][1].toFixed(1);
+  const climb = start.hills.reduce((sum, height, i) => sum + Math.max(0, height - (start.hills[i - 1] ?? height)), 0);
+  // The tram stands on the last high point of the walk, where the ground is level.
+  const top = start.hills.reduce((best, height, i) => (i > 3 && i < 8 && height >= start.hills[best] ? i : best), 4);
+  const [tx, ty] = points[top];
+  return (
+    <>
+      <div {...stylex.props(s.wrap, s.hills)}>
+        <div>
+          <h2 {...stylex.props(s.h2)}>Lisbon is not flat</h2>
+          <div role="group" aria-label="Where you are staying" {...stylex.props(s.starts)}>
+            {STARTS.map(item => {
+              const isOn = item.id === startId;
+              return <Button key={item.id} size="lg" variant={isOn ? 'primary' : 'ghost'} aria-pressed={isOn} label={item.name} onClick={() => setStartId(item.id)} />;
+            })}
+          </div>
+        </div>
+        <div aria-live="polite">
+          <p {...stylex.props(s.hillText)}>{start.text}</p>
+          <div {...stylex.props(s.pair)}>
+            <div>
+              <div {...stylex.props(s.big)}>{start.ride} min</div>
+              <span {...stylex.props(s.quiet)}>{start.tram}</span>
+            </div>
+            <div>
+              <div {...stylex.props(s.big)}>{start.walk} min</div>
+              <span {...stylex.props(s.quiet)}>on foot, {climb} m up</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div {...stylex.props(s.wrap)}>
+        <svg viewBox={`0 0 ${wide} ${tall}`} preserveAspectRatio="xMidYMax meet" role="img" aria-label={`The hills between ${start.name} and the depot`} {...stylex.props(s.hillArt)}>
+          <path d={`${ground}L2600 ${end}V${tall + 200}H-1200Z`} fill="var(--if-hands)" {...stylex.props(s.hillPath)} />
+          <path d={`${ground}L2600 ${end}`} fill="none" stroke="var(--color-text-primary)" strokeWidth={isPhone ? 5 : 7} {...stylex.props(s.hillPath)} />
+          <g style={{transform: `translate(${tx}px, ${ty - 3}px)`}} {...stylex.props(s.tram)}>
+            <Tram k={isPhone ? 0.8 : 1.300} />
+          </g>
+          <g style={{transform: `translateY(${points[0][1]}px)`}} {...stylex.props(s.tram)}>
+            <path d="M10-3v-44" stroke="var(--color-text-primary)" strokeWidth="4" />
+            <circle cx="10" cy="-52" r="10" fill="var(--if-eyes)" />
+          </g>
+          <g transform={`translate(${wide - (isPhone ? 60 : 104)} ${points[12][1]}) scale(${isPhone ? 0.68 : 1.180})`} fill="var(--color-text-primary)">
+            <path d="M0 0v-46l22-16v16l22-16v16l22-16v16l22-16V0Z" />
+            <path d="M12 0v-24h20V0ZM50 0v-24h20V0Z" fill="var(--color-background-body)" />
+          </g>
+          <g fontSize="17" fontWeight="650" fill="#1B1400">
+            <text x="0" y={tall - 18}>
+              {start.name}
+            </text>
+            <text x={wide} y={tall - 18} textAnchor="end">
+              The depot
             </text>
           </g>
-        ))}
-        <text x="128" y="66" fontSize="10" fill="var(--color-text-secondary)">
-          Partner hotels
-        </text>
-      </g>
-      {/* step 3 — riverside cycle path */}
-      <g style={layer(3)}>
-        <path
-          d="M0,240 C120,232 260,238 380,232 C480,228 560,226 640,222"
-          fill="none"
-          stroke={ACCENT}
-          strokeWidth="2"
-          strokeDasharray="8 4"
-          opacity="0.8"
-        />
-        <circle cx="86" cy="237" r="9" fill={accentMix(20)} stroke={ACCENT} strokeWidth="1.5" />
-        <text x="102" y="241" fontSize="10" fill="var(--color-text-secondary)">
-          Cycle path
-        </text>
-      </g>
-      {/* venue block + pin (always lit) */}
-      <rect
-        x="196"
-        y="130"
-        width="128"
-        height="58"
-        rx="12"
-        fill={accentMix(24)}
-        stroke={ACCENT}
-        strokeWidth="1.5"
-      />
-      <circle cx="260" cy="122" r="10" fill={ACCENT} />
-      <circle cx="260" cy="122" r="3.5" fill="var(--color-background-body)" />
-      <text
-        x="260"
-        y="164"
-        textAnchor="middle"
-        fontSize="12"
-        fontWeight="700"
-        fill="var(--color-text-primary)">
-        Pátio da Luz
-      </text>
-      <text
-        x="260"
-        y="179"
-        textAnchor="middle"
-        fontSize="10"
-        fill="var(--color-text-secondary)">
-        Av. da Índia 122
-      </text>
-      {/* river */}
-      <path
-        d="M0,252 C90,242 160,262 250,254 C350,246 430,240 520,248 C570,252 610,250 640,246 L640,340 L0,340 Z"
-        fill={accentMix(14)}
-      />
-      <text
-        x="500"
-        y="304"
-        fontSize="11"
-        fontStyle="italic"
-        fill="var(--color-text-secondary)">
-        Rio Tejo
-      </text>
-    </svg>
-  );
-}
-
-/** QR-ish schematic for the hero pass (deterministic bit pattern). */
-function PassQr() {
-  return (
-    <svg width="54" height="54" viewBox="0 0 90 90" aria-hidden="true">
-      <rect width="90" height="90" rx="8" fill={accentMix(8)} />
-      {QR_CELLS.map((isOn, index) =>
-        isOn ? (
-          <rect
-            key={index}
-            x={5 + (index % 9) * 9}
-            y={5 + Math.floor(index / 9) * 9}
-            width="7"
-            height="7"
-            rx="1.5"
-            fill={ACCENT}
-            opacity="0.85"
-          />
-        ) : null,
-      )}
-    </svg>
+        </svg>
+      </div>
+    </>
   );
 }
 
 // ============= PAGE =============
 
-export default function ConferenceEventLandingTemplate() {
-  // ---- responsive measurement (demo-stage safe) ----
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isHeroStacked = wrapWidth > 0 && wrapWidth <= 980;
-  const isAgendaStacked = wrapWidth > 0 && wrapWidth <= 860;
-  const isCompact = wrapWidth > 0 && wrapWidth <= 780;
-  const isPhone = wrapWidth > 0 && wrapWidth <= 480;
+function InterfaceMark() {
+  return (
+    <svg width="30" height="22" viewBox="0 0 30 22" fill="none" strokeWidth="4" aria-hidden>
+      <path d="M0 3h30" stroke="var(--if-hands)" />
+      <path d="M0 11h30" stroke="var(--if-eyes)" />
+      <path d="M0 19h30" stroke="var(--if-words)" />
+      <path d="M3 3h6c4 0 4 0 4 4v8c0 4 0 4 4 4h10" stroke="var(--color-text-primary)" strokeLinecap="round" />
+    </svg>
+  );
+}
 
-  const isReduced = usePrefersReducedMotion();
-  const isHeroParallax = !isReduced && !isHeroStacked;
-  const isStoryPinned = !isReduced && !isCompact;
+export default function ConferenceEventLanding() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const isUpright = useMediaQuery('(max-width: 1239px)');
+  const [dayAt, setDayAt] = useState(0);
+  const [routes, setRoutes] = useState<LineAt[][]>([[0, 1, 2, 1], [2, 0, 1, 0]]);
+  const [at, setAt] = useState(1);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const hereRef = useRef<HTMLElement>(null);
+  const namesRef = useRef<HTMLElement>(null);
+  const ticketRef = useRef<HTMLElement>(null);
+  const hillRef = useRef<HTMLElement>(null);
 
-  // ---- countdown: fixture-seeded, ticks once per second ----
-  const [remaining, setRemaining] = useState(COUNTDOWN_START_SECONDS);
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setRemaining(previous => (previous > 0 ? previous - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
-  const countdownParts = [
-    {label: 'days', value: Math.floor(remaining / 86400).toString()},
-    {label: 'hours', value: pad2(Math.floor((remaining % 86400) / 3600))},
-    {label: 'min', value: pad2(Math.floor((remaining % 3600) / 60))},
-    {label: 'sec', value: pad2(remaining % 60)},
+  const day = DAYS[dayAt];
+  const route = routes[dayAt];
+  const column = day.columns[at];
+  const isShared = column.talks.length === 1;
+  const line = isShared ? null : LINES[route[SLOT_OF[at]]];
+  const stop = isShared ? column.talks[0] : column.talks[route[SLOT_OF[at]]];
+  const changes = route.filter((item, i) => i > 0 && item !== route[i - 1]).length;
+  const paint = line?.paint ?? 'var(--if-all)';
+  const ink = line?.ink ?? 'var(--if-all-ink)';
+
+  const go = (ref: RefObject<HTMLElement | null>, block: ScrollLogicalPosition = 'start') => ref.current?.scrollIntoView({behavior: 'smooth', block});
+  const pick = (next: number, picked: LineAt | null) => {
+    setAt(next);
+    if (picked !== null) setRoutes(now => now.map((item, i) => (i === dayAt ? item.map((old, slot) => (slot === SLOT_OF[next] ? picked : old)) : item)));
+  };
+  const visit = (speaker: (typeof SPEAKERS)[number]) => {
+    setDayAt(speaker.dayAt);
+    setAt(speaker.at);
+    const {line: picked} = speaker;
+    if (picked !== null) setRoutes(now => now.map((item, i) => (i === speaker.dayAt ? item.map((old, slot) => (slot === SLOT_OF[speaker.at] ? picked : old)) : item)));
+    go(isUpright ? hereRef : mapRef);
+  };
+  const links = [
+    {label: 'Speakers', onClick: () => go(namesRef)},
+    {label: 'Getting there', onClick: () => go(hillRef)},
   ];
+  // Buttons on a line's colour borrow that line's ink.
+  const onLine = {backgroundColor: paint, color: ink, '--color-text-primary': ink, '--color-accent': ink, '--color-on-accent': paint, '--color-neutral': `color-mix(in srgb, ${ink} 14%, transparent)`} as CSSProperties;
 
-  // ---- nav (scroll-aware chrome + compact menu) ----
-  const [isNavMenuOpen, setIsNavMenuOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const navRef = useRef<HTMLElement | null>(null);
-  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const pageRef = useRef<HTMLDivElement | null>(null);
-  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
-
-  useEffect(() => {
-    if (!isNavMenuOpen) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsNavMenuOpen(false);
-        menuTriggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const nav = navRef.current;
-      if (
-        nav !== null &&
-        event.target instanceof Node &&
-        !nav.contains(event.target)
-      ) {
-        setIsNavMenuOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [isNavMenuOpen]);
-
-  const registerSection = (id: SectionId) => (node: HTMLElement | null) => {
-    sectionRefs.current[id] = node;
-  };
-
-  const jumpToSection = (id: SectionId) => {
-    setIsNavMenuOpen(false);
-    const container = pageRef.current;
-    const section = sectionRefs.current[id];
-    if (container === null || section === null || section === undefined) {
-      return;
-    }
-    container.scrollTo({
-      top: section.offsetTop - NAV_ALLOWANCE,
-      behavior: isReduced ? 'auto' : 'smooth',
-    });
-  };
-
-  // ---- venue scroll story ----
-  const storyScrollRef = useRef<HTMLDivElement | null>(null);
-  const [storyProgress, setStoryProgress] = useState(0);
-  const [staticStep, setStaticStep] = useState(0);
-  const activeStep = isStoryPinned
-    ? Math.min(
-        TRAVEL_NOTES.length - 1,
-        Math.floor(storyProgress * TRAVEL_NOTES.length),
-      )
-    : staticStep;
-  const railFillAmount = isStoryPinned
-    ? storyProgress
-    : (staticStep + 1) / TRAVEL_NOTES.length;
-
-  const onPageScroll = () => {
-    const container = pageRef.current;
-    if (container === null) {
-      return;
-    }
-    const nextScrolled = container.scrollTop > 24;
-    setIsScrolled(previous =>
-      previous === nextScrolled ? previous : nextScrolled,
-    );
-    if (!isStoryPinned) {
-      return;
-    }
-    const story = storyScrollRef.current;
-    if (story === null) {
-      return;
-    }
-    const containerRect = container.getBoundingClientRect();
-    const storyRect = story.getBoundingClientRect();
-    const raw =
-      (containerRect.top + STORY_STAGE_TOP - storyRect.top) / STORY_SCROLL;
-    const clamped = Math.max(0, Math.min(1, raw));
-    setStoryProgress(previous =>
-      Math.abs(previous - clamped) < 0.004 ? previous : clamped,
-    );
-  };
-
-  const jumpToStoryStep = (index: number) => {
-    if (!isStoryPinned) {
-      setStaticStep(index);
-      return;
-    }
-    const container = pageRef.current;
-    const story = storyScrollRef.current;
-    if (container === null || story === null) {
-      return;
-    }
-    const containerRect = container.getBoundingClientRect();
-    const storyRect = story.getBoundingClientRect();
-    const base =
-      container.scrollTop + (storyRect.top - containerRect.top) -
-      STORY_STAGE_TOP;
-    const target =
-      base + ((index + 0.5) / TRAVEL_NOTES.length) * STORY_SCROLL;
-    container.scrollTo({top: target, behavior: 'smooth'});
-  };
-
-  // ---- hero parallax (CSS vars set on the hero element; no re-render) ----
-  const heroRef = useRef<HTMLElement | null>(null);
-  const onHeroPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!isHeroParallax) {
-      return;
-    }
-    const hero = heroRef.current;
-    if (hero === null) {
-      return;
-    }
-    const rect = hero.getBoundingClientRect();
-    const px = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-    const py = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-    hero.style.setProperty('--cel-px', px.toFixed(3));
-    hero.style.setProperty('--cel-py', py.toFixed(3));
-  };
-  const onHeroPointerLeave = () => {
-    const hero = heroRef.current;
-    if (hero === null) {
-      return;
-    }
-    hero.style.setProperty('--cel-px', '0');
-    hero.style.setProperty('--cel-py', '0');
-  };
-
-  // ---- dark-band pointer spotlight ----
-  const darkRef = useRef<HTMLElement | null>(null);
-  const onDarkPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    const band = darkRef.current;
-    if (band === null) {
-      return;
-    }
-    const rect = band.getBoundingClientRect();
-    band.style.setProperty(
-      '--cel-mx',
-      `${Math.round(event.clientX - rect.left)}px`,
-    );
-    band.style.setProperty(
-      '--cel-my',
-      `${Math.round(event.clientY - rect.top)}px`,
-    );
-  };
-
-  // ---- agenda ----
-  const [agendaDayId, setAgendaDayId] = useState<AgendaDay['id']>('day1');
-  const agendaDay = AGENDA.find(day => day.id === agendaDayId) ?? AGENDA[0];
-
-  // ---- tickets: inline reserve flow ----
-  const [selectedTierId, setSelectedTierId] = useState<string | null>(null);
-  const [reserveForm, setReserveForm] =
-    useState<EmailFormState>(EMPTY_EMAIL_FORM);
-  const selectedTier = TIERS.find(tier => tier.id === selectedTierId) ?? null;
-
-  // ---- newsletter ----
-  const [newsForm, setNewsForm] = useState<EmailFormState>(EMPTY_EMAIL_FORM);
-
-  // ---- stagger-reveal triggers ----
-  const speakersGridRef = useRef<HTMLDivElement | null>(null);
-  const speakersSeen = useInViewOnce(speakersGridRef, isReduced);
-  const tiersGridRef = useRef<HTMLDivElement | null>(null);
-  const tiersSeen = useInViewOnce(tiersGridRef, isReduced);
-  const sponsorsGridRef = useRef<HTMLDivElement | null>(null);
-  const sponsorsSeen = useInViewOnce(sponsorsGridRef, isReduced);
-  const collageRef = useRef<HTMLDivElement | null>(null);
-  const collageSeen = useInViewOnce(collageRef, isReduced);
-  const statsRef = useRef<HTMLDivElement | null>(null);
-  const statsSeen = useInViewOnce(statsRef, isReduced);
-
-  // ---- toast ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
-  };
-
-  const pickTier = (tier: TicketTier) => {
-    if (tier.isSoldOut) {
-      return;
-    }
-    setSelectedTierId(tier.id);
-    setReserveForm(EMPTY_EMAIL_FORM);
-  };
-
-  const submitEmailForm = (
-    form: EmailFormState,
-    setForm: (next: EmailFormState) => void,
-  ) => {
-    const error = validateEmail(form.value);
-    if (error !== null) {
-      setForm({...form, error});
-      return;
-    }
-    setForm({value: '', error: null, confirmedEmail: form.value.trim()});
-  };
-
-  const columnStyle: CSSProperties = {
-    ...styles.column,
-    ...(isCompact ? styles.columnCompact : null),
-  };
-  const bandPad: CSSProperties = {
-    ...styles.band,
-    ...(isCompact ? styles.bandCompact : null),
-  };
-  const heroFontSize =
-    wrapWidth > 1020 ? 76 : wrapWidth > 860 ? 64 : wrapWidth > 480 ? 46 : 34;
-
-  /** Independent parallax drift per satellite (multiplier px). */
-  const satParallax = (x: number, y: number): CSSProperties =>
-    isHeroParallax
-      ? {
-          transform: `translate3d(calc(var(--cel-px, 0) * ${x}px), calc(var(--cel-py, 0) * ${y}px), 0)`,
-          transition: 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
-        }
-      : {};
-
-  // ============= NAVBAR =============
-
-  const navbar = (
-    <nav
-      ref={navRef}
-      style={{
-        ...styles.navBar,
-        ...(isScrolled ? styles.navBarScrolled : null),
+  const dayPick = (
+    <SegmentedControl
+      label="Day"
+      size="lg"
+      value={day.id}
+      onChange={value => {
+        setDayAt(value === 'thu' ? 0 : 1);
+        setAt(1);
       }}
-      aria-label="Conference">
-      <div
-        style={{
-          ...styles.navInner,
-          ...(isScrolled ? styles.navInnerScrolled : null),
-        }}>
-        <BrandMark />
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        {!isCompact ? (
-          <HStack gap={1} vAlign="center">
-            {NAV_ANCHORS.map(anchor => (
-              <button
-                key={anchor.id}
-                type="button"
-                style={styles.navLink}
-                onClick={() => jumpToSection(anchor.id)}>
-                {anchor.label}
-              </button>
-            ))}
-            <Shine>
-              <Button
-                label="Get tickets"
-                variant="primary"
-                size="md"
-                icon={<Icon icon={TicketIcon} size="sm" color="inherit" />}
-                onClick={() => jumpToSection('tickets')}
-              />
-            </Shine>
-          </HStack>
-        ) : (
-          <button
-            ref={menuTriggerRef}
-            type="button"
-            aria-label={isNavMenuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={isNavMenuOpen}
-            style={styles.iconButton}
-            onClick={() => setIsNavMenuOpen(open => !open)}>
-            <Icon
-              icon={isNavMenuOpen ? XIcon : MenuIcon}
-              size="sm"
-              color="inherit"
-            />
-          </button>
-        )}
-        {isCompact && isNavMenuOpen ? (
-          <div style={styles.navMenu} role="menu" aria-label="Site sections">
-            <VStack gap={1}>
-              {NAV_ANCHORS.map(anchor => (
-                <button
-                  key={anchor.id}
-                  type="button"
-                  role="menuitem"
-                  style={styles.navMenuLink}
-                  onClick={() => jumpToSection(anchor.id)}>
-                  {anchor.label}
-                </button>
-              ))}
-              <Divider />
-              <Button
-                label="Get tickets"
-                variant="primary"
-                size="md"
-                icon={<Icon icon={TicketIcon} size="sm" color="inherit" />}
-                onClick={() => jumpToSection('tickets')}
-              />
-            </VStack>
-          </div>
-        ) : null}
-      </div>
-    </nav>
-  );
-
-  // ============= HERO (product theater) =============
-
-  const passTheater = (
-    <div
-      style={{
-        ...styles.theaterStage,
-        ...(isHeroStacked ? styles.theaterStageStacked : null),
-      }}>
-      {/* concentric backdrop rings */}
-      <svg
-        style={styles.theaterRings}
-        viewBox="0 0 480 520"
-        preserveAspectRatio="xMidYMid meet"
-        aria-hidden="true">
-        <g fill="none" stroke={accentMix(20)} strokeWidth="1.5">
-          <circle cx="240" cy="260" r="130" />
-          <circle cx="240" cy="260" r="185" />
-          <circle cx="240" cy="260" r="240" />
-        </g>
-      </svg>
-      <div style={styles.passParallax}>
-        <div className="cel-bob" style={styles.passCard}>
-          <div style={styles.passHeader}>
-            <div style={styles.brandTile} aria-hidden="true">
-              <Icon icon={SparklesIcon} size="sm" color="inherit" />
-            </div>
-            <VStack gap={0}>
-              <Text type="label">
-                {BRAND.name} {BRAND.year}
-              </Text>
-              <Text type="supporting" color="secondary">
-                Attendee pass
-              </Text>
-            </VStack>
-          </div>
-          <div style={styles.passBody}>
-            <HStack gap={3} vAlign="center">
-              <span style={styles.passMonogram}>{PASS.initials}</span>
-              <VStack gap={0}>
-                <Text type="label">{PASS.holder}</Text>
-                <Text type="supporting" color="secondary">
-                  {PASS.role}
-                </Text>
-              </VStack>
-            </HStack>
-            <div style={styles.passRule} aria-hidden="true" />
-            <HStack gap={2} vAlign="start">
-              <Icon icon={CalendarDaysIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {BRAND.dates} · {BRAND.venueShort}
-              </Text>
-            </HStack>
-            <HStack gap={2} vAlign="start">
-              <Icon icon={TicketIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {PASS.tier}
-              </Text>
-            </HStack>
-          </div>
-          <div style={styles.passFoot}>
-            <span style={{...styles.mono, color: 'var(--color-text-secondary)'}}>
-              {PASS.code}
-            </span>
-            <PassQr />
-          </div>
-        </div>
-      </div>
-      {/* satellite: alumni cluster */}
-      <div
-        style={{
-          position: 'absolute',
-          zIndex: 2,
-          top: -14,
-          left: isHeroStacked ? 4 : -8,
-          ...satParallax(10, 8),
-        }}>
-        <div className="cel-bob" style={{...styles.satellite, position: 'relative'}}>
-          <HStack gap={2} vAlign="center">
-            <HStack gap={0} vAlign="center">
-              {['MV', 'KM', 'AD'].map((initials, index) => (
-                <span
-                  key={initials}
-                  style={{
-                    ...styles.clusterDisc,
-                    marginLeft: index === 0 ? 0 : -8,
-                  }}>
-                  {initials}
-                </span>
-              ))}
-            </HStack>
-            <VStack gap={0}>
-              <Text size="sm" weight="semibold">
-                1,240 alumni
-              </Text>
-              <Text type="supporting" color="secondary">
-                31 countries
-              </Text>
-            </VStack>
-          </HStack>
-        </div>
-      </div>
-      {/* satellite: seats-left metric chip */}
-      <div
-        style={{
-          position: 'absolute',
-          zIndex: 2,
-          top: 118,
-          right: isHeroStacked ? 4 : -12,
-          ...satParallax(-8, -6),
-        }}>
-        <div
-          className="cel-bob cel-bob-2"
-          style={{...styles.satellite, position: 'relative'}}>
-          <VStack gap={1}>
-            <Text size="sm" weight="semibold">
-              137 seats left
-            </Text>
-            <div style={styles.meterTrack} aria-hidden="true">
-              <div style={styles.meterFill} />
-            </div>
-            <Text type="supporting" color="secondary">
-              Regular · 463 of 600 sold
-            </Text>
-          </VStack>
-        </div>
-      </div>
-      {/* satellite: speaker toast */}
-      <div
-        style={{
-          position: 'absolute',
-          zIndex: 2,
-          bottom: -18,
-          left: isHeroStacked ? 12 : -24,
-          ...satParallax(7, -9),
-        }}>
-        <div
-          className="cel-bob cel-bob-3"
-          style={{...styles.satellite, position: 'relative'}}>
-          <HStack gap={2} vAlign="center">
-            <span style={styles.passMonogram}>SA</span>
-            <VStack gap={0}>
-              <Text size="sm" weight="semibold">
-                Sofia Almeida joined the lineup
-              </Text>
-              <Text type="supporting" color="secondary">
-                Head of Design · Ondagrid
-              </Text>
-            </VStack>
-          </HStack>
-        </div>
-      </div>
-    </div>
-  );
-
-  const hero = (
-    <header
-      ref={heroRef}
-      style={styles.hero}
-      onPointerMove={onHeroPointerMove}
-      onPointerLeave={onHeroPointerLeave}>
-      <AuroraField
-        blobs={[
-          {size: 520, top: -180, left: -120, color: BLOOM_COOL, opacity: 0.45},
-          {
-            size: 460,
-            top: 20,
-            right: -140,
-            color: accentMix(80),
-            opacity: 0.4,
-            isAlt: true,
-          },
-          {
-            size: 380,
-            bottom: -160,
-            left: '32%',
-            color: BLOOM_WARM,
-            opacity: 0.35,
-          },
-        ]}
-      />
-      <Grain />
-      <div style={columnStyle}>
-        <div
-          style={{
-            ...styles.heroSplit,
-            ...(isHeroStacked ? styles.heroSplitStacked : null),
-          }}>
-          <div
-            style={{
-              ...styles.heroCopy,
-              ...(isHeroStacked ? styles.heroCopyStacked : null),
-            }}>
-            <HStack
-              gap={2}
-              vAlign="center"
-              wrap="wrap"
-              hAlign={isHeroStacked ? 'center' : 'start'}>
-              <Token
-                label={`${BRAND.dates} · ${BRAND.city}`}
-                size="md"
-                color="purple"
-                icon={<Icon icon={CalendarDaysIcon} size="xsm" color="inherit" />}
-              />
-              <Token label="2 days · 3 tracks · 600 seats" size="md" color="gray" />
-            </HStack>
-            <h1 style={{...styles.heroHeadline, fontSize: heroFontSize}}>
-              Two days on the{' '}
-              <span style={styles.heroInk}>craft of building interfaces</span>
-            </h1>
-            <p style={styles.heroSubcopy}>
-              Eight speakers, a systems track that goes deep, and workshops
-              you leave with something shipped. October 8–9 in a converted
-              riverside warehouse in Belém, Lisbon.
-            </p>
-            <div
-              style={{
-                ...styles.countdownRow,
-                justifyContent: isHeroStacked ? 'center' : 'flex-start',
-              }}
-              role="timer"
-              aria-label={`Doors open in ${countdownParts[0].value} days, ${countdownParts[1].value} hours, ${countdownParts[2].value} minutes`}>
-              {countdownParts.map(part => (
-                <div
-                  key={part.label}
-                  style={{
-                    ...styles.countdownCell,
-                    ...(isPhone ? styles.countdownCellPhone : null),
-                  }}>
-                  <span
-                    style={{
-                      ...styles.countdownNumber,
-                      ...(isPhone ? styles.countdownNumberPhone : null),
-                    }}>
-                    {part.value}
-                  </span>
-                  <span style={styles.countdownLabel}>{part.label}</span>
-                </div>
-              ))}
-            </div>
-            <HStack
-              gap={2}
-              vAlign="center"
-              wrap="wrap"
-              hAlign={isHeroStacked ? 'center' : 'start'}>
-              <Shine>
-                <Button
-                  label="Get tickets"
-                  variant="primary"
-                  size="lg"
-                  icon={<Icon icon={TicketIcon} size="sm" color="inherit" />}
-                  onClick={() => jumpToSection('tickets')}
-                />
-              </Shine>
-              <Button
-                label="See the agenda"
-                variant="secondary"
-                size="lg"
-                icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-                onClick={() => jumpToSection('agenda')}
-              />
-            </HStack>
-            <Text type="supporting" color="secondary">
-              Early bird sold out in 11 days · 137 Regular seats left
-            </Text>
-          </div>
-          {passTheater}
-        </div>
-      </div>
-    </header>
-  );
-
-  // ============= SPEAKERS =============
-
-  const speakersSection = (
-    <section
-      ref={registerSection('speakers')}
-      style={bandPad}
-      aria-label="Speakers">
-      <div style={columnStyle}>
-        <VStack gap={6}>
-          <Reveal isReduced={isReduced}>
-            <SectionIntro
-              eyebrow="Speakers"
-              title="Eight people who build for a living"
-              description="No product pitches — every talk is a practitioner walking through real work, with the scars to prove it."
-              align="start"
-              isCompact={isCompact}
-            />
-          </Reveal>
-          <div ref={speakersGridRef}>
-            <Grid columns={{minWidth: 230}} gap={3}>
-              {SPEAKERS.map((speaker, index) => (
-                <div
-                  key={speaker.id}
-                  style={{
-                    ...revealStyle(speakersSeen, isReduced, index * 70),
-                    height: '100%',
-                  }}>
-                  <div className="cel-raise" style={styles.speakerCard}>
-                    <div
-                      style={{
-                        ...styles.speakerArt,
-                        ...(speaker.isKeynote ? styles.speakerArtKeynote : null),
-                        ...accentArt(speaker.angle, speaker.mixA, speaker.mixB),
-                      }}
-                      aria-hidden="true">
-                      <span style={styles.speakerMonogram}>
-                        {speaker.initials}
-                      </span>
-                    </div>
-                    <div style={styles.speakerBody}>
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <Text type="label">{speaker.name}</Text>
-                        {speaker.isKeynote ? (
-                          <Badge variant="purple" label="Keynote" />
-                        ) : null}
-                      </HStack>
-                      <Text type="supporting" color="secondary">
-                        {speaker.role} · {speaker.company}
-                      </Text>
-                      <Text size="sm">{speaker.talk}</Text>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </Grid>
-          </div>
-        </VStack>
-      </div>
-    </section>
-  );
-
-  // ============= AGENDA =============
-
-  const agendaWide = (
-    <div style={styles.agendaGrid} role="table" aria-label={agendaDay.label}>
-      <span aria-hidden="true" />
-      {TRACKS.map(track => (
-        <div key={track.id} style={{paddingBottom: 4}}>
-          <Token label={track.name} size="sm" color={track.color} />
-        </div>
+    >
+      {DAYS.map(item => (
+        <SegmentedControlItem key={item.id} value={item.id} label={isPhone ? item.short : item.name} />
       ))}
-      {agendaDay.slots.map(slot => {
-        if (slot.shared != null) {
-          return (
-            <div key={slot.id} style={{display: 'contents'}}>
-              <span style={styles.agendaTime}>{slot.time}</span>
-              <div style={{...styles.agendaCell, ...styles.agendaShared}}>
-                <Text size="sm" weight="semibold">
-                  {slot.shared.title}
-                </Text>
-                {slot.shared.speaker != null ? (
-                  <Text type="supporting" color="secondary">
-                    {slot.shared.speaker}
-                  </Text>
-                ) : null}
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={slot.id} style={{display: 'contents'}}>
-            <span style={styles.agendaTime}>{slot.time}</span>
-            {(slot.tracks ?? []).map((session, index) => (
-              <div key={TRACKS[index].id} style={styles.agendaCell}>
-                <Text size="sm" weight="semibold">
-                  {session.title}
-                </Text>
-                {session.speaker != null ? (
-                  <Text type="supporting" color="secondary">
-                    {session.speaker}
-                  </Text>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        );
-      })}
-    </div>
+    </SegmentedControl>
   );
-
-  const sharedSlots = agendaDay.slots.filter(slot => slot.shared != null);
-  const agendaStacked = (
-    <VStack gap={2}>
-      <Card padding={3}>
-        <Collapsible
-          trigger={
-            <HStack gap={2} vAlign="center">
-              <Token label="Everyone" size="sm" color="purple" />
-              <Text type="supporting" color="secondary">
-                keynotes, meals & socials
-              </Text>
-            </HStack>
-          }
-          defaultIsOpen={true}>
-          <VStack gap={2}>
-            {sharedSlots.map(slot => (
-              <HStack key={slot.id} gap={2} vAlign="start">
-                <span style={{...styles.agendaTime, paddingTop: 2, width: 44}}>
-                  {slot.time}
-                </span>
-                <VStack gap={0}>
-                  <Text size="sm" weight="semibold">
-                    {slot.shared?.title}
-                  </Text>
-                  {slot.shared?.speaker != null ? (
-                    <Text type="supporting" color="secondary">
-                      {slot.shared.speaker}
-                    </Text>
-                  ) : null}
-                </VStack>
-              </HStack>
-            ))}
-          </VStack>
-        </Collapsible>
-      </Card>
-      {TRACKS.map((track, trackIndex) => (
-        <Card key={track.id} padding={3}>
-          <Collapsible
-            trigger={
-              <HStack gap={2} vAlign="center">
-                <Token label={track.name} size="sm" color={track.color} />
-                <Text type="supporting" color="secondary">
-                  {
-                    agendaDay.slots.filter(slot => slot.tracks != null).length
-                  }{' '}
-                  sessions
-                </Text>
-              </HStack>
-            }
-            defaultIsOpen={trackIndex === 0}>
-            <VStack gap={2}>
-              {agendaDay.slots
-                .filter(slot => slot.tracks != null)
-                .map(slot => {
-                  const session = slot.tracks?.[trackIndex];
-                  if (session == null) {
-                    return null;
-                  }
-                  return (
-                    <HStack key={slot.id} gap={2} vAlign="start">
-                      <span
-                        style={{
-                          ...styles.agendaTime,
-                          paddingTop: 2,
-                          width: 44,
-                        }}>
-                        {slot.time}
-                      </span>
-                      <VStack gap={0}>
-                        <Text size="sm" weight="semibold">
-                          {session.title}
-                        </Text>
-                        {session.speaker != null ? (
-                          <Text type="supporting" color="secondary">
-                            {session.speaker}
-                          </Text>
-                        ) : null}
-                      </VStack>
-                    </HStack>
-                  );
-                })}
-            </VStack>
-          </Collapsible>
-        </Card>
-      ))}
-    </VStack>
-  );
-
-  const agendaSection = (
-    <section
-      ref={registerSection('agenda')}
-      style={{...bandPad, ...styles.bandDots}}
-      aria-label="Agenda">
-      <div style={columnStyle}>
-        <VStack gap={5}>
-          <Reveal isReduced={isReduced}>
-            <SectionIntro
-              eyebrow="Agenda"
-              title="Two days, three tracks, zero filler"
-              description="Main Stage for the big ideas, Systems for the deep dives, Workshops for hands-on work. Every session is 45 minutes or less."
-              isCompact={isCompact}
-            />
-          </Reveal>
-          <Reveal isReduced={isReduced} delayMs={90}>
-            <VStack gap={4}>
-              <TabList
-                value={agendaDayId}
-                onChange={value => setAgendaDayId(value as AgendaDay['id'])}
-                aria-label="Agenda day"
-                hasDivider>
-                {AGENDA.map(day => (
-                  <Tab key={day.id} value={day.id} label={day.label} />
-                ))}
-              </TabList>
-              {isAgendaStacked ? agendaStacked : agendaWide}
-              <Text type="supporting" color="secondary">
-                All times WEST (UTC+1). Talks are recorded; workshops are not.
-              </Text>
-            </VStack>
-          </Reveal>
-        </VStack>
-      </div>
-    </section>
-  );
-
-  // ============= TICKETS =============
-
-  const ticketsSection = (
-    <section
-      ref={registerSection('tickets')}
-      style={bandPad}
-      aria-label="Tickets">
-      <div style={columnStyle}>
-        <VStack gap={6}>
-          <Reveal isReduced={isReduced}>
-            <SectionIntro
-              eyebrow="Tickets"
-              title="600 seats. That’s the whole point."
-              description="Small enough that the hallway track works, priced so your whole team can come. Every ticket includes both days, workshops, and lunch."
-              isCompact={isCompact}
-            />
-          </Reveal>
-          <div ref={tiersGridRef}>
-            <Grid columns={{minWidth: 270}} gap={3}>
-              {TIERS.map((tier, index) => (
-                <div
-                  key={tier.id}
-                  style={{
-                    ...revealStyle(tiersSeen, isReduced, index * 80),
-                    height: '100%',
-                  }}>
-                  <div
-                    className={tier.isFeatured ? undefined : 'cel-raise'}
-                    style={{
-                      ...styles.tierWrap,
-                      ...(tier.isFeatured ? styles.tierWrapFeatured : null),
-                      ...(tier.isFeatured && !isCompact
-                        ? {transform: 'translateY(-10px)'}
-                        : null),
-                    }}>
-                    <Card padding={5} height="100%">
-                      <VStack gap={4}>
-                        <VStack gap={1}>
-                          <HStack gap={2} vAlign="center" wrap="wrap">
-                            <Text type="label">{tier.name}</Text>
-                            {tier.isSoldOut ? (
-                              <Badge variant="error" label="Sold out" />
-                            ) : null}
-                            {tier.isFeatured ? (
-                              <Badge variant="purple" label="Most popular" />
-                            ) : null}
-                          </HStack>
-                          <span
-                            style={{
-                              ...styles.tierPrice,
-                              ...(tier.isSoldOut
-                                ? styles.tierPriceStruck
-                                : null),
-                            }}>
-                            {tier.price}
-                          </span>
-                          <Text type="supporting" color="secondary">
-                            {tier.priceNote}
-                          </Text>
-                          {tier.strikeNote != null ? (
-                            <Badge variant="success" label={tier.strikeNote} />
-                          ) : null}
-                        </VStack>
-                        <VStack gap={1}>
-                          <ProgressBar
-                            value={tier.seatsSold}
-                            max={tier.seatsTotal}
-                            label={`${tier.name} ${tier.seatsNoun} sold`}
-                            isLabelHidden
-                            variant={tier.isSoldOut ? 'neutral' : 'accent'}
-                            isDisabled={tier.isSoldOut}
-                          />
-                          <Text type="supporting" color="secondary">
-                            {tier.isSoldOut
-                              ? `All ${tier.seatsTotal} ${tier.seatsNoun} gone — thank you!`
-                              : `${tier.seatsTotal - tier.seatsSold} of ${tier.seatsTotal} ${tier.seatsNoun} left`}
-                          </Text>
-                        </VStack>
-                        <VStack gap={2}>
-                          {tier.features.map(feature => (
-                            <CheckBullet key={feature} label={feature} />
-                          ))}
-                        </VStack>
-                        <div style={{display: 'grid'}}>
-                          <Button
-                            label={tier.cta}
-                            variant={tier.isFeatured ? 'primary' : 'secondary'}
-                            size="md"
-                            isDisabled={tier.isSoldOut}
-                            onClick={() => pickTier(tier)}
-                          />
-                        </div>
-                      </VStack>
-                    </Card>
-                  </div>
-                </div>
-              ))}
-            </Grid>
-          </div>
-          {selectedTier !== null ? (
-            <div style={{...styles.tierWrap, height: 'auto', boxShadow: SHADOW_FLOATING}}>
-              <Card padding={5} style={{borderColor: ACCENT}}>
-                {reserveForm.confirmedEmail === null ? (
-                  <VStack gap={3}>
-                    <HStack gap={2} vAlign="center" wrap="wrap">
-                      <Icon icon={TicketIcon} size="sm" color="secondary" />
-                      <Text type="label">
-                        Reserve your {selectedTier.name} — {selectedTier.price}
-                      </Text>
-                      <StackItem size="fill">
-                        <span />
-                      </StackItem>
-                      <Button
-                        label="Cancel"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setSelectedTierId(null)}
-                      />
-                    </HStack>
-                    <Text type="supporting" color="secondary">
-                      We’ll hold the{' '}
-                      {selectedTier.id === 'team' ? 'pack' : 'seat'} for 48
-                      hours and email you a payment link — no account needed.
-                    </Text>
-                    <div
-                      style={{
-                        ...styles.emailRow,
-                        ...(isPhone ? styles.emailRowStacked : null),
-                      }}>
-                      <div style={styles.emailInput}>
-                        <TextInput
-                          label="Email for your ticket hold"
-                          isLabelHidden
-                          placeholder="you@team.example"
-                          value={reserveForm.value}
-                          onChange={value =>
-                            setReserveForm({...reserveForm, value, error: null})
-                          }
-                        />
-                      </div>
-                      <Shine>
-                        <Button
-                          label="Hold my seat"
-                          variant="primary"
-                          size="md"
-                          icon={
-                            <Icon
-                              icon={ArrowRightIcon}
-                              size="sm"
-                              color="inherit"
-                            />
-                          }
-                          onClick={() =>
-                            submitEmailForm(reserveForm, setReserveForm)
-                          }
-                        />
-                      </Shine>
-                    </div>
-                    {reserveForm.error !== null ? (
-                      <p style={styles.emailError}>{reserveForm.error}</p>
-                    ) : null}
-                  </VStack>
-                ) : (
-                  <HStack gap={3} vAlign="center" wrap="wrap">
-                    <div style={styles.successDisc} aria-hidden="true">
-                      <Icon icon={CheckIcon} size="sm" color="inherit" />
-                    </div>
-                    <StackItem size="fill">
-                      <VStack gap={0}>
-                        <Text type="label">
-                          {selectedTier.name} held for 48 hours
-                        </Text>
-                        <Text type="supporting" color="secondary">
-                          Payment link sent to {reserveForm.confirmedEmail}.
-                          Not you?{' '}
-                        </Text>
-                      </VStack>
-                    </StackItem>
-                    <Button
-                      label="Use a different email"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setReserveForm(EMPTY_EMAIL_FORM)}
-                    />
-                  </HStack>
-                )}
-              </Card>
-            </div>
-          ) : null}
-        </VStack>
-      </div>
-    </section>
-  );
-
-  // ============= VENUE (pinned scroll story) =============
-
-  const storyRail = (
-    <div
-      style={{
-        ...styles.storyRail,
-        ...(isCompact ? styles.storyRailStacked : null),
-      }}>
-      <div style={styles.railTrack} aria-hidden="true">
-        <div
-          style={{
-            ...styles.railFill,
-            transform: `scaleY(${railFillAmount.toFixed(3)})`,
-          }}
-        />
-      </div>
-      {TRAVEL_NOTES.map((note, index) => {
-        const isActive = index === activeStep;
-        return (
-          <button
-            key={note.id}
-            type="button"
-            aria-pressed={isActive}
-            style={{
-              ...styles.stepButton,
-              ...(isActive ? styles.stepButtonActive : null),
-            }}
-            onClick={() => jumpToStoryStep(index)}>
-            <span
-              style={{
-                ...styles.stepIndex,
-                ...(isActive ? styles.stepIndexActive : null),
-              }}
-              aria-hidden="true">
-              {pad2(index + 1)}
-            </span>
-            <span style={styles.travelGlyph} aria-hidden="true">
-              <Icon icon={note.icon} size="sm" color="inherit" />
-            </span>
-            <VStack gap={0}>
-              <Text size="sm" weight="semibold">
-                {note.title}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {note.copy}
-              </Text>
-            </VStack>
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  const storyMap = (
-    <div style={styles.mapFrame}>
-      <VenueMap
-        activeStep={activeStep}
-        drawProgress={isStoryPinned ? Math.min(1, storyProgress * 2) : 1}
-      />
-    </div>
-  );
-
-  const venueSection = (
-    <section
-      ref={registerSection('venue')}
-      style={{...bandPad, ...styles.bandMuted, paddingBottom: isCompact ? 64 : 96}}
-      aria-label="Venue and travel">
-      <div style={columnStyle}>
-        <Reveal isReduced={isReduced}>
-          <VStack gap={3}>
-            <SectionIntro
-              eyebrow="Venue"
-              title="A warehouse on the river"
-              description={VENUE.blurb}
-              align="start"
-              isCompact={isCompact}
-            />
-            <HStack gap={2} vAlign="center">
-              <Icon icon={MapPinIcon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {VENUE.name} · {VENUE.address}
-              </Text>
-            </HStack>
-          </VStack>
-        </Reveal>
-      </div>
-      <div
-        ref={storyScrollRef}
-        style={{
-          paddingBottom: isStoryPinned ? STORY_SCROLL : 0,
-          marginTop: 'var(--spacing-6)',
-        }}>
-        <div
-          style={{
-            position: isStoryPinned ? 'sticky' : 'static',
-            top: STORY_STAGE_TOP,
-          }}>
-          <div style={columnStyle}>
-            <div
-              style={{
-                ...styles.storyStage,
-                ...(isCompact ? styles.storyStageStacked : null),
-              }}>
-              {isCompact ? (
-                <>
-                  {storyMap}
-                  {storyRail}
-                </>
-              ) : (
-                <>
-                  {storyRail}
-                  {storyMap}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= SPONSORS =============
-
-  const sponsorsSection = (
-    <section
-      ref={registerSection('sponsors')}
-      style={bandPad}
-      aria-label="Sponsors">
-      <div style={columnStyle}>
-        <VStack gap={6}>
-          <Reveal isReduced={isReduced}>
-            <SectionIntro
-              eyebrow="Sponsors"
-              title="The companies picking up the tab"
-              description="Sponsorship keeps tickets under €600 and funds 40 scholarship seats. Thank you."
-              isCompact={isCompact}
-            />
-          </Reveal>
-          <div ref={sponsorsGridRef}>
-            <VStack gap={5}>
-              {SPONSOR_TIERS.map(group => (
-                <VStack key={group.id} gap={2}>
-                  <Text type="supporting" color="secondary">
-                    {group.label}
-                  </Text>
-                  {group.id === 'community' && !isReduced ? (
-                    <div className="cel-marquee" style={styles.marquee}>
-                      <div className="cel-marquee-track">
-                        {[0, 1].map(copy => (
-                          <div
-                            key={copy}
-                            aria-hidden={copy === 1}
-                            style={{display: 'flex', gap: 'var(--spacing-2)'}}>
-                            {group.sponsors.map(sponsor => (
-                              <div
-                                key={sponsor.id}
-                                style={{
-                                  ...styles.sponsorTile,
-                                  height: group.tileHeight,
-                                  width: 190,
-                                  flexShrink: 0,
-                                }}>
-                                <span
-                                  style={{
-                                    ...styles.sponsorMonogram,
-                                    width: group.monogramSize,
-                                    height: group.monogramSize,
-                                    fontSize: Math.round(
-                                      group.monogramSize * 0.42,
-                                    ),
-                                  }}
-                                  aria-hidden="true">
-                                  {sponsor.monogram}
-                                </span>
-                                <Text size="sm" weight="semibold">
-                                  {sponsor.name}
-                                </Text>
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <Grid columns={{minWidth: group.minWidth}} gap={2}>
-                      {group.sponsors.map((sponsor, index) => (
-                        <div
-                          key={sponsor.id}
-                          style={revealStyle(
-                            sponsorsSeen,
-                            isReduced,
-                            index * 60,
-                          )}>
-                          <div
-                            className="cel-raise"
-                            style={{
-                              ...styles.sponsorTile,
-                              height: group.tileHeight,
-                            }}>
-                            <span
-                              style={{
-                                ...styles.sponsorMonogram,
-                                width: group.monogramSize,
-                                height: group.monogramSize,
-                                fontSize: Math.round(group.monogramSize * 0.42),
-                              }}
-                              aria-hidden="true">
-                              {sponsor.monogram}
-                            </span>
-                            <Text size="sm" weight="semibold">
-                              {sponsor.name}
-                            </Text>
-                          </div>
-                        </div>
-                      ))}
-                    </Grid>
-                  )}
-                </VStack>
-              ))}
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Button
-                  label="Become a sponsor"
-                  variant="secondary"
-                  size="md"
-                  icon={<Icon icon={MailIcon} size="sm" color="inherit" />}
-                  onClick={() =>
-                    fireToast(
-                      'Sponsor prospectus — sent to sponsors@interfaceconf.example.',
-                    )
-                  }
-                />
-                <Text type="supporting" color="secondary">
-                  Two Platinum slots left for 2026.
-                </Text>
-              </HStack>
-            </VStack>
-          </div>
-        </VStack>
-      </div>
-    </section>
-  );
-
-  // ============= PAST EDITION (scheme-locked dark band) =============
-
-  const pastSection = (
-    <section
-      ref={darkRef}
-      style={{...bandPad, ...styles.darkBand}}
-      aria-label="Past edition"
-      onPointerMove={onDarkPointerMove}>
-      <AuroraField
-        blobs={[
-          {
-            size: 540,
-            top: -200,
-            right: -140,
-            color: accentMix(70),
-            opacity: 0.5,
-            isAlt: true,
-          },
-          {size: 440, bottom: -180, left: -120, color: BLOOM_COOL, opacity: 0.4},
-        ]}
-      />
-      <div style={styles.spotlight} aria-hidden="true" />
-      <Grain />
-      <div style={{...columnStyle, position: 'relative', zIndex: 1}}>
-        <VStack gap={6}>
-          <Reveal isReduced={isReduced}>
-            <SectionIntro
-              eyebrow="Interface 2025 · Porto"
-              title="Last year, by the numbers"
-              description="Our fourth edition sold out nine weeks early. Lisbon gives us 360 more seats — and a bigger rooftop."
-              isCompact={isCompact}
-            />
-          </Reveal>
-          <div ref={statsRef}>
-            <Grid columns={{minWidth: isPhone ? 130 : 200}} gap={3}>
-              {PAST_STATS.map((stat, index) => (
-                <div
-                  key={stat.id}
-                  style={{
-                    ...revealStyle(statsSeen, isReduced, index * 70),
-                    height: '100%',
-                  }}>
-                  <StatCell
-                    target={stat.target}
-                    suffix={stat.suffix}
-                    label={stat.label}
-                    isActive={statsSeen}
-                    isReduced={isReduced}
-                    isPhone={isPhone}
-                  />
-                </div>
-              ))}
-            </Grid>
-          </div>
-          <div ref={collageRef}>
-            <Grid columns={{minWidth: isPhone ? 150 : 200}} gap={2}>
-              {COLLAGE_TILES.map((tile, index) => (
-                <div
-                  key={tile.id}
-                  style={revealStyle(collageSeen, isReduced, index * 70)}>
-                  <div
-                    style={{
-                      ...styles.collageTile,
-                      ...accentArt(tile.angle, tile.mixA, tile.mixB),
-                      minHeight: tile.span2 ? 168 : 120,
-                    }}
-                    role="img"
-                    aria-label={`Photo placeholder: ${tile.caption}`}>
-                    <span style={styles.collageCaption}>{tile.caption}</span>
-                  </div>
-                </div>
-              ))}
-            </Grid>
-          </div>
-        </VStack>
-      </div>
-    </section>
-  );
-
-  // ============= NEWSLETTER (floating card crossing into the footer) ====
-
-  const newsletterSection = (
-    <section
-      style={{
-        ...styles.newsBand,
-        ...(isCompact ? styles.newsBandCompact : null),
-      }}
-      aria-label="Newsletter">
-      <div style={columnStyle}>
-        <Reveal isReduced={isReduced}>
-          <div style={styles.newsCardWrap}>
-            <Card padding={6}>
-              <VStack gap={3} hAlign="center">
-                <span style={styles.eyebrow}>Stay in the loop</span>
-                <h2
-                  style={{
-                    ...styles.sectionTitle,
-                    ...(isCompact ? styles.sectionTitleCompact : null),
-                    textAlign: 'center',
-                  }}>
-                  Speaker news, first
-                </h2>
-                <Text type="supporting" color="secondary" justify="center">
-                  One email a month: new speakers, agenda drops, and the
-                  ticket lottery for sold-out tiers. No sponsor mail, ever.
-                </Text>
-                {newsForm.confirmedEmail === null ? (
-                  <VStack gap={2} hAlign="center" width="100%">
-                    <div
-                      style={{
-                        ...styles.emailRow,
-                        ...(isPhone ? styles.emailRowStacked : null),
-                        marginInline: 'auto',
-                      }}>
-                      <div style={styles.emailInput}>
-                        <TextInput
-                          label="Email for conference updates"
-                          isLabelHidden
-                          placeholder="you@studio.example"
-                          value={newsForm.value}
-                          onChange={value =>
-                            setNewsForm({...newsForm, value, error: null})
-                          }
-                        />
-                      </div>
-                      <Shine>
-                        <Button
-                          label="Subscribe"
-                          variant="primary"
-                          size="md"
-                          icon={<Icon icon={MailIcon} size="sm" color="inherit" />}
-                          onClick={() => submitEmailForm(newsForm, setNewsForm)}
-                        />
-                      </Shine>
-                    </div>
-                    {newsForm.error !== null ? (
-                      <p style={styles.emailError}>{newsForm.error}</p>
-                    ) : null}
-                  </VStack>
-                ) : (
-                  <HStack gap={3} vAlign="center" wrap="wrap">
-                    <div style={styles.successDisc} aria-hidden="true">
-                      <Icon icon={CheckIcon} size="sm" color="inherit" />
-                    </div>
-                    <VStack gap={0}>
-                      <Text type="label">You’re on the list</Text>
-                      <Text type="supporting" color="secondary">
-                        Confirmation sent to {newsForm.confirmedEmail}
-                      </Text>
-                    </VStack>
-                    <Button
-                      label="Use a different email"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setNewsForm(EMPTY_EMAIL_FORM)}
-                    />
-                  </HStack>
-                )}
-              </VStack>
-            </Card>
-          </div>
-        </Reveal>
-      </div>
-    </section>
-  );
-
-  // ============= FOOTER =============
-
-  const footer = (
-    <footer style={styles.footer}>
-      <div
-        style={{
-          ...columnStyle,
-          paddingTop: 'calc(76px + var(--spacing-8))',
-          paddingBottom: 'var(--spacing-7)',
-        }}>
-        <VStack gap={5}>
-          <div
-            style={{
-              display: 'flex',
-              gap: 'var(--spacing-6)',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-            }}>
-            <VStack gap={2}>
-              <BrandMark />
-              <Text type="supporting" color="secondary">
-                {BRAND.dates} · {BRAND.venueShort}
-              </Text>
-              <HStack gap={2} vAlign="center">
-                <Icon icon={MicIcon} size="xsm" color="secondary" />
-                <Text type="supporting" color="secondary">
-                  CFP for 2027 opens in November
-                </Text>
-              </HStack>
-            </VStack>
-            {FOOTER_GROUPS.map(group => (
-              <VStack key={group.id} gap={1}>
-                <Text type="label">{group.heading}</Text>
-                {group.links.map(link => (
-                  <button
-                    key={link.label}
-                    type="button"
-                    style={styles.footerLink}
-                    onClick={() =>
-                      link.anchor != null
-                        ? jumpToSection(link.anchor)
-                        : fireToast(`Footer — ${link.label} clicked.`)
-                    }>
-                    {link.label}
-                  </button>
-                ))}
-              </VStack>
-            ))}
-          </div>
-          <Divider />
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Icon icon={UsersIcon} size="xsm" color="secondary" />
-            <Text type="supporting" color="secondary">
-              Organized by the Interface Collective, a volunteer non-profit ·
-              © 2026
-            </Text>
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            <span style={{...styles.mono, color: 'var(--color-text-secondary)'}}>
-              38.6970° N, 9.1955° W
-            </span>
-          </HStack>
-        </VStack>
-      </div>
-    </footer>
-  );
-
-  // ============= RENDER =============
 
   return (
-    <div ref={wrapRef} className={SCOPE} style={{height: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
-      <Layout height="fill">
-        <LayoutContent padding={0}>
-          <div ref={pageRef} style={styles.page} onScroll={onPageScroll}>
-            {navbar}
-            {hero}
-            {speakersSection}
-            {agendaSection}
-            {ticketsSection}
-            {venueSection}
-            {sponsorsSection}
-            {pastSection}
-            {newsletterSection}
-            {footer}
-          </div>
-        </LayoutContent>
-      </Layout>
-      {toast !== null ? (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      ) : null}
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader xstyle={s.top}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <InterfaceMark />
+                2026
+              </div>
+              <nav aria-label="Main" {...stylex.props(s.links)}>
+                {links.map(link => (
+                  <Button key={link.label} variant="ghost" label={link.label} onClick={link.onClick} />
+                ))}
+              </nav>
+              <Button variant="primary" label="Tickets" onClick={() => go(ticketRef)} />
+              {isPhone && <DropdownMenu hasChevron={false} button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />}} items={links} />}
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main>
+              <section {...stylex.props(s.hero)}>
+                <div {...stylex.props(s.wrap)}>
+                  <div {...stylex.props(s.heroIn)}>
+                    <h1 {...stylex.props(s.h1)}>Interface</h1>
+                    <div>
+                      <p {...stylex.props(s.when)}>8 and 9 October in a tram depot in Lisbon</p>
+                      <p {...stylex.props(s.lede)}>Talks about the parts people touch. Three rooms run at once, so press the stops you want and ride your own line.</p>
+                    </div>
+                  </div>
+                  <div ref={mapRef} {...stylex.props(s.bar)}>
+                    {dayPick}
+                    <div {...stylex.props(s.legend)}>
+                      {LINES.map(item => (
+                        <span key={item.name} {...stylex.props(s.legendItem)}>
+                          <span aria-hidden style={{backgroundColor: item.paint}} {...stylex.props(s.swatch)} />
+                          <span>
+                            <span {...stylex.props(s.strong)}>{item.name}</span>
+                            {!isPhone && `, ${item.room}`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  {isUpright ? <MapDown columns={day.columns} route={route} at={at} onPick={pick} /> : <MapAcross columns={day.columns} route={route} at={at} onPick={pick} />}
+                </div>
+              </section>
+
+              <section ref={hereRef} aria-label="This stop" style={onLine} {...stylex.props(s.here)}>
+                <div {...stylex.props(s.wrap, s.hereIn)}>
+                  {stop.title === LUNCH ? <Tin /> : <Bust key={stop.look} look={stop.look} shirt={isShared ? '#DB2F17' : SHIRTS[route[SLOT_OF[at]]]} />}
+                  <div aria-live="polite" {...stylex.props(s.hereText)}>
+                    <span {...stylex.props(s.num)}>
+                      {column.time}, {line ? line.room : 'everyone together'}
+                    </span>
+                    <h2 {...stylex.props(s.hereTitle)}>{stop.title}</h2>
+                    <span {...stylex.props(s.strong)}>
+                      {stop.who}
+                      {stop.title !== LUNCH && `, ${stop.from}`}
+                    </span>
+                    <p {...stylex.props(s.hereBody)}>{stop.text}</p>
+                  </div>
+                  <div {...stylex.props(s.hereNav)}>
+                    <Button size="lg" variant="secondary" label="Stop before" isIconOnly isDisabled={at === 0} icon={<Icon icon={ArrowLeftIcon} size="md" color="inherit" />} onClick={() => setAt(at - 1)} />
+                    <Button size="lg" variant="primary" label="Next stop" isDisabled={at === 6} endContent={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />} onClick={() => setAt(at + 1)} />
+                  </div>
+                </div>
+              </section>
+              <div {...stylex.props(s.wrap)}>
+                <div aria-live="polite" {...stylex.props(s.sum)}>
+                  <span {...stylex.props(s.strong)}>Your {day.short}:</span> six talks and lunch. {changes === 0 ? 'You never change line, so you can keep one seat all day.' : `You change line ${['', 'once', 'twice', 'three times'][changes]}, which is ${changes * 3} minutes on the stairs.`}
+                </div>
+              </div>
+
+              <section ref={namesRef} {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>Twenty-seven people, no panels</h2>
+                <ul {...stylex.props(s.names)}>
+                  {SPEAKERS.map(speaker => {
+                    const own = speaker.line === null ? null : LINES[speaker.line];
+                    return (
+                      <li key={speaker.who}>
+                        <button type="button" title={speaker.title} onClick={() => visit(speaker)} style={{'--line': own?.paint ?? 'var(--if-all)', '--line-ink': own?.ink ?? 'var(--if-all-ink)'} as CSSProperties} {...stylex.props(s.name, s.nameInk)}>
+                          {speaker.who}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+
+              <section ref={ticketRef} {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>Your ticket knows the way</h2>
+                <Tickets dayAt={dayAt} routes={routes} />
+              </section>
+
+              <section ref={hillRef} style={{overflow: 'hidden'}} {...stylex.props(s.section)}>
+                <Hills />
+              </section>
+
+              <section {...stylex.props(s.wrap, s.section)}>
+                <div {...stylex.props(s.print)}>
+                  {SMALL_PRINT.map(item => (
+                    <div key={item.title}>
+                      <h3 {...stylex.props(s.printTitle)}>{item.title}</h3>
+                      <p {...stylex.props(s.printText)}>{item.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </main>
+
+            <footer {...stylex.props(s.footer)}>
+              <div aria-hidden {...stylex.props(s.strips)}>
+                {LINES.map(item => (
+                  <span key={item.name} style={{backgroundColor: item.paint}} />
+                ))}
+              </div>
+              <div {...stylex.props(s.wrap, s.footIn)}>
+                <span>Paid for by tickets, and by Papelaria Moderna, who print them.</span>
+                <nav aria-label="Footer" {...stylex.props(s.footLinks)}>
+                  {['2025 films', 'Give a talk', 'Code of conduct', 'ola@interface.example'].map(link => (
+                    <a key={link} href="#conference-event-landing" {...stylex.props(s.footLink)}>
+                      {link}
+                    </a>
+                  ))}
+                </nav>
+              </div>
+            </footer>
+          </LayoutContent>
+        }
+      />
     </div>
   );
 }
