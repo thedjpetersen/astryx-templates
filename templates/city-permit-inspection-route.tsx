@@ -3,1563 +3,1085 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Curbside AM inspection routes for
- *   the City of Norvale Building & Safety department, Thursday Jul 16 2026.
- *   Two inspectors leave the yard at 120 Bay Ave (grid 1,5) at 8:00 AM.
- *   Drive time = Manhattan blocks × 2 min. Hand-verified ledgers:
- *   R-14 Marisol Vega (6 stops, initial order): drives 4+6+6+8+10+16 = 50
- *   min, inspects 40+50+25+35+45+30 = 225 min, ETAs 8:04 / 8:50 / 9:46 /
- *   10:19 / 11:04 / 12:05, ends 12:35 PM — stop 5 (BLD-2026-04502,
- *   window 10:00–11:00) is reached 11:04, a 4-minute window miss that
- *   moving the stop one position earlier cures (arrive 10:25 after the
- *   9:46 stop, end of day slides to 12:47).
- *   R-07 Owen Tran (5 stops): drives 6+6+6+6+8 = 32 min, inspects
- *   45+30+35+25+40 = 175 min, ETAs 8:06 / 8:57 / 9:33 / 10:14 / 10:47
- *   (waits 13 min for the 11:00 window), ends 11:40 AM, zero misses.
- *   Citywide rollup: 11 stops · 1 window miss · 82 min combined drive.
- *   No clock reads, no randomness, no timers, no network tiles — the
- *   map is a schematic street-grid SVG, not a real map.
- * @output Curbside — Permit Inspection Route: the dispatcher's morning
- *   board for same-day inspection routing. A 56px topbar (curb-and-route
- *   mark · route date · derived citywide chips · Reset); a left 424px
- *   ordered stop list under an R-14/R-07 inspector switch and four derived
- *   stat tiles (drive, inspect, end ETA, misses), each 76px stop row
- *   carrying seq badge, permit id, address, type glyph, time window, and a
- *   state-colored ETA chip (on-time / waits n min / misses window by n);
- *   selecting a row opens a 40px action bar (Move up · Move down ·
- *   Reassign to the other inspector). Right: the schematic street-grid SVG
- *   (labeled avenues × numbered streets, yard marker, numbered stop pins
- *   as real overlay buttons) with both inspectors' Manhattan route
- *   polylines and dashed miss-rings on late pins.
- *   Signature move: move or reassign a stop and the WHOLE surface
- *   re-derives in one render — the route polyline redraws through the new
- *   pin order, every downstream ETA chip recomputes, the wait/miss chips
- *   appear or clear, the four stat tiles and the citywide miss/drive chips
- *   update, and pins renumber on the map. A screenshot cannot show it.
- * @position Page template; emitted by `astryx template city-permit-inspection-route`
+ * City Permit Inspection Route: one building inspector's day on a parcel map.
  *
- * Frame: root 100dvh div > Layout height="fill". header (topbar) |
- *   content: hand-rolled grid `424px minmax(0,1fr)` — stop-list column
- *   (inspector switch, stat tiles, scrolling rows) beside the map column
- *   (SVG + pin overlay + legend). Hand-rolled because the <=900px reflow
- *   reorders map above list, which width-pinned DS panels cannot express
- *   in a media query.
- * Container policy: work-surface archetype — rows, rails, one schematic
- *   canvas; no Cards. Stop rows, inspector tabs, and map pins are real
- *   `<button>`s; the map SVG itself is aria-hidden geometry (pins carry
- *   the semantics).
- * Color policy: token-pure chrome. ONE quarantined brand accent —
- *   Curbside steel blue light-dark(#1F5F8F, #8FC5EE): #1F5F8F on white =
- *   6.8:1, #8FC5EE on #1B1B1F = 9.2:1. R-07's route is slate
- *   light-dark(#475569, #94A3B8) (7.6:1 / 6.6:1). State pairs with math
- *   at declaration: on-time green light-dark(#15803D, #4ADE80) (5.0:1 /
- *   9.7:1), wait amber light-dark(#B45309, #FCD34D) (5.0:1 / 11.7:1),
- *   miss red light-dark(#B91C1C, #F87171) (6.5:1 / 6.1:1). The phantom
- *   bare color-text token is never referenced — SVG strokes use the
- *   pairs above or --color-border, never a bare text token.
- * Density grid (repeated verbatim): topbar 56 · list col 424 · tab row 44
- *   · stat tiles 64 · stop rows 76 · seq badge 24 · action buttons 40 ·
- *   ETA chip 22 · map aspect 660/560 · pin hit target 40 (26px visible
- *   dot) · gutter var(--spacing-4).
- * Fixture policy: stops, windows, durations, and grid coordinates are
- *   literal fixtures; EVERY time on screen (ETA, wait, miss, drive legs,
- *   per-inspector totals, end-of-day, citywide chips) derives from the one
- *   `computeRoute` fold over the current stop order, so a reorder or
- *   reassignment moves every surface in the same render.
+ * Frame: LayoutHeader (mark, inspector, day) | LayoutPanel start 352: stops in
+ * driving order with the drive between them | LayoutContent: the parcel map,
+ * edge to edge | LayoutPanel end 384: the stop, its site plan and checklist.
+ *
+ * Arrival times come from the order, the streets and the time on site. Moving a
+ * stop redraws the route and every later time. Marking a check as failed swaps
+ * the pass button for booking the next visit.
  *
  * Responsive contract:
- * - Default desktop (~1045px demo stage — media queries do NOT fire
- *   there): list 424px + map ~620px, both columns fully usable.
- * - <= 900px: single scrolling column — map (fixed aspect) first, stop
- *   list after it; the inspector switch and stat tiles keep their heights.
- * - <= 600px: stat tiles wrap 2×2; the topbar chips wrap under the title;
- *   stop-row addresses ellipsize (the one squeezing segment) while the
- *   window/ETA cell keeps its width.
+ * - >=1100px: list, map and stop side by side.
+ * - <1100px: map over list; opening a stop takes the whole page, with Back.
+ *
+ * Container policy: rows and one full-bleed map. Only map pins float.
+ *
+ * Color policy: tokens plus survey blue for the route. Red means failed or
+ * late, green means passed, and both always come with a word or glyph.
+ *
+ * Fixture policy: fixed stops and a computed street grid; no clock, no tiles.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  ArrowDownIcon,
-  ArrowLeftRightIcon,
-  ArrowUpIcon,
-  CarIcon,
-  DropletsIcon,
-  FlameIcon,
-  HardHatIcon,
-  RotateCcwIcon,
-  ZapIcon,
-  type LucideIcon,
-} from 'lucide-react';
-
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, PhoneIcon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= STREETS =============
 
-// Curbside steel blue. #1F5F8F on white: L=0.105 → (1.05)/(0.155) = 6.8:1.
-// #8FC5EE on #1B1B1F (L≈0.012): (0.569)/(0.062) = 9.2:1.
-const ACCENT = 'light-dark(#1F5F8F, #8FC5EE)';
-const ACCENT_TINT = 'light-dark(rgba(31, 95, 143, 0.10), rgba(143, 197, 238, 0.16))';
-// R-07 route slate. #475569 on white: 7.6:1. #94A3B8 on #1B1B1F: 6.6:1.
-const SLATE = 'light-dark(#475569, #94A3B8)';
-const SLATE_TINT = 'light-dark(rgba(71, 85, 105, 0.10), rgba(148, 163, 184, 0.16))';
-// On-time green. #15803D on white: 5.0:1. #4ADE80 on #1B1B1F: 9.7:1.
-const OK = 'light-dark(#15803D, #4ADE80)';
-// Wait amber. #B45309 on white: 5.0:1. #FCD34D on #1B1B1F: 11.7:1.
-const WAIT = 'light-dark(#B45309, #FCD34D)';
-const WAIT_TINT = 'light-dark(rgba(180, 83, 9, 0.10), rgba(252, 211, 77, 0.16))';
-// Miss red. #B91C1C on white: 6.5:1. #F87171 on #1B1B1F: 6.1:1.
-const MISS = 'light-dark(#B91C1C, #F87171)';
-const MISS_TINT = 'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.16))';
+const AVENUE_GAP = 134;
+const STREET_GAP = 112;
+const ROAD = 20;
+const AVENUES = ['Ash', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir'];
+const LOTS = 4;
 
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + FIXTURES — City of Norvale, Thursday Jul 16 2026, AM block.
-// Grid coordinates are (avenue index 0–8, street index 0–6); drive time is
-// Manhattan blocks × 2 min. The @input comment carries the hand-verified
-// ETA ledger; computeRoute re-proves it live.
-// ---------------------------------------------------------------------------
+/** Everything the inspector visits sits in this square; the map grows past it. */
+const FOCUS = {x: -62, y: -96, size: 742};
 
-type InspectionType = 'electrical' | 'building' | 'plumbing' | 'mechanical';
+interface Place {
+  column: number;
+  row: number;
+  /** 0 to 3 face the street above, 4 to 7 the street below. */
+  lot: number;
+}
 
-type Stop = {
-  id: string;
-  permit: string;
-  address: string;
-  scope: string;
-  type: InspectionType;
-  /** Grid corner (avenue index, street index). */
+interface Point {
   x: number;
   y: number;
-  /** Arrival window, minutes since midnight. */
-  windowStart: number;
-  windowEnd: number;
-  durationMin: number;
-  contact: string;
-};
+}
 
-type InspectorId = 'r14' | 'r07';
+function lotBox({column, row, lot}: Place) {
+  const width = (AVENUE_GAP - ROAD) / LOTS;
+  const height = (STREET_GAP - ROAD) / 2;
+  return {
+    x: column * AVENUE_GAP + ROAD / 2 + (lot % LOTS) * width,
+    y: row * STREET_GAP + ROAD / 2 + (lot >= LOTS ? height : 0),
+    width,
+    height,
+  };
+}
 
-type Inspector = {
-  id: InspectorId;
-  badge: string;
-  name: string;
-  trades: string;
-  color: string;
-  tint: string;
-};
+/** The spot on the road in front of a lot. */
+function curb(place: Place): Point {
+  const box = lotBox(place);
+  return {x: box.x + box.width / 2, y: (place.row + (place.lot >= LOTS ? 1 : 0)) * STREET_GAP};
+}
 
-const INSPECTORS: Record<InspectorId, Inspector> = {
-  r14: {
-    id: 'r14',
-    badge: 'R-14',
-    name: 'Marisol Vega',
-    trades: 'Electrical · Building · Mechanical',
-    color: ACCENT,
-    tint: ACCENT_TINT,
-  },
-  r07: {
-    id: 'r07',
-    badge: 'R-07',
-    name: 'Owen Tran',
-    trades: 'Plumbing · Building · Electrical',
-    color: SLATE,
-    tint: SLATE_TINT,
-  },
-};
+/** Drive along the street, one avenue, then the next street. */
+function drive(from: Point, to: Point): {points: Point[]; minutes: number} {
+  let points = [from, to];
+  if (from.y !== to.y) {
+    const middle = (from.x + to.x) / 2;
+    const between = Math.round(middle / AVENUE_GAP) * AVENUE_GAP;
+    points = [from, {x: between, y: from.y}, {x: between, y: to.y}, to];
+  }
+  const far = points.slice(1).reduce((sum, point, i) => sum + Math.abs(point.x - points[i].x) + Math.abs(point.y - points[i].y), 0);
+  return {points, minutes: Math.max(3, Math.round(far / 42) + 2)};
+}
 
-/** Yard: 120 Bay Ave (Bay & 2nd) — both routes start here at 8:00 AM. */
-const DEPOT = {x: 1, y: 5};
-const SHIFT_START_MIN = 8 * 60;
-const MIN_PER_BLOCK = 2;
+/** Parcels and rooftops for the whole visible city, as two paths. */
+function drawCity(): {lots: string; roofs: string} {
+  const lots: string[] = [];
+  const roofs: string[] = [];
+  for (let column = -7; column < 13; column++) {
+    for (let row = -4; row < 11; row++) {
+      if (column === 2 && row === 2) continue;
+      for (let lot = 0; lot < LOTS * 2; lot++) {
+        const box = lotBox({column, row, lot});
+        const mix = Math.abs((column * 31 + row * 17 + lot * 13 + column * row * 7) % 11);
+        lots.push(`M${box.x} ${box.y}h${box.width}v${box.height}h${-box.width}z`);
+        if (mix === 0) continue;
+        const wide = box.width - 8 - (mix % 3) * 2;
+        const deep = 17 + (mix % 5) * 2.5;
+        const x = box.x + 4;
+        const y = lot >= LOTS ? box.y + box.height - deep - 7 : box.y + 7;
+        const notch = mix % 2 === 0 ? wide * 0.4 : 0;
+        roofs.push(notch ? `M${x} ${y}h${wide}v${deep}h${-notch}v${-6}h${notch - wide}z` : `M${x} ${y}h${wide}v${deep}h${-wide}z`);
+      }
+    }
+  }
+  return {lots: lots.join(''), roofs: roofs.join('')};
+}
+
+const CITY = drawCity();
+
+// ============= STOPS =============
+
+interface Check {
+  id: string;
+  label: string;
+  /** What usually goes wrong, offered as one-tap notes. */
+  faults: [string, string];
+}
+
+interface SitePlan {
+  lot: [number, number];
+  house: [number, number, number, number];
+  work: [number, number, number, number];
+  note: string;
+}
+
+interface Stop {
+  id: string;
+  address: string;
+  job: string;
+  permit: string;
+  builder: string;
+  place: Place;
+  onSite: number;
+  /** Minutes after midnight the owner agreed to. */
+  slot: [number, number];
+  plan: SitePlan;
+  checks: Check[];
+}
 
 const STOPS: Stop[] = [
-  // ---- R-14 Marisol Vega -------------------------------------------------
   {
-    id: 'st-1192',
-    permit: 'ELE-2026-01192',
-    address: '214 Birch Ave',
-    scope: 'Rough electrical — 2nd-floor addition',
-    type: 'electrical',
-    x: 2,
-    y: 4,
-    windowStart: 8 * 60,
-    windowEnd: 10 * 60,
-    durationMin: 40,
-    contact: 'GC on site: Ferro Bros. (Nick, 555-0164)',
+    id: 'alder',
+    address: '118 2nd Street',
+    job: 'Kitchen wiring',
+    permit: 'E-4418',
+    builder: 'Lena Fischer Electric',
+    place: {column: 0, row: 1, lot: 2},
+    onSite: 35,
+    slot: [480, 540],
+    plan: {lot: [50, 110], house: [8, 34, 34, 46], work: [24, 60, 18, 20], note: 'Kitchen'},
+    checks: [
+      {id: 'gfci', label: 'Shock-protected outlets near water', faults: ['Outlet by the sink isn’t protected', 'Test button doesn’t trip']},
+      {id: 'staple', label: 'Cables stapled every 4 feet', faults: ['Loose run over the pantry', 'Staples too far apart']},
+      {id: 'panel', label: 'Panel circuits labeled', faults: ['Labels missing', 'Labels don’t match']},
+    ],
   },
   {
-    id: 'st-4471',
-    permit: 'BLD-2026-04471',
-    address: '1180 3rd St',
-    scope: 'Framing — mixed-use core & shell, floors 1–3',
-    type: 'building',
-    x: 5,
-    y: 4,
-    windowStart: 8 * 60,
-    windowEnd: 10 * 60 + 30,
-    durationMin: 50,
-    contact: 'Super: D. Whitaker — check shear-wall nailing at grid C',
+    id: 'quince',
+    address: '240 1st Street',
+    job: 'Backyard deck footings',
+    permit: 'B-2207',
+    builder: 'Pine & Post Decks',
+    place: {column: 1, row: 0, lot: 2},
+    onSite: 30,
+    slot: [510, 600],
+    plan: {lot: [50, 110], house: [7, 44, 36, 40], work: [10, 18, 30, 24], note: 'Deck'},
+    checks: [
+      {id: 'depth', label: 'Holes at least 36 inches deep', faults: ['Two holes stop at 28 inches', 'Water in the holes']},
+      {id: 'width', label: 'Holes 12 inches across', faults: ['Corner hole is too narrow', 'Sides have caved in']},
+      {id: 'setback', label: 'Deck 5 feet from the lot line', faults: ['3 feet on the east side', 'Lot line isn’t marked']},
+    ],
   },
   {
-    id: 'st-2218',
-    permit: 'PLM-2026-02218',
-    address: '733 Dover Ave',
-    scope: 'Water-heater replacement — final',
-    type: 'plumbing',
-    x: 6,
-    y: 2,
-    windowStart: 9 * 60,
-    windowEnd: 11 * 60,
-    durationMin: 25,
-    contact: 'Homeowner: R. Castellanos (works from home)',
+    id: 'harbor',
+    address: '431 2nd Street',
+    job: 'Two-bath addition, pipes',
+    permit: 'P-1934',
+    builder: 'Okafor Plumbing',
+    place: {column: 3, row: 1, lot: 1},
+    onSite: 45,
+    slot: [570, 630],
+    plan: {lot: [60, 120], house: [8, 48, 30, 48], work: [38, 58, 16, 32], note: 'Addition'},
+    checks: [
+      {id: 'test', label: 'Pipes hold pressure for 15 minutes', faults: ['Lost 4 pounds in 10 minutes', 'Gauge wasn’t attached']},
+      {id: 'slope', label: 'Drains slope a quarter inch per foot', faults: ['Shower drain runs flat', 'Tub drain slopes back']},
+      {id: 'vent', label: 'Every fixture is vented', faults: ['Second sink has no vent', 'Vent ends inside the attic']},
+      {id: 'plate', label: 'Steel plates where pipes cross studs', faults: ['Plates missing on the north wall', 'Plates too short']},
+      {id: 'pan', label: 'Shower pan holds water', faults: ['Pan leaks at the corner', 'Pan wasn’t filled']},
+    ],
   },
   {
-    id: 'st-0874',
-    permit: 'MEC-2026-00874',
-    address: '902 Elm Ave',
-    scope: 'Furnace changeout — 80k BTU, new B-vent',
-    type: 'mechanical',
-    x: 7,
-    y: 5,
-    windowStart: 10 * 60,
-    windowEnd: 12 * 60,
-    durationMin: 35,
-    contact: 'Tenant present 10–12 only (lunch-shift worker)',
+    id: 'linden',
+    address: '184 5th Street',
+    job: 'Garage foundation',
+    permit: 'B-2215',
+    builder: 'Moreau Concrete',
+    place: {column: 0, row: 4, lot: 1},
+    onSite: 30,
+    slot: [690, 750],
+    plan: {lot: [50, 110], house: [7, 50, 36, 42], work: [20, 14, 24, 24], note: 'Garage'},
+    checks: [
+      {id: 'steel', label: 'Steel bars tied and off the ground', faults: ['Bars resting on dirt', 'Corners not tied']},
+      {id: 'forms', label: 'Forms braced and level', faults: ['West form is bowed', 'Out of level by an inch']},
+      {id: 'line', label: 'Garage 3 feet from the lot line', faults: ['Only 2 feet at the rear', 'Survey pins missing']},
+    ],
   },
   {
-    id: 'st-4502',
-    permit: 'BLD-2026-04502',
-    // Deliberate stress fixture: the longest address exercises the one
-    // ellipsizing segment in the stop row.
-    address: '445 Cedar Ave, rear accessory structure (alley access)',
-    scope: 'Final building — detached ADU, incl. egress + smoke/CO',
-    type: 'building',
-    x: 3,
-    y: 6,
-    windowStart: 10 * 60,
-    windowEnd: 11 * 60,
-    durationMin: 45,
-    contact: 'Owner-builder: P. Nakamura — dog in yard, call ahead',
+    id: 'cafe',
+    address: '512 3rd Street',
+    job: 'Café kitchen hood, final',
+    permit: 'M-0771',
+    builder: 'Bright Air Mechanical',
+    place: {column: 4, row: 2, lot: 2},
+    onSite: 40,
+    slot: [660, 720],
+    plan: {lot: [60, 100], house: [4, 14, 52, 78], work: [36, 20, 18, 18], note: 'Hood'},
+    checks: [
+      {id: 'pull', label: 'Hood pulls smoke at full speed', faults: ['Smoke drifts past the front edge', 'Fan won’t reach high']},
+      {id: 'gas', label: 'Gas shuts off when the alarm trips', faults: ['Valve stayed open', 'Alarm isn’t wired']},
+      {id: 'clear', label: '18 inches clear of anything that burns', faults: ['Wood shelf is 9 inches away', 'Ceiling tile too close']},
+    ],
   },
   {
-    id: 'st-1201',
-    permit: 'ELE-2026-01201',
-    address: '88 Ash Ave',
-    scope: '200A service upgrade — meter release',
-    type: 'electrical',
-    x: 0,
-    y: 1,
-    windowStart: 11 * 60,
-    windowEnd: 13 * 60,
-    durationMin: 30,
-    contact: 'Norvale Power crew scheduled 2 PM — release before then',
-  },
-  // ---- R-07 Owen Tran ------------------------------------------------------
-  {
-    id: 'st-2201',
-    permit: 'PLM-2026-02201',
-    address: '316 Ash Ave',
-    scope: 'Sewer lateral — open trench, camera on request',
-    type: 'plumbing',
-    x: 0,
-    y: 3,
-    windowStart: 8 * 60,
-    windowEnd: 9 * 60 + 30,
-    durationMin: 45,
-    contact: 'Trench must close today — contractor holds the plate',
+    id: 'solar',
+    address: '395 6th Street',
+    job: 'Rooftop solar',
+    permit: 'E-4431',
+    builder: 'Hillside Solar',
+    place: {column: 2, row: 5, lot: 3},
+    onSite: 25,
+    slot: [780, 960],
+    plan: {lot: [50, 110], house: [6, 34, 38, 46], work: [10, 38, 30, 18], note: 'Panels'},
+    checks: [
+      {id: 'path', label: '3-foot path along the roof edge', faults: ['Panels run to the ridge', 'Path is 2 feet wide']},
+      {id: 'off', label: 'Shutoff switch by the meter', faults: ['Switch is behind the gate', 'No label on the switch']},
+      {id: 'ground', label: 'Frames are grounded', faults: ['Last row isn’t connected', 'Clamp is loose']},
+    ],
   },
   {
-    id: 'st-4466',
-    permit: 'BLD-2026-04466',
-    address: '501 Birch Ave',
-    scope: 'Drywall screw inspection — units 2A/2B',
-    type: 'building',
-    x: 2,
-    y: 2,
-    windowStart: 8 * 60 + 30,
-    windowEnd: 10 * 60 + 30,
-    durationMin: 30,
-    contact: 'Lockbox 4471 — manager off site',
-  },
-  {
-    id: 'st-1188',
-    permit: 'ELE-2026-01188',
-    address: '1420 6th St',
-    scope: 'Panel swap — like-for-like 100A',
-    type: 'electrical',
-    x: 4,
-    y: 1,
-    windowStart: 9 * 60,
-    windowEnd: 11 * 60,
-    durationMin: 35,
-    contact: 'Electrician meets on site: Arco Electric (Sam)',
-  },
-  {
-    id: 'st-4490',
-    permit: 'BLD-2026-04490',
-    address: '977 7th St',
-    scope: 'Re-roof midpoint — nailing pattern, underlayment',
-    type: 'building',
-    x: 6,
-    y: 0,
-    windowStart: 10 * 60,
-    windowEnd: 11 * 60 + 30,
-    durationMin: 25,
-    contact: 'Crew on roof from 7 AM — ladder on north side',
-  },
-  {
-    id: 'st-2230',
-    permit: 'PLM-2026-02230',
-    address: '640 Dover Ave',
-    scope: 'Gas pressure test — 10 lb / 15 min witnessed',
-    type: 'plumbing',
-    x: 6,
-    y: 4,
-    windowStart: 11 * 60,
-    windowEnd: 12 * 60 + 30,
-    durationMin: 40,
-    contact: 'Plumber requests 11:00 sharp — gauge already pumped',
+    id: 'heater',
+    address: '477 4th Street',
+    job: 'Water heater swap',
+    permit: 'P-1940',
+    builder: 'Owner doing the work',
+    place: {column: 3, row: 3, lot: 0},
+    onSite: 20,
+    slot: [720, 780],
+    plan: {lot: [50, 110], house: [7, 34, 36, 44], work: [8, 62, 12, 14], note: 'Heater'},
+    checks: [
+      {id: 'strap', label: 'Tank strapped top and bottom', faults: ['Only one strap', 'Straps into drywall only']},
+      {id: 'relief', label: 'Relief pipe ends near the floor', faults: ['Pipe stops at 3 feet', 'Pipe is capped']},
+      {id: 'flue', label: 'Flue rises all the way out', faults: ['Flue sags in the middle', 'Joint isn’t screwed']},
+    ],
   },
 ];
 
-const STOP_BY_ID = new Map(STOPS.map(s => [s.id, s]));
+const VISITS = [
+  {id: 'fri', day: 'Friday', date: 'Jul 17', time: '8:30 AM'},
+  {id: 'mon', day: 'Monday', date: 'Jul 20', time: '10:00 AM'},
+  {id: 'tue', day: 'Tuesday', date: 'Jul 21', time: '1:30 PM'},
+];
 
-/** Initial route order — the morning plan as filed by dispatch at 7:40 AM. */
-const INITIAL_ORDERS: Record<InspectorId, string[]> = {
-  r14: ['st-1192', 'st-4471', 'st-2218', 'st-0874', 'st-4502', 'st-1201'],
-  r07: ['st-2201', 'st-4466', 'st-1188', 'st-4490', 'st-2230'],
+const STATION: Point = {x: 0, y: 224};
+const DAY_START = 480;
+
+type Mark = 'pass' | 'fail';
+
+interface Result {
+  marks: Record<string, Mark>;
+  notes: Record<string, string>;
+  /** Null while the stop is still open. */
+  end: 'passed' | 'failed' | null;
+  visit: string;
+}
+
+const BLANK: Result = {marks: {}, notes: {}, end: null, visit: 'mon'};
+
+const FIRST_RESULTS: Record<string, Result> = {
+  alder: {marks: {gfci: 'pass', staple: 'pass', panel: 'pass'}, notes: {}, end: 'passed', visit: 'mon'},
+  quince: {marks: {depth: 'fail', width: 'pass', setback: 'pass'}, notes: {depth: 'Two holes stop at 28 inches'}, end: 'failed', visit: 'mon'},
+  harbor: {marks: {test: 'pass', slope: 'pass', vent: 'fail'}, notes: {vent: 'Second sink has no vent'}, end: null, visit: 'mon'},
 };
 
-const TYPE_META: Record<InspectionType, {label: string; icon: LucideIcon}> = {
-  electrical: {label: 'Electrical', icon: ZapIcon},
-  building: {label: 'Building', icon: HardHatIcon},
-  plumbing: {label: 'Plumbing', icon: DropletsIcon},
-  mechanical: {label: 'Mechanical', icon: FlameIcon},
-};
-
-// ---- schematic grid geometry ------------------------------------------------
-// Avenues run north–south (x 0–8), numbered streets east–west (y 0–6,
-// 7th St at the top). One block = 75px horizontal, 82px vertical.
-const MAP_W = 660;
-const MAP_H = 560;
-const px = (x: number) => 30 + x * 75;
-const py = (y: number) => 30 + y * 82;
-
-const AVENUES = ['Ash', 'Bay', 'Birch', 'Cedar', 'Chestnut', 'Denton', 'Dover', 'Elm', 'Fulton'];
-const STREETS = ['7th St', '6th St', '5th St', '4th St', '3rd St', '2nd St', '1st St'];
-
-// ---------------------------------------------------------------------------
-// SCOPED CSS — every selector is prefixed with the tpl- scope class. The
-// two-column grid is hand-rolled (not DS panels) because the <=900px reflow
-// puts the map ABOVE the list, which a width-pinned panel cannot express.
-// ---------------------------------------------------------------------------
-
-const SCOPE = 'tpl-city-permit-inspection-route';
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  color: var(--color-text-primary);
-  font-family: var(--font-family-sans, system-ui, sans-serif);
-}
-.${SCOPE} *,
-.${SCOPE} *::before,
-.${SCOPE} *::after {
-  box-sizing: border-box;
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} :is(button):focus-visible {
-  outline: 2px solid ${ACCENT};
-  outline-offset: 2px;
-}
-
-/* ---- topbar (56px) ------------------------------------------------------ */
-.${SCOPE}.topbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacing-3);
-  min-height: 56px;
-  padding: var(--spacing-2) var(--spacing-4);
-}
-.${SCOPE} .brandMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  flex-shrink: 0;
-  background: ${ACCENT_TINT};
-  color: ${ACCENT};
-}
-.${SCOPE} .titleBlock {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .eyebrow {
-  margin: 0;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: ${ACCENT};
-}
-.${SCOPE} .pageTitle {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .titleMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .cityChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 2px 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  font-size: 12px;
-  white-space: nowrap;
-  background: var(--color-background-body);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .cityChip strong {
-  font-weight: 650;
-}
-.${SCOPE} .cityChip.hasMiss {
-  border-color: ${MISS};
-  color: ${MISS};
-  background: ${MISS_TINT};
-}
-.${SCOPE} .cityChip.isClean {
-  border-color: ${OK};
-  color: ${OK};
-}
-.${SCOPE} .topbarActions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-shrink: 0;
-}
-
-/* ---- shell + grid ------------------------------------------------------- */
-.${SCOPE}.shell {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.${SCOPE} .grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 424px minmax(0, 1fr);
-}
-.${SCOPE} .listCol {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-inline-end: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .mapCol {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  padding: var(--spacing-4);
-  gap: var(--spacing-3);
-  background: var(--color-background-body);
-}
-
-/* ---- inspector switch (44px row) ---------------------------------------- */
-.${SCOPE} .tabRow {
-  flex-shrink: 0;
-  display: flex;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  padding: var(--spacing-2) var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .inspectorTab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-  padding: 4px 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: none;
-  cursor: pointer;
-  text-align: start;
-}
-@media (hover: hover) {
-  .${SCOPE} .inspectorTab:hover {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .inspectorTab[aria-pressed='true'] {
-  border-color: var(--tab-color, ${ACCENT});
-  background: var(--tab-tint, ${ACCENT_TINT});
-}
-.${SCOPE} .tabBadge {
-  flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--tab-color, ${ACCENT});
-  border: var(--border-width) solid var(--tab-color, ${ACCENT});
-  border-radius: 6px;
-  padding: 1px 6px;
-}
-.${SCOPE} .tabName {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .tabName b {
-  font-size: 12.5px;
-  font-weight: 650;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .tabName span {
-  font-size: 10.5px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ---- stat tiles (64px) ---------------------------------------------------- */
-.${SCOPE} .statRow {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .statTile {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  min-height: 64px;
-  padding: var(--spacing-2) var(--spacing-3);
-  border-inline-end: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .statTile:last-child {
-  border-inline-end: none;
-}
-.${SCOPE} .statValue {
-  font-size: 17px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-}
-.${SCOPE} .statValue.isMiss {
-  color: ${MISS};
-}
-.${SCOPE} .statValue.isClean {
-  color: ${OK};
-}
-.${SCOPE} .statLabel {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
-/* ---- stop list (rows 76px) ------------------------------------------------ */
-.${SCOPE} .stopScroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.${SCOPE} .stopList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.${SCOPE} .stopList li {
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .stopRow {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--spacing-3);
-  width: 100%;
-  min-height: 76px;
-  padding: var(--spacing-2) var(--spacing-4);
-  border: none;
-  background: none;
-  text-align: start;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .${SCOPE} .stopRow:hover {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .stopRow[aria-expanded='true'] {
-  background: var(--row-tint, ${ACCENT_TINT});
-}
-.${SCOPE} .seqBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: light-dark(#FFFFFF, #1B1B1F);
-  background: var(--seq-color, ${ACCENT});
-}
-.${SCOPE} .stopMain {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.${SCOPE} .permitRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.${SCOPE} .permitId {
-  font-family: var(--font-family-code, monospace);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .typeTag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10.5px;
-  font-weight: 650;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-/* The address is the ONE segment allowed to ellipsize. */
-.${SCOPE} .stopAddress {
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .driveNote {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .timeCell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  flex-shrink: 0;
-}
-.${SCOPE} .windowLabel {
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-/* ETA chip: 22px, state-colored, never color-only (verb in the label). */
-.${SCOPE} .etaChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 22px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  border: var(--border-width) solid ${OK};
-  color: ${OK};
-}
-.${SCOPE} .etaChip.isWait {
-  border-color: ${WAIT};
-  color: ${WAIT};
-  background: ${WAIT_TINT};
-}
-.${SCOPE} .etaChip.isMiss {
-  border-color: ${MISS};
-  color: ${MISS};
-  background: ${MISS_TINT};
-}
-.${SCOPE} .stopExpand {
-  padding: 0 var(--spacing-4) var(--spacing-3) calc(28px + var(--spacing-3) + var(--spacing-4));
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .stopScope {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .stopContact {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .actionBar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .actionBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 var(--spacing-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-body);
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-@media (hover: hover) {
-  .${SCOPE} .actionBtn:hover:not(:disabled) {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .actionBtn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.${SCOPE} .actionBtn.isReassign {
-  border-color: ${ACCENT};
-  color: ${ACCENT};
-}
-
-/* ---- map column ------------------------------------------------------------ */
-.${SCOPE} .mapFrame {
-  position: relative;
-  width: 100%;
-  aspect-ratio: ${MAP_W} / ${MAP_H};
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 10px);
-  background: var(--color-background-surface);
-  overflow: hidden;
-}
-.${SCOPE} .mapSvg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-/* Pin buttons: 40px hit target centered on the intersection, 26px visible
-   dot. Overlay percentages share the SVG's viewBox math exactly because the
-   frame's aspect-ratio pins the same 660/560 geometry. */
-.${SCOPE} .pinBtn {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  width: 40px;
-  height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-}
-.${SCOPE} .pinDot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: light-dark(#FFFFFF, #1B1B1F);
-  background: var(--pin-color, ${ACCENT});
-  box-shadow: 0 0 0 2px var(--color-background-surface);
-}
-.${SCOPE} .pinBtn.isDim .pinDot {
-  opacity: 0.4;
-}
-.${SCOPE} .pinBtn.isSelected .pinDot {
-  box-shadow:
-    0 0 0 2px var(--color-background-surface),
-    0 0 0 4px var(--pin-color, ${ACCENT});
-}
-/* Miss ring: dashed red halo so the late pin reads without color vision. */
-.${SCOPE} .pinBtn.isMiss::after {
-  content: '';
-  position: absolute;
-  inset: 1px;
-  border: 2px dashed ${MISS};
-  border-radius: 50%;
-  pointer-events: none;
-}
-.${SCOPE} .legendRow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-4);
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .legendItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.${SCOPE} .legendSwatch {
-  width: 18px;
-  height: 3px;
-  border-radius: 2px;
-}
-.${SCOPE} .legendSwatch.isDashed {
-  height: 0;
-  border-top: 3px dashed ${MISS};
-  background: none;
-}
-.${SCOPE} .mapFootnote {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---- responsive subtraction ---------------------------------------------- */
-/* <=900px: one scrolling column — map first, list after. */
-@media (max-width: 900px) {
-  .${SCOPE} .grid {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .${SCOPE} .mapCol {
-    order: 0;
-    overflow-y: visible;
-  }
-  .${SCOPE} .listCol {
-    order: 1;
-    border-inline-end: none;
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .stopScroll {
-    overflow-y: visible;
-  }
-}
-/* <=600px: stat tiles wrap 2x2; nothing else squeezes. */
-@media (max-width: 600px) {
-  .${SCOPE} .statRow {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .${SCOPE} .statTile {
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .statTile:nth-child(n + 3) {
-    border-bottom: none;
-  }
-  .${SCOPE} .statTile:nth-child(2n) {
-    border-inline-end: none;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .pinDot {
-    transition: box-shadow 0.15s ease, opacity 0.15s ease;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// ROUTE ENGINE — the one fold every surface reads. Pure function of the
-// current stop order, so reorders and reassignments re-derive everything.
-// ---------------------------------------------------------------------------
-
-type RouteLeg = {
+interface Leg {
   stop: Stop;
-  seq: number;
-  driveMin: number;
-  arriveMin: number;
-  /** Early arrival parks until the window opens. */
-  waitMin: number;
-  /** Minutes past the window end at arrival (0 = on time). */
-  missMin: number;
-  beginMin: number;
-  departMin: number;
-};
+  arrive: number;
+  minutes: number;
+  points: Point[];
+  late: number;
+}
 
-type RouteResult = {
-  legs: RouteLeg[];
-  totalDriveMin: number;
-  totalInspectMin: number;
-  endMin: number;
-  missCount: number;
-  waitCount: number;
-};
+/** An early inspector waits for the owner; a late one starts at once. */
+function planDay(order: string[]): Leg[] {
+  let at = STATION;
+  let time = DAY_START;
+  return order.map(id => {
+    const stop = STOPS.find(one => one.id === id)!;
+    const to = curb(stop.place);
+    const {points, minutes} = drive(at, to);
+    const arrive = Math.max(time + minutes, stop.slot[0]);
+    time = arrive + stop.onSite;
+    at = to;
+    return {stop, arrive, minutes, points, late: Math.max(0, arrive - stop.slot[1])};
+  });
+}
 
-function computeRoute(order: string[]): RouteResult {
-  const legs: RouteLeg[] = [];
-  let clock = SHIFT_START_MIN;
-  let at = DEPOT;
-  let totalDriveMin = 0;
-  let totalInspectMin = 0;
-  for (const [index, id] of order.entries()) {
-    const stop = STOP_BY_ID.get(id);
-    if (stop === undefined) {
-      continue;
-    }
-    const driveMin = (Math.abs(stop.x - at.x) + Math.abs(stop.y - at.y)) * MIN_PER_BLOCK;
-    const arriveMin = clock + driveMin;
-    const waitMin = Math.max(0, stop.windowStart - arriveMin);
-    const missMin = Math.max(0, arriveMin - stop.windowEnd);
-    const beginMin = arriveMin + waitMin;
-    const departMin = beginMin + stop.durationMin;
-    legs.push({stop, seq: index + 1, driveMin, arriveMin, waitMin, missMin, beginMin, departMin});
-    totalDriveMin += driveMin;
-    totalInspectMin += stop.durationMin;
-    clock = departMin;
-    at = stop;
+function dayCost(legs: Leg[]): number {
+  const last = legs[legs.length - 1];
+  return legs.reduce((sum, leg) => sum + leg.minutes + leg.late * 20, 0) + (last.arrive + last.stop.onSite) * 0.5;
+}
+
+function shuffles(ids: string[]): string[][] {
+  if (ids.length < 2) return [ids];
+  return ids.flatMap(id => shuffles(ids.filter(one => one !== id)).map(rest => [id, ...rest]));
+}
+
+function bestOrder(fixed: string[], open: string[]): string[] {
+  let best = [...fixed, ...open];
+  let cost = dayCost(planDay(best));
+  for (const rest of shuffles(open)) {
+    const next = [...fixed, ...rest];
+    const price = dayCost(planDay(next));
+    if (price < cost - 0.01) [best, cost] = [next, price];
   }
-  return {
-    legs,
-    totalDriveMin,
-    totalInspectMin,
-    endMin: clock,
-    missCount: legs.filter(leg => leg.missMin > 0).length,
-    waitCount: legs.filter(leg => leg.waitMin > 0).length,
-  };
+  return best;
 }
 
-/** Minutes-since-midnight → "8:04 AM" (fixed route clock, no Date). */
-function fmtClock(totalMin: number): string {
-  const h24 = Math.floor(totalMin / 60) % 24;
-  const m = totalMin % 60;
-  const suffix = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+function clock(minutes: number, isShort = false): string {
+  const hour = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const words = `${hour > 12 ? hour - 12 : hour}${rest || !isShort ? `:${String(rest).padStart(2, '0')}` : ''}`;
+  return isShort ? words : `${words} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
-/** 82 → "1h 22m"; 8 → "8m". */
-function fmtDur(min: number): string {
-  if (min < 60) {
-    return `${min}m`;
-  }
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m === 0 ? `${h}h` : `${h}h ${String(m).padStart(2, '0')}m`;
+function slotWords([from, to]: [number, number]): string {
+  return `${clock(from, true)} to ${clock(to, true)}`;
 }
 
-/** "8:00–10:00" window label (minutes stay AM-block, suffix omitted). */
-function fmtWindow(startMin: number, endMin: number): string {
-  const short = (t: number) => {
-    const h24 = Math.floor(t / 60) % 24;
-    const m = t % 60;
-    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-    return m === 0 ? `${h12}` : `${h12}:${String(m).padStart(2, '0')}`;
-  };
-  return `${short(startMin)}–${short(endMin)}`;
-}
+// ============= STYLES =============
 
-/** Manhattan path for a route: horizontal leg first, then vertical. */
-function routePathD(legs: RouteLeg[]): string {
-  let d = `M ${px(DEPOT.x)} ${py(DEPOT.y)}`;
-  let at = DEPOT;
-  for (const leg of legs) {
-    const {stop} = leg;
-    if (stop.x !== at.x) {
-      d += ` L ${px(stop.x)} ${py(at.y)}`;
-    }
-    if (stop.y !== at.y) {
-      d += ` L ${px(stop.x)} ${py(stop.y)}`;
-    }
-    at = stop;
-  }
-  return d;
-}
+const PALETTE = {
+  '--color-accent': 'light-dark(#1B4FA8, #8DB8FF)',
+  '--color-text-accent': 'light-dark(#1B4FA8, #8DB8FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0B1D3D)',
+  '--color-accent-muted': 'light-dark(#EAF1FC, #1A2740)',
+  '--color-background-body': 'light-dark(#FFFFFF, #111417)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #111417)',
+  '--color-text-secondary': 'light-dark(#57606A, #A3ACB6)',
+  '--map-road': 'light-dark(#FFFFFF, #2B3138)',
+  '--map-lot': 'light-dark(#EDEFEA, #181C1F)',
+  '--map-lot-line': 'light-dark(#D9DDD3, #262C31)',
+  '--map-roof': 'light-dark(#D3D8CE, #2A3136)',
+  '--map-park': 'light-dark(#CFE5C8, #1C3324)',
+  '--map-tree': 'light-dark(#9CC593, #2F5A3B)',
+  '--map-water': 'light-dark(#BFDDEE, #16303F)',
+  '--map-label': 'light-dark(#68717A, #98A2AC)',
+  '--pin': 'light-dark(#FFFFFF, #1A2027)',
+  '--good': 'light-dark(#1A7345, #6FD49B)',
+  '--bad': 'light-dark(#B3261E, #FF9C92)',
+  '--good-wash': 'light-dark(#E6F4EB, #17301F)',
+  '--bad-wash': 'light-dark(#FDECEA, #3A1B1A)',
+} as CSSProperties;
 
-// ---------------------------------------------------------------------------
-// SUB-COMPONENTS
-// ---------------------------------------------------------------------------
+const STACKED = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 639px)';
 
-/** Curbside mark — a curb corner with a routed dogleg. Inline SVG only. */
-function BrandMark() {
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+
+  // ---- list ----
+  listHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32, paddingInline: {default: 20, [PHONE]: 16}, paddingBlockStart: 16, paddingBlockEnd: 8},
+  listTitle: {fontSize: 16, lineHeight: '22px'},
+  list: {margin: 0, padding: 0, paddingInline: 8, paddingBlockEnd: 24, listStyle: 'none'},
+  drive: {position: 'relative', display: 'flex', alignItems: 'center', height: 26, paddingInlineStart: {default: 54, [PHONE]: 50}, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  road: {position: 'absolute', insetInlineStart: {default: 25, [PHONE]: 21}, insetBlock: -6, width: 2, backgroundColor: 'var(--color-border-emphasized)'},
+  roadAhead: {backgroundColor: 'var(--color-accent)'},
+  row: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '28px minmax(0, 1fr) auto',
+    columnGap: 14,
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingInline: {default: 12, [PHONE]: 8},
+    paddingBlock: 9,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontVariantNumeric: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--color-accent-muted)'},
+  badge: {
+    position: 'relative',
+    zIndex: 1,
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 28,
+    boxSizing: 'border-box',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-accent)',
+    borderRadius: '50%',
+    backgroundColor: 'var(--pin)',
+    color: 'var(--color-text-accent)',
+    fontSize: 14,
+    fontWeight: 700,
+    lineHeight: 1,
+  },
+  badgeOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  badgeGood: {borderColor: 'var(--good)', color: 'var(--good)'},
+  badgeBad: {borderColor: 'var(--bad)', color: 'var(--bad)'},
+  rowWords: {minWidth: 0},
+  address: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  small: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  time: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600, textAlign: 'end', whiteSpace: 'nowrap'},
+  timeNote: {display: 'block', fontSize: 13, lineHeight: '20px', textAlign: 'end', whiteSpace: 'nowrap', color: 'var(--color-text-secondary)'},
+  good: {color: 'var(--good)'},
+  bad: {color: 'var(--bad)'},
+  order: {display: 'flex', gap: 4, paddingInlineStart: {default: 50, [PHONE]: 46}, paddingBlock: 4},
+
+  // ---- map ----
+  center: {display: 'flex', flexDirection: 'column', height: {default: '100%', [STACKED]: 'auto'}, minHeight: 0},
+  map: {position: 'relative', overflow: 'hidden', flexShrink: 0, height: {default: '100%', [STACKED]: 380, [PHONE]: 290}, backgroundColor: 'var(--map-road)'},
+  svg: {position: 'absolute', inset: 0, display: 'block', fontFamily: 'inherit'},
+  pin: {
+    position: 'absolute',
+    display: 'grid',
+    placeItems: 'center',
+    width: 30,
+    height: 30,
+    boxSizing: 'border-box',
+    padding: 0,
+    transform: 'translate(-50%, -50%)',
+    borderWidth: 2.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-accent)',
+    borderRadius: '50%',
+    backgroundColor: 'var(--pin)',
+    color: 'var(--color-text-accent)',
+    boxShadow: 'var(--shadow-med)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 700,
+    lineHeight: 1,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  pinOn: {width: 40, height: 40, zIndex: 2, fontSize: 17},
+  station: {borderRadius: 8, borderColor: 'var(--map-label)', color: 'var(--color-text-secondary)', cursor: 'default'},
+  pinAt: (left: number, top: number) => ({left, top}),
+  tag: {
+    position: 'absolute',
+    zIndex: 3,
+    transform: 'translate(-50%, 27px)',
+    paddingInline: 10,
+    paddingBlock: 4,
+    borderRadius: 8,
+    backgroundColor: 'var(--pin)',
+    boxShadow: 'var(--shadow-med)',
+    fontSize: 13,
+    fontWeight: 600,
+    lineHeight: '18px',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
+  },
+
+  // ---- stop ----
+  stop: {display: 'flex', flexDirection: 'column', minHeight: '100%', boxSizing: 'border-box'},
+  stopBody: {flexGrow: 1, width: '100%', maxWidth: 640, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 20},
+  back: {marginBlockStart: -8, marginBlockEnd: 8, marginInlineStart: -8},
+  stopTitle: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  builder: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockStart: 4},
+  site: {display: 'block', width: '100%', height: 'auto', marginBlockStart: 14, borderRadius: 10, backgroundColor: 'var(--map-lot)'},
+  sectionTitle: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBlockStart: 22, marginBlockEnd: 4},
+  h3: {fontSize: 16, lineHeight: '22px'},
+  checks: {margin: 0, padding: 0, listStyle: 'none'},
+  check: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', paddingBlock: 9},
+  checkFirst: {borderTopWidth: 0},
+  checkLine: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12},
+  checkLabel: {fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+  marks: {display: 'flex', gap: 6},
+  mark: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 36,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  markGood: {borderColor: 'var(--good)', backgroundColor: {default: 'var(--good-wash)', ':hover': 'var(--good-wash)'}, color: 'var(--good)'},
+  markBad: {borderColor: 'var(--bad)', backgroundColor: {default: 'var(--bad-wash)', ':hover': 'var(--bad-wash)'}, color: 'var(--bad)'},
+  faults: {display: 'flex', flexWrap: 'wrap', gap: 6, marginBlockStart: 8},
+  chip: {
+    paddingInline: 10,
+    paddingBlock: 6,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  chipBad: {borderColor: 'var(--bad)', color: 'var(--bad)', fontWeight: 600},
+  faultNote: {display: 'block', marginBlockStart: 2, fontSize: 14, lineHeight: '20px', color: 'var(--bad)'},
+
+  // ---- finish ----
+  foot: {
+    position: 'sticky',
+    insetBlockEnd: 0,
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlock: 16,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  footInner: {maxWidth: {default: 'none', [STACKED]: 592}, marginInline: 'auto'},
+  visitTitle: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  visits: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginBlock: 8, marginBlockEnd: 12},
+  visit: {
+    paddingInline: 10,
+    paddingBlock: 7,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontVariantNumeric: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  visitOn: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--color-accent-muted)', boxShadow: 'inset 0 0 0 1px var(--color-accent)'},
+  visitDay: {display: 'block', fontSize: 14, lineHeight: '19px', fontWeight: 600},
+  visitTime: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  ended: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+});
+
+// ============= PIECES =============
+
+function Logo() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 4v12a4 4 0 0 0 4 4h12"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
-      <path
-        d="M9 9h6v-4"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="15" cy="3.6" r="2" fill="currentColor" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M5.500 17.500h17M7.500 17.500V16a6.500 6.500 0 0 1 13 0v1.500M12 10V7.500h4V10" fill="none" stroke="var(--color-on-accent)" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M9 21.500h10" stroke="var(--color-on-accent)" strokeWidth="1.900" strokeLinecap="round" />
     </svg>
   );
 }
 
-/**
- * The schematic street grid. Pure geometry: gridlines, labels, yard marker,
- * and one Manhattan polyline per inspector. Pins are HTML overlay buttons in
- * the page (real focus targets), not SVG children.
- */
-function StreetGridSvg({
-  r14Legs,
-  r07Legs,
-  activeInspector,
-}: {
-  r14Legs: RouteLeg[];
-  r07Legs: RouteLeg[];
-  activeInspector: InspectorId;
-}) {
-  const routes: {id: InspectorId; legs: RouteLeg[]; color: string}[] = [
-    {id: 'r07', legs: r07Legs, color: SLATE},
-    {id: 'r14', legs: r14Legs, color: ACCENT},
-  ];
-  // Active route paints last (on top) at full width.
-  routes.sort(a => (a.id === activeInspector ? 1 : -1));
-  return (
-    <svg
-      className="mapSvg"
-      viewBox={`0 0 ${MAP_W} ${MAP_H}`}
-      preserveAspectRatio="xMidYMid meet"
-      aria-hidden="true">
-      {/* street grid */}
-      {AVENUES.map((name, x) => (
-        <g key={name}>
-          <line
-            x1={px(x)}
-            y1={py(0) - 12}
-            x2={px(x)}
-            y2={py(STREETS.length - 1) + 12}
-            stroke="var(--color-border)"
-            strokeWidth={1.25}
-          />
-          <text
-            x={px(x)}
-            y={14}
-            textAnchor="middle"
-            fontSize={9}
-            fontFamily="var(--font-family-sans, system-ui, sans-serif)"
-            fill="var(--color-text-secondary)">
-            {name}
-          </text>
-        </g>
-      ))}
-      {STREETS.map((name, y) => (
-        <g key={name}>
-          <line
-            x1={px(0) - 12}
-            y1={py(y)}
-            x2={px(AVENUES.length - 1) + 12}
-            y2={py(y)}
-            stroke="var(--color-border)"
-            strokeWidth={1.25}
-          />
-          <text
-            x={px(AVENUES.length - 1) + 16}
-            y={py(y) + 3}
-            textAnchor="start"
-            fontSize={9}
-            fontFamily="var(--font-family-sans, system-ui, sans-serif)"
-            fill="var(--color-text-secondary)">
-            {name}
-          </text>
-        </g>
-      ))}
-      {/* route polylines — re-derive from the CURRENT order every render */}
-      {routes.map(route => (
-        <path
-          key={route.id}
-          d={routePathD(route.legs)}
-          fill="none"
-          stroke={route.color}
-          strokeWidth={route.id === activeInspector ? 3 : 1.75}
-          opacity={route.id === activeInspector ? 1 : 0.45}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      ))}
-      {/* yard marker */}
-      <rect
-        x={px(DEPOT.x) - 7}
-        y={py(DEPOT.y) - 7}
-        width={14}
-        height={14}
-        rx={3}
-        fill="var(--color-text-secondary)"
-      />
-      <text
-        x={px(DEPOT.x)}
-        y={py(DEPOT.y) + 24}
-        textAnchor="middle"
-        fontSize={9}
-        fontWeight={700}
-        fontFamily="var(--font-family-sans, system-ui, sans-serif)"
-        fill="var(--color-text-secondary)">
-        YARD
-      </text>
-    </svg>
-  );
+function StopGlyph({number, end}: {number: number; end: Result['end']}) {
+  if (end === 'passed') return <CheckIcon size={15} strokeWidth={3} aria-label="Passed" />;
+  if (end === 'failed') return <XIcon size={15} strokeWidth={3} aria-label="Failed" />;
+  return <>{number}</>;
 }
 
-function EtaChip({leg}: {leg: RouteLeg}) {
-  if (leg.missMin > 0) {
-    return (
-      <span className="etaChip isMiss">
-        ETA {fmtClock(leg.arriveMin)} · misses window by {leg.missMin}m
-      </span>
-    );
-  }
-  if (leg.waitMin > 0) {
-    return (
-      <span className="etaChip isWait">
-        ETA {fmtClock(leg.arriveMin)} · waits {leg.waitMin}m
-      </span>
-    );
-  }
-  return <span className="etaChip">ETA {fmtClock(leg.arriveMin)} · on time</span>;
+function useSize(): [(element: HTMLElement | null) => void, number, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => {
+      const box = entries[0].contentRect;
+      setSize([Math.floor(box.width), Math.floor(box.height)]);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, size[0], size[1]];
 }
 
-function StopRowItem({
-  leg,
-  inspector,
-  otherInspector,
-  isSelected,
-  isFirst,
-  isLast,
-  onSelect,
-  onMove,
-  onReassign,
-}: {
-  leg: RouteLeg;
-  inspector: Inspector;
-  otherInspector: Inspector;
-  isSelected: boolean;
-  isFirst: boolean;
-  isLast: boolean;
-  onSelect: (stopId: string) => void;
-  onMove: (stopId: string, direction: -1 | 1) => void;
-  onReassign: (stopId: string) => void;
-}) {
-  const {stop} = leg;
-  const type = TYPE_META[stop.type];
-  const detailId = `cpir-stop-${stop.id}`;
-  const rowVars = {
-    '--seq-color': inspector.color,
-    '--row-tint': inspector.tint,
-  } as CSSProperties;
+function pathOf(points: Point[]): string {
+  return points.map((point, i) => `${i ? 'L' : 'M'}${point.x} ${point.y}`).join('');
+}
+
+const TREES = Array.from({length: 16}, (_, i) => ({x: 290 + (i % 8) * 13.4 + (i % 3), y: (i < 8 ? 248 : 312) + ((i * 5) % 9), r: 5 + ((i * 7) % 4)}));
+
+interface CityMapProps {
+  legs: Leg[];
+  results: Record<string, Result>;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+function CityMap({legs, results, selectedId, onSelect}: CityMapProps) {
+  const [attach, width, height] = useSize();
+  const scale = Math.min(width, height) / FOCUS.size || 1;
+  const left = FOCUS.x - (width / scale - FOCUS.size) / 2;
+  const top = FOCUS.y - (height / scale - FOCUS.size) / 2;
+  const px = (point: Point) => [(point.x - left) * scale, (point.y - top) * scale] as const;
+  const isSmall = scale < 0.7;
+  const words = isSmall ? 12 / scale : 13 / scale;
+  const selected = legs.find(leg => leg.stop.id === selectedId)!;
+  const open = legs.filter(leg => (results[leg.stop.id] ?? BLANK).end === null);
+  const [stationX, stationY] = px(STATION);
+  const [tagX, tagY] = px(curb(selected.stop.place));
+
   return (
-    <li>
-      <button
-        type="button"
-        className="stopRow"
-        style={rowVars}
-        aria-expanded={isSelected}
-        aria-controls={detailId}
-        onClick={() => onSelect(stop.id)}>
-        <span className="seqBadge">{leg.seq}</span>
-        <span className="stopMain">
-          <span className="permitRow">
-            <span className="permitId">{stop.permit}</span>
-            <span className="typeTag">
-              <Icon icon={type.icon} size="xsm" color="inherit" />
-              {type.label}
-            </span>
+    <div ref={attach} {...stylex.props(s.map)} role="group" aria-label="Map of today’s stops">
+      {width > 0 && (
+        <>
+          <svg width={width} height={height} viewBox={`${left} ${top} ${width / scale} ${height / scale}`} {...stylex.props(s.svg)} aria-hidden="true">
+            <path d={CITY.lots} fill="var(--map-lot)" stroke="var(--map-lot-line)" strokeWidth="1" />
+            <path d={CITY.roofs} fill="var(--map-roof)" />
+            <rect x={2 * AVENUE_GAP + ROAD / 2} y={2 * STREET_GAP + ROAD / 2} width={AVENUE_GAP - ROAD} height={STREET_GAP - ROAD} rx="4" fill="var(--map-park)" />
+            {TREES.map(tree => (
+              <circle key={`${tree.x} ${tree.y}`} cx={tree.x} cy={tree.y} r={tree.r} fill="var(--map-tree)" />
+            ))}
+            <path d="M760 -320C740 -120 812 20 742 190S690 420 770 560 800 900 740 1100" fill="none" stroke="var(--map-road)" strokeWidth="86" />
+            <path d="M760 -320C740 -120 812 20 742 190S690 420 770 560 800 900 740 1100" fill="none" stroke="var(--map-water)" strokeWidth="66" />
+            {[-1, 1, 3, 5, 7].map(row => (
+              <path key={row} d={`M630 ${row * STREET_GAP}H860`} stroke="var(--map-road)" strokeWidth="14" />
+            ))}
+
+            <rect {...lotBox(selected.stop.place)} fill="var(--color-accent-muted)" stroke="var(--color-accent)" strokeWidth={2 / scale} />
+
+            <g fontSize={words} fill="var(--map-label)" fontWeight="500" stroke="var(--map-road)" strokeWidth={4 / scale} paintOrder="stroke" strokeLinejoin="round">
+              {(isSmall ? [] : AVENUES).map((name, i) => (
+                <text key={name} transform={`translate(${i * AVENUE_GAP + words * 0.35} ${Math.max(top, -300) + 12 / scale}) rotate(-90)`} textAnchor="end">
+                  {name}
+                </text>
+              ))}
+              {['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'].map((name, i) => (
+                <text key={name} x={left + 10 / scale} y={i * STREET_GAP + words * 0.35}>
+                  {name}
+                </text>
+              ))}
+              <text x={3 * AVENUE_GAP - AVENUE_GAP / 2} y={2.5 * STREET_GAP + 5} textAnchor="middle" stroke="none" fill="var(--color-text-primary)">
+                {isSmall ? 'Park' : 'Orchard Park'}
+              </text>
+            </g>
+
+            <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+              {legs.map((leg, i) => {
+                const isDone = !open.includes(leg) || leg === open[0];
+                return <path key={leg.stop.id} d={pathOf(leg.points)} stroke={isDone ? 'var(--map-label)' : 'var(--color-accent)'} strokeWidth={(isDone ? 3 : 5) / Math.min(1.1, scale + 0.2)} strokeDasharray={isDone ? `1 ${8}` : undefined} opacity={isDone ? 0.8 : 1 - i * 0.02} />;
+              })}
+            </g>
+          </svg>
+          <span {...stylex.props(s.pin, s.pinAt(stationX, stationY), s.station)} role="img" aria-label="City hall, where the day starts">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 6.500 8 2.500l6 4M3 13.500h10M4.500 8v4M8 8v4M11.500 8v4" />
+            </svg>
           </span>
-          <span className="stopAddress">{stop.address}</span>
-          <span className="driveNote">
-            <Icon icon={CarIcon} size="xsm" color="inherit" /> {leg.driveMin}m drive ·{' '}
-            {stop.durationMin}m on site
-          </span>
-        </span>
-        <span className="timeCell">
-          <span className="windowLabel">Window {fmtWindow(stop.windowStart, stop.windowEnd)}</span>
-          <EtaChip leg={leg} />
-        </span>
-      </button>
-      {isSelected && (
-        <div className="stopExpand" id={detailId}>
-          <p className="stopScope">{stop.scope}</p>
-          <p className="stopContact">{stop.contact}</p>
-          <div className="actionBar">
-            <button
-              type="button"
-              className="actionBtn"
-              disabled={isFirst}
-              onClick={() => onMove(stop.id, -1)}>
-              <Icon icon={ArrowUpIcon} size="sm" color="inherit" />
-              Move up
-            </button>
-            <button
-              type="button"
-              className="actionBtn"
-              disabled={isLast}
-              onClick={() => onMove(stop.id, 1)}>
-              <Icon icon={ArrowDownIcon} size="sm" color="inherit" />
-              Move down
-            </button>
-            <button
-              type="button"
-              className="actionBtn isReassign"
-              onClick={() => onReassign(stop.id)}>
-              <Icon icon={ArrowLeftRightIcon} size="sm" color="inherit" />
-              Reassign to {otherInspector.badge} {otherInspector.name}
-            </button>
-          </div>
-        </div>
+          {legs.map((leg, i) => {
+            const [x, y] = px(curb(leg.stop.place));
+            const end = (results[leg.stop.id] ?? BLANK).end;
+            const isOn = leg.stop.id === selectedId;
+            return (
+              <button
+                key={leg.stop.id}
+                type="button"
+                aria-label={`Stop ${i + 1}, ${leg.stop.address}`}
+                aria-pressed={isOn}
+                onClick={() => onSelect(leg.stop.id)}
+                {...stylex.props(s.pin, s.pinAt(x, y), end === 'passed' && s.badgeGood, end === 'failed' && s.badgeBad, isOn && s.pinOn, isOn && end === null && s.badgeOn)}>
+                <StopGlyph number={i + 1} end={end} />
+              </button>
+            );
+          })}
+          {!isSmall && <span {...stylex.props(s.tag, s.pinAt(tagX, tagY))}>{selected.stop.address}</span>}
+        </>
       )}
-    </li>
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function CityPermitInspectionRouteTemplate() {
-  const [orders, setOrders] = useState<Record<InspectorId, string[]>>(INITIAL_ORDERS);
-  const [activeInspector, setActiveInspector] = useState<InspectorId>('r14');
-  const [selectedStopId, setSelectedStopId] = useState<string | null>('st-4502');
-  const [announcement, setAnnouncement] = useState('');
-
-  // The one derivation both columns read.
-  const routes = useMemo(
-    () => ({r14: computeRoute(orders.r14), r07: computeRoute(orders.r07)}),
-    [orders],
+/** The lot from above, street at the bottom, with the permitted work marked. */
+function Site({stop}: {stop: Stop}) {
+  const {lot, house, work, note} = stop.plan;
+  const k = 1.42;
+  const width = 336;
+  const height = 196;
+  const x0 = (width - lot[1] * k) / 2;
+  const y0 = (height - lot[0] * k) / 2 - 2;
+  // The lot is drawn lying down: its depth runs left to right, street at right.
+  const box = ([x, y, w, h]: [number, number, number, number]) => ({x: x0 + y * k, y: y0 + x * k, width: h * k, height: w * k});
+  const worked = box(work);
+  const middle = worked.x + worked.width / 2;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} {...stylex.props(s.site)} role="img" aria-label={`Lot ${lot[0]} by ${lot[1]} feet, work at the ${note.toLowerCase()}`}>
+      <defs>
+        <pattern id="permit-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <path d="M0 0V6" stroke="var(--color-accent)" strokeWidth="2.200" />
+        </pattern>
+      </defs>
+      <rect x={width - 40} y="0" width="40" height={height} fill="var(--map-road)" />
+      <path d={`M${width - 20} 0V${height}`} stroke="var(--map-lot-line)" strokeWidth="1.500" strokeDasharray="9 8" />
+      <path d={`M0 ${y0}H${width - 40}M0 ${y0 + lot[0] * k}H${width - 40}`} stroke="var(--map-lot-line)" strokeWidth="1.500" />
+      <rect x={x0} y={y0} width={lot[1] * k} height={lot[0] * k} fill="var(--pin)" stroke="var(--map-label)" strokeWidth="1.500" strokeDasharray="7 3 2 3" />
+      <rect {...box(house)} fill="var(--map-roof)" />
+      <rect {...worked} fill="url(#permit-hatch)" stroke="var(--color-accent)" strokeWidth="2" />
+      <g fontSize="13" fill="var(--color-text-primary)" fontWeight="600">
+        <path d={`M${middle} ${worked.y}V${y0 - 9}`} stroke="var(--color-accent)" strokeWidth="1.500" />
+        <text x={middle} y={y0 - 14} textAnchor="middle">
+          {note}
+        </text>
+      </g>
+      <g fontSize="12" fill="var(--map-label)">
+        <text x={x0 + (lot[1] * k) / 2} y={y0 + lot[0] * k + 17} textAnchor="middle">
+          {lot[1]} ft
+        </text>
+        <text x={x0 - 8} y={y0 + (lot[0] * k) / 2 + 4} textAnchor="end">
+          {lot[0]} ft
+        </text>
+      </g>
+    </svg>
   );
+}
 
-  const ownerOf = (stopId: string): InspectorId =>
-    orders.r14.includes(stopId) ? 'r14' : 'r07';
+interface StopViewProps {
+  leg: Leg;
+  number: number;
+  result: Result;
+  isNext: boolean;
+  onBack?: () => void;
+  onChange: (patch: Partial<Result>) => void;
+  onFinish: (end: Result['end']) => void;
+}
 
-  const citywideStops = orders.r14.length + orders.r07.length;
-  const citywideMisses = routes.r14.missCount + routes.r07.missCount;
-  const citywideDrive = routes.r14.totalDriveMin + routes.r07.totalDriveMin;
-
-  const activeRoute = routes[activeInspector];
-  const inspector = INSPECTORS[activeInspector];
-  const otherId: InspectorId = activeInspector === 'r14' ? 'r07' : 'r14';
-  const otherInspector = INSPECTORS[otherId];
-
-  // ---- handlers -------------------------------------------------------------
-  const handleSelect = (stopId: string) => {
-    const next = selectedStopId === stopId ? null : stopId;
-    setSelectedStopId(next);
-    if (next !== null) {
-      const owner = ownerOf(stopId);
-      setActiveInspector(owner);
-      const stop = STOP_BY_ID.get(stopId);
-      setAnnouncement(`${stop?.address ?? stopId} selected on ${INSPECTORS[owner].badge}.`);
-    }
+function StopView({leg, number, result, isNext, onBack, onChange, onFinish}: StopViewProps) {
+  const {stop} = leg;
+  const failed = stop.checks.filter(check => result.marks[check.id] === 'fail');
+  const left = stop.checks.filter(check => !result.marks[check.id]).length;
+  const visit = VISITS.find(one => one.id === result.visit)!;
+  const isOpen = result.end === null;
+  const setMark = (id: string, mark: Mark) => {
+    const marks = {...result.marks};
+    if (marks[id] === mark) delete marks[id];
+    else marks[id] = mark;
+    const faults = stop.checks.find(check => check.id === id)!.faults;
+    onChange({marks, notes: mark === 'fail' && !result.notes[id] ? {...result.notes, [id]: faults[0]} : result.notes});
   };
 
-  const describeRoute = (id: InspectorId, result: RouteResult): string =>
-    `${INSPECTORS[id].badge} now ends ${fmtClock(result.endMin)} with ${
-      result.missCount === 0 ? 'no window misses' : `${result.missCount} window miss${result.missCount > 1 ? 'es' : ''}`
-    }.`;
-
-  const handleMove = (stopId: string, direction: -1 | 1) => {
-    const owner = ownerOf(stopId);
-    const order = orders[owner];
-    const index = order.indexOf(stopId);
-    const target = index + direction;
-    if (index < 0 || target < 0 || target >= order.length) {
-      return;
-    }
-    const next = [...order];
-    next[index] = next[target];
-    next[target] = stopId;
-    const nextOrders = {...orders, [owner]: next};
-    setOrders(nextOrders);
-    const result = computeRoute(next);
-    const leg = result.legs.find(l => l.stop.id === stopId);
-    const stop = STOP_BY_ID.get(stopId);
-    setAnnouncement(
-      `${stop?.permit ?? stopId} moved to stop ${target + 1} — new ETA ${
-        leg !== undefined ? fmtClock(leg.arriveMin) : '—'
-      }. ${describeRoute(owner, result)}`,
-    );
-  };
-
-  const handleReassign = (stopId: string) => {
-    const from = ownerOf(stopId);
-    const to: InspectorId = from === 'r14' ? 'r07' : 'r14';
-    const nextOrders: Record<InspectorId, string[]> = {
-      ...orders,
-      [from]: orders[from].filter(id => id !== stopId),
-      [to]: [...orders[to], stopId],
-    };
-    setOrders(nextOrders);
-    setActiveInspector(to);
-    const toResult = computeRoute(nextOrders[to]);
-    const fromResult = computeRoute(nextOrders[from]);
-    const leg = toResult.legs.find(l => l.stop.id === stopId);
-    const stop = STOP_BY_ID.get(stopId);
-    setAnnouncement(
-      `${stop?.permit ?? stopId} reassigned to ${INSPECTORS[to].badge} as stop ${
-        leg?.seq ?? nextOrders[to].length
-      } — ETA ${leg !== undefined ? fmtClock(leg.arriveMin) : '—'}${
-        leg !== undefined && leg.missMin > 0 ? ` (misses window by ${leg.missMin}m)` : ''
-      }. ${describeRoute(from, fromResult)}`,
-    );
-  };
-
-  const handleReset = () => {
-    setOrders(INITIAL_ORDERS);
-    setActiveInspector('r14');
-    setSelectedStopId('st-4502');
-    setAnnouncement('Routes reset to the 7:40 AM dispatch plan.');
-  };
-
-  // ---- topbar ---------------------------------------------------------------
-  const header = (
-    <LayoutHeader>
-      <div className={`${SCOPE} topbar`}>
-        <span className="brandMark">
-          <BrandMark />
-        </span>
-        <div className="titleBlock">
-          <p className="eyebrow">Curbside · Dispatch board</p>
-          <h1 className="pageTitle">Thursday routes — Jul 16, 2026</h1>
-          <div className="titleMeta">
-            <span>City of Norvale · Building &amp; Safety</span>
-            <Badge label="AM block · 8:00–1:00" variant="neutral" />
+  return (
+    <div {...stylex.props(s.stop)}>
+      <div {...stylex.props(s.stopBody)}>
+        {onBack && (
+          <div {...stylex.props(s.back)}>
+            <Button label="All stops" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={onBack} />
           </div>
-        </div>
-        <div className="topbarActions">
-          <span className="cityChip">
-            <strong>{citywideStops}</strong> stops
-          </span>
-          <span className={citywideMisses > 0 ? 'cityChip hasMiss' : 'cityChip isClean'}>
-            <strong>{citywideMisses}</strong> window miss{citywideMisses === 1 ? '' : 'es'}
-          </span>
-          <span className="cityChip">
-            <Icon icon={CarIcon} size="xsm" color="inherit" />
-            <strong>{fmtDur(citywideDrive)}</strong> combined drive
-          </span>
-          <Button
-            label="Reset plan"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={RotateCcwIcon} size="sm" />}
-            onClick={handleReset}
-          />
-        </div>
-      </div>
-    </LayoutHeader>
-  );
-
-  // ---- list column ------------------------------------------------------------
-  const tabFor = (id: InspectorId) => {
-    const person = INSPECTORS[id];
-    const result = routes[id];
-    const tabVars = {'--tab-color': person.color, '--tab-tint': person.tint} as CSSProperties;
-    return (
-      <button
-        type="button"
-        className="inspectorTab"
-        style={tabVars}
-        aria-pressed={activeInspector === id}
-        onClick={() => setActiveInspector(id)}>
-        <span className="tabBadge">{person.badge}</span>
-        <span className="tabName">
-          <b>{person.name}</b>
-          <span>
-            {routes[id].legs.length} stops · ends {fmtClock(result.endMin)}
-          </span>
+        )}
+        <Heading level={2} xstyle={s.stopTitle}>
+          {stop.address}
+        </Heading>
+        <span {...stylex.props(s.small)}>
+          {stop.job}, permit {stop.permit}
         </span>
-      </button>
-    );
-  };
-
-  const listCol = (
-    <section className="listCol" aria-label="Ordered stop list">
-      <div className="tabRow" role="group" aria-label="Inspector routes">
-        {tabFor('r14')}
-        {tabFor('r07')}
-      </div>
-      <div className="statRow" aria-label={`${inspector.badge} route totals`}>
-        <div className="statTile">
-          <span className="statValue">{fmtDur(activeRoute.totalDriveMin)}</span>
-          <span className="statLabel">Drive</span>
+        <div {...stylex.props(s.builder)}>
+          <span {...stylex.props(s.small)}>{stop.builder}</span>
+          <Button label={`Call ${stop.builder}`} variant="secondary" size="sm" href="tel:5550100" icon={<Icon icon={PhoneIcon} size="xsm" />}>
+            Call
+          </Button>
         </div>
-        <div className="statTile">
-          <span className="statValue">{fmtDur(activeRoute.totalInspectMin)}</span>
-          <span className="statLabel">On site</span>
-        </div>
-        <div className="statTile">
-          <span className="statValue">{fmtClock(activeRoute.endMin)}</span>
-          <span className="statLabel">Ends</span>
-        </div>
-        <div className="statTile">
-          <span
-            className={
-              activeRoute.missCount > 0 ? 'statValue isMiss' : 'statValue isClean'
-            }>
-            {activeRoute.missCount}
+        <Site stop={stop} />
+        <div {...stylex.props(s.sectionTitle)}>
+          <Heading level={3} xstyle={s.h3}>
+            Checks
+          </Heading>
+          <span {...stylex.props(s.note)} aria-live="polite">
+            {left === 0 ? 'All checked' : `${left} left`}
           </span>
-          <span className="statLabel">Window misses</span>
         </div>
-      </div>
-      <div className="stopScroll">
-        <ul className="stopList">
-          {activeRoute.legs.map((leg, index) => (
-            <StopRowItem
-              key={leg.stop.id}
-              leg={leg}
-              inspector={inspector}
-              otherInspector={otherInspector}
-              isSelected={selectedStopId === leg.stop.id}
-              isFirst={index === 0}
-              isLast={index === activeRoute.legs.length - 1}
-              onSelect={handleSelect}
-              onMove={handleMove}
-              onReassign={handleReassign}
-            />
-          ))}
+        <ul {...stylex.props(s.checks)}>
+          {stop.checks.map((check, i) => {
+            const mark = result.marks[check.id];
+            return (
+              <li key={check.id} {...stylex.props(s.check, i === 0 && s.checkFirst)}>
+                <div {...stylex.props(s.checkLine)}>
+                  <span {...stylex.props(s.checkLabel)}>
+                    {check.label}
+                    {!isOpen && mark === 'fail' && <span {...stylex.props(s.faultNote)}>{result.notes[check.id]}</span>}
+                  </span>
+                  <span {...stylex.props(s.marks)}>
+                    {(isOpen || mark === 'pass') && (
+                      <button type="button" disabled={!isOpen} aria-label={`Pass: ${check.label}`} aria-pressed={mark === 'pass'} onClick={() => setMark(check.id, 'pass')} {...stylex.props(s.mark, mark === 'pass' && s.markGood)}>
+                        <CheckIcon size={18} strokeWidth={2.4} />
+                      </button>
+                    )}
+                    {(isOpen || mark === 'fail') && (
+                      <button type="button" disabled={!isOpen} aria-label={`Fail: ${check.label}`} aria-pressed={mark === 'fail'} onClick={() => setMark(check.id, 'fail')} {...stylex.props(s.mark, mark === 'fail' && s.markBad)}>
+                        <XIcon size={18} strokeWidth={2.4} />
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {isOpen && mark === 'fail' && (
+                  <div {...stylex.props(s.faults)} role="group" aria-label="What’s wrong">
+                    {check.faults.map(fault => (
+                      <button key={fault} type="button" aria-pressed={result.notes[check.id] === fault} onClick={() => onChange({notes: {...result.notes, [check.id]: fault}})} {...stylex.props(s.chip, result.notes[check.id] === fault && s.chipBad)}>
+                        {fault}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
-    </section>
-  );
 
-  // ---- map column ------------------------------------------------------------
-  const pinButtons = (['r14', 'r07'] as InspectorId[]).flatMap(id =>
-    routes[id].legs.map(leg => {
-      const person = INSPECTORS[id];
-      const isActive = id === activeInspector;
-      const pinClass = [
-        'pinBtn',
-        isActive ? '' : 'isDim',
-        leg.missMin > 0 ? 'isMiss' : '',
-        selectedStopId === leg.stop.id ? 'isSelected' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const pinVars = {
-        '--pin-color': person.color,
-        left: `${(px(leg.stop.x) / MAP_W) * 100}%`,
-        top: `${(py(leg.stop.y) / MAP_H) * 100}%`,
-      } as CSSProperties;
-      return (
-        <button
-          key={`${id}-${leg.stop.id}`}
-          type="button"
-          className={pinClass}
-          style={pinVars}
-          aria-label={`${leg.stop.address} — ${person.badge} stop ${leg.seq}, ETA ${fmtClock(
-            leg.arriveMin,
-          )}${leg.missMin > 0 ? `, misses window by ${leg.missMin} minutes` : ''}`}
-          onClick={() => handleSelect(leg.stop.id)}>
-          <span className="pinDot">{leg.seq}</span>
-        </button>
-      );
-    }),
-  );
-
-  const mapCol = (
-    <section className="mapCol" aria-label="Schematic route map">
-      <div className="mapFrame">
-        <StreetGridSvg
-          r14Legs={routes.r14.legs}
-          r07Legs={routes.r07.legs}
-          activeInspector={activeInspector}
-        />
-        {pinButtons}
+      <div {...stylex.props(s.foot)}>
+        <div {...stylex.props(s.footInner)}>
+          {!isOpen && (
+            <div {...stylex.props(s.ended)}>
+              <span {...stylex.props(result.end === 'passed' ? s.good : s.bad)}>{result.end === 'passed' ? 'Passed' : `Going back ${visit.day}, ${visit.time}`}</span>
+              <Button label="Reopen" variant="secondary" onClick={() => onFinish(null)} />
+            </div>
+          )}
+          {isOpen && !isNext && <span {...stylex.props(s.note)}>Stop {number}, arriving about {clock(leg.arrive)}.</span>}
+          {isOpen && isNext && failed.length > 0 && (
+            <>
+              <span id="visit-title" {...stylex.props(s.visitTitle)}>
+                Come back
+              </span>
+              <div {...stylex.props(s.visits)} role="group" aria-labelledby="visit-title">
+                {VISITS.map(one => (
+                  <button key={one.id} type="button" aria-pressed={one.id === visit.id} onClick={() => onChange({visit: one.id})} {...stylex.props(s.visit, one.id === visit.id && s.visitOn)}>
+                    <span {...stylex.props(s.visitDay)}>{one.day}</span>
+                    <span {...stylex.props(s.visitTime)}>{one.date}</span>
+                    <span {...stylex.props(s.visitTime)}>{one.time}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {isOpen && isNext && (
+            <Button
+              label={left > 0 ? `${left} ${left === 1 ? 'check' : 'checks'} to go` : failed.length > 0 ? `Fail and book ${visit.day}` : 'Pass inspection'}
+              variant="primary"
+              size="lg"
+              width="100%"
+              isDisabled={left > 0}
+              onClick={() => onFinish(failed.length > 0 ? 'failed' : 'passed')}
+            />
+          )}
+        </div>
       </div>
-      <div className="legendRow">
-        <span className="legendItem">
-          <span className="legendSwatch" style={{background: ACCENT}} />
-          R-14 Marisol Vega
-        </span>
-        <span className="legendItem">
-          <span className="legendSwatch" style={{background: SLATE}} />
-          R-07 Owen Tran
-        </span>
-        <span className="legendItem">
-          <span className="legendSwatch isDashed" />
-          missed window
-        </span>
-        <span className="legendItem">■ Yard — 120 Bay Ave, gates 8:00 AM</span>
-      </div>
-      <p className="mapFootnote">
-        Schematic grid, not to scale: one block = 2 minutes at posted AM speeds (Norvale DOT
-        Thursday profile). Select a pin to open its stop row; the polylines, ETAs, and totals
-        re-derive from the current order on every change.
-      </p>
-    </section>
+    </div>
   );
+}
 
-  // ---- frame ----------------------------------------------------------------------
+interface RouteProps {
+  legs: Leg[];
+  results: Record<string, Result>;
+  selectedId: string | null;
+  saving: number;
+  onSelect: (id: string) => void;
+  onMove: (id: string, by: number) => void;
+  onBest: () => void;
+}
+
+function RouteList({legs, results, selectedId, saving, onSelect, onMove, onBest}: RouteProps) {
+  const openIds = legs.filter(leg => (results[leg.stop.id] ?? BLANK).end === null).map(leg => leg.stop.id);
   return (
-    <div style={{height: '100dvh', width: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
+    <div>
+      <div {...stylex.props(s.listHead)}>
+        <Heading level={2} xstyle={s.listTitle}>
+          {openIds.length === 0 ? 'All done' : `${openIds.length} ${openIds.length === 1 ? 'stop' : 'stops'} left`}
+        </Heading>
+        {saving > 0 && <Button label="Fix the order" variant="secondary" size="sm" onClick={onBest} />}
+      </div>
+      <ol {...stylex.props(s.list)}>
+        {legs.map((leg, i) => {
+          const {stop} = leg;
+          const result = results[stop.id] ?? BLANK;
+          const place = openIds.indexOf(stop.id);
+          const isOn = stop.id === selectedId;
+          const isHere = place === 0;
+          const canMove = place > 0 && isOn;
+          return (
+            <li key={stop.id}>
+              {i > 0 && (
+                <span {...stylex.props(s.drive)}>
+                  <span {...stylex.props(s.road, place > 0 && s.roadAhead)} />
+                  {leg.minutes} min drive
+                </span>
+              )}
+              <button type="button" aria-current={isOn} onClick={() => onSelect(stop.id)} {...stylex.props(s.row, isOn && s.rowOn)}>
+                <span {...stylex.props(s.badge, result.end === 'passed' && s.badgeGood, result.end === 'failed' && s.badgeBad, isHere && s.badgeOn)}>
+                  <StopGlyph number={i + 1} end={result.end} />
+                </span>
+                <span {...stylex.props(s.rowWords)}>
+                  <span {...stylex.props(s.address)}>{stop.address}</span>
+                  <span {...stylex.props(s.small)}>{stop.job}</span>
+                </span>
+                <span>
+                  <span {...stylex.props(s.time)}>{clock(leg.arrive)}</span>
+                  {result.end === 'passed' && <span {...stylex.props(s.timeNote, s.good)}>Passed</span>}
+                  {result.end === 'failed' && <span {...stylex.props(s.timeNote, s.bad)}>Failed</span>}
+                  {result.end === null && isHere && <span {...stylex.props(s.timeNote)}>Here now</span>}
+                  {result.end === null && !isHere && <span {...stylex.props(s.timeNote, leg.late > 0 && s.bad)}>{leg.late > 0 ? `${leg.late} min late` : `Due ${slotWords(stop.slot)}`}</span>}
+                </span>
+              </button>
+              {canMove && (
+                <div {...stylex.props(s.order)}>
+                  <Button label="Sooner" variant="ghost" size="sm" icon={<Icon icon={ArrowUpIcon} size="xsm" />} isDisabled={place === 1} onClick={() => onMove(stop.id, -1)} />
+                  <Button label="Later" variant="ghost" size="sm" icon={<Icon icon={ArrowDownIcon} size="xsm" />} isDisabled={place === openIds.length - 1} onClick={() => onMove(stop.id, 1)} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+interface Snapshot {
+  order: string[];
+  results: Record<string, Result>;
+}
+
+export default function CityPermitInspectionRoute() {
+  const isWide = !useMediaQuery(STACKED.replace('@media ', ''));
+  const [order, setOrder] = useState(() => STOPS.map(stop => stop.id));
+  const [results, setResults] = useState(FIRST_RESULTS);
+  const [selectedId, setSelectedId] = useState('harbor');
+  const [isOpen, setIsOpen] = useState(false);
+  const [past, setPast] = useState<Snapshot[]>([]);
+
+  const legs = useMemo(() => planDay(order), [order]);
+  const endOf = (id: string) => (results[id] ?? BLANK).end;
+  const openIds = order.filter(id => endOf(id) === null);
+  const nextId = openIds[0];
+  const fixedCount = order.length - openIds.length + (openIds.length > 0 ? 1 : 0);
+  const best = useMemo(() => bestOrder(order.slice(0, fixedCount), order.slice(fixedCount)), [order, fixedCount]);
+  const saving = dayCost(legs) - dayCost(planDay(best));
+  const late = legs.filter(leg => leg.late > 0 && endOf(leg.stop.id) === null).length;
+  const leg = legs.find(one => one.stop.id === selectedId)!;
+  const last = legs[legs.length - 1];
+
+  const remember = () => setPast(list => [...list.slice(-19), {order, results}]);
+  const undo = () => {
+    const before = past[past.length - 1];
+    setOrder(before.order);
+    setResults(before.results);
+    setPast(past.slice(0, -1));
+  };
+  const select = (id: string) => {
+    setSelectedId(id);
+    if (!isWide) setIsOpen(true);
+  };
+  const move = (id: string, by: number) => {
+    remember();
+    const next = order.filter(one => one !== id);
+    next.splice(order.indexOf(id) + by, 0, id);
+    setOrder(next);
+  };
+  const finish = (end: Result['end']) => {
+    remember();
+    setResults({...results, [selectedId]: {...(results[selectedId] ?? BLANK), end}});
+    if (end === null) {
+      // A reopened stop becomes the one being worked on.
+      const done = order.filter(id => id !== selectedId && endOf(id) !== null);
+      const open = order.filter(id => id !== selectedId && endOf(id) === null);
+      setOrder([...done, selectedId, ...open]);
+      return;
+    }
+    const following = order.find(id => id !== selectedId && endOf(id) === null);
+    if (following && isWide) setSelectedId(following);
+    if (!isWide) setIsOpen(false);
+  };
+
+  const stopView = (
+    <StopView
+      key={selectedId}
+      leg={leg}
+      number={legs.indexOf(leg) + 1}
+      result={results[selectedId] ?? BLANK}
+      isNext={selectedId === nextId}
+      onBack={isWide ? undefined : () => setIsOpen(false)}
+      onChange={patch => setResults({...results, [selectedId]: {...(results[selectedId] ?? BLANK), ...patch}})}
+      onFinish={finish}
+    />
+  );
+  const list = (
+    <RouteList
+      legs={legs}
+      results={results}
+      selectedId={selectedId}
+      saving={saving}
+      onSelect={select}
+      onMove={move}
+      onBest={() => {
+        remember();
+        setOrder(best);
+      }}
+    />
+  );
+  const hasPage = !isWide && isOpen;
+
+  return (
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className={`${SCOPE} shell`}>
-              <div aria-live="polite" className="srOnly">
-                {announcement}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Logo />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Marisol’s route
+                </Heading>
+                <span {...stylex.props(s.note, late > 0 && s.bad)} aria-live="polite">
+                  {late > 0 ? `${late} ${late === 1 ? 'stop' : 'stops'} running late` : `Thursday, home by ${clock(last.arrive + last.stop.onSite + drive(curb(last.stop.place), STATION).minutes)}`}
+                </span>
               </div>
-              <div className="grid">
-                {listCol}
-                {mapCol}
-              </div>
+              <IconButton label="Undo" variant="ghost" icon={<Icon icon={Undo2Icon} size="sm" />} isDisabled={past.length === 0} onClick={undo} />
             </div>
+          </LayoutHeader>
+        }
+        start={
+          isWide ? (
+            <LayoutPanel hasDivider width={352} padding={0} label="Stops">
+              {list}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Route">
+            {hasPage ? (
+              stopView
+            ) : (
+              <div {...stylex.props(s.center)}>
+                <CityMap legs={legs} results={results} selectedId={selectedId} onSelect={isWide ? setSelectedId : select} />
+                {!isWide && list}
+              </div>
+            )}
           </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={384} padding={0} label="Stop">
+              {stopView}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>

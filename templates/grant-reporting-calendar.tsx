@@ -3,1749 +3,743 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Grantline compliance workspace for
- *   a three-grant portfolio in July 2026 (internal today fixed at Thu Jul 9,
- *   2026; every deliverable stores a dueInDays dual field beside its display
- *   date, never a clock read). Grants: EDA-2412 Downtown Corridor
- *   Revitalization ($480,000 awarded, $118,306.90 reimbursed = base
- *   $79,394.80 reqs #1–#5 + the modeled paid req #6 $38,912.10 ✓) ·
- *   SAC-26-114 Riverfront Arts Series ($60,000 awarded, $21,730.00
- *   reimbursed) · BFF-0193 Youth Futures Program ($125,000 awarded,
- *   $47,925.00 reimbursed). Portfolio awarded $665,000 = 480,000 + 60,000 +
- *   125,000 ✓. Ready-to-file reimbursements: req #7 $42,380.55 + req #3
- *   $8,450.00 = $50,830.55 (req #5 $16,275.00 is blocked on receipts and
- *   excluded) ✓. Remaining balances: EDA 480,000 − 118,306.90 = $361,693.10;
- *   SAC $38,270.00; BFF $77,075.00 ✓. Filing req #7 moves $42,380.55 from
- *   ready-to-file into EDA's with-funder segment (remaining $319,312.55 =
- *   361,693.10 − 42,380.55 ✓) — all derived live from one status record.
- *   No clock reads, no randomness, no timers, no network assets.
- * @output Grantline — Grant Reporting Calendar. A month calendar grid
- *   (July 2026, Sun–Sat, 35 cells with muted leading/trailing days and a
- *   brand-ringed today) whose day cells carry deliverable chips — grant-dot
- *   + kind glyph + title, colored by a derived status (overdue / due ≤ 3d /
- *   upcoming / filed / funder review / accepted / paid / blocked) — beside
- *   a 340px rail: a detail pane for the selected deliverable (funder,
- *   amount, requirements checklist, File action with a reasoned disabled
- *   state, Undo), a four-stage funder-review lane (Filed → Funder review →
- *   Accepted → Paid), and a per-grant reimbursement ledger with stacked
- *   paid / with-funder / remaining bars. Signature move: filing a
- *   deliverable flips its calendar chip in place, drops it into the review
- *   lane's Filed stage, and — when it is a reimbursement — moves its exact
- *   dollars out of the ready-to-file KPI into the grant's with-funder bar
- *   segment and re-derives the remaining balance, with snapshot-exact Undo
- *   and a polite live-region announcement. The cascade across calendar,
- *   lane, and ledger is the product; a screenshot cannot show it.
- * @position Page template; emitted by `astryx template grant-reporting-calendar`
+ * Grant Reporting Calendar: what five funders are owed, and when.
  *
- * Frame: root 100dvh div > Layout height="fill". LayoutHeader carries the
- *   brand row (Grantline ledger-line mark, month title with decorative
- *   prev/next month buttons pinned to the July 2026 demo window, KPI strip:
- *   open deliverables · overdue · ready-to-file $ · with-funder $ ·
- *   portfolio awarded $). LayoutContent holds a two-column CSS grid:
- *   minmax(0,1fr) calendar column (weekday header row + 5 week rows, then a
- *   mobile-only agenda list) + 340px rail. The content column is the page
- *   scroller; the rail is sticky at desktop widths.
- * Container policy: work-surface archetype — the calendar is a hand-rolled
- *   CSS grid (a DS grid would inline widths that defeat the 620px media
- *   query), chips and agenda rows are single <button>s with aria-pressed
- *   selection, rail sections are panels, KPI tiles are the only card-shaped
- *   chrome. No marketing cards.
- * Color policy: token-pure chrome. ONE quarantined brand literal (Grantline
- *   green) as a light-dark() pair with contrast math at the declaration;
- *   status pairs (overdue red, due amber, filed blue, review violet,
- *   accepted green, paid teal) and three grant-identity pairs (EDA indigo,
- *   SAC magenta, BFF orange) each carry their own math. Text colors are
- *   --color-text-primary / --color-text-secondary only.
- * Density grid (repeated verbatim): day cells min 128px · chips min 40px ·
- *   agenda rows 48px · rail 340px · stage rows min 44px · ledger bars 10px ·
- *   KPI tiles 64px · 12px gutters · 10px container radius · tabular-nums on
- *   every date, count, and dollar figure.
- * Fixture policy: one state owner — Record<deliverableId, StoredStatus>
- *   ('open' | 'blocked' | 'filed' | 'review' | 'accepted' | 'paid') — feeds
- *   every derivation: chip styling (overdue/due/upcoming derive from
- *   dueInDays only while status is open), review-lane membership, ledger
- *   segments, and all four money KPIs. File/Undo mutate that record only;
- *   filed stamps use the fixed literal 'Jul 9'.
+ * Frame: LayoutHeader (mark, what's late, funder filter reset) | LayoutContent:
+ * one row per grant with money used against time gone and its deadlines to
+ * December, then the month with each report drawn from first draft to due day |
+ * LayoutPanel end 368: the chosen report and its checklist.
  *
- * Responsive contract (subtraction, not squeeze):
- * - Default (the ~1045–1075px inline demo stage — no media query needed):
- *   full two-column frame; the ~660px calendar column gives ~94px day
- *   columns, wide enough for one-line chip titles with ellipsis.
- * - <= 900px: the rail leaves the grid and stacks below the calendar at
- *   full width (sticky released).
- * - <= 620px (390px embed iframe — media queries DO fire there): day-cell
- *   chips collapse to aria-hidden status dots and the agenda list (48px
- *   rows, the accessible path, hidden at wider widths) appears under the
- *   calendar; the KPI strip wraps to a 2-up grid; requirements and actions
- *   in the detail pane go full-width. Nothing scrolls horizontally.
+ * Sending a report needs every item checked. It marks the calendar bar and the
+ * deadline as sent, and a claim adds its dollars to the grant's bar as money on
+ * the way, all in one step.
+ *
+ * Responsive contract:
+ * - >=1100px: calendar and report side by side.
+ * - <1100px: a report opens as its own page, with Back.
+ * - <720px: deadlines to December drop out and the month becomes a list.
+ *
+ * Container policy: rows and one calendar grid. No cards.
+ *
+ * Color policy: ink chrome; each funder owns one color everywhere. Red is only
+ * for late, always with the words.
+ *
+ * Fixture policy: day numbers count from July 1, 2026; today is July 9.
  */
 
-import {useMemo, useRef, useState} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  CircleAlertIcon,
-  LandmarkIcon,
-  LockIcon,
-  SendIcon,
-  Undo2Icon,
-} from 'lucide-react';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, SendIcon} from 'lucide-react';
 
-const SCOPE = 'tpl-grant-reporting-calendar';
+// ============= DAYS =============
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+const MONTHS = ['July', 'August', 'September', 'October', 'November', 'December'];
+const STARTS = [0, 31, 62, 92, 123, 153, 184];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const TODAY = 8;
 
-// THE quarantined brand literal (Grantline green).
-// #15803D on #FFFFFF ≈ 4.6:1 (passes 4.5:1); #4ADE80 on ~#1C1C1E ≈ 9.6:1.
-const BRAND_ACCENT = 'light-dark(#15803D, #4ADE80)';
-// Text/glyphs over a BRAND_ACCENT fill: #FFFFFF on #15803D ≈ 4.6:1;
-// #052E16 on #4ADE80 ≈ 8.7:1 (white on #4ADE80 would fail at ≈1.9:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #052E16)';
-// Non-text brand wash for selection/hover chrome — decorative.
-const BRAND_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
+/** Days since July 1; months are 7 to 12. June comes out negative. */
+function on(month: number, day: number): number {
+  return month === 6 ? day - 31 : STARTS[month - 7] + day - 1;
+}
 
-// Status pairs (text-grade on body surfaces):
-// overdue red — #B42318 on #FFFFFF ≈ 6.3:1; #F97066 on #1C1C1E ≈ 5.6:1.
-const OVERDUE_RED = 'light-dark(#B42318, #F97066)';
-const OVERDUE_TINT = 'light-dark(rgba(180, 35, 24, 0.10), rgba(249, 112, 102, 0.14))';
-// due-soon amber — #92400E on #FFFFFF ≈ 6.4:1; #FBBF24 on #1C1C1E ≈ 10.2:1.
-const DUE_AMBER = 'light-dark(#92400E, #FBBF24)';
-const DUE_TINT = 'light-dark(rgba(146, 64, 14, 0.10), rgba(251, 191, 36, 0.14))';
-// filed blue — #1D4ED8 on #FFFFFF ≈ 6.3:1; #93C5FD on #1C1C1E ≈ 9.5:1.
-const FILED_BLUE = 'light-dark(#1D4ED8, #93C5FD)';
-const FILED_TINT = 'light-dark(rgba(29, 78, 216, 0.10), rgba(147, 197, 253, 0.14))';
-// funder-review violet — #6D28D9 on #FFFFFF ≈ 7.0:1; #C4B5FD on #1C1C1E ≈ 9.6:1.
-const REVIEW_VIOLET = 'light-dark(#6D28D9, #C4B5FD)';
-const REVIEW_TINT = 'light-dark(rgba(109, 40, 217, 0.10), rgba(196, 181, 253, 0.14))';
-// accepted green — deliberately a separate constant from the brand pair
-// (state, not chrome); same values, same math as the brand declaration.
-const ACCEPTED_GREEN = 'light-dark(#15803D, #4ADE80)';
-const ACCEPTED_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-// paid teal — #0F766E on #FFFFFF ≈ 5.0:1; #5EEAD4 on #1C1C1E ≈ 11.4:1.
-const PAID_TEAL = 'light-dark(#0F766E, #5EEAD4)';
-const PAID_TINT = 'light-dark(rgba(15, 118, 110, 0.10), rgba(94, 234, 212, 0.14))';
+const weekday = (day: number) => (((day + 3) % 7) + 7) % 7;
 
-// Grant identity pairs (dots and ledger accents):
-// EDA indigo — #4338CA on #FFFFFF ≈ 7.5:1; #A5B4FC on #1C1C1E ≈ 8.6:1.
-const EDA_INDIGO = 'light-dark(#4338CA, #A5B4FC)';
-// SAC magenta — #A21CAF on #FFFFFF ≈ 5.9:1; #F0ABFC on #1C1C1E ≈ 9.3:1.
-const SAC_MAGENTA = 'light-dark(#A21CAF, #F0ABFC)';
-// BFF orange — #B45309 on #FFFFFF ≈ 4.8:1; #FDBA74 on #1C1C1E ≈ 10.4:1.
-const BFF_ORANGE = 'light-dark(#B45309, #FDBA74)';
+function monthOf(day: number): number {
+  return Math.max(0, STARTS.findIndex((start, i) => day >= start && day < STARTS[i + 1]));
+}
 
-// ---------------------------------------------------------------------------
-// DOMAIN MODEL
-// ---------------------------------------------------------------------------
+function dateNumber(day: number): number {
+  if (day < 0) return day + 31;
+  if (day >= STARTS[6]) return day - STARTS[6] + 1;
+  return day - STARTS[monthOf(day)] + 1;
+}
 
-type GrantId = 'eda' | 'sac' | 'bff';
+function dateWords(day: number): string {
+  return `${MONTHS[monthOf(day)].slice(0, 3)} ${dateNumber(day)}`;
+}
 
-type Grant = {
+function gapWords(day: number): string {
+  const gap = day - TODAY;
+  if (gap === 0) return 'due today';
+  if (gap === 1) return 'due tomorrow';
+  if (gap < 0) return `${-gap} ${gap === -1 ? 'day' : 'days'} late`;
+  return gap < 60 ? `${gap} days left` : `${Math.round(gap / 30)} months left`;
+}
+
+// ============= GRANTS =============
+
+type GrantId = 'ed' | 'arts' | 'bright' | 'city' | 'moreno';
+
+interface Grant {
   id: GrantId;
-  code: string;
   name: string;
-  funder: string;
-  color: string;
-  awarded: number;
-  /**
-   * Reimbursed dollars from requests NOT modeled as deliverables on this
-   * page — modeled paid deliverables add on top (header arithmetic: EDA
-   * $79,394.80 base + req #6 $38,912.10 = $118,306.90).
-   */
-  basePaid: number;
-};
+  pays: string;
+  total: number;
+  used: number;
+  /** Share of the grant period already gone. */
+  gone: number;
+  ends: string;
+}
 
-const GRANTS: readonly Grant[] = [
-  {
-    id: 'eda',
-    code: 'EDA-2412',
-    name: 'Downtown Corridor Revitalization',
-    funder: 'U.S. Economic Development Administration',
-    color: EDA_INDIGO,
-    awarded: 480000,
-    basePaid: 79394.8,
-  },
-  {
-    id: 'sac',
-    code: 'SAC-26-114',
-    name: 'Riverfront Arts Series',
-    funder: 'State Arts Council',
-    color: SAC_MAGENTA,
-    awarded: 60000,
-    basePaid: 21730,
-  },
-  {
-    id: 'bff',
-    code: 'BFF-0193',
-    name: 'Youth Futures Program',
-    funder: 'Bright Futures Foundation',
-    color: BFF_ORANGE,
-    awarded: 125000,
-    basePaid: 47925,
-  },
-] as const;
+const GRANTS: Grant[] = [
+  {id: 'ed', name: 'Dept. of Education', pays: 'After-school reading', total: 420000, used: 268400, gone: 0.77, ends: 'Sep 30'},
+  {id: 'arts', name: 'State Arts Council', pays: 'Story theater', total: 60000, used: 34200, gone: 0.52, ends: 'Dec 31'},
+  {id: 'bright', name: 'Brightwater Fund', pays: 'Reading coaches', total: 125000, used: 61900, gone: 0.51, ends: 'Jun 2027'},
+  {id: 'city', name: 'City Youth Fund', pays: 'Summer bus rides', total: 85000, used: 3100, gone: 0.02, ends: 'Jun 2027'},
+  {id: 'moreno', name: 'Moreno Family', pays: 'Books to keep', total: 40000, used: 21500, gone: 0.36, ends: 'Feb 2027'},
+];
 
-const GRANT_BY_ID = new Map(GRANTS.map(grant => [grant.id, grant]));
-
-type DeliverableKind = 'report' | 'reimbursement' | 'certification';
-
-const KIND_LABEL: Record<DeliverableKind, string> = {
-  report: 'Report',
-  reimbursement: 'Reimbursement',
-  certification: 'Certification',
-};
-
-type Requirement = {
+interface Item {
   label: string;
-  ready: boolean;
-};
+  who: string;
+  isDone: boolean;
+}
 
-type Deliverable = {
+interface Report {
   id: string;
-  grantId: GrantId;
-  kind: DeliverableKind;
+  grant: GrantId;
   title: string;
-  /** Display date + dual math field vs the fixed today (Thu Jul 9, 2026). */
-  dueLabel: string;
-  dueInDays: number;
-  /** July day-of-month for calendar placement; null = off this month's grid. */
-  calendarDay: number | null;
-  amount?: number;
-  requirements: readonly Requirement[];
-  /** Fixed history stamps for pre-filed fixtures. */
-  historyNote?: string;
-};
+  start: number;
+  due: number;
+  /** Dollars a claim asks for. */
+  claim?: number;
+  about: string;
+  items: Item[];
+  sentOn: number | null;
+}
 
-/**
- * StoredStatus is the single state dimension the page mutates. While
- * status === 'open', the DISPLAY status derives from dueInDays: overdue
- * (< 0), due (≤ 3), upcoming (> 3). 'blocked' renders locked until its
- * requirements story changes (it never does in this demo — it exists as the
- * reasoned-disabled stress fixture).
- */
-type StoredStatus = 'open' | 'blocked' | 'filed' | 'review' | 'accepted' | 'paid';
-type DisplayStatus = 'overdue' | 'due' | 'upcoming' | Exclude<StoredStatus, 'open'>;
+function report(id: string, grant: GrantId, title: string, start: number, due: number, about: string, items: string[], claim?: number, sentOn: number | null = null): Report {
+  return {
+    id,
+    grant,
+    title,
+    start,
+    due,
+    about,
+    claim,
+    sentOn,
+    // "+Label | Who" is already done.
+    items: items.map(word => {
+      const [label, who] = word.replace(/^\+/, '').split(' | ');
+      return {label, who, isDone: word.startsWith('+') || sentOn !== null};
+    }),
+  };
+}
 
-const TODAY_DAY = 9;
-const TODAY_STAMP = 'Jul 9';
-const MONTH_LABEL = 'July 2026';
-const AS_OF_LABEL = 'Thu Jul 9, 2026';
+const REPORTS: Report[] = [
+  report('arts-mid', 'arts', 'Midyear report', on(6, 25), on(7, 6), 'How story theater is going, in two pages with numbers.', ['+Shows and audience counts | Dee', '+Three photos with permission slips | Lena', 'Budget so far, signed | Arjun']),
+  report('ed-june', 'ed', 'June claim', on(7, 6), on(7, 10), 'Asks for June pay and supplies back.', ['+Timesheets for 9 staff | Dee', '+Receipts over $50 | Arjun', '+Signed cover sheet | Rosa'], 38912),
+  report('ed-quarter', 'ed', 'Spring attendance', on(7, 8), on(7, 15), 'Who came, how often, and how their reading changed.', ['+Attendance from 6 schools | Dee', 'Reading scores, before and after | Marcus', 'Principal signatures | Rosa', 'Two student stories | Lena']),
+  report('moreno-photo', 'moreno', 'Summer photos', on(7, 14), on(7, 17), 'A thank-you album the family shows their board.', ['Ten photos with permission slips | Lena', 'Captions | Lena']),
+  report('city-plan', 'city', 'Bus route plan', on(7, 13), on(7, 24), 'Routes, stops and rider counts before the first payment.', ['Route map for 4 schools | Marcus', 'Insurance letter from the bus company | Rosa', 'Rider sign-ups | Dee']),
+  report('bright-year', 'bright', 'Year one story', on(7, 20), on(7, 31), 'What the coaches changed this year, and what comes next.', ['Coach interviews | Lena', 'Year one budget | Arjun', 'Year two goals | Rosa', 'Board chair letter | Rosa']),
+  report('ed-july', 'ed', 'July claim', on(8, 5), on(8, 10), 'Asks for July pay and supplies back.', ['Timesheets | Dee', 'Receipts over $50 | Arjun', 'Signed cover sheet | Rosa'], 41200),
+  report('arts-claim', 'arts', 'Theater claim', on(8, 14), on(8, 21), 'Costumes, sets and guest actors from May to July.', ['Receipts | Arjun', 'Actor contracts | Dee'], 9850),
+  report('bright-visit', 'bright', 'Site visit', on(8, 24), on(8, 27), 'Brightwater sits in on two coaching sessions.', ['Pick two schools | Marcus', 'Visitor badges | Dee']),
+  report('ed-aug', 'ed', 'August claim', on(9, 7), on(9, 10), 'Asks for August pay and supplies back.', ['Timesheets | Dee', 'Receipts over $50 | Arjun', 'Signed cover sheet | Rosa'], 44600),
+  report('moreno-books', 'moreno', 'Book count', on(9, 14), on(9, 18), 'How many books went home, by school.', ['Count from 6 schools | Dee', 'Photo of the book wall | Lena']),
+  report('ed-close', 'ed', 'Final claim', on(10, 5), on(10, 15), 'Last chance to use this year’s money.', ['Timesheets | Dee', 'Receipts over $50 | Arjun', 'Equipment list | Marcus'], 26888),
+  report('city-first', 'city', 'First rider report', on(10, 12), on(10, 20), 'Riders and miles for the first three months.', ['Rider counts | Marcus', 'Fuel receipts | Arjun'], 19400),
+  report('ed-final', 'ed', 'Yearly results', on(10, 19), on(10, 30), 'The full year: attendance, scores and spending.', ['Full-year scores | Marcus', 'Spending summary | Arjun', 'Superintendent letter | Rosa']),
+  report('bright-half', 'bright', 'Coach update', on(11, 9), on(11, 13), 'Half a page on how coaches are doing.', ['Coach survey | Lena']),
+  report('moreno-letter', 'moreno', 'Holiday letter', on(11, 30), on(12, 4), 'Drawings and thank-you notes from students.', ['Student drawings | Lena', 'Card design | Lena']),
+  report('arts-final', 'arts', 'Final report', on(12, 7), on(12, 18), 'The whole season, with audience counts and budget.', ['Season numbers | Dee', 'Final budget | Arjun', 'Video of the winter show | Lena']),
+];
 
-const DELIVERABLES: readonly Deliverable[] = [
-  {
-    id: 'r2q',
-    grantId: 'sac',
-    kind: 'report',
-    title: 'Q2 narrative report',
-    dueLabel: 'Jul 2',
-    dueInDays: -7,
-    calendarDay: 2,
-    requirements: [
-      {label: 'Narrative draft approved by program director', ready: true},
-      {label: 'Attendance appendix (6 events)', ready: true},
-    ],
-    historyNote: 'Filed Jul 2 · accepted by funder Jul 7.',
+const grantOf = (id: GrantId) => GRANTS.find(grant => grant.id === id)!;
+const dollars = (value: number) => `$${value.toLocaleString('en-US')}`;
+const thousands = (value: number) => `$${Math.round(value / 1000)}k`;
+
+const isLate = (one: Report) => one.sentOn === null && one.due < TODAY;
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#22262B, #F1F3F5)',
+  '--color-text-accent': 'light-dark(#22262B, #F1F3F5)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #15181B)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131517)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131517)',
+  '--color-text-secondary': 'light-dark(#5A626B, #A5ADB6)',
+  '--grant-off': 'light-dark(#F6F7F8, #191C1F)',
+  '--grant-track': 'light-dark(#E9ECEF, #2A2F34)',
+  '--grant-late': 'light-dark(#B3261E, #FF9A90)',
+  '--ed': 'light-dark(#1F5FBF, #84B4FF)',
+  '--ed-wash': 'light-dark(#E3EDFB, #1B2C47)',
+  '--arts': 'light-dark(#8A2D8F, #E29BE6)',
+  '--arts-wash': 'light-dark(#F7E7F8, #3A1F3C)',
+  '--bright': 'light-dark(#19704A, #6FD3A3)',
+  '--bright-wash': 'light-dark(#E0F3EA, #17332A)',
+  '--city': 'light-dark(#96540A, #F5B65F)',
+  '--city-wash': 'light-dark(#FCEEDB, #3A2A14)',
+  '--moreno': 'light-dark(#B3345C, #FF9DBB)',
+  '--moreno-wash': 'light-dark(#FCE7EE, #40202C)',
+} as CSSProperties;
+
+const STACKED = '@media (max-width: 1099px)';
+const NARROW = '@media (max-width: 719px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  {
-    id: 'f425',
-    grantId: 'eda',
-    kind: 'report',
-    title: 'SF-425 Federal Financial Report — Q2',
-    dueLabel: 'Jul 6',
-    dueInDays: -3,
-    calendarDay: 6,
-    requirements: [
-      {label: 'GL close through Jun 30', ready: true},
-      {label: 'Match contribution schedule', ready: true},
-      {label: 'AOR signature (M. Okafor)', ready: true},
-    ],
-    historyNote: 'Filed Jul 6 · in funder review since Jul 7.',
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  key: {display: 'flex', alignItems: 'center', gap: 6, paddingBlockStart: 6, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', gridColumn: 2},
+  late: {color: 'var(--grant-late)'},
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%'},
+
+  // ---- grants ----
+  grants: {paddingInline: {default: 24, [NARROW]: 16}, paddingBlockStart: 6, paddingBlockEnd: 10, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  line: {display: 'grid', gridTemplateColumns: {default: '184px 208px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr) 150px'}, columnGap: {default: 20, [NARROW]: 12}, alignItems: 'center'},
+  months: {position: 'relative', display: {default: 'grid', [NARROW]: 'none'}, gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', height: 34, alignItems: 'end'},
+  month: {
+    height: 28,
+    padding: 0,
+    borderWidth: 0,
+    borderStartStartRadius: 8,
+    borderStartEndRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  {
-    id: 'tec',
-    grantId: 'bff',
-    kind: 'certification',
-    title: 'Time & effort certifications — June',
-    dueLabel: 'Jul 8',
-    dueInDays: -1,
-    calendarDay: 8,
-    requirements: [
-      {label: 'Timesheets exported (14 staff)', ready: true},
-      {label: 'Supervisor signatures (14 of 14)', ready: true},
-      {label: 'Allocation worksheet reconciled', ready: true},
-    ],
+  monthOn: {backgroundColor: {default: 'var(--grant-off)', ':hover': 'var(--grant-off)'}, color: 'var(--color-text-primary)', fontWeight: 600},
+  grant: {
+    display: 'grid',
+    gridTemplateColumns: '12px minmax(0, 1fr)',
+    columnGap: 8,
+    alignItems: 'baseline',
+    marginInlineStart: -8,
+    paddingInline: 8,
+    paddingBlock: 4,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  {
-    id: 'r7',
-    grantId: 'eda',
-    kind: 'reimbursement',
-    title: 'Reimbursement request #7 — June drawdown',
-    dueLabel: 'Jul 10',
-    dueInDays: 1,
-    calendarDay: 10,
-    amount: 42380.55,
-    requirements: [
-      {label: 'GL export tied to request total', ready: true},
-      {label: 'Contractor invoices (streetscape phase 2)', ready: true},
-      {label: 'Match certification signed', ready: true},
-    ],
+  grantOn: {backgroundColor: {default: 'var(--grant-track)', ':hover': 'var(--grant-track)'}},
+  dim: {opacity: 0.35},
+  dot: {width: 11, height: 11, borderRadius: 3},
+  fill: (color: string) => ({backgroundColor: color}),
+  grantName: {display: 'block', fontSize: 14, lineHeight: '19px', fontWeight: 600, whiteSpace: 'nowrap'},
+  grantPays: {display: 'block', fontSize: 13, lineHeight: '17px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  gauge: {display: 'block', width: '100%', height: 14, overflow: 'visible'},
+  gaugeWords: {display: 'flex', justifyContent: 'space-between', fontSize: 13, lineHeight: '17px', whiteSpace: 'nowrap'},
+  gaugeEnd: {display: {default: 'inline', [NARROW]: 'none'}, color: 'var(--color-text-secondary)'},
+  lane: {position: 'relative', display: {default: 'block', [NARROW]: 'none'}, height: 46},
+  laneLine: {position: 'absolute', insetInline: 0, insetBlockStart: 22.5, height: 1, backgroundColor: 'var(--color-border)'},
+  laneMonth: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--grant-off)'},
+  laneNow: {position: 'absolute', insetBlock: 0, width: 1.5, backgroundColor: 'var(--color-text-primary)'},
+  laneAt: (left: string) => ({insetInlineStart: left}),
+  laneWide: (width: string) => ({width}),
+  stop: {
+    position: 'absolute',
+    insetBlockStart: 9,
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 28,
+    marginInlineStart: -14,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  {
-    id: 'out',
-    grantId: 'bff',
-    kind: 'report',
-    title: 'Q2 outcomes report',
-    dueLabel: 'Jul 15',
-    dueInDays: 6,
-    calendarDay: 15,
-    requirements: [
-      {label: 'Participant survey export (n=212)', ready: true},
-      {label: 'Outcome metrics table', ready: true},
-      {label: 'Case-study narratives (2 of 3 drafted)', ready: false},
-      {label: 'Program photos with releases', ready: false},
-    ],
+
+  // ---- calendar ----
+  calHead: {display: 'flex', alignItems: 'center', gap: 4, paddingInline: {default: 24, [NARROW]: 16}, paddingBlockStart: 12, paddingBlockEnd: 6},
+  calTitle: {fontSize: 20, lineHeight: '26px', letterSpacing: '-0.01em', marginInlineEnd: 8},
+  cal: {display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0, paddingInline: 24, paddingBlockEnd: 16},
+  names: {display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', paddingBlockEnd: 6},
+  nameCell: {paddingInlineStart: 8},
+  week: {position: 'relative', flexGrow: 1, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  weekTall: (height: number) => ({minHeight: height}),
+  days: {position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))'},
+  day: {paddingInlineStart: 8, paddingBlockStart: 5, fontSize: 13, lineHeight: '20px', borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  dayFirst: {borderInlineStartWidth: 0},
+  dayOff: {backgroundColor: 'var(--grant-off)'},
+  dayOut: {color: 'var(--color-text-disabled)'},
+  dayToday: {display: 'inline-block', minWidth: 20, marginInlineStart: -5, paddingInline: 5, boxSizing: 'border-box', borderRadius: 10, backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', fontWeight: 700, textAlign: 'center'},
+  bars: {position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gridAutoRows: 26, rowGap: 3, paddingBlockStart: 30, paddingBlockEnd: 6, pointerEvents: 'none'},
+  bar: {
+    pointerEvents: 'auto',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+    height: 26,
+    marginInline: 3,
+    paddingInlineStart: 8,
+    paddingInlineEnd: 3,
+    paddingBlock: 0,
+    boxSizing: 'border-box',
+    borderWidth: 0,
+    borderRadius: 7,
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'pointer',
+    boxShadow: {default: 'none', ':hover': 'var(--shadow-med)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-  {
-    id: 'r3s',
-    grantId: 'sac',
-    kind: 'reimbursement',
-    title: 'Reimbursement request #3',
-    dueLabel: 'Jul 17',
-    dueInDays: 8,
-    calendarDay: 17,
-    amount: 8450,
-    requirements: [
-      {label: 'Artist contracts and paid invoices', ready: true},
-      {label: 'Venue receipts (3 events)', ready: true},
-    ],
+  barAt: (column: string, row: number) => ({gridColumn: column, gridRow: row}),
+  barColor: (color: string, wash: string) => ({color, backgroundColor: wash}),
+  barFrom: {borderStartStartRadius: 0, borderEndStartRadius: 0, marginInlineStart: 0},
+  barOnward: {borderStartEndRadius: 0, borderEndEndRadius: 0, marginInlineEnd: 0},
+  barOn: {boxShadow: {default: 'inset 0 0 0 2px currentColor', ':hover': 'inset 0 0 0 2px currentColor'}},
+  barSent: {opacity: 0.62},
+  barTitle: {flexGrow: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+
+  // ---- list on phones ----
+  agenda: {margin: 0, padding: 0, paddingInline: 8, paddingBlockEnd: 24, listStyle: 'none'},
+  agendaRow: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    paddingInline: 8,
+    paddingBlock: 10,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontVariantNumeric: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  {
-    // Stress fixture: 78-char title exercises single-line chip ellipsis and
-    // the two-line clamp in the detail pane.
-    id: 'dbp',
-    grantId: 'eda',
-    kind: 'certification',
-    title: 'Davis-Bacon certified payrolls — June (all subcontractors, WD-2025-0441 rev 3)',
-    dueLabel: 'Jul 22',
-    dueInDays: 13,
-    calendarDay: 22,
-    requirements: [
-      {label: 'WH-347 forms from 4 subcontractors', ready: true},
-      {label: 'Wage-determination revision check', ready: true},
-    ],
-  },
-  {
-    id: 'r5b',
-    grantId: 'bff',
-    kind: 'reimbursement',
-    title: 'Reimbursement request #5',
-    dueLabel: 'Jul 24',
-    dueInDays: 15,
-    calendarDay: 24,
-    amount: 16275,
-    requirements: [
-      {label: 'GL export tied to request total', ready: true},
-      {label: 'Receipts — 2 missing ($1,140.20 of travel)', ready: false},
-    ],
-  },
-  {
-    id: 'pnq',
-    grantId: 'eda',
-    kind: 'report',
-    title: 'Q2 progress narrative',
-    dueLabel: 'Jul 31',
-    dueInDays: 22,
-    calendarDay: 31,
-    requirements: [
-      {label: 'Milestone table updated', ready: true},
-      {label: 'Narrative draft (in progress)', ready: false},
-      {label: 'Photos of corridor work', ready: false},
-    ],
-  },
-  {
-    id: 'att',
-    grantId: 'sac',
-    kind: 'report',
-    title: 'Final attendance data — series 1',
-    dueLabel: 'Jul 31',
-    dueInDays: 22,
-    calendarDay: 31,
-    requirements: [{label: 'Box-office and door counts merged', ready: true}],
-  },
-  {
-    // Off-calendar fixture: paid in June; lives in the review lane's Paid
-    // stage and inside EDA's reimbursed total ($79,394.80 + $38,912.10).
-    id: 'r6',
-    grantId: 'eda',
-    kind: 'reimbursement',
-    title: 'Reimbursement request #6 — May drawdown',
-    dueLabel: 'Jun 12',
-    dueInDays: -27,
-    calendarDay: null,
-    amount: 38912.1,
-    requirements: [
-      {label: 'GL export tied to request total', ready: true},
-      {label: 'Contractor invoices (demolition)', ready: true},
-    ],
-    historyNote: 'Filed Jun 12 · accepted Jun 24 · paid Jun 30.',
-  },
-] as const;
+  none: {paddingInline: 8, paddingBlock: 10},
+  agendaDay: {display: 'grid', justifyItems: 'center', paddingBlock: 5, borderRadius: 10, fontSize: 13, lineHeight: '16px', fontWeight: 500},
+  agendaNumber: {fontSize: 18, lineHeight: '21px', fontWeight: 700},
+  strong: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
 
-const DELIVERABLE_BY_ID = new Map(DELIVERABLES.map(item => [item.id, item]));
+  // ---- report ----
+  side: {display: 'flex', flexDirection: 'column', minHeight: '100%', boxSizing: 'border-box'},
+  sideBody: {flexGrow: 1, width: '100%', maxWidth: 640, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 24, [NARROW]: 16}, paddingBlock: 20},
+  back: {marginBlockStart: -8, marginBlockEnd: 8, marginInlineStart: -8},
+  funder: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  sideTitle: {marginBlockStart: 6, fontSize: 24, lineHeight: '30px', letterSpacing: '-0.02em'},
+  due: {display: 'block', marginBlockStart: 2, fontSize: 15, lineHeight: '22px'},
+  about: {margin: 0, marginBlockStart: 12, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  claim: {marginBlockStart: 18},
+  claimBig: {display: 'block', fontSize: 28, lineHeight: '34px', fontWeight: 700, letterSpacing: '-0.02em'},
+  sectionTitle: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBlockStart: 24, marginBlockEnd: 2},
+  h3: {fontSize: 16, lineHeight: '22px'},
+  items: {margin: 0, padding: 0, listStyle: 'none'},
+  item: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', minHeight: 48, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  itemFirst: {borderTopWidth: 0},
+  foot: {position: 'sticky', insetBlockEnd: 0, paddingInline: {default: 24, [NARROW]: 16}, paddingBlock: 16, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', backgroundColor: 'var(--color-background-body)'},
+  footInner: {maxWidth: {default: 'none', [STACKED]: 592}, marginInline: 'auto'},
+  sent: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+});
 
-type StatusMap = Record<string, StoredStatus>;
+// ============= PIECES =============
 
-const INITIAL_STATUSES: StatusMap = {
-  r2q: 'accepted',
-  f425: 'review',
-  tec: 'open',
-  r7: 'open',
-  out: 'open',
-  r3s: 'open',
-  dbp: 'open',
-  r5b: 'blocked',
-  pnq: 'open',
-  att: 'open',
-  r6: 'paid',
-};
-
-// ---------------------------------------------------------------------------
-// DERIVATIONS — one pure pipeline off the status record.
-// ---------------------------------------------------------------------------
-
-const STATUS_META: Record<DisplayStatus, {label: string; color: string; tint: string}> = {
-  overdue: {label: 'Overdue', color: OVERDUE_RED, tint: OVERDUE_TINT},
-  due: {label: 'Due soon', color: DUE_AMBER, tint: DUE_TINT},
-  upcoming: {label: 'Upcoming', color: 'var(--color-text-secondary)', tint: 'var(--color-background-muted)'},
-  blocked: {label: 'Blocked', color: OVERDUE_RED, tint: 'var(--color-background-muted)'},
-  filed: {label: 'Filed', color: FILED_BLUE, tint: FILED_TINT},
-  review: {label: 'Funder review', color: REVIEW_VIOLET, tint: REVIEW_TINT},
-  accepted: {label: 'Accepted', color: ACCEPTED_GREEN, tint: ACCEPTED_TINT},
-  paid: {label: 'Paid', color: PAID_TEAL, tint: PAID_TINT},
-};
-
-function displayStatus(deliverable: Deliverable, stored: StoredStatus): DisplayStatus {
-  if (stored !== 'open') {
-    return stored;
-  }
-  if (deliverable.dueInDays < 0) {
-    return 'overdue';
-  }
-  if (deliverable.dueInDays <= 3) {
-    return 'due';
-  }
-  return 'upcoming';
-}
-
-function allRequirementsReady(deliverable: Deliverable): boolean {
-  return deliverable.requirements.every(requirement => requirement.ready);
-}
-
-/** '$42,380.55' — cents always shown; math stays on the numeric field. */
-function formatMoney(value: number): string {
-  return `$${value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-}
-
-type GrantLedger = {
-  grant: Grant;
-  paid: number;
-  withFunder: number;
-  remaining: number;
-};
-
-function deriveLedger(grant: Grant, statuses: StatusMap): GrantLedger {
-  let paid = grant.basePaid;
-  let withFunder = 0;
-  for (const deliverable of DELIVERABLES) {
-    if (deliverable.grantId !== grant.id || deliverable.amount === undefined) {
-      continue;
-    }
-    const stored = statuses[deliverable.id] ?? 'open';
-    if (stored === 'paid') {
-      paid += deliverable.amount;
-    } else if (stored === 'filed' || stored === 'review' || stored === 'accepted') {
-      withFunder += deliverable.amount;
-    }
-  }
-  return {grant, paid, withFunder, remaining: grant.awarded - paid - withFunder};
-}
-
-// ---- calendar geometry: July 2026, Sun–Sat, 35 cells --------------------------
-// Jul 1, 2026 is a Wednesday → 3 leading June days (28–30); the grid closes
-// on Sat Aug 1. Verified against the proleptic Gregorian calendar by hand.
-
-type CalendarCell = {
-  key: string;
-  dayLabel: number;
-  /** July day number when in-month; null for the muted lead/trail days. */
-  julyDay: number | null;
-};
-
-const CALENDAR_CELLS: readonly CalendarCell[] = [
-  {key: 'jun-28', dayLabel: 28, julyDay: null},
-  {key: 'jun-29', dayLabel: 29, julyDay: null},
-  {key: 'jun-30', dayLabel: 30, julyDay: null},
-  ...Array.from({length: 31}, (_, index) => ({
-    key: `jul-${index + 1}`,
-    dayLabel: index + 1,
-    julyDay: index + 1,
-  })),
-  {key: 'aug-1', dayLabel: 1, julyDay: null},
-] as const;
-
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-
-const LANE_STAGES = ['filed', 'review', 'accepted', 'paid'] as const;
-type LaneStage = (typeof LANE_STAGES)[number];
-
-// ---------------------------------------------------------------------------
-// TEMPLATE CSS — every selector scoped under .tpl-grant-reporting-calendar.
-// Density grid repeated from the header: day cells min 128 · chips min 40 ·
-// agenda rows 48 · rail 340 · stage rows min 44 · ledger bars 10 · KPI 64 ·
-// gutters 12 · radius 10.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.${SCOPE} *,
-.${SCOPE} *::before,
-.${SCOPE} *::after {
-  box-sizing: border-box;
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} button:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-
-/* ---- header ------------------------------------------------------------ */
-.${SCOPE}.topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 16px;
-}
-.${SCOPE} .brandCluster {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.${SCOPE} .brandMark {
-  display: inline-flex;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: ${BRAND_ACCENT};
-  color: ${BRAND_ON};
-}
-.${SCOPE} .eyebrow {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .monthRow {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.${SCOPE} .pageTitle {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .monthNav {
-  display: inline-flex;
-  width: 28px;
-  height: 28px;
-  align-items: center;
-  justify-content: center;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background-surface);
-  cursor: default;
-  opacity: 0.5;
-}
-.${SCOPE} .asOf {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .kpiStrip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-inline-start: auto;
-}
-.${SCOPE} .kpiTile {
-  display: flex;
-  min-height: 64px;
-  min-width: 116px;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 8px 12px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-surface);
-}
-.${SCOPE} .kpiValue {
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .kpiLabel {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-/* ---- workspace grid ------------------------------------------------------ */
-.${SCOPE}.workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 12px;
-  align-items: start;
-  width: 100%;
-  padding: 12px 16px 20px;
-}
-
-/* ---- calendar ------------------------------------------------------------ */
-.${SCOPE} .calendar {
-  min-width: 0;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-surface);
-  overflow: hidden;
-}
-.${SCOPE} .weekdayRow {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .weekday {
-  padding: 8px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .dayGrid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-.${SCOPE} .dayCell {
-  display: flex;
-  min-height: 128px;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .dayCell:not(:nth-child(7n + 1)) {
-  border-inline-start: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .dayGrid .dayCell:nth-child(-n + 7) {
-  border-top: none;
-}
-.${SCOPE} .dayCell.outMonth {
-  background: var(--color-background-muted);
-}
-.${SCOPE} .dayCell.outMonth .dayNum {
-  opacity: 0.5;
-}
-.${SCOPE} .dayNum {
-  align-self: flex-end;
-  display: inline-flex;
-  min-width: 24px;
-  height: 24px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .dayCell.isToday .dayNum {
-  background: ${BRAND_ACCENT};
-  color: ${BRAND_ON};
-}
-
-/* ---- deliverable chips — one <button> each -------------------------------- */
-.${SCOPE} .chip {
-  display: flex;
-  min-height: 40px;
-  width: 100%;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background-body);
-  text-align: start;
-  cursor: pointer;
-}
-.${SCOPE} .chip[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 1px ${BRAND_ACCENT}, 0 0 0 2px ${BRAND_ACCENT};
-}
-@media (hover: hover) {
-  .${SCOPE} .chip:hover {
-    background: ${BRAND_TINT};
-  }
-}
-.${SCOPE} .grantDot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-.${SCOPE} .chipGlyph {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-.${SCOPE} .chipText {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .chipTitle {
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .chipStatus {
-  overflow: hidden;
-  font-size: 10px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .dotStack {
-  display: none;
-  gap: 4px;
-  flex-wrap: wrap;
-  padding-top: 2px;
-}
-.${SCOPE} .statusDot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-/* ---- mobile agenda list (hidden at desktop widths) ------------------------- */
-.${SCOPE} .agenda {
-  display: none;
-  margin-top: 12px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-surface);
-  padding: 12px;
-}
-.${SCOPE} .agendaList {
-  display: flex;
-  flex-direction: column;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.${SCOPE} .agendaRow {
-  display: flex;
-  min-height: 48px;
-  width: 100%;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
-  border: none;
-  border-top: var(--border-width) solid var(--color-border);
-  background: none;
-  text-align: start;
-  cursor: pointer;
-}
-.${SCOPE} .agendaBody {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .agendaTitle {
-  overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .agendaMeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .statusPill {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-/* ---- rail ------------------------------------------------------------------ */
-.${SCOPE} .rail {
-  position: sticky;
-  top: 12px;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 12px;
-}
-.${SCOPE} .panel {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-surface);
-  padding: 12px 14px;
-}
-.${SCOPE} .sectionTitle {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-}
-.${SCOPE} .sectionHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.${SCOPE} .sectionHint {
-  margin-inline-start: auto;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* detail pane */
-.${SCOPE} .detailTitle {
-  margin: 6px 0 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.${SCOPE} .detailMeta {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-}
-.${SCOPE} .detailAmount {
-  margin: 8px 0 0;
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .reqList {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.${SCOPE} .reqRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-.${SCOPE} .reqRow .reqGlyph {
-  display: inline-flex;
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-.${SCOPE} .reqRow.pendingReq {
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .detailActions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-.${SCOPE} .fileButton {
-  display: inline-flex;
-  min-height: 40px;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 8px;
-  background: ${BRAND_ACCENT};
-  color: ${BRAND_ON};
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.${SCOPE} .fileButton:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.${SCOPE} .undoButton {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background-body);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.${SCOPE} .undoButton:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-@media (hover: hover) {
-  .${SCOPE} .undoButton:not(:disabled):hover,
-  .${SCOPE} .agendaRow:hover {
-    background: ${BRAND_TINT};
-  }
-}
-.${SCOPE} .blockReason {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: ${OVERDUE_TINT};
-  color: ${OVERDUE_RED};
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-.${SCOPE} .historyNote {
-  margin: 10px 0 0;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* review lane */
-.${SCOPE} .stageList {
-  display: flex;
-  flex-direction: column;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.${SCOPE} .stageRow {
-  display: flex;
-  min-height: 44px;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 0;
-}
-.${SCOPE} .stageRow + .stageRow {
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .stageLabel {
-  display: flex;
-  width: 108px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
-  padding-top: 2px;
-}
-.${SCOPE} .stageCount {
-  display: inline-flex;
-  min-width: 20px;
-  justify-content: center;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--color-background-muted);
-  font-size: 10.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .stageItems {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.${SCOPE} .stageChiplet {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 3px 8px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-background-body);
-  font-size: 11px;
-}
-.${SCOPE} .stageChipletText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .stageChipletAmount {
-  flex-shrink: 0;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .stageEmpty {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  padding-top: 4px;
-}
-
-/* reimbursement ledger */
-.${SCOPE} .ledgerGrant {
-  padding: 10px 0;
-}
-.${SCOPE} .ledgerGrant + .ledgerGrant {
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .ledgerGrantHead {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-.${SCOPE} .ledgerCode {
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .ledgerName {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .ledgerAwarded {
-  margin-inline-start: auto;
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .ledgerBar {
-  display: flex;
-  height: 10px;
-  margin-top: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--color-background-muted);
-}
-.${SCOPE} .ledgerSeg {
-  height: 100%;
-}
-.${SCOPE} .ledgerFigures {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 6px;
-  font-size: 10.5px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .ledgerFigures strong {
-  color: var(--color-text-primary);
-  font-weight: 700;
-}
-.${SCOPE} .legendSwatch {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-inline-end: 4px;
-  border-radius: 2px;
-  vertical-align: 0;
-}
-
-/* ---- a11y utility ----------------------------------------------------------- */
-.${SCOPE} .visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---- responsive subtraction ---------------------------------------------------- */
-@media (max-width: 900px) {
-  .${SCOPE}.workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .${SCOPE} .rail {
-    position: static;
-  }
-}
-@media (max-width: 620px) {
-  .${SCOPE} .chip {
-    display: none;
-  }
-  .${SCOPE} .dotStack {
-    display: flex;
-  }
-  .${SCOPE} .agenda {
-    display: block;
-  }
-  .${SCOPE} .dayCell {
-    min-height: 64px;
-  }
-  .${SCOPE} .kpiStrip {
-    width: 100%;
-    margin-inline-start: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .${SCOPE} .detailActions {
-    flex-direction: column;
-  }
-  .${SCOPE} .stageLabel {
-    width: 92px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .chip,
-  .${SCOPE} .ledgerSeg,
-  .${SCOPE} .fileButton,
-  .${SCOPE} .undoButton,
-  .${SCOPE} .agendaRow {
-    transition: background-color 120ms ease, box-shadow 120ms ease, flex-grow 160ms ease;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// CUSTOM SVG GLYPHS — domain vocabulary a Badge cannot carry.
-// ---------------------------------------------------------------------------
-
-/** Grantline mark — a calendar page whose baseline rises into a drawn line. */
-function BrandMark() {
+function Logo() {
   return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <rect x="2.5" y="4" width="15" height="13.5" rx="2" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M6 2.2v3.4M14 2.2v3.4M2.5 8h15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="m5.4 14.6 2.6-2.2 2.4 1.4 4-3.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <rect x="6" y="7" width="11" height="3.600" rx="1.800" fill="light-dark(#84B4FF, #1F5FBF)" />
+      <rect x="9" y="12.200" width="13" height="3.600" rx="1.800" fill="light-dark(#6FD3A3, #19704A)" />
+      <rect x="6" y="17.400" width="8" height="3.600" rx="1.800" fill="light-dark(#F5B65F, #96540A)" />
     </svg>
   );
 }
 
-/**
- * Deliverable-kind glyph — report: document with rule lines; reimbursement:
- * dollar disc with an outbound arrow; certification: ribboned seal. All share
- * a 14px frame so chips and agenda rows keep one optical rhythm.
- */
-function KindGlyph({kind, color}: {kind: DeliverableKind; color: string}) {
-  if (kind === 'report') {
-    return (
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" style={{color}}>
-        <path d="M3 1.5h5.2L11 4.3v8.2H3V1.5Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-        <path d="M4.8 6.4h4.4M4.8 8.6h4.4M4.8 10.8h2.6" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (kind === 'reimbursement') {
-    return (
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" style={{color}}>
-        <circle cx="6" cy="7.6" r="4.6" stroke="currentColor" strokeWidth="1.3" />
-        <path d="M6 5.3v4.6M7.4 6.1c-.4-.5-2.1-.7-2.4.3-.3 1 .8 1.1 1.3 1.2.6.1 1.6.3 1.3 1.3-.3.9-2 .8-2.5.2" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
-        <path d="M9.6 3.4h3m0 0-1.2-1.2M12.6 3.4l-1.2 1.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
+/** Money used, money on the way, and a tick for how much time is gone. */
+function Gauge({grant, asked}: {grant: Grant; asked: number}) {
+  const used = (grant.used / grant.total) * 200;
+  const coming = (asked / grant.total) * 200;
+  const tick = grant.gone * 200;
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" style={{color}}>
-      <circle cx="7" cy="5.4" r="3.6" stroke="currentColor" strokeWidth="1.3" />
-      <path d="m5.6 5.4 1 1 1.9-1.9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5.2 8.6 4.4 12.4l2.6-1.5 2.6 1.5-.8-3.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SUB-COMPONENTS — purely presentational; all state lifts to the page.
-// ---------------------------------------------------------------------------
-
-function KpiTile({value, label, tone}: {value: string; label: string; tone?: string}) {
-  return (
-    <div className="kpiTile">
-      <span className="kpiValue" style={tone !== undefined ? {color: tone} : undefined}>
-        {value}
+    <span>
+      <span {...stylex.props(s.gaugeWords)}>
+        <span>
+          {thousands(grant.used + asked)} of {thousands(grant.total)}
+        </span>
+        <span {...stylex.props(s.gaugeEnd)}>to {grant.ends}</span>
       </span>
-      <span className="kpiLabel">{label}</span>
+      <svg viewBox="0 0 200 14" preserveAspectRatio="none" {...stylex.props(s.gauge)} role="img" aria-label={`${Math.round(((grant.used + asked) / grant.total) * 100)}% of the money used, ${Math.round(grant.gone * 100)}% of the time gone`}>
+        <defs>
+          <pattern id={`coming-${grant.id}`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <path d="M0 0V5" stroke={`var(--${grant.id})`} strokeWidth="2.600" />
+          </pattern>
+        </defs>
+        <rect y="4" width="200" height="7" rx="3.500" fill="var(--grant-track)" />
+        <rect y="4" width={Math.max(used, 4)} height="7" rx="3.500" fill={`var(--${grant.id})`} />
+        {coming > 0 && <rect x={used} y="4" width={coming} height="7" fill={`url(#coming-${grant.id})`} />}
+        <rect x={tick - 2} y="0.500" width="4" height="14" fill="var(--color-background-body)" />
+        <rect x={tick - 1} y="0.500" width="2" height="14" fill="var(--color-text-primary)" />
+      </svg>
+    </span>
+  );
+}
+
+/** A flag for a deadline: open, sent with a check, or late with a mark. */
+function Flag({one, size, isOn}: {one: Report; size: number; isOn?: boolean}) {
+  const color = isLate(one) ? 'var(--grant-late)' : `var(--${one.grant})`;
+  const isSent = one.sentOn !== null;
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" style={{flexShrink: 0}}>
+      {isOn && <circle cx="10" cy="10" r="9" fill="none" stroke={color} strokeWidth="1.600" />}
+      <circle cx="10" cy="10" r={isOn ? 5.6 : 6.5} fill={isSent || isLate(one) ? color : 'var(--color-background-body)'} stroke={color} strokeWidth="2" />
+      {isSent && <path d="M7.300 10.200l1.900 1.900 3.500-3.900" fill="none" stroke="var(--color-background-body)" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" />}
+      {isLate(one) && <path d="M10 7v3.300M10 12.700v.100" stroke="var(--color-background-body)" strokeWidth="1.800" strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+const across = (day: number) => `${(day / STARTS[6]) * 100}%`;
+
+interface GrantRowsProps {
+  reports: Report[];
+  month: number;
+  selectedId: string;
+  only: GrantId | null;
+  onOnly: (id: GrantId | null) => void;
+  onMonth: (month: number) => void;
+  onSelect: (id: string) => void;
+}
+
+function GrantRows({reports, month, selectedId, only, onOnly, onMonth, onSelect}: GrantRowsProps) {
+  return (
+    <section {...stylex.props(s.grants)} aria-label="Grants">
+      <div {...stylex.props(s.line)}>
+        <span {...stylex.props(s.key)}>
+          <svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true">
+            <path d="M4 0v12" stroke="var(--color-text-primary)" strokeWidth="2" />
+          </svg>
+          time gone
+        </span>
+        <div {...stylex.props(s.months)}>
+          {MONTHS.map((name, i) => (
+            <button key={name} type="button" aria-label={name} aria-pressed={i === month} onClick={() => onMonth(i)} {...stylex.props(s.month, i === month && s.monthOn)}>
+              {name.slice(0, 3)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {GRANTS.map(grant => {
+        const mine = reports.filter(one => one.grant === grant.id);
+        const asked = mine.reduce((sum, one) => sum + (one.sentOn !== null && one.claim ? one.claim : 0), 0);
+        const isOnly = only === grant.id;
+        const isDim = only !== null && !isOnly;
+        return (
+          <div key={grant.id} {...stylex.props(s.line, isDim && s.dim)}>
+            <button type="button" aria-pressed={isOnly} aria-label={`Only ${grant.name}`} onClick={() => onOnly(isOnly ? null : grant.id)} {...stylex.props(s.grant, isOnly && s.grantOn)}>
+              <span {...stylex.props(s.dot, s.fill(`var(--${grant.id})`))} />
+              <span>
+                <span {...stylex.props(s.grantName)}>{grant.name}</span>
+                <span {...stylex.props(s.grantPays)}>{grant.pays}</span>
+              </span>
+            </button>
+            <Gauge grant={grant} asked={asked} />
+            <div {...stylex.props(s.lane)}>
+              <span {...stylex.props(s.laneMonth, s.laneAt(across(STARTS[month])), s.laneWide(across(STARTS[month + 1] - STARTS[month])))} />
+              <span {...stylex.props(s.laneLine)} />
+              <span {...stylex.props(s.laneNow, s.laneAt(across(TODAY + 0.5)))} />
+              {mine.map(one => (
+                <button key={one.id} type="button" aria-label={`${one.title}, ${dateWords(one.due)}`} aria-pressed={one.id === selectedId} onClick={() => onSelect(one.id)} {...stylex.props(s.stop, s.laneAt(across(one.due + 0.5)))}>
+                  <Flag one={one} size={20} isOn={one.id === selectedId} />
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+interface CalendarProps {
+  reports: Report[];
+  month: number;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+/** Puts each report on the first free line of a week. */
+function packWeek(reports: Report[], from: number): {one: Report; start: number; end: number; row: number}[] {
+  const ends: number[] = [];
+  return reports
+    .filter(one => one.start <= from + 6 && one.due >= from)
+    .sort((a, b) => a.start - b.start || b.due - a.due)
+    .map(one => {
+      const start = Math.max(one.start, from) - from;
+      const end = Math.min(one.due, from + 6) - from;
+      let row = ends.findIndex(last => last < start);
+      if (row < 0) row = ends.length;
+      ends[row] = end;
+      return {one, start, end, row};
+    });
+}
+
+function MonthGrid({reports, month, selectedId, onSelect}: CalendarProps) {
+  const first = STARTS[month] - weekday(STARTS[month]);
+  const count = Math.ceil((STARTS[month + 1] - first) / 7);
+  return (
+    <div {...stylex.props(s.cal)}>
+      <div {...stylex.props(s.names)} aria-hidden="true">
+        {WEEKDAYS.map(name => (
+          <span key={name} {...stylex.props(s.nameCell)}>
+            {name}
+          </span>
+        ))}
+      </div>
+      {Array.from({length: count}, (_, w) => {
+        const from = first + w * 7;
+        const placed = packWeek(reports, from);
+        const rows = placed.reduce((most, bar) => Math.max(most, bar.row + 1), 0);
+        return (
+          <div key={from} {...stylex.props(s.week, s.weekTall(Math.max(78, 36 + rows * 29)))}>
+            <div {...stylex.props(s.days)}>
+              {WEEKDAYS.map((name, i) => {
+                const day = from + i;
+                const isOut = day < STARTS[month] || day >= STARTS[month + 1];
+                return (
+                  <span key={name} {...stylex.props(s.day, i === 0 && s.dayFirst, (i === 0 || i === 6) && s.dayOff, isOut && s.dayOut)}>
+                    <span {...stylex.props(day === TODAY && s.dayToday)}>{dateNumber(day)}</span>
+                  </span>
+                );
+              })}
+            </div>
+            <div {...stylex.props(s.bars)}>
+              {placed.map(({one, start, end, row}) => {
+                const isStart = one.start >= from;
+                const isEnd = one.due <= from + 6;
+                const color = isLate(one) ? 'var(--grant-late)' : `var(--${one.grant})`;
+                return (
+                  <button
+                    key={one.id}
+                    type="button"
+                    aria-pressed={one.id === selectedId}
+                    aria-label={`${one.title} for ${grantOf(one.grant).name}, due ${dateWords(one.due)}`}
+                    onClick={() => onSelect(one.id)}
+                    {...stylex.props(s.bar, s.barAt(`${start + 1} / ${end + 2}`, row + 1), s.barColor(color, `var(--${one.grant}-wash)`), !isStart && s.barFrom, !isEnd && s.barOnward, one.sentOn !== null && s.barSent, one.id === selectedId && s.barOn)}>
+                    <span {...stylex.props(s.barTitle)}>{one.title}</span>
+                    {isEnd && <Flag one={one} size={20} />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function DeliverableChip({
-  deliverable,
-  status,
-  isSelected,
-  onSelect,
-}: {
-  deliverable: Deliverable;
-  status: DisplayStatus;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const grant = GRANT_BY_ID.get(deliverable.grantId);
-  const meta = STATUS_META[status];
-  if (grant === undefined) {
-    return null;
-  }
+function Agenda({reports, month, onSelect}: Omit<CalendarProps, 'selectedId'>) {
+  const mine = reports.filter(one => one.due >= STARTS[month] && one.due < STARTS[month + 1]).sort((a, b) => a.due - b.due);
   return (
-    <button
-      type="button"
-      className="chip"
-      style={{background: isSelected ? undefined : meta.tint}}
-      aria-pressed={isSelected}
-      aria-label={`${deliverable.title} — ${grant.code}, ${meta.label}, due ${deliverable.dueLabel}${
-        deliverable.amount !== undefined ? `, ${formatMoney(deliverable.amount)}` : ''
-      }`}
-      onClick={() => onSelect(deliverable.id)}>
-      <span className="grantDot" style={{background: grant.color}} aria-hidden="true" />
-      <span className="chipGlyph">
-        <KindGlyph kind={deliverable.kind} color={meta.color} />
-      </span>
-      <span className="chipText">
-        <span className="chipTitle">{deliverable.title}</span>
-        <span className="chipStatus" style={{color: meta.color}}>
-          {meta.label}
-          {deliverable.amount !== undefined ? ` · ${formatMoney(deliverable.amount)}` : ''}
-        </span>
-      </span>
-    </button>
+    <ul {...stylex.props(s.agenda)}>
+      {mine.length === 0 && <li {...stylex.props(s.note, s.none)}>Nothing due.</li>}
+      {mine.map(one => {
+        const done = one.items.filter(item => item.isDone).length;
+        return (
+          <li key={one.id}>
+            <button type="button" onClick={() => onSelect(one.id)} {...stylex.props(s.agendaRow)}>
+              <span {...stylex.props(s.agendaDay, s.barColor(`var(--${one.grant})`, `var(--${one.grant}-wash)`))}>
+                {WEEKDAYS[weekday(one.due)]}
+                <span {...stylex.props(s.agendaNumber)}>{dateNumber(one.due)}</span>
+              </span>
+              <span>
+                <span {...stylex.props(s.strong)}>{one.title}</span>
+                <span {...stylex.props(s.note)}>{grantOf(one.grant).name}</span>
+              </span>
+              <span {...stylex.props(s.note, isLate(one) && s.late)}>{one.sentOn !== null ? 'Sent' : isLate(one) ? gapWords(one.due) : `${done} of ${one.items.length}`}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-function GrantLedgerRow({ledger}: {ledger: GrantLedger}) {
-  const {grant, paid, withFunder, remaining} = ledger;
+interface ReportViewProps {
+  one: Report;
+  onBack?: () => void;
+  onItem: (index: number, isDone: boolean) => void;
+  onSend: (sentOn: number | null) => void;
+}
+
+function ReportView({one, onBack, onItem, onSend}: ReportViewProps) {
+  const grant = grantOf(one.grant);
+  const left = one.items.filter(item => !item.isDone).length;
+  const isSent = one.sentOn !== null;
   return (
-    <div className="ledgerGrant">
-      <div className="ledgerGrantHead">
-        <span className="ledgerCode" style={{color: grant.color}}>
-          {grant.code}
-        </span>
-        <span className="ledgerName" title={`${grant.name} — ${grant.funder}`}>
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideBody)}>
+        {onBack && (
+          <div {...stylex.props(s.back)}>
+            <Button label="Calendar" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={onBack} />
+          </div>
+        )}
+        <span {...stylex.props(s.funder)}>
+          <span {...stylex.props(s.dot, s.fill(`var(--${grant.id})`))} />
           {grant.name}
         </span>
-        <span className="ledgerAwarded">{formatMoney(grant.awarded)}</span>
+        <Heading level={2} xstyle={s.sideTitle}>
+          {one.title}
+        </Heading>
+        <span {...stylex.props(s.due, isLate(one) && s.late)}>
+          {LONG_DAYS[weekday(one.due)]}, {dateWords(one.due)}
+          {isSent ? '' : `, ${gapWords(one.due)}`}
+        </span>
+        <p {...stylex.props(s.about)}>{one.about}</p>
+        {one.claim && (
+          <div {...stylex.props(s.claim)}>
+            <span {...stylex.props(s.claimBig)}>{dollars(one.claim)}</span>
+            <span {...stylex.props(s.note)}>{isSent ? 'on its way back to us' : `brings the grant to ${Math.round(((grant.used + one.claim) / grant.total) * 100)}% used`}</span>
+          </div>
+        )}
+        <div {...stylex.props(s.sectionTitle)}>
+          <Heading level={3} xstyle={s.h3}>
+            What to include
+          </Heading>
+          <span {...stylex.props(s.note)} aria-live="polite">
+            {left === 0 ? 'All ready' : `${left} to go`}
+          </span>
+        </div>
+        <ul {...stylex.props(s.items)}>
+          {one.items.map((item, i) => (
+            <li key={item.label} {...stylex.props(s.item, i === 0 && s.itemFirst)}>
+              <CheckboxInput label={item.label} value={item.isDone} isDisabled={isSent} onChange={isDone => onItem(i, isDone)} />
+              <span {...stylex.props(s.note)}>{item.who}</span>
+            </li>
+          ))}
+        </ul>
       </div>
-      {/* Stacked bar: paid / with-funder / remaining, proportional to award. */}
-      <div className="ledgerBar" aria-hidden="true">
-        <span className="ledgerSeg" style={{flexGrow: paid, backgroundColor: ACCEPTED_GREEN}} />
-        <span className="ledgerSeg" style={{flexGrow: withFunder, backgroundColor: REVIEW_VIOLET}} />
-        <span className="ledgerSeg" style={{flexGrow: remaining, backgroundColor: 'transparent'}} />
-      </div>
-      <div className="ledgerFigures">
-        <span>
-          <span className="legendSwatch" style={{background: ACCEPTED_GREEN}} aria-hidden="true" />
-          Reimbursed <strong>{formatMoney(paid)}</strong>
-        </span>
-        <span>
-          <span className="legendSwatch" style={{background: REVIEW_VIOLET}} aria-hidden="true" />
-          With funder <strong>{formatMoney(withFunder)}</strong>
-        </span>
-        <span>
-          Remaining <strong>{formatMoney(remaining)}</strong>
-        </span>
+      <div {...stylex.props(s.foot)}>
+        <div {...stylex.props(s.footInner)}>
+          {isSent ? (
+            <div {...stylex.props(s.sent)}>
+              Sent {dateWords(one.sentOn!)}
+              <Button label="Take back" variant="secondary" onClick={() => onSend(null)} />
+            </div>
+          ) : (
+            <Button label={left > 0 ? `${left} ${left === 1 ? 'thing' : 'things'} missing` : 'Send to funder'} variant="primary" size="lg" width="100%" isDisabled={left > 0} icon={left > 0 ? undefined : <Icon icon={SendIcon} size="sm" />} onClick={() => onSend(TODAY)} />
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one state owner: the stored-status record. Everything derives.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-type UndoRecord = {
-  deliverableId: string;
-  prev: StoredStatus;
-};
+export default function GrantReportingCalendar() {
+  const isWide = !useMediaQuery(STACKED.replace('@media ', ''));
+  const isNarrow = useMediaQuery(NARROW.replace('@media ', ''));
+  const [reports, setReports] = useState(REPORTS);
+  const [selectedId, setSelectedId] = useState('ed-june');
+  const [month, setMonth] = useState(0);
+  const [only, setOnly] = useState<GrantId | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
 
-export default function GrantReportingCalendarTemplate() {
-  const [statuses, setStatuses] = useState<StatusMap>(INITIAL_STATUSES);
-  const [selectedId, setSelectedId] = useState<string>('r7');
-  const [undoStack, setUndoStack] = useState<readonly UndoRecord[]>([]);
-  const [announcement, setAnnouncement] = useState('');
-  // Deterministic sequence for future extension points (kept ref-stable so
-  // repeated File/Undo cycles never re-key React lists).
-  const fileSeq = useRef(0);
+  const one = reports.find(two => two.id === selectedId)!;
+  const shown = only ? reports.filter(two => two.grant === only) : reports;
+  const late = reports.filter(isLate).length;
+  const soon = reports.filter(two => two.sentOn === null && two.due >= TODAY && two.due <= TODAY + 7).length;
 
-  const byDay = useMemo(() => {
-    const map = new Map<number, Deliverable[]>();
-    for (const deliverable of DELIVERABLES) {
-      if (deliverable.calendarDay === null) {
-        continue;
-      }
-      const list = map.get(deliverable.calendarDay) ?? [];
-      list.push(deliverable);
-      map.set(deliverable.calendarDay, list);
-    }
-    return map;
-  }, []);
+  const edit = (patch: (two: Report) => Partial<Report>) => setReports(list => list.map(two => (two.id === selectedId ? {...two, ...patch(two)} : two)));
+  const select = (id: string) => {
+    setSelectedId(id);
+    setIsOpen(true);
+    const {start, due} = reports.find(two => two.id === id)!;
+    const isShown = start < STARTS[month + 1] && due >= STARTS[month];
+    if (!isShown) setMonth(monthOf(due));
+  };
 
-  const ledgers = useMemo(() => GRANTS.map(grant => deriveLedger(grant, statuses)), [statuses]);
-
-  const money = useMemo(() => {
-    let readyToFile = 0;
-    let withFunder = 0;
-    let openCount = 0;
-    let overdueCount = 0;
-    for (const deliverable of DELIVERABLES) {
-      const stored = statuses[deliverable.id] ?? 'open';
-      const display = displayStatus(deliverable, stored);
-      if (stored === 'open' || stored === 'blocked') {
-        openCount += 1;
-      }
-      if (display === 'overdue') {
-        overdueCount += 1;
-      }
-      if (
-        deliverable.kind === 'reimbursement' &&
-        deliverable.amount !== undefined &&
-        stored === 'open' &&
-        allRequirementsReady(deliverable)
-      ) {
-        readyToFile += deliverable.amount;
-      }
-    }
-    for (const ledger of ledgers) {
-      withFunder += ledger.withFunder;
-    }
-    const awarded = GRANTS.reduce((sum, grant) => sum + grant.awarded, 0);
-    return {readyToFile, withFunder, openCount, overdueCount, awarded};
-  }, [statuses, ledgers]);
-
-  const laneItems = useMemo(() => {
-    const map: Record<LaneStage, Deliverable[]> = {filed: [], review: [], accepted: [], paid: []};
-    for (const deliverable of DELIVERABLES) {
-      const stored = statuses[deliverable.id] ?? 'open';
-      if (stored === 'filed' || stored === 'review' || stored === 'accepted' || stored === 'paid') {
-        map[stored].push(deliverable);
-      }
-    }
-    return map;
-  }, [statuses]);
-
-  const agendaItems = useMemo(
-    () =>
-      DELIVERABLES.filter(deliverable => deliverable.calendarDay !== null).sort(
-        (a, b) => (a.calendarDay ?? 0) - (b.calendarDay ?? 0),
-      ),
-    [],
+  const view = (
+    <ReportView
+      key={selectedId}
+      one={one}
+      onBack={isWide ? undefined : () => setIsOpen(false)}
+      onItem={(index, isDone) => edit(two => ({items: two.items.map((item, i) => (i === index ? {...item, isDone} : item))}))}
+      onSend={sentOn => edit(() => ({sentOn}))}
+    />
   );
 
-  const selected = DELIVERABLE_BY_ID.get(selectedId) ?? DELIVERABLES[0];
-  const selectedStored = statuses[selected.id] ?? 'open';
-  const selectedDisplay = displayStatus(selected, selectedStored);
-  const selectedMeta = STATUS_META[selectedDisplay];
-  const selectedGrant = GRANT_BY_ID.get(selected.grantId);
-  const selectedReady = allRequirementsReady(selected);
-  const canFile = selectedStored === 'open' && selectedReady;
-  const outstanding = selected.requirements.filter(requirement => !requirement.ready).length;
-
-  // ---- mutations -------------------------------------------------------------
-  const handleFile = () => {
-    if (!canFile || selectedGrant === undefined) {
-      return;
-    }
-    fileSeq.current += 1;
-    setStatuses(current => ({...current, [selected.id]: 'filed'}));
-    setUndoStack(current => [{deliverableId: selected.id, prev: selectedStored}, ...current]);
-    const parts = [
-      `${selected.title} filed with ${selectedGrant.funder} on ${TODAY_STAMP}.`,
-      'It enters the funder-review lane at Filed.',
-    ];
-    if (selected.amount !== undefined) {
-      parts.push(
-        `${formatMoney(selected.amount)} moves from ready-to-file into ${selectedGrant.code}'s with-funder balance.`,
-      );
-    }
-    setAnnouncement(parts.join(' '));
-  };
-
-  const handleUndo = () => {
-    const record = undoStack[0];
-    if (record === undefined) {
-      return;
-    }
-    setStatuses(current => ({...current, [record.deliverableId]: record.prev}));
-    setUndoStack(current => current.slice(1));
-    const deliverable = DELIVERABLE_BY_ID.get(record.deliverableId);
-    setAnnouncement(
-      `Undid filing${deliverable !== undefined ? ` of ${deliverable.title}` : ''} — status, review lane, and ledger restored.`,
-    );
-  };
-
-  // ---- file-button copy: reasoned states, never a bare disabled ---------------
-  let fileLabel = 'File deliverable';
-  let fileReason: string | null = null;
-  if (selected.kind === 'reimbursement' && selected.amount !== undefined) {
-    fileLabel = `File & request ${formatMoney(selected.amount)}`;
-  }
-  if (selectedStored === 'blocked') {
-    fileReason = 'Blocked — clear the missing requirements before filing.';
-  } else if (selectedStored !== 'open') {
-    fileReason = `Already ${selectedMeta.label.toLowerCase()} — nothing left to file here.`;
-  } else if (!selectedReady) {
-    fileReason = `${outstanding} requirement${outstanding === 1 ? '' : 's'} outstanding — File unlocks when every item is ready.`;
-  }
-
   return (
-    <div style={{height: '100dvh', width: '100%'}}>
-      <Layout height="fill">
-        <style>{TEMPLATE_CSS}</style>
-        <LayoutHeader>
-          <div className={`${SCOPE} topbar`}>
-            <div className="brandCluster">
-              <span className="brandMark">
-                <BrandMark />
-              </span>
-              <div>
-                <p className="eyebrow">Grantline / Compliance</p>
-                <div className="monthRow">
-                  <span className="monthNav" aria-hidden="true" title="Demo window is July 2026">
-                    <Icon icon={ChevronLeftIcon} size="xsm" />
-                  </span>
-                  <h1 className="pageTitle">{MONTH_LABEL}</h1>
-                  <span className="monthNav" aria-hidden="true" title="Demo window is July 2026">
-                    <Icon icon={ChevronRightIcon} size="xsm" />
-                  </span>
-                </div>
-                <p className="asOf">As of {AS_OF_LABEL} · {GRANTS.length} active grants</p>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Logo />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Grant reports
+                </Heading>
+                <span {...stylex.props(s.note)} aria-live="polite">
+                  {late > 0 && <span {...stylex.props(s.late)}>{late} late, </span>}
+                  {soon} due in the next week
+                </span>
               </div>
+              {only && <Button label="Show every grant" variant="secondary" onClick={() => setOnly(null)} children={isNarrow ? 'Show all' : 'Show every grant'} />}
             </div>
-            <div className="kpiStrip" role="group" aria-label="Portfolio reporting metrics">
-              <KpiTile value={String(money.openCount)} label="Open deliverables" />
-              <KpiTile
-                value={String(money.overdueCount)}
-                label="Overdue"
-                tone={money.overdueCount > 0 ? OVERDUE_RED : ACCEPTED_GREEN}
-              />
-              <KpiTile value={formatMoney(money.readyToFile)} label="Ready to file" tone={BRAND_ACCENT} />
-              <KpiTile value={formatMoney(money.withFunder)} label="With funder" tone={REVIEW_VIOLET} />
-              <KpiTile value={formatMoney(money.awarded)} label="Portfolio awarded" />
-            </div>
-          </div>
-        </LayoutHeader>
-        <LayoutContent>
-          <div className={`${SCOPE} workspace`}>
-            <div aria-live="polite" className="visuallyHidden">
-              {announcement}
-            </div>
-
-            {/* ---- calendar column ---- */}
-            <div style={{minWidth: 0}}>
-              <div className="calendar" role="group" aria-label={`Deliverable calendar, ${MONTH_LABEL}`}>
-                <div className="weekdayRow" aria-hidden="true">
-                  {WEEKDAY_LABELS.map(label => (
-                    <span key={label} className="weekday">
-                      {label}
-                    </span>
-                  ))}
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Calendar">
+            {!isWide && isOpen ? (
+              view
+            ) : (
+              <div {...stylex.props(s.center)}>
+                <GrantRows reports={reports} month={month} selectedId={selectedId} only={only} onOnly={setOnly} onMonth={setMonth} onSelect={select} />
+                <div {...stylex.props(s.calHead)}>
+                  <Heading level={2} xstyle={s.calTitle}>
+                    {MONTHS[month]}
+                  </Heading>
+                  <IconButton label="Month before" variant="ghost" size="sm" icon={<Icon icon={ChevronLeftIcon} size="sm" />} isDisabled={month === 0} onClick={() => setMonth(month - 1)} />
+                  <IconButton label="Month after" variant="ghost" size="sm" icon={<Icon icon={ChevronRightIcon} size="sm" />} isDisabled={month === 5} onClick={() => setMonth(month + 1)} />
                 </div>
-                <div className="dayGrid">
-                  {CALENDAR_CELLS.map(cell => {
-                    const dayDeliverables =
-                      cell.julyDay !== null ? byDay.get(cell.julyDay) ?? [] : [];
-                    const isToday = cell.julyDay === TODAY_DAY;
-                    return (
-                      <div
-                        key={cell.key}
-                        className={`dayCell${cell.julyDay === null ? ' outMonth' : ''}${
-                          isToday ? ' isToday' : ''
-                        }`}>
-                        <span className="dayNum" aria-hidden="true">
-                          {cell.dayLabel}
-                        </span>
-                        {dayDeliverables.map(deliverable => (
-                          <DeliverableChip
-                            key={deliverable.id}
-                            deliverable={deliverable}
-                            status={displayStatus(deliverable, statuses[deliverable.id] ?? 'open')}
-                            isSelected={deliverable.id === selectedId}
-                            onSelect={setSelectedId}
-                          />
-                        ))}
-                        {/* ≤620px: chips collapse to these aria-hidden dots;
-                            the agenda list below is the accessible path. */}
-                        {dayDeliverables.length > 0 && (
-                          <span className="dotStack" aria-hidden="true">
-                            {dayDeliverables.map(deliverable => (
-                              <span
-                                key={deliverable.id}
-                                className="statusDot"
-                                style={{
-                                  background:
-                                    STATUS_META[
-                                      displayStatus(
-                                        deliverable,
-                                        statuses[deliverable.id] ?? 'open',
-                                      )
-                                    ].color,
-                                }}
-                              />
-                            ))}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                {isNarrow ? <Agenda reports={shown} month={month} onSelect={select} /> : <MonthGrid reports={shown} month={month} selectedId={selectedId} onSelect={select} />}
               </div>
-
-              {/* ---- mobile agenda (display: none above 620px) ---- */}
-              <section className="agenda" aria-label="July deliverables agenda">
-                <div className="sectionHead">
-                  <h2 className="sectionTitle">July deliverables</h2>
-                  <span className="sectionHint">{agendaItems.length} scheduled</span>
-                </div>
-                <ul className="agendaList">
-                  {agendaItems.map(deliverable => {
-                    const stored = statuses[deliverable.id] ?? 'open';
-                    const display = displayStatus(deliverable, stored);
-                    const meta = STATUS_META[display];
-                    const grant = GRANT_BY_ID.get(deliverable.grantId);
-                    return (
-                      <li key={deliverable.id}>
-                        <button
-                          type="button"
-                          className="agendaRow"
-                          aria-pressed={deliverable.id === selectedId}
-                          onClick={() => setSelectedId(deliverable.id)}>
-                          <span
-                            className="grantDot"
-                            style={{background: grant?.color}}
-                            aria-hidden="true"
-                          />
-                          <span className="agendaBody">
-                            <span className="agendaTitle">{deliverable.title}</span>
-                            <span className="agendaMeta">
-                              {grant?.code} · due {deliverable.dueLabel}
-                              {deliverable.amount !== undefined
-                                ? ` · ${formatMoney(deliverable.amount)}`
-                                : ''}
-                            </span>
-                          </span>
-                          <span
-                            className="statusPill"
-                            style={{background: meta.tint, color: meta.color}}>
-                            {meta.label}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            </div>
-
-            {/* ---- rail ---- */}
-            <div className="rail">
-              {/* detail pane */}
-              <section className="panel" aria-label={`Deliverable detail: ${selected.title}`}>
-                <div className="sectionHead">
-                  <h2 className="sectionTitle">Deliverable</h2>
-                  <span
-                    className="statusPill"
-                    style={{
-                      background: selectedMeta.tint,
-                      color: selectedMeta.color,
-                      marginInlineStart: 'auto',
-                    }}>
-                    {selectedMeta.label}
-                  </span>
-                </div>
-                <h3 className="detailTitle">{selected.title}</h3>
-                <p className="detailMeta">
-                  {selectedGrant?.code} · {selectedGrant?.name}
-                  <br />
-                  <span style={{display: 'inline-flex', verticalAlign: '-2px', marginInlineEnd: 5}}>
-                    <Icon icon={LandmarkIcon} size="xsm" color="secondary" />
-                  </span>
-                  {selectedGrant?.funder}
-                  <br />
-                  {KIND_LABEL[selected.kind]} · due {selected.dueLabel}
-                  {selected.dueInDays < 0
-                    ? ` (${Math.abs(selected.dueInDays)}d ago)`
-                    : ` (in ${selected.dueInDays}d)`}
-                </p>
-                {selected.amount !== undefined && (
-                  <p className="detailAmount">{formatMoney(selected.amount)}</p>
-                )}
-                <ul className="reqList">
-                  {selected.requirements.map(requirement => (
-                    <li
-                      key={requirement.label}
-                      className={`reqRow${requirement.ready ? '' : ' pendingReq'}`}>
-                      <span
-                        className="reqGlyph"
-                        style={{color: requirement.ready ? ACCEPTED_GREEN : DUE_AMBER}}>
-                        <Icon
-                          icon={requirement.ready ? CheckIcon : CircleAlertIcon}
-                          size="xsm"
-                          color="inherit"
-                        />
-                      </span>
-                      {requirement.label}
-                    </li>
-                  ))}
-                </ul>
-                {selectedStored === 'blocked' && (
-                  <div className="blockReason">
-                    <span style={{display: 'inline-flex', flexShrink: 0, marginTop: 1}}>
-                      <Icon icon={LockIcon} size="xsm" color="inherit" />
-                    </span>
-                    Filing is locked: 2 travel receipts totaling $1,140.20 are missing from the
-                    backup packet.
-                  </div>
-                )}
-                {selected.historyNote !== undefined && (
-                  <p className="historyNote">{selected.historyNote}</p>
-                )}
-                <div className="detailActions">
-                  <button
-                    type="button"
-                    className="fileButton"
-                    disabled={!canFile}
-                    title={fileReason ?? undefined}
-                    onClick={handleFile}>
-                    <Icon icon={SendIcon} size="xsm" color="inherit" />
-                    {fileLabel}
-                  </button>
-                  <button
-                    type="button"
-                    className="undoButton"
-                    disabled={undoStack.length === 0}
-                    onClick={handleUndo}>
-                    <Icon icon={Undo2Icon} size="xsm" />
-                    Undo
-                  </button>
-                </div>
-                {fileReason !== null && <p className="historyNote">{fileReason}</p>}
-              </section>
-
-              {/* funder-review lane */}
-              <section className="panel" aria-label="Funder review lane">
-                <div className="sectionHead">
-                  <h2 className="sectionTitle">Funder review lane</h2>
-                  <span className="sectionHint">
-                    {LANE_STAGES.reduce((sum, stage) => sum + laneItems[stage].length, 0)} items
-                  </span>
-                </div>
-                <ul className="stageList">
-                  {LANE_STAGES.map(stage => {
-                    const meta = STATUS_META[stage];
-                    const items = laneItems[stage];
-                    return (
-                      <li key={stage} className="stageRow">
-                        <span className="stageLabel" style={{color: meta.color}}>
-                          {meta.label}
-                          <span className="stageCount">{items.length}</span>
-                        </span>
-                        <span className="stageItems">
-                          {items.length === 0 ? (
-                            <span className="stageEmpty">
-                              {stage === 'filed' ? 'Nothing newly filed — file a deliverable to see it land here.' : '—'}
-                            </span>
-                          ) : (
-                            items.map(deliverable => {
-                              const grant = GRANT_BY_ID.get(deliverable.grantId);
-                              return (
-                                <span key={deliverable.id} className="stageChiplet">
-                                  <span
-                                    className="grantDot"
-                                    style={{background: grant?.color}}
-                                    aria-hidden="true"
-                                  />
-                                  <span className="stageChipletText">{deliverable.title}</span>
-                                  {deliverable.amount !== undefined && (
-                                    <span className="stageChipletAmount">
-                                      {formatMoney(deliverable.amount)}
-                                    </span>
-                                  )}
-                                </span>
-                              );
-                            })
-                          )}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-
-              {/* reimbursement ledger */}
-              <section className="panel" aria-label="Reimbursement ledger">
-                <div className="sectionHead">
-                  <h2 className="sectionTitle">Reimbursement ledger</h2>
-                  <span className="sectionHint">FY26</span>
-                </div>
-                {ledgers.map(ledger => (
-                  <GrantLedgerRow key={ledger.grant.id} ledger={ledger} />
-                ))}
-                <p className="historyNote">
-                  Ready to file {formatMoney(money.readyToFile)} · with funder{' '}
-                  {formatMoney(money.withFunder)}. Filing a reimbursement moves its exact amount
-                  between these columns — watch {selectedGrant?.code ?? 'EDA-2412'}
-                  &apos;s bar when you file.
-                </p>
-              </section>
-            </div>
-          </div>
-        </LayoutContent>
-      </Layout>
+            )}
+          </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={368} padding={0} label="Report">
+              {view}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
     </div>
   );
 }

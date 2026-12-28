@@ -4,9 +4,9 @@ const template = {
   type: 'page',
   name: 'Grant Reporting Calendar',
   description:
-    'Grantline compliance workspace: a July month calendar whose day cells carry deliverable chips (grant dot, kind glyph, derived overdue/due/filed/review/accepted/paid status) beside a 340px rail with a deliverable detail pane (requirements checklist, reasoned File action, undo), a four-stage funder-review lane, and a per-grant reimbursement ledger with stacked paid/with-funder/remaining bars. Filing a deliverable flips its chip, drops it into the review lane, and moves its exact dollars from the ready-to-file KPI into the grant with-funder balance in the same render, with deterministic cross-checked fixtures.',
+    'Five funders’ reports in one place: a row per grant with money used against time gone and its deadlines to December, over a month calendar where each report is a bar from first draft to due day. A report panel holds the checklist and any claim amount. Sending needs every item, marks the bar and the deadline, and adds a claim to the grant’s bar as money on the way. Becomes a dated list on phones.',
   category: 'Civic - Grant Reporting Calendar',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Icon'],
+  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'LayoutPanel', 'Heading', 'Button', 'IconButton', 'CheckboxInput', 'Icon'],
 } satisfies AstryxPageTemplate;
 
 export default template;

@@ -4,9 +4,9 @@ const template = {
   type: 'page',
   name: 'Permit Inspection Route',
   description:
-    'Curbside — a municipal dispatch board for same-day permit inspection routing. An ordered stop list (inspector switch, derived drive/on-site/end-of-day/miss stat tiles, 76px stop rows with permit ids, arrival windows, and state-colored ETA chips) sits beside a schematic street-grid SVG with numbered pin buttons, a yard marker, and Manhattan route polylines for two inspectors. Moving or reassigning a stop redraws the polylines, recomputes every downstream ETA, flips wait/miss chips, renumbers the map pins, and updates the citywide miss and drive rollups in one render.',
+    'One building inspector’s day on a full-bleed SVG parcel map: seven numbered stops joined by a street-following route, beside a stop list with drive times, promised hours and late warnings, and a stop panel with a hatched site plan and a pass or fail checklist. Moving a stop or fixing the order redraws the route and every later arrival. A failed check offers a one-tap reason and a day to come back; finishing marks the pin, the row and the header together.',
   category: 'Civic - Permit Inspection Route',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Badge', 'Button', 'Icon'],
+  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'LayoutPanel', 'Heading', 'Button', 'IconButton', 'Icon'],
 } satisfies AstryxPageTemplate;
 
 export default template;

@@ -3,1840 +3,761 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Podium civic-hearing docket for
- *   the City of Alder Glen Planning Commission, Jul 14 2026, Item 7B
- *   (rezoning of 400 Larch Street, RM-2 → MX-3; docket 2026-118). Written
- *   comment window closed Jul 13 17:00. 65 written comments across six
- *   topic clusters (18 + 12 + 14 + 7 + 9 + 5 = 65 ✓). 17 speaker-queue
- *   entries: 9 individuals (7 × 2:00 + one 3:00 organization slot + one
- *   4:00 slot with 2:00 ceded by Harold Yun = 21:00) + 5 members of
- *   form-letter group A (5 × 2:00 = 10:00) + 3 members of form-letter
- *   group B (3 × 2:00 = 6:00) → 37:00 requested against a 30:00 public-
- *   comment block (over by 7:00). Merging group A converts 5 slots into
- *   one 3:00 spokesperson slot (−7:00 → exactly 30:00); merging group B
- *   converts 3 slots into one 3:00 slot (−3:00 → 27:00, 3:00 spare).
- *   Check-in ledger: 11 checked in + 4 remote + 2 not arrived = 17 ✓.
- *   No clock reads, no randomness, no timers, no network assets.
- * @output Podium — Public Comment Moderation: the clerk's console for
- *   running the public-comment block of a city-council hearing. A 56px
- *   topbar (lectern mark · hearing title · docket badges · Reset ·
- *   budget-gated "Publish speaker order"); a 72px time-budget strip whose
- *   stacked allocation bar overflows the 30:00 block with a hatched
- *   over-budget segment and an over/spare chip; a left 240px topic-cluster
- *   panel (six clusters, each a filter button with an entry count that
- *   collapses on merge and a support/oppose/neutral sentiment split bar);
- *   a center speaker queue of 64px rows (position · check-in dot · name/
- *   affiliation · stance tag · time-allocation bar · form-letter badge)
- *   that expand in place to the full comment excerpt and a check-in
- *   toggle; and a right 312px duplicate stack of form-letter groups
- *   (similarity %, representative text, submitter chips, savings math).
- *   Signature move: "Merge — 1 spokesperson" on a duplicate group
- *   collapses its members into one 3:00 spokesperson slot IN PLACE — queue
- *   positions renumber, the topic cluster's entry count drops (14 → 9),
- *   the allocation bar sheds its hatched overflow, the over-budget chip
- *   flips 7:00-over → at-budget → 3:00-spare, the projected end time
- *   walks back from 7:07 PM, and the Publish gate unlocks at ≤ 30:00.
- *   Unmerge restores the exact prior queue. No screenshot can show it.
- * @position Page template; emitted by `astryx template public-comment-moderation`
+ * Public Comment Moderation: a city clerk reads the mail before a hearing.
  *
- * Frame: root 100dvh div > Layout height="fill". header (topbar) |
- *   content: budget strip over a hand-rolled CSS grid
- *   `240px minmax(0,1fr) 312px` (cluster panel · queue · duplicate
- *   stack), each column its own scroll region under `minHeight: 0`.
- *   The grid is hand-rolled because the DS layout panels pin widths via
- *   inline styles that a media query cannot override — the reflow below
- *   980px (clusters become a horizontal chip strip) needs the columns in
- *   CSS.
- * Container policy: work-surface archetype — rails, rows, and panels; no
- *   Cards. Cluster rows, queue rows, and submitter chips are real
- *   `<button>`s; the duplicate group is a bordered section whose one
- *   action is a 40px merge/unmerge button.
- * Color policy: token-pure chrome. ONE quarantined brand accent —
- *   Podium purple light-dark(#6D28D9, #C4B5FD): #6D28D9 on white = 7.1:1,
- *   #C4B5FD on #1B1B1F = 9.2:1. State pairs (each with math at the
- *   declaration): support green light-dark(#15803D, #4ADE80) (5.0:1 /
- *   9.7:1), oppose red light-dark(#B91C1C, #F87171) (6.5:1 / 6.1:1),
- *   warn amber light-dark(#B45309, #FCD34D) (5.0:1 / 11.7:1). The phantom
- *   bare color-text token is never referenced — text uses
- *   --color-text-primary / --color-text-secondary only.
- * Density grid (repeated verbatim): topbar 56 · budget strip 72 · cluster
- *   rows 56 · queue rows 64 · position cell 32 · allocation track 96×8 ·
- *   sentiment bar 6 · duplicate cards min 148 · merge buttons 40 · left
- *   panel 240 · right panel 312 · gutter var(--spacing-4).
- * Fixture policy: sign-up order, allocations, cluster tallies, and
- *   check-in states are literal fixtures; EVERYTHING displayed about time
- *   (total requested, over/spare, projected 6:30 PM + total end time,
- *   per-cluster entry counts, checked-in tally) derives live from the one
- *   queue derivation, so a merge, unmerge, or check-in toggle moves every
- *   surface in the same render.
+ * Frame: LayoutHeader (mark, hearing, what's left) | LayoutPanel start 300: the
+ * docket, each item with how people lean | LayoutContent: the item, a dot for
+ * every letter by side, then the letters | LayoutPanel end 460: one letter, its
+ * private details, and publish or hold.
+ *
+ * Letters from the same campaign arrive as one row and one decision. Counting
+ * them once instead of one by one changes the tally in place. Phone numbers and
+ * emails must be hidden before a letter can go public.
  *
  * Responsive contract:
- * - Default desktop (~1045px demo stage — media queries do NOT fire
- *   there): full three-column grid; the queue column gets ~490px and every
- *   row segment fits without truncation stress.
- * - <= 980px: the cluster panel leaves the grid and becomes a horizontal
- *   scroll strip of the same filter buttons above the queue (sentiment
- *   bars kept, fixed 128px width per chip); grid becomes
- *   `minmax(0,1fr) 300px`.
- * - <= 700px: single column — queue first, duplicate stack after it; the
- *   topbar wraps; allocation bars keep their 96px track (subtraction, not
- *   squeeze: the affiliation line is the only segment that ellipsizes).
+ * - >=1200px: docket, letters and letter side by side.
+ * - <1200px: a letter opens as its own page, with Back.
+ * - <760px: the docket becomes a menu above the letters.
+ *
+ * Container policy: rows and rules only.
+ *
+ * Color policy: tokens plus city green. Blue is for, orange is against and gray
+ * is undecided in every chart, always with the word.
+ *
+ * Fixture policy: written letters, fixed dates, no clock.
  */
 
-import {useMemo, useState} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  CheckCircle2Icon,
-  CircleDotIcon,
-  CopyIcon,
-  MegaphoneIcon,
-  MergeIcon,
-  MicIcon,
-  RotateCcwIcon,
-  UserCheckIcon,
-  UsersIcon,
-  VideoIcon,
-} from 'lucide-react';
-
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Switch} from '@astryxdesign/core/Switch';
+import {ArrowLeftIcon, EyeOffIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= LETTERS =============
 
-// Podium brand purple. #6D28D9 on white: L=0.098 → (1.05)/(0.148) = 7.1:1.
-// #C4B5FD on #1B1B1F (L≈0.012): (0.569)/(0.062) = 9.2:1. Text-safe both ways.
-const ACCENT = 'light-dark(#6D28D9, #C4B5FD)';
-const ACCENT_TINT = 'light-dark(rgba(109, 40, 217, 0.10), rgba(196, 181, 253, 0.16))';
+type Side = 'for' | 'unsure' | 'against';
+type Status = 'new' | 'public' | 'held';
 
-// Support green. #15803D on white: L=0.159 → 5.0:1. #4ADE80 on #1B1B1F: 9.7:1.
-const SUPPORT = 'light-dark(#15803D, #4ADE80)';
-// Oppose red. #B91C1C on white: L=0.112 → 6.5:1. #F87171 on #1B1B1F: 6.1:1.
-const OPPOSE = 'light-dark(#B91C1C, #F87171)';
-const OPPOSE_TINT = 'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.16))';
-// Warn amber (not-arrived, waits). #B45309 on white: L=0.159 → 5.0:1.
-// #FCD34D on #1B1B1F: 11.7:1.
-const WARN = 'light-dark(#B45309, #FCD34D)';
-
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + FIXTURES — Alder Glen Planning Commission · Item 7B.
-// Cross-checks are in the @input comment; the queue derivation re-proves the
-// time math live on every render.
-// ---------------------------------------------------------------------------
-
-type Stance = 'support' | 'oppose' | 'neutral';
-type CheckIn = 'checked-in' | 'remote' | 'not-arrived';
-
-type TopicCluster = {
+interface Letter {
   id: string;
-  label: string;
-  /** Written comments received in this cluster (fixed). */
-  comments: number;
-  support: number;
-  oppose: number;
-  neutral: number;
-};
+  item: string;
+  /** Whoever wrote it, or the campaign that did. */
+  from: string;
+  where: string;
+  side: Side;
+  /** Private details sit in double brackets: [[phone:555-0142]]. */
+  text: string;
+  status: Status;
+  /** Everyone who sent the same letter. */
+  signers?: string[];
+  /** Lines some signers added on top. */
+  added?: {who: string; text: string}[];
+  reason?: string;
+}
 
-// 18 + 12 + 14 + 7 + 9 + 5 = 65 written comments; each row's
-// support + oppose + neutral equals its comment count.
-const CLUSTERS: TopicCluster[] = [
-  {id: 'traffic', label: 'Traffic & parking on Larch', comments: 18, support: 5, oppose: 11, neutral: 2},
-  {id: 'housing', label: 'Affordable housing set-aside', comments: 12, support: 9, oppose: 2, neutral: 1},
-  {id: 'oaks', label: 'Heritage oak removal', comments: 14, support: 0, oppose: 13, neutral: 1},
-  {id: 'shadow', label: 'Shadow & height study', comments: 7, support: 1, oppose: 4, neutral: 2},
-  {id: 'jobs', label: 'Local jobs & construction', comments: 9, support: 8, oppose: 0, neutral: 1},
-  {id: 'noise', label: 'Noise & construction hours', comments: 5, support: 0, oppose: 3, neutral: 2},
-];
-
-type Speaker = {
+interface DocketItem {
   id: string;
+  number: string;
   name: string;
-  affiliation?: string;
-  clusterId: string;
-  stance: Stance;
-  /** Requested speaking time in seconds — display derives from this. */
-  allocSec: number;
-  cededBy?: string;
-  checkIn: CheckIn;
-  /** Fixed sign-up timestamp label (window Jul 10–13). */
-  signedUp: string;
-  excerpt: string;
-  dupGroupId?: string;
-};
+  about: string;
+}
 
-// Sign-up order IS queue order. 17 entries: 9 individuals + 5 group-A + 3
-// group-B. Time ledger: individuals 7×120 + 180 + 240 = 1,260s (21:00);
-// group A 5×120 = 600s; group B 3×120 = 360s; total 2,220s = 37:00.
-const SPEAKERS: Speaker[] = [
-  {
-    id: 's-eleanor',
-    name: 'Eleanor Whitcomb-Ashford',
-    // Deliberate stress fixture: 63-char affiliation exercises the one
-    // ellipsizing segment in the queue row.
-    affiliation: 'Larch & 9th Neighborhood Coalition, co-chair (212 households)',
-    clusterId: 'traffic',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 10 · 9:02 AM',
-    excerpt:
-      'Larch Street already backs up past 9th Avenue every weekday between 7:40 and 8:15. The traffic memo counts trips at 10 AM on a Tuesday and calls it peak. Before you add 240 units with 96 parking stalls, count the school run.',
-  },
-  {
-    id: 's-nadia',
-    name: 'Nadia Ferreira',
-    clusterId: 'oaks',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 10 · 9:41 AM',
-    excerpt:
-      'The three coast live oaks on the Larch frontage predate the city itself — the 1911 plat map shows them. The applicant’s arborist report gives them "fair" condition and then removes all three for a curb cut that could shift 40 feet north.',
-    dupGroupId: 'dup-oaks',
-  },
-  {
-    id: 's-dan',
-    name: 'Dan Okafor',
-    clusterId: 'housing',
-    stance: 'support',
-    allocSec: 120,
-    checkIn: 'remote',
-    signedUp: 'Jul 10 · 11:15 AM',
-    excerpt:
-      'I teach at Alder Glen Middle and commute 48 minutes each way because nothing near school rents under $2,400. Twenty-two inclusionary units at 60% AMI is the first project in four years that would let staff live in the district they serve.',
-  },
-  {
-    id: 's-bill',
-    name: 'Bill Hutchins',
-    clusterId: 'oaks',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 10 · 2:20 PM',
-    excerpt:
-      'The three coast live oaks on the Larch frontage predate the city itself. The arborist report gives them "fair" condition and then removes all three for a curb cut that could shift 40 feet north. Signed, a 30-year resident.',
-    dupGroupId: 'dup-oaks',
-  },
-  {
-    id: 's-maya',
-    name: 'Maya Lindstrom',
-    affiliation: 'Alder Glen Housing Trust — registered organization (3:00 slot)',
-    clusterId: 'housing',
-    stance: 'support',
-    allocSec: 180,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 11 · 8:55 AM',
-    excerpt:
-      'The Trust holds the ground lease on two comparable MX-3 parcels. Our waitlist for two-bedroom units is 31 months. We ask the commission to approve with the staff condition that the set-aside recorded covenant runs 55 years, not 30.',
-  },
-  {
-    id: 's-marcus',
-    name: 'Marcus Webb',
-    affiliation: 'Cornerstone Builders, site foreman',
-    clusterId: 'jobs',
-    stance: 'support',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 11 · 10:05 AM',
-    excerpt:
-      'This project is 14 months of work for a 60-person crew that lives here — apprentices included. Cornerstone commits to the city’s local-hire goal of 35% and hit 41% on the Dover Yards build. Vote yes.',
-    dupGroupId: 'dup-jobs',
-  },
-  {
-    id: 's-grace',
-    name: 'Grace Yun',
-    clusterId: 'shadow',
-    stance: 'oppose',
-    allocSec: 240,
-    cededBy: 'Harold Yun',
-    checkIn: 'checked-in',
-    signedUp: 'Jul 11 · 1:12 PM',
-    excerpt:
-      'The shadow study models March 21 and September 21 and skips December entirely, when the 7-story massing puts my entire south-facing garden — and the community plot behind it — in shade from 1 PM on. I have the sun-path charts to show you; that is why my father ceded me his time.',
-  },
-  {
-    id: 's-rosa',
-    name: 'Rosa Delgado-Marsh',
-    clusterId: 'oaks',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 11 · 4:44 PM',
-    excerpt:
-      'The three coast live oaks on the Larch frontage predate the city itself — the 1911 plat map shows them. Removing all three for a curb cut that could shift 40 feet north is a choice, not a necessity.',
-    dupGroupId: 'dup-oaks',
-  },
-  {
-    id: 's-sam',
-    name: 'Sam Petrucci',
-    clusterId: 'traffic',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 12 · 9:30 AM',
-    excerpt:
-      'I run the hardware store at Larch and 8th. Delivery trucks already double-park because there is no loading zone for three blocks. The plan removes six street spaces and adds zero commercial loading. Where do you think those trucks go?',
-  },
-  {
-    id: 's-priya',
-    name: 'Priya Raman',
-    clusterId: 'oaks',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 12 · 11:58 AM',
-    excerpt:
-      'The coast live oaks on the Larch frontage predate the city — the 1911 plat map shows them. The arborist report calls them "fair" and then removes all three for a curb cut that could shift 40 feet north.',
-    dupGroupId: 'dup-oaks',
-  },
-  {
-    id: 's-dre',
-    name: 'Dre Holloway',
-    affiliation: 'Cornerstone Builders, apprentice electrician',
-    clusterId: 'jobs',
-    stance: 'support',
-    allocSec: 120,
-    checkIn: 'remote',
-    signedUp: 'Jul 12 · 2:31 PM',
-    excerpt:
-      'This project is 14 months of work for a 60-person crew that lives here — apprentices included. Cornerstone commits to the local-hire goal of 35% and hit 41% on Dover Yards. I am one of those hires. Vote yes.',
-    dupGroupId: 'dup-jobs',
-  },
-  {
-    id: 's-felix',
-    name: 'Felix Arroyo',
-    clusterId: 'noise',
-    stance: 'neutral',
-    allocSec: 120,
-    checkIn: 'not-arrived',
-    signedUp: 'Jul 12 · 5:07 PM',
-    excerpt:
-      'Not against the project — against the hours. Dover Yards ran generators from 6:45 AM. If the commission approves, please add a condition holding exterior work to 8 AM–6 PM weekdays and no Saturday concrete pours.',
-  },
-  {
-    id: 's-ingrid',
-    name: 'Ingrid Halvorsen',
-    affiliation: 'Alder Glen Chamber of Commerce',
-    clusterId: 'jobs',
-    stance: 'support',
-    allocSec: 120,
-    checkIn: 'remote',
-    signedUp: 'Jul 13 · 8:20 AM',
-    excerpt:
-      'Ground-floor retail on Larch has three vacancies out of eleven storefronts. 240 households within a two-block walk is the difference between a lease and another year of paper on the windows. The Chamber supports with the staff conditions.',
-  },
-  {
-    id: 's-tom',
-    name: 'Tom Ellery',
-    clusterId: 'oaks',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 13 · 10:46 AM',
-    excerpt:
-      'The three coast live oaks on the Larch frontage predate the city itself — the 1911 plat map shows them. Removing all three for a curb cut that could shift 40 feet north is a choice, not a necessity. Save the oaks.',
-    dupGroupId: 'dup-oaks',
-  },
-  {
-    id: 's-sofia',
-    name: 'Sofia Antunes',
-    affiliation: 'Cornerstone Builders, carpenter',
-    clusterId: 'jobs',
-    stance: 'support',
-    allocSec: 120,
-    checkIn: 'remote',
-    signedUp: 'Jul 13 · 1:19 PM',
-    excerpt:
-      '14 months of work for a 60-person crew that lives here — apprentices included. Cornerstone hit 41% local hire on Dover Yards against a 35% goal. Vote yes.',
-    dupGroupId: 'dup-jobs',
-  },
-  {
-    id: 's-aisha',
-    name: 'Aisha Okonjo',
-    clusterId: 'shadow',
-    stance: 'support',
-    allocSec: 120,
-    checkIn: 'not-arrived',
-    signedUp: 'Jul 13 · 3:02 PM',
-    excerpt:
-      'I live in the building that would cast the "new" shadow — the study is honest about it. Two hours of winter shade on a parking lot is a fair trade for 240 homes. I support the project as designed.',
-  },
-  {
-    id: 's-ruth',
-    name: 'Ruth Ann McAllister',
-    clusterId: 'oaks',
-    stance: 'oppose',
-    allocSec: 120,
-    checkIn: 'checked-in',
-    signedUp: 'Jul 13 · 4:50 PM',
-    excerpt:
-      'Separate from the form letter you have been receiving: my objection is procedural. The tree-removal permit was noticed under the old parcel number, so adjacent owners never got the mailer. Continue the item and re-notice it properly.',
-  },
+const DOCKET: DocketItem[] = [
+  {id: 'larch', number: '7', name: 'Apartments at 400 Larch Street', about: 'A four-story building with 62 homes and a corner shop, on the old lumber yard.'},
+  {id: 'mill', number: '4', name: 'Crosswalk on Mill Road', about: 'A raised crosswalk with lights between the school and the park.'},
+  {id: 'library', number: '9', name: 'Longer library hours', about: 'Keep the main library open until 9 PM on weekdays.'},
 ];
 
-type DupGroup = {
-  id: string;
-  title: string;
-  clusterId: string;
-  /** Similarity of member texts to the representative text. */
-  similarity: number;
-  representative: string;
-  /** Speaker ids in sign-up order; first is the designated spokesperson. */
-  memberIds: string[];
-  /** Written-only signatories (submitted the letter, did not sign up). */
-  writtenOnly: string[];
-  mergedAllocSec: number;
-};
+const CAMPAIGN_AGAINST = ['Ada Finch', 'Bill Moreau', 'Carla Dietz', 'Don Abbott', 'Elise Grant', 'Frank Osman', 'Gina Pratt', 'Hal Whitney', 'Irene Sokol', 'Jack Tully', 'Kay Lindgren', 'Leo Marsh', 'Mona Reyes', 'Ned Farrow', 'Olive Quinn', 'Paul Strand', 'Rita Vance', 'Sid Holloway'];
+const CAMPAIGN_FOR = ['Amir Haddad', 'Beth Cho', 'Cy Rowan', 'Dina Patel', 'Eli Ward', 'Fay Nguyen', 'Gabe Ortiz'];
 
-// Group A: 6 signatories (5 speaking + 1 written-only); merging trades
-// 5 × 2:00 = 10:00 of queue time for one 3:00 slot → saves 7:00.
-// Group B: 4 signatories (3 speaking + 1 written-only); 3 × 2:00 = 6:00 →
-// one 3:00 slot → saves 3:00.
-const DUP_GROUPS: DupGroup[] = [
+const LETTERS: Letter[] = [
   {
-    id: 'dup-oaks',
-    title: 'Save the Larch Street Oaks — form letter',
-    clusterId: 'oaks',
-    similarity: 94,
-    representative:
-      'The three coast live oaks on the Larch frontage predate the city itself — the 1911 plat map shows them. The arborist report gives them "fair" condition and then removes all three for a curb cut that could shift 40 feet north.',
-    memberIds: ['s-nadia', 's-bill', 's-rosa', 's-priya', 's-tom'],
-    writtenOnly: ['Janet Kowalczyk'],
-    mergedAllocSec: 180,
+    id: 'pruitt',
+    item: 'larch',
+    from: 'Joan Pruitt',
+    where: 'Larch Street',
+    side: 'against',
+    status: 'new',
+    text: 'I have lived at [[address:388 Larch Street]] for 31 years, right next to the lumber yard. Four stories will put my kitchen in the dark from noon on. The drawings show a wall eight feet from my fence.\n\nTwo stories, or set it back twenty feet, and I will bring a pie to the opening. Call me and I will show you the shadow myself: [[phone:555-0142]].',
   },
   {
-    id: 'dup-jobs',
-    title: 'Cornerstone Builders crew template',
-    clusterId: 'jobs',
-    similarity: 88,
-    representative:
-      'This project is 14 months of work for a 60-person crew that lives here — apprentices included. Cornerstone commits to the city’s local-hire goal of 35% and hit 41% on the Dover Yards build. Vote yes.',
-    memberIds: ['s-marcus', 's-dre', 's-sofia'],
-    writtenOnly: ['Kyle Brandt'],
-    mergedAllocSec: 180,
+    id: 'save',
+    item: 'larch',
+    from: 'Save Larch Street',
+    where: 'Form letter',
+    side: 'against',
+    status: 'new',
+    text: 'Please vote no on item 7. Larch Street was built for houses, not a four-story block. Parking is full by six in the evening, and the school on Fern is over its limit. Ask the builder to come back with something that fits.',
+    signers: CAMPAIGN_AGAINST,
+    added: [
+      {who: 'Hal Whitney', text: 'I counted 41 cars parked on one block last Sunday.'},
+      {who: 'Mona Reyes', text: 'My daughter’s class at Fern already has 29 kids.'},
+    ],
   },
+  {
+    id: 'castillo',
+    item: 'larch',
+    from: 'Wren Castillo',
+    where: 'Mill Road',
+    side: 'for',
+    status: 'new',
+    text: 'I teach third grade here and I can’t afford to live here. Most of my coworkers drive forty minutes. Sixty-two homes on an empty lot, a block from the bus, is the easiest yes this council will get all year.\n\nReach me at [[email:wren.c@mailbox.test]] if you want a teacher to say so out loud on Tuesday.',
+  },
+  {
+    id: 'homes',
+    item: 'larch',
+    from: 'Homes for Alder Glen',
+    where: 'Form letter',
+    side: 'for',
+    status: 'new',
+    text: 'Please vote yes on item 7. The people who fix our roads, teach our kids and staff our clinic should be able to live in town. The lumber yard has sat empty for nine years. Let’s put homes on it.',
+    signers: CAMPAIGN_FOR,
+    added: [{who: 'Beth Cho', text: 'I’m a nurse at the clinic and I sleep in a friend’s spare room.'}],
+  },
+  {
+    id: 'dietrich',
+    item: 'larch',
+    from: 'Sam Dietrich',
+    where: 'Fern Avenue',
+    side: 'unsure',
+    status: 'new',
+    text: 'I want more homes, and I want to know where the water goes. My son [[child:Oskar]] and I bailed out our basement twice last spring. The lumber yard is gravel now. It will be a roof and a parking lot.\n\nIs there a drain plan? If there is, I’m a yes.',
+  },
+  {
+    id: 'vogel',
+    item: 'larch',
+    from: 'Martin Vogel',
+    where: 'Birch Court',
+    side: 'against',
+    status: 'new',
+    text: 'The council never listens. The planning director is a [[insult:lying crook]] and everyone knows it. That said, the traffic study was done in July, when school is out. Do it again in October and publish the numbers.',
+  },
+  {
+    id: 'amadi',
+    item: 'larch',
+    from: 'Grace Amadi',
+    where: 'Larch Street',
+    side: 'for',
+    status: 'new',
+    text: 'I run the hardware store across from the lot. More neighbors means more customers, and the corner shop would finally give us two lit windows on that block after dark. Please keep the big maple on the corner.',
+  },
+  {
+    id: 'crypto',
+    item: 'larch',
+    from: 'Best Roof Deals',
+    where: 'Out of town',
+    side: 'unsure',
+    status: 'held',
+    reason: 'Not about this item',
+    text: 'New building? New roof! Get 20% off when you mention this meeting. Write to [[email:deals@roofs.test]] today.',
+  },
+  {id: 'hollis', item: 'larch', from: 'Ruth Hollis', where: 'Dogwood Lane', side: 'for', status: 'public', text: 'My mother grew up in an apartment over a shop and turned out fine. Build it.'},
+  {id: 'tanner', item: 'larch', from: 'Greg Tanner', where: 'Fern Avenue', side: 'against', status: 'public', text: 'There is one way in and one way out of Fern. Add a second exit before you add 62 homes.'},
+  {id: 'lim', item: 'larch', from: 'Sora Lim', where: 'Mill Road', side: 'for', status: 'public', text: 'I’m 24 and I grew up here. I would like to stay.'},
+  {id: 'barros', item: 'larch', from: 'Tiago Barros', where: 'Elm Street', side: 'for', status: 'public', text: 'Yes, and please make ten of them affordable instead of six.'},
+  {id: 'kemp', item: 'larch', from: 'Doris Kemp', where: 'Larch Street', side: 'unsure', status: 'public', text: 'What happens to the bus stop during construction? I don’t drive.'},
+  {id: 'shaw', item: 'larch', from: 'Owen Shaw', where: 'Birch Court', side: 'for', status: 'public', text: 'The rats in that lot have had nine good years. Time’s up.'},
+
+  {id: 'nadeau', item: 'mill', from: 'Claire Nadeau', where: 'Mill Road', side: 'for', status: 'new', text: 'My daughter [[child:Inès]] crosses here every morning at 7:50. Last week a truck stopped with its bumper over the paint. Lights, please, before September.'},
+  {id: 'boyd', item: 'mill', from: 'Curtis Boyd', where: 'Quarry Road', side: 'against', status: 'new', text: 'I drive the plow. A raised crosswalk catches the blade. Paint it, light it, but keep it flat. I’m at [[phone:555-0177]] if the engineer wants to ride along.'},
+  {id: 'ptg', item: 'mill', from: 'Alder School parents', where: 'Form letter', side: 'for', status: 'new', text: 'Please approve the Mill Road crosswalk. Two hundred kids walk to school, and most of them cross right there.', signers: ['Anya Petrov', 'Ben Lowe', 'Cora Diaz', 'Dov Stern', 'Ema Sato', 'Finn Byrne', 'Gwen Ali', 'Hugo Lam', 'Isla Roy', 'Jude Kerr', 'Kim Vo']},
+  {id: 'ferro', item: 'mill', from: 'Nina Ferro', where: 'Mill Road', side: 'for', status: 'public', text: 'I’m 78. I would like more than eleven seconds.'},
+
+  {id: 'okoye', item: 'library', from: 'Ben Okoye', where: 'Elm Street', side: 'for', status: 'new', text: 'I study for my nursing exam in my car after the library closes at six. I would rather do it at a table.'},
+  {id: 'lund', item: 'library', from: 'Astrid Lund', where: 'Dogwood Lane', side: 'unsure', status: 'new', text: 'Lovely idea. Who locks up? The staff are stretched already. My sister works there, her number is [[phone:555-0120]], ask her.'},
+  {id: 'weiss', item: 'library', from: 'Jonah Weiss', where: 'Birch Court', side: 'for', status: 'public', text: 'Yes. And fix the heater in the reading room while you’re there.'},
 ];
 
-const SPEAKER_BY_ID = new Map(SPEAKERS.map(s => [s.id, s]));
-const DUP_BY_ID = new Map(DUP_GROUPS.map(g => [g.id, g]));
-const CLUSTER_BY_ID = new Map(CLUSTERS.map(c => [c.id, c]));
+type Detail = 'address' | 'phone' | 'email' | 'child' | 'insult';
 
-/** Public-comment block per council rule 4.6(b): 30 minutes. */
-const BLOCK_SEC = 30 * 60;
-/** Item 7B is gaveled in at 6:30 PM — projected end derives from this. */
-const BLOCK_START_MIN = 18 * 60 + 30;
+const DETAIL_WORDS: Record<Detail, string> = {address: 'Home address', phone: 'Phone number', email: 'Email', child: 'Child’s name', insult: 'Insult'};
+const MUST_HIDE: Detail[] = ['phone', 'email'];
 
-const STANCE_META: Record<Stance, {label: string; color: string}> = {
-  support: {label: 'Support', color: SUPPORT},
-  oppose: {label: 'Oppose', color: OPPOSE},
-  neutral: {label: 'Neutral', color: 'var(--color-text-secondary)'},
-};
-
-const CHECKIN_META: Record<CheckIn, {label: string; color: string}> = {
-  'checked-in': {label: 'Checked in', color: SUPPORT},
-  remote: {label: 'Remote', color: ACCENT},
-  'not-arrived': {label: 'Not arrived', color: WARN},
-};
-
-// ---------------------------------------------------------------------------
-// SCOPED CSS — every selector is prefixed with the tpl- scope class. The
-// three-column grid is hand-rolled (not DS panels) because the <=980px
-// reflow moves the cluster panel out of the column flow entirely, which a
-// width-pinned panel component cannot do from a media query.
-// ---------------------------------------------------------------------------
-
-const SCOPE = 'tpl-public-comment-moderation';
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  color: var(--color-text-primary);
-  font-family: var(--font-family-sans, system-ui, sans-serif);
-}
-.${SCOPE} *,
-.${SCOPE} *::before,
-.${SCOPE} *::after {
-  box-sizing: border-box;
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} :is(button):focus-visible {
-  outline: 2px solid ${ACCENT};
-  outline-offset: 2px;
-}
-
-/* ---- topbar (56px) ------------------------------------------------------ */
-.${SCOPE}.topbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacing-3);
-  min-height: 56px;
-  padding: var(--spacing-2) var(--spacing-4);
-}
-.${SCOPE} .brandMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  flex-shrink: 0;
-  background: ${ACCENT_TINT};
-  color: ${ACCENT};
-}
-.${SCOPE} .titleBlock {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .eyebrow {
-  margin: 0;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: ${ACCENT};
-}
-.${SCOPE} .pageTitle {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .titleMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .topbarActions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-shrink: 0;
-}
-
-/* ---- shell + grid ------------------------------------------------------- */
-.${SCOPE}.shell {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.${SCOPE} .grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 312px;
-}
-.${SCOPE} .col {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-inline-end: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .col:last-child {
-  border-inline-end: none;
-}
-.${SCOPE} .colHeader {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  padding: var(--spacing-2) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .colTitle {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .colCount {
-  margin-inline-start: auto;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .colScroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-/* ---- budget strip (72px) ------------------------------------------------ */
-.${SCOPE} .budgetStrip {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-4);
-  flex-wrap: wrap;
-  min-height: 72px;
-  padding: var(--spacing-2) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-background-surface);
-}
-.${SCOPE} .budgetBarBlock {
-  flex: 1;
-  min-width: 280px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.${SCOPE} .budgetLegend {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-2);
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .budgetLegend strong {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .budgetTrack {
-  position: relative;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.${SCOPE} .budgetFill {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  background: ${ACCENT};
-  opacity: 0.85;
-  border-radius: 7px 0 0 7px;
-}
-/* Over-budget overflow: hatched so the state is not color-only. */
-.${SCOPE} .budgetOverflow {
-  position: absolute;
-  inset-block: 0;
-  background: repeating-linear-gradient(
-    -45deg,
-    ${OPPOSE},
-    ${OPPOSE} 4px,
-    ${OPPOSE_TINT} 4px,
-    ${OPPOSE_TINT} 8px
-  );
-}
-.${SCOPE} .budgetBlockTick {
-  position: absolute;
-  inset-block: -2px;
-  width: 2px;
-  background: var(--color-text-primary);
-}
-.${SCOPE} .budgetScale {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .budgetStats {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .statChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 2px 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  font-size: 12px;
-  white-space: nowrap;
-  background: var(--color-background-body);
-}
-.${SCOPE} .statChip strong {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .statChip.isOver {
-  border-color: ${OPPOSE};
-  color: ${OPPOSE};
-  background: ${OPPOSE_TINT};
-}
-.${SCOPE} .statChip.isSpare {
-  border-color: ${SUPPORT};
-  color: ${SUPPORT};
-}
-.${SCOPE} .statChip.isEven {
-  border-color: ${ACCENT};
-  color: ${ACCENT};
-}
-
-/* ---- cluster panel (rows 56px) ------------------------------------------ */
-.${SCOPE} .clusterList {
-  display: flex;
-  flex-direction: column;
-  padding: var(--spacing-2);
-  gap: 2px;
-}
-.${SCOPE} .clusterRow {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  min-height: 56px;
-  padding: 6px 10px;
-  border: var(--border-width) solid transparent;
-  border-radius: var(--radius-container, 8px);
-  background: none;
-  text-align: start;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .${SCOPE} .clusterRow:hover {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .clusterRow[aria-pressed='true'] {
-  border-color: ${ACCENT};
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .clusterTop {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.${SCOPE} .clusterLabel {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 550;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .clusterCount {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .clusterCount.didCollapse {
-  color: ${ACCENT};
-  font-weight: 650;
-}
-/* Sentiment split bar: 6px, three flex segments sized by count. */
-.${SCOPE} .sentimentBar {
-  display: flex;
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--color-background-muted);
-}
-.${SCOPE} .sentimentBar .seg-support { background: ${SUPPORT}; }
-.${SCOPE} .sentimentBar .seg-oppose { background: ${OPPOSE}; }
-.${SCOPE} .sentimentBar .seg-neutral { background: var(--color-border); }
-.${SCOPE} .clusterFootnote {
-  padding: var(--spacing-3) var(--spacing-4);
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-  border-top: var(--border-width) solid var(--color-border);
-}
-
-/* ---- speaker queue (rows 64px) ------------------------------------------ */
-.${SCOPE} .queueList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.${SCOPE} .queueList li {
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .qRow {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--spacing-3);
-  width: 100%;
-  min-height: 64px;
-  padding: var(--spacing-2) var(--spacing-4);
-  border: none;
-  background: none;
-  text-align: start;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .${SCOPE} .qRow:hover {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .qRow[aria-expanded='true'] {
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .qPos {
-  font-size: 13px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  text-align: end;
-}
-.${SCOPE} .qMain {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.${SCOPE} .qNameRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.${SCOPE} .qCheckDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.${SCOPE} .qName {
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.${SCOPE} .qStance {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.${SCOPE} .qMergedBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 650;
-  color: ${ACCENT};
-  border: var(--border-width) solid ${ACCENT};
-  white-space: nowrap;
-}
-.${SCOPE} .qDupTag {
-  font-size: 10.5px;
-  font-weight: 650;
-  color: var(--color-text-secondary);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  padding: 1px 8px;
-  white-space: nowrap;
-}
-/* The affiliation line is the ONE segment allowed to ellipsize. */
-.${SCOPE} .qAffiliation {
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .qTimeCell {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-}
-/* Allocation track 96×8; fill scales against the 4:00 ceiling. */
-.${SCOPE} .allocTrack {
-  width: 96px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.${SCOPE} .allocFill {
-  height: 100%;
-  border-radius: 4px;
-  background: ${ACCENT};
-}
-.${SCOPE} .allocFill.isCeded {
-  background: linear-gradient(to right, ${ACCENT} 50%, ${WARN} 50%);
-}
-.${SCOPE} .allocLabel {
-  min-width: 34px;
-  font-size: 12.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-.${SCOPE} .qExpand {
-  padding: 0 var(--spacing-4) var(--spacing-3) calc(32px + var(--spacing-3) + var(--spacing-4));
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .qExcerpt {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--color-text-primary);
-  border-inline-start: 3px solid ${ACCENT};
-  padding-inline-start: var(--spacing-3);
-}
-.${SCOPE} .qMetaRow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .checkinToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 var(--spacing-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-body);
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 550;
-  align-self: flex-start;
-}
-@media (hover: hover) {
-  .${SCOPE} .checkinToggle:hover {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .queueEmpty {
-  padding: var(--spacing-6) var(--spacing-4);
-  font-size: 12.5px;
-  color: var(--color-text-secondary);
-  text-align: center;
-}
-.${SCOPE} .filterPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 4px 2px 10px;
-  border: var(--border-width) solid ${ACCENT};
-  border-radius: 999px;
-  color: ${ACCENT};
-  background: ${ACCENT_TINT};
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.${SCOPE} .filterPill button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
-  color: inherit;
-  font-size: 13px;
-  line-height: 1;
-}
-
-/* ---- duplicate stack ----------------------------------------------------- */
-.${SCOPE} .dupList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-  padding: var(--spacing-3);
-}
-.${SCOPE} .dupCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-  min-height: 148px;
-  padding: var(--spacing-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 10px);
-  background: var(--color-background-surface);
-}
-.${SCOPE} .dupCard.isMerged {
-  border-color: ${ACCENT};
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .dupCard.isDimmed {
-  opacity: 0.45;
-}
-.${SCOPE} .dupHead {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .dupTitle {
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.3;
-}
-.${SCOPE} .simBadge {
-  flex-shrink: 0;
-  font-size: 10.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: ${ACCENT};
-  border: var(--border-width) solid ${ACCENT};
-  border-radius: 999px;
-  padding: 1px 8px;
-  white-space: nowrap;
-}
-.${SCOPE} .dupExcerpt {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--color-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.${SCOPE} .dupChips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.${SCOPE} .subChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  font-size: 11px;
-  white-space: nowrap;
-  background: var(--color-background-body);
-}
-.${SCOPE} .subChip.isSpokes {
-  border-color: ${ACCENT};
-  color: ${ACCENT};
-  font-weight: 650;
-}
-.${SCOPE} .dupMath {
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mergeButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  border: var(--border-width) solid ${ACCENT};
-  border-radius: var(--radius-container, 8px);
-  background: none;
-  color: ${ACCENT};
-  font-size: 12.5px;
-  font-weight: 650;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .${SCOPE} .mergeButton:hover {
-    background: ${ACCENT_TINT};
-  }
-}
-.${SCOPE} .mergeButton.isUnmerge {
-  border-color: var(--color-border);
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mergedNote {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: ${ACCENT};
-}
-.${SCOPE} .srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---- responsive subtraction ---------------------------------------------- */
-/* <=980px: cluster panel leaves the grid and becomes a horizontal strip of
-   128px filter chips above the queue; grid keeps the duplicate stack. */
-@media (max-width: 980px) {
-  .${SCOPE} .grid {
-    grid-template-columns: minmax(0, 1fr) 300px;
-  }
-  .${SCOPE} .col.clusterCol {
-    grid-column: 1 / -1;
-    border-inline-end: none;
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .col.clusterCol .colScroll {
-    overflow-y: visible;
-    overflow-x: auto;
-  }
-  .${SCOPE} .clusterList {
-    flex-direction: row;
-  }
-  .${SCOPE} .clusterRow {
-    width: 128px;
-    flex-shrink: 0;
-  }
-  .${SCOPE} .clusterFootnote {
-    display: none;
-  }
-}
-/* <=700px: single column — queue first, duplicate stack after. */
-@media (max-width: 700px) {
-  .${SCOPE} .grid {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .${SCOPE} .col {
-    border-inline-end: none;
-  }
-  .${SCOPE} .col.queueCol {
-    order: 1;
-  }
-  .${SCOPE} .col.dupCol {
-    order: 2;
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .col.clusterCol {
-    order: 0;
-  }
-  .${SCOPE} .colScroll {
-    overflow-y: visible;
-  }
-  .${SCOPE} .qAffiliation {
-    max-width: 60vw;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .budgetFill,
-  .${SCOPE} .allocFill {
-    transition: width 0.25s ease;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// DERIVATION HELPERS — one queue derivation feeds every surface.
-// ---------------------------------------------------------------------------
-
-/** 2220 → "37:00". Every duration on the page renders through this. */
-function fmtMinSec(totalSec: number): string {
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-/** Minutes-since-midnight → "7:07 PM" (fixed hearing clock, no Date). */
-function fmtClock(totalMin: number): string {
-  const h24 = Math.floor(totalMin / 60) % 24;
-  const m = totalMin % 60;
-  const suffix = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
-}
-
-type QueueEntry = {
-  /** Stable key: speaker id, or `merged-<groupId>` for a merged slot. */
+interface Piece {
+  text: string;
+  detail: Detail | null;
   key: string;
-  speaker: Speaker;
-  allocSec: number;
-  /** Present when this entry is a merged form-letter spokesperson slot. */
-  mergedGroup?: DupGroup;
-};
-
-/**
- * The single queue derivation. Sign-up order is preserved; when a group is
- * merged its earliest member (the designated spokesperson, memberIds[0])
- * keeps that queue position as a 3:00 slot and the later members drop out —
- * which is exactly why positions renumber and the time total collapses.
- */
-function deriveQueue(merged: Record<string, boolean>): QueueEntry[] {
-  const entries: QueueEntry[] = [];
-  for (const speaker of SPEAKERS) {
-    const groupId = speaker.dupGroupId;
-    if (groupId !== undefined && merged[groupId] === true) {
-      const group = DUP_BY_ID.get(groupId);
-      if (group === undefined) {
-        continue;
-      }
-      if (group.memberIds[0] === speaker.id) {
-        entries.push({
-          key: `merged-${group.id}`,
-          speaker,
-          allocSec: group.mergedAllocSec,
-          mergedGroup: group,
-        });
-      }
-      // Later members of a merged group leave the queue entirely.
-      continue;
-    }
-    entries.push({key: speaker.id, speaker, allocSec: speaker.allocSec});
-  }
-  return entries;
 }
 
-/** Signatory count = speaking members + written-only submitters. */
-function groupSignatories(group: DupGroup): number {
-  return group.memberIds.length + group.writtenOnly.length;
+function piecesOf(letter: Letter): Piece[] {
+  return letter.text.split(/(\[\[\w+:[^\]]+\]\])/).map((part, i) => {
+    const match = /^\[\[(\w+):([^\]]+)\]\]$/.exec(part);
+    return {key: `${letter.id}-${i}`, text: match ? match[2] : part, detail: match ? (match[1] as Detail) : null};
+  });
 }
 
-/** Queue seconds a merge releases: members × their slots − one 3:00 slot. */
-function groupSavingsSec(group: DupGroup): number {
-  const memberSec = group.memberIds.reduce(
-    (sum, id) => sum + (SPEAKER_BY_ID.get(id)?.allocSec ?? 0),
-    0,
-  );
-  return memberSec - group.mergedAllocSec;
-}
+const plain = (letter: Letter) => piecesOf(letter).map(piece => piece.text).join('');
+const sizeOf = (letter: Letter) => letter.signers?.length ?? 1;
+const REASONS = ['Not about this item', 'Threatens someone', 'Sent twice'];
 
-/**
- * Cluster entry count shown in the left panel: written comments minus the
- * signatories a merge collapsed into one entry (14 → 9 for the oaks group,
- * 9 → 6 for the crew template).
- */
-function clusterEntryCount(cluster: TopicCluster, merged: Record<string, boolean>): number {
-  let count = cluster.comments;
-  for (const group of DUP_GROUPS) {
-    if (group.clusterId === cluster.id && merged[group.id] === true) {
-      count -= groupSignatories(group) - 1;
-    }
-  }
-  return count;
-}
+// ============= STYLES =============
 
-// ---------------------------------------------------------------------------
-// SUB-COMPONENTS
-// ---------------------------------------------------------------------------
+const PALETTE = {
+  '--color-accent': 'light-dark(#1E6641, #7FD3A5)',
+  '--color-text-accent': 'light-dark(#1E6641, #7FD3A5)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #07281A)',
+  '--color-accent-muted': 'light-dark(#EAF3ED, #1B2E24)',
+  '--color-background-body': 'light-dark(#FFFFFF, #121513)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #121513)',
+  '--color-text-secondary': 'light-dark(#5A645E, #A3AEA7)',
+  '--for': 'light-dark(#2563B8, #83B5F7)',
+  '--unsure': 'light-dark(#66706A, #9CA6A1)',
+  '--against': 'light-dark(#C4541A, #F79C68)',
+  '--flag': 'light-dark(#FFF0B8, #4A3D12)',
+  '--flag-line': 'light-dark(#B98900, #E3B93C)',
+  '--ink': 'light-dark(#1A1D1B, #000000)',
+  '--ink-edge': 'light-dark(#1A1D1B, #5C6660)',
+} as CSSProperties;
 
-/** Podium lectern mark — inline SVG, currentColor, no external assets. */
-function BrandMark() {
+const NO_END = '@media (max-width: 1199px)';
+const PHONE = '@media (max-width: 759px)';
+const STILL = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  sideColor: (color: string) => ({color}),
+  fill: (color: string) => ({backgroundColor: color}),
+
+  // ---- docket ----
+  docketTitle: {fontSize: 16, lineHeight: '22px', paddingInline: 20, paddingBlockStart: 18, paddingBlockEnd: 8},
+  docket: {margin: 0, padding: 0, paddingInline: 8, listStyle: 'none'},
+  docketRow: {
+    display: 'grid',
+    gridTemplateColumns: '26px minmax(0, 1fr)',
+    columnGap: 8,
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingInline: 12,
+    paddingBlock: 12,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontVariantNumeric: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  docketOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  docketNumber: {fontSize: 15, lineHeight: '20px', fontWeight: 600, color: 'var(--color-text-secondary)'},
+  strong: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  lean: {display: 'flex', gap: 2, height: 6, marginBlockStart: 8, marginBlockEnd: 6, borderRadius: 3, overflow: 'hidden'},
+  leanPart: {height: 6, transitionProperty: 'flex-grow', transitionDuration: {default: '240ms', [STILL]: '0ms'}},
+  leanGrow: (grow: number) => ({flexGrow: grow}),
+
+  // ---- item ----
+  item: {maxWidth: 780, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 28, [PHONE]: 16}, paddingBlockStart: 22, paddingBlockEnd: 32},
+  pick: {marginBlockEnd: 16},
+  itemTitle: {fontSize: 24, lineHeight: '30px', letterSpacing: '-0.02em', textWrap: 'balance'},
+  about: {margin: 0, marginBlockStart: 4, maxWidth: 560, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  tally: {display: 'flex', flexWrap: 'wrap', columnGap: 36, rowGap: 18, marginBlockStart: 22},
+  count: {display: 'flex', alignItems: 'baseline', gap: 7, marginBlockEnd: 8, fontSize: 15, lineHeight: '30px', fontWeight: 600},
+  countBig: {fontSize: 26, lineHeight: '30px', fontWeight: 700, letterSpacing: '-0.02em'},
+  dots: {display: 'grid', gridTemplateRows: {default: 'repeat(3, 18px)', [PHONE]: 'repeat(4, 16px)'}, gridAutoFlow: 'column', gridAutoColumns: {default: 18, [PHONE]: 16}, gap: 4},
+  dot: {
+    padding: 0,
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '100%',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderRadius: '50%',
+    cursor: 'pointer',
+    transform: {default: 'none', ':hover': 'scale(1.18)'},
+    transitionProperty: 'transform, opacity',
+    transitionDuration: {default: '160ms', [STILL]: '0ms'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  dotColor: (color: string) => ({borderColor: color, backgroundColor: color}),
+  dotCopy: {backgroundColor: 'transparent'},
+  dotCopyOn: (color: string) => ({backgroundColor: color}),
+  dotSpare: {opacity: 0.18},
+  dotOn: {outline: '2px solid var(--color-text-primary)', outlineOffset: 1.5},
+  once: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, rowGap: 6, marginBlockStart: 16, minHeight: 28},
+
+  // ---- letters ----
+  filter: {marginBlockStart: 26, marginBlockEnd: 6, maxWidth: 420},
+  letters: {margin: 0, padding: 0, marginInline: -12, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 16,
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingInline: 12,
+    paddingBlock: 13,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontVariantNumeric: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  rowSide: {fontSize: 14, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  peek: {gridColumn: '1 / -1', marginBlockStart: 2, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden'},
+  marks: {gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 14, marginBlockStart: 5, fontSize: 13, lineHeight: '18px', fontWeight: 600},
+  flagWord: {display: 'inline-flex', alignItems: 'center', gap: 5, paddingInline: 6, borderRadius: 4, backgroundColor: 'var(--flag)'},
+  stack: {display: 'inline-flex', alignItems: 'center', gap: 6},
+
+  // ---- one letter ----
+  reader: {display: 'flex', flexDirection: 'column', minHeight: '100%', boxSizing: 'border-box'},
+  readerBody: {flexGrow: 1, width: '100%', maxWidth: 640, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: 22},
+  back: {marginBlockStart: -10, marginBlockEnd: 8, marginInlineStart: -8},
+  readerName: {fontSize: 20, lineHeight: '26px', letterSpacing: '-0.01em'},
+  sidePick: {marginBlockStart: 16},
+  text: {margin: 0, marginBlockStart: 20, fontSize: 17, lineHeight: '28px', whiteSpace: 'pre-line', textWrap: 'pretty'},
+  detail: {
+    display: 'inline',
+    paddingInline: 3,
+    paddingBlock: 1,
+    marginInline: -1,
+    borderWidth: 0,
+    borderBottomWidth: 2,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--flag-line)',
+    borderRadius: 3,
+    backgroundColor: 'var(--flag)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: '22px',
+    textAlign: 'start',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  detailHidden: {borderBottomColor: 'var(--ink-edge)', backgroundColor: 'var(--ink)', color: 'transparent', userSelect: 'none', boxShadow: 'inset 0 0 0 1px var(--ink-edge)'},
+  private: {marginBlockStart: 22},
+  privateHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 32},
+  h3: {fontSize: 16, lineHeight: '22px'},
+  plainList: {margin: 0, marginBlockStart: 4, padding: 0, listStyle: 'none'},
+  privateRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, minHeight: 44, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  first: {borderTopWidth: 0},
+  signers: {margin: 0, marginBlockStart: 6, fontSize: 14, lineHeight: '22px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  added: {marginBlockStart: 10, paddingInlineStart: 14, borderInlineStartWidth: 3, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border-emphasized)', fontSize: 15, lineHeight: '22px'},
+
+  // ---- decision ----
+  foot: {position: 'sticky', insetBlockEnd: 0, paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: 16, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', backgroundColor: 'var(--color-background-body)'},
+  footInner: {maxWidth: {default: 'none', [NO_END]: 584}, marginInline: 'auto'},
+  decide: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: 10},
+  reasons: {display: 'grid', gap: 8},
+  reasonsHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  decided: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+});
+
+// ============= PIECES =============
+
+function Logo() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4.5 5.5h15l-2.4 5H6.9l-2.4-5Z" fill="currentColor" />
-      <rect x="10.75" y="10.5" width="2.5" height="8" rx="1" fill="currentColor" />
-      <path
-        d="M7.5 20.5h9"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <circle cx="19.5" cy="2.8" r="1.6" fill="currentColor" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M7 12.500h14l-2.200 4.500H9.200zM14 17v5M10.500 22h7M16.500 12.500V9.800a2.300 2.300 0 0 0-2.300-2.300h-.700" fill="none" stroke="var(--color-on-accent)" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12.200" cy="7.500" r="1.500" fill="var(--color-on-accent)" />
     </svg>
   );
 }
 
-function SentimentBar({cluster}: {cluster: TopicCluster}) {
+const SIDES: {id: Side; word: string}[] = [
+  {id: 'for', word: 'For'},
+  {id: 'unsure', word: 'Undecided'},
+  {id: 'against', word: 'Against'},
+];
+
+const wordOf = (side: Side) => SIDES.find(one => one.id === side)!.word;
+
+function tallyOf(letters: Letter[], side: Side, isOnce: boolean): number {
+  return letters.filter(letter => letter.side === side && letter.status !== 'held').reduce((sum, letter) => sum + (isOnce ? 1 : sizeOf(letter)), 0);
+}
+
+function StackGlyph() {
   return (
-    <div
-      className="sentimentBar"
-      role="img"
-      aria-label={`${cluster.support} support, ${cluster.oppose} oppose, ${cluster.neutral} neutral`}>
-      {cluster.support > 0 && <span className="seg-support" style={{flex: cluster.support}} />}
-      {cluster.oppose > 0 && <span className="seg-oppose" style={{flex: cluster.oppose}} />}
-      {cluster.neutral > 0 && <span className="seg-neutral" style={{flex: cluster.neutral}} />}
+    <svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.400" strokeLinejoin="round">
+      <rect x="1" y="5" width="9" height="9" rx="1.500" />
+      <path d="M3.500 3h7a1.500 1.500 0 0 1 1.500 1.500v7M6 1h6.500A1.500 1.500 0 0 1 14 2.500V9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+interface DotsProps {
+  letters: Letter[];
+  isOnce: boolean;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+/** One dot for each person who wrote; copies of a letter are rings. */
+function Dots({letters, isOnce, selectedId, onSelect}: DotsProps) {
+  return (
+    <div {...stylex.props(s.tally)}>
+      {SIDES.map(side => {
+        const mine = letters.filter(letter => letter.side === side.id && letter.status !== 'held');
+        return (
+          <div key={side.id} role="group" aria-label={side.word}>
+            <span {...stylex.props(s.count, s.sideColor(`var(--${side.id})`))} aria-live="polite">
+              <span {...stylex.props(s.countBig)}>{tallyOf(letters, side.id, isOnce)}</span>
+              {side.word}
+            </span>
+            <div {...stylex.props(s.dots)}>
+              {mine.flatMap(letter =>
+                Array.from({length: sizeOf(letter)}, (_, i) => (
+                  <button
+                    key={`${letter.id}-${i}`}
+                    type="button"
+                    tabIndex={i === 0 ? 0 : -1}
+                    aria-hidden={i > 0}
+                    aria-label={letter.signers ? `${letter.from}, ${letter.signers.length} copies` : letter.from}
+                    onClick={() => onSelect(letter.id)}
+                    {...stylex.props(s.dot, s.dotColor(`var(--${side.id})`), letter.signers !== undefined && s.dotCopy, letter.signers !== undefined && letter.id === selectedId && s.dotCopyOn(`color-mix(in srgb, var(--${side.id}) 42%, transparent)`), isOnce && i > 0 && s.dotSpare, letter.id === selectedId && !letter.signers && s.dotOn)}
+                  />
+                )),
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function ClusterRow({
-  cluster,
-  entryCount,
-  isActive,
-  onToggle,
-}: {
-  cluster: TopicCluster;
-  entryCount: number;
-  isActive: boolean;
-  onToggle: (id: string) => void;
-}) {
-  const collapsed = entryCount < cluster.comments;
-  return (
-    <button
-      type="button"
-      className="clusterRow"
-      aria-pressed={isActive}
-      onClick={() => onToggle(cluster.id)}>
-      <span className="clusterTop">
-        <span className="clusterLabel">{cluster.label}</span>
-        <span className={collapsed ? 'clusterCount didCollapse' : 'clusterCount'}>
-          {entryCount}
-          {collapsed ? ` of ${cluster.comments}` : ''}
-        </span>
-      </span>
-      <SentimentBar cluster={cluster} />
-    </button>
-  );
+interface ReaderProps {
+  letter: Letter;
+  hidden: Set<string>;
+  onBack?: () => void;
+  onHide: (keys: string[], isHidden: boolean) => void;
+  onSide: (side: Side) => void;
+  onDecide: (status: Status, reason?: string) => void;
 }
 
-/** Allocation bar: 96px track scaled to the 4:00 (240s) per-speaker ceiling. */
-const ALLOC_CEILING_SEC = 240;
+function Reader({letter, hidden, onBack, onHide, onSide, onDecide}: ReaderProps) {
+  const [isHolding, setIsHolding] = useState(false);
+  const pieces = piecesOf(letter);
+  const details = pieces.filter(piece => piece.detail !== null);
+  const showing = details.filter(piece => !hidden.has(piece.key));
+  const blocking = showing.filter(piece => MUST_HIDE.includes(piece.detail!));
+  const isNew = letter.status === 'new';
 
-function AllocationCell({allocSec, isCeded}: {allocSec: number; isCeded: boolean}) {
-  const pct = Math.min(100, (allocSec / ALLOC_CEILING_SEC) * 100);
   return (
-    <span className="qTimeCell">
-      <span className="allocTrack" aria-hidden="true">
-        <span className={isCeded ? 'allocFill isCeded' : 'allocFill'} style={{width: `${pct}%`}} />
-      </span>
-      <span className="allocLabel">{fmtMinSec(allocSec)}</span>
-    </span>
-  );
-}
-
-function QueueRowItem({
-  entry,
-  position,
-  checkIn,
-  isExpanded,
-  onToggleExpand,
-  onToggleCheckIn,
-}: {
-  entry: QueueEntry;
-  position: number;
-  checkIn: CheckIn;
-  isExpanded: boolean;
-  onToggleExpand: (key: string) => void;
-  onToggleCheckIn: (speakerId: string) => void;
-}) {
-  const {speaker, mergedGroup} = entry;
-  const stance = STANCE_META[speaker.stance];
-  const check = CHECKIN_META[checkIn];
-  const cluster = CLUSTER_BY_ID.get(speaker.clusterId);
-  const group = speaker.dupGroupId !== undefined ? DUP_BY_ID.get(speaker.dupGroupId) : undefined;
-  const detailId = `pcm-detail-${entry.key}`;
-  return (
-    <li>
-      <button
-        type="button"
-        className="qRow"
-        aria-expanded={isExpanded}
-        aria-controls={detailId}
-        onClick={() => onToggleExpand(entry.key)}>
-        <span className="qPos">{position}</span>
-        <span className="qMain">
-          <span className="qNameRow">
-            <span
-              className="qCheckDot"
-              style={{background: check.color}}
-              title={check.label}
-              aria-hidden="true"
-            />
-            <span className="qName">{speaker.name}</span>
-            <span className="qStance" style={{color: stance.color}}>
-              {stance.label}
-            </span>
-            {mergedGroup !== undefined ? (
-              <span className="qMergedBadge">
-                <Icon icon={UsersIcon} size="xsm" color="inherit" />
-                Speaks for {groupSignatories(mergedGroup)}
-              </span>
-            ) : group !== undefined ? (
-              <span className="qDupTag">Form letter {group.id === 'dup-oaks' ? 'A' : 'B'}</span>
-            ) : null}
-          </span>
-          <span className="qAffiliation">
-            {mergedGroup !== undefined
-              ? mergedGroup.title
-              : speaker.affiliation ?? `${cluster?.label ?? ''} · signed up ${speaker.signedUp}`}
-          </span>
-        </span>
-        <AllocationCell allocSec={entry.allocSec} isCeded={speaker.cededBy !== undefined} />
-      </button>
-      {isExpanded && (
-        <div className="qExpand" id={detailId}>
-          <p className="qExcerpt">{speaker.excerpt}</p>
-          <div className="qMetaRow">
-            <span>Signed up {speaker.signedUp}</span>
-            <span>Topic: {cluster?.label}</span>
-            <span style={{color: check.color, fontWeight: 600}}>{check.label}</span>
-            {speaker.cededBy !== undefined && (
-              <span style={{color: WARN, fontWeight: 600}}>
-                +2:00 ceded by {speaker.cededBy} (rule 4.6(d))
-              </span>
-            )}
-            {mergedGroup !== undefined && (
-              <span>
-                Reads once into the record for {groupSignatories(mergedGroup)} signatories
-              </span>
-            )}
+    <article {...stylex.props(s.reader)}>
+      <div {...stylex.props(s.readerBody)}>
+        {onBack && (
+          <div {...stylex.props(s.back)}>
+            <Button label="Letters" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={onBack} />
           </div>
-          {checkIn === 'remote' ? (
-            <div className="qMetaRow">
-              <Icon icon={VideoIcon} size="xsm" color="inherit" />
-              <span>Joining remotely — the clerk unmutes at the position call.</span>
+        )}
+        <Heading level={2} xstyle={s.readerName}>
+          {letter.from}
+        </Heading>
+        <span {...stylex.props(s.note)}>{letter.signers ? `${letter.signers.length} people sent this letter` : letter.where}</span>
+        <div {...stylex.props(s.sidePick)}>
+          <SegmentedControl label="Which side" value={letter.side} onChange={side => onSide(side as Side)} layout="fill" size="sm">
+            {SIDES.map(side => (
+              <SegmentedControlItem key={side.id} value={side.id} label={side.word} />
+            ))}
+          </SegmentedControl>
+        </div>
+
+        <p {...stylex.props(s.text)}>
+          {pieces.map(piece => {
+            if (!piece.detail) return piece.text;
+            const isHidden = hidden.has(piece.key);
+            return (
+              <button key={piece.key} type="button" disabled={!isNew} aria-pressed={isHidden} aria-label={`${DETAIL_WORDS[piece.detail]}, ${isHidden ? 'hidden' : 'showing'}`} onClick={() => onHide([piece.key], !isHidden)} {...stylex.props(s.detail, isHidden && s.detailHidden)}>
+                {piece.text}
+              </button>
+            );
+          })}
+        </p>
+
+        {letter.added?.map(line => (
+          <div key={line.who} {...stylex.props(s.added)}>
+            {line.text}
+            <span {...stylex.props(s.note)}> {line.who}</span>
+          </div>
+        ))}
+
+        {details.length > 0 && (
+          <section {...stylex.props(s.private)}>
+            <div {...stylex.props(s.privateHead)}>
+              <Heading level={3} xstyle={s.h3}>
+                Keep private
+              </Heading>
+              {isNew && details.length > 1 && showing.length > 0 && <Button label="Hide all" variant="ghost" size="sm" onClick={() => onHide(details.map(piece => piece.key), true)} />}
             </div>
-          ) : (
-            <button
-              type="button"
-              className="checkinToggle"
-              onClick={() => onToggleCheckIn(speaker.id)}>
-              <Icon icon={UserCheckIcon} size="sm" color="inherit" />
-              {checkIn === 'checked-in' ? 'Mark not arrived' : 'Mark arrived at the podium desk'}
-            </button>
+            <ul {...stylex.props(s.plainList)}>
+              {details.map((piece, i) => (
+                <li key={piece.key} {...stylex.props(s.privateRow, i === 0 && s.first)}>
+                  <span>
+                    {DETAIL_WORDS[piece.detail!]}
+                    {MUST_HIDE.includes(piece.detail!) && <span {...stylex.props(s.note)}>, required</span>}
+                  </span>
+                  <Switch label={`Hide ${DETAIL_WORDS[piece.detail!].toLowerCase()}`} isLabelHidden size="sm" value={hidden.has(piece.key)} isDisabled={!isNew} onChange={isHidden => onHide([piece.key], isHidden)} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {letter.signers && (
+          <section {...stylex.props(s.private)}>
+            <Heading level={3} xstyle={s.h3}>
+              Signed by
+            </Heading>
+            <p {...stylex.props(s.signers)}>{letter.signers.join(', ')}</p>
+          </section>
+        )}
+      </div>
+
+      <div {...stylex.props(s.foot)}>
+        <div {...stylex.props(s.footInner)}>
+          {!isNew && (
+            <div {...stylex.props(s.decided)}>
+              {letter.status === 'public' ? 'Public now' : `Held: ${letter.reason?.toLowerCase()}`}
+              <Button label={letter.status === 'public' ? 'Take down' : 'Review again'} variant="secondary" onClick={() => onDecide('new')} />
+            </div>
+          )}
+          {isNew && isHolding && (
+            <div {...stylex.props(s.reasons)}>
+              <span {...stylex.props(s.reasonsHead)}>
+                Why hold it?
+                <Button label="Never mind" variant="ghost" size="sm" onClick={() => setIsHolding(false)} />
+              </span>
+              {REASONS.map(reason => (
+                <Button key={reason} label={reason} variant="secondary" width="100%" onClick={() => onDecide('held', reason)} />
+              ))}
+            </div>
+          )}
+          {isNew && !isHolding && (
+            <div {...stylex.props(s.decide)}>
+              <Button label="Hold" variant="secondary" size="lg" onClick={() => setIsHolding(true)} />
+              {blocking.length > 0 ? (
+                <Button label={`Hide ${DETAIL_WORDS[blocking[0].detail!].toLowerCase()} and publish`} variant="primary" size="lg" width="100%" icon={<Icon icon={EyeOffIcon} size="sm" />} onClick={() => {
+                  onHide(blocking.map(piece => piece.key), true);
+                  onDecide('public');
+                }} />
+              ) : (
+                <Button label={letter.signers ? `Publish with ${letter.signers.length} names` : 'Publish'} variant="primary" size="lg" width="100%" onClick={() => onDecide('public')} />
+              )}
+            </div>
           )}
         </div>
-      )}
-    </li>
+      </div>
+    </article>
   );
 }
 
-function DupGroupCard({
-  group,
-  isMerged,
-  isDimmed,
-  onToggleMerge,
-}: {
-  group: DupGroup;
-  isMerged: boolean;
-  isDimmed: boolean;
-  onToggleMerge: (groupId: string) => void;
-}) {
-  const spokesperson = SPEAKER_BY_ID.get(group.memberIds[0]);
-  const signatories = groupSignatories(group);
-  const memberSec = group.memberIds.reduce(
-    (sum, id) => sum + (SPEAKER_BY_ID.get(id)?.allocSec ?? 0),
-    0,
-  );
-  const savings = groupSavingsSec(group);
-  const cardClass = [
-    'dupCard',
-    isMerged ? 'isMerged' : '',
-    isDimmed ? 'isDimmed' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <section className={cardClass} aria-label={group.title}>
-      <div className="dupHead">
-        <h3 className="dupTitle">{group.title}</h3>
-        <span className="simBadge">{group.similarity}% match</span>
-      </div>
-      <p className="dupExcerpt">“{group.representative}”</p>
-      <div className="dupChips">
-        {group.memberIds.map(id => {
-          const member = SPEAKER_BY_ID.get(id);
-          if (member === undefined) {
-            return null;
-          }
-          const isSpokes = id === group.memberIds[0];
-          return (
-            <span key={id} className={isSpokes ? 'subChip isSpokes' : 'subChip'}>
-              <Icon icon={MicIcon} size="xsm" color="inherit" />
-              {member.name}
-            </span>
-          );
-        })}
-        {group.writtenOnly.map(name => (
-          <span key={name} className="subChip">
-            <Icon icon={CopyIcon} size="xsm" color="inherit" />
-            {name} (written)
-          </span>
-        ))}
-      </div>
-      <span className="dupMath">
-        {group.memberIds.length} of {signatories} signatories asked to speak ·{' '}
-        {fmtMinSec(memberSec)} of queue time
-      </span>
-      {isMerged ? (
-        <>
-          <span className="mergedNote">
-            <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-            Merged — {spokesperson?.name} speaks for {signatories}
-          </span>
-          <button
-            type="button"
-            className="mergeButton isUnmerge"
-            onClick={() => onToggleMerge(group.id)}>
-            <Icon icon={RotateCcwIcon} size="sm" color="inherit" />
-            Unmerge — restore {group.memberIds.length} slots
-          </button>
-        </>
-      ) : (
-        <button type="button" className="mergeButton" onClick={() => onToggleMerge(group.id)}>
-          <Icon icon={MergeIcon} size="sm" color="inherit" />
-          Merge — 1 spokesperson · saves {fmtMinSec(savings)}
-        </button>
-      )}
-    </section>
-  );
-}
+// ============= PAGE =============
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+const EMPTY: Record<Status, string> = {new: 'Every letter has been read', public: 'Nothing is public yet', held: 'Nothing is on hold'};
 
-export default function PublicCommentModerationTemplate() {
-  const [merged, setMerged] = useState<Record<string, boolean>>({});
-  const [activeCluster, setActiveCluster] = useState<string | null>(null);
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const [checkInOverrides, setCheckInOverrides] = useState<Record<string, CheckIn>>({});
-  const [announcement, setAnnouncement] = useState('');
+export default function PublicCommentModeration() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [letters, setLetters] = useState(LETTERS);
+  const [itemId, setItemId] = useState('larch');
+  const [selectedId, setSelectedId] = useState('pruitt');
+  const [show, setShow] = useState<Status>('new');
+  const [isOnce, setIsOnce] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set(['vogel-1', 'crypto-1']));
 
-  const queue = useMemo(() => deriveQueue(merged), [merged]);
+  const item = DOCKET.find(one => one.id === itemId)!;
+  const mine = letters.filter(letter => letter.item === itemId);
+  const shown = mine.filter(letter => letter.status === show);
+  const letter = letters.find(one => one.id === selectedId)!;
+  const left = letters.filter(one => one.status === 'new').length;
+  const hasCopies = mine.some(one => one.signers && one.status !== 'held');
+  const countOf = (status: Status) => mine.filter(one => one.status === status).length;
 
-  // ---- derived totals: the ONE place time math happens --------------------
-  const totalSec = queue.reduce((sum, entry) => sum + entry.allocSec, 0);
-  const overSec = totalSec - BLOCK_SEC;
-  const projectedEndMin = BLOCK_START_MIN + Math.ceil(totalSec / 60);
-
-  const effectiveCheckIn = (speakerId: string): CheckIn =>
-    checkInOverrides[speakerId] ?? SPEAKER_BY_ID.get(speakerId)?.checkIn ?? 'not-arrived';
-
-  const arrivedCount = queue.filter(e => effectiveCheckIn(e.speaker.id) === 'checked-in').length;
-  const remoteCount = queue.filter(e => effectiveCheckIn(e.speaker.id) === 'remote').length;
-
-  // Positions are assigned against the FULL queue, then filtered for display
-  // so a cluster filter never renumbers anyone.
-  const positioned = queue.map((entry, index) => ({entry, position: index + 1}));
-  const visible =
-    activeCluster === null
-      ? positioned
-      : positioned.filter(({entry}) => entry.speaker.clusterId === activeCluster);
-
-  const activeClusterMeta = activeCluster !== null ? CLUSTER_BY_ID.get(activeCluster) : undefined;
-
-  // ---- budget bar geometry: track spans max(total, block) -----------------
-  const scaleSec = Math.max(totalSec, BLOCK_SEC);
-  const fillPct = (Math.min(totalSec, BLOCK_SEC) / scaleSec) * 100;
-  const blockPct = (BLOCK_SEC / scaleSec) * 100;
-  const overflowPct = overSec > 0 ? (overSec / scaleSec) * 100 : 0;
-
-  // ---- handlers ------------------------------------------------------------
-  const handleToggleMerge = (groupId: string) => {
-    const group = DUP_BY_ID.get(groupId);
-    if (group === undefined) {
+  const pickItem = (id: string) => {
+    setItemId(id);
+    setShow('new');
+    const first = letters.find(one => one.item === id && one.status === 'new') ?? letters.find(one => one.item === id)!;
+    setSelectedId(first.id);
+  };
+  const open = (id: string) => {
+    setSelectedId(id);
+    setShow(letters.find(one => one.id === id)!.status);
+    setIsOpen(true);
+  };
+  const decide = (status: Status, reason?: string) => {
+    setLetters(list => list.map(one => (one.id === selectedId ? {...one, status, reason} : one)));
+    if (status === 'new') {
+      setShow('new');
       return;
     }
-    const next = {...merged, [groupId]: merged[groupId] !== true};
-    const nextQueue = deriveQueue(next);
-    const nextTotal = nextQueue.reduce((sum, entry) => sum + entry.allocSec, 0);
-    const nextOver = nextTotal - BLOCK_SEC;
-    const budgetWord =
-      nextOver > 0
-        ? `over by ${fmtMinSec(nextOver)}`
-        : nextOver === 0
-          ? 'exactly at budget'
-          : `${fmtMinSec(-nextOver)} spare`;
-    setMerged(next);
-    // A removed member's expanded row must not leave a dangling detail id.
-    if (
-      expandedKey !== null &&
-      nextQueue.every(entry => entry.key !== expandedKey)
-    ) {
-      setExpandedKey(null);
-    }
-    setAnnouncement(
-      next[groupId] === true
-        ? `Merged “${group.title}” — ${nextQueue.length} queue entries, ${fmtMinSec(nextTotal)} requested, ${budgetWord}.`
-        : `Unmerged “${group.title}” — ${nextQueue.length} queue entries, ${fmtMinSec(nextTotal)} requested, ${budgetWord}.`,
-    );
+    // Move on to the next unread letter for this item.
+    const waiting = mine.filter(one => one.status === 'new');
+    const at = waiting.findIndex(one => one.id === selectedId);
+    const next = waiting[at + 1] ?? waiting.find(one => one.id !== selectedId);
+    if (next) setSelectedId(next.id);
+    if (!next || !hasEnd) setIsOpen(false);
+  };
+  const hide = (keys: string[], isHidden: boolean) => {
+    setHidden(all => {
+      const next = new Set(all);
+      for (const key of keys) {
+        if (isHidden) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
   };
 
-  const handleToggleCluster = (clusterId: string) => {
-    const next = activeCluster === clusterId ? null : clusterId;
-    setActiveCluster(next);
-    const cluster = CLUSTER_BY_ID.get(clusterId);
-    setAnnouncement(
-      next === null
-        ? 'Cluster filter cleared — showing the full queue.'
-        : `Filtering the queue to “${cluster?.label ?? clusterId}”.`,
-    );
-  };
-
-  const handleToggleExpand = (key: string) => {
-    setExpandedKey(prev => (prev === key ? null : key));
-  };
-
-  const handleToggleCheckIn = (speakerId: string) => {
-    const current = effectiveCheckIn(speakerId);
-    if (current === 'remote') {
-      return;
-    }
-    const next: CheckIn = current === 'checked-in' ? 'not-arrived' : 'checked-in';
-    setCheckInOverrides(prev => ({...prev, [speakerId]: next}));
-    const speaker = SPEAKER_BY_ID.get(speakerId);
-    setAnnouncement(
-      next === 'checked-in'
-        ? `${speaker?.name} checked in at the podium desk.`
-        : `${speaker?.name} marked not arrived.`,
-    );
-  };
-
-  const handleReset = () => {
-    setMerged({});
-    setActiveCluster(null);
-    setExpandedKey(null);
-    setCheckInOverrides({});
-    setAnnouncement('Console reset to the docket as filed.');
-  };
-
-  const handlePublish = () => {
-    setAnnouncement(
-      `Speaker order published to the chamber display — ${queue.length} entries, ${fmtMinSec(totalSec)} total.`,
-    );
-  };
-
-  // ---- topbar ---------------------------------------------------------------
-  const publishButton = (
-    <Button
-      label="Publish speaker order"
-      variant="primary"
-      size="sm"
-      icon={<Icon icon={MegaphoneIcon} size="sm" color="inherit" />}
-      isDisabled={overSec > 0}
-      onClick={handlePublish}
+  const reader = (
+    <Reader
+      key={selectedId}
+      letter={letter}
+      hidden={hidden}
+      onBack={hasEnd ? undefined : () => setIsOpen(false)}
+      onHide={hide}
+      onSide={side => setLetters(list => list.map(one => (one.id === selectedId ? {...one, side} : one)))}
+      onDecide={decide}
     />
   );
 
-  const header = (
-    <LayoutHeader>
-      <div className={`${SCOPE} topbar`}>
-        <span className="brandMark">
-          <BrandMark />
-        </span>
-        <div className="titleBlock">
-          <p className="eyebrow">Podium · Clerk console</p>
-          <h1 className="pageTitle">Item 7B — 400 Larch Street rezoning (RM-2 → MX-3)</h1>
-          <div className="titleMeta">
-            <span>Alder Glen Planning Commission · Jul 14, 2026</span>
-            <Badge label="Docket 2026-118" variant="neutral" />
-            <Badge label="Comment window closed" variant="success" />
-            <span style={{display: 'inline-flex', alignItems: 'center', gap: 4}}>
-              <Icon icon={CircleDotIcon} size="xsm" color="inherit" />
-              65 written comments on file
-            </span>
-          </div>
-        </div>
-        <div className="topbarActions">
-          <Button
-            label="Reset"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={RotateCcwIcon} size="sm" />}
-            onClick={handleReset}
-          />
-          {overSec > 0 ? (
-            <Tooltip
-              content={`Trim ${fmtMinSec(overSec)} to publish — merge a duplicate group or the chair must extend the block`}>
-              <span>{publishButton}</span>
-            </Tooltip>
-          ) : (
-            publishButton
-          )}
-        </div>
-      </div>
-    </LayoutHeader>
-  );
-
-  // ---- budget strip -----------------------------------------------------------
-  const budgetChip =
-    overSec > 0 ? (
-      <span className="statChip isOver">
-        Over by <strong>{fmtMinSec(overSec)}</strong>
-      </span>
-    ) : overSec === 0 ? (
-      <span className="statChip isEven">
-        <strong>At budget</strong> — 0:00 spare
-      </span>
-    ) : (
-      <span className="statChip isSpare">
-        <strong>{fmtMinSec(-overSec)}</strong> spare
-      </span>
-    );
-
-  const budgetStrip = (
-    <section className="budgetStrip" aria-label="Public comment time budget">
-      <div className="budgetBarBlock">
-        <div className="budgetLegend">
-          <span>
-            Requested <strong>{fmtMinSec(totalSec)}</strong> of the 30:00 block
-          </span>
-          <span>· gavel 6:30 PM</span>
-        </div>
-        <div className="budgetTrack">
-          <span className="budgetFill" style={{width: `${fillPct}%`}} />
-          {overflowPct > 0 && (
-            <span
-              className="budgetOverflow"
-              style={{insetInlineStart: `${blockPct}%`, width: `${overflowPct}%`}}
-            />
-          )}
-          {overSec > 0 && (
-            <span className="budgetBlockTick" style={{insetInlineStart: `${blockPct}%`}} />
-          )}
-        </div>
-        <div className="budgetScale">
-          <span>0:00</span>
-          {overSec > 0 && <span>30:00 block ↑</span>}
-          <span>{fmtMinSec(scaleSec)}</span>
-        </div>
-      </div>
-      <div className="budgetStats">
-        <span className="statChip">
-          <Icon icon={UsersIcon} size="xsm" color="inherit" />
-          <strong>{queue.length}</strong> in queue
-        </span>
-        <span className="statChip">
-          <Icon icon={UserCheckIcon} size="xsm" color="inherit" />
-          <strong>{arrivedCount}</strong> arrived · <strong>{remoteCount}</strong> remote
-        </span>
-        {budgetChip}
-        <span className="statChip">
-          Ends ~<strong>{fmtClock(projectedEndMin)}</strong>
-        </span>
-      </div>
-    </section>
-  );
-
-  // ---- columns ------------------------------------------------------------------
-  const clusterCol = (
-    <section className="col clusterCol" aria-label="Topic clusters">
-      <div className="colHeader">
-        <h2 className="colTitle">Topic clusters</h2>
-        <span className="colCount">65 comments</span>
-      </div>
-      <div className="colScroll">
-        <div className="clusterList">
-          {CLUSTERS.map(cluster => (
-            <ClusterRow
-              key={cluster.id}
-              cluster={cluster}
-              entryCount={clusterEntryCount(cluster, merged)}
-              isActive={activeCluster === cluster.id}
-              onToggle={handleToggleCluster}
-            />
-          ))}
-        </div>
-        <p className="clusterFootnote">
-          Clustered by the clerk’s similarity model (Podium v3.2). Counts are docket entries —
-          merging a form letter collapses its signatories to one entry while keeping every name
-          on the public record.
-        </p>
-      </div>
-    </section>
-  );
-
-  const queueCol = (
-    <section className="col queueCol" aria-label="Speaker queue">
-      <div className="colHeader">
-        <h2 className="colTitle">Speaker queue</h2>
-        {activeClusterMeta !== undefined && (
-          <span className="filterPill">
-            {activeClusterMeta.label}
-            <button
-              type="button"
-              aria-label={`Clear the ${activeClusterMeta.label} filter`}
-              onClick={() => handleToggleCluster(activeClusterMeta.id)}>
-              ×
-            </button>
-          </span>
-        )}
-        <span className="colCount">
-          {visible.length} of {queue.length} · {fmtMinSec(totalSec)}
-        </span>
-      </div>
-      <div className="colScroll">
-        {visible.length === 0 ? (
-          <p className="queueEmpty">
-            No speakers signed up under this topic — its written comments are still on the
-            docket and will be entered into the record by the clerk.
-          </p>
-        ) : (
-          <ul className="queueList">
-            {visible.map(({entry, position}) => (
-              <QueueRowItem
-                key={entry.key}
-                entry={entry}
-                position={position}
-                checkIn={effectiveCheckIn(entry.speaker.id)}
-                isExpanded={expandedKey === entry.key}
-                onToggleExpand={handleToggleExpand}
-                onToggleCheckIn={handleToggleCheckIn}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
-  );
-
-  const dupCol = (
-    <section className="col dupCol" aria-label="Duplicate comment stack">
-      <div className="colHeader">
-        <h2 className="colTitle">Duplicate stack</h2>
-        <span className="colCount">{DUP_GROUPS.length} form-letter groups</span>
-      </div>
-      <div className="colScroll">
-        <div className="dupList">
-          {DUP_GROUPS.map(group => (
-            <DupGroupCard
-              key={group.id}
-              group={group}
-              isMerged={merged[group.id] === true}
-              isDimmed={activeCluster !== null && group.clusterId !== activeCluster}
-              onToggleMerge={handleToggleMerge}
-            />
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-
-  // ---- frame ----------------------------------------------------------------------
   return (
-    <div style={{height: '100dvh', width: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className={`${SCOPE} shell`}>
-              <div aria-live="polite" className={`${SCOPE} srOnly`}>
-                {announcement}
-              </div>
-              {budgetStrip}
-              <div className="grid">
-                {clusterCol}
-                {queueCol}
-                {dupCol}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Logo />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Tuesday’s hearing
+                </Heading>
+                <span {...stylex.props(s.note)} aria-live="polite">
+                  {left === 0 ? 'Every letter is read' : `${left} letters to read`}
+                </span>
               </div>
             </div>
+          </LayoutHeader>
+        }
+        start={
+          isPhone ? undefined : (
+            <LayoutPanel hasDivider width={300} padding={0} label="Docket">
+              <Heading level={2} xstyle={s.docketTitle}>
+                On the docket
+              </Heading>
+              <ul {...stylex.props(s.docket)}>
+                {DOCKET.map(one => {
+                  const all = letters.filter(two => two.item === one.id);
+                  const waiting = all.filter(two => two.status === 'new').length;
+                  return (
+                    <li key={one.id}>
+                      <button type="button" aria-current={one.id === itemId} onClick={() => pickItem(one.id)} {...stylex.props(s.docketRow, one.id === itemId && s.docketOn)}>
+                        <span {...stylex.props(s.docketNumber)}>{one.number}</span>
+                        <span>
+                          <span {...stylex.props(s.strong)}>{one.name}</span>
+                          <span {...stylex.props(s.lean)} aria-hidden="true">
+                            {SIDES.map(side => (
+                              <span key={side.id} {...stylex.props(s.leanPart, s.leanGrow(tallyOf(all, side.id, isOnce)), s.fill(`var(--${side.id})`))} />
+                            ))}
+                          </span>
+                          <span {...stylex.props(s.note)}>{waiting === 0 ? 'All read' : `${waiting} to read`}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Letters">
+            {!hasEnd && isOpen ? (
+              reader
+            ) : (
+              <div {...stylex.props(s.item)}>
+                {isPhone && (
+                  <div {...stylex.props(s.pick)}>
+                    <Selector label="Docket item" isLabelHidden value={itemId} onChange={pickItem} options={DOCKET.map(one => ({value: one.id, label: `${one.number}. ${one.name}`}))} />
+                  </div>
+                )}
+                <Heading level={2} xstyle={s.itemTitle}>
+                  {item.name}
+                </Heading>
+                <p {...stylex.props(s.about)}>{item.about}</p>
+                <Dots letters={mine} isOnce={isOnce} selectedId={hasEnd ? selectedId : ''} onSelect={open} />
+                {hasCopies && (
+                  <div {...stylex.props(s.once)}>
+                    <Switch label="Count form letters once" value={isOnce} onChange={setIsOnce} />
+                  </div>
+                )}
+                <div {...stylex.props(s.filter)}>
+                  <SegmentedControl label="Show letters" value={show} onChange={next => setShow(next as Status)} layout="fill">
+                    <SegmentedControlItem value="new" label={`To read ${countOf('new')}`} />
+                    <SegmentedControlItem value="public" label={`Public ${countOf('public')}`} />
+                    <SegmentedControlItem value="held" label={`Held ${countOf('held')}`} />
+                  </SegmentedControl>
+                </div>
+                {shown.length === 0 && <EmptyState title={EMPTY[show]} />}
+                <ul {...stylex.props(s.letters)}>
+                  {shown.map(one => {
+                    const open = piecesOf(one).filter(piece => piece.detail && !hidden.has(piece.key));
+                    const isOn = hasEnd && one.id === selectedId;
+                    return (
+                      <li key={one.id}>
+                        <button type="button" aria-current={isOn} onClick={() => {
+                          setSelectedId(one.id);
+                          setIsOpen(true);
+                        }} {...stylex.props(s.row, isOn && s.docketOn)}>
+                          <span {...stylex.props(s.strong)}>{one.from}</span>
+                          <span {...stylex.props(s.rowSide, s.sideColor(`var(--${one.side})`))}>{wordOf(one.side)}</span>
+                          <span {...stylex.props(s.peek)}>{plain(one)}</span>
+                          {(one.signers || (open.length > 0 && one.status === 'new')) && (
+                            <span {...stylex.props(s.marks)}>
+                              {one.signers && (
+                                <span {...stylex.props(s.stack)}>
+                                  <StackGlyph />
+                                  {one.signers.length} copies
+                                </span>
+                              )}
+                              {open.length > 0 && one.status === 'new' && <span {...stylex.props(s.flagWord)}>{open.length === 1 ? DETAIL_WORDS[open[0].detail!] : `${open.length} private details`}</span>}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
           </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={460} padding={0} label="Letter">
+              {reader}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>

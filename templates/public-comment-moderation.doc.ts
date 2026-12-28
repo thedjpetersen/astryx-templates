@@ -4,17 +4,9 @@ const template = {
   type: 'page',
   name: 'Public Comment Moderation',
   description:
-    'Podium — a city-clerk console for running the public-comment block of a council hearing. A time-budget strip with an over-budget hatched allocation bar sits over a topic-cluster filter panel (sentiment split bars), a positioned speaker queue with per-speaker time-allocation bars and expandable comment excerpts, and a duplicate form-letter stack. Merging a duplicate group collapses its members into one spokesperson slot: queue positions renumber, cluster counts collapse, the requested-time total and projected end time re-derive, and the budget-gated publish action unlocks.',
+    'City clerk’s desk for letters before a hearing: a docket with how people lean on each item, a dot for every letter by side, and a reader that marks private details. Form letters arrive as one row and can be counted once, which changes the tally in place. Phone numbers and emails must be blacked out before publishing; holding a letter asks for a reason.',
   category: 'Civic - Public Comment Moderation',
-  componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Badge',
-    'Button',
-    'Icon',
-    'Tooltip',
-  ],
+  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'LayoutPanel', 'Heading', 'Button', 'SegmentedControl', 'Selector', 'Switch', 'EmptyState', 'Icon'],
 } satisfies AstryxPageTemplate;
 
 export default template;

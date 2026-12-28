@@ -3,1646 +3,733 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Handraise day-of operations
- *   roster for the fictional Alder Creek River Festival, Saturday June 20,
- *   2026. Four arrival waves (Setup 6:30 AM, Gates 9:00 AM, Peak 1:00 PM,
- *   Teardown 5:30 PM) carrying 13 role slots that need 35 volunteers in
- *   total: Setup 3+2+2=7, Gates 4+2+3=9, Peak 3+2+4+2=11, Teardown 4+3+1=8;
- *   7+9+11+8 = 35 ✓. Thirty named volunteers: 21 pre-assigned (2+2+1 in
- *   Setup, 4+2+1 in Gates, 0+1+3+1 in Peak, 2+1+1 in Teardown = 21 ✓) and 9
- *   in the unassigned pool (21+9 = 30 ✓), so the initial readiness meter
- *   reads 21/35 = 60%. One pre-seeded training-gap override (Theo Marsh on
- *   the Main stage crowd line without CRWD) backs the "1 training gap"
- *   header stat. Five-badge training vocabulary (LIFT, FA, TIPS, CRWD, YSC)
- *   as a meta table. No clock reads, no randomness, no timers, no network
- *   assets — all times are fixed strings.
- * @output Handraise — Volunteer Roster: a community-event staffing board.
- *   A brand header (raised-hand brand mark, event title + date chip, derived
- *   stat cluster: readiness ring 21/35, pool count, training gaps, fully
- *   staffed roles) over a 44px assignment hint bar (aria-live status +
- *   active-volunteer chip + cancel), then the working frame: a horizontal
- *   board of four 248px arrival-wave columns — each wave header carries a
- *   44px coverage ring, time range, and headcount, and stacks role cards
- *   showing a 40px per-role coverage ring, required-training chip, 32px
- *   assignee chips (with unassign X and GAP flag), and an "Assign here"
- *   drop target — beside a fixed 304px volunteer-pool rail of 60px rows
- *   (name, training badge chips, W1–W4 availability dots) filtered by a
- *   wave chip row. Signature move: arm a pool volunteer, then click a
- *   role's assign target — the pool row leaves the rail, the role ring and
- *   the wave ring fill by one slot, the header readiness ring re-derives,
- *   and every surface that shows the count moves in the same render;
- *   unavailable waves refuse with a reason, a missing required training
- *   warns first ("click again to override") and records a GAP chip that
- *   bumps the header gap stat when overridden.
- * @position Page template; emitted by `astryx template
- *   community-event-volunteer-roster`
+ * Community Event Volunteer Roster: festival day, seen as stations and hours.
  *
- * Frame: root 100dvh div (scope class tpl-community-event-volunteer-roster)
- *   wrapping Layout height="fill". LayoutHeader owns the brand + stat
- *   cluster. LayoutContent padding 0 hosts: the 44px hint bar, then a CSS
- *   grid `minmax(0, 1fr) 304px` — left cell is the wave board (its own
- *   horizontal scroll; columns never squeeze below 248px), right cell is
- *   the pool rail (its own vertical scroll). No page-level scroll; each
- *   region scrolls itself.
+ * Frame: LayoutHeader (mark, event, text everyone late) | LayoutContent: people
+ * needed by the half hour, then one row per station with its shifts drawn to
+ * scale and every seat shown as a face | LayoutPanel end 384: the chosen shift.
+ *
+ * A seat is one person: here, on the way, late, or open. Checking someone in,
+ * marking a no-show, or getting a yes from a stand-in changes the seat, the
+ * station bar, the hourly chart and the header together.
  *
  * Responsive contract:
- * - ~1045px (inline demo stage): default layout fits by design — 304px rail
- *   + ~725px board shows 2.8 wave columns with an honest horizontal scroll
- *   (subtraction, not squeeze); nothing depends on a media query firing.
- * - <=760px (full-screen phones / 390px embed): the grid stacks to one
- *   column — the pool rail becomes a full-width section capped at 320px of
- *   its own scroll ABOVE the board, and wave columns snap-scroll at 84vw.
- * - <=460px: header stat chips wrap to a second row; the readiness ring
- *   keeps its size; hint bar text truncates before controls do.
+ * - >=1100px: chart and shift side by side.
+ * - <1100px: tapping a shift opens it as its own page, with Back.
+ * - <640px: station names sit above their rows and shifts show a count.
  *
- * Container policy (staffing-board archetype): frame-first — rails, columns
- *   and dense rows. Role cards are working containers (ring + chips +
- *   target), not marketing cards; the pool is rows, not tiles.
+ * Container policy: rows on an hour grid; only shifts are boxes.
  *
- * Color policy: token chrome throughout. ONE quarantined brand accent —
- *   Handraise sunflower. Spec hex #F5B800 is ~1.6:1 on white so it never
- *   renders as text; the text-safe pair is light-dark(#854D0E, #FACC15)
- *   (#854D0E on #FFFFFF ≈ 7.0:1; #FACC15 on ~#1C1C1E ≈ 10.9:1) and the
- *   graphic fill pair is light-dark(#A16207, #FACC15) (#A16207 vs #FFFFFF ≈
- *   4.6:1 — clears the 3:1 graphic floor). State pairs, each with math at
- *   the declaration: staffed green light-dark(#15803D, #4ADE80), gap/refuse
- *   red light-dark(#B91C1C, #F87171). The bare --color-text token does not
- *   exist and is never referenced — text tokens are
- *   --color-text-primary/-secondary.
+ * Color policy: tokens plus river teal. Orange is only for a missing person,
+ * and always comes with an empty seat, a glyph or words.
  *
- * Density grid (repeated verbatim in the CSS): hint bar 44 ·
- *   wave column 248 (gap 12) · wave header 64 with a 44px ring · role ring
- *   40 · assignee chip 32 · assign target 40 · pool rail 304 · pool row 60
- *   · training chip 20 · wave dot 18 · every interactive target ≥40px on
- *   its long axis (unassign X is 24px inside a 32px row with merged-row
- *   spacing) · tabular-nums on every count and time column.
- *
- * Fixture policy: one state owner (the page component) holds
- *   assignments/armed/warning; coverage per role, per wave, the readiness
- *   ring, the pool, and the gap stat are all derived from the same
- *   assignment list in render — nothing is stored twice, so every surface
- *   moves together on assign/unassign/override.
+ * Fixture policy: fixed people, frozen at 10:40 AM; replies are scripted.
  */
 
-import {useMemo, useState} from 'react';
+import {useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  AlertTriangleIcon,
-  CheckCircle2Icon,
-  UserCheckIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {ArrowLeftIcon, MessageCircleIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= PEOPLE =============
 
-// THE quarantined brand accent (Handraise sunflower). Spec #F5B800 on white
-// is ~1.6:1, never rendered. Text-safe pair: #854D0E on #FFFFFF ≈ 7.0:1;
-// #FACC15 on the dark surface (~#1C1C1E) ≈ 10.9:1.
-const BRAND_TEXT = 'light-dark(#854D0E, #FACC15)';
-// Graphic fill (rings, active outlines, armed row): #A16207 vs #FFFFFF ≈
-// 4.6:1; #FACC15 vs ~#1C1C1E ≈ 10.9:1 — both clear the 3:1 graphic floor.
-const BRAND_FILL = 'light-dark(#A16207, #FACC15)';
-// Text/glyphs over a BRAND_FILL surface: #FFFFFF on #A16207 ≈ 4.6:1;
-// #422006 on #FACC15 ≈ 9.5:1 (white on #FACC15 would fail at ~1.2:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #422006)';
-// Brand wash behind chips/armed rows; overlaid text stays BRAND_TEXT:
-// #854D0E on rgba(161,98,7,.12)-over-white (≈ #F1E6D4) ≈ 6.1:1;
-// #FACC15 on rgba(250,204,21,.14)-over-#1C1C1E ≈ 9.6:1.
-const BRAND_TINT =
-  'light-dark(rgba(161, 98, 7, 0.12), rgba(250, 204, 21, 0.14))';
-// Staffed/complete green: #15803D on #FFFFFF ≈ 4.7:1; #4ADE80 on ~#1C1C1E
-// ≈ 9.0:1.
-const OK_HUE = 'light-dark(#15803D, #4ADE80)';
-const OK_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-// Refusal / zero-coverage red: #B91C1C on #FFFFFF ≈ 5.9:1; #F87171 on
-// ~#1C1C1E ≈ 6.6:1.
-const GAP_HUE = 'light-dark(#B91C1C, #F87171)';
-const GAP_TINT =
-  'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.14))';
+type Skill = 'first aid' | 'driving' | 'food safety';
 
-const SCOPE = 'tpl-community-event-volunteer-roster';
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — every selector prefixed with the scope class. Density grid
-// (verbatim): hint bar 44 · wave column 248 (gap 12) · wave header 64 /
-// 44px ring · role ring 40 · assignee chip 32 · assign target 40 · pool
-// rail 304 · pool row 60 · training chip 20 · wave dot 18.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.${SCOPE} button:disabled { cursor: default; }
-.${SCOPE} button:focus-visible,
-.${SCOPE} a:focus-visible {
-  outline: 2px solid ${BRAND_FILL};
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.${SCOPE} .cevr-num { font-variant-numeric: tabular-nums; }
-
-/* ---- Header chrome ---- */
-.${SCOPE} .cevr-brandmark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: ${BRAND_FILL};
-  color: ${BRAND_ON};
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.${SCOPE} .cevr-stats {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-  row-gap: var(--spacing-1);
-  justify-content: flex-end;
-}
-.${SCOPE} .cevr-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding-inline: 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-stat--gap { border-color: ${GAP_HUE}; background: ${GAP_TINT}; }
-.${SCOPE} .cevr-stat--ok { border-color: ${OK_HUE}; background: ${OK_TINT}; }
-
-/* ---- Hint bar (44px, above the working frame) ---- */
-.${SCOPE} .cevr-hintbar {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  padding-inline: var(--spacing-3);
-  padding-block: 4px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-}
-.${SCOPE} .cevr-hintbar--armed { background: ${BRAND_TINT}; }
-.${SCOPE} .cevr-hintbar--refused { background: ${GAP_TINT}; }
-.${SCOPE} .cevr-hint-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--color-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-hint-text strong { font-weight: 600; }
-
-/* ---- Working frame: board | 304px pool rail ---- */
-.${SCOPE} .cevr-frame {
-  height: 100%;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 304px;
-}
-.${SCOPE} .cevr-body {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .cevr-board {
-  min-width: 0;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  display: flex;
-  gap: 12px;
-  padding: var(--spacing-3);
-  align-items: stretch;
+interface Person {
+  id: string;
+  name: string;
+  skills: Skill[];
+  /** Hours of the day they said they could help. */
+  free: [number, number];
+  /** What they answer to a text, or null when they don't. */
+  reply: string | null;
+  /** Whether that answer is a yes. */
+  isYes: boolean;
 }
 
-/* ---- Wave columns (248px fixed; own vertical scroll) ---- */
-.${SCOPE} .cevr-wave {
-  width: 248px;
-  flex: 0 0 248px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 10px);
-  background: var(--color-background-body);
-}
-.${SCOPE} .cevr-wave-head {
-  min-height: 64px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-inline: 12px;
-  padding-block: 8px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .cevr-wave-title {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .cevr-wave-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .cevr-wave-time {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-wave-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px;
+function person(id: string, name: string, free: [number, number], skills: Skill[] = [], reply: string | null = 'Yes! On my way.', isYes = true): Person {
+  return {id, name, skills, free, reply, isYes};
 }
 
-/* ---- Role cards ---- */
-.${SCOPE} .cevr-role {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--color-background-muted);
-}
-.${SCOPE} .cevr-role--eligible { border-color: ${BRAND_FILL}; }
-.${SCOPE} .cevr-role--refused {
-  border-color: ${GAP_HUE};
-  background: ${GAP_TINT};
-}
-.${SCOPE} .cevr-role-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.${SCOPE} .cevr-role-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  line-height: 1.25;
-}
-.${SCOPE} .cevr-req {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding-inline: 6px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  align-self: flex-start;
-}
-.${SCOPE} .cevr-req--missing {
-  border-color: ${GAP_HUE};
-  color: ${GAP_HUE};
-  background: ${GAP_TINT};
-}
-.${SCOPE} .cevr-assignees {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.${SCOPE} .cevr-assignee {
-  height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-inline: 8px;
-  border-radius: 6px;
-  background: var(--color-background-body);
-  border: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .cevr-assignee-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--color-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-gapchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 18px;
-  padding-inline: 5px;
-  border-radius: 999px;
-  background: ${BRAND_TINT};
-  color: ${BRAND_TEXT};
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-unassign {
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  color: var(--color-text-secondary);
-}
-@media (hover: hover) {
-  .${SCOPE} .cevr-unassign:hover {
-    background: ${GAP_TINT};
-    color: ${GAP_HUE};
-  }
-}
-.${SCOPE} .cevr-target {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px dashed var(--color-border);
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-.${SCOPE} .cevr-target--eligible {
-  border-color: ${BRAND_FILL};
-  border-style: solid;
-  color: ${BRAND_TEXT};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .cevr-target--full {
-  border-style: solid;
-  border-color: ${OK_HUE};
-  color: ${OK_HUE};
-  background: ${OK_TINT};
-}
-@media (hover: hover) {
-  .${SCOPE} .cevr-target--eligible:hover {
-    background: ${BRAND_FILL};
-    color: ${BRAND_ON};
-  }
+const PEOPLE: Person[] = [
+  person('ana', 'Ana Beltrán', [8, 14]),
+  person('theo', 'Theo Marsh', [8, 16], [], 'Bus is stuck, there by 11.'),
+  person('priya', 'Priya Nair', [8, 20], ['first aid']),
+  person('sam', 'Sam Whitlock', [8, 12]),
+  person('renata', 'Renata Cruz', [8, 16], ['driving']),
+  person('owen', 'Owen Faulkner', [8, 20], ['driving']),
+  person('mei', 'Mei Tanaka', [9, 18], ['first aid']),
+  person('ibrahim', 'Ibrahim Diallo', [10, 20]),
+  person('joy', 'Joy Adeyemi', [10, 16], [], null, false),
+  person('luca', 'Luca Romano', [10, 16]),
+  person('nora', 'Nora Lindqvist', [9, 14]),
+  person('dev', 'Dev Chaudhary', [9, 20], [], 'Parking now, 5 minutes.'),
+  person('hank', 'Hank Osei', [8, 15], ['driving']),
+  person('wren', 'Wren Castillo', [11, 20]),
+  person('fatima', 'Fatima Zahra', [11, 20]),
+  person('gus', 'Gus Pereira', [11, 20]),
+  person('lily', 'Lily Park', [11, 16]),
+  person('marco', 'Marco Bellini', [12, 20]),
+  person('edith', 'Edith Romero', [12, 17]),
+  person('kai', 'Kai Nakamura', [12, 20]),
+  person('tess', 'Tess Oduya', [12, 20]),
+  person('jonah', 'Jonah Weiss', [13, 20], ['first aid']),
+  person('amara', 'Amara Singh', [13, 20], ['first aid']),
+  person('ruth', 'Ruth Campbell', [13, 18]),
+  person('pablo', 'Pablo Reyes', [14, 20], ['driving']),
+  person('ingrid', 'Ingrid Moe', [15, 20]),
+  person('cole', 'Cole Barnett', [15, 20], ['driving']),
+  person('yara', 'Yara Haddad', [15, 20]),
+  person('felix', 'Felix Braun', [16, 20]),
+  person('dana', 'Dana Kowalski', [16, 20]),
+  person('omar', 'Omar Farouk', [9, 17], [], 'Sure, I’m by the river already.'),
+  person('bea', 'Bea Thornton', [10, 18], [], 'Sorry, I’m with my kids until 1.', false),
+  person('stan', 'Stan Novak', [8, 20], ['driving'], 'Yes, give me 15 minutes.'),
+  person('lucia', 'Lucía Fuentes', [9, 20], ['first aid'], 'Yes, heading over.'),
+  person('grace', 'Grace Liu', [10, 20], [], 'Happy to help!'),
+  person('miles', 'Miles Avery', [12, 20], ['first aid'], 'Yes, see you there.'),
+  person('nils', 'Nils Eriksen', [14, 20]),
+  person('sofia', 'Sofia Marchetti', [14, 20]),
+];
+
+const byId = new Map(PEOPLE.map(one => [one.id, one]));
+
+// ============= SHIFTS =============
+
+const NOW = 10 + 40 / 60;
+const OPEN = 8;
+const CLOSE = 20;
+
+type State = 'here' | 'coming' | 'late' | 'texted' | 'onway';
+
+interface Seat {
+  who: string | null;
+  state: State;
 }
 
-/* ---- Pool rail (304px) ---- */
-.${SCOPE} .cevr-pool {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-left: var(--border-width) solid var(--color-border);
-  background: var(--color-background-body);
-}
-.${SCOPE} .cevr-pool-head {
-  padding: var(--spacing-3);
-  padding-bottom: var(--spacing-2);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .cevr-pool-filters {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.${SCOPE} .cevr-filter {
-  height: 28px;
-  padding-inline: 10px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .cevr-filter[aria-pressed='true'] {
-  background: ${BRAND_FILL};
-  border-color: ${BRAND_FILL};
-  color: ${BRAND_ON};
-}
-.${SCOPE} .cevr-pool-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .cevr-pool-row {
-  min-height: 60px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-inline: var(--spacing-3);
-  padding-block: 8px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-@media (hover: hover) {
-  .${SCOPE} .cevr-pool-row:hover { background: var(--color-background-muted); }
-}
-.${SCOPE} .cevr-pool-row[aria-pressed='true'] {
-  background: ${BRAND_TINT};
-  box-shadow: inset 3px 0 0 ${BRAND_FILL};
-}
-.${SCOPE} .cevr-pool-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.${SCOPE} .cevr-pool-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-badges {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.${SCOPE} .cevr-training {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding-inline: 6px;
-  border-radius: 4px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  border: var(--border-width) solid var(--color-border);
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .cevr-training--none {
-  border-style: dashed;
-  font-weight: 400;
-  letter-spacing: 0;
-  font-size: 10px;
-}
-.${SCOPE} .cevr-dots { display: flex; gap: 3px; flex-shrink: 0; }
-.${SCOPE} .cevr-dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 8px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  border: var(--border-width) solid var(--color-border);
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .cevr-dot--on {
-  background: ${BRAND_TINT};
-  border-color: ${BRAND_FILL};
-  color: ${BRAND_TEXT};
-}
-.${SCOPE} .cevr-refusal {
-  font-size: 12px;
-  line-height: 1.35;
-  color: ${GAP_HUE};
-}
-.${SCOPE} .cevr-pool-empty {
-  padding: var(--spacing-5) var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
+interface Shift {
+  id: string;
+  from: number;
+  to: number;
+  seats: Seat[];
 }
 
-/* ---- Rings share one SVG anatomy; sizes 44 (wave) / 40 (role) ---- */
-.${SCOPE} .cevr-ring { flex-shrink: 0; display: inline-flex; }
-.${SCOPE} .cevr-ring-label {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
+interface Station {
+  id: string;
+  name: string;
+  spot: string;
+  skill?: Skill;
+  shifts: Shift[];
 }
 
-/* ---- Responsive: stack the rail above the board on small screens ---- */
-@media (max-width: 760px) {
-  .${SCOPE} .cevr-frame {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .${SCOPE} .cevr-pool {
-    order: -1;
-    border-left: none;
-    border-bottom: var(--border-width) solid var(--color-border);
-    max-height: 320px;
-  }
-  .${SCOPE} .cevr-board { scroll-snap-type: x mandatory; }
-  .${SCOPE} .cevr-wave {
-    width: 84vw;
-    flex: 0 0 84vw;
-    scroll-snap-align: start;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .cevr-target { transition: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// DOMAIN VOCABULARY — trainings meta table (badge codes referenced by both
-// role requirements and volunteer credentials, so mismatch checks never
-// compare loose strings).
-// ---------------------------------------------------------------------------
-
-type TrainingId = 'lift' | 'firstaid' | 'alcohol' | 'crowd' | 'youth';
-
-interface TrainingMeta {
-  id: TrainingId;
-  code: string; // badge chip text
-  label: string; // tooltip / aria text
+/** "ana+" is here, "theo!" is late, "wren" is coming and "" is an open seat. */
+function shift(id: string, from: number, to: number, crew: string[]): Shift {
+  return {
+    id,
+    from,
+    to,
+    seats: crew.map(word => {
+      const who = word.replace(/[+!]/, '') || null;
+      return {who, state: word.endsWith('+') ? 'here' : word.endsWith('!') ? 'late' : 'coming'};
+    }),
+  };
 }
 
-const TRAININGS: Record<TrainingId, TrainingMeta> = {
-  lift: {id: 'lift', code: 'LIFT', label: 'Lift & rigging certification'},
-  firstaid: {id: 'firstaid', code: 'FA', label: 'First aid / CPR'},
-  alcohol: {id: 'alcohol', code: 'TIPS', label: 'Alcohol service (TIPS)'},
-  crowd: {id: 'crowd', code: 'CRWD', label: 'Crowd management'},
-  youth: {id: 'youth', code: 'YSC', label: 'Youth safety clearance'},
+const STATIONS: Station[] = [
+  {
+    id: 'gate',
+    name: 'Front gate',
+    spot: 'Alder Street arch',
+    shifts: [shift('gate-1', 8, 12, ['ana+', 'sam+', 'theo!', '']), shift('gate-2', 12, 16, ['marco', 'edith', 'kai', 'tess']), shift('gate-3', 16, 20, ['felix', 'dana', ''])],
+  },
+  {
+    id: 'aid',
+    name: 'First aid',
+    spot: 'White tent by the bridge',
+    skill: 'first aid',
+    shifts: [shift('aid-1', 9, 14, ['priya+', 'mei+']), shift('aid-2', 14, 20, ['jonah', 'amara'])],
+  },
+  {
+    id: 'kids',
+    name: 'Craft tent',
+    spot: 'Under the big oak',
+    shifts: [shift('kids-1', 10, 13, ['ibrahim+', 'joy!', 'luca+']), shift('kids-2', 13, 16, ['ruth', 'lily', ''])],
+  },
+  {
+    id: 'water',
+    name: 'Water and shade',
+    spot: 'South lawn',
+    shifts: [shift('water-1', 9, 13, ['nora+', 'dev!']), shift('water-2', 13, 17, ['ibrahim', 'omar', ''])],
+  },
+  {
+    id: 'stage',
+    name: 'River stage',
+    spot: 'Band entrance, west side',
+    shifts: [shift('stage-1', 11, 15, ['wren', '', 'gus', 'fatima']), shift('stage-2', 15, 20, ['ingrid', 'yara', 'nils', 'sofia', ''])],
+  },
+  {
+    id: 'parking',
+    name: 'Parking',
+    spot: 'Mill Road field',
+    skill: 'driving',
+    shifts: [shift('parking-1', 8, 12, ['renata+', 'owen+', 'hank+']), shift('parking-2', 12, 16, ['owen', 'hank']), shift('parking-3', 16, 20, ['pablo', 'cole'])],
+  },
+  {
+    id: 'bins',
+    name: 'Recycling',
+    spot: 'Behind the food trucks',
+    shifts: [shift('bins-1', 12, 16, ['dev', '']), shift('bins-2', 16, 20, ['kai', 'marco', 'tess'])],
+  },
+];
+
+const isRunning = (one: Shift) => one.from <= NOW && one.to > NOW;
+
+/** People who will be at their post, as far as anyone knows. */
+function covered(one: Shift): number {
+  return one.seats.filter(seat => seat.who && (seat.state === 'here' || seat.state === 'coming' || seat.state === 'onway')).length;
+}
+
+function hour(at: number): string {
+  const whole = Math.floor(at);
+  if (whole === 12 && at === 12) return 'noon';
+  return `${whole > 12 ? whole - 12 : whole}${at > whole ? `:${Math.round((at - whole) * 60)}` : ''} ${whole < 12 ? 'AM' : 'PM'}`;
+}
+
+function span(one: Shift): string {
+  return `${hour(one.from)} to ${hour(one.to)}`;
+}
+
+function firstName(name: string): string {
+  return name.split(' ')[0];
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B6670, #6FD0D8)',
+  '--color-text-accent': 'light-dark(#0B6670, #6FD0D8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06292D)',
+  '--color-accent-muted': 'light-dark(#E2F1F2, #16343A)',
+  '--color-background-body': 'light-dark(#FFFFFF, #101516)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #101516)',
+  '--color-text-secondary': 'light-dark(#566366, #A1AEB1)',
+  '--fest-grid': 'light-dark(#E6ECED, #1E2729)',
+  '--fest-block': 'light-dark(#E9F4F5, #172C31)',
+  '--fest-block-line': 'light-dark(#A9D0D4, #2F5960)',
+  '--fest-past': 'light-dark(rgba(86, 99, 102, 0.07), rgba(161, 174, 177, 0.06))',
+  '--fest-gap': 'light-dark(#C2410C, #FF9D6B)',
+  '--fest-gap-wash': 'light-dark(#FFF1E8, #3A2115)',
+  '--fest-here': 'light-dark(#157347, #62D495)',
+  '--fest-sun': 'light-dark(#FFC93C, #FFC93C)',
+  '--fest-seat': 'light-dark(#FFFFFF, #101516)',
+} as CSSProperties;
+
+const STACKED = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 639px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  fixed: {flexShrink: 0},
+  gapText: {color: 'var(--fest-gap)'},
+  hereText: {color: 'var(--fest-here)'},
+
+  // ---- chart ----
+  board: {position: 'relative', display: 'flex', flexDirection: 'column', minHeight: '100%', boxSizing: 'border-box', paddingInlineStart: {default: 24, [PHONE]: 16}, paddingInlineEnd: {default: 24, [PHONE]: 16}, paddingBlockEnd: 20},
+  line: {display: 'grid', gridTemplateColumns: {default: '148px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}},
+  hours: {position: 'sticky', insetBlockStart: 0, zIndex: 4, backgroundColor: 'var(--color-background-body)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  hoursTrack: {position: 'relative', height: 34},
+  hourMark: {position: 'absolute', insetBlockStart: 9, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  hourAt: (left: string) => ({insetInlineStart: left}),
+  odd: {display: {default: 'inline', [PHONE]: 'none'}},
+  hourMiddle: {transform: 'translateX(-50%)'},
+  hourLast: {transform: 'translateX(-100%)'},
+  nowTag: {position: 'absolute', insetBlockStart: 6, transform: 'translateX(-50%)', paddingInline: 8, paddingBlock: 2, borderRadius: 6, backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-body)', fontSize: 13, lineHeight: '19px', fontWeight: 600, whiteSpace: 'nowrap'},
+  rows: {position: 'relative', flexGrow: 1, display: 'flex', flexDirection: 'column'},
+  under: {position: 'absolute', insetBlock: 0, insetInlineStart: {default: 148, [PHONE]: 0}, insetInlineEnd: 0, pointerEvents: 'none'},
+  gridLine: {position: 'absolute', insetBlock: 0, width: 1, backgroundColor: 'var(--fest-grid)'},
+  past: {display: {default: 'block', [PHONE]: 'none'}, position: 'absolute', insetBlock: 0, insetInlineStart: 0, backgroundColor: 'var(--fest-past)'},
+  pastWidth: (width: string) => ({width}),
+  nowLine: {position: 'absolute', insetBlock: 0, width: 2, marginInlineStart: -1, backgroundColor: 'var(--color-text-primary)'},
+  need: {position: 'relative', paddingBlockStart: 14, paddingBlockEnd: 10, alignItems: 'end'},
+  needWords: {position: 'relative', zIndex: 1, backgroundColor: 'var(--color-background-body)', paddingBlockEnd: {default: 2, [PHONE]: 8}},
+  needBig: {display: 'block', fontSize: 22, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.015em'},
+  needChart: {display: 'block', width: '100%', height: 64},
+  station: {position: 'relative', flexGrow: 1, alignItems: 'center', minHeight: {default: 74, [PHONE]: 80}, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', paddingBlock: {default: 0, [PHONE]: 8}},
+  stationWords: {position: 'relative', zIndex: 1, backgroundColor: 'var(--color-background-body)', minWidth: 0, paddingInlineEnd: 12},
+  stationName: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  stationNote: {display: {default: 'block', [PHONE]: 'none'}, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  track: {position: 'relative', height: {default: 56, [PHONE]: 40}, marginBlockStart: {default: 0, [PHONE]: 4}},
+  shift: {
+    position: 'absolute',
+    insetBlock: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: {default: 'space-between', [PHONE]: 'center'},
+    gap: 4,
+    boxSizing: 'border-box',
+    paddingInline: {default: 10, [PHONE]: 4},
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--fest-block-line)',
+    borderRadius: 10,
+    backgroundColor: 'var(--fest-block)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontVariantNumeric: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    boxShadow: {default: 'none', ':hover': 'var(--shadow-med)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  shiftAt: (left: string, width: string) => ({insetInlineStart: left, width}),
+  shiftShort: {borderColor: 'var(--fest-gap)', backgroundColor: 'var(--fest-gap-wash)'},
+  shiftOn: {borderColor: 'var(--color-accent)', boxShadow: '0 0 0 1.5px var(--color-accent)', zIndex: 2},
+  shiftOnShort: {borderColor: 'var(--fest-gap)', boxShadow: '0 0 0 1.5px var(--fest-gap)'},
+  faces: {display: {default: 'flex', [PHONE]: 'none'}, gap: 4, minWidth: 0},
+  count: {fontSize: 14, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap', color: 'var(--color-text-secondary)'},
+
+  // ---- seat ----
+  seat: {position: 'relative', display: 'block', flexShrink: 0},
+  seatBadge: {position: 'absolute', insetInlineEnd: -3, insetBlockEnd: -3},
+
+  // ---- shift page ----
+  side: {width: '100%', maxWidth: 640, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 20},
+  back: {marginBlockStart: -8, marginBlockEnd: 8, marginInlineStart: -8},
+  sideTitle: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  bar: {display: 'flex', gap: 4, marginBlockStart: 14, marginBlockEnd: 8},
+  barSeat: {flexGrow: 1, height: 8, borderRadius: 4, boxSizing: 'border-box', backgroundColor: 'var(--color-accent)', transitionProperty: 'background-color', transitionDuration: {default: '240ms', '@media (prefers-reduced-motion: reduce)': '0ms'}},
+  barGap: {backgroundColor: 'transparent', borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--fest-gap)'},
+  list: {margin: 0, marginBlockStart: 6, padding: 0, listStyle: 'none'},
+  row: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', paddingBlock: 11},
+  rowFirst: {borderTopWidth: 0},
+  rowLine: {display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', minHeight: 40},
+  name: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  sub: {display: 'block', fontSize: 14, lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  acts: {display: 'flex', gap: 6},
+  bubble: {display: 'inline-block', marginInlineStart: 48, marginBlockStart: 8, paddingInline: 12, paddingBlock: 7, borderRadius: 14, borderEndStartRadius: 4, backgroundColor: 'var(--color-background-muted)', fontSize: 14, lineHeight: '20px'},
+  sectionTitle: {marginBlockStart: 22, fontSize: 16, lineHeight: '22px'},
+  allSet: {margin: 0, marginBlockStart: 18, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+});
+
+// ============= PIECES =============
+
+function Logo() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="#0B6670" />
+      <circle cx="14" cy="12.500" r="4.800" fill="#FFC93C" />
+      <path d="M14 3.800v1.800M5.600 12.500h1.800M20.600 12.500h1.800M8 6.500l1.300 1.300M20 6.500l-1.300 1.300" stroke="#FFC93C" strokeWidth="1.700" strokeLinecap="round" />
+      <path d="M3 18.200c2.200-1.600 4.400-1.600 6.600 0s4.400 1.600 6.600 0 4.400-1.600 8.800 0V20a8 8 0 0 1-8 8h-6a8 8 0 0 1-8-8z" fill="#FFFFFF" />
+      <path d="M6 23.200c1.800-1.200 3.600-1.200 5.400 0s3.600 1.200 5.400 0 3.600-1.200 5.200 0" fill="none" stroke="#0B6670" strokeWidth="1.600" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const SKIN = ['#F2C9A5', '#C98F63', '#8D5A3B', '#E8B48A', '#6B4229', '#F6D7BD'];
+const HAIR = ['#2B1D17', '#5B3A22', '#1B1B1F', '#A8622B', '#D9A441', '#7A7F85'];
+const SHIRT = ['#F28B50', '#3D8FB5', '#E0607E', '#5D9B6A', '#8B7BC8', '#D9A21B'];
+const BACK = ['#DCEFF1', '#FCE6D6', '#E9E3F7', '#DDF0E1', '#FBE1E7', '#FFF0C9'];
+
+/** Skin, hair color and hair shape for each drawn face. */
+const LOOKS: Record<string, string> = {
+  ana: '313', theo: '000', priya: '101', sam: '532', renata: '311', owen: '030', mei: '521', ibrahim: '222', joy: '423', luca: '310',
+  nora: '541', dev: '120', hank: '422', wren: '113', fatima: '311', gus: '312', lily: '523', marco: '010', edith: '351', kai: '520',
+  tess: '221', jonah: '030', amara: '101', ruth: '053', pablo: '110', ingrid: '541', cole: '532', yara: '313', felix: '000', dana: '031',
+  omar: '122', bea: '511', stan: '052', lucia: '321', grace: '521', miles: '422', nils: '540', sofia: '013',
 };
 
-// ---------------------------------------------------------------------------
-// WAVES & ROLES — 4 arrival waves, 13 roles, 35 needed slots total
-// (7 + 9 + 11 + 8 = 35; cross-checked in the @input header comment).
-// ---------------------------------------------------------------------------
-
-type WaveId = 'w1' | 'w2' | 'w3' | 'w4';
-
-interface RoleDef {
-  id: string;
-  waveId: WaveId;
-  name: string;
-  needed: number;
-  requires: TrainingId | null;
-  note?: string; // one-line ops note shown under the name
-}
-
-interface WaveDef {
-  id: WaveId;
-  short: string; // W1..W4 (availability dots)
-  name: string;
-  time: string; // fixed display string — the demo has an internal "today"
-}
-
-const WAVES: WaveDef[] = [
-  {id: 'w1', short: 'W1', name: 'Setup', time: '6:30 – 9:00 AM'},
-  {id: 'w2', short: 'W2', name: 'Gates open', time: '9:00 AM – 1:00 PM'},
-  {id: 'w3', short: 'W3', name: 'Peak & main stage', time: '1:00 – 5:30 PM'},
-  {id: 'w4', short: 'W4', name: 'Teardown', time: '5:30 – 8:00 PM'},
-];
-
-const ROLES: RoleDef[] = [
-  // ---- W1 Setup: 3 + 2 + 2 = 7 ----
-  {
-    id: 'r-rig1',
-    waveId: 'w1',
-    name: 'Stage rigging',
-    needed: 3,
-    requires: 'lift',
-    note: 'Truss & line-array assist, north stage',
-  },
-  {
-    id: 'r-vend',
-    waveId: 'w1',
-    name: 'Vendor check-in',
-    needed: 2,
-    requires: null,
-    note: 'Load-in gate C, booth map handout',
-  },
-  {
-    id: 'r-sign',
-    waveId: 'w1',
-    name: 'Signage & wayfinding',
-    needed: 2,
-    requires: null,
-    note: 'A-frames along River Walk loop',
-  },
-  // ---- W2 Gates open: 4 + 2 + 3 = 9 ----
-  {
-    id: 'r-gate',
-    waveId: 'w2',
-    name: 'Gate scanning & wristbands',
-    needed: 4,
-    requires: null,
-    note: 'Main gate, two scanner lanes',
-  },
-  {
-    id: 'r-aid2',
-    waveId: 'w2',
-    name: 'First-aid tent (AM)',
-    needed: 2,
-    requires: 'firstaid',
-    note: 'Tent 1 beside the boathouse',
-  },
-  {
-    id: 'r-kids',
-    waveId: 'w2',
-    name: 'Kids zone & craft tables',
-    needed: 3,
-    requires: 'youth',
-    note: 'Two-adult rule at all times',
-  },
-  // ---- W3 Peak: 3 + 2 + 4 + 2 = 11 ----
-  {
-    id: 'r-beer',
-    waveId: 'w3',
-    name: 'Beer garden ID check',
-    needed: 3,
-    requires: 'alcohol',
-    note: 'Wristband + ID at both garden gates',
-  },
-  {
-    id: 'r-aid3',
-    waveId: 'w3',
-    name: 'First-aid tent (PM)',
-    needed: 2,
-    requires: 'firstaid',
-    note: 'Heat plan in effect after 2 PM',
-  },
-  {
-    id: 'r-crowd',
-    waveId: 'w3',
-    name: 'Main stage crowd line',
-    needed: 4,
-    requires: 'crowd',
-    note: 'Barricade line for the 4 PM headliner',
-  },
-  {
-    id: 'r-info',
-    waveId: 'w3',
-    name: 'Info booth & lost kids',
-    needed: 2,
-    requires: null,
-    note: 'Radio channel 3; reunite protocol card',
-  },
-  // ---- W4 Teardown: 4 + 3 + 1 = 8 ----
-  {
-    id: 'r-waste',
-    waveId: 'w4',
-    name: 'Waste sort & recycling',
-    needed: 4,
-    requires: null,
-    note: 'Three-stream sort at both corrals',
-  },
-  {
-    id: 'r-rig4',
-    waveId: 'w4',
-    name: 'Rigging strike & load-out',
-    needed: 3,
-    requires: 'lift',
-    note: 'Reverse of morning build; truck at 6 PM',
-  },
-  {
-    id: 'r-lost',
-    waveId: 'w4',
-    name: 'Lost & found sweep',
-    needed: 1,
-    requires: null,
-    note: 'Full grounds walk, log to the binder',
-  },
-];
-
-// ---------------------------------------------------------------------------
-// VOLUNTEERS — 30 people by identity: 21 pre-assigned + 9 in the pool.
-// Stress fixtures live here on purpose: the 31-char hyphenated names
-// exercise chip/row truncation; Lena has zero trainings; Hank is available
-// for exactly one wave; Priya carries the TIPS badge the empty Beer-garden
-// role is waiting for.
-// ---------------------------------------------------------------------------
-
-interface Volunteer {
-  id: string;
-  name: string;
-  trainings: TrainingId[];
-  availability: WaveId[]; // which arrival waves this person signed up for
-}
-
-const VOLUNTEERS: Volunteer[] = [
-  // -- Pre-assigned (see INITIAL_ASSIGNMENTS below) --
-  {id: 'v-owen', name: 'Owen Faulkner', trainings: ['lift'], availability: ['w1', 'w4']},
-  {id: 'v-ibrahim', name: 'Ibrahim Diallo', trainings: ['lift', 'crowd'], availability: ['w1', 'w3']},
-  {id: 'v-renata', name: 'Renata Cruz', trainings: [], availability: ['w1', 'w2']},
-  {id: 'v-sam', name: 'Sam Okafor', trainings: ['alcohol'], availability: ['w1', 'w3']},
-  {id: 'v-june', name: 'June Park', trainings: [], availability: ['w1']},
-  {id: 'v-malik', name: 'Malik Reyes', trainings: [], availability: ['w2', 'w3']},
-  {id: 'v-harper', name: 'Harper Quinn', trainings: ['crowd'], availability: ['w2', 'w3']},
-  {id: 'v-sofia', name: 'Sofia Andrade', trainings: [], availability: ['w2']},
-  {
-    id: 'v-alexandria',
-    name: 'Alexandria Whitfield-Baumgartner',
-    trainings: ['firstaid'],
-    availability: ['w2', 'w3', 'w4'],
-  },
-  {id: 'v-nia', name: 'Nia Solomon', trainings: ['firstaid'], availability: ['w2']},
-  {id: 'v-peter', name: 'Peter Vance', trainings: ['firstaid', 'lift'], availability: ['w2', 'w4']},
-  {id: 'v-dana', name: 'Dana Whitcomb', trainings: ['youth'], availability: ['w2']},
-  {id: 'v-grace', name: 'Grace Liu', trainings: ['firstaid'], availability: ['w3']},
-  {id: 'v-theo', name: 'Theo Marsh', trainings: [], availability: ['w3', 'w4']},
-  {id: 'v-rosa', name: 'Rosa Jimenez', trainings: ['crowd'], availability: ['w3']},
-  {id: 'v-kofi', name: 'Kofi Mensah', trainings: ['crowd', 'alcohol'], availability: ['w3']},
-  {id: 'v-elena', name: 'Elena Petrova', trainings: [], availability: ['w3', 'w4']},
-  {id: 'v-miguel', name: 'Miguel Santos', trainings: [], availability: ['w4']},
-  {id: 'v-priti', name: 'Priti Shah', trainings: [], availability: ['w4']},
-  {id: 'v-jonas', name: 'Jonas Weber', trainings: ['lift'], availability: ['w1', 'w4']},
-  {id: 'v-tessa', name: 'Tessa Bright', trainings: [], availability: ['w4']},
-  // -- Pool (unassigned at load) --
-  {id: 'v-priya', name: 'Priya Raman', trainings: ['alcohol', 'firstaid'], availability: ['w2', 'w3']},
-  {id: 'v-caleb', name: 'Caleb Ortiz', trainings: ['lift'], availability: ['w1', 'w4']},
-  {id: 'v-moses', name: 'Moses Kariuki', trainings: ['crowd'], availability: ['w3']},
-  {id: 'v-lena', name: 'Lena Fischer', trainings: [], availability: ['w2', 'w3', 'w4']},
-  {id: 'v-arjun', name: 'Arjun Patel', trainings: ['youth'], availability: ['w2']},
-  {id: 'v-yuki', name: 'Yuki Tanaka', trainings: ['firstaid'], availability: ['w3', 'w4']},
-  {
-    id: 'v-bernadette',
-    name: 'Bernadette Oyelaran-Whitfield',
-    trainings: ['youth', 'firstaid'],
-    availability: ['w2'],
-  },
-  {id: 'v-hank', name: 'Hank Dooley', trainings: [], availability: ['w4']},
-  {id: 'v-zoe', name: 'Zoe Nakamura', trainings: ['alcohol'], availability: ['w3']},
-];
-
-const VOLUNTEER_BY_ID = new Map(VOLUNTEERS.map(v => [v.id, v]));
-const ROLE_BY_ID = new Map(ROLES.map(r => [r.id, r]));
-const WAVE_BY_ID = new Map(WAVES.map(w => [w.id, w]));
-
-// ---------------------------------------------------------------------------
-// INITIAL ASSIGNMENTS — the single source the whole surface derives from.
-// 21 rows (2+2+1 | 4+2+1 | 0+1+3+1 | 2+1+1 = 21 ✓); Theo Marsh carries the
-// one pre-seeded training-gap override on the crowd line.
-// ---------------------------------------------------------------------------
-
-interface Assignment {
-  volunteerId: string;
-  roleId: string;
-  /** True when a lead overrode a missing required training at assign time —
-   * renders the GAP chip and counts into the header training-gap stat. */
-  isOverride: boolean;
-}
-
-const INITIAL_ASSIGNMENTS: Assignment[] = [
-  // W1 Stage rigging (2/3)
-  {volunteerId: 'v-owen', roleId: 'r-rig1', isOverride: false},
-  {volunteerId: 'v-ibrahim', roleId: 'r-rig1', isOverride: false},
-  // W1 Vendor check-in (2/2 — fully staffed)
-  {volunteerId: 'v-renata', roleId: 'r-vend', isOverride: false},
-  {volunteerId: 'v-sam', roleId: 'r-vend', isOverride: false},
-  // W1 Signage (1/2)
-  {volunteerId: 'v-june', roleId: 'r-sign', isOverride: false},
-  // W2 Gate scanning (4/4 — fully staffed)
-  {volunteerId: 'v-malik', roleId: 'r-gate', isOverride: false},
-  {volunteerId: 'v-harper', roleId: 'r-gate', isOverride: false},
-  {volunteerId: 'v-sofia', roleId: 'r-gate', isOverride: false},
-  {volunteerId: 'v-alexandria', roleId: 'r-gate', isOverride: false},
-  // W2 First-aid AM (2/2 — fully staffed)
-  {volunteerId: 'v-nia', roleId: 'r-aid2', isOverride: false},
-  {volunteerId: 'v-peter', roleId: 'r-aid2', isOverride: false},
-  // W2 Kids zone (1/3)
-  {volunteerId: 'v-dana', roleId: 'r-kids', isOverride: false},
-  // W3 Beer garden (0/3 — the zero-coverage stress state)
-  // W3 First-aid PM (1/2)
-  {volunteerId: 'v-grace', roleId: 'r-aid3', isOverride: false},
-  // W3 Crowd line (3/4; Theo lacks CRWD — pre-seeded override)
-  {volunteerId: 'v-theo', roleId: 'r-crowd', isOverride: true},
-  {volunteerId: 'v-rosa', roleId: 'r-crowd', isOverride: false},
-  {volunteerId: 'v-kofi', roleId: 'r-crowd', isOverride: false},
-  // W3 Info booth (1/2)
-  {volunteerId: 'v-elena', roleId: 'r-info', isOverride: false},
-  // W4 Waste sort (2/4)
-  {volunteerId: 'v-miguel', roleId: 'r-waste', isOverride: false},
-  {volunteerId: 'v-priti', roleId: 'r-waste', isOverride: false},
-  // W4 Rigging strike (1/3)
-  {volunteerId: 'v-jonas', roleId: 'r-rig4', isOverride: false},
-  // W4 Lost & found (1/1 — fully staffed)
-  {volunteerId: 'v-tessa', roleId: 'r-lost', isOverride: false},
-];
-
-// ---------------------------------------------------------------------------
-// ELIGIBILITY — one function both the visual affordances (eligible outline)
-// and the assign handler share, so what looks clickable IS what assigns.
-// ---------------------------------------------------------------------------
-
-type Eligibility =
-  | {kind: 'ok'}
-  | {kind: 'full'}
-  | {kind: 'unavailable'; waveName: string}
-  | {kind: 'training'; training: TrainingMeta};
-
-function checkEligibility(
-  volunteer: Volunteer,
-  role: RoleDef,
-  filledCount: number,
-): Eligibility {
-  if (filledCount >= role.needed) {
-    return {kind: 'full'};
-  }
-  if (!volunteer.availability.includes(role.waveId)) {
-    const wave = WAVE_BY_ID.get(role.waveId);
-    return {kind: 'unavailable', waveName: wave ? wave.name : role.waveId};
-  }
-  if (role.requires != null && !volunteer.trainings.includes(role.requires)) {
-    return {kind: 'training', training: TRAININGS[role.requires]};
-  }
-  return {kind: 'ok'};
-}
-
-// ---------------------------------------------------------------------------
-// COVERAGE RING — one SVG anatomy for the header (36), wave heads (44) and
-// role cards (40). Purely presentational: value in, arc out. The arc is a
-// stroke-dasharray donut; color derives from the fill state (zero → gap red,
-// partial → brand sunflower, full → staffed green).
-// ---------------------------------------------------------------------------
-
-function ringHue(filled: number, needed: number): string {
-  if (needed > 0 && filled >= needed) {
-    return OK_HUE;
-  }
-  if (filled === 0) {
-    return GAP_HUE;
-  }
-  return BRAND_FILL;
-}
-
-function CoverageRing({
-  filled,
-  needed,
-  size,
-  label,
-}: {
-  filled: number;
-  needed: number;
-  size: number;
-  label: string;
-}) {
-  const stroke = size >= 44 ? 5 : 4;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = needed === 0 ? 0 : Math.min(1, filled / needed);
-  const hue = ringHue(filled, needed);
-  const fontSize = size >= 44 ? 11 : 10;
+function Face({who, size}: {who: string; size: number}) {
+  const n = PEOPLE.findIndex(one => one.id === who);
+  const [skin, hairColor, style] = [...LOOKS[who]].map(Number);
+  const hair = HAIR[hairColor];
+  const clip = `face-${who}-${size}`;
   return (
-    <span
-      className="cevr-ring"
-      role="img"
-      aria-label={`${label}: ${filled} of ${needed} filled`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="var(--color-border)"
-          strokeWidth={stroke}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={hue}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={`${c * pct} ${c * (1 - pct)}`}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-        <text
-          x="50%"
-          y="50%"
-          dominantBaseline="central"
-          textAnchor="middle"
-          className="cevr-ring-label"
-          fontSize={fontSize}
-          // The bare --color-text token does not exist (it renders black on
-          // SVG fill) — the text tokens are --color-text-primary/-secondary.
-          fill="var(--color-text-primary)">
-          {filled}/{needed}
-        </text>
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true" style={{display: 'block', borderRadius: '50%'}}>
+      <clipPath id={clip}>
+        <circle cx="18" cy="18" r="18" />
+      </clipPath>
+      <g clipPath={`url(#${clip})`}>
+        <rect width="36" height="36" fill={BACK[(n * 7 + 2) % 6]} />
+        {style === 1 && <path d="M9 30V16a9 9 0 0 1 18 0v14z" fill={hair} />}
+        {style === 3 && <circle cx="18" cy="7" r="4" fill={hair} />}
+        <path d="M5 38c0-8 5.500-11 13-11s13 3 13 11z" fill={SHIRT[(n * 5 + 2) % 6]} />
+        <rect x="15" y="21" width="6" height="8" rx="3" fill={SKIN[skin]} />
+        <circle cx="18" cy="17" r="7" fill={SKIN[skin]} />
+        <path d={style === 2 ? 'M10.500 17a7.500 7.500 0 0 1 15 0c-1-4-3-5-7.500-5s-6.500 1-7.500 5z' : 'M10.600 17c-.600-6 3-9 7.400-9s8 3 7.400 9c-1.400-3-3-4.600-6-4.600-2 1.400-6 1.600-8.800 4.600z'} fill={hair} />
+      </g>
+    </svg>
+  );
+}
+
+function SeatFace({seat, size, isUrgent}: {seat: Seat; size: number; isUrgent: boolean}) {
+  if (!seat.who) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 28 28" role="img" aria-label="Open seat" style={{flexShrink: 0}}>
+        <circle cx="14" cy="14" r="12.750" fill="var(--fest-seat)" stroke={isUrgent ? 'var(--fest-gap)' : 'var(--color-text-secondary)'} strokeWidth="1.600" strokeDasharray="4 3.300" />
       </svg>
+    );
+  }
+  const isMissing = seat.state === 'late' || seat.state === 'texted';
+  return (
+    <span {...stylex.props(s.seat)}>
+      <span style={{display: 'block', opacity: isMissing ? 0.45 : 1}}>
+        <Face who={seat.who} size={size} />
+      </span>
+      {(seat.state === 'here' || isMissing) && (
+        <svg width="13" height="13" viewBox="0 0 13 13" {...stylex.props(s.seatBadge)} role="img" aria-label={isMissing ? 'Late' : 'Here'}>
+          <circle cx="6.500" cy="6.500" r="6.500" fill="var(--fest-seat)" />
+          <circle cx="6.500" cy="6.500" r="5.300" fill={isMissing ? 'var(--fest-gap)' : 'var(--fest-here)'} />
+          <path d={isMissing ? 'M6.500 3.800v3M6.500 9v.100' : 'M4.200 6.700l1.600 1.600 3-3.300'} fill="none" stroke="var(--fest-seat)" strokeWidth="1.500" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
     </span>
   );
 }
 
-// ---------------------------------------------------------------------------
-// BRAND MARK — Handraise: a raised open hand in a sunflower tile (tiny
-// inline SVG, not an emoji).
-// ---------------------------------------------------------------------------
+const place = (at: number) => `${((at - OPEN) / (CLOSE - OPEN)) * 100}%`;
 
-function BrandMark() {
+/** Seats wanted each half hour, filled with the ones that have somebody. */
+function NeedChart({stations}: {stations: Station[]}) {
+  const slots = Array.from({length: (CLOSE - OPEN) * 2}, (_, i) => OPEN + i / 2);
+  const all = stations.flatMap(station => station.shifts);
+  const counts = slots.map(at => {
+    const running = all.filter(one => one.from <= at && one.to > at);
+    return {at, need: running.reduce((sum, one) => sum + one.seats.length, 0), have: running.reduce((sum, one) => sum + covered(one), 0)};
+  });
+  const most = 24;
   return (
-    <span className="cevr-brandmark" aria-hidden>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-        {/* Palm + four fingers, simplified raised-hand silhouette. */}
-        <path
-          d="M8 12.5V6.8a1.3 1.3 0 0 1 2.6 0V11M10.6 10.8V5.2a1.3 1.3 0 0 1 2.6 0v5.6M13.2 10.8V6.2a1.3 1.3 0 0 1 2.6 0v6.3M15.8 12.5v-1.3l1.6-2.2a1.4 1.4 0 0 1 2.3 1.6l-2.7 4.9a6 6 0 0 1-5.3 3.2h-.6a5.6 5.6 0 0 1-5.6-5.6v-2.3a1.3 1.3 0 0 1 2.6 0"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TRAINING CHIPS — badge codes with full-name tooltips via title/aria.
-// ---------------------------------------------------------------------------
-
-function TrainingChips({ids}: {ids: TrainingId[]}) {
-  if (ids.length === 0) {
-    return <span className="cevr-training cevr-training--none">no certs</span>;
-  }
-  return (
-    <>
-      {ids.map(id => {
-        const t = TRAININGS[id];
+    <svg viewBox="0 0 240 64" preserveAspectRatio="none" {...stylex.props(s.needChart)} role="img" aria-label="Seats filled and seats needed through the day">
+      {counts.map(({at, need, have}, i) => {
+        const x = i * 10 + 0.6;
+        const tall = (need / most) * 62;
+        const full = (have / most) * 62;
         return (
-          <span
-            key={id}
-            className="cevr-training"
-            title={t.label}
-            aria-label={t.label}>
-            {t.code}
-          </span>
+          <g key={at}>
+            {need > have && <rect x={x} y={64 - tall} width="8.800" height={tall - full - 1.5} fill="var(--fest-gap)" opacity={at <= NOW && at + 0.5 > NOW ? 1 : 0.55} />}
+            <rect x={x} y={64 - full} width="8.800" height={full} fill="var(--color-accent)" opacity={at + 0.5 <= NOW ? 0.4 : 0.9} />
+          </g>
         );
       })}
-    </>
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// AVAILABILITY DOTS — W1–W4 mini-squares; lit = signed up for that wave.
-// ---------------------------------------------------------------------------
+interface BoardProps {
+  stations: Station[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
 
-function AvailabilityDots({availability}: {availability: WaveId[]}) {
+function Board({stations, selectedId, onSelect}: BoardProps) {
+  const hours = Array.from({length: 7}, (_, i) => OPEN + i * 2);
+  const running = stations.flatMap(station => station.shifts).filter(isRunning);
+  const need = running.reduce((sum, one) => sum + one.seats.length, 0);
+  const have = running.reduce((sum, one) => sum + covered(one), 0);
   return (
-    <span className="cevr-dots" aria-hidden>
-      {WAVES.map(w => (
-        <span
-          key={w.id}
-          className={
-            availability.includes(w.id) ? 'cevr-dot cevr-dot--on' : 'cevr-dot'
-          }>
-          {w.short.slice(1)}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function availabilityText(availability: WaveId[]): string {
-  return availability
-    .map(id => {
-      const w = WAVE_BY_ID.get(id);
-      return w ? `${w.name} (${w.time})` : id;
-    })
-    .join(', ');
-}
-
-// ---------------------------------------------------------------------------
-// ROLE CARD — coverage ring + requirement chip + assignee chips + the
-// assign target. Presentational: all state arrives via props; clicks
-// report up to the single state owner.
-// ---------------------------------------------------------------------------
-
-interface RoleView {
-  role: RoleDef;
-  assignees: {assignment: Assignment; volunteer: Volunteer}[];
-}
-
-function RoleCard({
-  view,
-  armed,
-  refusalRoleId,
-  refusalText,
-  onAssign,
-  onUnassign,
-}: {
-  view: RoleView;
-  armed: Volunteer | null;
-  refusalRoleId: string | null;
-  refusalText: string | null;
-  onAssign: (roleId: string) => void;
-  onUnassign: (volunteerId: string) => void;
-}) {
-  const {role, assignees} = view;
-  const filled = assignees.length;
-  const isFull = filled >= role.needed;
-  const eligibility =
-    armed != null ? checkEligibility(armed, role, filled) : null;
-  const isEligible = eligibility != null && eligibility.kind === 'ok';
-  const isRefusedHere = refusalRoleId === role.id;
-  const req = role.requires != null ? TRAININGS[role.requires] : null;
-  const reqMissing =
-    req != null && armed != null && !armed.trainings.includes(req.id);
-
-  const cardClass = [
-    'cevr-role',
-    isEligible ? 'cevr-role--eligible' : '',
-    isRefusedHere ? 'cevr-role--refused' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  let targetLabel = `${role.needed - filled} open`;
-  if (isFull) {
-    targetLabel = 'Fully staffed';
-  } else if (armed != null) {
-    targetLabel = isEligible
-      ? `Assign ${armed.name.split(' ')[0]} here`
-      : 'Assign here';
-  }
-
-  return (
-    <div className={cardClass}>
-      <div className="cevr-role-head">
-        <CoverageRing
-          filled={filled}
-          needed={role.needed}
-          size={40}
-          label={role.name}
-        />
-        <span className="cevr-role-name">
-          {role.name}
-          {role.note != null && (
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {role.note}
-            </Text>
-          )}
-        </span>
-      </div>
-      {req != null && (
-        <span
-          className={
-            reqMissing && armed != null
-              ? 'cevr-req cevr-req--missing'
-              : 'cevr-req'
-          }
-          title={req.label}>
-          requires {req.code}
-        </span>
-      )}
-      {assignees.length > 0 && (
-        <div className="cevr-assignees">
-          {assignees.map(({assignment, volunteer}) => (
-            <div className="cevr-assignee" key={volunteer.id}>
-              <span className="cevr-assignee-name" title={volunteer.name}>
-                {volunteer.name}
-              </span>
-              {assignment.isOverride && (
-                <span
-                  className="cevr-gapchip"
-                  title={
-                    req != null
-                      ? `Assigned without ${req.label}`
-                      : 'Training gap'
-                  }>
-                  GAP
-                </span>
-              )}
-              <button
-                type="button"
-                className="cevr-unassign"
-                aria-label={`Unassign ${volunteer.name} from ${role.name}`}
-                onClick={() => onUnassign(volunteer.id)}>
-                <Icon icon={XIcon} size="sm" color="inherit" />
-              </button>
-            </div>
+    <div {...stylex.props(s.board)}>
+      <div {...stylex.props(s.line, s.hours)}>
+        <span {...stylex.props(s.odd)} />
+        <div {...stylex.props(s.hoursTrack)}>
+          {hours.map((at, i) => at !== 10 && (
+            <span key={at} {...stylex.props(s.hourMark, s.hourAt(place(at)), i > 0 && s.hourMiddle, i === hours.length - 1 && s.hourLast, at === 12 && s.odd)}>
+              {hour(at)}
+            </span>
           ))}
+          <span {...stylex.props(s.nowTag, s.hourAt(place(NOW)))}>10:40</span>
+        </div>
+      </div>
+      <div {...stylex.props(s.rows)}>
+        <div {...stylex.props(s.under)} aria-hidden="true">
+          <span {...stylex.props(s.past, s.pastWidth(place(NOW)))} />
+          {hours.map(at => (
+            <span key={at} {...stylex.props(s.gridLine, s.hourAt(place(at)))} />
+          ))}
+          <span {...stylex.props(s.nowLine, s.hourAt(place(NOW)))} />
+        </div>
+        <div {...stylex.props(s.line, s.need)}>
+          <span {...stylex.props(s.needWords)} aria-live="polite">
+            <span {...stylex.props(s.needBig)}>
+              {have} of {need}
+            </span>
+            <span {...stylex.props(s.note)}>seats filled now</span>
+          </span>
+          <NeedChart stations={stations} />
+        </div>
+        {stations.map(station => (
+          <div key={station.id} {...stylex.props(s.line, s.station)} role="group" aria-label={station.name}>
+            <span {...stylex.props(s.stationWords)}>
+              <span {...stylex.props(s.stationName)}>{station.name}</span>
+              <span {...stylex.props(s.stationNote)}>{station.spot}</span>
+            </span>
+            <div {...stylex.props(s.track)}>
+              {station.shifts.map(one => {
+                const have = covered(one);
+                const isShort = have < one.seats.length;
+                const isUrgent = isShort && isRunning(one);
+                const isOn = one.id === selectedId;
+                return (
+                  <button
+                    key={one.id}
+                    type="button"
+                    aria-pressed={isOn}
+                    aria-label={`${station.name}, ${span(one)}, ${have} of ${one.seats.length} filled`}
+                    onClick={() => onSelect(one.id)}
+                    {...stylex.props(s.shift, s.shiftAt(`calc(${place(one.from)} + 2px)`, `calc(${((one.to - one.from) / (CLOSE - OPEN)) * 100}% - 4px)`), isUrgent && s.shiftShort, isOn && s.shiftOn, isOn && isUrgent && s.shiftOnShort)}>
+                    <span {...stylex.props(s.faces)}>
+                      {one.seats.map((seat, i) => (
+                        <SeatFace key={i} seat={seat} size={28} isUrgent={isUrgent} />
+                      ))}
+                    </span>
+                    <span {...stylex.props(s.count, isUrgent && s.gapText)}>
+                      {have}/{one.seats.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const STATE_WORDS: Record<State, string> = {here: 'Here', coming: 'Coming', late: 'Not here yet', texted: 'Texted, no answer yet', onway: 'On the way'};
+
+interface ShiftViewProps {
+  station: Station;
+  shift: Shift;
+  stations: Station[];
+  asked: Record<string, 'waiting' | 'yes' | 'no'>;
+  replies: Record<string, string>;
+  onBack?: () => void;
+  onState: (index: number, seat: Seat) => void;
+  onText: (who: string) => void;
+  onAsk: (who: string) => void;
+}
+
+function ShiftView({station, shift: one, stations, asked, replies, onBack, onState, onText, onAsk}: ShiftViewProps) {
+  const have = covered(one);
+  const open = one.seats.filter(seat => !seat.who).length;
+  const isNow = isRunning(one);
+  const start = Math.max(one.from, NOW);
+  const busy = new Set(stations.flatMap(other => other.shifts.filter(two => two.from < one.to && two.to > start).flatMap(two => two.seats.map(seat => seat.who))));
+  const standIns = PEOPLE.filter(who => !busy.has(who.id) && who.free[0] <= start && who.free[1] >= one.to && (!station.skill || who.skills.includes(station.skill)));
+
+  return (
+    <div {...stylex.props(s.side)}>
+      {onBack && (
+        <div {...stylex.props(s.back)}>
+          <Button label="All stations" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={onBack} />
         </div>
       )}
-      <button
-        type="button"
-        className={[
-          'cevr-target',
-          isEligible ? 'cevr-target--eligible' : '',
-          isFull ? 'cevr-target--full' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        disabled={isFull && armed == null}
-        aria-label={
-          armed != null
-            ? `Assign ${armed.name} to ${role.name}`
-            : `${role.name}: ${filled} of ${role.needed} filled`
-        }
-        onClick={() => onAssign(role.id)}>
-        {isFull ? (
-          <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-        ) : (
-          <Icon icon={UserCheckIcon} size="sm" color="inherit" />
-        )}
-        <span className="cevr-num">{targetLabel}</span>
-      </button>
-      {isRefusedHere && refusalText != null && (
-        <span className="cevr-refusal" role="alert">
-          {refusalText}
-        </span>
+      <Heading level={2} xstyle={s.sideTitle}>
+        {station.name}
+      </Heading>
+      <span {...stylex.props(s.note)}>
+        {span(one)}, {station.spot}
+      </span>
+      <div {...stylex.props(s.bar)} aria-hidden="true">
+        {one.seats.map((_, i) => (
+          <span key={i} {...stylex.props(s.barSeat, i >= have && s.barGap)} />
+        ))}
+      </div>
+      <span {...stylex.props(s.note)} aria-live="polite">
+        {have} of {one.seats.length} filled{station.skill ? `, everyone needs ${station.skill} training` : ''}
+      </span>
+
+      <ul {...stylex.props(s.list)}>
+        {one.seats.map((seat, i) => {
+          const who = seat.who ? byId.get(seat.who)! : null;
+          const isMissing = seat.state === 'late' || seat.state === 'texted';
+          return (
+            <li key={`${i}-${seat.who}`} {...stylex.props(s.row, i === 0 && s.rowFirst)}>
+              <div {...stylex.props(s.rowLine)}>
+                <SeatFace seat={seat} size={36} isUrgent={isNow} />
+                <span>
+                  <span {...stylex.props(s.name)}>{who ? who.name : 'Open seat'}</span>
+                  <span {...stylex.props(s.sub, who !== null && isMissing && s.gapText, seat.state === 'here' && s.hereText)}>{who ? STATE_WORDS[seat.state] : 'Ask someone below'}</span>
+                </span>
+                {who && isNow && seat.state !== 'here' && (
+                  <span {...stylex.props(s.acts)}>
+                    {seat.state === 'late' && <Button label={`Text ${who.name}`} variant="secondary" size="sm" onClick={() => onText(who.id)} children="Text" />}
+                    {seat.state === 'texted' && <Button label={`Mark ${who.name} a no-show`} variant="secondary" size="sm" onClick={() => onState(i, {who: null, state: 'coming'})} children="No-show" />}
+                    <Button label={`Check in ${who.name}`} variant="secondary" size="sm" onClick={() => onState(i, {...seat, state: 'here'})} children="Check in" />
+                  </span>
+                )}
+                {who && seat.state === 'here' && <Button label={`Undo check-in for ${who.name}`} variant="ghost" size="sm" onClick={() => onState(i, {...seat, state: 'late'})} children="Undo" />}
+              </div>
+              {who && replies[who.id] && <span {...stylex.props(s.bubble)}>{replies[who.id]}</span>}
+            </li>
+          );
+        })}
+      </ul>
+
+      {open > 0 && (
+        <>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            Free to fill in
+          </Heading>
+          {standIns.length === 0 && <p {...stylex.props(s.allSet)}>Nobody is free for these hours.</p>}
+          <ul {...stylex.props(s.list)}>
+            {standIns.map((who, i) => {
+              const answer = asked[who.id];
+              return (
+                <li key={who.id} {...stylex.props(s.row, i === 0 && s.rowFirst)}>
+                  <div {...stylex.props(s.rowLine)}>
+                    <Face who={who.id} size={36} />
+                    <span>
+                      <span {...stylex.props(s.name)}>{who.name}</span>
+                      <span {...stylex.props(s.sub)}>
+                        Free until {hour(who.free[1])}
+                      </span>
+                    </span>
+                    {answer === 'no' ? (
+                      <span {...stylex.props(s.sub)}>Can’t</span>
+                    ) : (
+                      <Button label={`Ask ${who.name}`} variant="secondary" size="sm" isLoading={answer === 'waiting'} icon={<Icon icon={MessageCircleIcon} size="xsm" />} onClick={() => onAsk(who.id)} children="Ask" />
+                    )}
+                  </div>
+                  {answer === 'no' && <span {...stylex.props(s.bubble)}>{who.reply}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — the single state owner. Assignments are the one source of truth;
-// coverage rings, wave headcounts, the readiness stat, the gap stat, and
-// the pool all derive from the same list in the same render.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-export default function CommunityEventVolunteerRosterTemplate() {
-  const [assignments, setAssignments] =
-    useState<Assignment[]>(INITIAL_ASSIGNMENTS);
-  const [armedId, setArmedId] = useState<string | null>(null);
-  /** Two-click override: the first click on a training-mismatched role sets
-   * this; the second click on the SAME role assigns with isOverride. */
-  const [pendingOverride, setPendingOverride] = useState<{
-    volunteerId: string;
-    roleId: string;
-  } | null>(null);
-  const [refusal, setRefusal] = useState<{
-    roleId: string;
-    text: string;
-  } | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string>(
-    'Select a volunteer from the pool, then click a role slot to place them.',
-  );
-  const [poolFilter, setPoolFilter] = useState<WaveId | 'all'>('all');
+export default function CommunityEventVolunteerRoster() {
+  const isWide = !useMediaQuery(STACKED.replace('@media ', ''));
+  const [stations, setStations] = useState(STATIONS);
+  const [selectedId, setSelectedId] = useState('gate-1');
+  const [isOpen, setIsOpen] = useState(false);
+  const [asked, setAsked] = useState<Record<string, 'waiting' | 'yes' | 'no'>>({});
+  const [replies, setReplies] = useState<Record<string, string>>({});
 
-  // ---- Derivations (every surface reads these; nothing is stored twice) --
-  const assignedIds = useMemo(
-    () => new Set(assignments.map(a => a.volunteerId)),
-    [assignments],
-  );
+  const station = stations.find(one => one.shifts.some(two => two.id === selectedId))!;
+  const current = station.shifts.find(one => one.id === selectedId)!;
+  const running = useMemo(() => stations.flatMap(one => one.shifts).filter(isRunning), [stations]);
+  const late = running.flatMap(one => one.seats).filter(seat => seat.who && seat.state === 'late');
+  const missing = running.reduce((sum, one) => sum + one.seats.length - covered(one), 0);
 
-  const roleViews = useMemo(() => {
-    const map = new Map<string, RoleView>();
-    for (const role of ROLES) {
-      map.set(role.id, {role, assignees: []});
-    }
-    for (const assignment of assignments) {
-      const view = map.get(assignment.roleId);
-      const volunteer = VOLUNTEER_BY_ID.get(assignment.volunteerId);
-      if (view != null && volunteer != null) {
-        view.assignees.push({assignment, volunteer});
-      }
-    }
-    return map;
-  }, [assignments]);
-
-  const waveStats = useMemo(() => {
-    const stats = new Map<WaveId, {filled: number; needed: number}>();
-    for (const wave of WAVES) {
-      stats.set(wave.id, {filled: 0, needed: 0});
-    }
-    for (const role of ROLES) {
-      const s = stats.get(role.waveId);
-      const view = roleViews.get(role.id);
-      if (s != null && view != null) {
-        s.needed += role.needed;
-        s.filled += view.assignees.length;
-      }
-    }
-    return stats;
-  }, [roleViews]);
-
-  const totalNeeded = ROLES.reduce((sum, r) => sum + r.needed, 0); // 35
-  const totalFilled = assignments.length;
-  const gapCount = assignments.filter(a => a.isOverride).length;
-  const fullyStaffed = ROLES.filter(r => {
-    const view = roleViews.get(r.id);
-    return view != null && view.assignees.length >= r.needed;
-  }).length;
-
-  const pool = useMemo(
-    () => VOLUNTEERS.filter(v => !assignedIds.has(v.id)),
-    [assignedIds],
-  );
-  const filteredPool =
-    poolFilter === 'all'
-      ? pool
-      : pool.filter(v => v.availability.includes(poolFilter));
-  const poolCountFor = (waveId: WaveId) =>
-    pool.filter(v => v.availability.includes(waveId)).length;
-
-  const armed = armedId != null ? (VOLUNTEER_BY_ID.get(armedId) ?? null) : null;
-
-  // ---- Mutations -------------------------------------------------------
-  const clearTransients = () => {
-    setPendingOverride(null);
-    setRefusal(null);
+  const editSeats = (shiftId: string, edit: (seats: Seat[]) => Seat[]) => {
+    setStations(list => list.map(one => ({...one, shifts: one.shifts.map(two => (two.id === shiftId ? {...two, seats: edit(two.seats)} : two))})));
+  };
+  /** Changes one person's seat in whichever running shift they hold. */
+  const setPerson = (who: string, from: State, to: State) => {
+    setStations(list => list.map(one => ({...one, shifts: one.shifts.map(two => (isRunning(two) ? {...two, seats: two.seats.map(seat => (seat.who === who && seat.state === from ? {...seat, state: to} : seat))} : two))})));
+  };
+  const text = (who: string) => {
+    setPerson(who, 'late', 'texted');
+    const {reply} = byId.get(who)!;
+    if (!reply) return;
+    window.setTimeout(() => {
+      setReplies(all => ({...all, [who]: reply}));
+      setPerson(who, 'texted', 'onway');
+    }, 900);
+  };
+  const ask = (who: string) => {
+    const shiftId = selectedId;
+    const {isYes, reply} = byId.get(who)!;
+    setAsked(all => ({...all, [who]: 'waiting'}));
+    window.setTimeout(() => {
+      setAsked(all => ({...all, [who]: isYes ? 'yes' : 'no'}));
+      if (!isYes) return;
+      setReplies(all => ({...all, [who]: reply!}));
+      editSeats(shiftId, seats => {
+        const at = seats.findIndex(seat => !seat.who);
+        return seats.map((seat, i) => (i === at ? {who, state: current.from <= NOW ? 'onway' : 'coming'} : seat));
+      });
+    }, 900);
   };
 
-  const armVolunteer = (volunteerId: string) => {
-    clearTransients();
-    if (armedId === volunteerId) {
-      setArmedId(null);
-      setStatusMsg('Assignment cancelled.');
-      return;
-    }
-    setArmedId(volunteerId);
-    const v = VOLUNTEER_BY_ID.get(volunteerId);
-    if (v != null) {
-      // The hint bar prefixes "Assigning <name> —", so the message itself
-      // stays name-free to avoid reading the name twice.
-      setStatusMsg(
-        `available ${availabilityText(v.availability)}. Click a role slot.`,
-      );
-    }
-  };
-
-  const disarm = () => {
-    setArmedId(null);
-    clearTransients();
-    setStatusMsg('Assignment cancelled.');
-  };
-
-  const commitAssignment = (
-    volunteer: Volunteer,
-    role: RoleDef,
-    isOverride: boolean,
-  ) => {
-    setAssignments(prev => [
-      ...prev,
-      {volunteerId: volunteer.id, roleId: role.id, isOverride},
-    ]);
-    setArmedId(null);
-    clearTransients();
-    const wave = WAVE_BY_ID.get(role.waveId);
-    setStatusMsg(
-      `${volunteer.name} assigned to ${role.name} (${wave ? wave.name : role.waveId})${
-        isOverride ? ' with a training-gap override' : ''
-      }.`,
-    );
-  };
-
-  const assignTo = (roleId: string) => {
-    const role = ROLE_BY_ID.get(roleId);
-    const view = roleViews.get(roleId);
-    if (role == null || view == null) {
-      return;
-    }
-    if (armed == null) {
-      setStatusMsg('Select a volunteer from the pool first.');
-      return;
-    }
-    const eligibility = checkEligibility(armed, role, view.assignees.length);
-    switch (eligibility.kind) {
-      case 'ok': {
-        const isOverridden =
-          pendingOverride != null &&
-          pendingOverride.roleId === roleId &&
-          pendingOverride.volunteerId === armed.id;
-        commitAssignment(armed, role, isOverridden);
-        break;
-      }
-      case 'full': {
-        setPendingOverride(null);
-        setRefusal({
-          roleId,
-          text: `${role.name} is fully staffed (${role.needed}/${role.needed}). Unassign someone first.`,
-        });
-        setStatusMsg(`refused — ${role.name} is fully staffed.`);
-        break;
-      }
-      case 'unavailable': {
-        setPendingOverride(null);
-        setRefusal({
-          roleId,
-          text: `${armed.name} didn't sign up for the ${eligibility.waveName} wave — availability can't be overridden.`,
-        });
-        setStatusMsg(
-          `refused — not signed up for the ${eligibility.waveName} wave.`,
-        );
-        break;
-      }
-      case 'training': {
-        const isSecondClick =
-          pendingOverride != null &&
-          pendingOverride.roleId === roleId &&
-          pendingOverride.volunteerId === armed.id;
-        if (isSecondClick) {
-          commitAssignment(armed, role, true);
-        } else {
-          setPendingOverride({volunteerId: armed.id, roleId});
-          setRefusal({
-            roleId,
-            text: `Needs ${eligibility.training.code} — ${armed.name} hasn't logged ${eligibility.training.label}. Click again to override and log a training gap.`,
-          });
-          setStatusMsg(
-            `missing ${eligibility.training.label} — click the slot again to override.`,
-          );
-        }
-        break;
-      }
-    }
-  };
-
-  const unassign = (volunteerId: string) => {
-    const volunteer = VOLUNTEER_BY_ID.get(volunteerId);
-    setAssignments(prev => prev.filter(a => a.volunteerId !== volunteerId));
-    clearTransients();
-    if (volunteer != null) {
-      setStatusMsg(`${volunteer.name} returned to the pool.`);
-    }
-  };
-
-  // ---- Render ----------------------------------------------------------
-  const hintClass = [
-    'cevr-hintbar',
-    armed != null ? 'cevr-hintbar--armed' : '',
-    refusal != null ? 'cevr-hintbar--refused' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center">
-        <BrandMark />
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Heading level={1}>Alder Creek River Festival</Heading>
-            <Badge label="Sat Jun 20, 2026" variant="neutral" />
-          </HStack>
-        </StackItem>
-        <div className="cevr-stats">
-          <span
-            className="cevr-stat"
-            title="Filled slots across all waves and roles">
-            <CoverageRing
-              filled={totalFilled}
-              needed={totalNeeded}
-              size={28}
-              label="Overall readiness"
-            />
-            <Text type="supporting" hasTabularNumbers>
-              {Math.round((totalFilled / totalNeeded) * 100)}% ready
-            </Text>
-          </span>
-          <span className="cevr-stat" title="Unassigned volunteers">
-            <Icon icon={UsersIcon} size="sm" color="secondary" />
-            <Text type="supporting" hasTabularNumbers>
-              {pool.length} in pool
-            </Text>
-          </span>
-          <span
-            className={
-              gapCount > 0 ? 'cevr-stat cevr-stat--gap' : 'cevr-stat'
-            }
-            title="Assignments made without the required training">
-            <Icon icon={AlertTriangleIcon} size="sm" color="inherit" />
-            <Text type="supporting" hasTabularNumbers>
-              {gapCount} training gap{gapCount === 1 ? '' : 's'}
-            </Text>
-          </span>
-          <span
-            className="cevr-stat cevr-stat--ok"
-            title="Roles at full headcount">
-            <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-            <Text type="supporting" hasTabularNumbers>
-              {fullyStaffed}/{ROLES.length} roles staffed
-            </Text>
-          </span>
-        </div>
-      </HStack>
-    </LayoutHeader>
+  const view = (
+    <ShiftView
+      key={selectedId}
+      station={station}
+      shift={current}
+      stations={stations}
+      asked={asked}
+      replies={replies}
+      onBack={isWide ? undefined : () => setIsOpen(false)}
+      onState={(index, seat) => editSeats(selectedId, seats => seats.map((one, i) => (i === index ? seat : one)))}
+      onText={text}
+      onAsk={ask}
+    />
   );
 
   return (
-    <div className={SCOPE}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className="cevr-body">
-              <div className={hintClass}>
-                <span className="cevr-hint-text" role="status" aria-live="polite">
-                  {armed != null ? (
-                    <>
-                      Assigning <strong>{armed.name}</strong> — {statusMsg}
-                    </>
-                  ) : (
-                    statusMsg
-                  )}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Logo />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Alder Creek River Fest
+                </Heading>
+                <span {...stylex.props(s.note, missing > 0 && s.gapText)} aria-live="polite">
+                  {missing > 0 ? `${missing} ${missing === 1 ? 'person' : 'people'} short right now` : 'Every station is covered'}
                 </span>
-                {armed != null && (
-                  <Button
-                    label="Cancel"
-                    variant="ghost"
-                    size="sm"
-                    onClick={disarm}
-                  />
-                )}
               </div>
-              <div className="cevr-frame">
-                <div
-                  className="cevr-board"
-                  role="list"
-                  aria-label="Arrival waves">
-                  {WAVES.map(wave => {
-                    const stats = waveStats.get(wave.id) ?? {
-                      filled: 0,
-                      needed: 0,
-                    };
-                    const waveRoles = ROLES.filter(r => r.waveId === wave.id);
-                    return (
-                      <section
-                        key={wave.id}
-                        className="cevr-wave"
-                        role="listitem"
-                        aria-label={`${wave.name} wave, ${stats.filled} of ${stats.needed} filled`}>
-                        <div className="cevr-wave-head">
-                          <CoverageRing
-                            filled={stats.filled}
-                            needed={stats.needed}
-                            size={44}
-                            label={`${wave.name} coverage`}
-                          />
-                          <div className="cevr-wave-title">
-                            <span className="cevr-wave-name">
-                              {wave.short} · {wave.name}
-                            </span>
-                            <span className="cevr-wave-time">{wave.time}</span>
-                          </div>
-                        </div>
-                        <div className="cevr-wave-body">
-                          {waveRoles.map(role => {
-                            const view = roleViews.get(role.id);
-                            if (view == null) {
-                              return null;
-                            }
-                            return (
-                              <RoleCard
-                                key={role.id}
-                                view={view}
-                                armed={armed}
-                                refusalRoleId={refusal?.roleId ?? null}
-                                refusalText={refusal?.text ?? null}
-                                onAssign={assignTo}
-                                onUnassign={unassign}
-                              />
-                            );
-                          })}
-                        </div>
-                      </section>
-                    );
-                  })}
-                </div>
-                <aside className="cevr-pool" aria-label="Volunteer pool">
-                  <div className="cevr-pool-head">
-                    <HStack gap={2} vAlign="center">
-                      <StackItem size="fill">
-                        <Heading level={2}>Volunteer pool</Heading>
-                      </StackItem>
-                      <Badge
-                        label={`${pool.length} unassigned`}
-                        variant={pool.length > 0 ? 'info' : 'success'}
-                      />
-                    </HStack>
-                    <div
-                      className="cevr-pool-filters"
-                      role="group"
-                      aria-label="Filter pool by wave availability">
-                      <button
-                        type="button"
-                        className="cevr-filter"
-                        aria-pressed={poolFilter === 'all'}
-                        onClick={() => setPoolFilter('all')}>
-                        All · {pool.length}
-                      </button>
-                      {WAVES.map(w => (
-                        <button
-                          key={w.id}
-                          type="button"
-                          className="cevr-filter"
-                          aria-pressed={poolFilter === w.id}
-                          title={`${w.name} · ${w.time}`}
-                          onClick={() =>
-                            setPoolFilter(prev =>
-                              prev === w.id ? 'all' : w.id,
-                            )
-                          }>
-                          {w.short} · {poolCountFor(w.id)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="cevr-pool-list">
-                    {filteredPool.map(volunteer => (
-                      <button
-                        key={volunteer.id}
-                        type="button"
-                        className="cevr-pool-row"
-                        aria-pressed={armedId === volunteer.id}
-                        aria-label={`${volunteer.name}; trainings: ${
-                          volunteer.trainings.length > 0
-                            ? volunteer.trainings
-                                .map(t => TRAININGS[t].label)
-                                .join(', ')
-                            : 'none'
-                        }; available: ${availabilityText(volunteer.availability)}`}
-                        onClick={() => armVolunteer(volunteer.id)}>
-                        <div className="cevr-pool-main">
-                          <span
-                            className="cevr-pool-name"
-                            title={volunteer.name}>
-                            {volunteer.name}
-                          </span>
-                          <span className="cevr-badges">
-                            <TrainingChips ids={volunteer.trainings} />
-                          </span>
-                        </div>
-                        <AvailabilityDots
-                          availability={volunteer.availability}
-                        />
-                      </button>
-                    ))}
-                    {filteredPool.length === 0 && (
-                      <div className="cevr-pool-empty">
-                        <Icon icon={UsersIcon} size="md" color="secondary" />
-                        <Text type="body" weight="semibold">
-                          {pool.length === 0
-                            ? 'Pool is empty'
-                            : 'No one matches this wave'}
-                        </Text>
-                        <Text type="supporting" color="secondary">
-                          {pool.length === 0
-                            ? 'Every signup is placed. Unassign a chip on the board to free someone up.'
-                            : 'Clear the wave filter to see the rest of the pool.'}
-                        </Text>
-                      </div>
-                    )}
-                  </div>
-                </aside>
-              </div>
+              {late.length > 0 ? (
+                <span {...stylex.props(s.fixed)}>
+                  <Button label={`Text everyone late, ${late.length} people`} variant="primary" icon={<Icon icon={MessageCircleIcon} size="sm" />} onClick={() => late.forEach(seat => text(seat.who!))}>
+                    {`Text ${late.length === 1 ? firstName(byId.get(late[0].who!)!.name) : `${late.length} late`}`}
+                  </Button>
+                </span>
+              ) : null}
             </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Stations">
+            {!isWide && isOpen ? (
+              view
+            ) : (
+              <Board
+                stations={stations}
+                selectedId={isWide ? selectedId : ''}
+                onSelect={id => {
+                  setSelectedId(id);
+                  setIsOpen(true);
+                }}
+              />
+            )}
           </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={384} padding={0} label="Shift">
+              {view}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>
   );
 }
-
-
-

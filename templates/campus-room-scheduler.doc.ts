@@ -4,9 +4,9 @@ const template = {
   type: 'page',
   name: 'Campus Room Scheduler',
   description:
-    'Roomloom registrar grid: rooms with capacity, feature badges, and live utilization bars against the nine standard MWF/TTh meeting blocks, with occupied cells shaded by enrollment pressure and a queue rail of unplaced sections. Arming a section classifies every cell live — eligible cells preview projected seat fill, over-capacity and missing-feature cells flag their conflict, and rooms without step-free access refuse accommodation sections with a shake and a reason banner — while placements update seat-fill and block-use KPIs in the same render.',
+    'Fall rooms by building and hour for one weekday, with filters for size, screen, camera, lab benches and step-free access. Choosing an unplaced class puts an offer in every room at its hour, with spare seats, the best fit in gold or the reason it can’t go there, checked across every day it meets. Booking, taking out and changing the start recheck clashes, with undo. Phones get a list of rooms that fit.',
   category: 'Education - Campus Room Scheduler',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Icon'],
+  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'LayoutPanel', 'Heading', 'Button', 'IconButton', 'SegmentedControl', 'Selector', 'EmptyState', 'Icon'],
 } satisfies AstryxPageTemplate;
 
 export default template;

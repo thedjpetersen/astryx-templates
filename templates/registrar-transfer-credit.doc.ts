@@ -4,9 +4,9 @@ const template = {
   type: 'page',
   name: 'Transfer Credit Articulation',
   description:
-    'Registrar transfer-credit workbench (Articula): a side-by-side equivalency mapper joins incoming quarter-unit courses to catalog semester courses with a decision-encoding seam arrow, beside a syllabus evidence pane (credit-conversion math, contact-hours comparison, topic-coverage checklist with match meter, precedent decisions, evidence gates). Approving or denying a mapping re-derives the degree-audit progress ring, the remaining-credits bucket table, the credit ledger, and the post-to-transcript gate in one pass, with a deterministic case-activity log.',
+    'One transfer student’s courses joined by lines to what the degree needs, under a credit ring that shows credits counted and waiting. A comparison panel sets the two courses side by side by credits, hours, grade and topics taught, with past decisions. Choosing another open requirement redraws the line; counting a course fills the requirement, its group and the ring; posting needs a decision on every course.',
   category: 'Education - Transfer Credit Articulation',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Icon', 'Toast'],
+  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'LayoutPanel', 'Heading', 'Button', 'Selector', 'Icon'],
 } satisfies AstryxPageTemplate;
 
 export default template;
