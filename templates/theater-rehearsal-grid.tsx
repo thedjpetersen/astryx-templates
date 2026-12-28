@@ -3,1915 +3,979 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Greenroom scheduling picture for
- *   Fairweather Repertory's production of "Salt & Cedar" (rehearsal week
- *   Mon Jul 13 – Sat Jul 18, 2026; two periods per day, AFT 2:00–5:00p and
- *   EVE 6:30–9:30p). Twelve scenes totalling 80 script pages:
- *   8+6+7+5+8+4+7+5+7+9+5+9 = 80. Eight company members with fixed
- *   unavailability windows. Five scenes pre-scheduled at first render:
- *     1.1 → Mon AFT · Studio A (8pp)   1.2 → Mon EVE · Studio B (6pp)
- *     1.3 → Tue AFT · Studio A (7pp)   1.4 → Thu AFT · Studio B (5pp)
- *     1.5 → Wed EVE · Annex (8pp)
- *   ⇒ scheduled pages 8+6+7+5+8 = 34 → coverage 34/80 = 42.5%, rendered
- *   43%. Conflicts at first render, hand-checked: Jonah Trask is
- *   unavailable Mon EVE (ferry-line shift) and is cast in 1.2 @ Mon EVE;
- *   Sofia Whitehall is unavailable Thu AFT (voice class) and is cast in
- *   1.4 @ Thu AFT ⇒ exactly 2 conflicts. Room holds: Studio A holds 5
- *   slots, Studio B holds 4, the Annex holds 4 ⇒ 13 holds, 5 consumed by
- *   the pre-schedule ⇒ 8 free. Every header chip and rail count re-derives
- *   those exact numbers live from the schedule map. No clock reads, no
- *   randomness, no timers, no network assets.
- * @output Greenroom — Theater Rehearsal Grid: a stage-management scheduling
- *   surface for one rehearsal week. A 56px brand header (spotlight mark,
- *   production title, week label) over a 44px derived stat strip (coverage
- *   ring + pages chip, scenes-scheduled chip, conflict chip, free-holds
- *   chip), then the working band: an actor × scene coverage matrix — a
- *   sticky 240px scene column of 44px scene-row buttons beside eight 60px
- *   actor columns whose 64px header buttons focus an actor and whose cells
- *   are cast pips (hollow = unscheduled, brand fill = rehearsing, amber ! =
- *   conflict) — with a 36px per-actor coverage footer, beside a 300px
- *   room-hold rail listing three rooms' held slots as 40px chips (consumed
- *   chips name their scene; free chips become live "Place" buttons when a
- *   scene is selected, each previewing its conflict count before commit).
- *   A min-96px detail bar owns the selected scene: cast chips with per-slot
- *   availability, the current assignment, and Clear hold. Signature move:
- *   select an unscheduled scene, then place it into any free room hold —
- *   the coverage ring and pages chip, the per-actor footer counts, the
- *   matrix pips (including new amber conflicts for cast unavailable in
- *   that slot or double-booked across rooms), the room chip, and the
- *   free-holds counter all re-derive from the one schedule map in the
- *   same render, and the change is announced politely.
- * @position Page template; emitted by `astryx template theater-rehearsal-grid`
+ * Rehearsal Grid: one week of rooms, scenes and people for a new play.
  *
- * Frame: root 100dvh div > Layout height="fill". LayoutHeader (brand +
- *   production + week) | LayoutContent padding 0 → content column: stat
- *   strip 44 → body row (matrix scroller flex 1 · room-hold rail 300,
- *   border-left) → detail bar (min 96, flex-shrink 0). The matrix is the
- *   page; the rail is the placement surface; the detail bar is the one
- *   editing readout. No Cards anywhere.
+ * Frame: LayoutHeader 52 (play, week, undo, Send calls) | LayoutPanel start
+ * 232 (scenes, to place and placed) | LayoutContent: the week, then a 224px
+ * foot with clashes on the left and one day's calls on the right.
+ *
+ * Every row of the week is one three hour session, and every cell in it uses
+ * the same time scale. Rooms sit on the left of the row and people on the
+ * right, so a clash lines up with the scene that caused it. Shaded time in a
+ * person's cell is when they cannot come.
+ *
+ * Pick a scene and each room shows where it would go and who it would clash
+ * with. A clash offers the move that leaves the fewest clashes in the week.
+ *
  * Responsive contract:
- * - Default desktop (~1045px demo stage, no media query needed): scene
- *   column 240 + 8 × 60 actor columns = 720 matrix + 300 rail + borders ≈
- *   1022 — fits with zero horizontal scroll. Nothing squeezes.
- * - <= 900px: actor columns narrow to 48 and the scene rows drop their
- *   assignment meta line (the pip states still carry it); rail narrows
- *   to 260.
- * - <= 640px (390px embed): the body row stacks — matrix first (its
- *   scroller keeps the sticky 132px scene column and scrolls the actor
- *   columns horizontally, subtraction not squeeze), rail below at full
- *   width, detail-bar actions wrap. Stat chips scroll horizontally in
- *   their 44px strip at every width.
- * Container policy: work-surface archetype — a two-axis matrix grid, one
- *   rail of hold chips, frame rows. Scene rows, actor headers, hold chips,
- *   and stat filter chips are real <button>s (aria-pressed where they
- *   toggle). All numerals tabular.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Greenroom
- *   magenta): light-dark(#A61E4D, #F06595) — #A61E4D on #FFFFFF ≈ 7.0:1,
- *   #F06595 on ~#1C1C1E ≈ 6.9:1 — used for the mark, the coverage ring,
- *   scheduled pips, consumed hold chips, and focus rings. Text/glyph on a
- *   solid brand fill: #FFFFFF on #A61E4D ≈ 7.0:1; #2B0714 on #F06595 ≈
- *   8.3:1 (white on #F06595 would fail at ~1.9:1). State pairs with math
- *   at the declaration: conflict amber light-dark(#B45309, #F5A623)
- *   (≈4.7:1 / ≈8.8:1), clear green light-dark(#15803D, #4ADE80) (≈5.0:1 /
- *   ≈9.6:1). Tints are ≤16%-alpha washes under text that keeps its own
- *   ≥4.5:1 pair.
- * Density grid (repeated verbatim in the CSS): header 56 · stat strip 44 ·
- *   actor header row 64 · scene rows 44 · footer row 36 · scene column
- *   240 · actor columns 60 · rail 300 · hold chips 40 · detail bar min 96
- *   · pips 18. Matrix pips are 18px dots inside 44px rows — the
- *   pip itself is not a target; every pip state is reachable through the
- *   44px scene-row button and the 40px hold chips, and pip meaning is
- *   mirrored in the row tooltip text.
- * Fixture policy: ONE schedule map `Record<sceneId, {slotKey, roomId} |
- *   null>` is the single state owner. Coverage, conflict lists,
- *   double-bookings, per-actor footer counts, hold-chip states, and the
- *   detail copy ALL re-derive from fixtures + that map every render, so
- *   no aggregate can drift from the grid. Selecting a scene or focusing
- *   an actor is local UI state and mutates nothing.
+ * - >=1180px: scene list, week and foot.
+ * - 760 to 1179px: the scene list becomes a row of chips, the week scrolls
+ *   sideways under a fixed day column.
+ * - <760px: one day at a time, room by room, then that day's calls.
+ *
+ * Color policy: Astryx tokens for chrome. The two acts and clashes use paired
+ * light and dark values on the root.
+ *
+ * Fixture policy: fixed July 2026 week, cast and room bookings. No clocks, no
+ * network.
  */
 
-import {useMemo, useState, type ReactNode} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent} from 'react';
 
-import {
-  AlertTriangleIcon,
-  CalendarDaysIcon,
-  CheckCircle2Icon,
-  Clock3Icon,
-  DoorOpenIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {HStack, Layout, LayoutContent, LayoutHeader, StackItem} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {Avatar} from '@astryxdesign/core/Avatar';
 import {Button} from '@astryxdesign/core/Button';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {useToast} from '@astryxdesign/core/Toast';
+import {CheckIcon, SendIcon, TriangleAlertIcon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. Chrome is token-pure; these are product semantics only.
-// ---------------------------------------------------------------------------
+// ============= THE COMPANY =============
+// Clock values are minutes after midnight.
 
-const SCOPE = 'tpl-theater-rehearsal-grid';
-
-// THE quarantined Greenroom brand magenta. #A61E4D on #FFFFFF ≈ 7.0:1
-// (clears 4.5:1 down to the 11px overline it colors); #F06595 on a
-// ~#1C1C1E dark surface ≈ 6.9:1.
-const BRAND = 'light-dark(#A61E4D, #F06595)';
-// Text/glyph ON a solid brand fill (consumed hold chips, scheduled pips):
-// #FFFFFF on #A61E4D ≈ 7.0:1; #2B0714 on #F06595 ≈ 8.3:1 (white on
-// #F06595 would fail at ~1.9:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #2B0714)';
-// Brand wash for selected rows / place-target chips (12% / 16% alpha) —
-// text on it keeps its own ≥4.5:1 pair; the tint only nudges the surface.
-const BRAND_TINT = 'light-dark(rgba(166, 30, 77, 0.12), rgba(240, 101, 149, 0.16))';
-// Conflict amber: #B45309 on #FFFFFF ≈ 4.7:1; #F5A623 on #1C1C1E ≈ 8.8:1.
-const WARN = 'light-dark(#B45309, #F5A623)';
-const WARN_TINT = 'light-dark(rgba(180, 83, 9, 0.12), rgba(245, 166, 35, 0.16))';
-// Clear/covered green: #15803D on #FFFFFF ≈ 5.0:1; #4ADE80 on #1C1C1E ≈ 9.6:1.
-const OK = 'light-dark(#15803D, #4ADE80)';
-const OK_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-
-// ---------------------------------------------------------------------------
-// WEEK MODEL — Mon Jul 13 … Sat Jul 18, 2026; two periods per day. A slot
-// key is `${dayId}-${periodId}` ("tue-eve"). Nothing reads a clock: the
-// week, the dates, and every label are fixed strings.
-// ---------------------------------------------------------------------------
+const at = (h: number, m = 0) => h * 60 + m;
+const LONG = 180;
 
 type DayId = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
-type PeriodId = 'aft' | 'eve';
-type SlotKey = `${DayId}-${PeriodId}`;
+type SlotId = `${DayId}-${'aft' | 'eve'}`;
+type RoomId = 'a' | 'b' | 'box';
+type ActorId = 'am' | 'jt' | 'pk' | 'mo' | 'lb' | 'rt' | 'sw' | 'gh';
 
-interface DayDef {
+interface Day {
   id: DayId;
-  label: string;
+  name: string;
   date: string;
 }
-
-const DAYS: DayDef[] = [
-  {id: 'mon', label: 'Mon', date: 'Jul 13'},
-  {id: 'tue', label: 'Tue', date: 'Jul 14'},
-  {id: 'wed', label: 'Wed', date: 'Jul 15'},
-  {id: 'thu', label: 'Thu', date: 'Jul 16'},
-  {id: 'fri', label: 'Fri', date: 'Jul 17'},
-  {id: 'sat', label: 'Sat', date: 'Jul 18'},
+const DAYS: Day[] = [
+  {id: 'mon', name: 'Monday', date: 'July 13'},
+  {id: 'tue', name: 'Tuesday', date: 'July 14'},
+  {id: 'wed', name: 'Wednesday', date: 'July 15'},
+  {id: 'thu', name: 'Thursday', date: 'July 16'},
+  {id: 'fri', name: 'Friday', date: 'July 17'},
+  {id: 'sat', name: 'Saturday', date: 'July 18'},
 ];
-
-interface PeriodDef {
-  id: PeriodId;
-  label: string;
-  time: string;
-}
-
-const PERIODS: PeriodDef[] = [
-  {id: 'aft', label: 'AFT', time: '2:00–5:00p'},
-  {id: 'eve', label: 'EVE', time: '6:30–9:30p'},
+const SESSIONS = [
+  {id: 'aft' as const, start: at(14), label: '2 to 5 PM'},
+  {id: 'eve' as const, start: at(18, 30), label: '6:30 to 9:30'},
 ];
-
-function slotDay(key: SlotKey): DayDef {
-  const dayId = key.split('-')[0] as DayId;
-  return DAYS.find(d => d.id === dayId) as DayDef;
-}
-
-function slotPeriod(key: SlotKey): PeriodDef {
-  const periodId = key.split('-')[1] as PeriodId;
-  return PERIODS.find(p => p.id === periodId) as PeriodDef;
-}
-
-/** "Tue EVE" — the short chip form. */
-function slotShort(key: SlotKey): string {
-  return `${slotDay(key).label} ${slotPeriod(key).label}`;
-}
-
-/** "Tue Jul 14 · EVE 6:30–9:30p" — the detail-bar form. */
-function slotLong(key: SlotKey): string {
-  const day = slotDay(key);
-  const period = slotPeriod(key);
-  return `${day.label} ${day.date} · ${period.label} ${period.time}`;
-}
-
-// ---------------------------------------------------------------------------
-// COMPANY — eight members by identity. Unavailability windows are fixed
-// slot keys with a human reason; the conflict engine reads only these.
-// ---------------------------------------------------------------------------
-
-type ActorId = 'am' | 'jt' | 'pk' | 'do' | 'lb' | 'rt' | 'sw' | 'gh';
-
-interface Actor {
-  id: ActorId;
-  name: string;
-  role: string;
-  initials: string;
-  unavailable: {slot: SlotKey; reason: string}[];
-}
-
-const ACTORS: Actor[] = [
-  {
-    id: 'am',
-    name: 'Amara Ellison',
-    role: 'Maren',
-    initials: 'AE',
-    unavailable: [{slot: 'sat-eve', reason: 'family commitment'}],
-  },
-  {
-    id: 'jt',
-    name: 'Jonah Trask',
-    role: 'Theo',
-    initials: 'JT',
-    unavailable: [
-      {slot: 'mon-eve', reason: 'ferry-line shift'},
-      {slot: 'tue-eve', reason: 'ferry-line shift'},
-    ],
-  },
-  {
-    id: 'pk',
-    name: 'Priya Kellner',
-    role: 'Ida',
-    initials: 'PK',
-    unavailable: [{slot: 'fri-aft', reason: 'clinic shift'}],
-  },
-  {
-    id: 'do',
-    name: 'Marcus Okafor',
-    role: 'Dez',
-    initials: 'MO',
-    unavailable: [{slot: 'wed-aft', reason: 'teaches percussion'}],
-  },
-  {
-    id: 'lb',
-    name: 'Lena Brook',
-    role: 'Grandmother Ash',
-    initials: 'LB',
-    unavailable: [
-      {slot: 'thu-eve', reason: 'evening seminar'},
-      {slot: 'fri-eve', reason: 'evening seminar'},
-    ],
-  },
-  {
-    id: 'rt',
-    name: 'Ruben Tal',
-    role: 'Callum',
-    initials: 'RT',
-    unavailable: [{slot: 'sat-aft', reason: 'wedding gig'}],
-  },
-  {
-    id: 'sw',
-    name: 'Sofia Whitehall',
-    role: 'June / u.s. Maren',
-    initials: 'SW',
-    unavailable: [{slot: 'thu-aft', reason: 'voice class'}],
-  },
-  {
-    id: 'gh',
-    name: 'Gideon Hale',
-    role: 'Fisherman / ensemble',
-    initials: 'GH',
-    unavailable: [{slot: 'mon-aft', reason: 'boat charter'}],
-  },
-];
-
-const ACTOR_BY_ID: Record<ActorId, Actor> = Object.fromEntries(
-  ACTORS.map(a => [a.id, a]),
-) as Record<ActorId, Actor>;
-
-function unavailabilityFor(actorId: ActorId, slot: SlotKey) {
-  return ACTOR_BY_ID[actorId].unavailable.find(u => u.slot === slot) ?? null;
-}
-
-// ---------------------------------------------------------------------------
-// SCENES — 12 scenes, 80 pages total (8+6+7+5+8+4+7+5+7+9+5+9 = 80).
-// `pages` is the display range; `pageCount` is the math field the coverage
-// ring reads — the ranges are inclusive and contiguous 1–80, so the pair
-// stays consistent by construction. Scene 1.4 carries the long stress
-// title that exercises row ellipsis.
-// ---------------------------------------------------------------------------
-
-interface Scene {
-  id: string;
-  code: string;
-  title: string;
-  pages: string;
-  pageCount: number;
-  cast: ActorId[];
-  note?: string;
-}
-
-const SCENES: Scene[] = [
-  {
-    id: 's11',
-    code: '1.1',
-    title: 'Arrival — the cottage at low tide',
-    pages: 'pp. 1–8',
-    pageCount: 8,
-    cast: ['am', 'jt', 'lb'],
-  },
-  {
-    id: 's12',
-    code: '1.2',
-    title: 'Nets and ledgers',
-    pages: 'pp. 9–14',
-    pageCount: 6,
-    cast: ['jt', 'do', 'gh'],
-  },
-  {
-    id: 's13',
-    code: '1.3',
-    title: "Ida's bargain",
-    pages: 'pp. 15–21',
-    pageCount: 7,
-    cast: ['pk', 'am', 'rt'],
-  },
-  {
-    id: 's14',
-    code: '1.4',
-    title: 'The letter that should have stayed unsent (storm flashback)',
-    pages: 'pp. 22–26',
-    pageCount: 5,
-    cast: ['am', 'lb', 'sw', 'gh'],
-    note: 'Needs rain loop cue from sound.',
-  },
-  {
-    id: 's15',
-    code: '1.5',
-    title: 'Supper, interrupted',
-    pages: 'pp. 27–34',
-    pageCount: 8,
-    cast: ['am', 'jt', 'pk', 'do', 'lb', 'rt'],
-    note: 'Full table setting — props pull required.',
-  },
-  {
-    id: 's16',
-    code: '1.6',
-    title: 'Callum on the breakwater',
-    pages: 'pp. 35–38',
-    pageCount: 4,
-    cast: ['rt', 'gh'],
-  },
-  {
-    id: 's21',
-    code: '2.1',
-    title: 'Morning after the blow',
-    pages: 'pp. 39–45',
-    pageCount: 7,
-    cast: ['am', 'jt', 'pk'],
-  },
-  {
-    id: 's22',
-    code: '2.2',
-    title: 'Dez counts the boats',
-    pages: 'pp. 46–50',
-    pageCount: 5,
-    cast: ['do', 'gh', 'sw'],
-  },
-  {
-    id: 's23',
-    code: '2.3',
-    title: 'Grandmother Ash speaks plainly',
-    pages: 'pp. 51–57',
-    pageCount: 7,
-    cast: ['lb', 'am'],
-  },
-  {
-    id: 's24',
-    code: '2.4',
-    title: 'The auction',
-    pages: 'pp. 58–66',
-    pageCount: 9,
-    cast: ['jt', 'do', 'pk', 'rt', 'gh'],
-    note: 'Fight call: staged shove — fight captain must be present.',
-  },
-  {
-    id: 's25',
-    code: '2.5',
-    title: "June's confession",
-    pages: 'pp. 67–71',
-    pageCount: 5,
-    cast: ['sw', 'am', 'rt'],
-  },
-  {
-    id: 's26',
-    code: '2.6',
-    title: 'Cedar smoke — finale',
-    pages: 'pp. 72–80',
-    pageCount: 9,
-    cast: ['am', 'jt', 'pk', 'do', 'lb', 'rt', 'sw', 'gh'],
-    note: 'Full company. Music rehearsal folds in here.',
-  },
-];
-
-const TOTAL_PAGES = SCENES.reduce((sum, s) => sum + s.pageCount, 0); // 80
-
-// ---------------------------------------------------------------------------
-// ROOMS + HOLDS — the company holds 13 room-slots this week (5 + 4 + 4).
-// A hold is a room × slot the company may use; the schedule map decides
-// which holds are consumed.
-// ---------------------------------------------------------------------------
-
-type RoomId = 'studio-a' | 'studio-b' | 'annex';
+const SLOTS = DAYS.flatMap(day => SESSIONS.map(session => ({id: `${day.id}-${session.id}` as SlotId, day, session})));
+const slotOf = (id: SlotId) => SLOTS.find(sl => sl.id === id) as (typeof SLOTS)[number];
 
 interface Room {
   id: RoomId;
   name: string;
-  features: string;
-  holds: SlotKey[];
+  about: string;
+  held: SlotId[];
 }
-
 const ROOMS: Room[] = [
-  {
-    id: 'studio-a',
-    name: 'Studio A',
-    features: 'Sprung floor · upright piano',
-    holds: ['mon-aft', 'tue-aft', 'wed-aft', 'thu-eve', 'sat-aft'],
-  },
-  {
-    id: 'studio-b',
-    name: 'Studio B',
-    features: 'Mirror wall · full tape-out',
-    holds: ['mon-eve', 'tue-eve', 'thu-aft', 'fri-aft'],
-  },
-  {
-    id: 'annex',
-    name: 'Annex Black Box',
-    features: 'True ground plan · props access',
-    holds: ['wed-eve', 'fri-eve', 'sat-aft', 'sat-eve'],
-  },
+  {id: 'a', name: 'Studio A', about: 'Sprung floor, piano', held: ['mon-aft', 'tue-aft', 'wed-aft', 'wed-eve', 'thu-eve', 'fri-aft', 'sat-aft']},
+  {id: 'b', name: 'Studio B', about: 'Mirrors, taped floor', held: ['mon-aft', 'mon-eve', 'tue-eve', 'thu-aft', 'fri-aft', 'fri-eve']},
+  {id: 'box', name: 'Black box', about: 'Real set, props', held: ['tue-aft', 'wed-eve', 'thu-eve', 'fri-eve', 'sat-aft', 'sat-eve']},
 ];
 
-const ROOM_BY_ID: Record<RoomId, Room> = Object.fromEntries(
-  ROOMS.map(r => [r.id, r]),
-) as Record<RoomId, Room>;
-
-const TOTAL_HOLDS = ROOMS.reduce((sum, r) => sum + r.holds.length, 0); // 13
-
-// ---------------------------------------------------------------------------
-// INITIAL SCHEDULE — the single state owner's seed. 34 of 80 pages placed
-// (43% coverage) with exactly two seeded conflicts: Jonah @ 1.2 Mon EVE
-// (ferry-line shift) and Sofia @ 1.4 Thu AFT (voice class).
-// ---------------------------------------------------------------------------
-
-interface Assignment {
-  slot: SlotKey;
-  roomId: RoomId;
+interface Away {
+  slot: SlotId;
+  from: number;
+  to: number;
+  why: string;
 }
+interface Actor {
+  id: ActorId;
+  name: string;
+  part: string;
+  away: Away[];
+}
+const all = (slot: SlotId, why: string): Away => {
+  const {start} = slotOf(slot).session;
+  return {slot, from: start, to: start + LONG, why};
+};
+const CAST: Actor[] = [
+  {id: 'am', name: 'Amara Ellison', part: 'Maren', away: [all('sat-eve', 'a family dinner')]},
+  {id: 'jt', name: 'Jonah Trask', part: 'Theo', away: [all('mon-eve', 'a ferry shift'), all('tue-eve', 'a ferry shift')]},
+  {id: 'pk', name: 'Priya Kellner', part: 'Ida', away: [{slot: 'fri-aft', from: at(14), to: at(16), why: 'a clinic visit'}]},
+  {id: 'mo', name: 'Marcus Okafor', part: 'Dez', away: [all('wed-aft', 'a class to teach')]},
+  {id: 'lb', name: 'Lena Brook', part: 'Ash', away: [all('thu-eve', 'a seminar'), all('fri-eve', 'a seminar')]},
+  {id: 'rt', name: 'Ruben Tal', part: 'Callum', away: [all('sat-aft', 'a wedding gig')]},
+  {id: 'sw', name: 'Sofia Whitehall', part: 'June', away: [{slot: 'thu-aft', from: at(14), to: at(15), why: 'a voice class'}]},
+  {id: 'gh', name: 'Gideon Hale', part: 'Fisherman', away: [all('mon-aft', 'a boat charter')]},
+];
+const actorOf = (id: ActorId) => CAST.find(a => a.id === id) as Actor;
+const first = (name: string) => name.split(' ')[0];
 
-type ScheduleMap = Record<string, Assignment | null>;
+interface Scene {
+  id: string;
+  act: 1 | 2;
+  title: string;
+  minutes: number;
+  cast: ActorId[];
+}
+const SCENES: Scene[] = [
+  {id: '1.1', act: 1, title: 'Arrival', minutes: 75, cast: ['am', 'jt', 'lb']},
+  {id: '1.2', act: 1, title: 'The nets', minutes: 60, cast: ['jt', 'mo', 'gh']},
+  {id: '1.3', act: 1, title: 'The deal', minutes: 60, cast: ['pk', 'am', 'rt']},
+  {id: '1.4', act: 1, title: 'The letter', minutes: 60, cast: ['am', 'lb', 'sw', 'gh']},
+  {id: '1.5', act: 1, title: 'Supper', minutes: 105, cast: ['am', 'jt', 'pk', 'mo', 'lb', 'rt']},
+  {id: '1.6', act: 1, title: 'The pier', minutes: 60, cast: ['rt', 'gh']},
+  {id: '2.1', act: 2, title: 'Morning after', minutes: 75, cast: ['am', 'jt', 'pk']},
+  {id: '2.2', act: 2, title: 'The boats', minutes: 60, cast: ['mo', 'gh', 'sw']},
+  {id: '2.3', act: 2, title: 'Ash speaks', minutes: 60, cast: ['lb', 'am']},
+  {id: '2.4', act: 2, title: 'The auction', minutes: 90, cast: ['jt', 'mo', 'pk', 'rt', 'gh']},
+  {id: '2.5', act: 2, title: 'June tells', minutes: 60, cast: ['sw', 'am', 'rt']},
+  {id: '2.6', act: 2, title: 'Cedar smoke', minutes: 120, cast: ['am', 'jt', 'pk', 'mo', 'lb', 'rt', 'sw', 'gh']},
+];
+const sceneOf = (id: string) => SCENES.find(sc => sc.id === id) as Scene;
 
-const INITIAL_SCHEDULE: ScheduleMap = {
-  s11: {slot: 'mon-aft', roomId: 'studio-a'},
-  s12: {slot: 'mon-eve', roomId: 'studio-b'},
-  s13: {slot: 'tue-aft', roomId: 'studio-a'},
-  s14: {slot: 'thu-aft', roomId: 'studio-b'},
-  s15: {slot: 'wed-eve', roomId: 'annex'},
-  s16: null,
-  s21: null,
-  s22: null,
-  s23: null,
-  s24: null,
-  s25: null,
-  s26: null,
+// ============= THE WEEK =============
+
+type CellId = `${RoomId}:${SlotId}`;
+/** Scenes in each booked room session, in running order. */
+type Week = Partial<Record<CellId, string[]>>;
+
+const FIRST_WEEK: Week = {
+  'a:mon-aft': ['1.1'],
+  'b:mon-eve': ['1.2'],
+  'a:tue-aft': ['1.3', '2.5'],
+  'box:wed-eve': ['1.5'],
+  'a:wed-eve': ['1.6'],
+  'b:thu-aft': ['1.4', '2.3'],
 };
 
-// ---------------------------------------------------------------------------
-// DERIVATION ENGINE — everything below re-derives from (fixtures, schedule)
-// on every render. No aggregate is stored anywhere; the schedule map is the
-// only mutable value the mutations touch.
-// ---------------------------------------------------------------------------
-
-/** One conflict: a cast member who cannot attend the slot their scene is
- * scheduled into — either a fixed unavailability window or a double-booking
- * (the same actor in two scenes scheduled into the same slot). */
-interface Conflict {
-  sceneId: string;
-  actorId: ActorId;
-  slot: SlotKey;
-  kind: 'unavailable' | 'double-booked';
-  reason: string;
+interface Placed {
+  scene: Scene;
+  cell: CellId;
+  room: Room;
+  slot: SlotId;
+  start: number;
+  end: number;
 }
+const CELLS = ROOMS.flatMap(room => room.held.map(slot => ({cell: `${room.id}:${slot}` as CellId, room, slot})));
 
-interface DerivedBoard {
-  scheduledScenes: number;
-  scheduledPages: number;
-  coveragePct: number; // 0–100, rounded
-  conflicts: Conflict[];
-  /** conflict lookup: `${sceneId}:${actorId}` → Conflict */
-  conflictByCell: Map<string, Conflict>;
-  /** actorId → scenes of theirs currently scheduled */
-  actorScheduled: Record<ActorId, number>;
-  /** actorId → total scenes they appear in (static, but derived here so the
-   * footer can never disagree with the cast lists) */
-  actorTotal: Record<ActorId, number>;
-  /** actorId → true when any current conflict involves them */
-  actorHasConflict: Record<ActorId, boolean>;
-  freeHolds: number;
-  consumedHolds: number;
-}
-
-function deriveBoard(schedule: ScheduleMap): DerivedBoard {
-  const conflicts: Conflict[] = [];
-
-  // Slot → cast index for double-booking detection: an actor appearing in
-  // two scenes that share a slot cannot be in both rooms.
-  const slotCast = new Map<SlotKey, {sceneId: string; actorId: ActorId}[]>();
-  for (const scene of SCENES) {
-    const assignment = schedule[scene.id];
-    if (assignment == null) {
-      continue;
-    }
-    for (const actorId of scene.cast) {
-      const list = slotCast.get(assignment.slot) ?? [];
-      list.push({sceneId: scene.id, actorId});
-      slotCast.set(assignment.slot, list);
-    }
-  }
-
-  let scheduledScenes = 0;
-  let scheduledPages = 0;
-  for (const scene of SCENES) {
-    const assignment = schedule[scene.id];
-    if (assignment == null) {
-      continue;
-    }
-    scheduledScenes += 1;
-    scheduledPages += scene.pageCount;
-    for (const actorId of scene.cast) {
-      const window = unavailabilityFor(actorId, assignment.slot);
-      if (window != null) {
-        conflicts.push({
-          sceneId: scene.id,
-          actorId,
-          slot: assignment.slot,
-          kind: 'unavailable',
-          reason: window.reason,
-        });
-        continue;
-      }
-      const sharers = (slotCast.get(assignment.slot) ?? []).filter(
-        entry => entry.actorId === actorId && entry.sceneId !== scene.id,
-      );
-      if (sharers.length > 0) {
-        const other = SCENES.find(s => s.id === sharers[0].sceneId);
-        conflicts.push({
-          sceneId: scene.id,
-          actorId,
-          slot: assignment.slot,
-          kind: 'double-booked',
-          reason: `also called for ${other ? other.code : 'another scene'} in this slot`,
-        });
-      }
-    }
-  }
-
-  const conflictByCell = new Map<string, Conflict>();
-  for (const conflict of conflicts) {
-    conflictByCell.set(`${conflict.sceneId}:${conflict.actorId}`, conflict);
-  }
-
-  const actorScheduled = {} as Record<ActorId, number>;
-  const actorTotal = {} as Record<ActorId, number>;
-  const actorHasConflict = {} as Record<ActorId, boolean>;
-  for (const actor of ACTORS) {
-    actorTotal[actor.id] = SCENES.filter(s => s.cast.includes(actor.id)).length;
-    actorScheduled[actor.id] = SCENES.filter(
-      s => s.cast.includes(actor.id) && schedule[s.id] != null,
-    ).length;
-    actorHasConflict[actor.id] = conflicts.some(c => c.actorId === actor.id);
-  }
-
-  const consumedHolds = SCENES.filter(s => schedule[s.id] != null).length;
-
-  return {
-    scheduledScenes,
-    scheduledPages,
-    coveragePct: Math.round((scheduledPages / TOTAL_PAGES) * 100),
-    conflicts,
-    conflictByCell,
-    actorScheduled,
-    actorTotal,
-    actorHasConflict,
-    freeHolds: TOTAL_HOLDS - consumedHolds,
-    consumedHolds,
-  };
-}
-
-/** Hold-chip state for one room × slot under the current schedule. */
-interface HoldState {
-  slot: SlotKey;
-  roomId: RoomId;
-  scene: Scene | null; // consuming scene, if any
-}
-
-function deriveHolds(schedule: ScheduleMap): Map<string, HoldState> {
-  const map = new Map<string, HoldState>();
-  for (const room of ROOMS) {
-    for (const slot of room.holds) {
-      const consumer =
-        SCENES.find(s => {
-          const a = schedule[s.id];
-          return a != null && a.roomId === room.id && a.slot === slot;
-        }) ?? null;
-      map.set(`${room.id}:${slot}`, {slot, roomId: room.id, scene: consumer});
-    }
-  }
-  return map;
-}
-
-/** Preview the conflicts that WOULD exist if `scene` were placed at
- * `slot` — the number each free hold chip wears while a scene is selected.
- * Counts fixed unavailability plus double-bookings against scenes already
- * scheduled into the same slot (any room). */
-function previewConflicts(
-  scene: Scene,
-  slot: SlotKey,
-  schedule: ScheduleMap,
-): {actorId: ActorId; reason: string}[] {
-  const result: {actorId: ActorId; reason: string}[] = [];
-  for (const actorId of scene.cast) {
-    const window = unavailabilityFor(actorId, slot);
-    if (window != null) {
-      result.push({actorId, reason: window.reason});
-      continue;
-    }
-    const clash = SCENES.find(s => {
-      if (s.id === scene.id) {
-        return false;
-      }
-      const a = schedule[s.id];
-      return a != null && a.slot === slot && s.cast.includes(actorId);
+function placeAll(week: Week): Placed[] {
+  return CELLS.flatMap(({cell, room, slot}) => {
+    let clock = slotOf(slot).session.start;
+    return (week[cell] ?? []).map(id => {
+      const scene = sceneOf(id);
+      const start = clock;
+      clock += scene.minutes;
+      return {scene, cell, room, slot, start, end: clock};
     });
-    if (clash != null) {
-      result.push({actorId, reason: `also called for ${clash.code} in this slot`});
-    }
-  }
-  return result;
+  });
 }
 
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all selectors scoped under .tpl-theater-rehearsal-grid.
-// Density grid repeated verbatim: header 56 · stat strip 44 · actor header
-// row 64 · scene rows 44 · footer row 36 · scene column 240 · actor columns
-// 60 · rail 300 · hold chips 40 · detail bar min 96 · pips 18.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  font-family: var(--font-family-sans);
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} .trg-focusable:focus-visible {
-  outline: 2px solid ${BRAND};
-  outline-offset: 2px;
-}
-.${SCOPE} .trg-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-/* --- header (56px) ------------------------------------------------------- */
-.${SCOPE} .trg-header-row {
-  padding: var(--spacing-2) var(--spacing-4);
-  min-height: 56px;
-  box-sizing: border-box;
-}
-.${SCOPE} .trg-mark {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: ${BRAND};
-}
-.${SCOPE} .trg-overline {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: ${BRAND};
-  white-space: nowrap;
-}
-/* --- content column ------------------------------------------------------ */
-.${SCOPE} .trg-content {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .trg-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-/* --- stat strip (44px) --------------------------------------------------- */
-.${SCOPE} .trg-stats {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: var(--spacing-1) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  overflow-x: auto;
-}
-.${SCOPE} .trg-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  padding: 2px 10px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  background: var(--color-background-surface);
-  white-space: nowrap;
-}
-.${SCOPE} .trg-stat strong {
-  color: var(--color-text-primary);
-  font-weight: 700;
-}
-.${SCOPE} .trg-stat--brand {
-  border-color: ${BRAND};
-  color: ${BRAND};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .trg-stat--brand strong { color: ${BRAND}; }
-.${SCOPE} .trg-stat--warn {
-  border-color: ${WARN};
-  color: ${WARN};
-  background: ${WARN_TINT};
-}
-.${SCOPE} .trg-stat--warn strong { color: ${WARN}; }
-.${SCOPE} .trg-stat--ok {
-  border-color: ${OK};
-  color: ${OK};
-  background: ${OK_TINT};
-}
-.${SCOPE} .trg-stat--ok strong { color: ${OK}; }
-/* Coverage ring: 28px SVG inside the 44px strip. */
-.${SCOPE} .trg-ring {
-  flex-shrink: 0;
-  display: inline-flex;
-}
-/* --- matrix -------------------------------------------------------------- */
-.${SCOPE} .trg-matrix-scroll {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-}
-.${SCOPE} .trg-matrix {
-  display: grid;
-  grid-template-columns: 240px repeat(${ACTORS.length}, 60px);
-  width: max-content;
-  min-width: 100%;
-}
-/* Corner cell + actor header row: 64px, sticky top. */
-.${SCOPE} .trg-corner {
-  position: sticky;
-  top: 0;
-  left: 0;
-  z-index: 6;
-  height: 64px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 0 var(--spacing-3);
-  background: var(--color-background-surface);
-  border-bottom: var(--border-width) solid var(--color-border);
-  border-right: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .trg-corner-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .trg-corner-meta {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .trg-actorhead {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  height: 64px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 4px 2px;
-  background: var(--color-background-surface);
-  border-bottom: var(--border-width) solid var(--color-border);
-  border-left: none;
-  border-right: none;
-  border-top: none;
-  cursor: pointer;
-}
-.${SCOPE} .trg-actorhead[aria-pressed='true'] {
-  background: ${BRAND_TINT};
-  box-shadow: inset 0 -2px 0 0 ${BRAND};
-}
-.${SCOPE} .trg-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: ${BRAND};
-  border: var(--border-width) solid ${BRAND};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .trg-actorhead[aria-pressed='true'] .trg-avatar {
-  background: ${BRAND};
-  color: ${BRAND_ON};
-}
-.${SCOPE} .trg-actorname {
-  max-width: 56px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-actorwarn {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: inline-flex;
-  color: ${WARN};
-}
-/* Scene rows: 44px; the scene cell is a sticky-left 240px button. */
-.${SCOPE} .trg-scenecell {
-  position: sticky;
-  left: 0;
-  z-index: 4;
-  height: 44px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  padding: 4px var(--spacing-3);
-  text-align: left;
-  background: var(--color-background-surface);
-  border: none;
-  border-bottom: var(--border-width) solid var(--color-border);
-  border-right: var(--border-width) solid var(--color-border);
-  cursor: pointer;
-  overflow: hidden;
-}
-.${SCOPE} .trg-scenecell[aria-pressed='true'] {
-  background: ${BRAND_TINT};
-  box-shadow: inset 3px 0 0 0 ${BRAND};
-}
-.${SCOPE} .trg-scenetitle {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-}
-.${SCOPE} .trg-scenetitle .trg-code {
-  font-variant-numeric: tabular-nums;
-  color: ${BRAND};
-  flex-shrink: 0;
-}
-.${SCOPE} .trg-scenetitle .trg-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .trg-scenemeta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .trg-scenemeta--set { color: ${BRAND}; }
-.${SCOPE} .trg-scenemeta--conflict { color: ${WARN}; }
-/* Matrix body cells: 44px, pip-centered. */
-.${SCOPE} .trg-cell {
-  height: 44px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .trg-row--dim .trg-cell,
-.${SCOPE} .trg-row--dim.trg-scenecell {
-  opacity: 0.4;
-}
-/* Pips: 18px. Hollow = cast but unscheduled; fill = rehearsing; warn = !. */
-.${SCOPE} .trg-pip {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-}
-.${SCOPE} .trg-pip--open {
-  border: 2px solid light-dark(rgba(166, 30, 77, 0.45), rgba(240, 101, 149, 0.5));
-}
-.${SCOPE} .trg-pip--set {
-  background: ${BRAND};
-  color: ${BRAND_ON};
-}
-.${SCOPE} .trg-pip--warn {
-  background: ${WARN};
-  color: light-dark(#FFFFFF, #241503);
-}
-/* Footer row: 36px per-actor coverage counts, sticky bottom. */
-.${SCOPE} .trg-foot {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
-  height: 36px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  background: var(--color-background-surface);
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .trg-foot--label {
-  left: 0;
-  position: sticky;
-  z-index: 5;
-  justify-content: flex-start;
-  padding: 0 var(--spacing-3);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  border-right: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .trg-foot--full { color: ${OK}; }
-.${SCOPE} .trg-foot--conflict { color: ${WARN}; }
-/* Focused-actor strip (appears over the matrix top when an actor header is
-   pressed): unavailability chips for that actor. */
-.${SCOPE} .trg-focusstrip {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-  padding: var(--spacing-1) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: ${BRAND_TINT};
-  font-size: 12px;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .trg-focusstrip strong { color: ${BRAND}; }
-.${SCOPE} .trg-unavail-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: var(--border-width) solid ${WARN};
-  color: ${WARN};
-  background: ${WARN_TINT};
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-/* --- room-hold rail (300px) ---------------------------------------------- */
-.${SCOPE} .trg-rail {
-  width: 300px;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  border-left: var(--border-width) solid var(--color-border);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .trg-rail-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: var(--spacing-2) var(--spacing-3);
-  background: var(--color-background-surface);
-  border-bottom: var(--border-width) solid var(--color-border);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-room {
-  padding: var(--spacing-2) var(--spacing-3) var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .trg-room-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .trg-room-name .trg-room-free {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-room-features {
-  margin: 2px 0 var(--spacing-2);
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-holds {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-/* Hold chips: 40px rows. Consumed chips wear the brand tint + scene code;
-   free chips are dashed; place-target chips become solid brand buttons. */
-.${SCOPE} .trg-hold {
-  min-height: 40px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: var(--radius-container, 8px);
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-surface);
-  font-size: 12px;
-  text-align: left;
-}
-.${SCOPE} .trg-hold-slot {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--color-text-primary);
-  width: 64px;
-  flex-shrink: 0;
-}
-.${SCOPE} .trg-hold-what {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-hold--consumed {
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .trg-hold--consumed .trg-hold-what { color: ${BRAND}; font-weight: 600; }
-.${SCOPE} .trg-hold--consumed.trg-hold--conflict {
-  border-color: ${WARN};
-  background: ${WARN_TINT};
-}
-.${SCOPE} .trg-hold--consumed.trg-hold--conflict .trg-hold-what { color: ${WARN}; }
-.${SCOPE} .trg-hold--free {
-  border-style: dashed;
-}
-.${SCOPE} button.trg-hold--target {
-  border-style: solid;
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-  cursor: pointer;
-}
-.${SCOPE} button.trg-hold--target .trg-hold-what {
-  color: ${BRAND};
-  font-weight: 700;
-}
-.${SCOPE} .trg-hold-warncount {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: ${WARN};
-  border: var(--border-width) solid ${WARN};
-  background: ${WARN_TINT};
-  white-space: nowrap;
-}
-.${SCOPE} .trg-hold-okcount {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: ${OK};
-  border: var(--border-width) solid ${OK};
-  background: ${OK_TINT};
-  white-space: nowrap;
-}
-/* --- detail bar (min 96px) ----------------------------------------------- */
-.${SCOPE} .trg-detail {
-  flex-shrink: 0;
-  min-height: 96px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  flex-wrap: wrap;
-  padding: var(--spacing-2) var(--spacing-4);
-  border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-background-surface);
-}
-.${SCOPE} .trg-detail-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .trg-detail-title .trg-code { color: ${BRAND}; font-variant-numeric: tabular-nums; }
-.${SCOPE} .trg-detail-meta {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-castchips {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.${SCOPE} .trg-castchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-surface);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-}
-.${SCOPE} .trg-castchip--warn {
-  border-color: ${WARN};
-  color: ${WARN};
-  background: ${WARN_TINT};
-}
-.${SCOPE} .trg-detail-hint {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .trg-detail-hint strong { color: ${BRAND}; }
-/* --- responsive subtraction ---------------------------------------------- */
-@media (max-width: 900px) {
-  .${SCOPE} .trg-matrix {
-    grid-template-columns: 240px repeat(${ACTORS.length}, 48px);
-  }
-  .${SCOPE} .trg-scenemeta { display: none; }
-  .${SCOPE} .trg-scenecell { justify-content: center; }
-  .${SCOPE} .trg-rail { width: 260px; }
-}
-@media (max-width: 640px) {
-  .${SCOPE} .trg-body { flex-direction: column; }
-  .${SCOPE} .trg-matrix-scroll { flex: none; max-height: 46dvh; }
-  .${SCOPE} .trg-matrix {
-    grid-template-columns: 132px repeat(${ACTORS.length}, 48px);
-  }
-  .${SCOPE} .trg-scenetitle { font-size: 11.5px; }
-  .${SCOPE} .trg-rail {
-    width: 100%;
-    border-left: none;
-    border-top: var(--border-width) solid var(--color-border);
-    flex: 1;
-    min-height: 0;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .trg-hold,
-  .${SCOPE} .trg-pip,
-  .${SCOPE} .trg-scenecell,
-  .${SCOPE} .trg-actorhead {
-    transition: background-color 120ms ease, border-color 120ms ease,
-      opacity 120ms ease;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — Greenroom spotlight: a beam wedge falling onto a stage line
-// with a hot spot. Tiny inline SVG, currentColor only (the header paints it
-// with the quarantined brand accent).
-// ---------------------------------------------------------------------------
-
-function GreenroomMark() {
-  return (
-    <span className="trg-mark" aria-hidden>
-      <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
-        {/* beam */}
-        <path d="M8.2 2.4 L13.4 2.4 L18.4 16.2 L3.2 16.2 Z" fill="currentColor" opacity="0.32" />
-        {/* lamp head */}
-        <rect x="7.4" y="1.2" width="7.2" height="3.4" rx="1.7" fill="currentColor" />
-        {/* hot spot on the deck */}
-        <ellipse cx="10.8" cy="16.2" rx="6.4" ry="1.9" fill="currentColor" opacity="0.75" />
-        {/* stage line */}
-        <rect x="1" y="19" width="20" height="1.6" rx="0.8" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COVERAGE RING — 28px SVG donut in the stat strip. Stroke-dasharray math:
-// r=11 → circumference 2π·11 ≈ 69.115; the arc length is pct/100 of that.
-// Deterministic: pure function of the derived coverage percent.
-// ---------------------------------------------------------------------------
-
-function CoverageRing({pct}: {pct: number}) {
-  const radius = 11;
-  const circumference = 2 * Math.PI * radius;
-  const arc = (pct / 100) * circumference;
-  return (
-    <span className="trg-ring" aria-hidden>
-      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-        <circle
-          cx="14"
-          cy="14"
-          r={radius}
-          stroke="var(--color-border)"
-          strokeWidth="3.5"
-        />
-        <circle
-          cx="14"
-          cy="14"
-          r={radius}
-          stroke={BRAND}
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeDasharray={`${arc} ${circumference - arc}`}
-          transform="rotate(-90 14 14)"
-        />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// MATRIX PIECES
-// ---------------------------------------------------------------------------
-
-type PipState = 'out' | 'open' | 'set' | 'warn';
-
-/** One matrix cell. The pip is presentational (18px, inside a 44px row);
- * its full meaning lives on the cell title and the scene-row aria-label. */
-function MatrixCell({
-  scene,
-  actor,
-  pip,
-  conflict,
-  isDim,
-}: {
-  scene: Scene;
+interface Clash {
+  key: string;
   actor: Actor;
-  pip: PipState;
-  conflict: Conflict | null;
-  isDim: boolean;
-}) {
-  let title: string | undefined;
-  if (pip === 'warn' && conflict != null) {
-    title = `${actor.name} — ${conflict.reason} — conflicts with ${scene.code} @ ${slotShort(conflict.slot)}`;
-  } else if (pip === 'set') {
-    title = `${actor.name} rehearses ${scene.code}`;
-  } else if (pip === 'open') {
-    title = `${actor.name} is in ${scene.code} (not yet scheduled)`;
-  }
-  return (
-    <div className={`trg-cell${isDim ? ' trg-row--dim' : ''}`} title={title}>
-      {pip === 'open' && <span className="trg-pip trg-pip--open" />}
-      {pip === 'set' && <span className="trg-pip trg-pip--set" />}
-      {pip === 'warn' && <span className="trg-pip trg-pip--warn">!</span>}
-    </div>
-  );
-}
-
-/** Sticky-left 240px scene cell: a real 44px button that selects the scene.
- * Line 1: code + title (ellipsis). Line 2: pages + assignment/meta. */
-function SceneCell({
-  scene,
-  assignment,
-  conflictCount,
-  isSelected,
-  isDim,
-  onSelect,
-}: {
   scene: Scene;
-  assignment: Assignment | null;
-  conflictCount: number;
-  isSelected: boolean;
-  isDim: boolean;
-  onSelect: (sceneId: string) => void;
-}) {
-  const room = assignment != null ? ROOM_BY_ID[assignment.roomId] : null;
-  const assignmentLabel =
-    assignment != null && room != null
-      ? `${slotShort(assignment.slot)} · ${room.name}`
-      : 'Unscheduled';
-  const ariaLabel = `Scene ${scene.code}, ${scene.title}, ${scene.pages}, ${
-    assignment != null && room != null
-      ? `scheduled ${slotLong(assignment.slot)} in ${room.name}${
-          conflictCount > 0 ? `, ${conflictCount} conflict${conflictCount === 1 ? '' : 's'}` : ''
-        }`
-      : 'unscheduled'
-  }`;
-  return (
-    <button
-      type="button"
-      className={`trg-scenecell trg-focusable${isDim ? ' trg-row--dim' : ''}`}
-      aria-pressed={isSelected}
-      aria-label={ariaLabel}
-      onClick={() => onSelect(scene.id)}>
-      <span className="trg-scenetitle">
-        <span className="trg-code">{scene.code}</span>
-        <span className="trg-name">{scene.title}</span>
-      </span>
-      <span
-        className={`trg-scenemeta${
-          conflictCount > 0
-            ? ' trg-scenemeta--conflict'
-            : assignment != null
-              ? ' trg-scenemeta--set'
-              : ''
-        }`}>
-        {scene.pages} · {scene.pageCount}pp · {assignmentLabel}
-        {conflictCount > 0 &&
-          ` · ${conflictCount} conflict${conflictCount === 1 ? '' : 's'}`}
-      </span>
-    </button>
-  );
+  /** The other scene, when someone is wanted in two rooms at once. */
+  other?: Scene;
+  away?: Away;
 }
 
-// ---------------------------------------------------------------------------
-// ROOM-HOLD RAIL PIECES
-// ---------------------------------------------------------------------------
-
-/** One 40px hold chip. Three shapes:
- *  - consumed: static chip naming the consuming scene (amber if that scene
- *    currently carries conflicts);
- *  - free + a scene is selected: a live "Place <code>" button previewing
- *    the conflict count that placement would create;
- *  - free + nothing selected: a dashed static chip. */
-function HoldChip({
-  hold,
-  selectedScene,
-  conflictCountForConsumer,
-  schedule,
-  onPlace,
-}: {
-  hold: HoldState;
-  selectedScene: Scene | null;
-  conflictCountForConsumer: number;
-  schedule: ScheduleMap;
-  onPlace: (sceneId: string, slot: SlotKey, roomId: RoomId) => void;
-}) {
-  const slotLabel = slotShort(hold.slot);
-  if (hold.scene != null) {
-    const hasConflict = conflictCountForConsumer > 0;
-    return (
-      <div
-        className={`trg-hold trg-hold--consumed${hasConflict ? ' trg-hold--conflict' : ''}`}
-        title={`${hold.scene.code} ${hold.scene.title} — ${slotLong(hold.slot)}`}>
-        <span className="trg-hold-slot">{slotLabel}</span>
-        <span className="trg-hold-what">
-          {hold.scene.code} · {hold.scene.title}
-        </span>
-        {hasConflict && (
-          <span className="trg-hold-warncount">
-            <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-            {conflictCountForConsumer}
-          </span>
-        )}
-      </div>
-    );
-  }
-  // Free hold. If a selected scene is unplaced (or placed elsewhere), the
-  // chip becomes the placement affordance with a conflict preview.
-  if (selectedScene != null) {
-    const preview = previewConflicts(selectedScene, hold.slot, schedule);
-    const previewNames = preview
-      .map(p => ACTOR_BY_ID[p.actorId].name.split(' ')[0])
-      .join(', ');
-    return (
-      <button
-        type="button"
-        className="trg-hold trg-hold--target trg-focusable"
-        aria-label={`Place scene ${selectedScene.code} into ${ROOM_BY_ID[hold.roomId].name}, ${slotLong(hold.slot)}${
-          preview.length > 0
-            ? `, would create ${preview.length} conflict${preview.length === 1 ? '' : 's'}: ${previewNames}`
-            : ', no conflicts'
-        }`}
-        title={
-          preview.length > 0
-            ? preview
-                .map(p => `${ACTOR_BY_ID[p.actorId].name}: ${p.reason}`)
-                .join('\n')
-            : undefined
+function findClashes(placed: Placed[]): Clash[] {
+  const out: Clash[] = [];
+  placed.forEach((p, i) => {
+    for (const id of p.scene.cast) {
+      const actor = actorOf(id);
+      const away = actor.away.find(a => a.slot === p.slot && a.from < p.end && a.to > p.start);
+      if (away != null) out.push({key: `${id}-${p.scene.id}`, actor, scene: p.scene, away});
+      for (const q of placed.slice(i + 1))
+        if (q.slot === p.slot && q.cell !== p.cell && q.scene.cast.includes(id) && q.start < p.end && q.end > p.start) {
+          // Name the shorter scene, since that is the easier one to move.
+          const [small, big] = p.scene.minutes <= q.scene.minutes ? [p.scene, q.scene] : [q.scene, p.scene];
+          out.push({key: `${id}-${small.id}-${big.id}`, actor, scene: small, other: big});
         }
-        onClick={() => onPlace(selectedScene.id, hold.slot, hold.roomId)}>
-        <span className="trg-hold-slot">{slotLabel}</span>
-        <span className="trg-hold-what">Place {selectedScene.code} here</span>
-        {preview.length > 0 ? (
-          <span className="trg-hold-warncount">
-            <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-            {preview.length}
-          </span>
-        ) : (
-          <span className="trg-hold-okcount">
-            <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-            clear
-          </span>
-        )}
-      </button>
-    );
+    }
+  });
+  return out;
+}
+
+const minutesIn = (week: Week, cell: CellId) => (week[cell] ?? []).reduce((t, id) => t + sceneOf(id).minutes, 0);
+
+function put(week: Week, id: string, cell: CellId | null, index?: number): Week {
+  const next: Week = {};
+  for (const c of CELLS) next[c.cell] = (week[c.cell] ?? []).filter(x => x !== id);
+  if (cell != null) {
+    const list = next[cell] ?? [];
+    const i = index ?? list.length;
+    next[cell] = [...list.slice(0, i), id, ...list.slice(i)];
   }
+  return next;
+}
+
+interface Option {
+  cell: CellId;
+  index: number;
+  start: number;
+  /** Clashes left in the whole week after this move. */
+  left: number;
+}
+
+/** Every place a scene fits, best first. */
+function optionsFor(week: Week, id: string): Option[] {
+  const without = put(week, id, null);
+  const out: Option[] = [];
+  for (const {cell, slot} of CELLS) {
+    if (minutesIn(without, cell) + sceneOf(id).minutes > LONG) continue;
+    const size = (without[cell] ?? []).length;
+    for (let index = 0; index <= size; index++) {
+      const next = put(without, id, cell, index);
+      const placed = placeAll(next);
+      const start = placed.find(p => p.scene.id === id)?.start ?? slotOf(slot).session.start;
+      out.push({cell, index, start, left: findClashes(placed).length});
+    }
+  }
+  const here = CELLS.findIndex(c => (week[c.cell] ?? []).includes(id));
+  const far = (o: Option) => (here === -1 ? 0 : Math.abs(slotIndex(o.cell) - slotIndex(CELLS[here].cell)));
+  return out.sort((a, b) => a.left - b.left || far(a) - far(b));
+}
+const slotIndex = (cell: CellId) => SLOTS.findIndex(sl => cell.endsWith(sl.id));
+
+function clock(minutes: number): string {
+  const h = Math.floor(minutes / 60) % 12;
+  return `${h === 0 ? 12 : h}:${String(minutes % 60).padStart(2, '0')} ${minutes < 720 ? 'AM' : 'PM'}`;
+}
+function span(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m}`;
+}
+const where = (cell: CellId, start: number) => {
+  const c = CELLS.find(x => x.cell === cell) as (typeof CELLS)[number];
+  return `${slotOf(c.slot).day.name.slice(0, 3)} ${clock(start)}, ${c.room.name}`;
+};
+
+interface Call {
+  actor: Actor;
+  start: number;
+  end: number;
+  scenes: Placed[];
+}
+/** When each person is wanted on one day, earliest first. */
+function callsFor(placed: Placed[], day: DayId): Call[] {
+  return CAST.flatMap(actor => {
+    const mine = placed.filter(p => slotOf(p.slot).day.id === day && p.scene.cast.includes(actor.id)).sort((a, b) => a.start - b.start);
+    return mine.length === 0 ? [] : [{actor, start: mine[0].start, end: Math.max(...mine.map(p => p.end)), scenes: mine}];
+  }).sort((a, b) => a.start - b.start);
+}
+
+// ============= STYLES =============
+
+const COLORS = {
+  '--rg-one': 'light-dark(#f3d9e6, #5a2742)',
+  '--rg-one-ink': 'light-dark(#6d1740, #ffd9ea)',
+  '--rg-one-bar': 'light-dark(#b23a72, #ea7fb0)',
+  '--rg-two': 'light-dark(#d5e6ea, #1f4650)',
+  '--rg-two-ink': 'light-dark(#12424d, #cdeef5)',
+  '--rg-two-bar': 'light-dark(#2f7f92, #6cc0d2)',
+  '--rg-bad': 'light-dark(#c0281b, #ff8a7a)',
+  '--rg-bad-fill': 'light-dark(#fbe4e0, #45201b)',
+  '--rg-good': 'light-dark(#17703a, #74d497)',
+  '--rg-lane': 'light-dark(#eef2f7, #17191c)',
+  '--rg-away': 'light-dark(rgba(60,78,98,.3), rgba(190,204,220,.3))',
+  '--rg-shut': 'light-dark(rgba(60,78,98,.1), rgba(190,204,220,.09))',
+} as CSSProperties;
+
+const SMALL = '@media (max-width: 1179px)';
+/** An hour is too short here for a name and a second line, so the name wraps instead. */
+const CLOSE = '@media (min-width: 760px) and (max-width: 1399px)';
+const TIGHT = '@media (max-width: 959px)';
+const NARROW = '@media (max-width: 759px)';
+const FOCUS = '2px solid var(--color-accent)';
+const COLUMNS = '98px repeat(3, minmax(196px, 1fr)) repeat(8, 41px)';
+
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 52, paddingInline: 16},
+  mark: {width: 26, height: 26, flexShrink: 0},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  nowrap: {whiteSpace: 'nowrap'},
+  wide: {display: {default: 'inline', [NARROW]: 'none'}},
+  gap: {flex: 1},
+  bad: {color: 'var(--rg-bad)'},
+  good: {color: 'var(--rg-good)'},
+  strong: {fontWeight: 600},
+  block: {display: 'block'},
+  ellipsis: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+
+  // ---- scenes ----
+  scenes: {display: 'flex', flexDirection: 'column', gap: 2, padding: 8},
+  groupName: {margin: 0, paddingInline: 8, paddingBlock: '10px 4px', fontSize: 14, lineHeight: '20px', fontWeight: 600, fontFamily: 'var(--font-family-heading)'},
+  scene: {
+    display: 'grid',
+    gridTemplateColumns: '38px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 10,
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '7px 8px',
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '19px',
+    textAlign: 'start',
+    cursor: 'grab',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  sceneOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  code: {display: 'grid', placeItems: 'center', height: 32, borderRadius: 8, fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  sceneMore: {display: 'flex', flexWrap: 'wrap', gap: 6, paddingInline: 8, paddingBlock: '2px 10px'},
+  chips: {display: 'flex', gap: 8, overflowX: 'auto', paddingInline: 16, paddingBlock: 10, scrollbarWidth: 'none', flexShrink: 0},
+  chip: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+    padding: '4px 12px 4px 4px',
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: '0 0 0 1px var(--color-border)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '19px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  chipOn: {boxShadow: '0 0 0 2px var(--color-text-primary)'},
+  chipCode: {width: 36},
+
+  one: {backgroundColor: 'var(--rg-one)', color: 'var(--rg-one-ink)'},
+  two: {backgroundColor: 'var(--rg-two)', color: 'var(--rg-two-ink)'},
+
+  // ---- the week ----
+  main: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: {default: 'minmax(0, 1fr) 224px', [SMALL]: 'auto minmax(0, 1fr) 224px'}, height: '100%', minHeight: 0},
+  scroll: {overflow: 'auto', minHeight: 0, backgroundColor: 'var(--color-background-surface)'},
+  grid: {display: 'grid', gridTemplateRows: 'auto', minWidth: 1022, minHeight: '100%', alignContent: 'start'},
+  row: {display: 'grid', gridTemplateColumns: COLUMNS, minHeight: 44, paddingInlineEnd: 8},
+  top: {position: 'sticky', insetBlockStart: 0, zIndex: 3, minHeight: 56, backgroundColor: 'var(--color-background-surface)', borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border-emphasized)'},
+  newDay: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border-emphasized)'},
+  roomHead: {display: 'flex', flexDirection: 'column', justifyContent: 'center', paddingInline: 8, fontSize: 14, lineHeight: '19px'},
+  person: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, fontSize: 11, lineHeight: '14px', color: 'var(--color-text-secondary)'},
+  dayCell: {
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 2,
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    boxSizing: 'border-box',
+    paddingInlineStart: 14,
+    paddingInlineEnd: 4,
+    backgroundColor: 'var(--color-background-surface)',
+    fontSize: 13,
+    lineHeight: '17px',
+  },
+  dayButton: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '18px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    borderRadius: 4,
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+  session: {fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+
+  lane: {position: 'relative', marginInline: 3, marginBlock: 3, borderRadius: 8, backgroundColor: 'var(--rg-lane)', minHeight: 38},
+  shut: {backgroundColor: 'transparent', backgroundImage: 'repeating-linear-gradient(135deg, var(--rg-shut) 0 1.5px, transparent 1.5px 7px)'},
+  slab: {
+    position: 'absolute',
+    insetBlock: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    // The end stays tight so an hour long scene keeps its whole name.
+    paddingInlineStart: 7,
+    paddingInlineEnd: 1,
+    paddingBlock: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '16px',
+    letterSpacing: '-0.01em',
+    textAlign: 'start',
+    cursor: 'grab',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 1,
+    filter: {default: 'none', ':hover': 'brightness(0.97)'},
+    transitionProperty: 'left, width',
+    transitionDuration: {default: '200ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  slabBad: {boxShadow: 'inset 0 0 0 2px var(--rg-bad)'},
+  slabOn: {boxShadow: '0 0 0 2px var(--color-text-primary)', zIndex: 1},
+  slabName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: {default: 'nowrap', [CLOSE]: 'normal'}},
+  slabSmall: {display: {default: 'block', [CLOSE]: 'none'}, fontSize: 12, lineHeight: '15px', opacity: 0.86, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums'},
+  target: {
+    position: 'absolute',
+    insetBlock: 0,
+    boxSizing: 'border-box',
+    paddingInline: 8,
+    paddingBlock: 0,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'currentColor',
+    borderRadius: 8,
+    backgroundColor: {default: 'var(--color-background-surface)', ':hover': 'var(--color-overlay-hover)'},
+    fontFamily: 'inherit',
+    fontSize: 12,
+    lineHeight: '15px',
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'pointer',
+    overflow: 'hidden',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+
+  time: {position: 'relative', marginInline: 4, marginBlock: 3},
+  timeEdge: {borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  awayBar: {position: 'absolute', insetBlock: 0, borderRadius: 4, backgroundImage: 'repeating-linear-gradient(135deg, var(--rg-away) 0 1.5px, transparent 1.5px 5px)'},
+  callBar: {position: 'absolute', insetBlock: 9, borderRadius: 4},
+  callBad: {backgroundColor: 'var(--rg-bad)', insetBlock: 5, zIndex: 1},
+  callOne: {backgroundColor: 'var(--rg-one-bar)'},
+  callTwo: {backgroundColor: 'var(--rg-two-bar)'},
+  foot: {
+    position: 'sticky',
+    insetBlockEnd: 0,
+    zIndex: 3,
+    minHeight: 32,
+    alignItems: 'center',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border-emphasized)',
+    backgroundColor: 'var(--color-background-surface)',
+    fontSize: 12,
+    lineHeight: '16px',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  footRoom: {paddingInline: 10, color: 'var(--color-text-secondary)'},
+  footPerson: {textAlign: 'center', whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '-0.02em', wordSpacing: '-0.08em'},
+
+  // ---- below the week ----
+  dock: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    minHeight: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  half: {display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflowY: 'auto', paddingInline: 16, paddingBlockEnd: 12},
+  halfEnd: {borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  halfHead: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    flexWrap: {default: 'nowrap', [TIGHT]: 'wrap'},
+    minHeight: 46,
+    paddingBlock: {default: 0, [TIGHT]: 8},
+    flexShrink: 0,
+    backgroundColor: 'var(--color-background-body)',
+  },
+  h2: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: 15, lineHeight: '22px', fontWeight: 600, whiteSpace: 'nowrap'},
+  clash: {
+    display: 'grid',
+    gridTemplateColumns: {default: '32px minmax(0, 1fr) auto', [TIGHT]: '32px minmax(0, 1fr)'},
+    alignItems: 'center',
+    flexShrink: 0,
+    columnGap: 10,
+    rowGap: 8,
+    paddingBlock: 6,
+    minHeight: 40,
+    fontSize: 14,
+    lineHeight: '19px',
+  },
+  fix: {gridColumn: {default: 'auto', [TIGHT]: '2'}, justifySelf: 'start'},
+  calls: {display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(166px, 1fr))', columnGap: 12, rowGap: 10},
+  call: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', alignItems: 'center', columnGap: 10, fontSize: 14, lineHeight: '19px'},
+  callTime: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  allClear: {display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 14, lineHeight: '20px'},
+
+  // ---- phone ----
+  phone: {display: 'flex', flexDirection: 'column', gap: 24, paddingBlock: '14px 36px'},
+  phonePad: {paddingInline: 16},
+  phoneRooms: {display: 'flex', flexDirection: 'column', gap: 16},
+  phoneRoom: {display: 'grid', gridTemplateColumns: '78px minmax(0, 1fr)', alignItems: 'center', columnGap: 8, fontSize: 13, lineHeight: '18px'},
+  phoneLane: {minHeight: 50, marginInline: 0, backgroundColor: 'var(--color-background-surface)', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+
+  sheet: {display: 'flex', flexDirection: 'column', gap: 14, paddingInline: 16, paddingBlock: '12px 6px'},
+  letter: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', alignItems: 'center', columnGap: 10, fontSize: 14, lineHeight: '19px'},
+  sheetEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+const ACT = {1: s.one, 2: s.two};
+const ACT_BAR = {1: s.callOne, 2: s.callTwo};
+
+function BrandMark() {
   return (
-    <div className="trg-hold trg-hold--free" title={slotLong(hold.slot)}>
-      <span className="trg-hold-slot">{slotLabel}</span>
-      <span className="trg-hold-what">Held — free</span>
-    </div>
+    <svg viewBox="0 0 26 26" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="26" height="26" rx="7" fill="#7c1d4c" />
+      <path d="M13 2.500l7.500 18.500h-15z" fill="#ffd98a" opacity="0.92" />
+      <ellipse cx="13" cy="20.800" rx="8.200" ry="2.500" fill="#fff3cf" />
+      <path d="M0 7a7 7 0 0 1 7-7h2.200C8.600 6.500 5.600 10.800 0 13.200zM26 7a7 7 0 0 0-7-7h-2.200c.6 6.500 3.600 10.800 9.200 13.200z" fill="#c43b7b" />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one schedule map owns every mutation; selection + actor focus are
-// pure UI state. All aggregates re-derive per render via useMemo.
-// ---------------------------------------------------------------------------
+// ============= PARTS =============
 
-export default function TheaterRehearsalGridTemplate() {
-  const [schedule, setSchedule] = useState<ScheduleMap>(INITIAL_SCHEDULE);
-  const [selectedSceneId, setSelectedSceneId] = useState<string | null>('s26');
-  const [focusedActorId, setFocusedActorId] = useState<ActorId | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+/** A session is three hours wide everywhere, so all cells share this scale. */
+const pct = (minutes: number) => `${(minutes / LONG) * 100}%`;
 
-  const board = useMemo(() => deriveBoard(schedule), [schedule]);
-  const holds = useMemo(() => deriveHolds(schedule), [schedule]);
+interface Board {
+  week: Week;
+  placed: Placed[];
+  clashes: Clash[];
+  picked: string | null;
+  onPick: (id: string | null) => void;
+  onPlace: (id: string, cell: CellId, index?: number) => void;
+}
 
-  const selectedScene =
-    selectedSceneId != null
-      ? (SCENES.find(s => s.id === selectedSceneId) ?? null)
-      : null;
-  const selectedAssignment =
-    selectedScene != null ? schedule[selectedScene.id] : null;
-  const focusedActor =
-    focusedActorId != null ? ACTOR_BY_ID[focusedActorId] : null;
-
-  const conflictCountForScene = (sceneId: string) =>
-    board.conflicts.filter(c => c.sceneId === sceneId).length;
-
-  // --- mutations (the only two writers of the schedule map) ---------------
-
-  const placeScene = (sceneId: string, slot: SlotKey, roomId: RoomId) => {
-    const scene = SCENES.find(s => s.id === sceneId);
-    if (scene == null) {
-      return;
-    }
-    const preview = previewConflicts(scene, slot, schedule);
-    setSchedule(prev => ({...prev, [sceneId]: {slot, roomId}}));
-    const room = ROOM_BY_ID[roomId];
-    setAnnouncement(
-      `Scene ${scene.code} placed ${slotLong(slot)} in ${room.name}. ` +
-        (preview.length > 0
-          ? `${preview.length} conflict${preview.length === 1 ? '' : 's'}: ${preview
-              .map(p => ACTOR_BY_ID[p.actorId].name)
-              .join(', ')}.`
-          : 'No conflicts.'),
-    );
+/** One room for one session: what runs in it, and where a picked scene would go. */
+function RoomLane({room, slot, board, isTall = false}: {room: Room; slot: SlotId; board: Board; isTall?: boolean}) {
+  const {week, placed, clashes, picked, onPick, onPlace} = board;
+  if (!room.held.includes(slot)) return <div title="Not booked" {...stylex.props(s.lane, s.shut)} />;
+  const cell: CellId = `${room.id}:${slot}`;
+  const {start} = slotOf(slot).session;
+  const inside = placed.filter(p => p.cell === cell);
+  const isHere = picked != null && (week[cell] ?? []).includes(picked);
+  const used = minutesIn(week, cell);
+  const scene = picked == null ? null : sceneOf(picked);
+  const isOpen = scene != null && !isHere && used + scene.minutes <= LONG;
+  let who: string[] = [];
+  if (isOpen && scene != null) {
+    const next = findClashes(placeAll(put(week, scene.id, cell)));
+    who = [...new Set(next.filter(c => c.scene.id === scene.id || c.other?.id === scene.id).map(c => first(c.actor.name)))];
+  }
+  const drop = (e: ReactDragEvent) => {
+    e.preventDefault();
+    if (picked != null && isOpen) onPlace(picked, cell);
   };
-
-  const clearScene = (sceneId: string) => {
-    const scene = SCENES.find(s => s.id === sceneId);
-    const assignment = schedule[sceneId];
-    if (scene == null || assignment == null) {
-      return;
-    }
-    setSchedule(prev => ({...prev, [sceneId]: null}));
-    setAnnouncement(
-      `Scene ${scene.code} cleared from ${slotShort(assignment.slot)} — the ${ROOM_BY_ID[assignment.roomId].name} hold is free again.`,
-    );
-  };
-
-  // --- header --------------------------------------------------------------
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <div className="trg-header-row">
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <GreenroomMark />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <span className="trg-overline">Greenroom</span>
-              <Heading level={2}>Salt &amp; Cedar — rehearsal grid</Heading>
-              <Badge label="Fairweather Rep" variant="neutral" />
-            </HStack>
-          </StackItem>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={CalendarDaysIcon} size="sm" color="secondary" />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              Week of Jul 13–18, 2026 · tech Aug 3 · first preview Aug 6
-            </Text>
-          </HStack>
-        </HStack>
-      </div>
-    </LayoutHeader>
-  );
-
-  // --- stat strip (44px, all derived) ---------------------------------------
-
-  const statStrip = (
-    <div className="trg-stats" role="status" aria-label="Week readiness">
-      <CoverageRing pct={board.coveragePct} />
-      <span className="trg-stat trg-stat--brand">
-        <strong>{board.coveragePct}%</strong> coverage ·{' '}
-        <strong>{board.scheduledPages}</strong>/{TOTAL_PAGES} pp
-      </span>
-      <span className="trg-stat">
-        <Icon icon={Clock3Icon} size="xsm" color="inherit" />
-        <strong>{board.scheduledScenes}</strong>/{SCENES.length} scenes scheduled
-      </span>
-      <span
-        className={`trg-stat ${board.conflicts.length > 0 ? 'trg-stat--warn' : 'trg-stat--ok'}`}>
-        {board.conflicts.length > 0 ? (
-          <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-        ) : (
-          <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-        )}
-        <strong>{board.conflicts.length}</strong> conflict
-        {board.conflicts.length === 1 ? '' : 's'}
-      </span>
-      <span className="trg-stat">
-        <Icon icon={DoorOpenIcon} size="xsm" color="inherit" />
-        <strong>{board.freeHolds}</strong>/{TOTAL_HOLDS} holds free
-      </span>
-      <span className="trg-stat">
-        <Icon icon={UsersIcon} size="xsm" color="inherit" />
-        <strong>{ACTORS.length}</strong> company
-      </span>
-    </div>
-  );
-
-  // --- matrix ---------------------------------------------------------------
-
-  const matrix = (
-    <div className="trg-matrix-scroll">
-      {/* Visual matrix built on CSS grid. Deliberately NOT role="grid":
-          the interactive cells are ordinary buttons with complete
-          aria-labels, which reads better than a half-implemented grid
-          pattern (no arrow-key cell navigation is provided). */}
-      <div className="trg-matrix" aria-label="Actor by scene coverage matrix">
-        {/* header row */}
-        <div className="trg-corner">
-          <span className="trg-corner-title">Scene ↓ · Actor →</span>
-          <span className="trg-corner-meta">
-            {SCENES.length} scenes · {TOTAL_PAGES} pages
-          </span>
-        </div>
-        {ACTORS.map(actor => (
-          <button
-            key={actor.id}
-            type="button"
-            style={{position: 'relative'}}
-            className="trg-actorhead trg-focusable"
-            aria-pressed={focusedActorId === actor.id}
-            aria-label={`${actor.name} as ${actor.role}. ${
-              board.actorScheduled[actor.id]
-            } of ${board.actorTotal[actor.id]} scenes scheduled.${
-              board.actorHasConflict[actor.id] ? ' Has a conflict.' : ''
-            } Toggle to focus.`}
-            title={`${actor.name} — ${actor.role}`}
-            onClick={() =>
-              setFocusedActorId(prev => (prev === actor.id ? null : actor.id))
-            }>
-            {board.actorHasConflict[actor.id] && (
-              <span className="trg-actorwarn" aria-hidden>
-                <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-              </span>
-            )}
-            <span className="trg-avatar" aria-hidden>
-              {actor.initials}
-            </span>
-            <span className="trg-actorname">{actor.name.split(' ')[0]}</span>
-          </button>
-        ))}
-        {/* scene rows */}
-        {SCENES.map(scene => {
-          const assignment = schedule[scene.id];
-          const rowConflicts = conflictCountForScene(scene.id);
-          const isDim =
-            focusedActorId != null && !scene.cast.includes(focusedActorId);
-          return (
-            <RowFragment key={scene.id}>
-              <SceneCell
-                scene={scene}
-                assignment={assignment}
-                conflictCount={rowConflicts}
-                isSelected={selectedSceneId === scene.id}
-                isDim={isDim}
-                onSelect={id =>
-                  setSelectedSceneId(prev => (prev === id ? null : id))
-                }
-              />
-              {ACTORS.map(actor => {
-                const inCast = scene.cast.includes(actor.id);
-                const conflict =
-                  board.conflictByCell.get(`${scene.id}:${actor.id}`) ?? null;
-                const pip: PipState = !inCast
-                  ? 'out'
-                  : conflict != null
-                    ? 'warn'
-                    : assignment != null
-                      ? 'set'
-                      : 'open';
-                return (
-                  <MatrixCell
-                    key={actor.id}
-                    scene={scene}
-                    actor={actor}
-                    pip={pip}
-                    conflict={conflict}
-                    isDim={isDim}
-                  />
-                );
-              })}
-            </RowFragment>
-          );
-        })}
-        {/* footer row: per-actor coverage counts */}
-        <div className="trg-foot trg-foot--label">Scheduled / in show</div>
-        {ACTORS.map(actor => {
-          const done = board.actorScheduled[actor.id];
-          const total = board.actorTotal[actor.id];
-          const cls = board.actorHasConflict[actor.id]
-            ? ' trg-foot--conflict'
-            : done === total
-              ? ' trg-foot--full'
-              : '';
-          return (
-            <div
-              key={actor.id}
-              className={`trg-foot${cls}`}
-              title={`${actor.name}: ${done} of ${total} scenes scheduled`}>
-              {done}/{total}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  // --- room-hold rail --------------------------------------------------------
-
-  const rail = (
-    <aside className="trg-rail" aria-label="Room holds">
-      <div className="trg-rail-head">
-        <Icon icon={DoorOpenIcon} size="xsm" color="inherit" />
-        Room holds · week of Jul 13
-        <span style={{marginLeft: 'auto', fontVariantNumeric: 'tabular-nums'}}>
-          {board.freeHolds} free
-        </span>
-      </div>
-      {ROOMS.map(room => {
-        const roomHolds = room.holds.map(
-          slot => holds.get(`${room.id}:${slot}`) as HoldState,
-        );
-        const freeCount = roomHolds.filter(h => h.scene == null).length;
+  return (
+    <div onDragOver={e => isOpen && e.preventDefault()} onDrop={drop} {...stylex.props(s.lane, isTall && s.phoneLane)}>
+      {inside.map(p => {
+        const isBad = clashes.some(c => c.scene.id === p.scene.id || c.other?.id === p.scene.id);
+        const isOn = picked === p.scene.id;
         return (
-          <section key={room.id} className="trg-room" aria-label={room.name}>
-            <div className="trg-room-name">
-              <Icon icon={DoorOpenIcon} size="xsm" color="inherit" />
-              {room.name}
-              <span className="trg-room-free">
-                {freeCount}/{roomHolds.length} free
-              </span>
-            </div>
-            <p className="trg-room-features">{room.features}</p>
-            <div className="trg-holds">
-              {roomHolds.map(hold => (
-                <HoldChip
-                  key={`${hold.roomId}:${hold.slot}`}
-                  hold={hold}
-                  selectedScene={
-                    // A consumed chip never doubles as a target; a selected
-                    // scene may re-place from one free hold to another.
-                    selectedScene != null &&
-                    (selectedAssignment == null ||
-                      selectedAssignment.slot !== hold.slot ||
-                      selectedAssignment.roomId !== hold.roomId)
-                      ? selectedScene
-                      : null
-                  }
-                  conflictCountForConsumer={
-                    hold.scene != null ? conflictCountForScene(hold.scene.id) : 0
-                  }
-                  schedule={schedule}
-                  onPlace={placeScene}
-                />
-              ))}
-            </div>
-          </section>
+          <button
+            key={p.scene.id}
+            type="button"
+            draggable
+            aria-pressed={isOn}
+            title={`${p.scene.id} ${p.scene.title}, ${clock(p.start)} to ${clock(p.end)}`}
+            onDragStart={e => {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', p.scene.id);
+              onPick(p.scene.id);
+            }}
+            onClick={() => onPick(isOn ? null : p.scene.id)}
+            {...stylex.props(s.slab, ACT[p.scene.act], isBad && s.slabBad, isOn && s.slabOn)}
+            style={{left: pct(p.start - start), width: `calc(${pct(p.scene.minutes)} - 2px)`}}>
+            <span {...stylex.props(s.strong, s.slabName)}>{p.scene.title}</span>
+            <span {...stylex.props(s.slabSmall)}>{p.scene.id}, {span(p.scene.minutes)}</span>
+          </button>
         );
       })}
-    </aside>
-  );
-
-  // --- detail bar --------------------------------------------------------------
-
-  const detail = (
-    <div className="trg-detail">
-      {selectedScene == null ? (
-        <>
-          <Text type="body" weight="semibold">
-            No scene selected
-          </Text>
-          <span className="trg-detail-hint">
-            Click a scene row to select it, then place it into any free room
-            hold on the right. Coverage, conflicts, and holds re-derive
-            together.
-          </span>
-        </>
-      ) : (
-        <>
-          <div style={{minWidth: 0}}>
-            <div className="trg-detail-title">
-              <span className="trg-code">{selectedScene.code}</span>
-              <span
-                style={{
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}>
-                {selectedScene.title}
-              </span>
-            </div>
-            <div className="trg-detail-meta">
-              {selectedScene.pages} · {selectedScene.pageCount}pp ·{' '}
-              {selectedAssignment != null
-                ? `${slotLong(selectedAssignment.slot)} · ${ROOM_BY_ID[selectedAssignment.roomId].name}`
-                : 'unscheduled'}
-              {selectedScene.note != null && ` · ${selectedScene.note}`}
-            </div>
-          </div>
-          <div className="trg-castchips" aria-label="Cast availability">
-            {selectedScene.cast.map(actorId => {
-              const actor = ACTOR_BY_ID[actorId];
-              const cellConflict =
-                board.conflictByCell.get(`${selectedScene.id}:${actorId}`) ??
-                null;
-              return (
-                <Tooltip
-                  key={actorId}
-                  content={
-                    cellConflict != null
-                      ? `${actor.name}: ${cellConflict.reason}`
-                      : `${actor.name} — ${actor.role}`
-                  }>
-                  <span
-                    className={`trg-castchip${cellConflict != null ? ' trg-castchip--warn' : ''}`}>
-                    {cellConflict != null && (
-                      <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-                    )}
-                    {actor.name.split(' ')[0]} <em>({actor.role})</em>
-                  </span>
-                </Tooltip>
-              );
-            })}
-          </div>
-          <StackItem size="fill">
-            <span className="trg-detail-hint">
-              {selectedAssignment != null ? (
-                <>
-                  Placed. Pick another <strong>free hold</strong> to move it,
-                  or clear it.
-                </>
-              ) : (
-                <>
-                  Pick a <strong>free hold</strong> in the rail — each shows
-                  the conflicts it would create.
-                </>
-              )}
-            </span>
-          </StackItem>
-          {selectedAssignment != null && (
-            <Button
-              label="Clear hold"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-              onClick={() => clearScene(selectedScene.id)}
-            />
-          )}
-        </>
+      {isOpen && scene != null && (
+        <button
+          type="button"
+          aria-label={`Place ${scene.title} in ${room.name}, ${slotOf(slot).day.name} at ${clock(start + used)}${who.length > 0 ? `, clashes with ${who.join(' and ')}` : ', no clashes'}`}
+          onClick={() => onPlace(scene.id, cell)}
+          {...stylex.props(s.target, who.length > 0 ? s.bad : s.good)}
+          style={{left: pct(used), width: pct(scene.minutes)}}>
+          {who.length === 0 ? 'All free' : who.length === 1 ? `${who[0]} can\u2019t` : `${who.length} can\u2019t`}
+        </button>
       )}
     </div>
   );
+}
 
+/** One person for one session: shaded when away, solid when called. */
+function PersonLane({actor, slot, placed, clashes}: {actor: Actor; slot: SlotId; placed: Placed[]; clashes: Clash[]}) {
+  const {start} = slotOf(slot).session;
+  const away = actor.away.filter(a => a.slot === slot);
+  const mine = placed.filter(p => p.slot === slot && p.scene.cast.includes(actor.id));
+  const isBad = (p: Placed) => clashes.some(c => c.actor.id === actor.id && (c.scene.id === p.scene.id || c.other?.id === p.scene.id));
+  const words = [...mine.map(p => `${p.scene.title} at ${clock(p.start)}`), ...away.map(a => `away for ${a.why}`)].join(', ');
   return (
-    <div className={SCOPE} style={{height: '100dvh', width: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
-      <Layout
-        height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className="trg-content">
-              <div aria-live="polite" className="trg-vh">
-                {announcement}
-              </div>
-              {statStrip}
-              {focusedActor != null && (
-                <div className="trg-focusstrip">
-                  <strong>{focusedActor.name}</strong>
-                  <span>
-                    {focusedActor.role} · in{' '}
-                    {board.actorTotal[focusedActor.id]} scenes ·{' '}
-                    {board.actorScheduled[focusedActor.id]} scheduled
-                  </span>
-                  {focusedActor.unavailable.length === 0 ? (
-                    <span className="trg-unavail-chip" style={{borderColor: OK, color: OK, background: OK_TINT}}>
-                      <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-                      fully available
-                    </span>
-                  ) : (
-                    focusedActor.unavailable.map(u => (
-                      <span key={u.slot} className="trg-unavail-chip">
-                        <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-                        {slotShort(u.slot)} — {u.reason}
-                      </span>
-                    ))
-                  )}
-                </div>
-              )}
-              <div className="trg-body">
-                {matrix}
-                {rail}
-              </div>
-              {detail}
-            </div>
-          </LayoutContent>
-        }
-      />
+    <div role="img" aria-label={`${actor.name}: ${words === '' ? 'free' : words}`} title={words === '' ? undefined : `${first(actor.name)}: ${words}`} {...stylex.props(s.time)}>
+      {away.map(a => (
+        <span key={a.from} {...stylex.props(s.awayBar)} style={{left: pct(a.from - start), width: pct(a.to - a.from)}} />
+      ))}
+      {mine.map(p => (
+        <span key={p.scene.id} {...stylex.props(s.callBar, ACT_BAR[p.scene.act], isBad(p) && s.callBad)} style={{left: pct(p.start - start), width: `calc(${pct(p.scene.minutes)} - 1px)`}} />
+      ))}
     </div>
   );
 }
 
-/** Keyed grid-row fragment: CSS grid ignores the wrapper via display:
- * contents, so the scene cell + eight pips still land on one 44px row. */
-function RowFragment({children}: {children: ReactNode}) {
-  return <div style={{display: 'contents'}}>{children}</div>;
+function WeekGrid({board, day, onDay}: {board: Board; day: DayId; onDay: (day: DayId) => void}) {
+  const {placed, clashes} = board;
+  return (
+    <div {...stylex.props(s.grid)}>
+      <div {...stylex.props(s.row, s.top)}>
+        <div {...stylex.props(s.dayCell)} />
+        {ROOMS.map(r => (
+          <div key={r.id} {...stylex.props(s.roomHead)}>
+            <span {...stylex.props(s.strong)}>{r.name}</span>
+            <span {...stylex.props(s.quiet, s.ellipsis)}>{r.about}</span>
+          </div>
+        ))}
+        {CAST.map(a => (
+          <div key={a.id} title={`${a.name}, plays ${a.part}`} {...stylex.props(s.person)}>
+            <Avatar name={a.name} size={24} />
+            {first(a.name)}
+          </div>
+        ))}
+      </div>
+      {SLOTS.map(({id, day: d, session}) => {
+        const isFirst = session.id === 'aft';
+        return (
+          <div key={id} role="group" aria-label={`${d.name}, ${session.label}`} {...stylex.props(s.row, isFirst && d.id !== 'mon' && s.newDay)}>
+            <div {...stylex.props(s.dayCell)}>
+              {isFirst && (
+                <button type="button" aria-pressed={day === d.id} title={`Show ${d.name}\u2019s calls`} onClick={() => onDay(d.id)} {...stylex.props(s.dayButton)}>
+                  {d.name}
+                </button>
+              )}
+              <span {...stylex.props(s.session)}>{session.label}</span>
+            </div>
+            {ROOMS.map(r => (
+              <RoomLane key={r.id} room={r} slot={id} board={board} />
+            ))}
+            {CAST.map(a => (
+              <PersonLane key={a.id} actor={a} slot={id} placed={placed} clashes={clashes} />
+            ))}
+          </div>
+        );
+      })}
+      <div {...stylex.props(s.row, s.foot)}>
+        <div {...stylex.props(s.dayCell)} style={{fontSize: 12}}>This week</div>
+        {ROOMS.map(r => (
+          <span key={r.id} {...stylex.props(s.footRoom)}>
+            {span(placed.filter(p => p.room.id === r.id).reduce((t, p) => t + p.scene.minutes, 0))} of {span(r.held.length * LONG)} used
+          </span>
+        ))}
+        {CAST.map(a => (
+          <span key={a.id} {...stylex.props(s.footPerson)}>{span(placed.filter(p => p.scene.cast.includes(a.id)).reduce((t, p) => t + p.scene.minutes, 0))}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ClashList({board}: {board: Board}) {
+  const {week, clashes, onPlace} = board;
+  return clashes.length === 0 ? (
+    <p {...stylex.props(s.allClear)}>
+      <span {...stylex.props(s.good)}><Icon icon={CheckIcon} size="sm" color="inherit" /></span>
+      Everyone can make every scene they are called for.
+    </p>
+  ) : (
+    clashes.map(c => {
+      const best = optionsFor(week, c.scene.id)[0];
+      const helps = best != null && best.left < clashes.length;
+      return (
+        <div key={c.key} {...stylex.props(s.clash)}>
+          <Avatar name={c.actor.name} size={32} />
+          <span>
+            {c.other != null ? (
+              <>
+                <span {...stylex.props(s.strong)}>{first(c.actor.name)}</span> is in {c.scene.title} and {c.other.title} at the same time.
+              </>
+            ) : (
+              <>
+                <span {...stylex.props(s.strong)}>{first(c.actor.name)}</span> has {c.away?.why} during {c.scene.title}.
+              </>
+            )}
+          </span>
+          <span {...stylex.props(s.fix)}>
+            {helps ? (
+              <Button label={`Move to ${where(best.cell, best.start)}`} size="sm" variant="secondary" onClick={() => onPlace(c.scene.id, best.cell, best.index)} />
+            ) : (
+              <span {...stylex.props(s.quiet)}>No free slot helps</span>
+            )}
+          </span>
+        </div>
+      );
+    })
+  );
+}
+
+function CallList({placed, clashes, day}: {placed: Placed[]; clashes: Clash[]; day: DayId}) {
+  const calls = callsFor(placed, day);
+  if (calls.length === 0) return <p {...stylex.props(s.quiet)} style={{margin: 0}}>Nobody is called.</p>;
+  return (
+    <div {...stylex.props(s.calls)}>
+      {calls.map(c => {
+        const isBad = clashes.some(x => x.actor.id === c.actor.id && c.scenes.some(p => p.scene.id === x.scene.id));
+        return (
+          <div key={c.actor.id} {...stylex.props(s.call)}>
+            <Avatar name={c.actor.name} size={32} />
+            <span style={{minWidth: 0}}>
+              <span {...stylex.props(s.block, s.strong, s.ellipsis)}>{first(c.actor.name)}</span>
+              <span {...stylex.props(s.block, s.quiet, s.callTime, isBad && s.bad)}>{clock(c.start).replace(/ .M/, '')} to {clock(c.end)}</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+export default function TheaterRehearsalGridPage() {
+  const [week, setWeek] = useState<Week>(FIRST_WEEK);
+  const [past, setPast] = useState<Week[]>([]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [day, setDay] = useState<DayId>('wed');
+  const [isSending, setIsSending] = useState(false);
+  /** The week as people last received it. */
+  const [sent, setSent] = useState<Week | null>(null);
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isSmall = useMediaQuery('(max-width: 1179px)');
+  const toast = useToast();
+  /** Closes the last "moved" toast, so it does not sit over the send dialog. */
+  const closeToast = useRef<(() => void) | null>(null);
+
+  const placed = useMemo(() => placeAll(week), [week]);
+  const clashes = useMemo(() => findClashes(placed), [placed]);
+  const loose = SCENES.filter(sc => !placed.some(p => p.scene.id === sc.id));
+  const today = DAYS.find(d => d.id === day) as Day;
+
+  const change = (next: Week) => {
+    setPast([...past.slice(-60), week]);
+    setWeek(next);
+  };
+  const place = (id: string, cell: CellId, index?: number) => {
+    const next = put(week, id, cell, index);
+    change(next);
+    setPicked(null);
+    const now = placeAll(next).find(p => p.scene.id === id);
+    if (now != null) {
+      setDay(slotOf(now.slot).day.id);
+      closeToast.current = toast({body: `${now.scene.title} is on ${where(now.cell, now.start)}`, uniqueID: 'place'});
+    }
+  };
+  const board: Board = {week, placed, clashes, picked, onPick: setPicked, onPlace: place};
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPicked(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const takeOff = (id: string) => {
+    change(put(week, id, null));
+    setPicked(null);
+  };
+  const sceneRow = (sc: Scene) => {
+    const p = placed.find(x => x.scene.id === sc.id);
+    const isOn = picked === sc.id;
+    const isBad = clashes.some(c => c.scene.id === sc.id);
+    return (
+      <div key={sc.id}>
+        <button
+          type="button"
+          draggable
+          aria-pressed={isOn}
+          onDragStart={e => {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', sc.id);
+            setPicked(sc.id);
+          }}
+          onClick={() => setPicked(isOn ? null : sc.id)}
+          {...stylex.props(s.scene, isOn && s.sceneOn)}>
+          <span {...stylex.props(s.code, ACT[sc.act])}>{sc.id}</span>
+          <span style={{minWidth: 0}}>
+            <span {...stylex.props(s.block, s.strong, s.ellipsis)}>{sc.title}</span>
+            <span {...stylex.props(s.block, s.quiet, s.ellipsis)}>
+              {p == null ? `${sc.cast.length === CAST.length ? 'Full company' : `${sc.cast.length} people`}, ${span(sc.minutes)}` : `${slotOf(p.slot).day.name.slice(0, 3)} ${clock(p.start)}`}
+            </span>
+          </span>
+          {isBad && <span {...stylex.props(s.bad)}><Icon icon={TriangleAlertIcon} size="sm" color="inherit" /></span>}
+        </button>
+        {isOn && (
+          <div {...stylex.props(s.sceneMore)}>
+            <span {...stylex.props(s.quiet)} style={{flexBasis: '100%'}}>{sc.cast.length === CAST.length ? 'Needs everyone' : `Needs ${sc.cast.map(id => first(actorOf(id).name)).join(', ')}`}</span>
+            {p != null && <Button label="Take off the week" size="sm" variant="secondary" onClick={() => takeOff(sc.id)} />}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const chips = (loose.length > 0 || picked != null) && (
+    <div role="group" aria-label="Scenes to place" {...stylex.props(s.chips)}>
+      {(picked != null && !loose.some(sc => sc.id === picked) ? [sceneOf(picked), ...loose] : loose).map(sc => (
+        <button key={sc.id} type="button" aria-pressed={picked === sc.id} onClick={() => setPicked(picked === sc.id ? null : sc.id)} {...stylex.props(s.chip, picked === sc.id && s.chipOn)}>
+          <span {...stylex.props(s.code, s.chipCode, ACT[sc.act])}>{sc.id}</span>
+          <span>
+            <span {...stylex.props(s.block, s.strong)}>{sc.title}</span>
+            <span {...stylex.props(s.block, s.quiet)}>{span(sc.minutes)}</span>
+          </span>
+        </button>
+      ))}
+      {picked != null && !loose.some(sc => sc.id === picked) && <Button label="Take off the week" variant="secondary" onClick={() => takeOff(picked)} style={{alignSelf: 'center', flexShrink: 0}} />}
+    </div>
+  );
+  const clashTitle = clashes.length === 0 ? 'No clashes' : clashes.length === 1 ? '1 clash' : `${clashes.length} clashes`;
+  const dayTabs = (
+    <SegmentedControl label="Day" size="sm" value={day} onChange={v => setDay(v as DayId)} layout={isPhone ? 'fill' : 'hug'}>
+      {DAYS.map(d => (
+        <SegmentedControlItem key={d.id} value={d.id} label={d.name.slice(0, 3)} />
+      ))}
+    </SegmentedControl>
+  );
+  const isUnsent = sent !== week;
+
+  const phone = (
+    <div {...stylex.props(s.phone)}>
+      <section aria-label="Clashes" {...stylex.props(s.phonePad)}>
+        <h2 {...stylex.props(s.h2)} style={{marginBlockEnd: 4}}>{clashTitle}</h2>
+        <ClashList board={board} />
+      </section>
+      <section aria-label="Rooms">
+        <div {...stylex.props(s.phonePad)}>{dayTabs}</div>
+        {chips !== false ? <div style={{marginBlockStart: 14}}><h2 {...stylex.props(s.h2, s.phonePad)}>{picked == null ? 'Pick a scene to place' : 'Now pick a room'}</h2>{chips}</div> : null}
+        <div {...stylex.props(s.phoneRooms, s.phonePad)} style={{marginBlockStart: 10}}>
+          {SLOTS.filter(sl => sl.day.id === day).map(sl => {
+            const rooms = ROOMS.filter(r => r.held.includes(sl.id));
+            return (
+              <div key={sl.id}>
+                <div {...stylex.props(s.strong)} style={{fontSize: 14, lineHeight: '20px', marginBlockEnd: 4}}>{sl.session.label}{sl.session.id === 'eve' ? ' PM' : ''}</div>
+                {rooms.length === 0 && <div {...stylex.props(s.quiet)}>No rooms booked</div>}
+                {rooms.map(r => (
+                  <div key={r.id} {...stylex.props(s.phoneRoom)}>
+                    <span {...stylex.props(s.quiet)}>{r.name}</span>
+                    <RoomLane room={r} slot={sl.id} board={board} isTall />
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      <section aria-label="Calls" {...stylex.props(s.phonePad)}>
+        <h2 {...stylex.props(s.h2)} style={{marginBlockEnd: 10}}>{today.name}’s calls</h2>
+        <CallList placed={placed} clashes={clashes} day={day} />
+      </section>
+    </div>
+  );
+
+  return (
+    <Layout
+      height="fill"
+      style={{...COLORS, height: '100dvh'}}
+      header={
+        <LayoutHeader hasDivider padding={0}>
+          <div {...stylex.props(s.head)}>
+            <BrandMark />
+            <Heading level={1} style={{fontSize: 15, lineHeight: '20px', whiteSpace: 'nowrap'}}>Salt and Cedar</Heading>
+            <span {...stylex.props(s.quiet, s.wide, s.nowrap)}>Rehearsals, July 13 to 18</span>
+            <span {...stylex.props(s.gap)} />
+            {picked != null && !isPhone && (
+              <Button label={`Placing ${sceneOf(picked).title}`} variant="secondary" endContent={<Icon icon={XIcon} size="sm" color="inherit" />} onClick={() => setPicked(null)} />
+            )}
+            <IconButton label="Undo" tooltip="Undo" variant="ghost" icon={<Icon icon={Undo2Icon} size="sm" />} isDisabled={past.length === 0} onClick={() => { setWeek(past[past.length - 1]); setPast(past.slice(0, -1)); }} />
+            <Button label={isUnsent ? 'Send calls' : 'Calls sent'} variant={isUnsent ? 'primary' : 'secondary'} isDisabled={!isUnsent} icon={<Icon icon={isUnsent ? SendIcon : CheckIcon} size="sm" color="inherit" />} onClick={() => { closeToast.current?.(); setIsSending(true); }} />
+          </div>
+        </LayoutHeader>
+      }
+      start={isSmall ? undefined : (
+        <LayoutPanel width={232} padding={0} hasDivider label="Scenes">
+          <div {...stylex.props(s.scenes)}>
+            <h2 {...stylex.props(s.groupName)}>{loose.length === 0 ? 'Every scene is placed' : 'To place'}</h2>
+            {loose.map(sceneRow)}
+            {placed.length > 0 && <h2 {...stylex.props(s.groupName)}>On the week</h2>}
+            {[...placed].sort((a, b) => slotIndex(a.cell) - slotIndex(b.cell) || a.start - b.start).map(p => sceneRow(p.scene))}
+          </div>
+        </LayoutPanel>
+      )}
+      content={
+        <LayoutContent padding={0} isScrollable={isPhone}>
+          {isPhone ? phone : (
+            <div {...stylex.props(s.main)}>
+              {isSmall && (chips !== false ? chips : <span />)}
+              <div {...stylex.props(s.scroll)}>
+                <WeekGrid board={board} day={day} onDay={setDay} />
+              </div>
+              <div {...stylex.props(s.dock)}>
+                <section aria-label="Clashes" {...stylex.props(s.half)}>
+                  <div {...stylex.props(s.halfHead)}>
+                    <h2 {...stylex.props(s.h2)}>{clashTitle}</h2>
+                  </div>
+                  <ClashList board={board} />
+                </section>
+                <section aria-label="Calls" {...stylex.props(s.half, s.halfEnd)}>
+                  <div {...stylex.props(s.halfHead)}>
+                    <h2 {...stylex.props(s.h2)}>{today.name}’s calls</h2>
+                    {dayTabs}
+                  </div>
+                  <CallList placed={placed} clashes={clashes} day={day} />
+                </section>
+              </div>
+            </div>
+          )}
+          <Dialog isOpen={isSending} onOpenChange={setIsSending} width={480}>
+            <DialogHeader title={`Send calls to ${CAST.length} people`} subtitle={clashes.length > 0 ? `${clashTitle} still open` : 'Everyone can make it'} onOpenChange={setIsSending} />
+            <div {...stylex.props(s.sheet)}>
+              {CAST.map(a => {
+                const days = DAYS.flatMap(d => callsFor(placed, d.id).filter(c => c.actor.id === a.id).map(c => `${d.name.slice(0, 3)} ${clock(c.start)}`));
+                return (
+                  <div key={a.id} {...stylex.props(s.letter)}>
+                    <Avatar name={a.name} size={32} />
+                    <span>
+                      <span {...stylex.props(s.block, s.strong)}>{a.name}</span>
+                      <span {...stylex.props(s.block, s.quiet)}>{days.length === 0 ? 'Not called this week' : days.join(', ')}</span>
+                    </span>
+                  </div>
+                );
+              })}
+              <div {...stylex.props(s.sheetEnd)}>
+                <Button label="Cancel" variant="secondary" onClick={() => setIsSending(false)} />
+                <Button label={clashes.length > 0 ? 'Send anyway' : 'Send'} variant="primary" onClick={() => { setSent(week); setIsSending(false); toast({body: `Calls sent to ${CAST.length} people`, uniqueID: 'send'}); }} />
+              </div>
+            </div>
+          </Dialog>
+        </LayoutContent>
+      }
+    />
+  );
 }
