@@ -11,7 +11,7 @@
  * back, what is coming, and the money.
  *
  * Four steps: items and reasons, exchange or refund per item, how to send it,
- * label. Swapping a color redraws the garment, sold out sizes say so, and a
+ * label. Swapping a color re-dyes the garment in its photo, sold out sizes say so, and a
  * "too small" reason suggests the next size up. Damage or a wrong item makes
  * shipping free. The code on the label is a real QR code of the return number.
  *
@@ -19,7 +19,7 @@
  * - >=1040px: summary docked right.
  * - <1040px: summary becomes one line in a bottom bar with the main button, and
  *   opens as a bottom sheet style Drawer.
- * - <=640px: garment art shrinks, size and color rows wrap. Nothing pans.
+ * - <=640px: photos shrink, size and color rows wrap. Nothing pans.
  * - Print: only the label.
  *
  * Container policy: one bordered panel per garment, plain rows elsewhere.
@@ -47,12 +47,14 @@ import {ArrowRightIcon, MailIcon, MinusIcon, PlusIcon, PrinterIcon} from 'lucide
 
 // ============= FIXTURES =============
 
-type Garment = 'sweater' | 'chino' | 'shirt' | 'boxers';
+type Garment = 'overshirt' | 'jacket' | 'boots' | 'backpack';
 
 interface Color {
   name: string;
+  /** The swatch. */
   main: string;
-  shade: string;
+  /** How much darker than the photo the dyed cloth gets, 0 to 1. The color it was shot in has none. */
+  depth?: number;
 }
 
 interface Line {
@@ -72,20 +74,20 @@ interface Line {
 
 const LINES: Line[] = [
   {
-    id: 'sweater', name: 'Merino crew sweater', garment: 'sweater', color: 'Moss', size: 'M', qty: 1, cents: 12800, sizes: ['XS', 'S', 'M', 'L', 'XL'], gone: ['Moss/XL', 'Oat/L', 'Rust/S', 'Rust/M'],
-    colors: [{name: 'Moss', main: '#6F7F55', shade: '#55633F'}, {name: 'Oat', main: '#DCCDB1', shade: '#BFAD8C'}, {name: 'Ink', main: '#3B4C74', shade: '#2A3856'}, {name: 'Rust', main: '#B4593A', shade: '#8C4229'}],
+    id: 'overshirt', name: 'Wool overshirt', garment: 'overshirt', color: 'Loden', size: 'M', qty: 1, cents: 17800, sizes: ['XS', 'S', 'M', 'L', 'XL'], gone: ['Loden/XL', 'Navy/L', 'Oxblood/S', 'Oxblood/M'],
+    colors: [{name: 'Loden', main: '#2F4F3E'}, {name: 'Navy', main: '#2C3F66', depth: 0.3}, {name: 'Oxblood', main: '#6B2A30', depth: 0.1}, {name: 'Charcoal', main: '#46484C', depth: 0.1}],
   },
   {
-    id: 'shirt', name: 'Oxford shirt', garment: 'shirt', color: 'Sky', size: 'M', qty: 2, cents: 8400, sizes: ['S', 'M', 'L', 'XL'], gone: ['White/S'],
-    colors: [{name: 'Sky', main: '#A9C6E3', shade: '#7FA3C6'}, {name: 'White', main: '#F2F1EC', shade: '#CFCDC4'}, {name: 'Rose', main: '#E3B1AC', shade: '#C78B85'}],
+    id: 'jacket', name: 'Cotton chore jacket', garment: 'jacket', color: 'Rust', size: 'M', qty: 2, cents: 16500, sizes: ['S', 'M', 'L', 'XL'], gone: ['Indigo/S'],
+    colors: [{name: 'Rust', main: '#A34E2C'}, {name: 'Indigo', main: '#34476E', depth: 0.45}, {name: 'Olive', main: '#66683F', depth: 0.25}],
   },
   {
-    id: 'chino', name: 'Everyday chino', garment: 'chino', color: 'Sand', size: '32', qty: 1, cents: 9800, sizes: ['30', '31', '32', '33', '34', '36'], gone: ['Navy/33', 'Olive/32'],
-    colors: [{name: 'Sand', main: '#CBB38B', shade: '#A98F64'}, {name: 'Navy', main: '#3B4A6B', shade: '#29344D'}, {name: 'Olive', main: '#76754A', shade: '#585733'}],
+    id: 'boots', name: 'Leather boots', garment: 'boots', color: 'Chestnut', size: '10', qty: 1, cents: 24800, sizes: ['8', '9', '10', '10.5', '11', '12'], gone: ['Black/10.5', 'Walnut/10'],
+    colors: [{name: 'Chestnut', main: '#8A3F22'}, {name: 'Walnut', main: '#5B4230', depth: 0.35}, {name: 'Black', main: '#26262A', depth: 0.72}],
   },
   {
-    id: 'boxers', name: 'Boxer briefs, 3 pack', garment: 'boxers', color: 'Slate', size: 'M', qty: 1, cents: 3600, sizes: ['M'], gone: [], blocked: 'Underwear cannot come back',
-    colors: [{name: 'Slate', main: '#7C8794', shade: '#5C6672'}],
+    id: 'backpack', name: 'Canvas backpack', garment: 'backpack', color: 'Moss', size: '24 L', qty: 1, cents: 9600, sizes: ['24 L'], gone: [], blocked: 'Final sale, so it cannot come back',
+    colors: [{name: 'Moss', main: '#6A6B4B'}],
   },
 ];
 const lineOf = (id: string) => LINES.find(line => line.id === id) ?? LINES[0];
@@ -320,7 +322,11 @@ const s = stylex.create({
   item: {display: 'grid', gridTemplateColumns: {default: 'auto 84px minmax(0, 1fr) auto', [PHONE]: 'auto 64px minmax(0, 1fr)'}, alignItems: 'center', columnGap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}, padding: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}},
   itemHit: {cursor: 'pointer'},
   itemOff: {opacity: 0.62},
-  art: {display: 'block', width: '100%', aspectRatio: '1', padding: 6, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rx-tile)'},
+  art: {width: '100%', aspectRatio: '1', borderRadius: 'var(--radius-element)'},
+  window: {position: 'relative', display: 'block', overflow: 'hidden', isolation: 'isolate', backgroundColor: 'var(--rx-tile)'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  dye: {position: 'absolute', inset: 0, width: '100%', height: '100%', mixBlendMode: 'color', pointerEvents: 'none'},
+  deepen: {mixBlendMode: 'multiply'},
   price: {fontVariantNumeric: 'tabular-nums', gridColumn: {default: 'auto', [PHONE]: '3'}},
   why: {paddingInline: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}, paddingBlockEnd: 'var(--spacing-5)', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)'},
   whyLabel: {marginBlockEnd: 8, fontWeight: 600},
@@ -340,9 +346,9 @@ const s = stylex.create({
   chipOn: {borderColor: 'var(--color-accent)', backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, color: 'var(--color-on-accent)', fontWeight: 600},
 
   // ---- swap ----
-  swap: {display: 'grid', gridTemplateColumns: {default: '216px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 'var(--spacing-5)', rowGap: 'var(--spacing-4)', padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
-  stage: {display: 'flex', alignItems: 'center', justifyContent: 'center', height: {default: 216, [PHONE]: 168}, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rx-tile)'},
-  stageArt: {width: {default: 176, [PHONE]: 144}, height: {default: 176, [PHONE]: 144}},
+  swap: {display: 'grid', gridTemplateColumns: {default: '248px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 'var(--spacing-5)', rowGap: 'var(--spacing-4)', padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  stage: {alignSelf: 'start'},
+  stagePhoto: {width: '100%', aspectRatio: '4 / 3', borderRadius: 'var(--radius-element)'},
   swapBody: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', minWidth: 0},
   swatches: {display: 'flex', gap: 10},
   swatch: {width: 34, height: 34, padding: 3, borderRadius: 'var(--radius-full)', borderWidth: 2, borderStyle: 'solid', borderColor: 'transparent'},
@@ -422,7 +428,7 @@ const s = stylex.create({
   summary: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', padding: 'var(--spacing-5)'},
   summaryFlush: {paddingInline: 0, paddingBlockEnd: 0},
   summaryTitle: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 650},
-  going: {display: 'grid', gridTemplateColumns: '52px minmax(0, 1fr)', columnGap: 12, alignItems: 'center'},
+  going: {display: 'grid', gridTemplateColumns: '60px minmax(0, 1fr)', columnGap: 12, alignItems: 'center'},
   change: {display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'},
   arrow: {display: 'inline-flex', color: 'var(--color-text-secondary)'},
   totals: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', rowGap: 8, margin: 0, paddingBlockStart: 'var(--spacing-4)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontVariantNumeric: 'tabular-nums'},
@@ -433,54 +439,74 @@ const s = stylex.create({
   settle: {animationName: {default: stylex.keyframes({from: {opacity: 0, transform: 'translateY(6px)'}, to: {opacity: 1, transform: 'none'}}), [REDUCED]: 'none'}, animationDuration: '200ms'},
 });
 
-// ============= ILLUSTRATIONS =============
+// ============= PHOTOS =============
 
-const RIB = {fill: 'none', strokeWidth: 2, strokeLinecap: 'round'} as const;
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
-const DRAWINGS: Record<Garment, (main: string, shade: string) => ReactNode> = {
-  sweater: (main, shade) => (
-    <>
-      <path d="M43 20 27 27 11 82c-1 4 1 6 4 7l9 2c4 1 6-1 7-4l7-26v36c0 3 2 5 5 5h34c3 0 5-2 5-5V61l7 26c1 3 3 5 7 4l9-2c3-1 5-3 4-7L93 27 77 20c-5 9-29 9-34 0z" fill={main} />
-      <path d="M43 20c5 9 29 9 34 0l-5-3c-4 6-20 6-24 0z" fill={shade} />
-      <path d="M38 92h44v5c0 3-2 5-5 5H43c-3 0-5-2-5-5zM12 79l19 5-2 5c-1 2-3 3-5 2l-9-2c-3-1-5-3-4-7zM108 79l-19 5 2 5c1 2 3 3 5 2l9-2c3-1 5-3 4-7z" fill={shade} />
-      <path d="M38 61V44M82 61V44" stroke={shade} {...RIB} />
-      <path d="M46 97h.1M53 97h.1M60 97h.1M67 97h.1M74 97h.1" stroke={main} strokeWidth="2.6" strokeLinecap="round" />
-    </>
-  ),
-  shirt: (main, shade) => (
-    <>
-      <path d="M44 18 27 26 12 80c-1 4 0 6 4 7l9 2c3 1 5 0 6-4l7-24v41c14 4 30 4 44 0V61l7 24c1 4 3 5 6 4l9-2c4-1 5-3 4-7L93 26 76 18z" fill={main} />
-      <path d="m44 18 16 14-10 9-10-20zM76 18 60 32l10 9 10-20z" fill={shade} />
-      <path d="M60 32v72" stroke={shade} strokeWidth="2.5" />
-      {[48, 62, 76, 90].map(y => (
-        <circle key={y} cx="60" cy={y} r="1.900" fill="#FFFFFF" stroke={shade} />
-      ))}
-      <path d="M66 52h11v10c0 3-11 3-11 0z" fill={shade} opacity="0.55" />
-      <path d="m12 78 19 5M108 78l-19 5" stroke={shade} {...RIB} />
-    </>
-  ),
-  chino: (main, shade) => (
-    <>
-      <path d="M38 12h44l10 90c0 3-2 5-5 5H72c-3 0-4-1-5-4l-7-56-7 56c-1 3-2 4-5 4H33c-3 0-5-2-5-5z" fill={main} />
-      <path d="M38 12h44l1 9H37z" fill={shade} />
-      <path d="M60 21v26M41 24c1 8-3 12-6 14M79 24c-1 8 3 12 6 14M29 97l24 1M91 97l-24 1" stroke={shade} {...RIB} />
-      <circle cx="60" cy="16.500" r="2.200" fill={main} />
-    </>
-  ),
-  boxers: (main, shade) => (
-    <>
-      <path d="M26 34h68l8 46c1 4-1 6-5 6H70l-10-18-10 18H23c-4 0-6-2-5-6z" fill={main} />
-      <path d="M26 30c0-3 1-4 4-4h60c3 0 4 1 4 4v10H26z" fill={shade} />
-      <path d="M52 40c0 14 3 22 8 28 5-6 8-14 8-28" stroke={shade} {...RIB} />
-    </>
-  ),
+/**
+ * Places a 4:3 photo inside a square frame: `cx` and `cy` say what to center on,
+ * `zoom` how close to stand. It never shows past the edge of the photo.
+ */
+function crop(cx: number, cy: number, zoom: number): CSSProperties {
+  const width = (zoom * 4) / 3;
+  const left = Math.min(0, Math.max(1 - width, 0.5 - cx * width));
+  const top = Math.min(0, Math.max(1 - zoom, 0.5 - cy * zoom));
+  return {position: 'absolute', left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${zoom * 100}%`, maxWidth: 'none', objectFit: 'cover'};
+}
+
+interface Shot {
+  src: string;
+  frame: CSSProperties;
+  /** The garment's outline in the photo, in its own 1024 by 768 pixels. */
+  outline?: string;
+}
+
+const SHOTS: Record<Garment, Shot> = {
+  overshirt: {
+    src: photo('catalog/shop-wool-overshirt.webp'),
+    frame: crop(0.45, 0.49, 1.08),
+    outline: 'M120 237 125 273 129 279 133 319 154 394 156 423 162 438 165 461 170 469 172 488 176 496 199 499 205 597 198 655 207 672 421 670 431 674 456 676 521 672 689 674 696 668 700 650 696 626 696 581 700 570 698 508 701 490 710 489 713 493 721 493 729 488 760 385 779 336 803 245 756 219 726 198 720 187 701 175 681 154 680 137 673 134 672 126 616 128 604 124 587 107 568 93 561 92 524 64 382 64 335 98 331 105 324 106 310 124 287 129 265 140 243 139 234 142 231 154 225 159 223 166 202 183 199 198 193 204 158 223Z',
+  },
+  jacket: {
+    src: photo('catalog/ecom-jacket.webp'),
+    frame: crop(0.28, 0.51, 1.34),
+    outline: 'M352 132 344 132 341 146 333 146 318 135 292 141 287 133 286 115 278 115 253 146 188 185 172 200 163 216 146 216 142 225 136 226 134 305 115 376 115 545 134 628 135 686 154 686 177 680 214 683 289 681 317 672 332 651 340 651 355 667 373 668 431 650 437 644 438 635 463 637 496 631 494 582 483 482 442 225 435 208 416 190 370 158Z',
+  },
+  boots: {
+    src: photo('catalog/shop-leather-boots.webp'),
+    frame: crop(0.52, 0.53, 1.18),
+    outline: 'M220 210 222 228 242 258 247 294 245 328 228 410 228 455 223 462 223 512 225 518 251 540 293 556 326 556 330 552 339 552 373 588 384 590 396 606 423 618 446 625 458 625 466 617 543 616 556 614 560 609 589 610 605 602 635 595 661 581 664 575 663 550 666 548 686 548 694 540 738 539 742 535 773 537 779 531 809 525 838 510 835 478 823 471 820 451 805 433 743 419 700 402 694 396 691 385 675 371 675 366 667 365 651 348 650 340 644 340 629 323 628 312 618 311 613 304 613 290 603 288 597 265 589 256 589 247 599 245 608 262 622 262 622 254 614 243 614 229 588 225 586 216 582 213 582 194 573 188 555 185 549 177 537 177 527 182 456 183 453 168 444 161 432 161 421 168 413 168 409 172 409 188 428 218 432 241 431 258 415 258 413 248 406 243 406 228 391 219 379 217 375 209 348 215 274 216 268 198 263 194 252 194 226 202Z',
+  },
+  backpack: {src: photo('catalog/ecom-backpack.webp'), frame: crop(0.48, 0.5, 1.18)},
 };
 
-function GarmentArt({garment, color, xstyle}: {garment: Garment; color: Color; xstyle?: stylex.StyleXStyles}) {
+/** Fills its 4:3 frame, or crops to a square one. */
+const WHOLE: CSSProperties = {position: 'absolute', left: 0, top: 0, width: '100%', height: '100%'};
+
+/**
+ * One photo per garment. Other colors dye the cloth inside its outline: a
+ * "color" blend keeps every fold and stitch, and "multiply" deepens the dark ones.
+ */
+function GarmentPhoto({garment, color, alt = '', isWhole = false, xstyle}: {garment: Garment; color: Color; alt?: string; isWhole?: boolean; xstyle?: stylex.StyleXStyles}) {
+  const shot = SHOTS[garment];
   return (
-    <svg viewBox="0 0 120 120" aria-hidden="true" {...stylex.props(xstyle)}>
-      {DRAWINGS[garment](color.main, color.shade)}
-    </svg>
+    <span {...stylex.props(s.window, xstyle)}>
+      <span style={isWhole ? WHOLE : shot.frame}>
+        <img src={shot.src} alt={alt} {...stylex.props(s.photo)} />
+        {shot.outline != null && color.depth != null && (
+          <>
+            <svg viewBox="0 0 1024 768" aria-hidden="true" {...stylex.props(s.dye)}>
+              <path d={shot.outline} fill={color.main} />
+            </svg>
+            <svg viewBox="0 0 1024 768" aria-hidden="true" {...stylex.props(s.dye, s.deepen)}>
+              <path d={shot.outline} fill={color.main} opacity={color.depth} />
+            </svg>
+          </>
+        )}
+      </span>
+    </span>
   );
 }
 
@@ -560,7 +586,7 @@ function ItemRow({line, pick, onToggle, onChange}: ItemRowProps) {
         <span onClick={event => event.stopPropagation()}>
           <CheckboxInput label={`Return ${line.name}`} isLabelHidden value={pick != null} isDisabled={isBlocked} onChange={onToggle} />
         </span>
-        <GarmentArt garment={line.garment} color={colorOf(line, line.color)} xstyle={s.art} />
+        <GarmentPhoto garment={line.garment} color={colorOf(line, line.color)} xstyle={s.art} />
         <div>
           <div {...stylex.props(s.strong)}>{line.name}</div>
           <div {...stylex.props(s.quiet)}>
@@ -617,7 +643,7 @@ function SwapCard({line, pick, onChange}: {line: Line; pick: Pick; onChange: (ch
   return (
     <div {...stylex.props(s.panel, s.swap)}>
       <div {...stylex.props(s.stage)}>
-        <GarmentArt garment={line.garment} color={color} xstyle={s.stageArt} />
+        <GarmentPhoto garment={line.garment} color={color} alt={`${line.name} in ${color.name.toLowerCase()}`} isWhole xstyle={s.stagePhoto} />
       </div>
       <div {...stylex.props(s.swapBody)}>
         <div>
@@ -700,7 +726,7 @@ function Summary({picks, totals, payTo, method, step, isInDrawer = false}: Summa
             const isSwap = pick.want === 'exchange' && step >= 1;
             return (
               <div key={id} {...stylex.props(s.going)}>
-                <GarmentArt garment={line.garment} color={colorOf(line, isSwap ? pick.color : line.color)} xstyle={s.art} />
+                <GarmentPhoto garment={line.garment} color={colorOf(line, isSwap ? pick.color : line.color)} xstyle={s.art} />
                 <div>
                   <div {...stylex.props(s.strong)}>
                     {line.name}
@@ -775,7 +801,7 @@ export default function ReturnsExchangeFlow() {
   const isDocked = useMediaQuery('(min-width: 1040px)');
   const topRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
-  const [picks, setPicks] = useState<Picks>({sweater: freshPick(LINES[0], 'small')});
+  const [picks, setPicks] = useState<Picks>({overshirt: freshPick(LINES[0], 'small')});
   const [payTo, setPayTo] = useState<'card' | 'credit'>('card');
   const [method, setMethod] = useState<MethodId>('drop');
   const [day, setDay] = useState(DAYS[0]);

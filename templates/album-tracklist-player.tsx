@@ -8,8 +8,8 @@
  * Frame: header 56 | album (fill) + now playing 380 (lyrics, queue) | player 88.
  * One player state (track, position, queue) drives the moving level meter in
  * the track row, the lyrics, the queue and the player. The colors of the page
- * come from the cover; the now playing panel stays dark in both schemes, like
- * the back of the sleeve.
+ * come from the cover photograph, a storm off a black rock; the now playing
+ * panel stays dark in both schemes, like the water at the foot of it.
  *
  * Responsive contract:
  *   >=1160px  album beside the now playing panel (which can be closed)
@@ -17,7 +17,7 @@
  *   <768px    rows drop plays; the player becomes a one-line mini player
  *
  * Fixture policy: fixed track times that add up to 42:00, original lyrics
- * spread across each song, inline SVG covers, no audio.
+ * spread across each song, bundled cover photographs, no audio.
  */
 
 import {
@@ -140,14 +140,26 @@ function lyricsFor(track: Track): LyricLine[] {
   return lines;
 }
 
-type ArtKind = 'tide' | 'window' | 'dune' | 'pines' | 'bloom' | 'rail';
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
-const MORE: Array<{id: string; title: string; year: number; kind: ArtKind; note: string}> = [
-  {id: 'a1', title: 'Rooms by the Road', year: 2023, kind: 'window', note: 'Album'},
-  {id: 'a2', title: 'Heat Index', year: 2021, kind: 'dune', note: 'Album'},
-  {id: 'a3', title: 'Needle Pines', year: 2020, kind: 'pines', note: 'EP'},
-  {id: 'a4', title: 'What the Garden Did', year: 2018, kind: 'bloom', note: 'Album'},
-  {id: 'a5', title: 'Night Train Demos', year: 2017, kind: 'rail', note: 'EP'},
+interface Sleeve {
+  src: string;
+  /** Which part of the photograph the square crop keeps. */
+  focus?: string;
+}
+
+/** Sea stacks in a storm: the sleeve of Tidewater, used everywhere it plays. */
+const TIDEWATER: Sleeve = {src: photo('catalog/media-album-vinyl.webp')};
+
+const MORE: Array<{id: string; title: string; year: number; sleeve: Sleeve; note: string}> = [
+  {id: 'a0', title: 'Live at Slack Hall', year: 2024, sleeve: {src: photo('catalog/media-concert-stage.webp'), focus: '46% 50%'}, note: 'Live'},
+  {id: 'a1', title: 'Rooms by the Road', year: 2023, sleeve: {src: photo('catalog/life-cabin-retreat.webp'), focus: '68% 50%'}, note: 'Album'},
+  {id: 'a2', title: 'Heat Index', year: 2021, sleeve: {src: photo('catalog/scene-ocean-surf.webp'), focus: '78% 50%'}, note: 'Album'},
+  {id: 'a3', title: 'Needle Pines', year: 2020, sleeve: {src: photo('catalog/media-trail-runner.webp'), focus: '64% 50%'}, note: 'EP'},
+  {id: 'a4', title: 'What the Garden Did', year: 2018, sleeve: {src: photo('catalog/smb-plants-bouquet.webp')}, note: 'Album'},
+  {id: 'a5', title: 'Night Train Demos', year: 2017, sleeve: {src: photo('catalog/life-cinema-still.webp'), focus: '72% 50%'}, note: 'EP'},
 ];
 
 const clock = (seconds: number) => {
@@ -168,14 +180,14 @@ function shuffled(ids: string[]): string[] {
 
 // ============= STYLES =============
 
-/** Dusk rose from the cover. Inline because StyleX rewrites light-dark(). */
+/** Storm blue from the cover. Inline because StyleX rewrites light-dark(). */
 const COVER_VARS = {
-  '--ne-ink': 'light-dark(#A1315B, #FF9CBB)',
-  '--ne-fill': 'light-dark(#A1315B, #FF9CBB)',
-  '--ne-on': 'light-dark(#FFFFFF, #3A0A1E)',
-  '--ne-soft': 'light-dark(rgba(161, 49, 91, 0.09), rgba(255, 156, 187, 0.14))',
-  '--ne-wash-1': 'light-dark(#F6D9DC, #4A2B4C)',
-  '--ne-wash-2': 'light-dark(#E6E0F2, #2A2850)',
+  '--ne-ink': 'light-dark(#1D5377, #9CCBEA)',
+  '--ne-fill': 'light-dark(#1D5377, #9CCBEA)',
+  '--ne-on': 'light-dark(#FFFFFF, #06202F)',
+  '--ne-soft': 'light-dark(rgba(29, 83, 119, 0.1), rgba(156, 203, 234, 0.14))',
+  '--ne-wash-1': 'light-dark(#C3D5E4, #21394E)',
+  '--ne-wash-2': 'light-dark(#E2E8EE, #18222E)',
 } as CSSProperties;
 
 const WIDE = '@media (min-width: 1160px)';
@@ -205,6 +217,9 @@ const s = stylex.create({
     lineHeight: '20px',
   },
   truncate: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  sleeve: {display: 'block', overflow: 'hidden', backgroundColor: '#22323F'},
+  // A touch of zoom trims the scanned edge of the print.
+  sleevePhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.02)'},
   secondary: {color: 'var(--color-text-secondary)'},
   tabular: {fontVariantNumeric: 'tabular-nums'},
   grow: {flexGrow: 1, minWidth: 0},
@@ -242,7 +257,7 @@ const s = stylex.create({
     paddingBottom: 24,
     backgroundImage: 'linear-gradient(to bottom, transparent, var(--color-background-surface)), linear-gradient(100deg, var(--ne-wash-1), var(--ne-wash-2))',
   },
-  cover: {display: 'block', width: {default: '100%', [PHONE]: 208}, aspectRatio: '1', borderRadius: 'var(--radius-element)', boxShadow: '0 18px 40px -12px rgba(38, 20, 52, 0.55)'},
+  cover: {display: 'block', width: {default: '100%', [PHONE]: 208}, aspectRatio: '1', borderRadius: 'var(--radius-element)', boxShadow: '0 18px 40px -12px rgba(8, 24, 40, 0.6)'},
   title: {
     margin: 0,
     fontFamily: 'var(--font-family-heading)',
@@ -377,8 +392,8 @@ const s = stylex.create({
     flexShrink: 0,
     minHeight: 0,
     colorScheme: 'dark',
-    backgroundColor: '#2A2548',
-    backgroundImage: 'linear-gradient(170deg, #2C2C5E 0%, #3D2850 48%, #5A2A48 100%)',
+    backgroundColor: '#15202E',
+    backgroundImage: 'linear-gradient(170deg, #24405A 0%, #182A3C 48%, #0D1620 100%)',
     color: '#FFFFFF',
   },
   panelFull: {position: 'fixed', inset: 0, width: '100%', zIndex: 20},
@@ -481,7 +496,7 @@ const s = stylex.create({
   },
   keyDark: {color: '#FFFFFF', width: 48, height: 48, backgroundColor: {default: 'transparent', ':hover': 'rgba(255, 255, 255, 0.12)'}},
   keyPlay: {width: 40, height: 40, backgroundColor: {default: 'var(--color-text-primary)', ':hover': 'var(--color-text-primary)'}, color: 'var(--color-background-surface)', outlineOffset: 2},
-  keyPlayBig: {width: 68, height: 68, backgroundColor: {default: '#FFFFFF', ':hover': '#FFFFFF'}, color: '#2A2548', outlineOffset: 2},
+  keyPlayBig: {width: 68, height: 68, backgroundColor: {default: '#FFFFFF', ':hover': '#FFFFFF'}, color: '#15202E', outlineOffset: 2},
   scrubRow: {display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) 36px', alignItems: 'center', columnGap: 10, fontSize: '0.75rem', lineHeight: '16px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
   scrubRowDark: {color: 'rgba(255, 255, 255, 0.8)'},
   end: {textAlign: 'end'},
@@ -524,102 +539,11 @@ const s = stylex.create({
 
 // ============= ARTWORK =============
 
-function Art({kind, label, xstyle, uid}: {kind: ArtKind; label?: string; xstyle?: stylex.StyleXStyles; uid: string}) {
-  const sky = `${uid}-sky`;
-  const palettes: Record<ArtKind, [string, string, string]> = {
-    tide: ['#23285C', '#8E3E6E', '#FFB48A'],
-    window: ['#0F3D3E', '#1F6B63', '#F4D58D'],
-    dune: ['#F7C873', '#EF7F4D', '#B3324A'],
-    pines: ['#DDE7E0', '#8FB6A4', '#2D5A4C'],
-    bloom: ['#FBE3E8', '#F2A7B8', '#D7577A'],
-    rail: ['#11131C', '#252B42', '#4B5785'],
-  };
-  const [a, b, c] = palettes[kind];
+function Cover({sleeve, label = '', xstyle}: {sleeve: Sleeve; label?: string; xstyle?: stylex.StyleXStyles}) {
   return (
-    <svg viewBox="0 0 300 300" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} {...stylex.props(xstyle)}>
-      <defs>
-        <linearGradient id={sky} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={a} />
-          <stop offset="0.6" stopColor={b} />
-          <stop offset="1" stopColor={c} />
-        </linearGradient>
-        <linearGradient id={`${uid}-sea`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3A2A5E" />
-          <stop offset="1" stopColor="#14153A" />
-        </linearGradient>
-        <clipPath id={`${uid}-clip`}>
-          <rect width="300" height="300" />
-        </clipPath>
-      </defs>
-      <g clipPath={`url(#${uid}-clip)`}>
-        {kind === 'tide' && (
-          <>
-            <rect width="300" height="176" fill={`url(#${sky})`} />
-            <circle cx="186" cy="112" r="52" fill="#FFE7CC" />
-            <circle cx="186" cy="112" r="52" fill="#FFB48A" opacity="0.25" />
-            <path d="M0 150C40 132 74 140 108 150S180 164 214 150 270 138 300 148V178H0Z" fill="#5B2F66" opacity="0.8" />
-            <rect y="172" width="300" height="128" fill={`url(#${uid}-sea)`} />
-            {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => {
-              const y = 182 + i * 12.5;
-              const half = 50 - i * 1.5 + (i % 2 ? 12 : -6);
-              return <path key={i} d={`M${186 - half} ${y}Q${186 - half / 2} ${y - 4} 186 ${y}T${186 + half} ${y}`} stroke="#FFD0AC" strokeWidth={4.5 - i * 0.25} strokeLinecap="round" fill="none" opacity={0.95 - i * 0.08} />;
-            })}
-            {[0, 1, 2, 3, 4].map(i => (
-              <path key={i} d={`M${20 + i * 14} ${196 + i * 22}h${46 - i * 4}`} stroke="#8D7BC4" strokeWidth="2.5" strokeLinecap="round" opacity="0.5" />
-            ))}
-            <path d="M58 168L64 146L78 168ZM52 170H86L80 178H58Z" fill="#14153A" />
-          </>
-        )}
-        {kind === 'window' && (
-          <>
-            <rect width="300" height="300" fill={a} />
-            <rect x="62" y="52" width="176" height="196" rx="4" fill={c} />
-            <path d="M62 190C110 150 170 214 238 168V248H62Z" fill={b} />
-            <circle cx="186" cy="106" r="24" fill="#FFFDF2" />
-            <path d="M150 52V248M62 148H238" stroke={a} strokeWidth="9" />
-            <rect x="48" y="248" width="204" height="14" rx="3" fill="#F9EBC4" />
-          </>
-        )}
-        {kind === 'dune' && (
-          <>
-            <rect width="300" height="300" fill={a} />
-            <circle cx="96" cy="92" r="42" fill="#FFF4D6" />
-            <path d="M0 178C80 118 150 210 300 128V300H0Z" fill={b} />
-            <path d="M0 236C110 170 190 262 300 196V300H0Z" fill={c} />
-            <path d="M0 236C110 170 190 262 300 196" fill="none" stroke="#FFD49A" strokeWidth="4" />
-          </>
-        )}
-        {kind === 'pines' && (
-          <>
-            <rect width="300" height="300" fill={a} />
-            {[30, 78, 126, 174, 222, 270].map((x, i) => (
-              <path key={x} d={`M${x} ${70 + (i % 3) * 26}L${x + 34} 300H${x - 34}Z`} fill={i % 2 ? b : c} />
-            ))}
-            <circle cx="226" cy="62" r="20" fill="#F26B4E" />
-          </>
-        )}
-        {kind === 'bloom' && (
-          <>
-            <rect width="300" height="300" fill={a} />
-            {[0, 45, 90, 135, 180, 225, 270, 315].map((angle, i) => (
-              <ellipse key={angle} cx="150" cy="84" rx="34" ry="68" fill={i % 2 ? b : c} opacity="0.88" transform={`rotate(${angle} 150 150)`} />
-            ))}
-            <circle cx="150" cy="150" r="30" fill="#FFD166" />
-          </>
-        )}
-        {kind === 'rail' && (
-          <>
-            <rect width="300" height="300" fill={a} />
-            <path d="M150 96L-60 300H360Z" fill={b} />
-            <path d="M144 96L60 300M156 96L240 300" stroke="#C9D3F5" strokeWidth="5" />
-            {[0, 1, 2, 3, 4].map(i => (
-              <path key={i} d={`M${136 - i * 20} ${116 + i * i * 9}H${164 + i * 20}`} stroke={c} strokeWidth={4 + i * 2} />
-            ))}
-            <circle cx="150" cy="78" r="15" fill="#FFE08A" />
-          </>
-        )}
-      </g>
-    </svg>
+    <span {...stylex.props(s.sleeve, xstyle)}>
+      <img src={sleeve.src} alt={label} decoding="async" draggable={false} style={{objectPosition: sleeve.focus ?? '50% 50%'}} {...stylex.props(s.sleevePhoto)} />
+    </span>
   );
 }
 
@@ -798,7 +722,7 @@ function Queue({state, onPlay, onRemove, onRaise}: {state: PlayerState; onPlay: 
       <div {...stylex.props(s.queueHead)}>Now playing</div>
       {current && (
         <div {...stylex.props(s.queueRow)}>
-          <Art kind="tide" xstyle={s.queueArt} uid="queue-now" />
+          <Cover sleeve={TIDEWATER} xstyle={s.queueArt} />
           <div style={{minWidth: 0}}>
             <div {...stylex.props(s.truncate, s.strong)}>{current.title}</div>
             <div {...stylex.props(s.truncate, s.dim)}>{ALBUM.artist}</div>
@@ -810,7 +734,7 @@ function Queue({state, onPlay, onRemove, onRaise}: {state: PlayerState; onPlay: 
       {upcoming.length === 0 && <EmptyState isCompact icon={<Icon icon={ListMusicIcon} />} title="Nothing in the queue" description="The music stops after this song. Add one from the track list." />}
       {upcoming.map((track, i) => (
         <div key={`${track.id}-${i}`} {...stylex.props(s.queueRow)}>
-          <Art kind="tide" xstyle={s.queueArt} uid={`queue-${i}`} />
+          <Cover sleeve={TIDEWATER} xstyle={s.queueArt} />
           <button type="button" onClick={() => onPlay(track.id)} {...stylex.props(s.queueTitle)}>
             <span style={{display: 'block'}} {...stylex.props(s.truncate)}>
               {track.title}
@@ -974,7 +898,7 @@ function AlbumPage() {
       <div {...stylex.props(s.body)}>
         <main {...stylex.props(s.page)}>
           <div {...stylex.props(s.hero)}>
-            <Art kind="tide" label="Tidewater cover: a low moon over a dark sea" xstyle={s.cover} uid="hero" />
+            <Cover sleeve={TIDEWATER} label="Tidewater cover: waves breaking on a black sea stack in fog" xstyle={s.cover} />
             <div>
               <h1 {...stylex.props(s.title)}>{ALBUM.title}</h1>
               <div {...stylex.props(s.artist)}>{ALBUM.artist}</div>
@@ -1066,7 +990,7 @@ function AlbumPage() {
             <div {...stylex.props(s.shelf)}>
               {MORE.map(album => (
                 <div key={album.id} {...stylex.props(s.shelfItem)}>
-                  <Art kind={album.kind} label={`${album.title} cover`} xstyle={s.shelfArt} uid={album.id} />
+                  <Cover sleeve={album.sleeve} label={`${album.title} cover`} xstyle={s.shelfArt} />
                   <div {...stylex.props(s.truncate, s.strong)}>{album.title}</div>
                   <div {...stylex.props(s.secondary, s.tabular)}>
                     {album.note}, {album.year}
@@ -1105,7 +1029,7 @@ function AlbumPage() {
               setIsSheetOpen(true);
             }}
             {...stylex.props(s.miniOpen)}>
-            <Art kind="tide" xstyle={s.miniArt} uid="mini" />
+            <Cover sleeve={TIDEWATER} xstyle={s.miniArt} />
             <span style={{minWidth: 0, display: 'block'}}>
               <span style={{display: 'block'}} {...stylex.props(s.truncate, s.strong)}>
                 {track.title}
@@ -1125,7 +1049,7 @@ function AlbumPage() {
       ) : (
         <footer aria-label="Player" {...stylex.props(s.player)}>
           <div {...stylex.props(s.nowCell)}>
-            <Art kind="tide" xstyle={s.thumb} uid="dock" />
+            <Cover sleeve={TIDEWATER} xstyle={s.thumb} />
             <div style={{minWidth: 0}}>
               <div {...stylex.props(s.truncate, s.strong)}>{track.title}</div>
               <div {...stylex.props(s.truncate, s.secondary)}>{ALBUM.artist}</div>
@@ -1175,7 +1099,7 @@ function AlbumPage() {
           </div>
           {view === 'cover' ? (
             <div {...stylex.props(s.sheetCoverWrap)}>
-              <Art kind="tide" label="Tidewater cover" xstyle={s.sheetCover} uid="sheet" />
+              <Cover sleeve={TIDEWATER} label="Tidewater cover" xstyle={s.sheetCover} />
             </div>
           ) : (
             panelContent

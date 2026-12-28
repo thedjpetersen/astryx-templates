@@ -17,13 +17,13 @@
  * Responsive contract: one 430px column at every width, full height. On a phone
  * it is the screen; on a desktop it is centered on the page background.
  *
- * Color policy: tokens for the shop. The two cards, the ridge and the product
- * tiles are drawn and have a light and a dark cut.
+ * Color policy: tokens for the shop. The ridge and the products are photographs;
+ * the two cards are drawn. All of them look the same in light and dark.
  *
  * Fixture policy: fixed on Friday, July 3. The passcode is 2580.
  */
 
-import {useEffect, useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useState, type CSSProperties} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {BottomSheet} from '@astryxdesign/core/BottomSheet';
@@ -36,84 +36,40 @@ import {DeleteIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
 // ============= DATA =============
 
-type ProductId = 'lamp' | 'socks' | 'mug';
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
-const LampArt = (
-  <>
-    <path
-      d="M14 47C18 22 78 22 82 47"
-      fill="none"
-      stroke="var(--art-ink)"
-      strokeWidth="7"
-      strokeLinecap="round"
-    />
-    <path
-      d="M14 47C20 60 76 60 82 47"
-      fill="none"
-      stroke="var(--art-ink)"
-      strokeWidth="7"
-      strokeLinecap="round"
-      opacity="0.35"
-    />
-    <rect x="29" y="38" width="38" height="31" rx="10" fill="var(--art-red)" />
-    <circle cx="48" cy="53" r="11.5" fill="var(--art-ink)" />
-    <circle cx="48" cy="53" r="8" fill="#FFE9A8" />
-    <circle cx="45" cy="50" r="2.6" fill="#FFFFFF" />
-    <path
-      d="M36 78l-4 8M48 80v10M60 78l4 8"
-      stroke="var(--art-gold)"
-      strokeWidth="4"
-      strokeLinecap="round"
-    />
-  </>
-);
-const SocksArt = (
-  <>
-    <path
-      d="M50 16H70V50C70 57 76 60 80 66C85 75 76 83 67 79L50 66Z"
-      fill="var(--art-ink)"
-      opacity="0.45"
-    />
-    <path
-      d="M26 14H49V52C49 58 41 62 35 68L27 76C18 84 5 75 11 64C16 56 26 56 26 46Z"
-      fill="var(--art-green)"
-    />
-    <path d="M26 21H49M26 29H49" stroke="var(--art-gold)" strokeWidth="4" />
-    <path d="M11 64C6 74 18 84 27 76L31 72C28 64 20 60 13.500 61Z" fill="var(--art-red)" />
-  </>
-);
-const MugArt = (
-  <>
-    <path
-      d="M66 38C86 34 86 66 65 64"
-      fill="none"
-      stroke="var(--art-blue)"
-      strokeWidth="7"
-      strokeLinecap="round"
-    />
-    <path
-      d="M20 30H70L66 76C65.500 81 62 84 57 84H33C28 84 24.500 81 24 76Z"
-      fill="var(--art-blue)"
-    />
-    <ellipse cx="45" cy="30" rx="25" ry="6.500" fill="var(--art-ink)" />
-    <ellipse cx="45" cy="31" rx="20" ry="4" fill="#6B4327" />
-    <path d="M31 66l10-15 6 8 5-6 9 13z" fill="#FFFFFF" opacity="0.92" />
-    <path
-      d="M37 19c-4-5 4-7 0-12M50 19c-4-5 4-7 0-12"
-      fill="none"
-      stroke="var(--art-ink)"
-      strokeWidth="3"
-      strokeLinecap="round"
-      opacity="0.35"
-    />
-  </>
-);
+type ProductId = 'boots' | 'headphones' | 'pourover';
 
-const PRODUCTS: {id: ProductId; name: string; detail: string; price: number; art: ReactNode}[] = [
-  {id: 'lamp', name: 'Ridge headlamp', detail: '400 lumens, red', price: 3400, art: LampArt},
-  {id: 'socks', name: 'Merino socks', detail: 'Moss, medium', price: 1750, art: SocksArt},
-  {id: 'mug', name: 'Summit mug', detail: '12 oz enamel', price: 1400, art: MugArt},
+const PRODUCTS: {id: ProductId; name: string; detail: string; price: number; src: string; focus: string}[] = [
+  {
+    id: 'boots',
+    name: 'Ridge boots',
+    detail: 'Oiled leather, 9',
+    price: 22800,
+    src: 'catalog/shop-leather-boots.webp',
+    focus: '54% 50%',
+  },
+  {
+    id: 'headphones',
+    name: 'Headphones',
+    detail: 'Saddle and steel',
+    price: 18900,
+    src: 'catalog/shop-headphones.webp',
+    focus: '50% 50%',
+  },
+  {
+    id: 'pourover',
+    name: 'Pour-over set',
+    detail: 'Speckled clay',
+    price: 4600,
+    src: 'catalog/ecom-pourover.webp',
+    focus: '62% 50%',
+  },
 ];
+const ONE_EACH: Record<ProductId, number> = {boots: 1, headphones: 1, pourover: 1};
 
 const SPEEDS = {
   standard: {name: 'Tuesday', price: 600},
@@ -143,19 +99,6 @@ const PALETTE = {
   '--color-text-accent': 'light-dark(#1C2B4A, #F3E9E2)',
   '--color-on-accent': 'light-dark(#FFFFFF, #1C2030)',
   '--color-accent-muted': 'light-dark(#E7EAF1, #2B3040)',
-  '--dawn-1': 'light-dark(#F7C9B4, #1B2145)',
-  '--dawn-2': 'light-dark(#FBE3CF, #5A3C63)',
-  '--peak-lit': 'light-dark(#EE8E72, #D9738A)',
-  '--peak': 'light-dark(#5E6A94, #39406B)',
-  '--peak-near': 'light-dark(#2C3A62, #1C2242)',
-  '--art-ink': 'light-dark(#26314D, #D6DBEA)',
-  '--art-red': 'light-dark(#D9543A, #F07A5F)',
-  '--art-gold': 'light-dark(#EFB23C, #FFD06B)',
-  '--art-green': 'light-dark(#4F7B58, #86B58E)',
-  '--art-blue': 'light-dark(#3F75A8, #7FB0DE)',
-  '--tile-lamp': 'light-dark(#F8E8E1, #38262A)',
-  '--tile-socks': 'light-dark(#E6EEE3, #243028)',
-  '--tile-mug': 'light-dark(#E2ECF5, #222E3C)',
   '--pay': 'light-dark(#0B0D12, #FFFFFF)',
   '--on-pay': 'light-dark(#FFFFFF, #0B0D12)',
   '--done': 'light-dark(#0F8A50, #5ADC9B)',
@@ -276,15 +219,21 @@ const shell = stylex.create({
 });
 
 const s = stylex.create({
-  ridge: {display: 'block', width: 'calc(100% + 40px)', marginInline: '-20px'},
+  ridge: {position: 'relative', height: '148px', marginInline: '-20px', overflow: 'hidden', backgroundColor: '#3A2A1C'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  ridgeShade: {
+    position: 'absolute',
+    inset: 0,
+    backgroundImage: 'linear-gradient(180deg, rgba(24, 14, 6, 0.74) 0%, rgba(24, 14, 6, 0.6) 32%, rgba(24, 14, 6, 0) 66%)',
+  },
   shop: {
     position: 'absolute',
     insetBlockStart: 'max(16px, env(safe-area-inset-top))',
-    insetInlineStart: 0,
+    insetInlineStart: '20px',
     fontSize: '16px',
     lineHeight: '24px',
     fontWeight: 700,
-    color: 'var(--art-ink)',
+    color: '#FFFFFF',
   },
   item: {
     display: 'grid',
@@ -294,12 +243,14 @@ const s = stylex.create({
     paddingBlock: '8px',
   },
   tile: {
-    display: 'grid',
-    placeItems: 'center',
+    display: 'block',
     width: '84px',
     height: '84px',
     borderRadius: '20px',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-accent-muted)',
   },
+  boughtTile: {flex: '1 1 0', maxWidth: '110px', width: 'auto', height: 'auto', aspectRatio: '1'},
   price: {
     fontSize: '16px',
     lineHeight: '22px',
@@ -458,32 +409,14 @@ const s = stylex.create({
 
 function Ridge() {
   return (
-    <div style={{position: 'relative'}}>
-      <svg
-        viewBox="0 0 390 148"
-        preserveAspectRatio="xMidYMax slice"
-        aria-hidden="true"
-        {...stylex.props(s.ridge)}>
-        <defs>
-          <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--dawn-1)" />
-            <stop offset="1" stopColor="var(--dawn-2)" />
-          </linearGradient>
-        </defs>
-        <rect width="390" height="148" fill="url(#dawn)" />
-        <path
-          d="M0 122L58 74L96 100L168 36L214 82L262 52L318 98L352 76L390 104V148H0Z"
-          fill="var(--peak)"
-        />
-        <path
-          d="M168 36L214 82L196 78L184 92L170 70L152 84L140 61Z M262 52L318 98L292 88L276 96L262 76L244 84L240 66Z M58 74L96 100L76 96L64 104L52 90L38 91Z"
-          fill="var(--peak-lit)"
-        />
-        <path
-          d="M0 134C50 112 90 128 142 118S236 96 288 116 356 124 390 112V148H0Z"
-          fill="var(--peak-near)"
-        />
-      </svg>
+    <div {...stylex.props(s.ridge)}>
+      <img
+        src={photo('catalog/media-trail-runner.webp')}
+        alt="A runner on a pine ridge above a valley of morning fog"
+        {...stylex.props(s.photo)}
+        style={{objectPosition: '50% 78%'}}
+      />
+      <span aria-hidden="true" {...stylex.props(s.ridgeShade)} />
       <span {...stylex.props(s.shop)}>Alpenglow Supply</span>
     </div>
   );
@@ -586,7 +519,7 @@ function FaceMark({state, size}: {state: 'ready' | 'looking' | 'done'; size?: nu
 type Step = 'ready' | 'looking' | 'code' | 'wrong' | 'done';
 
 export default function MobileBiometricCheckout() {
-  const [counts, setCounts] = useState<Record<ProductId, number>>({lamp: 1, socks: 1, mug: 1});
+  const [counts, setCounts] = useState<Record<ProductId, number>>(ONE_EACH);
   const [speed, setSpeed] = useState<Speed>('standard');
   const [isPaying, setIsPaying] = useState(false);
   const [card, setCard] = useState<CardId>('alder');
@@ -656,18 +589,13 @@ export default function MobileBiometricCheckout() {
               </div>
               <div {...stylex.props(s.bought)}>
                 {items.map(each => (
-                  <span
-                    key={each.id}
-                    {...stylex.props(s.tile)}
-                    style={{backgroundColor: `var(--tile-${each.id})`}}>
-                    <svg
-                      viewBox="0 0 96 96"
-                      width="68"
-                      height="68"
-                      role="img"
-                      aria-label={each.name}>
-                      {each.art}
-                    </svg>
+                  <span key={each.id} {...stylex.props(s.tile, s.boughtTile)}>
+                    <img
+                      src={photo(each.src)}
+                      alt={each.name}
+                      {...stylex.props(s.photo)}
+                      style={{objectPosition: each.focus}}
+                    />
                   </span>
                 ))}
               </div>
@@ -693,19 +621,20 @@ export default function MobileBiometricCheckout() {
                     variant="secondary"
                     xstyle={shell.cta}
                     style={{marginBlockStart: 16}}
-                    onClick={() => setCounts({lamp: 1, socks: 1, mug: 1})}
+                    onClick={() => setCounts(ONE_EACH)}
                   />
                 </div>
               )}
               <ul {...stylex.props(shell.list)}>
                 {items.map(each => (
                   <li key={each.id} {...stylex.props(s.item)}>
-                    <span
-                      {...stylex.props(s.tile)}
-                      style={{backgroundColor: `var(--tile-${each.id})`}}>
-                      <svg viewBox="0 0 96 96" width="68" height="68" aria-hidden="true">
-                        {each.art}
-                      </svg>
+                    <span {...stylex.props(s.tile)}>
+                      <img
+                        src={photo(each.src)}
+                        alt=""
+                        {...stylex.props(s.photo)}
+                        style={{objectPosition: each.focus}}
+                      />
                     </span>
                     <span style={{minWidth: 0}}>
                       <span {...stylex.props(shell.strong)}>{each.name}</span>
@@ -786,7 +715,7 @@ export default function MobileBiometricCheckout() {
               xstyle={shell.cta}
               onClick={() => {
                 setIsPaid(false);
-                setCounts({lamp: 1, socks: 1, mug: 1});
+                setCounts(ONE_EACH);
               }}
             />
           ) : (

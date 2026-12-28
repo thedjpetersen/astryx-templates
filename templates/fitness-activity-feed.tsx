@@ -21,7 +21,7 @@
  * Container policy: an activity is the one kind of card. Side columns are plain.
  *
  * Fixture policy: the week of July 6, 2026, in miles and feet. Maps are drawn
- * in SVG from fixed points. No clocks, randomness, or network images.
+ * in SVG from fixed points; photos are local files. No clocks or randomness.
  */
 
 import {
@@ -45,7 +45,7 @@ import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {MessageCircleIcon, PlusIcon, ThumbsUpIcon, TrophyIcon} from 'lucide-react';
+import {MapPinIcon, MessageCircleIcon, PlusIcon, ThumbsUpIcon, TrophyIcon} from 'lucide-react';
 
 // ============= ROUTES =============
 
@@ -260,7 +260,19 @@ const FACES = Object.fromEntries(
 
 const first = (id: PersonId) => PEOPLE[id].split(' ')[0];
 
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
 type Sport = 'run' | 'ride';
+interface Snap {
+  src: string;
+  alt: string;
+  /** Where and when it was taken, written on the photo. */
+  place: string;
+  /** What to keep in view when the photo is cropped. */
+  focus: string;
+}
 interface Activity {
   id: string;
   by: PersonId;
@@ -274,6 +286,7 @@ interface Activity {
   seconds: number;
   route?: SceneId;
   best?: string;
+  snap?: Snap;
   kudos: PersonId[];
   comments: Array<{by: PersonId; text: string}>;
 }
@@ -284,13 +297,19 @@ const FEED: Activity[] = [
     by: 'maya',
     sport: 'run',
     title: 'Headlands before work',
-    note: 'Fog the whole way up, then blue sky at the top.',
+    note: 'Fog the whole way up, then this. Lucia took the photo.',
     when: 'Today at 6:12 AM',
     day: 4,
     miles: 8.2,
     seconds: 4386,
     route: 'headlands',
     best: 'Her fastest climb up Hawk Hill, by 22 seconds',
+    snap: {
+      src: photo('catalog/media-trail-runner.webp'),
+      alt: 'Maya running a ridge trail above a valley full of fog at sunrise',
+      place: 'Hawk Hill, 6:48 AM',
+      focus: '50% 60%',
+    },
     kudos: ['tom', 'ade', 'lucia', 'priya'],
     comments: [
       {by: 'tom', text: 'That second climb is no joke. Save me a spot Tuesday?'},
@@ -320,6 +339,12 @@ const FEED: Activity[] = [
     miles: 5.1,
     seconds: 2754,
     route: 'city',
+    snap: {
+      src: photo('catalog/scene-ocean-surf.webp'),
+      alt: 'A green wave curling in low sun, with a surfer paddling out beyond it',
+      place: 'Ocean Beach, 7:31 AM',
+      focus: '50% 55%',
+    },
     kudos: ['maya', 'priya', 'ade'],
     comments: [],
   },
@@ -328,12 +353,18 @@ const FEED: Activity[] = [
     by: 'priya',
     sport: 'run',
     title: 'Up Mount Tam, slowly',
-    note: 'Took the bus back down. No regrets.',
+    note: 'Stopped at the falls for longer than I ran. Took the bus back down.',
     when: 'Tuesday at 8:30 AM',
     day: 1,
     miles: 6.4,
     seconds: 4224,
     route: 'hills',
+    snap: {
+      src: photo('catalog/scene-waterfall-hike.webp'),
+      alt: 'A waterfall dropping into a green pool among ferns and tall firs',
+      place: 'Cataract Falls, 9:12 AM',
+      focus: '50% 52%',
+    },
     kudos: ['maya', 'tom', 'lucia', 'sol', 'ade'],
     comments: [],
   },
@@ -582,6 +613,24 @@ const s = stylex.create({
   },
 
   // ---- map ----
+  snap: {position: 'relative', margin: 0, aspectRatio: {default: '2 / 1', [PHONE]: '16 / 10'}, overflow: 'hidden'},
+  snapPhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  snapPlace: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    paddingInline: {default: 20, [PHONE]: 16},
+    paddingBlockStart: 44,
+    paddingBlockEnd: 12,
+    backgroundImage: 'linear-gradient(rgba(8, 14, 13, 0), rgba(8, 14, 13, 0.72) 62%)',
+    color: '#FFFFFF',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+  },
   map: {position: 'relative', aspectRatio: '640 / 300', backgroundColor: 'var(--cc-land)'},
   mapSvg: {display: 'block', width: '100%', height: '100%'},
   contour: {fill: 'none', stroke: 'var(--cc-line)', strokeWidth: 1.2},
@@ -1129,6 +1178,20 @@ function ActivityCard({activity, onKudos, onComment}: ActivityCardProps) {
           <Icon icon={TrophyIcon} size="sm" color="inherit" />
           {activity.best}
         </div>
+      )}
+      {activity.snap && (
+        <figure {...stylex.props(s.snap)}>
+          <img
+            src={activity.snap.src}
+            alt={activity.snap.alt}
+            style={{objectPosition: activity.snap.focus}}
+            {...stylex.props(s.snapPhoto)}
+          />
+          <figcaption {...stylex.props(s.snapPlace)}>
+            <Icon icon={MapPinIcon} size="sm" color="inherit" />
+            {activity.snap.place}
+          </figcaption>
+        </figure>
       )}
       {samples && activity.route && (
         <>

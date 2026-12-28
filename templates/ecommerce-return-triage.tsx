@@ -10,7 +10,7 @@
  * LayoutContent: inspection | LayoutPanel end 384: the decision and what it
  * costs.
  *
- * Marking a flaw on the drawing changes the grade, the grade limits where the
+ * Marking a flaw on the photo changes the grade, the grade limits where the
  * item can go, and the cost of the return follows. Risk is the sum of its
  * signals, including one worked out from the weight on the scale. Deciding a
  * case moves it to Done, opens the next one, and can be undone.
@@ -23,7 +23,7 @@
  * Container policy: rows for the queue, bordered panels for each inspection
  * check, plain sections in the decision column.
  *
- * Fixture policy: ten cases in integer cents and grams, drawn as inline SVG.
+ * Fixture policy: ten cases in integer cents and grams, with local photos.
  * No clocks or randomness.
  */
 
@@ -41,11 +41,11 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {Slider} from '@astryxdesign/core/Slider';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {useToast} from '@astryxdesign/core/Toast';
-import {ArrowLeftIcon, SearchIcon, TruckIcon} from 'lucide-react';
+import {ArrowLeftIcon, CameraIcon, SearchIcon, TruckIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
-type Kind = 'headphones' | 'camera' | 'sneaker' | 'kettle' | 'lamp' | 'watch';
+type Kind = 'overshirt' | 'boots' | 'jacket' | 'lamp' | 'headphones' | 'watch' | 'pourover';
 
 /** 1 is cosmetic, 2 needs repair, 3 cannot be sold. */
 interface Flaw {
@@ -83,47 +83,47 @@ interface Case {
 
 const CASES: Case[] = [
   {
-    id: 'R-4417', item: 'Aria headphones', kind: 'headphones', customer: 'Maya Okafor', cents: 24900, repair: 2800, reason: 'Changed mind', note: 'Comfortable, but I wanted more bass. Used them for one trip.', days: 12, sent: 620, arrived: 612, orders: 'KKKRKKKKKRKKK', found: ['cup'], signals: [],
-    flaws: [{id: 'cup', label: 'Scuff on the left cup', level: 1, x: 23, y: 70}, {id: 'band', label: 'Crease in the headband', level: 1, x: 50, y: 13}, {id: 'crackle', label: 'Right side crackles', level: 2, x: 78, y: 62}],
+    id: 'R-4417', item: 'Loden wool overshirt', kind: 'overshirt', customer: 'Maya Okafor', cents: 17800, repair: 1800, reason: 'Changed mind', note: 'Beautiful wool, but warmer than I need. Wore it on one trip.', days: 12, sent: 1120, arrived: 1112, orders: 'KKKRKKKKKRKKK', found: ['pocket'], signals: [],
+    flaws: [{id: 'pocket', label: 'Pilling on the pocket', level: 1, x: 28, y: 71}, {id: 'collar', label: 'Collar has lost its shape', level: 1, x: 32, y: 27}, {id: 'button', label: 'Second button is loose', level: 2, x: 44, y: 65}],
   },
   {
-    id: 'R-4402', item: 'Halide mirrorless camera', kind: 'camera', customer: 'Devin Cole', cents: 89900, repair: 16000, reason: 'Not as described', note: 'Not what the photos showed. Sending it straight back.', days: 6, sent: 1240, arrived: 380, orders: 'KRRKRRR', found: ['serial'],
+    id: 'R-4402', item: 'Halyard field watch', kind: 'watch', customer: 'Devin Cole', cents: 89900, repair: 16000, reason: 'Not as described', note: 'Not what the photos showed. Sending it straight back.', days: 6, sent: 640, arrived: 210, orders: 'KRRKRRR', found: ['serial'],
     signals: [{label: 'Serial number is from another unit', weight: 30}, {label: 'Five returns in seven orders', weight: 15}],
-    flaws: [{id: 'serial', label: 'Serial does not match the order', level: 3, x: 80, y: 40}, {id: 'lens', label: 'Marks on the lens', level: 2, x: 50, y: 62}, {id: 'grip', label: 'Grip is worn', level: 1, x: 18, y: 66}],
+    flaws: [{id: 'serial', label: 'Serial does not match the order', level: 3, x: 28, y: 26}, {id: 'glass', label: 'Scratch on the glass', level: 2, x: 47, y: 58}, {id: 'strap', label: 'Strap is worn', level: 1, x: 80, y: 34}],
   },
   {
-    id: 'R-4398', item: 'Fell trail shoe', kind: 'sneaker', customer: 'Nora Ruiz', cents: 14000, repair: 1500, reason: 'Too small', note: 'Half a size up would be perfect.', days: 4, sent: 780, arrived: 776, orders: 'KKKKRKKK', found: [], signals: [],
-    flaws: [{id: 'sole', label: 'Dirt on the sole', level: 1, x: 44, y: 84}, {id: 'toe', label: 'Scuff on the toe', level: 1, x: 84, y: 68}, {id: 'upper', label: 'Tear in the upper', level: 3, x: 54, y: 52}],
+    id: 'R-4398', item: 'Harlan leather boots', kind: 'boots', customer: 'Nora Ruiz', cents: 24800, repair: 3500, reason: 'Too small', note: 'Half a size up would be perfect.', days: 4, sent: 1980, arrived: 1976, orders: 'KKKKRKKK', found: [], signals: [],
+    flaws: [{id: 'sole', label: 'Grit in the tread', level: 1, x: 47, y: 77}, {id: 'toe', label: 'Crease across the toe', level: 1, x: 56, y: 66}, {id: 'welt', label: 'Sole is coming away', level: 3, x: 79, y: 65}],
   },
   {
-    id: 'R-4395', item: 'Pour kettle', kind: 'kettle', customer: 'Sam Whitfield', cents: 9500, repair: 2200, reason: 'Arrived damaged', note: 'Big dent on the side when I opened the box.', days: 3, sent: 1480, arrived: 1476, orders: 'KKKKKKRKKKKK', found: ['dent'], signals: [],
-    flaws: [{id: 'dent', label: 'Dent in the body', level: 2, x: 58, y: 66}, {id: 'lid', label: 'Lid does not close', level: 2, x: 52, y: 26}, {id: 'spout', label: 'Scratch on the spout', level: 1, x: 17, y: 40}],
+    id: 'R-4395', item: 'Stoneware pour-over', kind: 'pourover', customer: 'Sam Whitfield', cents: 7800, repair: 2200, reason: 'Arrived damaged', note: 'There is a chip in the rim. It was like that in the box.', days: 3, sent: 1480, arrived: 1476, orders: 'KKKKKKRKKKKK', found: ['rim'], signals: [],
+    flaws: [{id: 'rim', label: 'Chip in the rim', level: 2, x: 65, y: 40}, {id: 'glass', label: 'Crack in the carafe', level: 3, x: 50, y: 80}, {id: 'stain', label: 'Coffee stains', level: 1, x: 57, y: 54}],
   },
   {
-    id: 'R-4391', item: 'Tide smartwatch', kind: 'watch', customer: 'Alex Moreau', cents: 32900, repair: 6400, reason: 'Changed mind', note: 'Decided I do not need one.', days: 27, sent: 210, arrived: 208, orders: 'KRKRKRR', found: ['glass'],
+    id: 'R-4391', item: 'Aria headphones', kind: 'headphones', customer: 'Alex Moreau', cents: 32900, repair: 6400, reason: 'Changed mind', note: 'Decided I do not need them.', days: 27, sent: 620, arrived: 616, orders: 'KRKRKRR', found: ['pad'],
     signals: [{label: 'Paired and used for 26 days', weight: 20}, {label: 'Three returns in the last 90 days', weight: 20}],
-    flaws: [{id: 'glass', label: 'Scratch on the glass', level: 1, x: 42, y: 42}, {id: 'strap', label: 'Strap is stretched', level: 1, x: 50, y: 88}, {id: 'crown', label: 'Crown sticks', level: 2, x: 77, y: 50}],
+    flaws: [{id: 'pad', label: 'Ear pad is scuffed', level: 1, x: 31, y: 40}, {id: 'band', label: 'Crease in the headband', level: 1, x: 65, y: 20}, {id: 'crackle', label: 'Right side crackles', level: 2, x: 60, y: 68}],
   },
   {
-    id: 'R-4388', item: 'Cove table lamp', kind: 'lamp', customer: 'Priya Desai', cents: 16000, repair: 5200, reason: 'Arrived damaged', note: 'The shade was in pieces. Photos attached.', days: 2, sent: 2350, arrived: 2344, orders: 'KKKKK', found: ['shade'], signals: [],
-    flaws: [{id: 'shade', label: 'Shade is broken', level: 3, x: 40, y: 30}, {id: 'stem', label: 'Stem is loose', level: 2, x: 50, y: 62}, {id: 'base', label: 'Chip in the base', level: 1, x: 36, y: 87}],
+    id: 'R-4388', item: 'Cove table lamp', kind: 'lamp', customer: 'Priya Desai', cents: 16000, repair: 5200, reason: 'Arrived damaged', note: 'The base has a crack in the glaze. Photo attached.', days: 2, sent: 2350, arrived: 2344, orders: 'KKKKK', found: ['base'], signals: [],
+    flaws: [{id: 'base', label: 'Crack in the glaze', level: 3, x: 66, y: 74}, {id: 'pleat', label: 'Pleats are bent', level: 1, x: 58, y: 34}, {id: 'socket', label: 'Shade sits loose', level: 2, x: 65, y: 51}],
   },
   {
-    id: 'R-4386', item: 'Fell trail shoe', kind: 'sneaker', customer: 'Theo Lindqvist', cents: 14000, repair: 1500, reason: 'Too big', note: 'Only tried them on inside.', days: 29, sent: 780, arrived: 802, orders: 'KKRKRKR', found: ['sole', 'toe'],
-    signals: [{label: 'Worn outside, but says it was not', weight: 30}, {label: 'Sent back on the last day allowed', weight: 5}],
-    flaws: [{id: 'sole', label: 'Dirt on the sole', level: 1, x: 44, y: 84}, {id: 'toe', label: 'Scuff on the toe', level: 1, x: 84, y: 68}, {id: 'upper', label: 'Tear in the upper', level: 3, x: 54, y: 52}],
+    id: 'R-4386', item: 'Harlan leather boots', kind: 'boots', customer: 'Theo Lindqvist', cents: 24800, repair: 3500, reason: 'Too big', note: 'Only tried them on inside.', days: 29, sent: 1980, arrived: 2004, orders: 'KKRKRKR', found: ['sole', 'toe'],
+    signals: [{label: 'Worn outside, but says they were not', weight: 30}, {label: 'Sent back on the last day allowed', weight: 5}],
+    flaws: [{id: 'sole', label: 'Grit in the tread', level: 1, x: 47, y: 77}, {id: 'toe', label: 'Crease across the toe', level: 1, x: 56, y: 66}, {id: 'welt', label: 'Sole is coming away', level: 3, x: 79, y: 65}],
   },
   {
-    id: 'R-4383', item: 'Aria headphones', kind: 'headphones', customer: 'Jonah Pike', cents: 24900, repair: 2800, reason: 'Stopped working', note: 'Right side cuts out after about ten minutes.', days: 19, sent: 620, arrived: null, orders: 'KKKK', found: [], signals: [],
-    flaws: [{id: 'cup', label: 'Scuff on the left cup', level: 1, x: 23, y: 70}, {id: 'band', label: 'Crease in the headband', level: 1, x: 50, y: 13}, {id: 'crackle', label: 'Right side crackles', level: 2, x: 78, y: 62}],
+    id: 'R-4383', item: 'Aria headphones', kind: 'headphones', customer: 'Jonah Pike', cents: 32900, repair: 6400, reason: 'Stopped working', note: 'Right side cuts out after about ten minutes.', days: 19, sent: 620, arrived: null, orders: 'KKKK', found: [], signals: [],
+    flaws: [{id: 'pad', label: 'Ear pad is scuffed', level: 1, x: 31, y: 40}, {id: 'band', label: 'Crease in the headband', level: 1, x: 65, y: 20}, {id: 'crackle', label: 'Right side crackles', level: 2, x: 60, y: 68}],
   },
   {
     id: 'R-4379', item: 'Cove table lamp', kind: 'lamp', customer: 'Iris Chen', cents: 16000, repair: 5200, reason: 'Changed mind', note: 'Lovely, but too tall for the shelf.', days: 8, sent: 2350, arrived: 2351, orders: 'KKKKKKKRKK', found: [], signals: [],
-    flaws: [{id: 'shade', label: 'Shade is broken', level: 3, x: 40, y: 30}, {id: 'stem', label: 'Stem is loose', level: 2, x: 50, y: 62}, {id: 'base', label: 'Chip in the base', level: 1, x: 36, y: 87}],
+    flaws: [{id: 'base', label: 'Crack in the glaze', level: 3, x: 66, y: 74}, {id: 'pleat', label: 'Pleats are bent', level: 1, x: 58, y: 34}, {id: 'socket', label: 'Shade sits loose', level: 2, x: 65, y: 51}],
   },
   {
-    id: 'R-4371', item: 'Pour kettle', kind: 'kettle', customer: 'Grace Holloway', cents: 9500, repair: 2200, reason: 'Wrong item', note: 'I ordered the black one.', days: 5, sent: 1480, arrived: 1481, orders: 'KKKKRKK', found: [], signals: [],
-    flaws: [{id: 'dent', label: 'Dent in the body', level: 2, x: 58, y: 66}, {id: 'lid', label: 'Lid does not close', level: 2, x: 52, y: 26}, {id: 'spout', label: 'Scratch on the spout', level: 1, x: 17, y: 40}],
+    id: 'R-4371', item: 'Cotton chore jacket', kind: 'jacket', customer: 'Grace Holloway', cents: 16500, repair: 2200, reason: 'Wrong item', note: 'I ordered the navy one.', days: 5, sent: 860, arrived: 861, orders: 'KKKKRKK', found: [], signals: [],
+    flaws: [{id: 'cuff', label: 'Ink on the cuff', level: 2, x: 15, y: 85}, {id: 'collar', label: 'Makeup on the collar', level: 1, x: 30, y: 21}, {id: 'pocket', label: 'Pocket seam is open', level: 2, x: 39, y: 76}],
   },
 ];
 
@@ -187,7 +187,7 @@ function suggest(item: Case, found: string[]): Draft & {why: string} {
   const route = bestRoute(item, grade);
   if (risk >= HIGH_RISK) return {refund: 'deny', held: 20, route, why: 'The box and serial do not match what we sent.'};
   if (item.reason === 'Too small' || item.reason === 'Too big') {
-    if (risk >= SOME_RISK) return {refund: 'partial', held: 30, route, why: 'It was worn outside, so hold back part of the price.'};
+    if (risk >= SOME_RISK) return {refund: 'partial', held: 30, route, why: 'They were worn outside, so hold back part of the price.'};
     return {refund: 'exchange', held: 20, route, why: 'They want another size and the item is clean.'};
   }
   if (risk >= SOME_RISK) return {refund: 'partial', held: 25, route, why: 'It was used for weeks and shows it.'};
@@ -239,7 +239,6 @@ const theme = {
   '--rt-line': 'light-dark(#33474A, #B9CACB)',
   '--rt-body': 'light-dark(#C9D6D7, #55686A)',
   '--rt-body-2': 'light-dark(#A9BCBE, #3F5052)',
-  '--rt-body-3': 'light-dark(#6F888B, #869C9E)',
 } as CSSProperties;
 
 const NARROW = '@media (max-width: 819px)';
@@ -276,7 +275,7 @@ const s = stylex.create({
   queueList: {flexGrow: 1, minHeight: 0, overflowY: 'auto', listStyle: 'none', margin: 0, padding: 'var(--spacing-2)'},
   row: {
     display: 'grid',
-    gridTemplateColumns: '44px minmax(0, 1fr) auto',
+    gridTemplateColumns: '48px minmax(0, 1fr) auto',
     alignItems: 'center',
     columnGap: 12,
     width: '100%',
@@ -293,7 +292,7 @@ const s = stylex.create({
     outlineOffset: -2,
   },
   rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
-  thumb: {width: 44, height: 44, padding: 4, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rt-tile)'},
+  thumb: {position: 'relative', display: 'block', width: 48, height: 48, overflow: 'hidden', borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rt-tile)'},
   rowEnd: {display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2},
   dial: {display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontVariantNumeric: 'tabular-nums'},
 
@@ -312,10 +311,11 @@ const s = stylex.create({
   panel: {borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-card)', minWidth: 0, overflow: 'hidden'},
   pad: {padding: 'var(--spacing-4)'},
   panelTitle: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650},
-  look: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.15fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}},
-  stage: {position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: {default: 292, [PHONE]: 240}, backgroundColor: 'var(--rt-tile)'},
-  stageBox: {position: 'relative', width: {default: 244, [PHONE]: 208}, height: {default: 244, [PHONE]: 208}},
-  stageArt: {display: 'block', width: '100%', height: '100%'},
+  look: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.35fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}},
+  stage: {display: 'flex', flexDirection: 'column', backgroundColor: 'var(--rt-tile)'},
+  stageBox: {position: 'relative', width: '100%', aspectRatio: '4 / 3', flexShrink: 0},
+  stagePhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  caption: {display: 'flex', alignItems: 'center', gap: 8, flexGrow: 1, paddingInline: 'var(--spacing-4)', paddingBlock: 10, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
   spot: {
     position: 'absolute',
     display: 'flex',
@@ -328,22 +328,22 @@ const s = stylex.create({
     padding: 0,
     borderWidth: 2,
     borderStyle: 'solid',
-    borderColor: 'var(--color-background-card)',
+    borderColor: '#FFFFFF',
     borderRadius: 'var(--radius-full)',
-    backgroundColor: {default: 'var(--rt-line)', ':hover': 'var(--color-accent)'},
-    color: 'var(--color-background-card)',
+    backgroundColor: {default: 'rgba(18, 26, 27, 0.72)', ':hover': '#0B6B70'},
+    color: '#FFFFFF',
+    boxShadow: '0 1px 6px rgba(0, 0, 0, 0.4)',
     fontFamily: 'inherit',
     fontSize: 13,
     fontWeight: 650,
     cursor: 'pointer',
     outline: {default: 'none', ':focus-visible': FOCUS},
     outlineOffset: 2,
-    opacity: {default: 0.62, ':hover': 1, ':focus-visible': 1},
-    transitionProperty: 'opacity, background-color',
+    transitionProperty: 'background-color',
     transitionDuration: {default: '140ms', [REDUCED]: '0ms'},
   },
-  spotOn: {opacity: 1, backgroundColor: {default: 'var(--rt-high)', ':hover': 'var(--rt-high)'}},
-  spotMinor: {backgroundColor: {default: 'var(--rt-mid)', ':hover': 'var(--rt-mid)'}},
+  spotOn: {backgroundColor: {default: '#BB2F3C', ':hover': '#BB2F3C'}},
+  spotMinor: {backgroundColor: {default: '#A66008', ':hover': '#A66008'}},
   checks: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', padding: 'var(--spacing-4)'},
   gradeRow: {display: 'flex', alignItems: 'center', gap: 12, marginBlockEnd: 'var(--spacing-1)'},
   gradeTile: {
@@ -408,91 +408,32 @@ const s = stylex.create({
   waitingIcon: {display: 'flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--rt-tile)', color: 'var(--color-text-accent)'},
 });
 
-// ============= ILLUSTRATIONS =============
+// ============= PHOTOS =============
 
-const LINE = {fill: 'none', stroke: 'var(--rt-line)', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
-const B1 = {fill: 'var(--rt-body)', stroke: 'var(--rt-line)', strokeWidth: 1.5, strokeLinejoin: 'round'} as const;
-const B2 = {...B1, fill: 'var(--rt-body-2)'} as const;
-const B3 = {...B1, fill: 'var(--rt-body-3)'} as const;
-
-const DRAWINGS: Record<Kind, ReactNode> = {
-  headphones: (
-    <>
-      <path d="M18 62C14 22 36 8 50 8s36 14 32 54h-7C78 28 62 16 50 16S22 28 25 62z" {...B2} />
-      <path d="M36 15.500c8-4.500 20-4.500 28 0" {...LINE} />
-      <rect x="13" y="52" width="20" height="36" rx="10" {...B1} />
-      <rect x="28" y="56" width="9" height="28" rx="4.500" {...B3} />
-      <rect x="67" y="52" width="20" height="36" rx="10" {...B1} />
-      <rect x="63" y="56" width="9" height="28" rx="4.500" {...B3} />
-      <path d="M19 62v14M81 62v14" {...LINE} />
-      <circle cx="80" cy="83" r="1.200" fill="var(--rt-line)" />
-    </>
-  ),
-  camera: (
-    <>
-      <path d="M36 27l5-9h18l5 9z" {...B2} />
-      <rect x="8" y="26" width="84" height="54" rx="7" {...B1} />
-      <path d="M8 40h84v26H8z" {...B2} />
-      <rect x="14" y="20" width="14" height="6" rx="2" {...B3} />
-      <circle cx="50" cy="54" r="24" {...B1} />
-      <circle cx="50" cy="54" r="17" {...B3} />
-      <circle cx="50" cy="54" r="9" {...B2} />
-      <path d="M44 48c2-3 5-4 8-4" {...LINE} stroke="var(--color-background-card)" />
-      <rect x="75" y="31" width="10" height="5" rx="2" {...B3} />
-      <path d="M12 46v14M16 46v14" {...LINE} />
-    </>
-  ),
-  sneaker: (
-    <>
-      <path d="M8 44c6 3 14 2 19-6l6-9 27 21c8 5 22 5 29 12 3 3 4 7 4 11H8z" {...B1} />
-      <path d="M62 52c8 4 20 5 27 10 3 3 4 7 4 11H70c1-9-2-16-8-21z" {...B2} />
-      <path d="M8 44c6 3 14 2 19-6l4-5 9 7c-6 14-18 22-32 22z" {...B2} />
-      <path d="M6 72h88v6c0 4-3 6-7 6H15c-6 0-9-4-9-8z" {...B3} />
-      <path d="M12 84v3h7v-3M27 84v3h7v-3M42 84v3h7v-3M57 84v3h7v-3M72 84v3h7v-3" {...LINE} />
-      <path d="m42 42 8-6M48 47l8-6M55 52l7-6" {...LINE} strokeWidth={2.4} />
-    </>
-  ),
-  kettle: (
-    <>
-      <path d="M72 32c20-4 22 40 2 42" {...LINE} strokeWidth={6} stroke="var(--rt-body-3)" />
-      <path d="M33 58C20 56 20 40 10 34l5-4c12 6 12 14 20 18z" {...B2} />
-      <path d="M36 34h32l10 46c0 5-3 8-8 8H34c-5 0-8-3-8-8z" {...B1} />
-      <path d="M34 34c0-7 8-10 18-10s18 3 18 10z" {...B2} />
-      <circle cx="52" cy="19" r="5" {...B3} />
-      <path d="M27 76h50v4c0 5-3 8-8 8H34c-5 0-8-3-8-8z" {...B3} />
-      <path d="M38 46l-5 22" {...LINE} stroke="var(--color-background-card)" strokeWidth={3} />
-    </>
-  ),
-  lamp: (
-    <>
-      <path d="M36 10h28l16 40H20z" {...B1} />
-      <path d="M36 10h12L36 50H20z" {...B2} />
-      <path d="M47 50h6v32h-6z" {...B3} />
-      <path d="M28 88c0-5 9-8 22-8s22 3 22 8v3H28z" {...B2} />
-      <path d="M62 50v14" {...LINE} />
-      <circle cx="62" cy="66" r="2" {...B3} />
-    </>
-  ),
-  watch: (
-    <>
-      <path d="M36 26 39 5h22l3 21z" {...B3} />
-      <path d="M36 74l3 21h22l3-21z" {...B3} />
-      <path d="M47 84h.1M50 88h.1M53 84h.1" {...LINE} stroke="var(--color-background-card)" strokeWidth={2.4} />
-      <rect x="25" y="23" width="50" height="54" rx="15" {...B1} />
-      <rect x="31" y="29" width="38" height="42" rx="10" fill="var(--rt-line)" />
-      <path d="M38 55c4 0 4-10 8-10s4 12 8 12 3-6 8-6" fill="none" stroke="var(--rt-body)" strokeWidth="2.400" strokeLinecap="round" />
-      <rect x="75" y="44" width="5" height="12" rx="2" {...B2} />
-    </>
-  ),
-};
-
-function ItemArt({kind, xstyle}: {kind: Kind; xstyle?: stylex.StyleXStyles}) {
-  return (
-    <svg viewBox="0 0 100 100" aria-hidden="true" {...stylex.props(xstyle)}>
-      {DRAWINGS[kind]}
-    </svg>
-  );
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
 }
+
+/**
+ * Places a 4:3 photo inside a square frame: `cx` and `cy` say what to center on,
+ * `zoom` how close to stand. It never shows past the edge of the photo.
+ */
+function crop(cx: number, cy: number, zoom: number): CSSProperties {
+  const width = (zoom * 4) / 3;
+  const left = Math.min(0, Math.max(1 - width, 0.5 - cx * width));
+  const top = Math.min(0, Math.max(1 - zoom, 0.5 - cy * zoom));
+  return {position: 'absolute', left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${zoom * 100}%`, maxWidth: 'none', objectFit: 'cover'};
+}
+
+const SHOTS: Record<Kind, {src: string; frame: CSSProperties}> = {
+  overshirt: {src: photo('catalog/shop-wool-overshirt.webp'), frame: crop(0.45, 0.49, 1.08)},
+  boots: {src: photo('catalog/shop-leather-boots.webp'), frame: crop(0.52, 0.53, 1.18)},
+  jacket: {src: photo('catalog/ecom-jacket.webp'), frame: crop(0.28, 0.51, 1.34)},
+  lamp: {src: photo('catalog/ecom-lamp-ceramic.webp'), frame: crop(0.65, 0.47, 1.2)},
+  headphones: {src: photo('catalog/shop-headphones.webp'), frame: crop(0.5, 0.5, 1.05)},
+  watch: {src: photo('catalog/ecom-fieldwatch.webp'), frame: crop(0.46, 0.48, 1.12)},
+  pourover: {src: photo('catalog/ecom-pourover.webp'), frame: crop(0.55, 0.62, 1.12)},
+};
 
 /** An arrow turning back on itself. */
 function TriageMark() {
@@ -595,7 +536,7 @@ function Bench({item, found, isLocked, onToggle, onBack, decision}: BenchProps) 
           <section aria-label="Condition" {...stylex.props(s.panel, s.look)}>
             <div {...stylex.props(s.stage)}>
               <div {...stylex.props(s.stageBox)}>
-                <ItemArt kind={item.kind} xstyle={s.stageArt} />
+                <img src={SHOTS[item.kind].src} alt={`${item.item}, photographed by ${item.customer}`} {...stylex.props(s.stagePhoto)} />
                 {item.flaws.map((flaw, index) => {
                   const isOn = found.includes(flaw.id);
                   return (
@@ -604,6 +545,12 @@ function Bench({item, found, isLocked, onToggle, onBack, decision}: BenchProps) 
                     </button>
                   );
                 })}
+              </div>
+              <div {...stylex.props(s.caption)}>
+                <Icon icon={CameraIcon} size="sm" color="inherit" />
+                <span>
+                  {item.customer.split(' ')[0]}’s photo. Tap a spot to mark it.
+                </span>
               </div>
             </div>
             <div {...stylex.props(s.checks)}>
@@ -903,7 +850,9 @@ export default function EcommerceReturnTriage() {
             return (
               <li key={item.id}>
                 <button type="button" aria-current={item.id === selected.id ? 'true' : undefined} onClick={() => open(item.id)} {...stylex.props(s.row, !isNarrow && item.id === selected.id && s.rowOn)}>
-                  <ItemArt kind={item.kind} xstyle={s.thumb} />
+                  <span {...stylex.props(s.thumb)}>
+                    <img src={SHOTS[item.kind].src} alt="" style={SHOTS[item.kind].frame} />
+                  </span>
                   <span {...stylex.props(s.clip)}>
                     <span {...stylex.props(s.strong)}>{item.item}</span>
                     <br />

@@ -10,7 +10,7 @@
  * Frame, after check-in: header | your door | hold to unlock | the stay.
  *
  * The hotel front is the room picker: every lit tag is a real room, on its real
- * floor. The room picture is the same drawing you see when the door swings open.
+ * floor. The room photograph is the same one you see when the door swings open.
  * The lock holds for eight seconds, then closes again.
  *
  * Responsive contract: one 430px column at every width, full height. On a phone
@@ -22,7 +22,7 @@
  * Fixture policy: one fixed stay, July 2 to July 5. No clock is read.
  */
 
-import {useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {BottomSheet} from '@astryxdesign/core/BottomSheet';
@@ -35,13 +35,20 @@ import {CheckIcon, ChevronRightIcon, LockIcon, PlusIcon, ReceiptIcon, WifiIcon} 
 
 const NIGHTS = 3;
 
-type View = 'harbor' | 'garden' | 'rooftops';
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
 type Room = {
   number: number;
   floor: string;
   bed: string;
-  view: View;
   viewName: string;
+  /** The room itself, and what a tall crop through the doorway should keep. */
+  src: string;
+  seen: string;
+  doorway: string;
   rate: number;
   about: string;
   /** Where the window sits on the building: column and row. */
@@ -54,8 +61,10 @@ const ROOMS: Room[] = [
     number: 1408,
     floor: '14th floor',
     bed: 'King bed',
-    view: 'harbor',
     viewName: 'Harbor view',
+    src: 'catalog/shop-hotel-suite.webp',
+    seen: 'Two arched windows over the harbor at sunset, a wide bed and a brass lamp',
+    doorway: '12% 50%',
     rate: 240,
     about: 'The top corner. Boats all evening, and the sun comes in around 7.',
     column: 5,
@@ -64,11 +73,13 @@ const ROOMS: Room[] = [
   {
     number: 1103,
     floor: '11th floor',
-    bed: 'Queen bed',
-    view: 'rooftops',
-    viewName: 'City view',
+    bed: 'Queen suite',
+    viewName: 'Park view',
+    src: 'smb/smb-interior-design-studio.webp',
+    seen: 'A sitting room with a rust sofa, a paper lamp and a tall window at dusk',
+    doorway: '58% 50%',
     rate: 220,
-    about: 'Looks west over the old town. Two doors from the elevator.',
+    about: 'Has its own sitting room, with the lamp already on. Two doors from the elevator.',
     column: 1,
     row: 2,
   },
@@ -76,8 +87,10 @@ const ROOMS: Room[] = [
     number: 905,
     floor: '9th floor',
     bed: 'King bed',
-    view: 'garden',
     viewName: 'Garden view',
+    src: 'smb/smb-bed-and-breakfast.webp',
+    seen: 'White linen bed under a wall of garden windows, flowers on the bench',
+    doorway: '70% 50%',
     rate: 205,
     about: 'The quiet side. No street noise, and the garden opens at 6.',
     column: 4,
@@ -205,83 +218,16 @@ function Front({picked, onPick}: {picked: Room; onPick: (room: Room) => void}) {
 
 // ============= ROOM =============
 
-const OUTSIDE: Record<View, ReactNode> = {
-  harbor: (
-    <>
-      <rect x="150" y="12" width="164" height="112" fill="url(#hk-out)" />
-      <circle cx="270" cy="66" r="13" fill="#FFF0C2" />
-      <rect x="150" y="78" width="164" height="46" fill="#2F6C8C" />
-      <path d="M258 82H284M254 90H288M262 98H280" stroke="#FFE2A0" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M150 78Q176 66 206 78Z" fill="#26445A" />
-      <path d="M196 94L204 66V94ZM206 94V72L216 94Z" fill="#FFFFFF" />
-      <path d="M190 96H222L216 103H196Z" fill="#8E2F26" />
-    </>
-  ),
-  rooftops: (
-    <>
-      <rect x="150" y="12" width="164" height="112" fill="url(#hk-out)" />
-      <path d="M150 78H170V62L184 52L198 62V84H214V56H232V74L248 64L264 74V60H286V80H314V124H150Z" fill="#5B4A6A" />
-      <path d="M150 96L176 82L202 96V88H228L246 78L268 92H290L314 82V124H150Z" fill="#B4573B" />
-      <path d="M221 44V30L228 22L235 30V60H221Z" fill="#46395A" />
-      {[180, 240, 252, 274].map(x => (
-        <rect key={x} x={x} y="72" width="4" height="5" fill="#FFD98A" />
-      ))}
-    </>
-  ),
-  garden: (
-    <>
-      <rect x="150" y="12" width="164" height="112" fill="url(#hk-out)" />
-      <path d="M150 88Q196 72 240 84T314 78V124H150Z" fill="#5F9060" />
-      <path d="M150 104Q210 90 314 106V124H150Z" fill="#477A4E" />
-      {[[170, 74, 17], [204, 66, 21], [288, 68, 20]].map(([x, y, r]) => (
-        <g key={x}>
-          <path d={`M${x} ${y}V${y + 34}`} stroke="#4A3527" strokeWidth="4" />
-          <circle cx={x} cy={y} r={r} fill="#2F6440" />
-          <circle cx={x - 5} cy={y - 5} r={r * 0.6} fill="#418054" />
-        </g>
-      ))}
-      <path d="M244 124Q240 106 252 96" stroke="#E8D6A8" strokeWidth="7" fill="none" />
-    </>
-  ),
-};
-
-function RoomPicture({room, slice}: {room: Room; slice?: boolean}) {
+function RoomPicture({room, isDoorway = false}: {room: Room; isDoorway?: boolean}) {
   return (
-    <svg
-      viewBox={slice ? '96 0 200 300' : '0 0 350 176'}
-      preserveAspectRatio="xMidYMid slice"
-      role="img"
-      aria-label={`${room.bed} beside a window, ${room.viewName.toLowerCase()}`}
-      {...stylex.props(s.fill)}>
-      <defs>
-        <linearGradient id="hk-out" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#6D86C4" />
-          <stop offset="1" stopColor="#FFC08A" />
-        </linearGradient>
-      </defs>
-      <rect width="350" height="300" fill="#E9DCC6" />
-      <rect y="142" width="350" height="160" fill="#8B6243" />
-      <rect y="142" width="350" height="5" fill="#C9B391" />
-      {OUTSIDE[room.view]}
-      <path d="M150 12H314V124H150ZM232 12V124" fill="none" stroke="#FBF7EE" strokeWidth="5" />
-      <path d="M138 6H164Q160 70 146 130H136ZM326 6H300Q304 70 318 130H328Z" fill="#1F6655" />
-      <path d="M130 6H334" stroke="#B88A3C" strokeWidth="4" strokeLinecap="round" />
-      <path d="M44 40V66" stroke="#B88A3C" strokeWidth="2" />
-      <path d="M30 66H58L52 48H36Z" fill="#FFE6A6" />
-      <rect x="4" y="84" width="118" height="54" rx="8" fill="#1F6655" />
-      <rect x="0" y="116" width="196" height="42" rx="8" fill="#FBF8F1" />
-      <path d="M96 116H188Q196 116 196 124V158H96Z" fill="#C98B3F" />
-      <path d="M96 128H196" stroke="#A86E2A" strokeWidth="3" />
-      <rect x="10" y="102" width="44" height="22" rx="8" fill="#FFFFFF" />
-      <rect x="50" y="102" width="44" height="22" rx="8" fill="#F1E9DB" />
-      <path d="M6 158V170M190 158V170" stroke="#4A3123" strokeWidth="5" />
-      <rect x="226" y="128" width="52" height="6" rx="2" fill="#5A3B28" />
-      <path d="M232 134V164M272 134V164" stroke="#5A3B28" strokeWidth="4" />
-      <path d="M246 128V116M258 128V114" stroke="#4E7B53" strokeWidth="2" />
-      <circle cx="246" cy="113" r="5" fill="#D9604A" />
-      <circle cx="258" cy="110" r="5" fill="#E58C6E" />
-      <path d="M96 200H350V300H60Z" fill="#1F6655" opacity="0.5" />
-    </svg>
+    <img
+      key={room.src}
+      src={photo(room.src)}
+      alt={room.seen}
+      draggable={false}
+      {...stylex.props(s.photo)}
+      style={{objectPosition: isDoorway ? room.doorway : '50% 50%'}}
+    />
   );
 }
 
@@ -310,7 +256,7 @@ function Door({room, isOpen, share}: {room: Room; isOpen: boolean; share: number
         <rect x="101" y="14" width="188" height="314" fill="var(--frame)" />
       </svg>
       <div {...stylex.props(s.opening)}>
-        <RoomPicture room={room} slice />
+        <RoomPicture room={room} isDoorway />
         <div {...stylex.props(s.leaf, isOpen && s.leafOpen)}>
           <svg viewBox="0 0 168 304" aria-hidden="true" {...stylex.props(s.fill)}>
             <rect width="168" height="304" fill="var(--door)" />
@@ -535,9 +481,12 @@ const shell = stylex.create({
   },
 });
 
+const arrive = stylex.keyframes({from: {opacity: 0}, to: {opacity: 1}});
+
 const s = stylex.create({
   front: {position: 'relative', aspectRatio: '390 / 372'},
   fill: {display: 'block', width: '100%', height: '100%'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', animationName: arrive, animationDuration: '260ms'},
   sign: {
     fontSize: '14px',
     fontWeight: 700,
@@ -579,6 +528,7 @@ const s = stylex.create({
     marginBlockEnd: '14px',
     borderRadius: '20px',
     overflow: 'hidden',
+    backgroundColor: 'var(--color-background-muted)',
   },
   dates: {textAlign: 'end', paddingInlineEnd: '10px'},
 
@@ -591,7 +541,7 @@ const s = stylex.create({
     height: '85.4%',
     overflow: 'hidden',
     perspective: '900px',
-    backgroundColor: '#E9DCC6',
+    backgroundColor: '#3A2A1E',
   },
   leaf: {
     position: 'absolute',

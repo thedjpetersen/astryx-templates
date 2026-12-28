@@ -11,9 +11,9 @@
  *
  * The scroll is real. A sentinel under the last post asks for the next page
  * when it comes near the viewport, skeletons with the shape of a post hold
- * the space, and the feed says so when it runs out. Attachments are drawn
- * for their subject: a latency chart, a focus-ring comparison, a poll, a
- * code change, confidence intervals and an illustration.
+ * the space, and the feed says so when it runs out. Attachments suit their
+ * subject: photographs, a latency chart, a focus-ring comparison, a poll, a
+ * code change and confidence intervals.
  *
  * Interaction contract:
  *   reactions   toggle in place; the add button offers the ones not used yet
@@ -29,8 +29,8 @@
  *             gives way to them, and touch targets grow to 40px
  *
  * Container policy: posts are separated by hairlines on one surface, not
- * wrapped in cards. Fixture policy: fixed posts and dates, "today" is
- * Tuesday 30 June 2026.
+ * wrapped in cards. Fixture policy: fixed posts and dates, local photographs,
+ * "today" is Tuesday 30 June 2026.
  */
 
 import {
@@ -137,7 +137,19 @@ interface Comment {
   text: string;
 }
 
-type Media = 'latency' | 'focus' | 'poll' | 'code' | 'intervals' | 'lisbon';
+type Media = 'latency' | 'focus' | 'poll' | 'code' | 'intervals';
+
+interface Photo {
+  src: string;
+  alt: string;
+  /** Width over height. */
+  ratio: number;
+  focus?: string;
+}
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 interface Post {
   id: string;
@@ -148,11 +160,27 @@ interface Post {
   lead: string;
   more?: string[];
   media?: Media;
+  photo?: Photo;
   reactions: Partial<Record<ReactionId, number>>;
   comments: Comment[];
 }
 
 const POSTS: Post[] = [
+  {
+    id: 'biscuit',
+    author: 'lena',
+    team: 'Growth',
+    when: '12 min ago',
+    title: 'Biscuit starts on Monday',
+    lead: 'She is eleven weeks old, she reports to me, and she will be in the Porto office three days a week. The second floor stays free of dogs for anyone who needs it to.',
+    more: ['Please do not feed her at your desk. She has already worked out who does.'],
+    photo: {src: photo('catalog/scene-golden-puppy.webp'), alt: 'A golden retriever puppy sitting in clover with her head on one side', ratio: 1.6, focus: '50% 40%'},
+    reactions: {love: 64, celebrate: 12, like: 9},
+    comments: [
+      {id: 'c1', author: 'noah', when: '9 min ago', text: 'Can she be on call?'},
+      {id: 'c2', author: 'priya', when: '6 min ago', text: 'Thank you for keeping the second floor clear. That helps.'},
+    ],
+  },
   {
     id: 'eu-cutover',
     author: 'maya',
@@ -217,6 +245,19 @@ const POSTS: Post[] = [
     ],
   },
   {
+    id: 'saturday-walk',
+    author: 'priya',
+    team: 'Design',
+    when: 'Yesterday',
+    title: 'The Saturday walk went further than planned',
+    lead: 'Fourteen of us set out for the car park loop and came back four hours later by way of a waterfall. The path is step free as far as the pool, and I have marked the benches on the map.',
+    photo: {src: photo('catalog/scene-waterfall-hike.webp'), alt: 'A waterfall dropping into a green pool among ferns and mossy trees', ratio: 1.45, focus: '50% 55%'},
+    reactions: {love: 31, like: 14},
+    comments: [
+      {id: 'c1', author: 'sana', when: 'Yesterday', text: 'My knees have filed a ticket. When is the next one?'},
+    ],
+  },
+  {
     id: 'guest-checkout',
     author: 'dev',
     team: 'Growth',
@@ -234,16 +275,16 @@ const POSTS: Post[] = [
     ],
   },
   {
-    id: 'lisbon',
+    id: 'kyoto',
     author: 'ines',
     team: 'Data',
     when: 'Thu 25 Jun',
-    title: 'Notes from three days in Lisbon',
-    lead: 'The data team met in person for the first time in a year. We agreed on one definition of an active customer, wrote it down, and deleted the other four.',
+    title: 'Notes from three days in Kyoto',
+    lead: 'In April the data team met in person for the first time in a year. On the walk back from dinner we agreed on one definition of an active customer, wrote it down, and have now deleted the other four.',
     more: [
       'An active customer placed an order in the last 28 days. Refunded orders do not count. Every dashboard moves to this by 15 July, and the chart titles will say when they have.',
     ],
-    media: 'lisbon',
+    photo: {src: photo('catalog/life-kyoto-travel.webp'), alt: 'A stone street in Kyoto at sunset, under cherry blossom and lit paper lanterns', ratio: 1.78},
     reactions: {love: 27, celebrate: 8},
     comments: [
       {id: 'c1', author: 'dev', when: 'Thu 25 Jun', text: 'Five definitions explains a lot of my spring.'},
@@ -255,7 +296,8 @@ const POSTS: Post[] = [
     team: 'Platform',
     when: 'Wed 24 Jun',
     title: 'We were paged 9 times last week, down from 31',
-    lead: 'Most of the old pages told us about things that fixed themselves. We now page only when a customer would notice within ten minutes. Everything else opens a ticket for the morning.',
+    lead: 'Most of the old pages told us about things that fixed themselves. We now page only when a customer would notice within ten minutes. Everything else opens a ticket for the morning. I promised pancakes if we got under ten, so: Thursday, nine o’clock, third floor.',
+    photo: {src: photo('catalog/scene-pancakes-morning.webp'), alt: 'A tall stack of pancakes with butter, blueberries and syrup', ratio: 1.5, focus: '50% 45%'},
     reactions: {celebrate: 30, like: 16},
     comments: [
       {id: 'c1', author: 'maya', when: 'Wed 24 Jun', text: 'Sleep is a feature.'},
@@ -270,6 +312,19 @@ const POSTS: Post[] = [
     lead: 'On Thursday at 14:00 I will run checkout with a screen reader and then hand you the keyboard. It takes 45 minutes. The last group found four bugs that no automated check had caught.',
     reactions: {like: 21, love: 9},
     comments: [],
+  },
+  {
+    id: 'slow-coffee',
+    author: 'sana',
+    team: 'Design',
+    when: 'Mon 22 Jun',
+    title: 'The coffee machine is broken, and we should leave it',
+    lead: 'We put a kettle and two filters on the counter while we wait for the part. It takes four minutes to make a cup, and in those four minutes I have now met everyone in Data.',
+    photo: {src: photo('catalog/ecom-pourover.webp'), alt: 'A black kettle pouring steaming water over a stoneware coffee filter', ratio: 1.6, focus: '60% 45%'},
+    reactions: {like: 38, insight: 11},
+    comments: [
+      {id: 'c1', author: 'ines', when: 'Mon 22 Jun', text: 'Can confirm. We were there the whole time.'},
+    ],
   },
   {
     id: 'crash-free',
@@ -295,6 +350,17 @@ const POSTS: Post[] = [
     comments: [
       {id: 'c1', author: 'lena', when: 'Fri 19 Jun', text: 'I kept two. The other eleven can go.'},
     ],
+  },
+  {
+    id: 'early-swim',
+    author: 'tomas',
+    team: 'Mobile',
+    when: 'Fri 19 Jun',
+    title: 'Six of us swam before the planning meeting',
+    lead: 'It was the shortest planning meeting we have had. Nobody wanted to argue about scope with salt in their hair. We meet at the slipway at 06:30 on the first Friday of the month.',
+    photo: {src: photo('catalog/scene-ocean-surf.webp'), alt: 'A green wave breaking at sunrise, with cliffs behind it', ratio: 1.6, focus: '55% 50%'},
+    reactions: {love: 18, like: 13},
+    comments: [],
   },
   {
     id: 'interviews',
@@ -666,7 +732,7 @@ const s = stylex.create({
   ciBar: {position: 'absolute', top: '50%', height: 6, marginTop: -3, borderRadius: 3, opacity: 0.32},
   ciDot: {position: 'absolute', top: '50%', width: 12, height: 12, marginTop: -6, marginInlineStart: -6, borderRadius: 6},
   ciValue: {textAlign: 'end', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
-  art: {display: 'block', width: '100%', height: 'auto'},
+  photo: {display: 'block', width: '100%', height: 'auto', objectFit: 'cover'},
   // ---- actions ----
   actions: {
     display: 'flex',
@@ -993,77 +1059,10 @@ function Intervals() {
   );
 }
 
-/** Rows of houses climb the hill: [x, width, height, wall]. */
-const HOUSES: Array<{y: number; row: Array<[number, number, number, string]>}> = [
-  {
-    y: 176,
-    row: [
-      [250, 58, 40, '#F3C9A5'], [308, 44, 52, '#F9E3C8'], [352, 66, 38, '#EBAF8C'], [418, 50, 56, '#F6D7B4'],
-      [468, 62, 42, '#F9E3C8'], [530, 52, 34, '#EBAF8C'],
-    ],
-  },
-  {
-    y: 226,
-    row: [
-      [120, 62, 44, '#F6D7B4'], [182, 50, 58, '#8FB9BD'], [232, 70, 46, '#F9E3C8'], [302, 54, 62, '#EFA98A'],
-      [356, 64, 44, '#F6D7B4'], [420, 48, 60, '#F9E3C8'], [468, 72, 48, '#8FB9BD'], [540, 80, 58, '#F3C9A5'],
-    ],
-  },
-  {
-    y: 284,
-    row: [
-      [-10, 74, 52, '#EFA98A'], [64, 56, 68, '#F9E3C8'], [120, 78, 54, '#F3C9A5'], [198, 60, 72, '#F9E3C8'],
-      [258, 82, 50, '#6FA3A9'], [340, 58, 70, '#F6D7B4'], [398, 76, 52, '#EFA98A'], [474, 62, 74, '#F9E3C8'],
-      [536, 90, 54, '#F3C9A5'],
-    ],
-  },
-];
-
-function LisbonArt() {
+function PhotoFigure({picture}: {picture: Photo}) {
   return (
     <figure {...stylex.props(s.figure)}>
-      <svg viewBox="0 0 620 300" role="img" aria-label="Illustration of Lisbon rooftops and a yellow tram" {...stylex.props(s.art)}>
-        <defs>
-          <linearGradient id="cm-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#F2A07B" />
-            <stop offset="0.7" stopColor="#F9D3A6" />
-          </linearGradient>
-        </defs>
-        <rect width="620" height="300" fill="url(#cm-sky)" />
-        <circle cx="128" cy="92" r="40" fill="#FFF1D6" />
-        <path d="M0 172 C120 150 180 168 270 138 S470 96 620 122 V300 H0Z" fill="#D98266" />
-        <path d="M400 118 v-26 h12 v-10 h12 v10 h16 v-10 h12 v10 h16 v-10 h12 v10 h12 v26z" fill="#B9604B" />
-        {HOUSES.map(({y, row}, layer) => (
-          <g key={y}>
-            {row.map(([x, w, h, wall], i) => (
-              <g key={x}>
-                <rect x={x} y={y - h} width={w} height={h + 20} fill={wall} />
-                <path d={`M${x - 3} ${y - h} L${x + w / 2} ${y - h - 15} L${x + w + 3} ${y - h}Z`} fill={i % 2 ? '#B4492F' : '#C95C3C'} />
-                {[0.24, 0.62].map(at => (
-                  <g key={at} fill={(i + layer) % 3 ? '#4B5A6B' : '#8C3B2A'}>
-                    <rect x={x + w * at} y={y - h + 11} width="8" height="12" rx="1.5" />
-                    {h > 50 && <rect x={x + w * at} y={y - h + 32} width="8" height="12" rx="1.5" />}
-                  </g>
-                ))}
-              </g>
-            ))}
-          </g>
-        ))}
-        <rect y="280" width="620" height="20" fill="#5B4A4A" />
-        <path d="M0 290h620" stroke="#8E7B77" strokeWidth="1.5" />
-        <g transform="translate(330 226)">
-          <path d="M34 0 L46 -14 H58" fill="none" stroke="#3B3434" strokeWidth="2" />
-          <rect x="0" y="6" width="104" height="52" rx="7" fill="#F6B91A" />
-          <rect x="0" y="36" width="104" height="6" fill="#FFF6E0" />
-          <rect x="4" y="0" width="96" height="8" rx="4" fill="#FFF6E0" />
-          {[9, 33, 57, 81].map(x => (
-            <rect key={x} x={x} y="14" width="15" height="17" rx="2" fill="#3F5566" />
-          ))}
-          <circle cx="24" cy="60" r="6" fill="#2C2626" />
-          <circle cx="80" cy="60" r="6" fill="#2C2626" />
-          <circle cx="99" cy="48" r="2.6" fill="#FFF1D6" />
-        </g>
-      </svg>
+      <img src={picture.src} alt={picture.alt} style={{aspectRatio: picture.ratio, objectPosition: picture.focus}} {...stylex.props(s.photo)} />
     </figure>
   );
 }
@@ -1074,7 +1073,6 @@ const MEDIA: Record<Media, () => ReactNode> = {
   poll: Poll,
   code: CodeChange,
   intervals: Intervals,
-  lisbon: LisbonArt,
 };
 
 // ============= POST =============
@@ -1157,6 +1155,7 @@ function PostArticle({post, ...on}: {post: Post} & PostActions) {
           {isLong ? 'Show less' : 'Read more'}
         </button>
       )}
+      {post.photo && <PhotoFigure picture={post.photo} />}
       {Attachment && <Attachment />}
 
       <div {...stylex.props(s.actions)}>

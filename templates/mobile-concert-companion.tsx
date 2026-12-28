@@ -18,7 +18,8 @@
  * Responsive contract: fills the screen up to 430px; wider than that the column
  * stays 430px in the middle of the page.
  *
- * Container policy: the poster is the one picture. The rest is rows and a map.
+ * Container policy: the photograph of the stage is the one picture, and its light
+ * changes with each song. The rest is rows and a map.
  *
  * Fixture policy: one fixed show, 18 songs, four friends. No clocks.
  */
@@ -32,6 +33,11 @@ import {Icon} from '@astryxdesign/core/Icon';
 import {ChevronRightIcon, FlagIcon, HeartIcon, ListMusicIcon, MapPinIcon, MoonIcon, SkipForwardIcon} from 'lucide-react';
 
 // ============= THE SHOW =============
+
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 interface Song {
   id: string;
@@ -80,7 +86,7 @@ const SPOTS: {id: Spot; name: string; at: [number, number]; note: string}[] = [
 ];
 
 const FRIENDS = [
-  {id: 'maya', name: 'Maya', color: '#C2410C', at: [150, 118] as [number, number], doing: 'In the pit'},
+  {id: 'maya', name: 'Maya', color: '#BE185D', at: [150, 118] as [number, number], doing: 'In the pit'},
   {id: 'diego', name: 'Diego', color: '#0F766E', at: [264, 112] as [number, number], doing: 'Getting water'},
   {id: 'priya', name: 'Priya', color: '#A16207', at: [92, 180] as [number, number], doing: 'Buying a shirt'},
   {id: 'sam', name: 'Sam', color: '#4338CA', at: [206, 176] as [number, number], doing: 'By the sound desk'},
@@ -92,14 +98,14 @@ function walk(a: [number, number], b: [number, number]) {
 }
 
 const TOKENS = {
-  '--hot': 'light-dark(#CF1259, #FF6FA3)',
-  '--hot-on': 'light-dark(#FFFFFF, #2B0414)',
-  '--hot-tint': 'light-dark(#FDE6EE, #3B1424)',
+  '--hot': 'light-dark(#B0420C, #FFA362)',
+  '--hot-on': 'light-dark(#FFFFFF, #2B1204)',
+  '--hot-tint': 'light-dark(#FCEBDF, #3A2114)',
   '--good': 'light-dark(#157347, #6ED6A0)',
-  '--tight': 'light-dark(#A8380F, #FF9C75)',
-  '--floor': 'light-dark(#EDEBF3, #1B1A24)',
-  '--wall': 'light-dark(#A9A3BD, #57516E)',
-  '--room': 'light-dark(#FFFFFF, #2A2836)',
+  '--tight': 'light-dark(#B3261E, #FF9A92)',
+  '--floor': 'light-dark(#F2EDE8, #1C1815)',
+  '--wall': 'light-dark(#B5A89D, #625548)',
+  '--room': 'light-dark(#FFFFFF, #2C2621)',
 } as CSSProperties;
 
 type Tab = 'set' | 'meet' | 'night';
@@ -160,8 +166,7 @@ export default function MobileConcertCompanion() {
     <div style={TOKENS} {...stylex.props(styles.page)}>
       <main {...stylex.props(styles.phone)}>
         <section aria-label="Playing now" {...stylex.props(styles.poster, tab !== 'set' && styles.posterSmall)}>
-          <Poster beat={now} />
-          <span aria-hidden="true" {...stylex.props(styles.shade, tab !== 'set' && styles.shadeOn)} />
+          <Stage beat={now} isSmall={tab !== 'set'} />
           <div {...stylex.props(styles.posterText)}>
             <p {...stylex.props(styles.band)}>Velvet Static<span {...stylex.props(styles.venue)}>The Foundry, Portland</span></p>
             <div {...stylex.props(styles.playing)}>
@@ -305,24 +310,19 @@ export default function MobileConcertCompanion() {
   );
 }
 
-/** Two inks, printed a little out of line. Each song turns the rings. */
-function Poster({beat}: {beat: number}) {
-  const rays = Array.from({length: 24}, (_, i) => i * 15);
+/** What the lighting desk does from one song to the next. */
+const GELS = ['#FF9A3C', '#FF5A4F', '#FFC45A', '#F0568C'];
+
+/** The band from the floor. Each song swings the light and changes its gel. */
+function Stage({beat, isSmall}: {beat: number; isSmall: boolean}) {
   return (
-    <svg viewBox="0 0 430 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(styles.posterArt)}>
-      <rect width="430" height="330" fill="#1B1147" />
-      <g {...stylex.props(styles.spin)} style={{transform: `rotate(${beat * 15}deg)`}}>
-        {rays.map(a => <path key={a} transform={`rotate(${a} 300 120)`} d="M300 120L292 -260h16z" fill="#E8175D" opacity=".85" />)}
-      </g>
-      <circle cx="300" cy="120" r="104" fill="#1B1147" /><circle cx="300" cy="120" r="92" fill="#E8175D" />
-      <circle cx="294" cy="115" r="92" fill="none" stroke="#FFD5C2" strokeWidth="2.500" />
-      <g>
-        <path d="M262 214q-6-46 6-62-14-14-12-38 4-34 40-36 38 2 42 38 0 22-14 36 16 18 12 62z" fill="#1B1147" />
-        <path d="M250 116q-2-48 44-54 52 2 54 52l-10 26q-2-34-18-44-24 18-52 14-6 10-6 30z" fill="#1B1147" />
-      </g>
-      <path d="M276 116q8-6 16 0M306 116q8-6 16 0M290 142q10 6 20 0" stroke="#FFD5C2" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <path d="M0 330V190Q80 154 170 192T430 174V330z" fill="#1B1147" /><path d="M0 206Q80 170 170 208T430 190" stroke="#E8175D" strokeWidth="2.500" fill="none" /><path d="M0 198Q80 162 170 200T430 182" stroke="#FFD5C2" strokeWidth="2" fill="none" opacity=".6" />
-    </svg>
+    <div aria-hidden="true" {...stylex.props(styles.stage, isSmall && styles.stageSmall)}>
+      <img src={photo('catalog/media-concert-stage.webp')} alt="" draggable={false} {...stylex.props(styles.stagePhoto)} />
+      <span {...stylex.props(styles.gel)} style={{backgroundColor: GELS[beat % GELS.length]}} />
+      <span {...stylex.props(styles.beam)} style={{transform: `translateX(${((beat * 5) % 7) * 11 - 33}%)`}} />
+      <span {...stylex.props(styles.shade)} />
+      <span {...stylex.props(styles.shadeSmall, isSmall && styles.shadeOn)} />
+    </div>
   );
 }
 
@@ -341,7 +341,7 @@ function Floor({spot, onSpot}: {spot: Spot; onSpot: (s: Spot) => void}) {
   return (
     <svg ref={svg} viewBox="0 0 358 276" {...stylex.props(styles.floor)} aria-label="Floor plan" role="group">
       <path d="M8 22a14 14 0 0 1 14-14H336a14 14 0 0 1 14 14V254a14 14 0 0 1-14 14H214M144 268H22A14 14 0 0 1 8 254z" fill="var(--room)" stroke="var(--wall)" strokeWidth="4" strokeLinejoin="round" />
-      <path d="M94 8H264L246 58Q179 74 112 58z" fill="#1B1147" /><path d="M120 50Q179 66 238 50" stroke="#E8175D" strokeWidth="3" fill="none" /><text x="179" y="36" textAnchor="middle" fontSize="15" fontWeight="700" fill="#fff">Stage</text>
+      <path d="M94 8H264L246 58Q179 74 112 58z" fill="#1D110A" /><path d="M120 50Q179 66 238 50" stroke="#F08A3C" strokeWidth="3" fill="none" /><text x="179" y="36" textAnchor="middle" fontSize="15" fontWeight="700" fill="#fff">Stage</text>
       <path d="M108 78Q179 96 250 78L262 146Q179 172 96 146z" fill="var(--hot-tint)" /><text x="196" y="140" textAnchor="middle" fontSize="13" fill="var(--color-text-secondary)">Pit</text>
       <rect x="322" y="92" width="26" height="74" fill="var(--wall)" /><rect x="10" y="176" width="24" height="56" fill="var(--wall)" />
       <rect x="156" y="184" width="46" height="22" rx="4" fill="var(--floor)" stroke="var(--wall)" strokeWidth="1.500" /><text x="179" y="222" textAnchor="middle" fontSize="12" fill="var(--color-text-secondary)">Sound desk</text>
@@ -389,11 +389,15 @@ const swap = stylex.keyframes({from: {opacity: 0, transform: 'translateY(14px)'}
 const styles = stylex.create({
   page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontVariantNumeric: 'tabular-nums'},
   phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
-  poster: {position: 'relative', flexShrink: 0, height: '330px', overflow: 'hidden', backgroundColor: '#1B1147', transitionProperty: 'height', transitionDuration: {default: '320ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
+  poster: {position: 'relative', flexShrink: 0, height: '330px', overflow: 'hidden', backgroundColor: '#120A05', transitionProperty: 'height', transitionDuration: {default: '320ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
   posterSmall: {height: '148px'},
-  posterArt: {position: 'absolute', top: 0, left: 0, width: '100%', height: '330px'},
-  spin: {transformOrigin: '300px 120px', transitionProperty: 'transform', transitionDuration: {default: '700ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
-  shade: {position: 'absolute', inset: 0, opacity: 0, backgroundImage: 'linear-gradient(100deg, #1B1147 35%, rgba(27, 17, 71, .72))', transitionProperty: 'opacity', transitionDuration: '300ms'},
+  stage: {position: 'absolute', top: 0, left: 0, width: '100%', height: '330px', transitionProperty: 'transform', transitionDuration: {default: '320ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
+  stageSmall: {transform: 'translateY(-96px)'},
+  stagePhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: '56% 50%'},
+  gel: {position: 'absolute', inset: 0, opacity: 0.42, mixBlendMode: 'soft-light', transitionProperty: 'background-color', transitionDuration: {default: '900ms', [calm]: '1ms'}},
+  beam: {position: 'absolute', insetBlock: 0, insetInline: '-20%', backgroundImage: 'radial-gradient(38% 60% at 50% 18%, rgba(255, 190, 110, .42), rgba(255, 170, 80, 0))', mixBlendMode: 'screen', transitionProperty: 'transform', transitionDuration: {default: '900ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
+  shade: {position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(180deg, rgba(14, 7, 3, .78) 0%, rgba(14, 7, 3, .5) 16%, rgba(14, 7, 3, 0) 32%, rgba(14, 7, 3, 0) 38%, rgba(14, 7, 3, .66) 56%, rgba(14, 7, 3, .82) 74%, rgba(14, 7, 3, .94) 100%)'},
+  shadeSmall: {position: 'absolute', inset: 0, opacity: 0, backgroundImage: 'linear-gradient(90deg, rgba(14, 7, 3, .82) 20%, rgba(14, 7, 3, .72) 60%, rgba(14, 7, 3, .5))', transitionProperty: 'opacity', transitionDuration: '300ms'},
   shadeOn: {opacity: 1},
   posterText: {position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', paddingInline: '16px', paddingTop: '14px', paddingBottom: '14px'},
   band: {display: 'flex', flexDirection: 'column', margin: 0, color: '#fff', fontSize: '17px', lineHeight: '22px', fontWeight: 700},
@@ -402,12 +406,12 @@ const styles = stylex.create({
   playingText: {flex: 1, minWidth: 0},
   song: {margin: 0, color: '#fff', fontSize: '42px', lineHeight: '44px', fontWeight: 800, letterSpacing: '-0.035em', textWrap: 'balance', animationName: {default: swap, [calm]: 'none'}, animationDuration: '360ms'},
   songSmall: {fontSize: '24px', lineHeight: '30px', letterSpacing: '-0.02em'},
-  nth: {margin: 0, paddingTop: '2px', color: '#FFD5C2', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
-  love: {display: 'grid', placeItems: 'center', width: '48px', height: '48px', padding: 0, flexShrink: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'rgba(60, 46, 130, .92)', color: '#fff', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid #fff'}, outlineOffset: '2px'},
+  nth: {margin: 0, paddingTop: '2px', color: '#FFDDBF', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
+  love: {display: 'grid', placeItems: 'center', width: '48px', height: '48px', padding: 0, flexShrink: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'rgba(58, 32, 18, .88)', color: '#fff', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid #fff'}, outlineOffset: '2px'},
   strip: {display: 'flex', gap: '3px', paddingTop: '12px'},
   block: {flexBasis: 0, height: '10px', borderRadius: '3px', backgroundColor: 'rgba(255,255,255,.28)'},
-  blockDone: {backgroundColor: '#FFD5C2'},
-  blockNow: {backgroundColor: '#FF4F8B', animationName: {default: pulse, [calm]: 'none'}, animationDuration: '1.400s', animationIterationCount: 'infinite'},
+  blockDone: {backgroundColor: '#FFE3CC'},
+  blockNow: {backgroundColor: '#FF8A3D', animationName: {default: pulse, [calm]: 'none'}, animationDuration: '1.400s', animationIterationCount: 'infinite'},
   blockEncore: {marginInlineStart: '8px'},
   scroll: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', paddingBottom: '20px'},
   nextRow: {display: 'flex', alignItems: 'center', gap: '12px', minHeight: '76px', paddingInline: '16px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},

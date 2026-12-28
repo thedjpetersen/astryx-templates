@@ -30,7 +30,7 @@
  * the country is a dot grid, so nothing loads from a map service.
  */
 
-import {useEffect, useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties} from 'react';
 import * as stylex from '@stylexjs/stylex';
 
 import {Banner} from '@astryxdesign/core/Banner';
@@ -226,7 +226,7 @@ const s = stylex.create({
 
   things: {display: 'flex', flexDirection: 'column', gap: 12},
   thing: {display: 'flex', alignItems: 'center', gap: 14},
-  thingArt: {width: 56, height: 56, borderRadius: 14, backgroundColor: 'var(--color-background-muted)', flexShrink: 0},
+  thingArt: {position: 'relative', display: 'block', width: 72, height: 72, borderRadius: 16, overflow: 'hidden', backgroundColor: 'var(--color-background-muted)', flexShrink: 0},
   foot: {display: 'flex', flexWrap: 'wrap', gap: 8},
   photo: {borderRadius: 20, overflow: 'hidden', aspectRatio: '16 / 10'},
 
@@ -441,32 +441,33 @@ function DoorPhoto({drop}: {drop: DropId}) {
   );
 }
 
-const THINGS: {name: string; detail: string; art: ReactNode}[] = [
-  {
-    name: 'Pocket notebooks',
-    detail: 'Three, dotted, forest cover',
-    art: (
-      <g>
-        <rect x="16" y="12" width="28" height="36" rx="3" fill="#C9A55E" transform="rotate(-10 30 30)" />
-        <rect x="18" y="12" width="28" height="36" rx="3" fill="#B65A3C" transform="rotate(-2 30 30)" />
-        <rect x="18" y="12" width="28" height="36" rx="3" fill="#3F6A54" transform="rotate(7 30 30)" />
-        <path d="M27 21 l14 1.7" stroke="#F0E9D9" strokeWidth="3" strokeLinecap="round" />
-      </g>
-    ),
-  },
-  {
-    name: 'Brass bullet pencil',
-    detail: 'With six refills',
-    art: (
-      <g transform="rotate(-42 30 30)">
-        <rect x="10" y="26" width="30" height="8" rx="2" fill="#D2A749" />
-        <rect x="10" y="26" width="30" height="3" rx="1.5" fill="#F0D28A" />
-        <rect x="8" y="25" width="6" height="10" rx="2" fill="#A57C2A" />
-        <path d="M40 26 L50 30 L40 34z" fill="#E9C99B" />
-        <path d="M46.500 28.600 L50 30 L46.500 31.400z" fill="#2D2B28" />
-      </g>
-    ),
-  },
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+/**
+ * Places a 4:3 photo inside a square frame: `cx` and `cy` say what to center on,
+ * `zoom` how close to stand. It never shows past the edge of the photo.
+ */
+function crop(cx: number, cy: number, zoom: number): CSSProperties {
+  const width = (zoom * 4) / 3;
+  const left = Math.min(0, Math.max(1 - width, 0.5 - cx * width));
+  const top = Math.min(0, Math.max(1 - zoom, 0.5 - cy * zoom));
+  return {position: 'absolute', left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${zoom * 100}%`, maxWidth: 'none', objectFit: 'cover'};
+}
+
+interface Thing {
+  name: string;
+  detail: string;
+  src: string;
+  frame: CSSProperties;
+}
+
+const THINGS: Thing[] = [
+  {name: 'Harlan leather boots', detail: 'Chestnut, size 10', src: photo('catalog/shop-leather-boots.webp'), frame: crop(0.52, 0.53, 1.18)},
+  {name: 'Waxed canvas backpack', detail: 'Moss, 24 liters', src: photo('catalog/ecom-backpack.webp'), frame: crop(0.48, 0.5, 1.18)},
+  {name: 'Cotton chore jacket', detail: 'Rust, medium', src: photo('catalog/ecom-jacket.webp'), frame: crop(0.28, 0.51, 1.34)},
+  {name: 'Stoneware pour-over', detail: 'Dripper and glass carafe', src: photo('catalog/ecom-pourover.webp'), frame: crop(0.55, 0.62, 1.12)},
 ];
 
 function ShopMark() {
@@ -628,6 +629,23 @@ function Tracker() {
       )}
 
       <section>
+        <h2 {...stylex.props(s.h2)}>Four things in the box</h2>
+        <div {...stylex.props(s.things)}>
+          {THINGS.map(x => (
+            <div key={x.name} {...stylex.props(s.thing)}>
+              <span {...stylex.props(s.thingArt)}>
+                <img src={x.src} alt="" style={x.frame} />
+              </span>
+              <div>
+                <div {...stylex.props(s.strong)}>{x.name}</div>
+                <div {...stylex.props(s.quiet)}>{x.detail}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
         <h2 {...stylex.props(s.h2)}>How it got here</h2>
         <div {...stylex.props(s.scans)}>
           {timeline.map((x, i) => {
@@ -649,23 +667,6 @@ function Tracker() {
               </button>
             );
           })}
-        </div>
-      </section>
-
-      <section>
-        <h2 {...stylex.props(s.h2)}>In the box</h2>
-        <div {...stylex.props(s.things)}>
-          {THINGS.map(x => (
-            <div key={x.name} {...stylex.props(s.thing)}>
-              <svg viewBox="0 0 60 60" aria-hidden="true" {...stylex.props(s.thingArt)}>
-                {x.art}
-              </svg>
-              <div>
-                <div {...stylex.props(s.strong)}>{x.name}</div>
-                <div {...stylex.props(s.quiet)}>{x.detail}</div>
-              </div>
-            </div>
-          ))}
         </div>
       </section>
 

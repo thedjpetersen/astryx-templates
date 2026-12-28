@@ -9,14 +9,14 @@
  *   thumb dock holding the track. Paying swaps the page for a parcel and a hold.
  * Responsive contract: the track measures itself, so its travel is right at any
  *   width. From 480px up the column stays 430px wide and centered.
- * Container policy: product tiles and payment cards are colored objects;
+ * Container policy: product photographs and payment cards are the only objects;
  *   everything else is flat rows on Astryx surface tokens.
  * Fixture policy: prices in cents. Subtotal, tax, total, the reader's screen and
  *   both confirmations read the same three quantities.
  */
 
 import {useEffect, useRef, useState} from 'react';
-import type {CSSProperties, PointerEvent, ReactNode} from 'react';
+import type {CSSProperties, PointerEvent} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {CheckIcon, ChevronRightIcon, MinusIcon, PlusIcon} from 'lucide-react';
@@ -34,9 +34,6 @@ const THEME = {
   '--slot': 'light-dark(#C3CCD6, #000000)',
   '--reader': 'light-dark(#1B2026, #34383F)',
   '--screen': 'light-dark(#C9F1DA, #C9F1DA)',
-  '--tile-bowl': 'light-dark(#DCE6F5, #26344D)',
-  '--tile-towel': 'light-dark(#F7DDD6, #4A2C27)',
-  '--tile-candle': 'light-dark(#F8E7B8, #453816)',
 } as CSSProperties;
 
 const focus = {
@@ -50,11 +47,16 @@ const focus = {
 // FIXTURES
 // ---------------------------------------------------------------------------
 
-type ProductId = 'bowl' | 'towel' | 'candle';
-const PRODUCTS: {id: ProductId; name: string; detail: string; cents: number; stock: number}[] = [
-  {id: 'bowl', name: 'Serving bowl', detail: 'Speckled blue', cents: 3400, stock: 4},
-  {id: 'towel', name: 'Linen tea towels', detail: 'Set of three', cents: 2850, stock: 6},
-  {id: 'candle', name: 'Beeswax candle', detail: 'Hand dipped', cents: 750, stock: 8},
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+type ProductId = 'pan' | 'pourover' | 'lamp';
+const PRODUCTS: {id: ProductId; name: string; detail: string; cents: number; stock: number; src: string; focus: string}[] = [
+  {id: 'pan', name: 'Cast iron skillet', detail: 'Ten inch', cents: 4800, stock: 4, src: 'catalog/shop-cast-iron-pan.webp', focus: '0% 50%'},
+  {id: 'pourover', name: 'Pour-over set', detail: 'Speckled clay', cents: 5450, stock: 6, src: 'catalog/ecom-pourover.webp', focus: '62% 50%'},
+  {id: 'lamp', name: 'Stoneware lamp', detail: 'Pleated shade', cents: 12800, stock: 3, src: 'catalog/ecom-lamp-ceramic.webp', focus: '86% 50%'},
 ];
 
 type SpeedId = 'standard' | 'express';
@@ -82,38 +84,9 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 // ARTWORK
 // ---------------------------------------------------------------------------
 
-const ART: Record<ProductId, ReactNode> = {
-  bowl: (
-    <g>
-      <ellipse cx="36" cy="56" rx="20" ry="3" fill="#000" opacity="0.14" />
-      <path d="M10 28h52c0 17-11 27-26 27S10 45 10 28Z" fill="#4C74B8" />
-      <ellipse cx="36" cy="28" rx="26" ry="7" fill="#EDF2FA" />
-      <ellipse cx="36" cy="29.5" rx="21" ry="4.6" fill="#B9CBE6" />
-      <path d="M22 40h.1M30 46h.1M41 42h.1M50 38h.1M36 38h.1M45 49h.1M26 50h.1" stroke="#EDF2FA" strokeWidth="2.6" strokeLinecap="round" />
-    </g>
-  ),
-  towel: (
-    <g>
-      <path d="M12 46h48v9a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3Z" fill="#C24B34" />
-      <path d="M12 31h48v12H12Z" fill="#FFF6F0" />
-      <path d="M12 35h48M12 39h48" stroke="#C24B34" strokeWidth="1.6" />
-      <path d="M15 14h42a3 3 0 0 1 3 3v11H12V17a3 3 0 0 1 3-3Z" fill="#E98C72" />
-      <path d="M44 14h6v14h-6z" fill="#FFF6F0" />
-    </g>
-  ),
-  candle: (
-    <g>
-      <ellipse cx="36" cy="60" rx="21" ry="3.6" fill="#8A6413" />
-      <path d="M18 57h36l-3 4H21Z" fill="#B98718" />
-      <path d="M28 28h16v30H28Z" fill="#E8AE2C" />
-      <path d="M28 28h16v6q-4 5-7 0t-9 2Z" fill="#F9CE64" />
-      <path d="M36 28v-5" stroke="#4A3508" strokeWidth="2" />
-      <path d="M36 7c6 6 5 15 0 16-5-1-6-10 0-16Z" fill="#F0641E" />
-      <path d="M36 14c3 3 2 8 0 8.500-2-.5-3-5.500 0-8.500Z" fill="#FFE27A" />
-    </g>
-  ),
-};
-const TILE: Record<ProductId, string> = {bowl: 'var(--tile-bowl)', towel: 'var(--tile-towel)', candle: 'var(--tile-candle)'};
+function ProductPhoto({src, focus: at}: {src: string; focus: string}) {
+  return <img src={photo(src)} alt="" draggable={false} {...stylex.props(styles.photo)} style={{objectPosition: at}} />;
+}
 
 function AlderMark() {
   return (
@@ -175,8 +148,12 @@ const styles = stylex.create({
   sheetHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', minHeight: '44px'},
   brand: {display: 'flex', alignItems: 'center', gap: '10px', flexGrow: 1},
   section: {paddingInline: '20px'},
-  line: {display: 'flex', alignItems: 'center', gap: '14px', minHeight: '92px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
-  tile: {display: 'block', flexShrink: 0, width: '72px', height: '72px', borderRadius: '18px'},
+  line: {display: 'flex', alignItems: 'center', gap: '14px', minHeight: '108px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  tile: {display: 'block', flexShrink: 0, width: '88px', height: '88px', borderRadius: '18px', overflow: 'hidden', backgroundColor: 'var(--color-background-muted)', transitionProperty: 'opacity, filter', transitionDuration: '160ms'},
+  tileOff: {opacity: 0.45, filter: 'grayscale(1)'},
+  thumbnail: {display: 'block', flexShrink: 0, width: '48px', height: '48px', borderRadius: '12px', overflow: 'hidden'},
+  receiptItem: {minHeight: '64px'},
   lineEnd: {display: 'grid', justifyItems: 'end', gap: '2px'},
   price: {fontSize: '17px', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
   stepper: {display: 'flex', alignItems: 'center', marginInlineEnd: '-10px'},
@@ -358,7 +335,7 @@ function Confirm({isOpen, title, note, action, stay, isDestructive, onAction, on
 // ---------------------------------------------------------------------------
 
 export default function MobileSlideToConfirmTemplate() {
-  const [quantity, setQuantity] = useState<Record<ProductId, number>>({bowl: 1, towel: 1, candle: 2});
+  const [quantity, setQuantity] = useState<Record<ProductId, number>>({pan: 1, pourover: 1, lamp: 1});
   const [speed, setSpeed] = useState<SpeedId>('standard');
   const [cardId, setCardId] = useState('everyday');
   const [phase, setPhase] = useState<Phase>('cart');
@@ -403,8 +380,11 @@ export default function MobileSlideToConfirmTemplate() {
             </section>
             <section aria-label="Receipt" {...stylex.props(styles.section)}>
               {lines.map(p => (
-                <div key={p.id} {...stylex.props(styles.receipt)}>
-                  <span>
+                <div key={p.id} {...stylex.props(styles.receipt, styles.receiptItem)}>
+                  <span {...stylex.props(styles.thumbnail)}>
+                    <ProductPhoto src={p.src} focus={p.focus} />
+                  </span>
+                  <span {...stylex.props(styles.grow)}>
                     {p.name}
                     {quantity[p.id] > 1 ? ` × ${quantity[p.id]}` : ''}
                   </span>
@@ -426,9 +406,9 @@ export default function MobileSlideToConfirmTemplate() {
             <section aria-label="Items" {...stylex.props(styles.section)}>
               {PRODUCTS.map(p => (
                 <div key={p.id} {...stylex.props(styles.line)}>
-                  <svg viewBox="0 0 72 72" aria-hidden {...stylex.props(styles.tile)} style={{backgroundColor: TILE[p.id], opacity: quantity[p.id] === 0 ? 0.45 : 1}}>
-                    {ART[p.id]}
-                  </svg>
+                  <span {...stylex.props(styles.tile, quantity[p.id] === 0 && styles.tileOff)}>
+                    <ProductPhoto src={p.src} focus={p.focus} />
+                  </span>
                   <div {...stylex.props(styles.grow)}>
                     <p {...stylex.props(styles.title)}>{p.name}</p>
                     <p {...stylex.props(styles.sub)}>{quantity[p.id] === p.stock ? `Only ${p.stock} left` : p.detail}</p>

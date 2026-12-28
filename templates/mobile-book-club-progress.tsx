@@ -18,7 +18,7 @@
  * it is the screen; on a desktop it is centered on the page background.
  *
  * Color policy: tokens on warm paper, one oxblood for your place in the book, and
- * a hand drawn cover with its own inks in both schemes.
+ * a photograph of the hardcover with its title stamped into the cloth.
  *
  * Fixture policy: fixed on Saturday, July 4, seven days before the club meets.
  */
@@ -35,6 +35,11 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {ArrowUpIcon, LockIcon} from 'lucide-react';
 
 // ============= BOOK =============
+
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 const NAMES = [
   'Low tide',
@@ -144,82 +149,55 @@ function chapterAt(page: number) {
 
 // ============= COVER =============
 
-/** The jacket: a lamp-lit glass globe over a night sea, with one gold meridian. */
+/**
+ * The club’s copy on somebody’s table. The type is laid on in the photograph’s own
+ * pixels, turned by the same angles as the cloth cover, so it reads as stamped in.
+ */
 function Cover() {
+  const title = (
+    <>
+      <text x="205" y="122" fontSize="59">
+        The Glass
+      </text>
+      <text x="205" y="194" fontSize="59">
+        Meridian
+      </text>
+      <text x="205" y="476" fontSize="34">
+        Teodora Vance
+      </text>
+    </>
+  );
   return (
-    <svg viewBox="0 0 200 300" aria-hidden="true" {...stylex.props(s.cover)}>
-      <defs>
-        <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0C2A3A" />
-          <stop offset="0.6" stopColor="#17566A" />
-          <stop offset="1" stopColor="#0A2531" />
-        </linearGradient>
-        <radialGradient id="glass" cx="0.36" cy="0.3" r="0.8">
-          <stop offset="0" stopColor="#F9E7BE" />
-          <stop offset="0.35" stopColor="#E9A65A" />
-          <stop offset="0.72" stopColor="#A2473F" />
-          <stop offset="1" stopColor="#4A1D33" />
-        </radialGradient>
-        <clipPath id="globe">
-          <circle cx="100" cy="164" r="62" />
-        </clipPath>
-      </defs>
-      <rect width="200" height="300" fill="url(#night)" />
-      {[
-        [24, 104],
-        [44, 118],
-        [166, 98],
-        [182, 126],
-        [30, 150],
-        [150, 92],
-        [176, 160],
-        [18, 178],
-      ].map(([x, y]) => (
-        <circle key={`${x}-${y}`} cx={x} cy={y} r="1.3" fill="#F5DFB0" />
-      ))}
-      <circle cx="100" cy="164" r="62" fill="url(#glass)" />
-      <g clipPath="url(#globe)">
-        <path
-          d="M30 184C60 174 74 194 104 184S150 176 174 188V240H30Z"
-          fill="#0C2A3A"
-          opacity="0.72"
+    <div {...stylex.props(s.cover)}>
+      <div {...stylex.props(s.coverFrame)}>
+        <img
+          src={photo('catalog/media-book-hardcover.webp')}
+          alt="The Glass Meridian, a sage cloth hardcover on an oak table in window light"
+          draggable={false}
+          {...stylex.props(s.coverPhoto)}
         />
-        <path
-          d="M30 200C62 192 80 206 108 198S152 194 174 202V240H30Z"
-          fill="#081C27"
-          opacity="0.85"
-        />
-        <path d="M88 184l12-34 12 34z" fill="#F9E7BE" />
-        <path d="M100 150v34h12z" fill="#D99A55" />
-      </g>
-      <g fill="none" stroke="#F9E7BE" strokeOpacity="0.4" strokeWidth="1">
-        <ellipse cx="100" cy="164" rx="22" ry="62" />
-        <ellipse cx="100" cy="164" rx="46" ry="62" />
-        <path d="M38 164H162M46 133H154M46 195H154" />
-      </g>
-      <path d="M100 86V242" stroke="#F2C063" strokeWidth="2.4" />
-      <path d="M0 236C40 226 66 246 104 236S170 228 200 238V300H0Z" fill="#081C27" />
-      <path
-        d="M62 250H138M76 259H124M88 268H112"
-        stroke="#E9A65A"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        opacity="0.6"
-      />
-      <g fill="#F9E7BE" textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif">
-        <text x="100" y="40" fontSize="24" letterSpacing="0.5">
-          The Glass
-        </text>
-        <text x="100" y="68" fontSize="24" letterSpacing="0.5">
-          Meridian
-        </text>
-        <text x="100" y="288" fontSize="11.500" letterSpacing="1">
-          Teodora Vance
-        </text>
-      </g>
-      <rect width="9" height="300" fill="#000000" opacity="0.2" />
-      <rect x="9" width="1.5" height="300" fill="#FFFFFF" opacity="0.16" />
-    </svg>
+        <svg viewBox="0 0 1024 768" aria-hidden="true" {...stylex.props(s.coverPhoto)}>
+          <g
+            transform="matrix(0.975 0.2 -0.29 0.957 214 70)"
+            textAnchor="middle"
+            fontFamily="Georgia, 'Noto Serif', 'Times New Roman', serif"
+            fontWeight="700">
+            <g fill="#FFFFFF" opacity="0.34" transform="translate(1.6 2)">
+              {title}
+            </g>
+            <g fill="#0C1A13">
+              {title}
+            </g>
+            <g fill="none" stroke="#0C1A13" strokeOpacity="0.9" strokeWidth="5">
+              <circle cx="205" cy="332" r="76" />
+              <ellipse cx="205" cy="332" rx="30" ry="76" />
+              <path d="M129 332H281M140 294H270M140 370H270" />
+              <path d="M205 238V426" strokeWidth="8" />
+            </g>
+          </g>
+        </svg>
+      </div>
+    </div>
   );
 }
 
@@ -393,17 +371,23 @@ const shell = stylex.create({
 const s = stylex.create({
   hero: {
     display: 'grid',
-    gridTemplateColumns: '132px 1fr',
+    gridTemplateColumns: '172px 1fr',
     alignItems: 'end',
-    gap: '20px',
+    gap: '18px',
     marginBlockStart: '8px',
   },
   cover: {
-    display: 'block',
-    width: '132px',
-    borderRadius: '4px 9px 9px 4px',
-    boxShadow: '0 1px 2px rgba(30, 18, 8, 0.3), 0 14px 26px rgba(30, 18, 8, 0.28)',
+    position: 'relative',
+    width: '172px',
+    height: '228px',
+    borderRadius: '16px',
+    overflow: 'hidden',
+    backgroundColor: '#8A5A33',
+    boxShadow: '0 1px 2px rgba(30, 18, 8, 0.2), 0 10px 22px rgba(30, 18, 8, 0.2)',
   },
+  // The whole 4:3 photograph at the height of the tile, slid so the book fills it.
+  coverFrame: {position: 'absolute', top: 0, left: '-5px', width: '304px', height: '228px'},
+  coverPhoto: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
   bookTitle: {fontSize: '27px', lineHeight: '31px'},
   pace: {margin: 0, marginBlockStart: '14px', fontSize: '16px', lineHeight: '22px'},
   edge: {

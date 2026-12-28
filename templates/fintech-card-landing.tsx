@@ -10,25 +10,25 @@
  * page: the card and its options, live spending rules, receipt matching, cash
  * back, small print, footer.
  *
- * The hero is the object. The card has a real edge, brushed metal, and the
- * waterlines of a ship's hull engraved across it. It turns with the pointer
- * and catches the light. Choose the metal, type the name, turn it over, then
- * order exactly that card.
+ * The hero is the object: a studio photograph of the card on black stone. The
+ * waterlines of a ship's hull, your name, and the metal you choose are laid
+ * onto the photographed card with one perspective matrix, so the real light
+ * still falls across them. The scene leans with the pointer. Choose the metal,
+ * type the name, turn it over, then order exactly that card.
  *
  * Responsive contract:
- * - >=1040px: words and options left, card right at up to 700px wide.
+ * - >=1040px: words and options left, photograph right.
  * - 641-1039px: headline, card, options in one column.
- * - <=640px: the card fills the width and holds a gentler angle, charge rows
- *   drop the person, links move to a menu.
+ * - <=640px: the photograph fills the width, charge rows drop the person, links move to a menu.
  *
- * Container policy: the card, the paper receipt, and the order dialog are the
+ * Container policy: the photograph, the paper receipt, and the order dialog are the
  * only objects. Rules and charges are rows.
  *
- * Fixture policy: fixed charges and a made-up partner bank. The grain in the
- * metal is seeded noise. No clocks or randomness.
+ * Fixture policy: fixed charges, a made-up partner bank, and one bundled
+ * photograph. No clocks or randomness.
  */
 
-import {useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
@@ -41,6 +41,51 @@ import {Slider} from '@astryxdesign/core/Slider';
 import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {CheckIcon, MenuIcon, RotateCwIcon} from 'lucide-react';
+
+// ============= PHOTOGRAPH =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+const CARD_PHOTO = photo('catalog/scene-credit-card.webp');
+
+type Corner = readonly [number, number];
+
+/** The matrix that lays a flat w by h sheet onto four corners seen in a photograph. */
+function layOnto(w: number, h: number, corners: readonly Corner[]): number[] {
+  const [[ax, ay], [bx, by], [cx, cy], [dx, dy]] = corners;
+  const px = bx - cx;
+  const py = by - cy;
+  const qx = dx - cx;
+  const qy = dy - cy;
+  const sx = ax - bx + cx - dx;
+  const sy = ay - by + cy - dy;
+  const size = px * qy - qx * py;
+  const g = (sx * qy - qx * sy) / size;
+  const k = (px * sy - sx * py) / size;
+  return [(bx - ax + g * bx) / w, (dx - ax + k * dx) / h, ax, (by - ay + g * by) / w, (dy - ay + k * dy) / h, ay, g / w, k / h, 1];
+}
+
+/** The same matrix backwards: from the photograph to the flat sheet. */
+function liftFrom(m: number[]): number[] {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  return [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d];
+}
+
+function matrix(m: number[]): string {
+  const [a, b, c, d, e, f, g, h, i] = m.map(value => value / m[8]);
+  return `matrix3d(${[a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, i].join(',')})`;
+}
+
+/** The card as it lies in the photograph, clockwise from its top left corner. */
+const SCENE = {w: 1280, h: 720};
+const CARD = {w: 860, h: 542};
+const CARD_AT: Corner[] = [[281, 254], [849, 89], [1021, 448], [446, 647]];
+const TO_CARD = layOnto(CARD.w, CARD.h, CARD_AT);
+const CARD_POSE = matrix(TO_CARD);
+const METAL_POSE = matrix(liftFrom(TO_CARD));
+/** The frame shows a 5 by 4 window of the photograph, starting here. */
+const CROP_X = 196;
 
 // ============= FIXTURES =============
 
@@ -59,9 +104,9 @@ interface Finish {
   lip: string;
 }
 const FINISHES: Finish[] = [
+  {id: 'ink', name: 'Obsidian', note: 'Steel, dyed black', base: '#262C2F', light: '#667277', shade: '#0F1315', edge: '#050708', cut: '#DDE5E6', lip: 'rgba(0,0,0,0.5)'},
   {id: 'steel', name: 'Steel', note: 'Brushed, left bare', base: '#BFC6C8', light: '#F4F7F7', shade: '#8B9497', edge: '#6F787B', cut: '#22292C', lip: 'rgba(255,255,255,0.75)'},
   {id: 'brass', name: 'Brass', note: 'Darkens where you hold it', base: '#C99F4E', light: '#F6E2AC', shade: '#8E6923', edge: '#6E4E14', cut: '#35250A', lip: 'rgba(255,244,212,0.7)'},
-  {id: 'ink', name: 'Ink', note: 'Steel, dyed black', base: '#262C2F', light: '#667277', shade: '#0F1315', edge: '#050708', cut: '#DDE5E6', lip: 'rgba(0,0,0,0.6)'},
   {id: 'oxide', name: 'Oxide', note: 'The red under a ship', base: '#9E3727', light: '#E0866F', shade: '#64190F', edge: '#43100A', cut: '#FFEAE3', lip: 'rgba(60,8,2,0.55)'},
 ];
 
@@ -156,33 +201,31 @@ const s = stylex.create({
   cta: {height: 46, paddingInline: 22, fontSize: 16},
 
   // ---- card ----
-  stage: {gridArea: 'card', display: 'grid', placeItems: 'center', perspective: 1700, minHeight: {default: 600, [STACK]: 480, [PHONE]: 256}, touchAction: 'pan-y'},
-  card: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 690,
-    aspectRatio: '1.586',
-    containerType: 'inline-size',
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    transformStyle: 'preserve-3d',
-    transitionProperty: 'transform',
-    transitionDuration: {default: '700ms', [REDUCED]: '0ms'},
-    transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
-    outlineWidth: 0,
-  },
-  live: {transitionDuration: '140ms'},
-  ring: {boxShadow: {default: 'none', ':is(button:focus-visible > *)': '0 0 0 3px var(--color-accent)'}},
-  layer: {position: 'absolute', inset: 0, borderRadius: '4.6cqw'},
-  face: {position: 'absolute', inset: 0, borderRadius: '4.6cqw', overflow: 'hidden', backfaceVisibility: 'hidden', transitionProperty: 'background-color', transitionDuration: '300ms'},
-  shadow: {position: 'absolute', insetInline: '4%', insetBlockStart: '14%', insetBlockEnd: '-12%', borderRadius: 60, backgroundColor: 'rgba(6, 26, 24, 0.42)', filter: 'blur(38px)'},
-  grain: {position: 'absolute', inset: 0, width: '100%', height: '100%', mixBlendMode: 'overlay', opacity: 0.75},
+  stage: {gridArea: 'card', display: 'grid', alignItems: 'start', justifyItems: 'center', touchAction: 'pan-y'},
+  frame: {position: 'relative', width: '100%', maxWidth: 780, aspectRatio: '5 / 4', overflow: 'hidden', borderRadius: {default: 20, [PHONE]: 14}, backgroundColor: '#14110F', perspective: 1600, boxShadow: '0 40px 70px -36px rgba(6, 20, 18, 0.7)'},
+  // Laid out at the photograph's own size, then scaled to the frame, so the
+  // card can be placed in the photograph's own pixels.
+  scene: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 1280, height: 720, transformOrigin: '0 0'},
+  lean: {position: 'absolute', inset: 0, transformOrigin: '650px 370px', transform: 'scale(1.03) translate(var(--lean-x, 0px), var(--lean-y, 0px))', transitionProperty: 'transform', transitionDuration: {default: '700ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.25, 1)'},
+  live: {transitionDuration: '160ms'},
+  scenePhoto: {display: 'block', width: 1280, height: 720, maxWidth: 'none'},
+  card: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 860, height: 542, padding: 0, borderWidth: 0, backgroundColor: 'transparent', cursor: 'pointer', transformOrigin: '0 0', perspective: 2200, borderRadius: 34, outlineStyle: 'solid', outlineWidth: {default: 0, ':focus-visible': 5}, outlineColor: '#FFFFFF', outlineOffset: 8},
+  // Where the card was lying, while it is in the air.
+  hollow: {position: 'absolute', inset: 3, borderRadius: 34, backgroundColor: '#0C0A09', boxShadow: '0 0 30px 6px #0C0A09'},
+  turn: {position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transitionProperty: 'transform', transitionDuration: {default: '800ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.1, 0.2, 1)'},
+  turned: {transform: 'rotateY(180deg)'},
+  face: {position: 'absolute', inset: 0, borderRadius: 34, overflow: 'hidden', backfaceVisibility: 'hidden'},
+  reverse: {transform: 'rotateY(180deg)'},
+  // The photographed metal, flattened to fill the face.
+  metal: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 1280, height: 720, maxWidth: 'none', transformOrigin: '0 0'},
+  tint: {position: 'absolute', inset: 0, transitionProperty: 'opacity', transitionDuration: '300ms'},
+  // The photographed gold chip, cut out and set back in above dye and engraving.
+  chip: {position: 'absolute', inset: 0, clipPath: 'inset(77px 71px 370px 667px round 17px)'},
+  metalLight: {mixBlendMode: 'overlay', filter: 'grayscale(1) brightness(1.55) contrast(1.1)', opacity: 0.9},
   hull: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
-  shine: {position: 'absolute', inset: '-30%', backgroundImage: 'linear-gradient(112deg, transparent 38%, rgba(255,255,255,0.5) 49%, rgba(255,255,255,0.08) 56%, transparent 64%)', mixBlendMode: 'soft-light', transform: 'translateX(var(--shine, 0%))'},
-  lip: {position: 'absolute', inset: 0, borderRadius: '4.6cqw', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.55), inset 1px 0 0 rgba(255,255,255,0.25), inset 0 -1px 0 rgba(0,0,0,0.3)'},
-  stripe: {position: 'absolute', insetInline: 0, insetBlockStart: '11%', height: '19%', backgroundColor: '#0B0E0F'},
+  shine: {position: 'absolute', inset: '-30%', backgroundImage: 'linear-gradient(112deg, transparent 38%, rgba(255,244,226,0.42) 49%, rgba(255,244,226,0.08) 56%, transparent 64%)', mixBlendMode: 'soft-light', transform: 'translateX(var(--shine, 12%))'},
+  lip: {position: 'absolute', inset: 0, borderRadius: 34, boxShadow: 'inset -2px 2px 1px rgba(255,214,170,0.6), inset 1px -1px 0 rgba(0,0,0,0.35)'},
+  stripe: {position: 'absolute', insetInline: 0, insetBlockStart: '11%', height: '22%', backgroundColor: '#0B0E0F'},
 
   // ---- shared ----
   section: {paddingBlockStart: {default: 128, [PHONE]: 84}},
@@ -323,6 +366,21 @@ function KeelMark() {
   );
 }
 
+/** One side of the card: the photographed metal, dyed to the chosen finish. */
+function Metal({finish, isDyed}: {finish: Finish; isDyed: boolean}) {
+  return (
+    <>
+      <img src={CARD_PHOTO} alt="" decoding="async" draggable={false} style={{transform: METAL_POSE}} {...stylex.props(s.metal)} />
+      {isDyed && <span style={{backgroundImage: metal(finish)}} {...stylex.props(s.tint)} />}
+      {isDyed && (
+        <span {...stylex.props(s.tint, s.metalLight)}>
+          <img src={CARD_PHOTO} alt="" decoding="async" draggable={false} style={{transform: METAL_POSE}} {...stylex.props(s.metal)} />
+        </span>
+      )}
+    </>
+  );
+}
+
 interface CardProps {
   finish: Finish;
   name: string;
@@ -331,10 +389,16 @@ interface CardProps {
 }
 
 function MetalCard({finish, name, isBack, onFlip}: CardProps) {
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const ref = useRef<HTMLButtonElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(752 / 900);
   const [isLive, setLive] = useState(false);
-  const rest = isPhone ? {x: 9, y: -11, z: 2} : {x: 15, y: -20, z: 5};
+
+  useEffect(() => {
+    if (!frameRef.current) return;
+    const watch = new ResizeObserver(([entry]) => setScale(entry.contentRect.height / SCENE.h));
+    watch.observe(frameRef.current);
+    return () => watch.disconnect();
+  }, []);
 
   const move = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
@@ -342,81 +406,73 @@ function MetalCard({finish, name, isBack, onFlip}: CardProps) {
     const px = (event.clientX - box.left) / box.width - 0.5;
     const py = (event.clientY - box.top) / box.height - 0.5;
     setLive(true);
-    ref.current?.style.setProperty('--tilt-x', `${-py * 26}deg`);
-    ref.current?.style.setProperty('--tilt-y', `${px * 34}deg`);
-    ref.current?.style.setProperty('--shine', `${px * 70}%`);
+    frameRef.current?.style.setProperty('--lean-x', `${-px * 22}px`);
+    frameRef.current?.style.setProperty('--lean-y', `${-py * 16}px`);
+    frameRef.current?.style.setProperty('--shine', `${px * 70}%`);
   };
   const leave = () => {
     setLive(false);
-    for (const key of ['--tilt-x', '--tilt-y', '--shine']) ref.current?.style.removeProperty(key);
-  };
-  const turn = isBack ? 180 : 0;
-  const pose = {
-    transform: `rotateX(var(--tilt-x, ${isBack ? 6 : rest.x}deg)) rotateY(calc(var(--tilt-y, ${isBack ? 12 : rest.y}deg) + ${turn}deg)) rotateZ(${isBack ? -1 : rest.z}deg)`,
+    for (const key of ['--lean-x', '--lean-y', '--shine']) frameRef.current?.style.removeProperty(key);
   };
   const cut = {fill: finish.cut};
   return (
-    <div onPointerMove={move} onPointerLeave={leave} {...stylex.props(s.stage)}>
-      <button ref={ref} type="button" aria-label={isBack ? 'Card back. Turn to the front' : `${finish.name} card for ${name || 'no name yet'}. Turn it over`} onClick={onFlip} style={pose} {...stylex.props(s.card, isLive && s.live)}>
-        <span style={{transform: `translateZ(${isBack ? 90 : -90}px)`}} {...stylex.props(s.shadow)} />
-        {[-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map(z => (
-          <span key={z} style={{transform: `translateZ(${z}px)`, backgroundColor: finish.edge}} {...stylex.props(s.layer)} />
-        ))}
-        <span style={{transform: 'translateZ(3.5px)', backgroundImage: metal(finish)}} {...stylex.props(s.face, s.ring)}>
-          <svg aria-hidden {...stylex.props(s.grain)}>
-            <filter id="kl-grain" x="0" y="0" width="100%" height="100%">
-              <feTurbulence type="fractalNoise" baseFrequency="0.003 0.85" numOctaves="2" seed="7" />
-              <feColorMatrix values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  1.6 0 0 0 -0.45" />
-              <feComposite operator="over" in2="SourceGraphic" />
-            </filter>
-            <rect width="100%" height="100%" fill="transparent" filter="url(#kl-grain)" />
-          </svg>
-          <svg viewBox="0 0 860 542" aria-hidden {...stylex.props(s.hull)}>
-            <Engraving cut={finish.cut} lip={finish.lip} />
-            <g transform="translate(56 58) scale(1.7)" fill="none" stroke={finish.cut} strokeWidth="2.2" strokeLinejoin="round">
-              <path d="M1.5 3h23c-1.5 8-5.5 12.5-11.5 12.5S3 11 1.5 3Z" />
-              <path d="M13 3v18" />
-            </g>
-            <text x="112" y="90" fontSize="38" fontWeight="650" letterSpacing="-0.035em" style={cut}>
-              Keel
-            </text>
-            <g transform="translate(58 206)">
-              <rect width="92" height="70" rx="12" fill="#E3C988" stroke="#6E5420" strokeWidth="1.5" />
-              <path d="M0 24h28v22H0M92 24H64v22h28M28 0v70M64 0v70M28 35h36" fill="none" stroke="#6E5420" strokeWidth="1.5" />
-            </g>
-            <g transform="translate(176 241)" fill="none" stroke={finish.cut} strokeWidth="4" strokeLinecap="round">
-              <path d="M0 -10a16 16 0 0 1 0 20M11 -18a29 29 0 0 1 0 36M22 -26a42 42 0 0 1 0 52" />
-            </g>
-            <text x="58" y="478" fontSize="31" fontWeight="600" letterSpacing="0.01em" style={cut}>
-              {name || 'Your name'}
-            </text>
-          </svg>
-          <span {...stylex.props(s.shine)} />
-          <span {...stylex.props(s.lip)} />
-        </span>
-        <span style={{transform: 'rotateY(180deg) translateZ(3.5px)', backgroundImage: metal(finish)}} {...stylex.props(s.face, s.ring)}>
-          <span {...stylex.props(s.stripe)} />
-          <svg viewBox="0 0 860 542" aria-hidden {...stylex.props(s.hull)}>
-            <text x="58" y="300" fontSize="44" fontWeight="550" letterSpacing="0.04em" style={cut}>
-              5412 0088 4471 3742
-            </text>
-            <text x="58" y="352" fontSize="26" style={cut}>
-              Good until 11/31
-            </text>
-            <text x="330" y="352" fontSize="26" style={cut}>
-              Code 208
-            </text>
-            <text x="58" y="470" fontSize="22" style={cut} opacity="0.85">
-              Found this card? Post it in any mailbox.
-            </text>
-            <text x="58" y="500" fontSize="22" style={cut} opacity="0.85">
-              Keel, 14 Slipway Road, Portland, ME 04101
-            </text>
-          </svg>
-          <span {...stylex.props(s.shine)} />
-          <span {...stylex.props(s.lip)} />
-        </span>
-      </button>
+    <div {...stylex.props(s.stage)}>
+      <div ref={frameRef} onPointerMove={move} onPointerLeave={leave} {...stylex.props(s.frame)}>
+        <div style={{transform: `scale(${scale}) translateX(${-CROP_X}px)`}} {...stylex.props(s.scene)}>
+          <div {...stylex.props(s.lean, isLive && s.live)}>
+            <img src={CARD_PHOTO} alt="A brushed metal card resting on carved black stone in low, warm light" decoding="async" draggable={false} {...stylex.props(s.scenePhoto)} />
+            <button type="button" aria-label={isBack ? 'Card back. Turn to the front' : `${finish.name} card for ${name || 'no name yet'}. Turn it over`} onClick={onFlip} style={{transform: CARD_POSE}} {...stylex.props(s.card)}>
+              <span {...stylex.props(s.hollow)} />
+              <span {...stylex.props(s.turn, isBack && s.turned)}>
+                <span {...stylex.props(s.face)}>
+                  <Metal finish={finish} isDyed={finish.id !== 'ink'} />
+                  <svg viewBox="0 0 860 542" aria-hidden {...stylex.props(s.hull)}>
+                    <Engraving cut={finish.cut} lip={finish.lip} />
+                    <g transform="translate(56 58) scale(1.7)" fill="none" stroke={finish.cut} strokeWidth="2.2" strokeLinejoin="round">
+                      <path d="M1.5 3h23c-1.5 8-5.5 12.5-11.5 12.5S3 11 1.5 3Z" />
+                      <path d="M13 3v18" />
+                    </g>
+                    <text x="112" y="92" fontSize="42" fontWeight="650" letterSpacing="-0.035em" style={cut}>
+                      Keel
+                    </text>
+                    <text x="58" y="478" fontSize="37" fontWeight="600" letterSpacing="0.01em" style={cut}>
+                      {name || 'Your name'}
+                    </text>
+                  </svg>
+                  <span {...stylex.props(s.chip)}>
+                    <img src={CARD_PHOTO} alt="" decoding="async" draggable={false} style={{transform: METAL_POSE}} {...stylex.props(s.metal)} />
+                  </span>
+                  <span {...stylex.props(s.shine)} />
+                  <span {...stylex.props(s.lip)} />
+                </span>
+                <span {...stylex.props(s.face, s.reverse)}>
+                  <Metal finish={finish} isDyed />
+                  <span {...stylex.props(s.stripe)} />
+                  <svg viewBox="0 0 860 542" aria-hidden {...stylex.props(s.hull)}>
+                    <text x="58" y="292" fontSize="52" fontWeight="550" letterSpacing="0.04em" style={cut}>
+                      5412 0088 4471 3742
+                    </text>
+                    <text x="58" y="352" fontSize="31" style={cut}>
+                      Good until 11/31
+                    </text>
+                    <text x="380" y="352" fontSize="31" style={cut}>
+                      Code 208
+                    </text>
+                    <text x="58" y="452" fontSize="27" style={cut}>
+                      Found this card? Post it in any mailbox.
+                    </text>
+                    <text x="58" y="490" fontSize="27" style={cut}>
+                      Keel, 14 Slipway Road, Portland, ME 04101
+                    </text>
+                  </svg>
+                  <span {...stylex.props(s.shine)} />
+                  <span {...stylex.props(s.lip)} />
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -596,7 +652,7 @@ function Order({finish, name, onClose}: {finish: Finish; name: string; onClose: 
 
 export default function FintechCardLanding() {
   const isPhone = useMediaQuery('(max-width: 640px)');
-  const [finishId, setFinishId] = useState<FinishId>('steel');
+  const [finishId, setFinishId] = useState<FinishId>('ink');
   const [name, setName] = useState('Nadia Lindgren');
   const [isBack, setBack] = useState(false);
   const [isOrdering, setOrdering] = useState(false);

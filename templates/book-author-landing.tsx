@@ -4,26 +4,29 @@
 
 /**
  * Book Author Landing — the launch page for "A Millimetre a Year", a book
- * about lichen and patience by Maren Oakes.
+ * about lichen and patience by Bram Oakes.
  *
  * Frame: LayoutHeader (title, links, order) | LayoutContent, one scrolling
  * page: the book, a chapter to read, a way to date the lichen on your own
  * wall, the author and her talks, the editions, footer.
  *
- * The cover is alive. Lichen grows across it at the speed the book describes,
- * so a slider in years ages the object in front of you until it swallows the
- * author's name. Open the book and the first page is there.
+ * The cover is alive. The hero is a photograph of the book on a table, and
+ * lichen grows across its cloth at the speed the book describes, so a slider
+ * in years ages the object in front of you until it swallows the author's
+ * name. Open the book and the first page is there. Title, lichen, and page are
+ * laid onto the photographed cover with one perspective matrix.
  *
  * Responsive contract:
  * - >=1000px: words left, book right. The reader shows two pages.
  * - 641-999px: book under the words, two pages.
- * - <=640px: a smaller book, one page at a time, links in a menu.
+ * - <=640px: a square crop close on the book, one page at a time, links in a menu.
  *
- * Container policy: the book, the open pages, and the stone are objects.
+ * Container policy: the photographs, the open pages, and the stone are objects.
  * Talks and editions are rows.
  *
  * Fixture policy: fixed text, prices, and dates, with the present held at
- * 2027. Lichen comes from a seeded generator. No clocks or network images.
+ * 2027. Lichen comes from a seeded generator, and the
+ * photographs are bundled. No clocks or outside network.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -39,6 +42,50 @@ import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {Slider} from '@astryxdesign/core/Slider';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ArrowLeftIcon, ArrowRightIcon, CheckIcon, MenuIcon} from 'lucide-react';
+
+// ============= PHOTOGRAPHS =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+const BOOK_PHOTO = photo('catalog/media-book-hardcover.webp');
+const AUTHOR_PHOTO = photo('catalog/media-portrait-author.webp');
+
+type Corner = readonly [number, number];
+
+/** The matrix that lays a flat w by h sheet onto four corners seen in a photograph. */
+function layOnto(w: number, h: number, corners: readonly Corner[]): number[] {
+  const [[ax, ay], [bx, by], [cx, cy], [dx, dy]] = corners;
+  const px = bx - cx;
+  const py = by - cy;
+  const qx = dx - cx;
+  const qy = dy - cy;
+  const sx = ax - bx + cx - dx;
+  const sy = ay - by + cy - dy;
+  const size = px * qy - qx * py;
+  const g = (sx * qy - qx * sy) / size;
+  const k = (px * sy - sx * py) / size;
+  return [(bx - ax + g * bx) / w, (dx - ax + k * dx) / h, ax, (by - ay + g * by) / w, (dy - ay + k * dy) / h, ay, g / w, k / h, 1];
+}
+
+/** The same matrix backwards: from the photograph to the flat sheet. */
+function liftFrom(m: number[]): number[] {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  return [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d];
+}
+
+function matrix(m: number[]): string {
+  const [a, b, c, d, e, f, g, h, i] = m.map(value => value / m[8]);
+  return `matrix3d(${[a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, i].join(',')})`;
+}
+
+/** The cover as it lies in the photograph, clockwise from the top of the spine. */
+const SCENE = {w: 1024, h: 768};
+const COVER = {w: 410, h: 600};
+const COVER_AT: Corner[] = [[206, 61], [585, 137], [451, 662], [33, 566]];
+const TO_COVER = layOnto(COVER.w, COVER.h, COVER_AT);
+const COVER_POSE = matrix(TO_COVER);
+const CLOTH_POSE = matrix(liftFrom(TO_COVER));
 
 // ============= LICHEN =============
 
@@ -279,7 +326,7 @@ const TALKS = [
 const EDITIONS = [
   {id: 'hard', name: 'Hardback', note: '312 pages, sewn, with forty drawings', price: 28},
   {id: 'ebook', name: 'E-book', note: 'Drawings in colour, any reader', price: 14},
-  {id: 'audio', name: 'Audiobook', note: 'Read by Maren, seven hours, one dog', price: 22},
+  {id: 'audio', name: 'Audiobook', note: 'Read by Bram, seven hours, one dog', price: 22},
   {id: 'stone', name: 'Slate edition', note: 'Bound in real slate, numbered, 200 made', price: 160},
 ];
 
@@ -299,7 +346,7 @@ const theme = {
   '--color-border': 'light-dark(rgba(31, 37, 39, 0.16), rgba(236, 236, 224, 0.16))',
   '--color-track': 'light-dark(rgba(31, 37, 39, 0.22), rgba(236, 236, 224, 0.26))',
   '--text-label-size': '15px',
-  '--bk-hero': 'light-dark(#F7B21C, #1F2629)',
+  '--bk-hero': 'light-dark(#EFC25A, #1F2629)',
   '--bk-hero-ink': 'light-dark(#241A02, #FFC021)',
   '--bk-hero-soft': 'light-dark(#4A3806, #C9CDC4)',
   '--bk-paper': 'light-dark(#FFFEF9, #262C2F)',
@@ -325,7 +372,7 @@ const s = stylex.create({
 
   // ---- hero ----
   hero: {position: 'relative', backgroundColor: 'var(--bk-hero)', color: 'var(--bk-hero-ink)', overflow: 'hidden'},
-  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 560px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: {default: 40, [PHONE]: 24}, alignItems: 'center', paddingBlockStart: {default: 20, [PHONE]: 20}, paddingBlockEnd: {default: 64, [PHONE]: 44}},
+  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 580px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: {default: 40, [PHONE]: 24}, alignItems: 'center', paddingBlockStart: {default: 20, [PHONE]: 20}, paddingBlockEnd: {default: 64, [PHONE]: 44}},
   h1: {margin: 0, color: 'inherit', fontFamily: SERIF, fontSize: {default: 'clamp(80px, 7.5vw, 110px)', [STACK]: 96, [PHONE]: 62}, lineHeight: 0.93, fontWeight: 500, letterSpacing: '-0.045em'},
   by: {margin: 0, marginBlockStart: {default: 24, [PHONE]: 16}, color: 'inherit', fontFamily: SERIF, fontSize: {default: 25, [PHONE]: 21}, lineHeight: 1.3},
   lede: {margin: 0, marginBlockStart: 18, color: 'var(--bk-hero-soft)', fontSize: 18, lineHeight: '28px', maxWidth: 440, textWrap: 'pretty'},
@@ -334,26 +381,26 @@ const s = stylex.create({
 
   // ---- the book ----
   stage: {display: 'grid', justifyItems: 'center', rowGap: {default: 44, [PHONE]: 28}, paddingBlockStart: {default: 26, [PHONE]: 6}},
-  room: {position: 'relative', width: {default: 396, [PHONE]: 232}, height: {default: 580, [PHONE]: 340}, perspective: {default: 2200, [PHONE]: 1400}},
-  book: {position: 'absolute', inset: 0, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', transformStyle: 'preserve-3d', transform: 'rotateX(7deg) rotateY(-27deg) rotateZ(1.5deg)', transitionProperty: 'transform', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.8, 0.3, 1)', outlineWidth: 0},
-  bookOpen: {transform: {default: 'translateX(39%) rotateX(9deg) rotateY(-9deg) scale(0.78)', [PHONE]: 'translateX(26%) rotateX(10deg) rotateY(-8deg) scale(0.62)'}},
+  // The photograph is laid out at its own size, then scaled to the frame, so
+  // everything on the cover can be placed in the photograph's own pixels.
+  frame: {position: 'relative', width: '100%', aspectRatio: {default: '4 / 3', [PHONE]: '1'}, overflow: 'hidden', borderRadius: 6, backgroundColor: '#8A6238', boxShadow: '0 30px 60px -28px rgba(40, 24, 0, 0.6)'},
+  scene: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 1024, height: 768, transformOrigin: '0 0'},
+  scenePhoto: {display: 'block', width: 1024, height: 768, maxWidth: 'none'},
+  cover: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 410, height: 600, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', transformOrigin: '0 0', perspective: 1500, perspectiveOrigin: '60% 40%', outlineStyle: 'solid', outlineWidth: {default: 0, ':focus-visible': 6}, outlineColor: '#FFFFFF', outlineOffset: -6},
+  leaf: {position: 'absolute', insetBlockStart: 7, insetBlockEnd: 8, insetInlineStart: 14, insetInlineEnd: 6, opacity: 0, backgroundColor: '#FFFDF4', color: '#23292C', fontFamily: SERIF, textAlign: 'start', paddingInlineStart: 52, paddingInlineEnd: 34, paddingBlock: 54, boxShadow: 'inset 44px 0 44px -30px rgba(60,40,0,0.5), 3px 4px 0 -1px #E4DABF'},
+  leafOn: {opacity: 1},
+  leafTitle: {display: 'block', fontSize: 42, lineHeight: '49px', marginBlockEnd: 26},
+  leafText: {display: 'block', fontSize: 27, lineHeight: '38px'},
+  lid: {position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transformOrigin: '14px 50%', transform: 'rotateY(0deg)', transitionProperty: 'transform', transitionDuration: {default: '1000ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.45, 0.05, 0.2, 1)'},
+  lidOpen: {transform: 'rotateY(-122deg)'},
   face: {position: 'absolute', inset: 0, backfaceVisibility: 'hidden'},
-  back: {position: 'absolute', inset: 0, backgroundColor: '#23292C', transform: {default: 'translateZ(-29px)', [PHONE]: 'translateZ(-18px)'}, borderRadius: '2px 4px 4px 2px'},
-  shade: {position: 'absolute', inset: '9% 0% 3% 8%', backgroundColor: 'rgba(24, 14, 0, 0.42)', filter: 'blur(22px)', transform: {default: 'translateZ(-60px) translate(28px, 12px)', [PHONE]: 'translateZ(-40px) translate(20px, 16px)'}},
-  foreEdge: {position: 'absolute', insetBlock: 6, insetInlineEnd: 5, width: {default: 56, [PHONE]: 34}, transformOrigin: 'right center', transform: {default: 'translateZ(-28px) rotateY(90deg)', [PHONE]: 'translateZ(-17px) rotateY(90deg)'}, backgroundImage: 'repeating-linear-gradient(90deg, #FBF6E6 0 1.5px, #D3C9AC 1.5px 2.5px)', boxShadow: 'inset 0 0 14px rgba(60,40,0,0.3)'},
-  footEdge: {position: 'absolute', insetInline: 5, insetBlockEnd: 6, height: {default: 56, [PHONE]: 34}, transformOrigin: 'center bottom', transform: {default: 'translateZ(-28px) rotateX(-90deg)', [PHONE]: 'translateZ(-17px) rotateX(-90deg)'}, backgroundImage: 'repeating-linear-gradient(0deg, #EFE8D2 0 1.5px, #C2B796 1.5px 2.5px)'},
-  leaf: {position: 'absolute', insetBlock: 6, insetInlineStart: 0, insetInlineEnd: 5, transform: {default: 'translateZ(27px)', [PHONE]: 'translateZ(16px)'}, backgroundColor: '#FFFDF4', color: '#23292C', fontFamily: SERIF, textAlign: 'start', paddingInline: {default: 44, [PHONE]: 24}, paddingBlock: {default: 52, [PHONE]: 26}, boxShadow: 'inset 34px 0 40px -28px rgba(60,40,0,0.4)'},
-  leafTitle: {display: 'block', fontSize: {default: 32, [PHONE]: 20}, lineHeight: 1.2, marginBlockEnd: {default: 22, [PHONE]: 10}},
-  leafText: {display: 'block', fontSize: {default: 19, [PHONE]: 13}, lineHeight: {default: '31px', [PHONE]: '20px'}},
-  // Both faces of the cover hang on the book itself, so the whole book shares one depth order.
-  hinge: {transformOrigin: 'left center', transitionProperty: 'transform', transitionDuration: {default: '1100ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.45, 0.05, 0.2, 1)'},
-  front: {transform: {default: 'translateZ(29px) rotateY(0deg)', [PHONE]: 'translateZ(18px) rotateY(0deg)'}},
-  frontOpen: {transform: {default: 'translateZ(29px) rotateY(-158deg)', [PHONE]: 'translateZ(18px) rotateY(-158deg)'}},
-  lining: {transform: {default: 'translateZ(29px) rotateY(0deg) translateX(100%) rotateY(180deg)', [PHONE]: 'translateZ(18px) rotateY(0deg) translateX(100%) rotateY(180deg)'}},
-  liningOpen: {transform: {default: 'translateZ(29px) rotateY(-158deg) translateX(100%) rotateY(180deg)', [PHONE]: 'translateZ(18px) rotateY(-158deg) translateX(100%) rotateY(180deg)'}},
-  board: {borderRadius: '2px 5px 5px 2px', overflow: 'hidden', boxShadow: {default: 'inset 0 0 0 1px rgba(255,255,255,0.08)', ':is(button:focus-visible *)': 'inset 0 0 0 5px #FFFFFF'}},
-  inside: {borderRadius: '5px 2px 2px 5px', overflow: 'hidden', backgroundColor: '#37524A', boxShadow: 'inset -30px 0 40px -20px rgba(0,0,0,0.45)'},
-  coverArt: {display: 'block', width: '100%', height: '100%'},
+  board: {borderRadius: '2px 5px 5px 2px', overflow: 'hidden'},
+  cloth: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 1024, height: 768, maxWidth: 'none', transformOrigin: '0 0'},
+  inside: {borderRadius: '5px 2px 2px 5px', overflow: 'hidden', backgroundColor: '#37524A', transform: 'rotateY(180deg)', boxShadow: 'inset -30px 0 40px -20px rgba(0,0,0,0.45)'},
+  // The window's light, taken from the photograph and laid back over the cover.
+  light: {position: 'absolute', inset: 0, width: 1024, height: 768, maxWidth: 'none', pointerEvents: 'none', mixBlendMode: 'multiply', filter: 'grayscale(1) brightness(1.75) contrast(1.35)', opacity: 0.62, transitionProperty: 'opacity', transitionDuration: {default: '400ms', [REDUCED]: '0ms'}},
+  lightOpen: {opacity: 0.4},
+  coverArt: {position: 'relative', display: 'block', width: '100%', height: '100%'},
   grow: {transitionProperty: 'transform', transitionDuration: {default: '700ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.3, 1)'},
   dial: {width: '100%', maxWidth: 440},
   dialHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBlockEnd: 4},
@@ -402,6 +449,7 @@ const s = stylex.create({
   rock: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
 
   // ---- author ----
+  portrait: {display: 'block', width: '100%', maxWidth: 440, aspectRatio: '4 / 5', objectFit: 'cover', objectPosition: '42% 50%', borderRadius: 6, marginBlockEnd: 32},
   author: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 440px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 96, rowGap: 40},
   talk: {display: 'grid', gridTemplateColumns: {default: '108px minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr) auto'}, alignItems: 'center', columnGap: 20, paddingBlock: 18, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
   talkDay: {fontFamily: SERIF, fontSize: 20, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
@@ -444,21 +492,18 @@ function SlateFilter({id}: {id: string}) {
 function Cover({years}: {years: number}) {
   return (
     <svg viewBox="0 0 410 600" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.coverArt)}>
-      <SlateFilter id="bk-slate" />
-      <rect width="410" height="600" fill="#2B3235" />
-      <rect width="410" height="600" fill="#2B3235" filter="url(#bk-slate)" opacity="0.62" />
-      <g fill="#F7F5E8" fontFamily={SERIF}>
-        <text x="34" y="92" fontSize="68" letterSpacing="-0.04em">
+      <g fill="#0B1410" fontFamily={SERIF} fontWeight="600">
+        <text x="58" y="104" fontSize="66" letterSpacing="-0.04em">
           A Milli-
         </text>
-        <text x="34" y="154" fontSize="68" letterSpacing="-0.04em">
+        <text x="58" y="164" fontSize="66" letterSpacing="-0.04em">
           metre
         </text>
-        <text x="34" y="216" fontSize="68" letterSpacing="-0.04em">
+        <text x="58" y="224" fontSize="66" letterSpacing="-0.04em">
           a Year
         </text>
-        <text x="36" y="262" fontSize="23">
-          Maren Oakes
+        <text x="60" y="268" fontSize="25">
+          Bram Oakes
         </text>
       </g>
       {PATCHES.map((patch, i) => {
@@ -471,40 +516,46 @@ function Cover({years}: {years: number}) {
           </g>
         );
       })}
-      <rect x="0" width="22" height="600" fill="url(#bk-hinge)" />
-      <linearGradient id="bk-hinge">
-        <stop offset="0" stopColor="#000" stopOpacity="0.35" />
-        <stop offset="0.55" stopColor="#fff" stopOpacity="0.1" />
-        <stop offset="0.7" stopColor="#000" stopOpacity="0.34" />
-        <stop offset="1" stopColor="#000" stopOpacity="0" />
-      </linearGradient>
     </svg>
   );
 }
 
 function Book({years, isOpen, onToggle}: {years: number; isOpen: boolean; onToggle: () => void}) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(580 / SCENE.w);
+  useEffect(() => {
+    if (!frameRef.current) return;
+    // The frame keeps the full height of the photograph and crops from the right.
+    const watch = new ResizeObserver(([entry]) => setScale(entry.contentRect.height / SCENE.h));
+    watch.observe(frameRef.current);
+    return () => watch.disconnect();
+  }, []);
+  const outlineOfCover = `polygon(${COVER_AT.map(([x, y]) => `${x}px ${y}px`).join(',')})`;
   return (
-    <div {...stylex.props(s.room)}>
-      <button type="button" aria-label={isOpen ? 'Close the book' : 'Open the book'} onClick={onToggle} {...stylex.props(s.book, isOpen && s.bookOpen)}>
-        <span {...stylex.props(s.shade)} />
-        <span {...stylex.props(s.back)} />
-        <span {...stylex.props(s.foreEdge)} />
-        <span {...stylex.props(s.footEdge)} />
-        <span {...stylex.props(s.leaf)}>
-          <span {...stylex.props(s.leafTitle)}>For my mother, who is older than the wall</span>
-          <span {...stylex.props(s.leafText)}>and who asked, when I told her what I was writing, whether anything happens in it.</span>
-        </span>
-          <span {...stylex.props(s.face, s.board, s.hinge, s.front, isOpen && s.frontOpen)}>
-            <Cover years={years} />
+    <div ref={frameRef} {...stylex.props(s.frame)}>
+      <div style={{transform: `scale(${scale})`}} {...stylex.props(s.scene)}>
+        <img src={BOOK_PHOTO} alt="A cloth-bound book in window light on an oak table, with a mug of tea and a pair of glasses" decoding="async" draggable={false} {...stylex.props(s.scenePhoto)} />
+        <button type="button" aria-label={isOpen ? 'Close the book' : 'Open the book'} onClick={onToggle} style={{transform: COVER_POSE}} {...stylex.props(s.cover)}>
+          <span {...stylex.props(s.leaf, isOpen && s.leafOn)}>
+            <span {...stylex.props(s.leafTitle)}>For my mother, who is older than the wall</span>
+            <span {...stylex.props(s.leafText)}>and who asked, when I told her what I was writing, whether anything happens in it.</span>
           </span>
-          <span {...stylex.props(s.face, s.inside, s.hinge, s.lining, isOpen && s.liningOpen)}>
-            <svg viewBox="0 0 410 600" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.coverArt)}>
-              {PATCHES.slice(0, 12).map((patch, i) => (
-                <path key={i} d={patch.shape.edge} transform={`translate(${patch.x} ${patch.y}) scale(${(patch.full / 80).toFixed(2)})`} fill="none" stroke="#CBD63B" strokeOpacity="0.8" strokeWidth="1" />
-              ))}
-            </svg>
+          <span {...stylex.props(s.lid, isOpen && s.lidOpen)}>
+            <span {...stylex.props(s.face, s.board)}>
+              <img src={BOOK_PHOTO} alt="" decoding="async" draggable={false} style={{transform: CLOTH_POSE}} {...stylex.props(s.cloth)} />
+              <Cover years={years} />
+            </span>
+            <span {...stylex.props(s.face, s.inside)}>
+              <svg viewBox="0 0 410 600" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.coverArt)}>
+                {PATCHES.slice(0, 12).map((patch, i) => (
+                  <path key={i} d={patch.shape.edge} transform={`translate(${patch.x} ${patch.y}) scale(${(patch.full / 80).toFixed(2)})`} fill="none" stroke="#CBD63B" strokeOpacity="0.8" strokeWidth="1" />
+                ))}
+              </svg>
+            </span>
           </span>
-      </button>
+        </button>
+        <img src={BOOK_PHOTO} alt="" aria-hidden decoding="async" draggable={false} style={{clipPath: outlineOfCover}} {...stylex.props(s.light, isOpen && s.lightOpen)} />
+      </div>
     </div>
   );
 }
@@ -514,7 +565,7 @@ function ageOfCover(years: number): string {
   if (years < 60) return 'The first patches take hold';
   if (years < 150) return 'About as old as your street';
   if (years < 260) return 'Closing in on the title';
-  if (years < 330) return 'Maren has disappeared';
+  if (years < 330) return 'Bram has disappeared';
   return 'It belongs to the lichen now';
 }
 
@@ -808,7 +859,7 @@ export default function BookAuthorLanding() {
         header={
           <LayoutHeader xstyle={s.top}>
             <div style={onHero} {...stylex.props(s.header)}>
-              <span {...stylex.props(s.brand)}>Maren Oakes</span>
+              <span {...stylex.props(s.brand)}>Bram Oakes</span>
               <nav aria-label="Main" {...stylex.props(s.links)}>
                 {links.map(link => (
                   <Button key={link.label} variant="ghost" label={link.label} onClick={link.onClick} />
@@ -830,7 +881,7 @@ export default function BookAuthorLanding() {
                       <br />a Year
                     </h1>
                     <p {...stylex.props(s.by)}>What lichen knows about time</p>
-                    <p {...stylex.props(s.lede)}>The slowest thing on your street is alive. Maren Oakes drew round it in pencil and went back every spring for nine years.</p>
+                    <p {...stylex.props(s.lede)}>The slowest thing on your street is alive. Bram Oakes drew round it in pencil and went back every spring for nine years.</p>
                     <div {...stylex.props(s.actions)}>
                       <Button variant="primary" label={`Order it, $${EDITIONS[0].price}`} onClick={() => setOrdering(true)} xstyle={s.cta} />
                       <Button variant="ghost" label="Read a chapter" onClick={() => go(readRef)} xstyle={s.cta} />
@@ -869,8 +920,9 @@ export default function BookAuthorLanding() {
               <Section sectionRef={talksRef}>
                 <div {...stylex.props(s.author)}>
                   <div>
-                    <h2 {...stylex.props(s.h2)}>Meet Maren</h2>
-                    <p {...stylex.props(s.sub)}>Maren Oakes was a bus timetable planner until 2018. She now spends most days within a mile of her mother’s house in Whitby, on her knees, with a ruler. This is her first book.</p>
+                    <img src={AUTHOR_PHOTO} alt="Bram Oakes in a dark wool jumper, looking out of a studio window" decoding="async" {...stylex.props(s.portrait)} />
+                    <h2 {...stylex.props(s.h2)}>Meet Bram</h2>
+                    <p {...stylex.props(s.sub)}>Bram Oakes was a bus timetable planner until 2018. He now spends most days within a mile of his mother’s house in Whitby, on his knees, with a ruler. This is his first book.</p>
                   </div>
                   <Talks />
                 </div>

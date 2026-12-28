@@ -19,9 +19,9 @@
  * fills the column, not the desktop. With a mouse, arrows appear at the sides.
  *
  * Color policy: the album uses tokens and one sea blue. The viewer is a dark
- * media surface in both schemes. The photos are drawings with fixed colors.
+ * media surface in both schemes. Hearts on photos carry their own shadow.
  *
- * Fixture policy: twelve drawn photos from July 3 to 5, 2026.
+ * Fixture policy: twelve photographs from public/images, set on July 3 to 5, 2026.
  */
 
 import {
@@ -31,7 +31,6 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent,
-  type ReactNode,
 } from 'react';
 
 import * as stylex from '@stylexjs/stylex';
@@ -56,6 +55,11 @@ import {
 
 // ============= PHOTOS =============
 
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
 interface Photo {
   id: number;
   caption: string;
@@ -69,94 +73,25 @@ interface Photo {
   span: number;
   tall: number;
   rows?: number;
-  art: ReactNode;
+  /** File under public/images, and the part a cropped tile keeps in view. */
+  src: string;
+  focus?: string;
 }
-
-function Gull({x, y, size = 1}: {x: number; y: number; size?: number}) {
-  return (
-    <path
-      d="M-26 -4C-18 -15 -8 -13 0 0C8 -13 18 -15 26 -4C18 -8 8 -6 1 6H-1C-8 -6 -18 -8 -26 -4Z"
-      transform={`translate(${x} ${y}) scale(${size})`}
-      fill="#FFFFFF"
-    />
-  );
-}
-
-function Cypress({x, y, size, color}: {x: number; y: number; size: number; color: string}) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${size})`} fill={color}>
-      <path d="M-5 0C-3 -40 -8 -60 -2 -92H4C2 -60 6 -40 7 0Z" />
-      <path d="M-52 -84C-40 -104 -20 -98 -6 -112C10 -130 44 -122 62 -106C74 -96 62 -88 44 -90C20 -92 8 -80 -12 -80C-28 -80 -58 -74 -52 -84Z" />
-      <path d="M-34 -58C-22 -72 2 -72 18 -76C38 -80 50 -66 36 -62C16 -58 -46 -46 -34 -58Z" />
-    </g>
-  );
-}
-
-const STARS = [
-  [22, 30],
-  [58, 74],
-  [96, 22],
-  [124, 96],
-  [168, 48],
-  [204, 18],
-  [232, 88],
-  [268, 40],
-  [284, 118],
-  [40, 132],
-  [82, 158],
-  [148, 142],
-  [250, 160],
-  [190, 122],
-  [14, 190],
-  [286, 200],
-];
 
 const PHOTOS: Photo[] = [
   {
     id: 1,
-    caption: 'Almost there',
+    caption: 'Dinner on the road',
     day: 'Friday',
     time: '6:12 PM',
     place: 'Highway 1, Jenner',
     lens: '24 mm',
-    width: 400,
-    height: 300,
+    width: 1280,
+    height: 720,
     span: 6,
-    tall: 236,
-    art: (
-      <>
-        <rect width="400" height="300" fill="#F9C58D" />
-        <rect width="400" height="90" fill="#F3A97E" />
-        <circle cx="92" cy="112" r="30" fill="#FFF1C9" />
-        <path d="M0 132H400V300H0Z" fill="#3F8296" />
-        <path
-          d="M58 142H126M40 156H146M66 172H118"
-          stroke="#FFE3B4"
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
-        <path
-          d="M400 92C340 96 316 118 262 124C222 130 214 160 170 178C140 194 150 224 96 246C60 262 40 282 34 300H400Z"
-          fill="#7A5B45"
-        />
-        <path
-          d="M400 84C346 88 324 108 276 116C240 124 236 150 200 168C176 182 190 206 158 226C130 244 128 270 126 300H400Z"
-          fill="#5C7D4A"
-        />
-        <path
-          d="M400 120C350 124 330 140 306 152C276 168 300 188 262 212C226 236 214 262 208 300H316C318 262 330 240 352 216C376 190 350 176 400 158Z"
-          fill="#4B4A53"
-        />
-        <path
-          d="M400 138C360 142 340 156 326 168C308 186 326 202 300 224C276 246 266 268 262 300"
-          fill="none"
-          stroke="#F8D36B"
-          strokeWidth="4"
-          strokeDasharray="14 12"
-        />
-        <path d="M400 200C376 216 356 250 352 300H400Z" fill="#48683B" />
-      </>
-    ),
+    tall: 220,
+    src: 'smb/smb-food-truck-catering.webp',
+    focus: '50% 60%',
   },
   {
     id: 2,
@@ -165,471 +100,153 @@ const PHOTOS: Photo[] = [
     time: '8:21 PM',
     place: 'Walk-On Beach',
     lens: '35 mm',
-    width: 300,
-    height: 400,
+    width: 1280,
+    height: 720,
     span: 3,
-    tall: 214,
-    art: (
-      <>
-        <rect width="300" height="400" fill="#F2795B" />
-        <rect y="70" width="300" height="70" fill="#F79A63" />
-        <rect y="140" width="300" height="80" fill="#FCC077" />
-        <circle cx="150" cy="200" r="62" fill="#FFEFC2" />
-        <rect y="220" width="300" height="180" fill="#8E3F5E" />
-        <path
-          d="M96 236H204M78 254H222M106 272H194M84 292H216M116 312H184M100 334H200"
-          stroke="#FBC384"
-          strokeWidth="8"
-          strokeLinecap="round"
-        />
-        <path d="M0 352C60 336 120 366 180 352C230 342 270 356 300 348V400H0Z" fill="#54263F" />
-        <path
-          d="M0 352C60 336 120 366 180 352C230 342 270 356 300 348"
-          fill="none"
-          stroke="#F8D6BB"
-          strokeWidth="5"
-        />
-        <path
-          d="M188 340V356M197 340V356"
-          stroke="#24101C"
-          strokeWidth="5.500"
-          strokeLinecap="round"
-        />
-        <path d="M182 344C181 328 184 316 192.500 316C201 316 204 328 203 344Z" fill="#24101C" />
-        <path d="M200 322L212 312" stroke="#24101C" strokeWidth="5" strokeLinecap="round" />
-        <circle cx="192.500" cy="306" r="7" fill="#24101C" />
-        <path d="M186 304C184 296 200 294 200 304L206 312L196 308Z" fill="#24101C" />
-      </>
-    ),
+    tall: 200,
+    src: 'catalog/scene-ocean-surf.webp',
+    focus: '84% 50%',
   },
   {
     id: 3,
     caption: 'Lights on',
     day: 'Friday',
     time: '9:04 PM',
-    place: 'The house',
+    place: 'The cabin',
     lens: '35 mm',
-    width: 320,
-    height: 320,
+    width: 1280,
+    height: 720,
     span: 3,
-    tall: 214,
-    art: (
-      <>
-        <rect width="320" height="320" fill="#39406F" />
-        <rect y="120" width="320" height="90" fill="#7A6590" />
-        <circle cx="262" cy="56" r="17" fill="#F9EFD2" />
-        <path d="M0 196H320V320H0Z" fill="#4C5638" />
-        <path d="M56 214V146L150 92L150 214Z" fill="#6B4A36" />
-        <path d="M150 214V92L250 132V214Z" fill="#83604A" />
-        <path d="M50 148L150 88L256 132L252 140L150 98L54 156Z" fill="#2E2630" />
-        <path
-          d="M70 150v64M86 141v73M102 132v82M118 122v92M134 113v101"
-          stroke="#573A29"
-          strokeWidth="2"
-        />
-        <rect x="168" y="138" width="30" height="42" fill="#FFD37A" />
-        <rect x="208" y="146" width="28" height="68" fill="#FFC15C" />
-        <path d="M183 138V180M168 159H198M222 146V214" stroke="#5B3E2C" strokeWidth="3" />
-        <rect x="80" y="164" width="28" height="28" fill="#FFD37A" />
-        <path d="M208 214H236L262 262H200Z" fill="#FFC15C" opacity="0.3" />
-        <path d="M0 262C60 238 120 260 180 250C240 240 280 256 320 246V320H0Z" fill="#363F29" />
-        <path
-          d="M20 262L14 230M34 258L36 222M52 256L46 226M282 254L288 220M300 252L298 224M266 256L262 230"
-          stroke="#77805A"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-      </>
-    ),
+    tall: 200,
+    src: 'catalog/life-cabin-retreat.webp',
+    focus: '76% 50%',
   },
   {
     id: 4,
-    caption: 'Fog at seven',
+    caption: 'Nobody else here at seven',
     day: 'Saturday',
     time: '7:02 AM',
-    place: 'Cypress row',
-    lens: '50 mm',
-    width: 300,
-    height: 400,
+    place: 'Russian Gulch',
+    lens: '35 mm',
+    width: 1024,
+    height: 768,
     span: 3,
     tall: 256,
     rows: 2,
-    art: (
-      <>
-        <rect width="300" height="400" fill="#D9E2E3" />
-        <circle cx="206" cy="96" r="34" fill="#F6F3E6" />
-        <Cypress x={250} y={262} size={1.1} color="#B4C4C5" />
-        <Cypress x={64} y={272} size={1.2} color="#A7B9BB" />
-        <rect y="222" width="300" height="60" fill="#D9E2E3" opacity="0.65" />
-        <Cypress x={176} y={312} size={1.6} color="#73908F" />
-        <path d="M0 300C80 280 200 310 300 290V400H0Z" fill="#9DB3AE" />
-        <Cypress x={74} y={362} size={2.1} color="#33504F" />
-        <path d="M0 346C90 330 190 362 300 340V400H0Z" fill="#54716A" />
-        <path
-          d="M0 324C70 312 150 330 220 322"
-          stroke="#E6EDEC"
-          strokeWidth="14"
-          strokeLinecap="round"
-          opacity="0.55"
-        />
-      </>
-    ),
+    src: 'catalog/scene-waterfall-hike.webp',
+    focus: '54% 50%',
   },
   {
     id: 5,
-    caption: 'Someone lives here',
+    caption: 'Following it down',
     day: 'Saturday',
-    time: '8:40 AM',
-    place: 'Shell Beach',
-    lens: 'Close-up',
-    width: 320,
-    height: 320,
+    time: '7:40 AM',
+    place: 'Russian Gulch',
+    lens: '24 mm',
+    width: 1280,
+    height: 720,
     span: 3,
     tall: 126,
-    art: (
-      <>
-        <rect width="320" height="320" fill="#5E574F" />
-        <path
-          d="M36 70C76 14 236 8 288 74C334 140 300 276 216 300C120 324 18 276 16 184C14 134 14 102 36 70Z"
-          fill="#1F7E8C"
-        />
-        <path
-          d="M58 88C96 40 222 36 266 92C300 146 276 254 208 274C128 294 44 254 42 180C40 140 42 112 58 88Z"
-          fill="#2FA3AC"
-        />
-        <path
-          d="M138 78L158 124L208 118L176 156L200 200L152 184L118 220L118 170L74 148L122 132Z"
-          fill="#F2703F"
-          stroke="#F2703F"
-          strokeWidth="20"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M140 100V148M186 128L144 152M180 184L146 156M122 200L140 158M92 148L136 152"
-          stroke="#FFC9A4"
-          strokeWidth="6"
-          strokeLinecap="round"
-          strokeDasharray="1 11"
-        />
-        <circle cx="232" cy="222" r="30" fill="#8C4C93" />
-        <g stroke="#D795D8" strokeWidth="7" strokeLinecap="round">
-          <path d="M232 222V186M232 222L262 202M232 222L266 232M232 222L248 254M232 222L216 254M232 222L198 232M232 222L202 202" />
-        </g>
-        <circle cx="232" cy="222" r="9" fill="#5C2C63" />
-        <path
-          d="M70 224C80 212 98 214 102 226C98 238 78 238 70 224ZM222 90C230 80 248 80 252 92C246 102 230 102 222 90Z"
-          fill="#17606B"
-        />
-        <path
-          d="M84 98C104 78 130 70 156 68M250 128C258 140 262 154 262 168"
-          stroke="#BFEDEA"
-          strokeWidth="7"
-          strokeLinecap="round"
-          fill="none"
-          opacity="0.7"
-        />
-      </>
-    ),
+    src: 'catalog/media-river-forest.webp',
+    focus: '30% 50%',
   },
   {
     id: 6,
-    caption: 'Black Point',
+    caption: 'Theo made these',
     day: 'Saturday',
-    time: '10:15 AM',
-    place: 'Black Point',
-    lens: '24 mm',
-    width: 400,
-    height: 300,
+    time: '9:15 AM',
+    place: 'The cabin',
+    lens: 'Close-up',
+    width: 1024,
+    height: 768,
     span: 3,
     tall: 126,
-    art: (
-      <>
-        <rect width="400" height="300" fill="#A5D5E8" />
-        <path
-          d="M30 60H120M60 76H150M260 40H350M286 56H380"
-          stroke="#E2F3F8"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-        <rect y="130" width="400" height="170" fill="#2F7DA0" />
-        <path d="M0 152H400" stroke="#4A97B7" strokeWidth="10" />
-        <path d="M58 172L68 112L88 96L108 118L116 172Z" fill="#6E5B4E" />
-        <path d="M88 96L108 118L116 172H92Z" fill="#584639" />
-        <path d="M154 184L160 146L176 138L190 184Z" fill="#7A6758" />
-        <path
-          d="M400 70L330 76L300 96L286 132L262 150L250 200L214 226L206 300H400Z"
-          fill="#7F6A58"
-        />
-        <path d="M400 70L330 76L300 96L330 104L400 98Z" fill="#7DA35A" />
-        <path
-          d="M300 96L330 104L322 170L346 220L336 300H206L214 226L250 200L262 150L286 132Z"
-          fill="#665244"
-        />
-        <path
-          d="M44 176C70 166 100 182 130 174M142 190C164 180 184 194 206 186M150 236C180 220 210 240 238 226M20 262C60 246 110 270 170 256"
-          stroke="#FFFFFF"
-          strokeWidth="9"
-          strokeLinecap="round"
-          fill="none"
-        />
-      </>
-    ),
+    src: 'catalog/scene-pancakes-morning.webp',
+    focus: '50% 40%',
   },
   {
     id: 7,
     caption: 'Lunch',
     day: 'Saturday',
     time: '1:20 PM',
-    place: 'Stengel Beach',
+    place: 'The porch',
     lens: '35 mm',
-    width: 320,
-    height: 320,
+    width: 1024,
+    height: 768,
     span: 2,
-    tall: 128,
-    art: (
-      <>
-        <rect width="320" height="320" fill="#F4EDE2" />
-        <path
-          d="M0 40H320M0 120H320M0 200H320M0 280H320M40 0V320M120 0V320M200 0V320M280 0V320"
-          stroke="#E0573F"
-          strokeWidth="36"
-          opacity="0.42"
-        />
-        <circle cx="122" cy="138" r="84" fill="#FFFFFF" />
-        <circle cx="122" cy="138" r="64" fill="none" stroke="#D9E0E3" strokeWidth="3" />
-        <path
-          d="M74 124L150 88L172 134L96 172Z"
-          fill="#E5AC5F"
-          stroke="#E5AC5F"
-          strokeWidth="12"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M78 142L166 100M88 160L176 120"
-          stroke="#6FA24C"
-          strokeWidth="9"
-          strokeLinecap="round"
-        />
-        <path d="M84 152L172 110" stroke="#E2503A" strokeWidth="7" strokeLinecap="round" />
-        <circle cx="246" cy="226" r="42" fill="#F7CD3D" />
-        <circle cx="246" cy="226" r="33" fill="#FCE588" />
-        <path
-          d="M246 196V256M216 226H276M225 205L267 247M267 205L225 247"
-          stroke="#F7CD3D"
-          strokeWidth="5"
-        />
-        <rect x="220" y="32" width="52" height="96" rx="20" fill="#2F8F86" />
-        <rect x="234" y="16" width="24" height="26" rx="6" fill="#236E67" />
-        <rect x="220" y="66" width="52" height="32" fill="#F4EDE2" />
-        <circle cx="104" cy="268" r="20" fill="#C93B34" />
-        <circle cx="142" cy="282" r="20" fill="#DD5148" />
-        <path
-          d="M104 250C110 236 124 230 134 232M142 263C142 250 138 238 134 232"
-          stroke="#4E7A3A"
-          strokeWidth="4"
-          fill="none"
-        />
-      </>
-    ),
+    tall: 130,
+    src: 'catalog/shop-healthy-bowl.webp',
+    focus: '50% 50%',
   },
   {
     id: 8,
-    caption: 'They wanted lunch too',
+    caption: 'He wanted lunch too',
     day: 'Saturday',
     time: '1:32 PM',
-    place: 'Stengel Beach',
+    place: 'The meadow',
     lens: '85 mm',
-    width: 320,
-    height: 320,
+    width: 1024,
+    height: 768,
     span: 2,
-    tall: 128,
-    art: (
-      <>
-        <rect width="320" height="320" fill="#4F9CCB" />
-        <rect y="238" width="320" height="82" fill="#2C6C97" />
-        <path d="M0 238H320" stroke="#8CC4E3" strokeWidth="6" />
-        <Gull x={120} y={104} size={2.7} />
-        <Gull x={234} y={170} size={1.7} />
-        <Gull x={246} y={62} size={1.1} />
-        <Gull x={66} y={196} size={1.2} />
-        <path d="M118 112L122 122L127 113Z" fill="#F5A63C" />
-        <path
-          d="M30 268H98M178 284H262M120 300H160"
-          stroke="#5C9CC2"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-      </>
-    ),
+    tall: 130,
+    src: 'catalog/scene-golden-puppy.webp',
+    focus: '52% 50%',
   },
   {
     id: 9,
     caption: 'The long way back',
     day: 'Saturday',
     time: '7:48 PM',
-    place: 'Bluff Trail',
+    place: 'Shell Beach',
     lens: '50 mm',
-    width: 300,
-    height: 400,
+    width: 1024,
+    height: 768,
     span: 2,
-    tall: 128,
-    art: (
-      <>
-        <rect width="300" height="400" fill="#F7D79A" />
-        <circle cx="196" cy="150" r="54" fill="#FFF6D8" />
-        <path d="M0 214H300V270H0Z" fill="#8CB2B4" />
-        <path d="M0 250C80 226 190 262 300 232V400H0Z" fill="#C39A4E" />
-        <path
-          d="M138 400C146 340 190 310 176 276C170 258 184 250 196 244L206 246C200 260 216 268 218 288C222 324 206 350 214 400Z"
-          fill="#F0D7A2"
-        />
-        <g stroke="#8C6426" strokeWidth="5" strokeLinecap="round" fill="none">
-          <path d="M20 400C22 330 14 280 34 226M46 400C44 340 60 300 50 246M76 400C78 350 68 320 88 280M108 400C106 360 118 340 112 306M246 400C248 340 238 300 258 250M274 400C270 330 288 290 280 228M294 400C296 350 290 320 298 290" />
-        </g>
-        <g fill="#6F4C18">
-          <path d="M34 226c-10-14-6-34 4-44c8 14 6 32-4 44ZM50 246c-10-12-8-30 0-40c8 12 8 28 0 40ZM88 280c-8-12-4-28 5-36c6 12 4 26-5 36ZM258 250c-8-14-4-30 5-40c6 14 4 30-5 40ZM280 228c-10-14-8-32 0-42c9 12 9 30 0 42Z" />
-        </g>
-      </>
-    ),
+    tall: 130,
+    src: 'catalog/smb-portrait-couple.webp',
+    focus: '53% 60%',
   },
   {
     id: 10,
-    caption: 'One more log',
+    caption: 'Stayed up for this',
     day: 'Saturday',
-    time: '10:26 PM',
-    place: 'Walk-On Beach',
-    lens: '35 mm',
-    width: 400,
-    height: 300,
+    time: '11:26 PM',
+    place: 'Lake Sonoma',
+    lens: '14 mm',
+    width: 1280,
+    height: 720,
     span: 6,
-    tall: 236,
-    art: (
-      <>
-        <rect width="400" height="300" fill="#131B3A" />
-        {STARS.map(([x, y], i) => (
-          <circle key={i} cx={x * 1.34} cy={y * 0.72} r={i % 4 === 0 ? 2.4 : 1.4} fill="#DCE4FF" />
-        ))}
-        <path d="M0 168H400V200H0Z" fill="#20305C" />
-        <path d="M0 194C120 184 280 200 400 188V300H0Z" fill="#3A2C38" />
-        <ellipse cx="200" cy="244" rx="150" ry="36" fill="#F08A3C" opacity="0.26" />
-        <ellipse cx="200" cy="246" rx="92" ry="22" fill="#F7A84C" opacity="0.35" />
-        <path
-          d="M200 124C214 152 246 172 240 212C236 236 220 246 200 246C180 246 160 236 160 210C160 188 178 180 180 160C190 168 194 176 194 184C202 166 204 146 200 124Z"
-          fill="#F0642F"
-        />
-        <path
-          d="M202 168C210 186 226 196 222 220C220 236 212 244 200 244C188 244 178 236 178 220C178 206 188 202 190 190C196 196 198 200 198 206C202 194 204 182 202 168Z"
-          fill="#FBC04F"
-        />
-        <path
-          d="M150 256L246 236M154 236L252 258"
-          stroke="#5F3B27"
-          strokeWidth="13"
-          strokeLinecap="round"
-        />
-        <g fill="#0B1024">
-          <path d="M66 262C60 230 70 206 92 206C114 206 122 230 118 262Z" />
-          <circle cx="92" cy="190" r="16" />
-          <path d="M288 262C282 226 294 200 316 200C340 200 348 228 342 262Z" />
-          <circle cx="316" cy="184" r="16" />
-        </g>
-        <path
-          d="M112 216C116 226 118 240 118 254M106 182C108 186 108 192 106 198M294 214C290 224 288 240 288 254M302 176C300 182 300 188 302 193"
-          stroke="#F29A4A"
-          strokeWidth="4"
-          strokeLinecap="round"
-          fill="none"
-        />
-        <circle cx="232" cy="120" r="2.500" fill="#FBC04F" />
-        <circle cx="178" cy="104" r="2" fill="#F0642F" />
-        <circle cx="216" cy="88" r="2" fill="#FBC04F" />
-      </>
-    ),
+    tall: 220,
+    src: 'catalog/shop-night-sky.webp',
+    focus: '50% 30%',
   },
   {
     id: 11,
-    caption: 'Point Arena',
+    caption: 'From the farm stand',
     day: 'Sunday',
     time: '9:10 AM',
-    place: 'Point Arena Light',
+    place: 'Highway 1, Gualala',
     lens: '50 mm',
-    width: 300,
-    height: 400,
+    width: 1024,
+    height: 768,
     span: 3,
-    tall: 232,
-    art: (
-      <>
-        <rect width="300" height="400" fill="#BFE0EA" />
-        <path
-          d="M20 90H100M40 110H140M196 150H280M210 60H270"
-          stroke="#EAF6F9"
-          strokeWidth="14"
-          strokeLinecap="round"
-        />
-        <rect y="268" width="300" height="132" fill="#3B88A4" />
-        <path d="M30 288H120M10 306H86" stroke="#72B2C8" strokeWidth="6" strokeLinecap="round" />
-        <path d="M130 300L140 116H176L186 300Z" fill="#FBF8F1" />
-        <path d="M160 116H176L186 300H164Z" fill="#DDD8CC" />
-        <rect x="130" y="104" width="56" height="12" rx="3" fill="#2F3A40" />
-        <rect x="141" y="74" width="34" height="30" fill="#FFE39A" />
-        <path d="M141 74V104M152 74V104M164 74V104M175 74V104" stroke="#2F3A40" strokeWidth="3" />
-        <path d="M136 74L158 52L180 74Z" fill="#C6452F" />
-        <path d="M158 52V40" stroke="#2F3A40" strokeWidth="4" strokeLinecap="round" />
-        <rect x="150" y="146" width="12" height="20" rx="6" fill="#2F3A40" />
-        <rect x="150" y="206" width="12" height="20" rx="6" fill="#2F3A40" />
-        <path d="M194 302V262L226 240L260 262V302Z" fill="#FBF8F1" />
-        <path
-          d="M188 264L226 238L266 264"
-          fill="none"
-          stroke="#C6452F"
-          strokeWidth="9"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        <rect x="218" y="272" width="16" height="30" fill="#2F3A40" />
-        <path d="M60 330C100 296 220 292 300 300V400H40C40 370 44 346 60 330Z" fill="#7FA459" />
-        <path d="M60 330C44 346 40 370 40 400H112C100 372 96 344 104 312Z" fill="#8A7056" />
-      </>
-    ),
+    tall: 200,
+    src: 'catalog/smb-plants-bouquet.webp',
+    focus: '46% 50%',
   },
   {
     id: 12,
-    caption: 'Home through the redwoods',
+    caption: 'Noor turns thirty',
     day: 'Sunday',
     time: '3:35 PM',
-    place: 'Skaggs Springs Road',
-    lens: '24 mm',
-    width: 300,
-    height: 400,
+    place: 'The cabin',
+    lens: '50 mm',
+    width: 960,
+    height: 960,
     span: 3,
-    tall: 232,
-    art: (
-      <>
-        <rect width="300" height="400" fill="#DCE9A6" />
-        <path d="M120 0L40 400H130L170 0ZM210 0L200 400H262L240 0Z" fill="#F6F7CF" opacity="0.8" />
-        <path d="M150 0h16l4 300h-22ZM204 0h14l6 290h-22ZM96 0h12l2 280h-18Z" fill="#8FA36A" />
-        <path d="M0 292C80 276 220 276 300 290V400H0Z" fill="#6D8F4C" />
-        <path d="M150 284L168 284L236 400H76Z" fill="#6E655C" />
-        <path
-          d="M159 292V302M159 316V332M158 350V376"
-          stroke="#F8D36B"
-          strokeWidth="4"
-          strokeLinecap="round"
-        />
-        <path d="M22 0H70L82 400H4Z" fill="#8A4A30" />
-        <path d="M34 0L30 400M50 0L56 400" stroke="#6C3621" strokeWidth="5" />
-        <path d="M242 0H288L300 400H226Z" fill="#7B4029" />
-        <path d="M256 0L250 400M272 0L278 400" stroke="#5E2E1B" strokeWidth="5" />
-        <path
-          d="M0 0H300V40C262 66 238 40 204 58C170 76 150 46 116 60C80 76 52 48 0 70Z"
-          fill="#3F6A3A"
-        />
-        <path
-          d="M0 400V360C20 342 40 350 52 362C70 350 92 366 92 400ZM216 400C214 370 232 356 250 362C264 346 286 346 300 358V400Z"
-          fill="#33592F"
-        />
-      </>
-    ),
+    tall: 200,
+    src: 'smb/smb-omnichannel-cake.webp',
+    focus: '50% 50%',
   },
 ];
 
@@ -639,16 +256,16 @@ const DAYS = [
   {name: 'Sunday', date: 'July 5'},
 ] as const;
 
-/** Fills its box the way a photo does, cropping what doesn’t fit. */
-function Picture({photo}: {photo: Photo}) {
+/** Fills its box, cropping what doesn’t fit. At its own shape nothing is cropped. */
+function Picture({shot}: {shot: Photo}) {
   return (
-    <svg
-      viewBox={`0 0 ${photo.width} ${photo.height}`}
-      preserveAspectRatio="xMidYMid slice"
-      aria-hidden="true"
-      {...stylex.props(s.picture)}>
-      {photo.art}
-    </svg>
+    <img
+      src={photo(shot.src)}
+      alt=""
+      draggable={false}
+      {...stylex.props(s.picture)}
+      style={{objectPosition: shot.focus}}
+    />
   );
 }
 
@@ -1002,7 +619,7 @@ function Viewer({
                       ? `translate(${view.x + pull.x}px, ${view.y + pull.y}px) scale(${view.zoom * shrink})`
                       : undefined,
                   }}>
-                  <Picture photo={each} />
+                  <Picture shot={each} />
                 </div>
               );
             })}
@@ -1013,7 +630,7 @@ function Viewer({
             ref={flyer}
             {...stylex.props(v.flyer)}
             style={{left: from.x, top: from.y, width: from.width, height: from.height}}>
-            <Picture photo={photo} />
+            <Picture shot={photo} />
           </div>
         )}
       </div>
@@ -1104,7 +721,7 @@ function Viewer({
                 aria-current={i === index ? 'true' : undefined}
                 onClick={() => go(i)}
                 {...stylex.props(shell.tap, v.thumb, i === index && v.thumbOn)}>
-                <Picture photo={each} />
+                <Picture shot={each} />
               </button>
             ))}
           </div>
@@ -1213,7 +830,14 @@ const shell = stylex.create({
 });
 
 const s = stylex.create({
-  picture: {display: 'block', width: '100%', height: '100%', pointerEvents: 'none'},
+  picture: {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  },
   album: {paddingInline: 0},
   top: {
     display: 'flex',
@@ -1246,7 +870,7 @@ const s = stylex.create({
   },
   grid: {display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '3px'},
   tile: {position: 'relative', display: 'block', overflow: 'hidden', outlineOffset: '-4px'},
-  // Out of the flow, so the drawing never decides how tall its row is.
+  // Out of the flow, so the photo never decides how tall its row is.
   crop: {position: 'absolute', inset: 0},
   away: {visibility: 'hidden'},
   heart: {
@@ -1485,7 +1109,7 @@ export default function MobilePhotoGestureViewer() {
                           aspectRatio: isLikedOnly ? `${photo.width} / ${photo.height}` : undefined,
                         }}>
                         <span {...stylex.props(s.crop)}>
-                          <Picture photo={photo} />
+                          <Picture shot={photo} />
                         </span>
                         {liked.includes(photo.id) && (
                           <span {...stylex.props(s.heart)}>

@@ -19,7 +19,8 @@
  *
  * Container policy: one tinted panel for the chosen thing, rows for the rest.
  *
- * Fixture policy: nine fixed things. Prices are worked out from a seed.
+ * Fixture policy: nine fixed things with local photos. Prices are worked
+ * out from a seed.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
@@ -32,7 +33,7 @@ import {BellRingIcon, CheckIcon, PlusIcon, XIcon} from 'lucide-react';
 
 // ============= THINGS =============
 
-type Art = 'lamp' | 'kettle' | 'shelf' | 'headphones' | 'chair' | 'boots' | 'tent' | 'keyboard' | 'pan' | 'throw' | 'moka';
+type Art = 'lamp' | 'pourover' | 'watch' | 'headphones' | 'chair' | 'boots' | 'backpack' | 'keyboard' | 'pan' | 'overshirt' | 'jacket';
 
 interface Thing {
   id: Art;
@@ -46,21 +47,50 @@ interface Thing {
 }
 
 const THINGS: Thing[] = [
-  {id: 'lamp', name: 'Arc floor lamp', shop: 'Homeroom', price: 149, usual: 182, target: 160, seed: 3},
-  {id: 'kettle', name: 'Gooseneck kettle', shop: 'Pourly', price: 84, usual: 104, target: 85, seed: 11},
-  {id: 'shelf', name: 'Walnut desk shelf', shop: 'Grain & Co', price: 139, usual: 165, target: 125, seed: 5},
-  {id: 'keyboard', name: 'Low keyboard', shop: 'Keyhole', price: 129, usual: 149, target: 119, seed: 8},
+  {id: 'lamp', name: 'Pleated table lamp', shop: 'Homeroom', price: 149, usual: 182, target: 160, seed: 3},
+  {id: 'pourover', name: 'Pour-over set', shop: 'Pourly', price: 84, usual: 104, target: 85, seed: 11},
+  {id: 'watch', name: 'Field watch', shop: 'Outpost', price: 139, usual: 165, target: 125, seed: 5},
+  {id: 'keyboard', name: 'Custom keyboard', shop: 'Keyhole', price: 129, usual: 149, target: 119, seed: 8},
   {id: 'pan', name: 'Cast iron pan', shop: 'Pourly', price: 62, usual: 75, target: 55, seed: 14},
   {id: 'chair', name: 'Reading chair', shop: 'Homeroom', price: 612, usual: 690, target: 540, seed: 2},
-  {id: 'tent', name: 'Two person tent', shop: 'Outpost', price: 289, usual: 340, target: 245, seed: 9},
+  {id: 'backpack', name: 'Canvas backpack', shop: 'Outpost', price: 148, usual: 176, target: 122, seed: 9},
   {id: 'boots', name: 'Leather boots', shop: 'Outpost', price: 178, usual: 210, target: 150, seed: 6},
   {id: 'headphones', name: 'Quiet headphones', shop: 'Keyhole', price: 248, usual: 299, target: 199, seed: 12},
 ];
 
 const FOUND: Thing[] = [
-  {id: 'throw', name: 'Wool throw', shop: 'Homeroom', price: 98, usual: 120, target: 85, seed: 4},
-  {id: 'moka', name: 'Stovetop moka pot', shop: 'Pourly', price: 44, usual: 48, target: 38, seed: 7},
+  {id: 'overshirt', name: 'Wool overshirt', shop: 'Outpost', price: 158, usual: 190, target: 135, seed: 4},
+  {id: 'jacket', name: 'Chore jacket', shop: 'Homeroom', price: 118, usual: 140, target: 98, seed: 7},
 ];
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+/**
+ * Places a 4:3 photo inside a square frame: `cx` and `cy` say what to center on,
+ * `zoom` how close to stand. It never shows past the edge of the photo.
+ */
+function crop(cx: number, cy: number, zoom: number): CSSProperties {
+  const width = (zoom * 4) / 3;
+  const left = Math.min(0, Math.max(1 - width, 0.5 - cx * width));
+  const top = Math.min(0, Math.max(1 - zoom, 0.5 - cy * zoom));
+  return {position: 'absolute', left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${zoom * 100}%`, maxWidth: 'none', objectFit: 'cover'};
+}
+
+const PHOTOS: Record<Art, {src: string; frame: CSSProperties}> = {
+  lamp: {src: photo('catalog/ecom-lamp-ceramic.webp'), frame: crop(0.65, 0.47, 1.2)},
+  pourover: {src: photo('catalog/ecom-pourover.webp'), frame: crop(0.55, 0.62, 1.12)},
+  watch: {src: photo('catalog/ecom-fieldwatch.webp'), frame: crop(0.46, 0.48, 1.12)},
+  keyboard: {src: photo('catalog/ecom-keyboard.webp'), frame: crop(0.62, 0.45, 1.25)},
+  pan: {src: photo('catalog/shop-cast-iron-pan.webp'), frame: crop(0.3, 0.62, 1.25)},
+  chair: {src: photo('catalog/ecom-chair-nordic.webp'), frame: crop(0.46, 0.68, 1.45)},
+  backpack: {src: photo('catalog/ecom-backpack.webp'), frame: crop(0.48, 0.5, 1.18)},
+  boots: {src: photo('catalog/shop-leather-boots.webp'), frame: crop(0.52, 0.53, 1.18)},
+  headphones: {src: photo('catalog/shop-headphones.webp'), frame: crop(0.5, 0.5, 1.05)},
+  overshirt: {src: photo('catalog/shop-wool-overshirt.webp'), frame: crop(0.45, 0.49, 1.08)},
+  jacket: {src: photo('catalog/ecom-jacket.webp'), frame: crop(0.28, 0.51, 1.34)},
+};
 
 const DAYS = 90;
 
@@ -107,7 +137,7 @@ const TOKENS = {
 
 export default function MobilePriceDropWatchlistTemplate() {
   const [things, setThings] = useState(THINGS);
-  const [chosen, setChosen] = useState<Art>('shelf');
+  const [chosen, setChosen] = useState<Art>('watch');
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   useEffect(() => {
@@ -136,7 +166,7 @@ export default function MobilePriceDropWatchlistTemplate() {
     return (
       <li key={t.id}>
         <button type="button" aria-current={t.id === thing?.id ? 'true' : undefined} {...stylex.props(styles.row, t.id === thing?.id && styles.rowOn)} onClick={() => setChosen(t.id)}>
-          <span {...stylex.props(styles.tray)}><ThingArt art={t.id} size={52} /></span>
+          <span {...stylex.props(styles.tray)}><ThingPhoto art={t.id} size={54} /></span>
           <span {...stylex.props(styles.rowText)}>
             <span {...stylex.props(styles.name)}>{t.name}</span>
             <span {...stylex.props(styles.sub, gap <= 0 && styles.good)}>{gap <= 0 ? `$${t.usual - t.price} off` : `$${gap} to go`}</span>
@@ -160,7 +190,7 @@ export default function MobilePriceDropWatchlistTemplate() {
           {thing ? (
             <>
               <div {...stylex.props(styles.lead)}>
-                <ThingArt art={thing.id} size={92} />
+                <ThingPhoto art={thing.id} size={104} />
                 <div {...stylex.props(styles.leadText)}>
                   <h2 {...stylex.props(styles.leadName)}>{thing.name}</h2>
                   <p {...stylex.props(styles.leadPrice)}>${thing.price}<span {...stylex.props(styles.leadShop)}>at {thing.shop}</span></p>
@@ -208,7 +238,7 @@ export default function MobilePriceDropWatchlistTemplate() {
               const has = things.some(t => t.id === f.id);
               return (
                 <li key={f.id} {...stylex.props(styles.found)}>
-                  <span {...stylex.props(styles.tray)}><ThingArt art={f.id} size={64} /></span>
+                  <span {...stylex.props(styles.tray)}><ThingPhoto art={f.id} size={64} /></span>
                   <span {...stylex.props(styles.rowText)}>
                     <span {...stylex.props(styles.name)}>{f.name}</span>
                     <span {...stylex.props(styles.sub)}>${f.price} at {f.shop}</span>
@@ -300,21 +330,13 @@ function Mark({big = false}: {big?: boolean}) {
   );
 }
 
-function ThingArt({art, size}: {art: Art; size: number}) {
+/** The name is always written beside it, so the photo stays silent. */
+function ThingPhoto({art, size}: {art: Art; size: number}) {
+  const {src, frame} = PHOTOS[art];
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" {...stylex.props(styles.block)}>
-      {art === 'lamp' ? <><path d="M12 56h16v3H12z" fill="#8B95A0" /><path d="M19 57V26Q19 8 36 8q12 0 12 11" fill="none" stroke="#8B95A0" strokeWidth="3" /><path d="M36 32q0-14 12-14t12 14z" fill="#E08A35" /><path d="M42 33h12q-1 5-6 5t-6-5z" fill="#FFE49A" /></> : null}
-      {art === 'kettle' ? <><path d="M20 24h24l5 30q0 3-3 3H18q-3 0-3-3z" fill="#47535F" /><path d="M20 24h24l1 6H19z" fill="#5D6B79" /><path d="M46 46q9 0 9-14 0-8 7-10" fill="none" stroke="#47535F" strokeWidth="4" strokeLinecap="round" /><path d="M16 46Q3 44 5 29t15-9" fill="none" stroke="#A6673B" strokeWidth="5" strokeLinecap="round" /><path d="M22 20h20v4H22z" fill="#6D7C8A" /><circle cx="32" cy="16" r="4" fill="#A6673B" /></> : null}
-      {art === 'shelf' ? <><path d="M4 26h56v7H4z" fill="#8A5631" /><path d="M4 31h56v2H4z" fill="#6B3F21" /><path d="M9 33h6v20H9zM49 33h6v20h-6z" fill="#6B3F21" /><path d="M20 12h6v14h-6zM27 9h5v17h-5z" fill="#4D6A85" /><path d="M33 14l5-1.500L42 26h-5.500z" fill="#D9A441" /><path d="M47 18h9l-1.500 8h-6z" fill="#C2683C" /><path d="M51.500 18q-6-4-4-10 4 3 4 10 1-8 6-9 0 7-6 9z" fill="#4F8A53" /><path d="M21 44h22v9H21z" fill="#D3D9DE" /></> : null}
-      {art === 'headphones' ? <><path d="M12 40V32q0-20 20-20t20 20v8" fill="none" stroke="#3F4852" strokeWidth="5" /><rect x="6" y="34" width="14" height="22" rx="7" fill="#C9B79C" /><rect x="44" y="34" width="14" height="22" rx="7" fill="#C9B79C" /><rect x="16" y="36" width="6" height="18" rx="3" fill="#3F4852" /><rect x="42" y="36" width="6" height="18" rx="3" fill="#3F4852" /></> : null}
-      {art === 'chair' ? <><path d="M16 50 12 60M48 50l4 10" stroke="#7A4B2A" strokeWidth="4" strokeLinecap="round" /><path d="M18 8q14-5 28 0l2 30H16z" fill="#4E7A68" /><rect x="8" y="26" width="11" height="26" rx="5.500" fill="#3D6455" /><rect x="45" y="26" width="11" height="26" rx="5.500" fill="#3D6455" /><rect x="16" y="35" width="32" height="15" rx="5" fill="#5F907C" /></> : null}
-      {art === 'boots' ? <><path d="M22 8h18v26q14 3 17 12v6H22z" fill="#7B4420" /><path d="M22 52h36v6H20v-6z" fill="#2F2620" /><path d="M22 8h18v6H22z" fill="#9B5C31" /><path d="M32 18h10M32 24h10M33 30h11" stroke="#F0D8A8" strokeWidth="2.200" strokeLinecap="round" /><path d="M18 14q-8 0-8-6h9z" fill="#5B3014" /></> : null}
-      {art === 'tent' ? <><path d="M30 12 4 54h56z" fill="#E0A129" /><path d="M30 12 60 54H36z" fill="#B97A14" /><path d="M30 12 20 54h17z" fill="#33424F" /><path d="M30 12q-3 24-10 42l-6-2q12-18 16-40z" fill="#F5C65B" /><path d="M2 54h60" stroke="#5B8154" strokeWidth="3" strokeLinecap="round" /></> : null}
-      {art === 'keyboard' ? <><rect x="3" y="20" width="58" height="27" rx="5" fill="#3B4550" /><g fill="#DCE2E7">{[0, 1, 2].map(r => [0, 1, 2, 3, 4, 5, 6].map(c => <rect key={`${r}${c}`} x={7 + c * 7.300} y={24 + r * 6.500} width="5.700" height="5" rx="1.200" fill={r === 0 && c === 0 ? '#E5722F' : undefined} />))}</g></> : null}
-      {art === 'pan' ? <><path d="M40 40 60 56" stroke="#59636D" strokeWidth="7" strokeLinecap="round" /><circle cx="27" cy="28" r="22" fill="#59636D" /><circle cx="27" cy="28" r="17" fill="#39424B" /><path d="M20 28q2-9 10-7t6 9-9 7-7-9z" fill="#fff" /><circle cx="28" cy="28" r="4.500" fill="#F3B52E" /></> : null}
-      {art === 'throw' ? <><path d="M10 14q22-8 44 0v30q-22-8-44 0z" fill="#B4513E" /><path d="M10 22q22-8 44 0v5q-22-8-44 0zM10 34q22-8 44 0v3q-22-8-44 0z" fill="#F2DDBE" /><path d="M12 44v9M20 42v9M28 41v9M36 41v9M44 42v9M52 44v9" stroke="#B4513E" strokeWidth="2.500" strokeLinecap="round" /></> : null}
-      {art === 'moka' ? <><path d="M20 34h24l5 22H15z" fill="#9BA6B0" /><path d="M22 34h20l-3-6H25z" fill="#6D7983" /><path d="M18 10h26l-5 18H25z" fill="#B7C1C9" /><path d="M18 10l-6 5 8 2z" fill="#B7C1C9" /><path d="M43 14h10v16l-5 2V20h-6z" fill="#2C3238" /><path d="M26 6h10v4H26z" fill="#2C3238" /></> : null}
-    </svg>
+    <span {...stylex.props(styles.photo)} style={{width: size, height: size, borderRadius: Math.round(size * 0.24)}}>
+      <img src={src} alt="" style={frame} />
+    </span>
   );
 }
 
@@ -328,6 +350,7 @@ const styles = stylex.create({
   sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
   list: {margin: 0, padding: 0, listStyleType: 'none'},
   block: {display: 'block', flexShrink: 0},
+  photo: {position: 'relative', display: 'block', flexShrink: 0, overflow: 'hidden', backgroundColor: 'var(--color-background-muted)'},
   sheet: {display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', paddingBottom: '8px'},
   empty: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', paddingInline: '36px', paddingTop: '56px', textAlign: 'center'},
   emptyText: {margin: 0, fontSize: '16px', lineHeight: '23px', color: 'var(--color-text-secondary)'},

@@ -19,6 +19,9 @@
  * - <900px: one column, receipt under the reader.
  * - <480px: the reader's body goes away and the screen fills the phone.
  *
+ * The tip screen opens on a photo of the counter, and the same photo says thank
+ * you at the end.
+ *
  * Color: cream hardware and ink. The one color is the bakery's own terracotta.
  *
  * Fixture policy: order 142 at Marlow Bakery, Saturday, July 18, 2026. The only
@@ -39,7 +42,7 @@ import {ArrowLeftIcon, CheckIcon, DeleteIcon, MinusIcon, PlusIcon} from 'lucide-
 
 const ITEMS = [
   {name: 'Flat white', count: 2, cents: 1050},
-  {name: 'Almond croissant', count: 1, cents: 500},
+  {name: 'Pain au chocolat', count: 1, cents: 500},
   {name: 'Cardamom bun', count: 1, cents: 600},
 ];
 const TAX = 190;
@@ -51,6 +54,12 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'back'];
 
 type Choice = number | 'custom' | 'none' | null;
 type Step = 'tip' | 'custom' | 'card' | 'reading' | 'receipt' | 'email' | 'done';
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+const CAFE = photo('catalog/shop-artisan-cafe.webp');
 
 function money(cents: number): string {
   return `$${Math.floor(cents / 100).toLocaleString('en-US')}.${String(cents % 100).padStart(2, '0')}`;
@@ -188,6 +197,25 @@ const s = stylex.create({
     minHeight: 40,
   },
   shop: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, lineHeight: '24px', fontWeight: 680},
+  hero: {
+    position: 'relative',
+    flexShrink: 0,
+    height: {default: 184, [PHONE]: 216},
+    marginInline: -22,
+    marginBlockStart: -22,
+    overflow: 'hidden',
+    borderStartStartRadius: {default: 21, [PHONE]: 0},
+    borderStartEndRadius: {default: 21, [PHONE]: 0},
+  },
+  heroPhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 78%'},
+  heroShade: {
+    position: 'absolute',
+    inset: 0,
+    backgroundImage: 'linear-gradient(rgba(28, 18, 10, 0.82), rgba(28, 18, 10, 0.62) 34%, rgba(28, 18, 10, 0) 62%)',
+  },
+  heroName: {position: 'absolute', insetInlineStart: 22, insetBlockStart: 18, color: '#FFFBF3'},
+  h1Tip: {marginBlockStart: 16, fontSize: 36, lineHeight: '42px'},
+  thanksPhoto: {display: 'block', width: '100%', aspectRatio: '4 / 3', borderRadius: 24, objectFit: 'cover'},
   round: {width: 44, height: 44, borderRadius: 999, marginInlineStart: -8},
 
   // ---- tip ----
@@ -212,7 +240,7 @@ const s = stylex.create({
     display: 'grid',
     gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
     gap: 10,
-    marginBlockStart: 24,
+    marginBlockStart: 18,
   },
   tile: {
     gridColumnEnd: 'span 2',
@@ -221,7 +249,7 @@ const s = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    minHeight: 150,
+    minHeight: {default: 112, [PHONE]: 128},
     paddingInline: 4,
     borderWidth: 0,
     borderRadius: 22,
@@ -235,7 +263,7 @@ const s = stylex.create({
     outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
     outlineOffset: 3,
   },
-  tileHalf: {gridColumnEnd: 'span 3', minHeight: 76},
+  tileHalf: {gridColumnEnd: 'span 3', minHeight: 64},
   tileOn: {
     backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'},
     color: 'var(--color-on-accent)',
@@ -441,9 +469,9 @@ const s = stylex.create({
 
 // ============= PIECES =============
 
-function BakeryMark({size, isOnPaper = false}: {size: number; isOnPaper?: boolean}) {
-  const ink = isOnPaper ? '#B5482A' : 'var(--cp-brand)';
-  const gap = isOnPaper ? 'var(--cp-paper)' : 'var(--color-background-surface)';
+function BakeryMark({size, on = 'screen'}: {size: number; on?: 'screen' | 'paper' | 'photo'}) {
+  const ink = on === 'paper' ? '#B5482A' : on === 'photo' ? '#FFFBF3' : 'var(--cp-brand)';
+  const gap = on === 'paper' ? 'var(--cp-paper)' : on === 'photo' ? '#33241A' : 'var(--color-background-surface)';
   return (
     <svg viewBox="0 0 40 28" width={size} height={size * 0.7} aria-hidden="true">
       <path d="M2 21C3 9 11 2 20 2s17 7 18 19c.2 3-3 5-6 3-3-1.8-7-3-12-3s-9 1.2-12 3c-3 2-6.2 0-6-3Z" fill={ink} />
@@ -481,7 +509,7 @@ function Receipt({tip, people, paid, isPrinting}: ReceiptProps) {
   return (
     <aside aria-label="Receipt" {...stylex.props(s.paper, isPrinting && s.printing)}>
       <div {...stylex.props(s.paperTop)}>
-        <BakeryMark size={44} isOnPaper />
+        <BakeryMark size={44} on="paper" />
         <span {...stylex.props(s.paperName)}>Marlow Bakery</span>
         <span {...stylex.props(s.paperQuiet)}>Order 142, July 18, 9:24 AM</span>
       </div>
@@ -595,8 +623,15 @@ export default function TippingTerminalScreen() {
   if (step === 'tip') {
     view = (
       <>
-        <div {...stylex.props(s.top)}>{shopName}</div>
-        <h1 {...stylex.props(s.h1)}>Add a tip?</h1>
+        <div {...stylex.props(s.hero)}>
+          <img src={CAFE} alt="A flat white and a pain au chocolat on the bakery counter" {...stylex.props(s.heroPhoto)} />
+          <span aria-hidden="true" {...stylex.props(s.heroShade)} />
+          <span {...stylex.props(s.shop, s.heroName)}>
+            <BakeryMark size={34} on="photo" />
+            Marlow Bakery
+          </span>
+        </div>
+        <h1 {...stylex.props(s.h1, s.h1Tip)}>Add a tip?</h1>
         <p {...stylex.props(s.lead)}>Your order is {money(ORDER)}.</p>
         <div role="group" aria-label="Tip" {...stylex.props(s.tiles)}>
           {RATES.map(rate => {
@@ -792,7 +827,7 @@ export default function TippingTerminalScreen() {
     view = (
       <>
         <div {...stylex.props(s.center)}>
-          <BakeryMark size={120} />
+          <img src={CAFE} alt="A flat white and a pain au chocolat on the bakery counter" {...stylex.props(s.thanksPhoto)} />
           <h1 {...stylex.props(s.h1)}>Thank you</h1>
           <p {...stylex.props(s.lead)}>{thanks}</p>
         </div>

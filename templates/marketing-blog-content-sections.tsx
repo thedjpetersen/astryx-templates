@@ -11,8 +11,8 @@
  * story, a night panorama with a pull quote, the letter sign-up, footer.
  * Stories open in a reading Drawer.
  *
- * Every story is illustrated by the view from its own train. The views are
- * drawn from a few repeating layers that slide at different speeds. In the
+ * Every story opens on one photograph from its own journey, seen through a
+ * carriage window and drifting slowly past. In the
  * reader the contents list is a line: headings are stops, and the train moves
  * along it as you read.
  *
@@ -24,8 +24,8 @@
  *
  * Container policy: windows and rows. The only boxed thing is the ticket.
  *
- * Fixture policy: eight fixed stories with full text and drawn views. No
- * clocks, randomness, or network images.
+ * Fixture policy: eight fixed stories with full text and local photographs.
+ * No clocks, randomness, or network images.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type RefObject} from 'react';
@@ -43,8 +43,11 @@ import {ArrowRightIcon, BookmarkIcon, SearchIcon, XIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
-type ViewId = 'fjord' | 'prairie' | 'night' | 'vines' | 'city' | 'snow' | 'desert' | 'coast';
 type Section = 'Journeys' | 'Food' | 'People' | 'How to';
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 interface Stop {
   title: string;
@@ -57,7 +60,10 @@ interface Story {
   section: Section;
   writer: string;
   minutes: number;
-  view: ViewId;
+  image: string;
+  alt: string;
+  /** What to keep when the window is narrower than the photograph. */
+  focus: string;
   stops: Stop[];
 }
 
@@ -69,7 +75,9 @@ const STORIES: Story[] = [
     section: 'Journeys',
     writer: 'Ingrid Solheim',
     minutes: 9,
-    view: 'fjord',
+    image: photo('catalog/media-river-forest.webp'),
+    alt: 'A clear river running through mossy forest, with sun coming through the mist',
+    focus: '50% 50%',
     stops: [
       {title: 'Leaving', text: ['The seven o’clock train out of Trondheim is never full. A man in the next row had brought his own butter. He put it on the windowsill, where it stayed exactly as cold as he wanted until lunch.', 'For the first hour the line keeps to the water, close enough that you lean away from it on the bends.']},
       {title: 'The slow part', text: ['After Mosjøen the valley narrows and the phone signal goes. A few people held theirs up to the glass, then put them away. Somebody began a card game, and by the next stop there were six of them playing it.', 'I had packed two books. I read one page, four times, and gave up on it for the window.']},
@@ -78,16 +86,18 @@ const STORIES: Story[] = [
   },
   {
     id: 'dining',
-    title: 'Soup at eighty miles an hour',
-    lede: 'A cook, a coal stove, and a kitchen that never stops moving.',
+    title: 'Coffee at eighty miles an hour',
+    lede: 'A cook, a black kettle, and a counter that never stops moving.',
     section: 'Food',
     writer: 'Bálint Rácz',
     minutes: 6,
-    view: 'vines',
+    image: photo('catalog/ecom-pourover.webp'),
+    alt: 'A black kettle pouring steaming water over a stoneware filter',
+    focus: '60% 40%',
     stops: [
-      {title: 'The galley', text: ['Zsuzsa’s kitchen is two steps long. She fills pots to a line she has scratched inside each one, because a full pot on the curve before Győr is a pot on the floor.']},
-      {title: 'The rule about soup', text: ['Soup is served in the straight sections only. She knows them by heart, and so do the regulars, who order it late and wait.', 'In eleven years she has spilled it on two people. One of them was the line’s director, and she says that one was the track’s fault.']},
-      {title: 'The last table', text: ['When the train empties she sits down at table four, on the side with the vineyards, and eats what is left. It is always the soup.']},
+      {title: 'The galley', text: ['Zsuzsa’s kitchen is two steps long. She fills the kettle to a line she has scratched inside it, because a full kettle on the curve before Győr is a kettle on the floor.']},
+      {title: 'The rule about pouring', text: ['She pours in the straight sections only. She knows them by heart, and so do the regulars, who order late and wait.', 'In eleven years she has spilled it on two people. One of them was the line’s director, and she says that one was the track’s fault.']},
+      {title: 'The last table', text: ['When the train empties she sits down at table four, on the side with the vineyards, and drinks what is left. It is always cold, and she says it is the best cup of the day.']},
     ],
   },
   {
@@ -97,7 +107,9 @@ const STORIES: Story[] = [
     section: 'People',
     writer: 'Amara Diallo',
     minutes: 11,
-    view: 'night',
+    image: photo('catalog/shop-night-sky.webp'),
+    alt: 'The Milky Way arching over a dark lake',
+    focus: '50% 40%',
     stops: [
       {title: 'After ten', text: ['Emile walks the length of the train every ninety minutes. He can tell from the corridor who is asleep. “You can hear someone trying to sleep,” he says. “It is louder.”']},
       {title: 'Two in the morning', text: ['The quietest hour belongs to people who have decided something. They stand by the door with their bags an hour too soon. He brings them tea and does not ask.', 'Once, a woman handed him her ticket to Nice and got off in Dijon. She wrote to him a year later. He keeps the letter in his jacket.']},
@@ -105,72 +117,79 @@ const STORIES: Story[] = [
     ],
   },
   {
-    id: 'prairie',
-    title: 'Wheat, wheat, wheat, grain elevator',
-    lede: 'Two days across the flat middle, and why you should stay awake for it.',
+    id: 'flowers',
+    title: 'The flower train leaves at four',
+    lede: 'One carriage, nine hundred tulips, and a guard who opens the windows so they do not wilt.',
     section: 'Journeys',
     writer: 'Cole Whitford',
     minutes: 8,
-    view: 'prairie',
+    image: photo('smb/smb-plant-flower-shop.webp'),
+    alt: 'Pots of tulips and ferns crowding a sunlit window',
+    focus: '55% 60%',
     stops: [
-      {title: 'Day one', text: ['People tell you to sleep through this part. By noon I had counted fourteen grain elevators and could tell them apart, the way you can with cousins.']},
-      {title: 'The weather', text: ['You see rain here an hour before it arrives. It stands on the horizon like a wall somebody is building, and then you are inside it, and then it is behind you.']},
-      {title: 'Day two', text: ['On the second morning a hill appeared. The whole carriage stood up.']},
+      {title: 'Four in the morning', text: ['The growers arrive with their headlights off, so as not to wake the village. They load the last carriage by hand, tallest at the back, and nobody has ever written down who stands where.']},
+      {title: 'The slow curve', text: ['Passengers may ride with the flowers if they ask, and if they keep their coats on. I sat on an upturned crate between the ferns and the hyacinths. At every bend the whole carriage leaned over and then thought better of it.']},
+      {title: 'The market', text: ['By seven the carriage is empty and smells better than any room I have slept in. The guard sweeps up the petals and keeps one stem for his cap.']},
     ],
-  },
-  {
-    id: 'sleep',
-    title: 'How to sleep sitting up',
-    lede: 'Pick the right seat, lose the neck pillow, and take your shoes off early.',
+  },  {
+    id: 'wait',
+    title: 'How to miss a train properly',
+    lede: 'Find the window, order the second coffee, and stop looking at the board.',
     section: 'How to',
     writer: 'Mina Okafor',
     minutes: 4,
-    view: 'city',
+    image: photo('catalog/scene-modern-office.webp'),
+    alt: 'An old station hall with tall iron windows, long oak tables and olive trees',
+    focus: '65% 50%',
     stops: [
-      {title: 'Choose the seat', text: ['Middle of the carriage, away from the doors and the wheels. Take the window on the side that will be dark at sunrise.']},
-      {title: 'Build the corner', text: ['A coat folded into the gap between seat and window beats any pillow you can buy at a station. Lean on it with your shoulder, not your head.']},
-      {title: 'Give up properly', text: ['If you are awake after forty minutes, get up and walk to the far end. Come back and start again. Lying still and hoping has never worked for anyone.']},
+      {title: 'Choose the room', text: ['Every good station has a second room that nobody mentions. It has the tall windows and the long tables, and it is always up one flight of stairs.']},
+      {title: 'Sit down once', text: ['Put your bag on the floor and your ticket in your pocket. People who stand near the door have not missed a train yet. They are still chasing it.']},
+      {title: 'Take the next one', text: ['The next one is never as full. I have now missed eleven trains on purpose, and I have liked the company better every time.']},
     ],
-  },
-  {
+  },  {
     id: 'nine',
     title: 'The station with nine passengers',
     lede: 'It has a clock, a stove, and a stationmaster who knows all their birthdays.',
     section: 'People',
     writer: 'Hana Mori',
     minutes: 7,
-    view: 'snow',
+    image: photo('catalog/life-kyoto-travel.webp'),
+    alt: 'A stone street in Kyoto at sunset, under cherry blossom and lit paper lanterns',
+    focus: '50% 60%',
     stops: [
       {title: 'The 7:04', text: ['Nine people take the 7:04, and Mr. Endo lights the stove at six so the room is warm for them. If only eight arrive he looks up the road before he lets the train go.']},
       {title: 'The numbers', text: ['The railway worked out what it costs to keep the station open and sent him the figure. He framed it and hung it by the clock, where the nine of them can read it.']},
-      {title: 'Snow', text: ['In February the line closed for two days. On the third morning all nine were on the platform with shovels.']},
+      {title: 'April', text: ['For one week the blossom comes down over the street to the station, and visitors arrive with cameras. Mr. Endo sells them tickets and tells them, politely, that the 7:04 is full.']},
     ],
   },
   {
-    id: 'desert',
-    title: 'The line that melts at noon',
-    lede: 'In August the rails get too hot to use, so the timetable takes a siesta.',
+    id: 'tide',
+    title: 'The line that waits for the tide',
+    lede: 'Twice a day the sea covers the rails, so the timetable follows the moon.',
     section: 'Journeys',
     writer: 'Yusuf Karaca',
     minutes: 6,
-    view: 'desert',
+    image: photo('catalog/scene-ocean-surf.webp'),
+    alt: 'A green wave breaking at sunrise, with cliffs behind it',
+    focus: '60% 50%',
     stops: [
-      {title: 'Before dawn', text: ['We left at four with the windows open. The stationmaster had painted the rails white, which keeps them a few degrees cooler and makes them look like chalk marks on the sand.']},
-      {title: 'Noon', text: ['At eleven we stopped in the shade of a water tower and did not move for five hours. A family unrolled a carpet between the tracks. I have never been so well fed by a delay.']},
-      {title: 'Evening', text: ['The rails ticked as they cooled. When the ticking stopped, the driver stood up, folded his chair, and we went on.']},
+      {title: 'Low water', text: ['We left at five with the windows open. The rails were still wet, and for the first mile the train threw up a small, neat wave on either side.']},
+      {title: 'High water', text: ['At eleven we stopped on the headland and did not move for four hours. A family unrolled a blanket on the platform. I have never been so well fed by a delay.']},
+      {title: 'The way back', text: ['The stationmaster walks down with a stick and measures. When the mark is dry he waves, the driver folds his chair, and we go on.']},
     ],
-  },
-  {
+  },  {
     id: 'pack',
     title: 'Pack for the platform, not the trip',
     lede: 'One bag you can lift over your head, and five things that earn their place in it.',
     section: 'How to',
     writer: 'Mina Okafor',
     minutes: 5,
-    view: 'coast',
+    image: photo('catalog/media-book-hardcover.webp'),
+    alt: 'A cloth-bound book on a sunlit table, beside glasses and a cup of tea',
+    focus: '40% 50%',
     stops: [
       {title: 'The test', text: ['Pack, then carry the bag up two flights of stairs without stopping. Whatever you were cursing on the second flight stays at home.']},
-      {title: 'The five', text: ['A knife that is legal where you are going. A cloth. A long cable. A mug with a lid. A paper map, because it is the only thing on the list that will start a conversation.']},
+      {title: 'The five', text: ['A knife that is legal where you are going. A cloth. Your second-best glasses. A mug with a lid. One hardback book, because it is the only thing on the list that will start a conversation.']},
       {title: 'The empty third', text: ['Leave a third of the bag empty. You will buy cheese.']},
     ],
   },
@@ -204,9 +223,9 @@ const PHONE = '@media (max-width: 640px)';
 const STACK = '@media (max-width: 959px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const travel = stylex.keyframes({
-  '0%': {transform: 'translateX(0)'},
-  '100%': {transform: 'translateX(-800px)'},
+const drift = stylex.keyframes({
+  '0%': {transform: 'scale(1.1) translateX(3.5%)'},
+  '100%': {transform: 'scale(1.1) translateX(-3.5%)'},
 });
 
 const s = stylex.create({
@@ -248,15 +267,14 @@ const s = stylex.create({
   paneTall: {height: {default: 412, [PHONE]: 232}},
   paneSide: {height: {default: 236, [STACK]: 280, [PHONE]: 180}},
   paneReader: {height: {default: 260, [PHONE]: 190}},
-  view: {display: 'block', width: '100%', height: '100%'},
+  view: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  passing: {animationName: {default: drift, [REDUCED]: 'none'}, animationDuration: '46s', animationTimingFunction: 'ease-in-out', animationDirection: 'alternate', animationIterationCount: 'infinite'},
   hopper: {position: 'absolute', insetInline: 0, insetBlockStart: '20%', height: 5, backgroundColor: 'var(--lw-rim)'},
-  layer: (time: string) => ({animationName: {default: travel, [REDUCED]: 'none'}, animationDuration: time, animationTimingFunction: 'linear', animationIterationCount: 'infinite'}),
 
   // ---- panorama ----
   panorama: {position: 'relative', overflow: 'hidden', height: {default: 520, [PHONE]: 460}, marginBlockStart: {default: 96, [PHONE]: 64}, color: '#FFFFFF', backgroundColor: '#0B1430'},
   panoramaView: {position: 'absolute', inset: 0},
-  sky: {position: 'absolute', insetInline: 0, insetBlockStart: 0, width: '100%', height: 290, pointerEvents: 'none'},
-  skyWide: {display: {default: 'inline', [STACK]: 'none'}},
+  panoramaShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(to right, rgba(6, 9, 26, 0.86) 0%, rgba(6, 9, 26, 0.7) 42%, rgba(6, 9, 26, 0.12) 78%, rgba(6, 9, 26, 0) 100%)', [STACK]: 'linear-gradient(to bottom, rgba(6, 9, 26, 0.82) 0%, rgba(6, 9, 26, 0.68) 58%, rgba(6, 9, 26, 0) 100%)'}},
   quoteIn: {position: 'relative', paddingBlockStart: {default: 64, [PHONE]: 40}},
   quote: {margin: 0, maxWidth: 760, fontSize: {default: 54, [PHONE]: 34}, lineHeight: {default: '57px', [PHONE]: '37px'}, fontWeight: 760, letterSpacing: '-0.042em', textWrap: 'balance'},
   quoteBy: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, marginBlockStart: 22, color: 'rgba(255,255,255,0.84)'},
@@ -363,319 +381,9 @@ const s = stylex.create({
 
 // ============= VIEWS =============
 
-/** Everything repeats every 800 units so a layer can slide one length and loop. */
-const SPAN = 800;
-const COPIES = [0, 1, 2];
-
-function ridge(points: number[], base: number, smooth: boolean): string {
-  const step = SPAN / points.length;
-  let d = `M0 ${points[0]}`;
-  for (let i = 1; i <= points.length * COPIES.length; i++) {
-    const y = points[i % points.length];
-    const x = i * step;
-    if (smooth) {
-      const before = points[(i - 1) % points.length];
-      d += `C${x - step / 2} ${before} ${x - step / 2} ${y} ${x} ${y}`;
-    } else d += `L${x} ${y}`;
-  }
-  return `${d}V${base}H0Z`;
-}
-
-function Repeat({time, children}: {time: string; children: (key: number) => React.ReactNode}) {
-  return (
-    <g {...stylex.props(s.layer(time))}>
-      {COPIES.map(i => (
-        <g key={i} transform={`translate(${i * SPAN} 0)`}>
-          {children(i)}
-        </g>
-      ))}
-    </g>
-  );
-}
-
-function Pine({x, y, size, fill}: {x: number; y: number; size: number; fill: string}) {
-  return <path transform={`translate(${x} ${y}) scale(${size})`} d="M0 -60L16 -34H9L22 -12H12L26 8H-26L-12 -12H-22L-9 -34H-16Z" fill={fill} />;
-}
-
-const PINES = [20, 66, 104, 168, 214, 250, 322, 388, 430, 492, 548, 596, 668, 706, 764];
-
-/**
- * The sky behind the pull quote. Placed by share of the width, so the moon and
- * stars never land on the words: a thin band above them at every size, and the
- * whole right side once there is room beside them.
- */
-function NightSky() {
-  return (
-    <svg aria-hidden {...stylex.props(s.sky)}>
-      {Array.from({length: 26}, (_, i) => (
-        <circle key={i} cx={`${(i * 37 + 3) % 100}%`} cy={8 + ((i * 11) % 23)} r={i % 6 === 0 ? 2 : 1.300} fill="#FFFFFF" fillOpacity={i % 3 ? 0.4 : 0.85} />
-      ))}
-      <g {...stylex.props(s.skyWide)}>
-        {Array.from({length: 26}, (_, i) => (
-          <circle key={i} cx={`${68 + ((i * 17) % 32)}%`} cy={40 + ((i * 61) % 236)} r={i % 6 === 0 ? 2.600 : 1.500} fill="#FFFFFF" fillOpacity={i % 3 ? 0.4 : 0.85} />
-        ))}
-        <svg x="84%" y="118" overflow="visible">
-          <path d="M-2 -52A52 52 0 1 1 -50 18A46 46 0 1 0 -2 -52Z" fill="#FCEFC6" />
-        </svg>
-      </g>
-    </svg>
-  );
-}
-
-function View({id, hasSky = true}: {id: ViewId; hasSky?: boolean}) {
-  let art: React.ReactNode;
-  switch (id) {
-    case 'fjord':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#F7B98C" />
-          <circle cx="560" cy="180" r="54" fill="#FFF0D6" />
-          <g {...stylex.props(s.layer('150s'))}>
-            <path d={ridge([150, 96, 172, 60, 190, 120, 84, 200], 450, false)} fill="#D98482" />
-          </g>
-          <g {...stylex.props(s.layer('90s'))}>
-            <path d={ridge([250, 150, 262, 196, 110, 240, 170, 268, 140, 236], 450, false)} fill="#8A4F72" />
-            <path d="M320 110L298 146L314 140L322 156L338 138L352 152ZM1120 110L1098 146L1114 140L1122 156L1138 138L1152 152ZM1920 110L1898 146L1914 140L1922 156L1938 138L1952 152Z" fill="#FFE9DC" />
-          </g>
-          <rect y="286" width="800" height="164" fill="#3F3F74" />
-          <path d="M470 300H650M500 316H620M526 332H600M440 348H640M536 366H590" stroke="#F7B98C" strokeWidth="5" strokeLinecap="round" />
-          <Repeat time="16s">
-            {() => (
-              <>
-                <path d="M0 402Q110 370 230 398T470 392T800 402V450H0Z" fill="#1E1D45" />
-                {[40, 90, 330, 372, 420, 700].map((x, i) => (
-                  <Pine key={x} x={x} y={400} size={i % 2 ? 0.9 : 1.25} fill="#1E1D45" />
-                ))}
-                <path d="M560 398V372H600V398ZM554 374L580 354L606 374Z" fill="#E5533D" />
-              </>
-            )}
-          </Repeat>
-        </>
-      );
-      break;
-    case 'vines':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#BFE3E0" />
-          <circle cx="180" cy="120" r="44" fill="#FFF6DA" />
-          <g {...stylex.props(s.layer('120s'))}>
-            <path d={ridge([220, 170, 210, 150, 226, 180], 450, true)} fill="#8CBFA0" />
-          </g>
-          <g {...stylex.props(s.layer('54s'))}>
-            <path d={ridge([270, 230, 290, 246, 280], 450, true)} fill="#5E9A5C" />
-          </g>
-          <Repeat time="54s">
-            {() => (
-              <>
-                <path d="M596 250V212H640V250ZM590 214L618 192L646 214ZM640 250V196H654V250ZM638 198L647 178L656 198Z" fill="#FFF6DA" />
-                <path d="M590 214L618 192L646 214ZM638 198L647 178L656 198Z" fill="#D9633F" />
-              </>
-            )}
-          </Repeat>
-          <rect y="300" width="800" height="150" fill="#3C7541" />
-          <Repeat time="18s">
-            {() =>
-              Array.from({length: 20}, (_, i) => (
-                <g key={i} transform={`translate(${i * 40} 0)`}>
-                  <path d="M20 450V320" stroke="#5C3B22" strokeWidth="5" />
-                  <path d="M0 336Q20 312 40 336V366Q20 384 0 366Z" fill="#A5C84B" />
-                  {i % 2 === 0 && <path d="M12 366Q20 396 28 366Z" fill="#5B2A6B" />}
-                </g>
-              ))
-            }
-          </Repeat>
-        </>
-      );
-      break;
-    case 'prairie':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#7FC4E8" />
-          <g {...stylex.props(s.layer('110s'))}>
-            {COPIES.map(i => (
-              <g key={i} transform={`translate(${i * SPAN} 0)`} fill="#FFFFFF">
-                <path d="M60 150H250Q258 122 226 122Q214 86 172 100Q142 76 120 112Q66 104 60 150Z" />
-                <path d="M470 96H610Q612 74 588 76Q572 48 542 62Q512 50 506 78Q470 74 470 96Z" />
-              </g>
-            ))}
-          </g>
-          <rect y="280" width="800" height="170" fill="#F2BE3E" />
-          <Repeat time="60s">
-            {() => (
-              <>
-                <path d="M520 284V176H546V160H584V176H610V284Z" fill="#C93F2B" />
-                <path d="M546 160L565 144L584 160Z" fill="#8F2818" />
-                <rect x="554" y="196" width="22" height="30" fill="#FFFFFF" />
-                <path d="M120 284V262H164V284ZM114 264L142 246L170 264Z" fill="#FFFFFF" />
-              </>
-            )}
-          </Repeat>
-          <path d="M0 312H800M0 338H800M0 372H800" stroke="#D99A1C" strokeWidth="7" />
-          <Repeat time="9s">
-            {() => (
-              <>
-                <path d="M200 450V150M160 176H240M170 200H230" stroke="#3B2A18" strokeWidth="9" strokeLinecap="round" />
-                <path d="M600 450V150M560 176H640M570 200H630" stroke="#3B2A18" strokeWidth="9" strokeLinecap="round" />
-                <path d="M-200 176Q0 232 200 176Q400 232 600 176Q800 232 1000 176" fill="none" stroke="#3B2A18" strokeWidth="3" />
-              </>
-            )}
-          </Repeat>
-        </>
-      );
-      break;
-    case 'night':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#0B1430" />
-          {hasSky && (
-            <>
-              {Array.from({length: 60}, (_, i) => (
-                <circle key={i} cx={(i * 197) % 800} cy={(i * 83) % 260} r={i % 6 === 0 ? 1.8 : 1} fill="#FFFFFF" fillOpacity={i % 3 ? 0.4 : 0.85} />
-              ))}
-              <circle cx="640" cy="110" r="40" fill="#FCEFC6" />
-              <circle cx="624" cy="100" r="36" fill="#0B1430" />
-            </>
-          )}
-          <g {...stylex.props(s.layer('130s'))}>
-            <path d={ridge([290, 250, 300, 262, 308, 270], 450, true)} fill="#18254D" />
-          </g>
-          <Repeat time="64s">
-            {() => (
-              <>
-                <path d="M0 342Q200 310 400 338T800 342V450H0Z" fill="#101B3D" />
-                {[90, 118, 150, 470, 496, 540, 566].map((x, i) => (
-                  <g key={x}>
-                    <path d={`M${x} 332V314L${x + 11} 304L${x + 22} 314V332Z`} fill="#0B1430" />
-                    <rect x={x + 7} y={318} width={7} height={8} fill={i % 3 === 1 ? '#0B1430' : '#FFC95C'} />
-                  </g>
-                ))}
-              </>
-            )}
-          </Repeat>
-          <Repeat time="12s">
-            {() => (
-              <>
-                <rect y="400" width="800" height="50" fill="#060B1D" />
-                {PINES.map((x, i) => (
-                  <Pine key={x} x={x} y={410} size={0.8 + (i % 4) * 0.22} fill="#060B1D" />
-                ))}
-              </>
-            )}
-          </Repeat>
-        </>
-      );
-      break;
-    case 'city':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#5A3A8C" />
-          <rect y="200" width="800" height="250" fill="#E0607E" />
-          <rect y="120" width="800" height="90" fill="#9B4A8C" />
-          <Repeat time="80s">
-            {() => <path d="M0 450V230H60V190H120V240H170V160H226V210H300V250H350V130H372V110H390V130H412V240H470V200H540V170H600V250H660V210H730V180H800V450Z" fill="#4A2B70" />}
-          </Repeat>
-          <Repeat time="26s">
-            {() => (
-              <>
-                <path d="M0 450V300H90V260H180V330H250V280H360V340H440V250H520V310H630V270H720V320H800V450Z" fill="#1D1236" />
-                {Array.from({length: 40}, (_, i) => {
-                  const x = 12 + (i % 20) * 39;
-                  const y = 350 + Math.floor(i / 20) * 34;
-                  return (i * 7) % 5 < 3 ? <rect key={i} x={x} y={y} width="15" height="18" fill={i % 4 ? '#FFC95C' : '#FFFFFF'} /> : null;
-                })}
-              </>
-            )}
-          </Repeat>
-        </>
-      );
-      break;
-    case 'snow':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#C9D8E8" />
-          <g {...stylex.props(s.layer('130s'))}>
-            <path d={ridge([200, 120, 210, 150, 90, 190], 450, false)} fill="#A3B9D1" />
-          </g>
-          <g {...stylex.props(s.layer('60s'))}>
-            <path d={ridge([270, 240, 284, 250, 276], 450, true)} fill="#FFFFFF" />
-          </g>
-          <Repeat time="60s">{() => PINES.map((x, i) => <Pine key={x} x={x} y={286} size={0.5 + (i % 3) * 0.14} fill="#3F6374" />)}</Repeat>
-          <Repeat time="18s">
-            {() => (
-              <>
-                <path d="M0 372Q200 346 420 368T800 372V450H0Z" fill="#EDF3F9" />
-                <path d="M330 372V316H470V372ZM312 320L400 280L488 320Z" fill="#B5432E" />
-                <path d="M312 320L400 280L488 320L480 326L400 292L320 326Z" fill="#FFFFFF" />
-                <rect x="350" y="332" width="24" height="24" fill="#FFD36B" />
-                <rect x="426" y="332" width="24" height="24" fill="#FFD36B" />
-                <Pine x={130} y={384} size={1.5} fill="#1F4152" />
-                <Pine x={640} y={388} size={1.8} fill="#1F4152" />
-              </>
-            )}
-          </Repeat>
-          {Array.from({length: 44}, (_, i) => (
-            <circle key={i} cx={(i * 173) % 800} cy={(i * 97) % 450} r={2 + (i % 3)} fill="#FFFFFF" />
-          ))}
-        </>
-      );
-      break;
-    case 'desert':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#FFD9A0" />
-          <circle cx="410" cy="130" r="62" fill="#FFFFFF" />
-          <Repeat time="110s">{() => <path d="M0 450V250H90L104 190H230L246 250H380L392 212H470L482 250H590L606 170H700L720 250H800V450Z" fill="#E88A55" />}</Repeat>
-          <g {...stylex.props(s.layer('44s'))}>
-            <path d={ridge([310, 278, 322, 290], 450, true)} fill="#CF5F38" />
-          </g>
-          <Repeat time="15s">
-            {() => (
-              <>
-                <path d="M0 392Q220 360 430 386T800 392V450H0Z" fill="#8E3524" />
-                <path d="M180 392V312M180 356H156V326M180 344H206V318" fill="none" stroke="#2F5D4A" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M600 392V330M600 366H620V344" fill="none" stroke="#2F5D4A" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
-              </>
-            )}
-          </Repeat>
-        </>
-      );
-      break;
-    case 'coast':
-      art = (
-        <>
-          <rect width="800" height="450" fill="#F9E3C8" />
-          <rect y="210" width="800" height="240" fill="#2A9BA8" />
-          <path d="M0 236H800M0 270H800" stroke="#6CC5C9" strokeWidth="4" strokeDasharray="60 34" />
-          <Repeat time="70s">
-            {() => (
-              <>
-                <path d="M200 212L236 212L228 224H208ZM218 208V168L244 206Z" fill="#FFFFFF" />
-                <path d="M520 212L556 212L548 224H528ZM538 208V172L516 206Z" fill="#E5533D" />
-              </>
-            )}
-          </Repeat>
-          <Repeat time="22s">
-            {() => (
-              <>
-                <path d="M0 330Q120 300 260 340T520 330T800 330V450H0Z" fill="#F3C77B" />
-                {[60, 170, 300, 420, 560, 690].map((x, i) => (
-                  <g key={x}>
-                    <path d={`M${x} 390V340`} stroke="#5C3B22" strokeWidth="5" />
-                    <path d={`M${x - 34} 346Q${x} 296 ${x + 34} 346Z`} fill={i % 2 ? '#FFFFFF' : '#E5533D'} />
-                  </g>
-                ))}
-              </>
-            )}
-          </Repeat>
-        </>
-      );
-      break;
-  }
-  return (
-    <svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.view)}>
-      {art}
-    </svg>
-  );
+/** The photograph for a story. In a window it drifts, as if the train were moving. */
+function View({story, isStill = false}: {story: Story; isStill?: boolean}) {
+  return <img src={story.image} alt={isStill ? '' : story.alt} style={{objectPosition: story.focus}} {...stylex.props(s.view, !isStill && s.passing)} />;
 }
 
 // ============= PIECES =============
@@ -689,7 +397,7 @@ function WindowStory({story, isLead, onOpen}: {story: Story; isLead?: boolean; o
   return (
     <article {...stylex.props(s.story, isLead && s.lead)}>
       <div {...stylex.props(s.pane, isLead ? s.paneTall : s.paneSide)}>
-        <View id={story.view} />
+        <View story={story} />
         <span {...stylex.props(s.hopper)} />
       </div>
       {isLead ? (
@@ -764,7 +472,7 @@ function Reader({story, isSaved, onSave, onClose, onOpen}: {story: Story; isSave
       </div>
       <div ref={scrollRef} onScroll={measure} tabIndex={0} role="region" aria-label="Story" {...stylex.props(s.readerScroll)}>
         <div {...stylex.props(s.pane, s.paneReader)}>
-          <View id={story.view} />
+          <View story={story} />
           <span {...stylex.props(s.hopper)} />
         </div>
         <h2 {...stylex.props(s.readerTitle)}>{story.title}</h2>
@@ -863,7 +571,7 @@ export default function MarketingBlogContentSections() {
   const [shown, setShown] = useState<Story>(STORIES[0]);
   const [section, setSection] = useState<'All' | 'Saved' | Section>('All');
   const [query, setQuery] = useState('');
-  const [saved, setSaved] = useState<string[]>(['sleep']);
+  const [saved, setSaved] = useState<string[]>(['wait']);
   const indexRef = useRef<HTMLElement>(null);
   const letterRef = useRef<HTMLElement>(null);
   const go = (ref: RefObject<HTMLElement | null>) => ref.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -939,7 +647,7 @@ export default function MarketingBlogContentSections() {
                           <button type="button" onClick={() => read(story)} {...stylex.props(s.row)}>
                             <span {...stylex.props(s.thumb)}>
                               <span style={{display: 'block', height: '100%'}} {...stylex.props(s.pane, s.paneSmall)}>
-                                <View id={story.view} />
+                                <View story={story} isStill />
                               </span>
                             </span>
                             <span>
@@ -971,8 +679,8 @@ export default function MarketingBlogContentSections() {
 
               <section aria-label="From the night train" style={onBlue} {...stylex.props(s.panorama)}>
                 <div {...stylex.props(s.panoramaView)}>
-                  <View id="night" hasSky={false} />
-                  <NightSky />
+                  <View story={NIGHT} />
+                  <div {...stylex.props(s.panoramaShade)} />
                 </div>
                 <div {...stylex.props(s.wrap, s.quoteIn)}>
                   <blockquote {...stylex.props(s.quote)}>“You can hear someone trying to sleep. It is louder.”</blockquote>

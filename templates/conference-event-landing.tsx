@@ -7,7 +7,7 @@
  * an old tram depot in Lisbon.
  *
  * Frame: LayoutHeader (mark, links, tickets) | LayoutContent, one scrolling
- * page: the tram map of the two days, the stop you are at, everyone who talks,
+ * page: the hall with the name across it, the tram map of the two days, the stop you are at, everyone who talks,
  * your ticket, the way there, small print, footer.
  *
  * The programme is a tram map. Three rooms are three lines and every talk is a
@@ -21,11 +21,11 @@
  * - <=640px: same, with the ticket and the hill under their controls, and links
  *   in a menu.
  *
- * Container policy: the ticket is the only object with an edge. The map, the
- * band for the current stop, and the ruled text carry the rest.
+ * Container policy: the ticket is the only object with an edge. Photographs,
+ * the map, the band for the current stop, and the ruled text carry the rest.
  *
- * Fixture policy: two fixed days, 30 stops, fixed prices and hills. No clocks,
- * randomness, or photos.
+ * Fixture policy: two fixed days, 30 stops, fixed prices and hills, bundled
+ * photographs. No clocks or randomness.
  */
 
 import {useRef, useState, type CSSProperties, type RefObject} from 'react';
@@ -39,6 +39,57 @@ import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ArrowLeftIcon, ArrowRightIcon, MenuIcon} from 'lucide-react';
+
+// ============= PHOTOGRAPHS =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+const HALL_PHOTO = photo('catalog/media-conference-hall.webp');
+const FOUNDERS = photo('catalog/media-team-founders.webp');
+
+interface Shot {
+  src: string;
+  alt: string;
+  /** The point the crop holds on to, and how close it goes. */
+  focus?: string;
+  zoom?: number;
+}
+/** One photograph to a stop, by the number on the talk: the speaker, or the thing they talk about. */
+const SHOTS: Record<number, Shot> = {
+  1: {src: photo('catalog/smb-portrait-editorial.webp'), alt: 'Teresa Leal in her workshop', focus: '30% 20%', zoom: 1.15},
+  2: {src: FOUNDERS, alt: 'Chen Wu, laughing, in a denim jacket', focus: '41% 6%', zoom: 1.9},
+  3: {src: photo('catalog/media-portrait-author.webp'), alt: 'Luca Ferri in a dark wool jumper', focus: '35% 40%'},
+  4: {src: photo('smb/smb-plumbing-hvac-trades.webp'), alt: 'Labelled drawers of spare parts and tools', focus: '86% 45%', zoom: 1.5},
+  5: {src: photo('catalog/smb-chef-plating.webp'), alt: 'Rui Nunes at work in a kitchen', focus: '88% 20%', zoom: 1.1},
+  6: {src: photo('catalog/life-cinema-still.webp'), alt: 'A train crossing a viaduct at dusk', focus: '74% 50%', zoom: 1.1},
+  7: {src: FOUNDERS, alt: 'Ama Boateng, in round glasses and a green shirt', focus: '9% 14%', zoom: 1.9},
+  8: {src: photo('catalog/scene-vintage-cinema.webp'), alt: 'An empty cinema with the screen lit', focus: '66% 50%'},
+  9: {src: FOUNDERS, alt: 'Otto Lindqvist, smiling, in a checked shirt', focus: '99% 7%', zoom: 1.9},
+  10: {src: photo('catalog/life-podcast-studio.webp'), alt: 'Two microphones over a wooden desk', focus: '24% 40%'},
+  11: {src: photo('catalog/scene-credit-card.webp'), alt: 'A bank card on dark stone', focus: '52% 50%'},
+  12: {src: photo('smb/smb-auto-repair-detailing.webp'), alt: 'A clean workshop with one machine in the middle', focus: '62% 50%'},
+  13: {src: photo('catalog/ecom-keyboard.webp'), alt: 'A keyboard with cream and green keys', focus: '88% 50%', zoom: 1.1},
+  14: {src: photo('catalog/life-kyoto-travel.webp'), alt: 'A street lit by lanterns after sunset', focus: '50% 50%'},
+  15: {src: photo('smb/smb-artisan-boutique-shop.webp'), alt: 'Shelves of plain clay shapes', focus: '30% 50%'},
+  16: {src: photo('smb/smb-food-truck-catering.webp'), alt: 'A market stall with food on the counter', focus: '34% 50%'},
+  17: {src: photo('catalog/smb-dentist-portrait.webp'), alt: 'Leila Amari in clinic scrubs', focus: '52% 10%', zoom: 1.2},
+  18: {src: photo('catalog/life-hardware-speaker.webp'), alt: 'A radio with a single brass knob', focus: '66% 50%'},
+  19: {src: photo('smb/smb-bookshop-record-store.webp'), alt: 'A wall of books in many languages', focus: '18% 50%'},
+  20: {src: photo('catalog/shop-night-sky.webp'), alt: 'The Milky Way over a dark lake', focus: '50% 50%'},
+  21: {src: photo('smb/smb-cpa-bookkeeping-firm.webp'), alt: 'A desk with a brass lamp and folded papers', focus: '45% 50%'},
+  22: {src: photo('catalog/scene-ocean-surf.webp'), alt: 'A green wave breaking at sunrise', focus: '78% 50%'},
+  23: {src: photo('catalog/media-trail-runner.webp'), alt: 'Someone finding their way along a mountain path', focus: '74% 70%', zoom: 1.1},
+  24: {src: photo('catalog/shop-headphones.webp'), alt: 'Headphones on a slab of pale stone', focus: '46% 50%'},
+  25: {src: FOUNDERS, alt: 'Priya Sen, laughing, in a yellow jumper', focus: '71% 16%', zoom: 1.9},
+  26: {src: photo('catalog/life-studio-team.webp'), alt: 'A long table covered in drawings and models', focus: '40% 50%'},
+  27: {src: photo('catalog/scene-modern-office.webp'), alt: 'An office after everyone has gone home', focus: '45% 50%'},
+  28: {src: HALL_PHOTO, alt: 'The audience in the hall, seen from the back row', focus: '58% 80%', zoom: 1.15},
+  29: {src: photo('smb/smb-restaurant-bistro.webp'), alt: 'Bread and wine on a small marble table', focus: '40% 70%'},
+  30: {src: photo('smb/smb-catering-private-events.webp'), alt: 'A long table set outside under string lights', focus: '55% 50%'},
+};
+/** The stops whose photograph is the speaker. */
+const FACES = [1, 3, 7, 5, 2, 17, 9, 25];
 
 // ============= FIXTURES =============
 
@@ -80,11 +131,11 @@ const DAYS: {id: string; name: string; short: string; columns: Column[]}[] = [
         talk('Stop saying oops', 'Ida Holm', 'Bank apps', 'Someone has just lost their rent. Ida rewrites forty error messages with you in the room, live, on paper.', 11),
       ]},
       {time: '11:45', talks: [
-        talk('Knobs came back', 'Ravi Nair', 'Synths and ovens', 'Every oven maker who took the knob away has put it back. Ravi has the sales figures and two of the ovens.', 5),
+        talk('Knobs came back', 'Rui Nunes', 'Synths and ovens', 'Every oven maker who took the knob away has put it back. Rui has the sales figures and two of the ovens.', 5),
         talk('Colour after dark', 'Mina Park', 'Night buses', 'Your palette was chosen at noon. Mina takes it onto a night bus and measures what is left.', 14),
         talk('Names for things that move', 'Otto Lindqvist', 'Design systems', 'Drawer, sheet, tray, panel. Four teams, one object, and a glossary that ended a two-year fight.', 9),
       ]},
-      {time: '12:45', talks: [talk(LUNCH, 'Sardines, or not sardines', 'The yard', 'Long tables outside if it is dry, inside the 1936 tram if it is not. Tell the kitchen what you cannot eat when you book.', 0)]},
+      {time: '12:45', talks: [talk(LUNCH, 'Sardines, or not sardines', 'The yard', 'Long tables outside if it is dry, inside the 1936 tram if it is not. Tell the kitchen what you cannot eat when you book.', 30)]},
       {time: '14:00', talks: [
         talk('Phones in wet hands', 'Grace Owusu', 'Fish markets', 'Ice, scales, gloves, and a payment to take. Grace tested one checkout on eleven fish stalls and threw most of it out.', 16),
         talk('Charts for a full train', 'Paulo Neves', 'Newspapers', 'You have one hand, a small screen, and forty seconds. Paulo draws a budget that survives it.', 6),
@@ -112,7 +163,7 @@ const DAYS: {id: string; name: string; short: string; columns: Column[]}[] = [
         talk('Dark mode, the last tenth', 'Ada Nowak', 'Colour systems', 'The first nine tenths take a day. Ada covers shadows, photos, maps, and the logo nobody asked about.', 20),
         talk('Legal text people finish', 'Rosa Vidal', 'Contracts', 'Rosa is a lawyer who counts how far people read. Her best contract is one page and it held up in court.', 21),
       ]},
-      {time: '12:45', talks: [talk(LUNCH, 'Soup on the moving tram', 'The yard', 'The 1936 tram goes round the block while you eat. It is slow, and the soup is served in mugs for a reason.', 0)]},
+      {time: '12:45', talks: [talk(LUNCH, 'Soup on the moving tram', 'The yard', 'The 1936 tram goes round the block while you eat. It is slow, and the soup is served in mugs for a reason.', 29)]},
       {time: '14:00', talks: [
         talk('Typing on glass at sea', 'Finn Dale', 'Boats', 'The floor moves, the screen is wet, and it matters. Finn on targets the size of a biscuit.', 22),
         talk('Maps without north', 'Zuri Okeke', 'Wayfinding', 'People turn the map, so the map should turn first. Zuri rebuilt a hospital around that idea.', 23),
@@ -127,7 +178,7 @@ const DAYS: {id: string; name: string; short: string; columns: Column[]}[] = [
     ],
   },
 ];
-const SPEAKERS = DAYS.flatMap((day, dayAt) => day.columns.flatMap((column, at) => column.talks.map((item, line) => ({dayAt, at, line: column.talks.length === 3 ? (line as LineAt) : null, who: item.who, title: item.title})))).filter(item => item.title !== LUNCH && !item.who.startsWith('All'));
+const SPEAKERS = DAYS.flatMap((day, dayAt) => day.columns.flatMap((column, at) => column.talks.map((item, line) => ({dayAt, at, look: item.look, line: column.talks.length === 3 ? (line as LineAt) : null, who: item.who, title: item.title})))).filter(item => item.title !== LUNCH && !item.who.startsWith('All'));
 
 type TicketId = 'both' | 'one' | 'student';
 const TICKETS: Record<TicketId, {label: string; price: number; left: number; note: string}> = {
@@ -199,9 +250,13 @@ const s = stylex.create({
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
 
   // ---- hero ----
-  hero: {overflow: 'hidden', paddingBlockStart: {default: 20, [PHONE]: 10}},
+  hero: {overflow: 'hidden'},
+  hall: {position: 'relative', display: 'flex', alignItems: 'flex-end', height: {default: 470, [STACK]: 500, [PHONE]: 470}, overflow: 'hidden', backgroundColor: '#1B1410', color: '#FFFFFF', colorScheme: 'dark'},
+  hallPhoto: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 78%', [PHONE]: '74% 50%'}},
+  scrim: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(to top, rgba(14, 9, 6, 0.9) 0%, rgba(14, 9, 6, 0.76) 34%, rgba(14, 9, 6, 0.5) 50%, rgba(14, 9, 6, 0) 74%)', [STACK]: 'linear-gradient(to top, rgba(14, 9, 6, 0.95) 0%, rgba(14, 9, 6, 0.86) 46%, rgba(14, 9, 6, 0.5) 68%, rgba(14, 9, 6, 0) 90%)'}},
+  hallIn: {position: 'relative', width: '100%', boxSizing: 'border-box', paddingBlockEnd: {default: 30, [PHONE]: 24}},
   heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 360px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 14, alignItems: 'end'},
-  h1: {margin: 0, marginInlineStart: {default: -10, [PHONE]: -4}, color: 'inherit', fontSize: {default: 'clamp(150px, 14.2vw, 204px)', [STACK]: 'clamp(82px, 21.500vw, 170px)'}, lineHeight: 0.86, fontWeight: 660, letterSpacing: '-0.078em'},
+  h1: {margin: 0, marginInlineStart: {default: -10, [PHONE]: -4}, color: 'inherit', fontSize: {default: 'clamp(120px, 13.2vw, 190px)', [STACK]: 'clamp(82px, 21.500vw, 170px)'}, lineHeight: 0.86, fontWeight: 660, letterSpacing: '-0.078em'},
   when: {margin: 0, color: 'inherit', fontSize: {default: 27, [PHONE]: 24}, lineHeight: 1.18, fontWeight: 620, letterSpacing: '-0.035em'},
   lede: {margin: 0, marginBlockStart: 8, fontSize: 17, lineHeight: '26px', textWrap: 'pretty', maxWidth: 520},
   bar: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 32, rowGap: 16, marginBlockStart: {default: 36, [PHONE]: 26}},
@@ -250,8 +305,9 @@ const s = stylex.create({
 
   // ---- the stop ----
   here: {overflow: 'hidden', transitionProperty: 'background-color', transitionDuration: '400ms'},
-  hereIn: {display: 'grid', gridTemplateColumns: {default: '264px minmax(0, 1fr) auto', [STACK]: '200px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: {default: 56, [STACK]: 32}, rowGap: 16, alignItems: 'end'},
-  bust: {display: 'block', width: {default: '100%', [PHONE]: 190}, height: 'auto', marginBlockStart: {default: 40, [PHONE]: 26}, order: {default: 0, [PHONE]: 2}},
+  hereIn: {display: 'grid', gridTemplateColumns: {default: '292px minmax(0, 1fr) auto', [STACK]: '220px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: {default: 56, [STACK]: 32}, rowGap: 16, alignItems: 'end'},
+  shot: {display: 'block', width: {default: '100%', [PHONE]: 250}, aspectRatio: '4 / 5', marginBlock: {default: 40, [PHONE]: 28}, borderRadius: 8, overflow: 'hidden', order: {default: 0, [PHONE]: 2}, backgroundColor: 'rgba(0, 0, 0, 0.2)'},
+  shotPhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
   hereText: {paddingBlock: {default: 56, [PHONE]: 32}, paddingBlockEnd: {default: 56, [PHONE]: 0}, alignSelf: 'center'},
   hereTitle: {margin: 0, marginBlock: 6, color: 'inherit', fontSize: {default: 56, [PHONE]: 39}, lineHeight: 1, fontWeight: 620, letterSpacing: '-0.057em', textWrap: 'balance'},
   hereBody: {margin: 0, marginBlockStart: 14, color: 'inherit', fontSize: 19, lineHeight: '29px', maxWidth: 580, minHeight: {default: 87, [PHONE]: 145}, textWrap: 'pretty'},
@@ -264,6 +320,9 @@ const s = stylex.create({
   sub: {margin: 0, marginBlockStart: 16, color: 'var(--color-text-secondary)', fontSize: 18, lineHeight: '28px', maxWidth: 480, textWrap: 'pretty'},
 
   // ---- speakers ----
+  faces: {display: 'grid', gridTemplateColumns: {default: 'repeat(8, minmax(0, 1fr))', [STACK]: 'repeat(4, minmax(0, 1fr))'}, columnGap: {default: 16, [PHONE]: 10}, rowGap: {default: 24, [PHONE]: 18}, marginBlockStart: {default: 36, [PHONE]: 24}},
+  faceButton: {display: 'block', alignSelf: 'start', minWidth: 0, padding: 0, borderWidth: 0, borderRadius: 8, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', fontSize: {default: 16, [PHONE]: 14}, lineHeight: {default: '21px', [PHONE]: '18px'}, textAlign: 'start', cursor: 'pointer', textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 3, outlineStyle: 'solid', outlineWidth: {default: 0, ':focus-visible': 3}, outlineColor: 'var(--color-accent)', outlineOffset: 4},
+  faceShot: {display: 'block', aspectRatio: '4 / 5', marginBlockEnd: 8, borderRadius: 8, borderBlockEndWidth: 6, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--line)', overflow: 'hidden'},
   names: {margin: 0, marginBlockStart: {default: 36, [PHONE]: 24}, padding: 0, listStyle: 'none', display: 'flex', flexWrap: 'wrap', columnGap: {default: 26, [PHONE]: 16}, rowGap: {default: 10, [PHONE]: 6}},
   name: {
     padding: 0,
@@ -499,83 +558,9 @@ function MapDown({columns, route, at, onPick}: MapProps) {
 
 // ============= WHO IS TALKING =============
 
-const SKIN = ['#EFC3A0', '#7B4B30', '#D29A70', '#5C3825', '#F4D3BC', '#B87D55'];
-const HAIR = ['#1C1512', '#6E3B1E', '#D8A24A', '#8C8E95', '#2F2347', '#B4502C'];
-
-function Hair({kind, fill}: {kind: number; fill: string}) {
-  switch (kind) {
-    case 0:
-      return <path d="M82 118c-6-50 16-78 60-78s66 28 60 78c-6-22-14-34-24-40-26 8-52 6-70-4-12 10-20 22-26 44Z" fill={fill} />;
-    case 1:
-      return (
-        <g fill={fill}>
-          {[[92, 92, 24], [104, 62, 26], [134, 42, 28], [168, 48, 27], [190, 76, 25], [196, 106, 19], [88, 118, 17]].map(([x, y, r]) => (
-            <circle key={x} cx={x} cy={y} r={r} />
-          ))}
-        </g>
-      );
-    case 2:
-      return <path d="M78 190c-10-90 4-150 64-150s74 60 64 150c-10 4-20 4-26 0 10-40 10-76 0-104h-76c-10 28-10 64 0 104-6 4-16 4-26 0Z" fill={fill} />;
-    case 3:
-      return (
-        <g fill={fill}>
-          <circle cx="142" cy="30" r="25" />
-          <path d="M82 122c-8-52 16-82 60-82s68 30 60 82c-8-28-24-46-60-46s-52 18-60 46Z" />
-        </g>
-      );
-    case 4:
-      return <path d="M88 104c0-34 20-58 54-58s54 24 54 58ZM84 104h134c10 0 10 14 0 14H84Z" fill={fill} />;
-    default:
-      return <path d="M84 116c-4-22 0-34 8-40-2 14 2 24 0 40ZM200 116c4-22 0-34-8-40 2 14-2 24 0 40Z" fill={fill} />;
-  }
-}
-
-/** Each speaker wears the next line's colour, so they stand out from their own. */
-const SHIRTS = ['#2150D8', '#FFBE0B', '#DB2F17'];
-
-function Bust({look, shirt}: {look: number; shirt: string}) {
-  const skin = SKIN[look % 6];
-  const hair = HAIR[(look * 5 + 1) % 6];
-  const kind = (look * 7 + 2) % 6;
-  const hasBeard = kind === 5 || look % 7 === 3;
-  return (
-    <svg viewBox="0 0 284 330" aria-hidden {...stylex.props(s.bust)}>
-      <path d="M118 176h48v60h-48Z" fill={skin} />
-      <path d="M118 196c14 12 34 12 48 0v16c-14 12-34 12-48 0Z" fill="#000000" opacity="0.15" />
-      <path d="M12 336c0-84 32-120 104-128 12 18 40 18 52 0 72 8 104 44 104 128Z" fill={shirt} />
-      <ellipse cx="142" cy="126" rx="54" ry="66" fill={skin} />
-      <circle cx="88" cy="132" r="10" fill={skin} />
-      <circle cx="196" cy="132" r="10" fill={skin} />
-      {hasBeard && <path d="M88 132c0 50 22 74 54 74s54-24 54-74c-8 18-18 24-30 20-14-5-34-5-48 0-12 4-22-2-30-20Z" fill={hair} />}
-      <Hair kind={kind} fill={hair} />
-      <circle cx="122" cy="126" r="5.500" fill="#15110E" />
-      <circle cx="164" cy="126" r="5.500" fill="#15110E" />
-      <path d="M144 130c-3 10-7 14-2 18h7" stroke="#15110E" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.45" />
-      <path d={look % 3 === 0 ? 'M126 168q17 13 34 0' : 'M130 169q14 5 28-1'} stroke={hasBeard ? '#FFF3EA' : '#15110E'} strokeWidth="4" strokeLinecap="round" fill="none" />
-      {look % 4 === 1 && <path d="M100 126a22 21 0 1 0 44 0a22 21 0 1 0 -44 0ZM144 126a22 21 0 1 0 44 0a22 21 0 1 0 -44 0Z" fill="none" stroke="#15110E" strokeWidth="4" />}
-      {look % 5 === 2 && <path d="M80 150a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM190 150a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z" fill="#FFBE0B" />}
-    </svg>
-  );
-}
-
-/** Lunch does not have a face, so it gets a tin. */
-function Tin() {
-  return (
-    <svg viewBox="0 0 284 330" aria-hidden {...stylex.props(s.bust)}>
-      <path d="M22 116c0-18 10-28 28-28h184c18 0 28 10 28 28v170c0 18-10 28-28 28H50c-18 0-28-10-28-28Z" fill="#DB2F17" />
-      <path d="M40 124c0-12 6-18 18-18h168c12 0 18 6 18 18v154c0 12-6 18-18 18H58c-12 0-18-6-18-18Z" fill="#FFE7AE" />
-      <path d="M22 100C16 60 40 34 76 36h132c36-2 60 24 54 64-6-14-16-20-30-20H52c-14 0-24 6-30 20Z" fill="#C9CDD2" />
-      <circle cx="142" cy="60" r="11" fill="none" stroke="#7B8087" strokeWidth="6" />
-      {[142, 200, 258].map((y, i) => (
-        <g key={y} transform={i === 1 ? `translate(284 ${y}) scale(-1 1)` : `translate(0 ${y})`}>
-          <path d="M56 0c18-28 92-32 138-4l32-20c-6 14-6 34 0 48l-32-20C148 32 74 28 56 0Z" fill="#6F8FA6" />
-          <path d="M66 6c30 16 84 18 124 0-44 26-100 22-124 0Z" fill="#E6EEF2" />
-          <circle cx="80" cy="-4" r="4.500" fill="#15161A" stroke="var(--color-text-primary)" strokeWidth="1.500" />
-          <path d="M102-16c8 10 8 20 0 32" stroke="#4E6A7E" strokeWidth="3.500" fill="none" />
-        </g>
-      ))}
-    </svg>
-  );
+function ShotPhoto({shot, alt = shot.alt}: {shot: Shot; alt?: string}) {
+  const focus = shot.focus ?? '50% 50%';
+  return <img src={shot.src} alt={alt} decoding="async" draggable={false} style={{objectPosition: focus, transformOrigin: focus, transform: `scale(${shot.zoom ?? 1})`}} {...stylex.props(s.shotPhoto)} />;
 }
 
 // ============= TICKET =============
@@ -873,14 +858,20 @@ export default function ConferenceEventLanding() {
           <LayoutContent padding={0}>
             <main>
               <section {...stylex.props(s.hero)}>
-                <div {...stylex.props(s.wrap)}>
-                  <div {...stylex.props(s.heroIn)}>
-                    <h1 {...stylex.props(s.h1)}>Interface</h1>
-                    <div>
-                      <p {...stylex.props(s.when)}>8 and 9 October in a tram depot in Lisbon</p>
-                      <p {...stylex.props(s.lede)}>Talks about the parts people touch. Three rooms run at once, so press the stops you want and ride your own line.</p>
+                <div {...stylex.props(s.hall)}>
+                  <img src={HALL_PHOTO} alt="A full hall in the old depot, with one light on an empty stage" decoding="async" {...stylex.props(s.hallPhoto)} />
+                  <span aria-hidden {...stylex.props(s.scrim)} />
+                  <div {...stylex.props(s.wrap, s.hallIn)}>
+                    <div {...stylex.props(s.heroIn)}>
+                      <h1 {...stylex.props(s.h1)}>Interface</h1>
+                      <div>
+                        <p {...stylex.props(s.when)}>8 and 9 October in a tram depot in Lisbon</p>
+                        <p {...stylex.props(s.lede)}>Talks about the parts people touch. Three rooms run at once, so press the stops you want and ride your own line.</p>
+                      </div>
                     </div>
                   </div>
+                </div>
+                <div {...stylex.props(s.wrap)}>
                   <div ref={mapRef} {...stylex.props(s.bar)}>
                     {dayPick}
                     <div {...stylex.props(s.legend)}>
@@ -901,7 +892,9 @@ export default function ConferenceEventLanding() {
 
               <section ref={hereRef} aria-label="This stop" style={onLine} {...stylex.props(s.here)}>
                 <div {...stylex.props(s.wrap, s.hereIn)}>
-                  {stop.title === LUNCH ? <Tin /> : <Bust key={stop.look} look={stop.look} shirt={isShared ? '#DB2F17' : SHIRTS[route[SLOT_OF[at]]]} />}
+                  <span {...stylex.props(s.shot)}>
+                    <ShotPhoto key={stop.look} shot={SHOTS[stop.look]} />
+                  </span>
                   <div aria-live="polite" {...stylex.props(s.hereText)}>
                     <span {...stylex.props(s.num)}>
                       {column.time}, {line ? line.room : 'everyone together'}
@@ -927,6 +920,21 @@ export default function ConferenceEventLanding() {
 
               <section ref={namesRef} {...stylex.props(s.wrap, s.section)}>
                 <h2 {...stylex.props(s.h2)}>Twenty-seven people, no panels</h2>
+                <div {...stylex.props(s.faces)}>
+                  {FACES.map(look => {
+                    const speaker = SPEAKERS.find(item => item.look === look);
+                    if (!speaker) return null;
+                    const paint = speaker.line === null ? 'var(--if-all)' : LINES[speaker.line].paint;
+                    return (
+                      <button key={look} type="button" aria-label={`${speaker.who}, ${speaker.title}`} onClick={() => visit(speaker)} style={{'--line': paint} as CSSProperties} {...stylex.props(s.faceButton)}>
+                        <span {...stylex.props(s.faceShot)}>
+                          <ShotPhoto shot={SHOTS[look]} alt="" />
+                        </span>
+                        {speaker.who}
+                      </button>
+                    );
+                  })}
+                </div>
                 <ul {...stylex.props(s.names)}>
                   {SPEAKERS.map(speaker => {
                     const own = speaker.line === null ? null : LINES[speaker.line];

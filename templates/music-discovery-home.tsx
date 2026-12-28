@@ -20,7 +20,8 @@
  * - <=640px: smaller covers on the map, shelves scroll sideways, and the player
  *   keeps the song, play, and next, with the time as a line along its top edge.
  *
- * Fixture policy: every cover is drawn here in SVG. No audio, clocks, or network.
+ * Fixture policy: every cover is a bundled photograph, one to a song. No audio,
+ * clocks, or outside network.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
@@ -36,16 +37,19 @@ import {BookmarkIcon, CheckIcon, SearchIcon, Volume2Icon, VolumeXIcon} from 'luc
 
 // ============= MUSIC =============
 
-type Art =
-  'sun' | 'waves' | 'arch' | 'rings' | 'steps' | 'petals' | 'peaks' | 'eye' | 'bars' | 'moon' | 'checks';
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 interface Song {
   id: string;
   title: string;
   artist: string;
   seconds: number;
-  art: Art;
-  colors: [string, string, string];
+  /** The cover photograph, which part of it the square keeps, and how close. */
+  cover: string;
+  focus?: string;
+  zoom?: number;
   /** 0 is quiet, 1 is loud. */
   x: number;
   /** 0 is new to you, 1 is an old favorite. */
@@ -58,8 +62,9 @@ const SONGS: Song[] = [
     title: 'Attic Light',
     artist: 'Junes',
     seconds: 233,
-    art: 'arch',
-    colors: ['#F3D9B1', '#C8553D', '#588B8B'],
+    cover: photo('smb/smb-bookshop-record-store.webp'),
+    focus: '82% 50%',
+    zoom: 1.1,
     x: 0.09,
     y: 0.15,
   },
@@ -68,8 +73,7 @@ const SONGS: Song[] = [
     title: 'Still Water Study',
     artist: 'Low Meridian',
     seconds: 302,
-    art: 'waves',
-    colors: ['#16324F', '#7FB7BE', '#F4E4C1'],
+    cover: photo('catalog/shop-night-sky.webp'),
     x: 0.29,
     y: 0.14,
   },
@@ -78,8 +82,9 @@ const SONGS: Song[] = [
     title: 'Bloom Static',
     artist: 'Verdant Coast',
     seconds: 221,
-    art: 'petals',
-    colors: ['#264D3B', '#F28FAD', '#FBE3A1'],
+    cover: photo('catalog/smb-plants-bouquet.webp'),
+    focus: '48% 50%',
+    zoom: 1.15,
     x: 0.51,
     y: 0.16,
   },
@@ -88,8 +93,8 @@ const SONGS: Song[] = [
     title: 'Second Summer',
     artist: 'Neon Pastoral',
     seconds: 208,
-    art: 'sun',
-    colors: ['#F7B267', '#D7263D', '#5B1F4B'],
+    cover: photo('catalog/scene-ocean-surf.webp'),
+    focus: '80% 50%',
     x: 0.7,
     y: 0.11,
   },
@@ -98,8 +103,9 @@ const SONGS: Song[] = [
     title: 'Tin Riot',
     artist: 'Marrow & Vine',
     seconds: 174,
-    art: 'checks',
-    colors: ['#E8E4D9', '#1C1C1C', '#E63B2E'],
+    cover: photo('catalog/media-concert-stage.webp'),
+    focus: '46% 60%',
+    zoom: 1.15,
     x: 0.91,
     y: 0.17,
   },
@@ -109,8 +115,9 @@ const SONGS: Song[] = [
     title: 'Porch Light',
     artist: 'Junes',
     seconds: 214,
-    art: 'moon',
-    colors: ['#2D2A4A', '#F6D186', '#6C5B9B'],
+    cover: photo('catalog/life-cabin-retreat.webp'),
+    focus: '70% 60%',
+    zoom: 1.15,
     x: 0.14,
     y: 0.4,
   },
@@ -119,8 +126,9 @@ const SONGS: Song[] = [
     title: 'Slow Signal',
     artist: 'Aster Tapes',
     seconds: 276,
-    art: 'rings',
-    colors: ['#EFD9CE', '#7A4E7E', '#D67A5C'],
+    cover: photo('catalog/life-podcast-studio.webp'),
+    focus: '96% 30%',
+    zoom: 1.25,
     x: 0.33,
     y: 0.36,
   },
@@ -129,8 +137,8 @@ const SONGS: Song[] = [
     title: 'Paper Kites at Noon',
     artist: 'Halfmoon Atlas',
     seconds: 199,
-    art: 'steps',
-    colors: ['#BFD7EA', '#FF6B4A', '#0B3954'],
+    cover: photo('smb/smb-photographer-portfolio.webp'),
+    focus: '66% 50%',
     x: 0.54,
     y: 0.41,
   },
@@ -139,8 +147,9 @@ const SONGS: Song[] = [
     title: 'Undertow',
     artist: 'Cassette Harbor',
     seconds: 227,
-    art: 'eye',
-    colors: ['#0F4C5C', '#F2E8CF', '#E36414'],
+    cover: photo('catalog/media-album-vinyl.webp'),
+    focus: '55% 55%',
+    zoom: 1.1,
     x: 0.73,
     y: 0.37,
   },
@@ -149,8 +158,7 @@ const SONGS: Song[] = [
     title: 'Sodium Lights',
     artist: 'Neon Pastoral',
     seconds: 238,
-    art: 'bars',
-    colors: ['#1B1B3A', '#FF8C42', '#F25C78'],
+    cover: photo('catalog/life-kyoto-travel.webp'),
     x: 0.9,
     y: 0.41,
   },
@@ -160,8 +168,9 @@ const SONGS: Song[] = [
     title: 'Golden Hour Glass',
     artist: 'The Glass Petals',
     seconds: 251,
-    art: 'sun',
-    colors: ['#FBE8C8', '#E9A23B', '#7D9D7A'],
+    cover: photo('smb/smb-catering-private-events.webp'),
+    focus: '50% 60%',
+    zoom: 1.1,
     x: 0.1,
     y: 0.65,
   },
@@ -170,8 +179,7 @@ const SONGS: Song[] = [
     title: 'Letters to Ferndale',
     artist: 'Low Meridian',
     seconds: 264,
-    art: 'peaks',
-    colors: ['#DCE6DE', '#5F8A7B', '#2A4A47'],
+    cover: photo('catalog/scene-waterfall-hike.webp'),
     x: 0.27,
     y: 0.61,
   },
@@ -180,8 +188,9 @@ const SONGS: Song[] = [
     title: 'Hollow Crown',
     artist: 'Marrow & Vine',
     seconds: 243,
-    art: 'arch',
-    colors: ['#3A1F3D', '#D9A05B', '#A23E48'],
+    cover: photo('catalog/scene-vintage-cinema.webp'),
+    focus: '62% 40%',
+    zoom: 1.1,
     x: 0.48,
     y: 0.66,
   },
@@ -190,8 +199,9 @@ const SONGS: Song[] = [
     title: 'Corner Store Tango',
     artist: 'Cassette Harbor',
     seconds: 192,
-    art: 'checks',
-    colors: ['#F4C95D', '#2E5E4E', '#C44536'],
+    cover: photo('smb/smb-restaurant-bistro.webp'),
+    focus: '78% 70%',
+    zoom: 1.1,
     x: 0.68,
     y: 0.62,
   },
@@ -200,8 +210,9 @@ const SONGS: Song[] = [
     title: 'Voltage Garden',
     artist: 'Verdant Coast',
     seconds: 205,
-    art: 'petals',
-    colors: ['#F3E9F7', '#5B3FD6', '#FF5C8A'],
+    cover: photo('catalog/life-hardware-speaker.webp'),
+    focus: '55% 50%',
+    zoom: 1.25,
     x: 0.87,
     y: 0.69,
   },
@@ -211,8 +222,8 @@ const SONGS: Song[] = [
     title: 'Rain on the Kettle',
     artist: 'Aster Tapes',
     seconds: 288,
-    art: 'waves',
-    colors: ['#E3DDD3', '#5D7599', '#B5544A'],
+    cover: photo('catalog/ecom-pourover.webp'),
+    focus: '60% 50%',
     x: 0.13,
     y: 0.84,
   },
@@ -221,8 +232,9 @@ const SONGS: Song[] = [
     title: 'Lullaby for June',
     artist: 'Junes',
     seconds: 187,
-    art: 'moon',
-    colors: ['#F2B5A7', '#FFF3E2', '#B95F6B'],
+    cover: photo('smb/smb-music-tutoring-workshops.webp'),
+    focus: '22% 60%',
+    zoom: 1.1,
     x: 0.32,
     y: 0.85,
   },
@@ -231,8 +243,9 @@ const SONGS: Song[] = [
     title: 'Last Ferry',
     artist: 'Cassette Harbor',
     seconds: 229,
-    art: 'rings',
-    colors: ['#12355B', '#F0F3BD', '#D7596B'],
+    cover: photo('catalog/life-auction-painting.webp'),
+    focus: '50% 48%',
+    zoom: 1.75,
     x: 0.52,
     y: 0.84,
   },
@@ -241,8 +254,9 @@ const SONGS: Song[] = [
     title: 'Dance Like Tuesday',
     artist: 'The Glass Petals',
     seconds: 201,
-    art: 'steps',
-    colors: ['#FFD9E3', '#E4326F', '#40257A'],
+    cover: photo('catalog/shop-headphones.webp'),
+    focus: '45% 50%',
+    zoom: 1.1,
     x: 0.72,
     y: 0.86,
   },
@@ -251,8 +265,9 @@ const SONGS: Song[] = [
     title: 'Engine Heart',
     artist: 'Halfmoon Atlas',
     seconds: 196,
-    art: 'bars',
-    colors: ['#E9462E', '#FFE8C2', '#3B1220'],
+    cover: photo('catalog/life-cinema-still.webp'),
+    focus: '74% 50%',
+    zoom: 1.2,
     x: 0.92,
     y: 0.88,
   },
@@ -445,7 +460,7 @@ const s = stylex.create({
     borderRadius: {default: 12, [PHONE]: 9},
     overflow: 'hidden',
     cursor: 'pointer',
-    opacity: 0.62,
+    opacity: 0.8,
     transform: 'scale(0.72)',
     transitionProperty: 'transform, opacity',
     transitionDuration: {default: '220ms', [REDUCED]: '0ms'},
@@ -459,7 +474,8 @@ const s = stylex.create({
     boxShadow: '0 8px 20px rgba(60, 14, 40, 0.28)',
   },
   pinOff: {opacity: 0.12},
-  cover: {display: 'block', width: '100%', height: '100%'},
+  cover: {display: 'block', width: '100%', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-neutral)'},
+  coverPhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
 
   // ---- mix ----
   mix: {display: 'flex', flexDirection: 'column', minWidth: 0},
@@ -706,101 +722,18 @@ const s = stylex.create({
 // ============= COVERS =============
 
 function Cover({song}: {song: Song}) {
-  const [a, b, c] = song.colors;
+  const focus = song.focus ?? '50% 50%';
   return (
-    <svg viewBox="0 0 100 100" aria-hidden="true" {...stylex.props(s.cover)}>
-      <rect width="100" height="100" fill={a} />
-      {song.art === 'sun' && (
-        <>
-          <circle cx="50" cy="48" r="29" fill={b} />
-          <path d="M0 52h100v4H0zM0 61h100v5H0z" fill={a} />
-          <path d="M0 70c26-10 48-8 100 2v28H0z" fill={c} />
-        </>
-      )}
-      {song.art === 'waves' && (
-        <g fill="none" strokeWidth="7">
-          <path d="M-10 26q15-14 30 0t30 0 30 0 30 0" stroke={b} />
-          <path d="M-10 44q15-14 30 0t30 0 30 0 30 0" stroke={b} opacity="0.75" />
-          <path d="M-10 62q15-14 30 0t30 0 30 0 30 0" stroke={c} />
-          <path d="M-10 80q15-14 30 0t30 0 30 0 30 0" stroke={b} opacity="0.45" />
-        </g>
-      )}
-      {song.art === 'arch' && (
-        <>
-          <path d="M14 100V50a36 36 0 0 1 72 0v50z" fill={b} />
-          <path d="M28 100V52a22 22 0 0 1 44 0v48z" fill={c} />
-          <path d="M41 100V55a9 9 0 0 1 18 0v45z" fill={a} />
-        </>
-      )}
-      {song.art === 'rings' && (
-        <g fill="none" strokeWidth="6">
-          <circle cx="66" cy="38" r="10" fill={c} stroke="none" />
-          <circle cx="66" cy="38" r="20" stroke={b} />
-          <circle cx="66" cy="38" r="33" stroke={b} opacity="0.8" />
-          <circle cx="66" cy="38" r="46" stroke={b} opacity="0.6" />
-          <circle cx="66" cy="38" r="59" stroke={b} opacity="0.4" />
-          <circle cx="66" cy="38" r="72" stroke={b} opacity="0.25" />
-        </g>
-      )}
-      {song.art === 'steps' && (
-        <>
-          <path d="M0 100V76h22V54h22V32h22V10h34v90z" fill={c} />
-          <circle cx="26" cy="28" r="14" fill={b} />
-        </>
-      )}
-      {song.art === 'petals' && (
-        <>
-          {[0, 45, 90, 135, 180, 225, 270, 315].map(turn => (
-            <ellipse
-              key={turn}
-              cx="50"
-              cy="26"
-              rx="11"
-              ry="21"
-              fill={b}
-              transform={`rotate(${turn} 50 50)`}
-            />
-          ))}
-          <circle cx="50" cy="50" r="12" fill={c} />
-        </>
-      )}
-      {song.art === 'peaks' && (
-        <>
-          <circle cx="72" cy="26" r="11" fill="#fff" opacity="0.85" />
-          <path d="m-10 78 34-46 28 36 16-20 42 40v20H-10z" fill={b} />
-          <path d="M-6 100 30 62l22 22 14-12 44 34z" fill={c} />
-        </>
-      )}
-      {song.art === 'eye' && (
-        <>
-          <path d="M6 50C22 22 78 22 94 50 78 78 22 78 6 50z" fill={b} />
-          <circle cx="50" cy="50" r="19" fill={c} />
-          <circle cx="50" cy="50" r="8" fill={a} />
-        </>
-      )}
-      {song.art === 'bars' && (
-        <>
-          <path d="M10 100V46h12v54zM42 100V22h12v78zM74 100V56h12v44z" fill={b} />
-          <path d="M26 100V66h12v34zM58 100V40h12v60z" fill={c} />
-        </>
-      )}
-      {song.art === 'moon' && (
-        <>
-          <circle cx="54" cy="44" r="27" fill={b} />
-          <circle cx="66" cy="36" r="23" fill={a} />
-          <path d="M0 80c22-12 40-12 58-4s30 6 42 0v24H0z" fill={c} />
-        </>
-      )}
-      {song.art === 'checks' && (
-        <>
-          <path
-            d="M0 0h25v25H0zM50 0h25v25H50zM25 25h25v25H25zM75 25h25v25H75zM0 50h25v25H0zM50 50h25v25H50zM25 75h25v25H25zM75 75h25v25H75z"
-            fill={b}
-          />
-          <circle cx="62.5" cy="37.5" r="25" fill={c} />
-        </>
-      )}
-    </svg>
+    <span {...stylex.props(s.cover)}>
+      <img
+        src={song.cover}
+        alt=""
+        decoding="async"
+        draggable={false}
+        style={{objectPosition: focus, transformOrigin: focus, transform: `scale(${song.zoom ?? 1.02})`}}
+        {...stylex.props(s.coverPhoto)}
+      />
+    </span>
   );
 }
 

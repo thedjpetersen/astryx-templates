@@ -3,32 +3,36 @@
 'use client';
 
 /**
- * Hero Showcase — four opening screens for Perch, an app that listens for ten
+ * Hero Showcase — five opening screens for Perch, an app that listens for ten
  * seconds and names the bird.
  *
  * Frame: LayoutHeader (name, hero switcher) | LayoutContent, one hero filling
  * the rest of the window. Swapping heroes keeps the bird you last heard.
  *
- * One set of birds runs through all four. Each species carries its colours, a
+ * One set of birds runs through all five. Each species carries its colours, a
  * song written as notes, and the minute it wakes. The notes draw the sonogram
  * and are played through Web Audio when a bird is pressed, so what you see is
  * what you hear.
  *
  * Heroes:
+ * - Rooms: a full-width photograph of wherever you leave your phone. Change the
+ *   room and different birds land on the sill.
  * - Wire: centered line, birds on a wire, the song drawn below.
- * - Phone: copy beside a working listening screen.
- * - Dawn: full-width scene. The slider moves the sky and wakes the birds.
+ * - Phone: copy beside a working listening screen, in front of a photograph.
+ * - Dawn: a cabin photographed before sunrise. The slider brings up the light
+ *   and wakes the birds.
  * - Letters: one word across the page with birds sitting on it.
  *
  * Responsive contract:
  * - >=960px: heroes fill the window; Phone is two columns.
- * - 641-959px: Phone stacks; the scene keeps its right-hand side.
+ * - 641-959px: Phone stacks; photographs keep their right-hand side.
  * - <=640px: the wire holds five birds, the switcher becomes a menu, and each
  *   hero scrolls when it is taller than the screen.
  *
- * Container policy: heroes are flat colour fields. The phone is the only object.
+ * Container policy: heroes are photographs or flat colour fields. The phone is
+ * the only object.
  *
- * Fixture policy: fixed birds, notes and times. Timers run only after a press.
+ * Fixture policy: fixed birds, notes and times. Photographs are local files. Timers run only after a press.
  * No clocks, randomness or network assets.
  */
 
@@ -83,7 +87,29 @@ const BIRDS: Species[] = [
 ];
 const BIRD = Object.fromEntries(BIRDS.map(bird => [bird.id, bird])) as Record<BirdId, Species>;
 
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+interface Room {
+  id: string;
+  name: string;
+  line: string;
+  image: string;
+  alt: string;
+  focus: string;
+  birds: BirdId[];
+}
+const ROOMS: Room[] = [
+  {id: 'studio', name: 'Studio', line: 'Leave your phone by the window. Perch names everyone who sings on the other side of it.', image: photo('catalog/life-studio-team.webp'), alt: 'A sunny studio with arched windows and paper models on a long table', focus: '70% 50%', birds: ['goldfinch', 'magpie', 'robin']},
+  {id: 'office', name: 'Office', line: 'Open one window at nine. By lunch you will know the whole street by name.', image: photo('catalog/scene-modern-office.webp'), alt: 'Oak desks and olive trees beside tall factory windows', focus: '70% 50%', birds: ['blackbird', 'bluetit', 'magpie']},
+  {id: 'chair', name: 'Chair', line: 'Read a page, hear a bird, look up. Perch tells you who it was, then lets you get back to it.', image: photo('catalog/ecom-chair-nordic.webp'), alt: 'A soft white armchair in the sun between two open windows', focus: '60% 62%', birds: ['robin', 'bullfinch', 'bluetit']},
+  {id: 'cabin', name: 'Cabin', line: 'No signal for miles, and it does not need any. Everything Perch knows is already on your phone.', image: photo('catalog/life-cabin-retreat.webp'), alt: 'A lit cabin beside a stream in a blue, misty forest', focus: '74% 50%', birds: ['wren', 'blackbird', 'bullfinch']},
+  {id: 'shelf', name: 'Shelf', line: 'Perch Box stays home when your phone goes out. Turn the dial and it plays back the morning.', image: photo('catalog/life-hardware-speaker.webp'), alt: 'Perch Box, an aluminium speaker with a brass dial, on an oak cabinet', focus: '40% 50%', birds: ['goldfinch', 'wren', 'blackbird']},
+];
+
 const HEROES = [
+  {id: 'rooms', name: 'Rooms'},
   {id: 'wire', name: 'Wire'},
   {id: 'phone', name: 'Phone'},
   {id: 'dawn', name: 'Dawn'},
@@ -113,7 +139,6 @@ const theme = {
   '--pc-wire': 'light-dark(#1B2B45, #A9C0DE)',
   '--pc-leg': 'light-dark(#33363F, #B9C2D0)',
   '--pc-song': 'light-dark(#C43D17, #FF9A78)',
-  '--pc-field': 'light-dark(#BCD9B4, #1E3A2C)',
   '--pc-case': 'light-dark(#1A1D26, #05070B)',
   '--pc-pink': 'light-dark(#FFC2CF, #64243E)',
   '--pc-letters': 'light-dark(#4B0F2C, #FFC2CF)',
@@ -170,6 +195,28 @@ const s = stylex.create({
   song: {display: 'block', width: '100%', overflow: 'visible'},
   singing: {animationName: {default: reveal, [REDUCED]: 'none'}, animationTimingFunction: 'linear', animationFillMode: 'both'},
 
+  // ---- photographs ----
+  image: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  fade: {opacity: 0, transitionProperty: 'opacity', transitionDuration: {default: '520ms', [REDUCED]: '0ms'}},
+  fadeOn: {opacity: 1},
+  shade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(to right, rgba(12, 14, 22, 0.86) 0%, rgba(12, 14, 22, 0.74) 32%, rgba(12, 14, 22, 0.24) 62%, rgba(12, 14, 22, 0) 82%)', [STACK]: 'linear-gradient(to bottom, rgba(12, 14, 22, 0.84) 0%, rgba(12, 14, 22, 0.72) 56%, rgba(12, 14, 22, 0) 86%)'}},
+  /** Birds stand on the top edge of whatever is under this. */
+  sill: {position: 'relative', zIndex: 1, display: 'flex', justifyContent: {default: 'flex-end', [PHONE]: 'space-around'}, alignItems: 'flex-end', gap: {default: 8, [PHONE]: 0}, marginBlockStart: 'auto', marginBlockEnd: -3},
+  sillBird: {width: {default: 'clamp(92px, 10vw, 150px)', [PHONE]: 92}},
+  sillSmall: {width: {default: 'clamp(76px, 7.4vw, 112px)', [PHONE]: 52}},
+
+  // ---- rooms ----
+  rooms: {backgroundColor: '#1C1D22'},
+  roomsText: {position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 22, color: '#FFFFFF', paddingBlockStart: {default: 'clamp(40px, 9vh, 104px)', [PHONE]: 32}, paddingBlockEnd: 24},
+  roomsLede: {color: 'inherit', maxWidth: 480, minHeight: {default: 87, [PHONE]: 104}},
+  roomsBar: {position: 'relative', zIndex: 1, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)'},
+  roomsGrid: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 340px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 56, rowGap: 14, alignItems: 'center', paddingBlock: {default: 18, [PHONE]: 14}},
+  picks: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: {default: 12, [PHONE]: 8}, maxWidth: 720},
+  pick: {display: 'grid', gap: 6, textAlign: 'start', fontWeight: 600, outlineOffset: 3},
+  pickImage: {display: 'block', width: '100%', aspectRatio: {default: '1.9', [PHONE]: '1.15'}, objectFit: 'cover', borderRadius: 10, outlineStyle: 'solid', outlineColor: 'var(--color-accent)', outlineWidth: 0, outlineOffset: 2},
+  pickOn: {outlineWidth: 3},
+  roomSong: {color: 'var(--pc-song)'},
+
   // ---- wire ----
   wire: {backgroundColor: 'var(--pc-sky)'},
   wireText: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center', paddingBlockStart: {default: 'clamp(28px, 6vh, 72px)', [PHONE]: 36}},
@@ -192,7 +239,7 @@ const s = stylex.create({
   splitTitle: {fontSize: {default: 80, [PHONE]: 50}, lineHeight: {default: '78px', [PHONE]: '51px'}},
   lots: {display: 'flex', alignItems: 'baseline', gap: 10},
   lotsNumber: {fontSize: 34, lineHeight: '38px', fontWeight: 750, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
-  field: {position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'flex-end', minHeight: 560, overflow: 'hidden', backgroundColor: 'var(--pc-field)', paddingBlockStart: {default: 150, [PHONE]: 130}},
+  field: {position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'flex-end', minHeight: 560, overflow: 'hidden', backgroundColor: '#CDB99B', paddingBlockStart: {default: 150, [PHONE]: 130}},
   device: {position: 'relative', width: 332, boxSizing: 'border-box', marginBlockEnd: -28, padding: 10, borderRadius: 50, backgroundColor: 'var(--pc-case)'},
   deviceBird: {position: 'absolute', insetBlockStart: -124, insetInlineStart: 128, width: 160, zIndex: 1},
   screen: {display: 'flex', flexDirection: 'column', gap: 14, boxSizing: 'border-box', minHeight: 556, paddingBlockStart: 26, paddingBlockEnd: 40, paddingInline: 16, borderRadius: 40, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)'},
@@ -204,19 +251,18 @@ const s = stylex.create({
   heardName: {fontSize: 17, fontWeight: 650},
 
   // ---- dawn ----
-  dawn: {transitionProperty: 'background-color', transitionDuration: '120ms'},
+  dawn: {backgroundColor: '#0C1424', color: '#FFFFFF'},
+  dawnImage: {objectPosition: '78% 50%'},
   dawnText: {position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 20, paddingBlockStart: {default: 'clamp(32px, 7vh, 80px)', [PHONE]: 32}, paddingBlockEnd: {default: 32, [PHONE]: 16}},
   dawnTitle: {fontSize: {default: 84, [STACK]: 64, [PHONE]: 48}, lineHeight: {default: '80px', [STACK]: '62px', [PHONE]: '48px'}, maxWidth: 720},
-  dawnLede: {maxWidth: 460},
+  dawnLede: {color: 'inherit', maxWidth: 460},
   form: {display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', maxWidth: 420},
   grow: {flexGrow: 1, minWidth: 0},
   fixed: {flexShrink: 0},
   sent: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 36, fontWeight: 600, overflowWrap: 'anywhere'},
-  scene: {position: {default: 'absolute', [STACK]: 'relative'}, insetInline: 0, insetBlockEnd: {default: 84, [STACK]: 0}, insetBlockStart: 0, height: {default: 'auto', [STACK]: 420, [PHONE]: 250}, flexGrow: {default: 0, [STACK]: 1}},
-  sceneArt: {display: 'block', width: '100%', height: '100%'},
-  sleeper: {transitionProperty: 'opacity, transform', transitionDuration: {default: '320ms', [REDUCED]: '0ms'}, transformBox: 'fill-box', transformOrigin: '50% 100%'},
-  asleep: {opacity: 0, transform: 'translateY(26px) scale(0.6)'},
-  dial: {position: 'relative', zIndex: 1, marginBlockStart: 'auto', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)'},
+  sleeper: {transitionProperty: 'opacity, transform', transitionDuration: {default: '320ms', [REDUCED]: '0ms'}, transformOrigin: '50% 100%'},
+  asleep: {opacity: 0, transform: 'translateY(26px) scale(0.6)', pointerEvents: 'none'},
+  dial: {position: 'relative', zIndex: 1, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)'},
   dialGrid: {display: 'grid', gridTemplateColumns: {default: 'auto minmax(0, 360px) minmax(0, 1fr)', [STACK]: 'auto minmax(0, 1fr)'}, columnGap: 28, rowGap: 6, alignItems: 'center', minHeight: 84, paddingBlock: {default: 12, [PHONE]: 14}, boxSizing: 'border-box'},
   time: {fontSize: 34, lineHeight: '38px', fontWeight: 750, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums', minWidth: 72},
   awake: {display: 'flex', flexWrap: 'wrap', gap: 4, gridColumn: {default: 'auto', [STACK]: '1 / -1'}, minHeight: 36, marginInlineStart: {default: 0, [STACK]: -12}},
@@ -373,6 +419,51 @@ interface HeroProps {
   go: (place: string) => void;
 }
 
+// ============= HERO: ROOMS =============
+
+function RoomsHero({singer, go}: HeroProps) {
+  const [roomId, setRoomId] = useState(ROOMS[0].id);
+  const room = ROOMS.find(item => item.id === roomId) ?? ROOMS[0];
+  return (
+    <section aria-label="Rooms hero" {...stylex.props(s.hero, s.rooms)}>
+      {ROOMS.map(item => (
+        <img key={item.id} src={item.image} alt={item.id === roomId ? item.alt : ''} style={{objectPosition: item.focus}} {...stylex.props(s.image, s.fade, item.id === roomId && s.fadeOn)} />
+      ))}
+      <div {...stylex.props(s.shade)} />
+      <div {...stylex.props(s.wrap, s.roomsText)}>
+        <h2 {...stylex.props(s.h, s.dawnTitle)}>Every window has a regular</h2>
+        <p aria-live="polite" {...stylex.props(s.lede, s.roomsLede)}>{room.line}</p>
+        <div style={{colorScheme: 'dark'}} {...stylex.props(s.actions)}>
+          <Button label="Get Perch" variant="primary" size="lg" onClick={() => go('The download page')} />
+        </div>
+      </div>
+      <div {...stylex.props(s.wrap, s.sill)}>
+        {room.birds.map(id => (
+          <button key={id} type="button" aria-label={`Hear the ${BIRD[id].name.toLowerCase()}`} onClick={() => singer.sing(id)} {...stylex.props(s.birdButton, s.sillBird)}>
+            <Bird bird={BIRD[id]} isSinging={singer.isSinging && singer.bird.id === id} />
+          </button>
+        ))}
+      </div>
+      <div {...stylex.props(s.roomsBar)}>
+        <div {...stylex.props(s.wrap, s.roomsGrid)}>
+          <div role="group" aria-label="Where you leave your phone" {...stylex.props(s.picks)}>
+            {ROOMS.map(item => (
+              <button key={item.id} type="button" aria-pressed={item.id === roomId} onClick={() => setRoomId(item.id)} {...stylex.props(s.birdButton, s.pick)}>
+                <img src={item.image} alt="" style={{objectPosition: item.focus}} {...stylex.props(s.pickImage, item.id === roomId && s.pickOn)} />
+                {item.name}
+              </button>
+            ))}
+          </div>
+          <div aria-live="polite">
+            <div {...stylex.props(s.roomSong)}><Song bird={singer.bird} plays={singer.plays} isSinging={singer.isSinging} height={84} weight={9} /></div>
+            <span>{singer.bird.name}. {singer.bird.says}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // ============= HERO: WIRE =============
 
 const ON_WIRE: {id: BirdId; at: number; isExtra?: boolean}[] = [
@@ -466,6 +557,7 @@ function PhoneHero({singer, go}: HeroProps) {
           <p {...stylex.props(s.quiet, s.lots)}>Works offline, in a wood, in the rain.</p>
         </div>
         <div {...stylex.props(s.field)}>
+          <img src={photo('catalog/ecom-chair-nordic.webp')} alt="Morning sun across a plaster wall, beside an armchair and an open window" style={{objectPosition: '86% 50%'}} {...stylex.props(s.image)} />
           <div {...stylex.props(s.device)}>
             <div {...stylex.props(s.deviceBird)}><Bird bird={singer.bird} isSinging={singer.isSinging} /></div>
             <div {...stylex.props(s.screen)}>
@@ -493,44 +585,17 @@ function PhoneHero({singer, go}: HeroProps) {
 
 // ============= HERO: DAWN =============
 
-type Rgb = [number, number, number];
-/** Sky at four moments: top, middle, horizon. */
-const SKY: {at: number; bands: [Rgb, Rgb, Rgb]}[] = [
-  {at: 0, bands: [[17, 27, 54], [24, 38, 74], [36, 54, 98]]},
-  {at: 55, bands: [[28, 47, 88], [58, 84, 134], [201, 128, 124]]},
-  {at: 100, bands: [[108, 156, 206], [176, 200, 220], [255, 184, 140]]},
-  {at: 150, bands: [[150, 205, 240], [186, 224, 246], [222, 240, 250]]},
-];
-
-function skyAt(minute: number): Rgb[] {
-  const next = Math.max(1, SKY.findIndex(stop => stop.at >= minute));
-  const from = SKY[next - 1];
-  const to = SKY[next];
-  const share = (minute - from.at) / (to.at - from.at);
-  return from.bands.map((band, index) => band.map((part, channel) => Math.round(part + (to.bands[index][channel] - part) * share)) as Rgb);
-}
-const css = (color: Rgb) => `rgb(${color.join(' ')})`;
-const mix = (color: Rgb, other: Rgb, share: number) => color.map((part, index) => Math.round(part + (other[index] - part) * share)) as Rgb;
-
-const ON_TREE: {id: BirdId; x: number; y: number; isFlipped?: boolean}[] = [
-  {id: 'blackbird', x: 1130, y: 96},
-  {id: 'robin', x: 876, y: 268},
-  {id: 'wren', x: 1010, y: 352},
-  {id: 'magpie', x: 1318, y: 214, isFlipped: true},
-  {id: 'bluetit', x: 996, y: 186},
-  {id: 'bullfinch', x: 1236, y: 320, isFlipped: true},
-  {id: 'goldfinch', x: 1246, y: 130, isFlipped: true},
-];
+/** First to wake, first on the sill. */
+const ORDER = [...BIRDS].sort((a, b) => a.wakes - b.wakes);
 
 function DawnHero({singer, go}: HeroProps) {
   const [minute, setMinute] = useState(68);
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
-  const [top, middle, horizon] = skyAt(minute);
-  const isDay = minute >= 88;
-  const ground = mix([14, 22, 40], [44, 92, 78], minute / 150);
-  const awake = BIRDS.filter(bird => bird.wakes <= minute).sort((a, b) => a.wakes - b.wakes);
+  /** 0 at half past four, 1 at seven. */
+  const light = minute / 150;
+  const awake = ORDER.filter(bird => bird.wakes <= minute);
   const clock = DAWN_START + minute;
   const time = `${Math.floor(clock / 60)}:${String(clock % 60).padStart(2, '0')}`;
 
@@ -541,8 +606,11 @@ function DawnHero({singer, go}: HeroProps) {
   };
 
   return (
-    <section aria-label="Dawn hero" {...stylex.props(s.hero, s.dawn)} style={{backgroundColor: css(top), color: isDay ? '#0E1A2E' : '#FFFFFF'}}>
-      <div {...stylex.props(s.wrap, s.dawnText)} style={{colorScheme: isDay ? 'light' : 'dark', '--color-error-muted': isDay ? '#FFE3E3' : '#4A1624'} as CSSProperties}>
+    <section aria-label="Dawn hero" {...stylex.props(s.hero, s.dawn)}>
+      <img src={photo('catalog/life-cabin-retreat.webp')} alt="A lit cabin beside a stream in a misty forest, before sunrise" style={{filter: `brightness(${(0.42 + light * 0.86).toFixed(2)}) saturate(${(0.7 + light * 0.4).toFixed(2)})`}} {...stylex.props(s.image, s.dawnImage)} />
+      <div style={{position: 'absolute', inset: 0, opacity: light * 0.62, mixBlendMode: 'soft-light', backgroundImage: 'linear-gradient(to bottom, #FFC98A, #FFF1D2)'}} />
+      <div {...stylex.props(s.shade)} />
+      <div {...stylex.props(s.wrap, s.dawnText)} style={{colorScheme: 'dark', '--color-error-muted': '#4A1624'} as CSSProperties}>
         <h2 {...stylex.props(s.h, s.dawnTitle)}>Birds get up in order</h2>
         <p {...stylex.props(s.lede, s.dawnLede)}>Blackbirds first, finches last. Tell us your favourite and we will wake you when it does.</p>
         {sent === null ? (
@@ -580,29 +648,15 @@ function DawnHero({singer, go}: HeroProps) {
           </div>
         )}
       </div>
-      <div {...stylex.props(s.scene)}>
-        <svg viewBox="0 0 1440 620" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" {...stylex.props(s.sceneArt)}>
-          <path d="M0 300q360-54 760-20t680-30v400H0Z" fill={css(middle)} />
-          <path d="M0 420q420-40 800-12t640-24v260H0Z" fill={css(horizon)} />
-          <circle cx="836" cy={640 - minute * 1.75} r="62" fill={css(mix([255, 122, 84], [255, 214, 120], minute / 150))} />
-          <path d="M0 512q240-70 520-30t480 10 440-46v174H0Z" fill={css(mix(ground, horizon, 0.45))} />
-          <path d="M0 566q300-50 640-14t800-40v110H0Z" fill={css(mix(ground, horizon, 0.18))} />
-          <g stroke={css(ground)} fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M1158 470q-70-60-150-76-50-10-86-6M1160 420q-80-90-170-110-70-14-140 4" strokeWidth="15" />
-            <path d="M1158 400q60-60 130-48 44 8 84-14M1152 320q70-70 150-64 60 4 110-20" strokeWidth="14" />
-            <path d="M1150 260q-50-40-110-32-40 4-76-8M1148 230q30-50 90-58 40-6 66-28M1146 210q-4-50-28-74" strokeWidth="10" />
-            <path d="M876 310q-30-14-44-40M1010 396q-34 8-52 30M1040 228q-20-26-22-50M1288 352q30 14 40 36M1330 252q24-22 24-48M1238 172q4-30-10-50M946 304q-16-22-14-46" strokeWidth="6" />
-          </g>
-          <path d="M1134 640q12-130 12-250 2-98-8-186l13-3q22 92 24 190 2 128 14 249Z" fill={css(ground)} />
-          <path d="M0 604q400-30 800-8t640-14v60H0Z" fill={css(ground)} />
-          {ON_TREE.map(({id, x, y, isFlipped}) => (
-            <g key={id} transform={`translate(${x} ${y}) scale(${isFlipped ? -0.82 : 0.82} 0.82) translate(-70 -62)`}>
-              <g {...stylex.props(s.sleeper, BIRD[id].wakes > minute && s.asleep)}>
-                <g transform={id === 'wren' ? 'translate(18 28) scale(0.740)' : undefined}><BirdShape bird={BIRD[id]} /></g>
-              </g>
-            </g>
-          ))}
-        </svg>
+      <div {...stylex.props(s.wrap, s.sill)}>
+        {ORDER.map(bird => {
+          const isAsleep = bird.wakes > minute;
+          return (
+            <button key={bird.id} type="button" disabled={isAsleep} aria-hidden={isAsleep} aria-label={`Hear the ${bird.name.toLowerCase()}`} onClick={() => singer.sing(bird.id)} {...stylex.props(s.birdButton, s.sillSmall, s.sleeper, isAsleep && s.asleep)}>
+              <Bird bird={bird} isSinging={singer.isSinging && singer.bird.id === bird.id} />
+            </button>
+          );
+        })}
       </div>
       <div {...stylex.props(s.dial)}>
         <div {...stylex.props(s.wrap, s.dialGrid)}>
@@ -687,13 +741,13 @@ function LettersHero({singer, go}: HeroProps) {
 
 // ============= PAGE =============
 
-const HERO = {wire: WireHero, phone: PhoneHero, dawn: DawnHero, letters: LettersHero};
+const HERO = {rooms: RoomsHero, wire: WireHero, phone: PhoneHero, dawn: DawnHero, letters: LettersHero};
 
 function Showcase() {
   const toast = useToast();
   const singer = useSinger();
   const isPhone = useMediaQuery('(max-width: 640px)');
-  const [active, setActive] = useState<HeroId>('wire');
+  const [active, setActive] = useState<HeroId>('rooms');
   const Hero = HERO[active];
   return (
     <div {...stylex.props(s.root)} style={theme}>

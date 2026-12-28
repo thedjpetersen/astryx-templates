@@ -3,12 +3,12 @@
 'use client';
 
 /**
- * Newsletter Landing — the home page for Overshoot, June Kessler's Tuesday
+ * Newsletter Landing — the home page for Overshoot, Jude Kessler's Tuesday
  * letter about how interfaces move.
  *
  * Frame: LayoutHeader (mark, links, subscribe) | LayoutContent, one scrolling
- * page: the masthead and sign-up, a letter to read, the archive, the two
- * plans, the writer, footer.
+ * page: the masthead, the writer and the sign-up, a letter to read, the
+ * archive, the two plans and the yearly book, where it is written, footer.
  *
  * The masthead is the subject. Its nine letters sit on the response curve of a
  * real spring, and one slider changes how hard it bounces. The sample letter
@@ -16,16 +16,16 @@
  * in that same reader. In the footer the word has settled flat.
  *
  * Responsive contract:
- * - >=1040px: sign-up beside the slider, plans and writer in two columns.
- * - 641-1039px: same order, one column for the plans.
+ * - >=1040px: portrait, sign-up and slider in one row, plans in two columns.
+ * - 641-1039px: portrait beside the sign-up, the slider below them.
  * - <=640px: the word keeps full width, archive rows drop the minutes, links
  *   move to a menu.
  *
  * Container policy: no cards. The letter is a page of text, the archive is
  * ruled rows.
  *
- * Fixture policy: eight letters, fixed counts and dates. No network, clocks,
- * or randomness.
+ * Fixture policy: eight letters, fixed counts and dates. Three local
+ * photographs. No network, clocks, or randomness.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -43,6 +43,10 @@ import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {MenuIcon, PlayIcon, SearchIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 type Topic = 'Springs' | 'Timing' | 'Gesture' | 'Speed' | 'Taste';
 type Figure = 'toggle' | 'order' | 'length';
@@ -217,7 +221,7 @@ const s = stylex.create({
   curve: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible'},
   word: {margin: 0, marginInlineStart: '-0.035em', position: 'absolute', insetInlineStart: 0, insetBlockStart: 0, display: 'flex', color: 'var(--os-green)', fontWeight: 780, lineHeight: 1, letterSpacing: '-0.055em', whiteSpace: 'nowrap'},
   glyph: {display: 'block', transitionProperty: 'transform', transitionDuration: {default: '420ms', [STILL]: '0ms'}, transitionTimingFunction: SPRING, willChange: 'transform'},
-  under: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 372px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 96, rowGap: 32, alignItems: 'start', marginBlockStart: {default: 44, [PHONE]: 26}},
+  under: {display: 'grid', gridTemplateColumns: {default: '236px minmax(0, 1fr) 300px', [STACK]: '200px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: {default: 48, [STACK]: 32}, rowGap: {default: 32, [PHONE]: 22}, alignItems: 'start', marginBlockStart: {default: 44, [PHONE]: 26}},
   lede: {margin: 0, color: 'inherit', fontSize: {default: 34, [PHONE]: 25}, lineHeight: {default: '41px', [PHONE]: '31px'}, fontWeight: 560, letterSpacing: '-0.036em', maxWidth: 700, textWrap: 'pretty'},
   form: {display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap', marginBlockStart: 24, maxWidth: 520},
   field: {flexGrow: 1, flexBasis: 220, minWidth: 0},
@@ -227,7 +231,11 @@ const s = stylex.create({
   sent: {marginBlockStart: 24, minHeight: 78},
   sentHead: {fontSize: 20, lineHeight: '28px', fontWeight: 650, letterSpacing: '-0.02em', overflowWrap: 'anywhere'},
   textButton: {padding: 0, paddingBlock: 4, borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-accent)', font: 'inherit', fontWeight: 600, cursor: 'pointer', textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 3, borderRadius: 4, outlineWidth: {default: 0, ':focus-visible': 2}, outlineStyle: 'solid', outlineColor: 'var(--color-accent)'},
-  dial: {display: 'grid', gap: 2},
+  dial: {display: 'grid', gap: 2, gridColumn: {default: 'auto', [STACK]: '1 / -1'}},
+  shot: {position: 'relative', margin: 0, overflow: 'hidden', borderRadius: 16, backgroundColor: '#2A2622'},
+  image: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  portrait: {aspectRatio: {default: '0.84', [PHONE]: '1.7'}},
+  portraitImage: {objectPosition: {default: '42% 50%', [PHONE]: '50% 34%'}},
   dialHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12},
   strong: {fontWeight: 650},
   quiet: {color: 'var(--color-text-secondary)'},
@@ -307,9 +315,14 @@ const s = stylex.create({
   planCost: {fontSize: {default: 72, [PHONE]: 56}, lineHeight: 1, fontWeight: 740, letterSpacing: '-0.06em', fontVariantNumeric: 'tabular-nums'},
   planText: {margin: 0, color: 'var(--color-text-secondary)', fontSize: 17, lineHeight: '26px', maxWidth: 430, textWrap: 'pretty', marginBlockEnd: 12},
 
+  // ---- book ----
+  book: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 22, alignItems: 'center', marginBlockStart: {default: 64, [PHONE]: 48}},
+  bookShot: {aspectRatio: '1.5'},
+  bookText: {display: 'grid', justifyItems: 'start', gap: 12},
+
   // ---- writer ----
-  writer: {display: 'grid', gridTemplateColumns: {default: '270px minmax(0, 660px)', [STACK]: '180px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: {default: 96, [STACK]: 40}, rowGap: 24, alignItems: 'center'},
-  face: {display: 'block', width: {default: 270, [STACK]: 180, [PHONE]: 150}, height: 'auto', borderRadius: '50%'},
+  writer: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 7fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 24, alignItems: 'center'},
+  cafe: {aspectRatio: {default: '1.6', [PHONE]: '1.3'}, order: {default: 1, [STACK]: 0}},
 
   // ---- footer ----
   foot: {marginBlockStart: {default: 128, [PHONE]: 80}, overflow: 'hidden'},
@@ -576,7 +589,7 @@ function Reader({letter, onOpen}: {letter: Letter; onOpen: (no: number) => void}
             )}
           </div>
         ))}
-        <span {...stylex.props(s.sign)}>June</span>
+        <span {...stylex.props(s.sign)}>Jude</span>
         <div {...stylex.props(s.turn)}>
           <span>
             {older && (
@@ -630,7 +643,7 @@ function Archive({onOpen}: {onOpen: (no: number) => void}) {
         ))}
         {!found.length && (
           <div role="status" {...stylex.props(s.none)}>
-            <div {...stylex.props(s.rowTitle)}>June has not written about that yet</div>
+            <div {...stylex.props(s.rowTitle)}>Jude has not written about that yet</div>
             <button
               type="button"
               onClick={() => {
@@ -644,25 +657,6 @@ function Archive({onOpen}: {onOpen: (no: number) => void}) {
         )}
       </div>
     </>
-  );
-}
-
-function June() {
-  return (
-    <svg viewBox="0 0 200 200" role="img" aria-label="Drawing of June Kessler" {...stylex.props(s.face)}>
-      <rect width="200" height="200" fill="#BFEFD6" />
-      <path d="M46 102 C38 46 66 26 102 26 C142 26 164 52 158 104 C156 126 160 138 164 150 H40 C46 136 48 120 46 102 Z" fill="#1C2B24" />
-      <path d="M82 124 H120 V160 H82 Z" fill="#C98A64" />
-      <path d="M20 200 C24 164 58 150 82 150 C88 162 114 162 120 150 C146 150 178 164 182 200 Z" fill="#00B463" />
-      <path d="M64 82 C64 62 80 54 101 54 C124 54 138 64 138 84 V100 C138 124 122 140 101 140 C80 140 64 124 64 100 Z" fill="#E3A57D" />
-      <path d="M60 88 C62 56 84 44 108 46 C132 48 144 66 142 88 C128 84 112 74 104 62 C96 76 78 86 60 88 Z" fill="#1C2B24" />
-      <g fill="none" stroke="#1C2B24" strokeWidth="4.5">
-        <circle cx="84" cy="98" r="13" />
-        <circle cx="118" cy="98" r="13" />
-        <path d="M97 97 h8" />
-      </g>
-      <path d="M92 122 C98 127 106 127 112 121" fill="none" stroke="#8C4A32" strokeWidth="4" strokeLinecap="round" />
-    </svg>
   );
 }
 
@@ -749,7 +743,7 @@ export default function NewsletterCreatorLanding() {
             <div {...stylex.props(s.header)}>
               <div {...stylex.props(s.brand)}>
                 <OvershootMark />
-                <span>by June Kessler</span>
+                <span>by Jude Kessler</span>
               </div>
               <nav aria-label="Main" {...stylex.props(s.links)}>
                 {links.map(link => (
@@ -767,6 +761,9 @@ export default function NewsletterCreatorLanding() {
               <section ref={topRef} {...stylex.props(s.wrap)}>
                 <Masthead bounce={bounce} shown={shown} />
                 <div {...stylex.props(s.under)}>
+                  <div {...stylex.props(s.shot, s.portrait)}>
+                    <img src={photo('catalog/media-portrait-author.webp')} alt="Jude Kessler, in a dark wool sweater, looking out of a window" {...stylex.props(s.image, s.portraitImage)} />
+                  </div>
                   <div>
                     <p {...stylex.props(s.lede)}>A letter every Tuesday about how interfaces move, and why some of them feel right.</p>
                     <SignUp plan={plan} onPlan={setPlan} />
@@ -805,17 +802,33 @@ export default function NewsletterCreatorLanding() {
                       {term === 'month' ? '$8' : '$80'}
                     </div>
                     <p {...stylex.props(s.planText)}>
-                      {term === 'month' ? 'A month.' : 'A year, which is two months free.'} On Fridays June takes one real app apart frame by frame, and sends the code that puts it back together.
+                      {term === 'month' ? 'A month.' : 'A year, which is two months free.'} On Fridays Jude takes one real app apart frame by frame, and sends the code that puts it back together.
                     </p>
                     <Button variant="primary" label="Get both" onClick={() => choose('paid')} xstyle={s.cta} />
+                  </div>
+                </div>
+                <div {...stylex.props(s.book)}>
+                  <div {...stylex.props(s.shot, s.bookShot)}>
+                    <img src={photo('catalog/media-book-hardcover.webp')} alt="A cloth-bound book on a sunlit table, beside reading glasses and a cup of tea" {...stylex.props(s.image)} />
+                  </div>
+                  <div {...stylex.props(s.bookText)}>
+                    <div {...stylex.props(s.planDay)}>Pay for a year and it comes back as a book</div>
+                    <p {...stylex.props(s.planText)}>Every Friday letter, sewn and bound in cloth, posted to you each January. The figures do not move, so Jude draws the curve instead.</p>
+                    {term === 'year' ? (
+                      <span role="status" {...stylex.props(s.strong)}>It is in your plan. $80 a year, posted anywhere.</span>
+                    ) : (
+                      <Button variant="secondary" label="Pay by the year" onClick={() => setTerm('year')} xstyle={s.cta} />
+                    )}
                   </div>
                 </div>
               </section>
 
               <section {...stylex.props(s.wrap, s.section, s.writer)}>
-                <June />
+                <div {...stylex.props(s.shot, s.cafe)}>
+                  <img src={photo('catalog/shop-artisan-cafe.webp')} alt="A cup of coffee and a pastry on the marble counter of a small café" {...stylex.props(s.image)} />
+                </div>
                 <div>
-                  <p {...stylex.props(s.lede)}>June Kessler spent eleven years making things move at a phone company, and now writes about it from Lisbon.</p>
+                  <p {...stylex.props(s.lede)}>Jude Kessler spent eleven years making things move at a phone company, and now writes about it from the end of a café counter in Lisbon.</p>
                   <div {...stylex.props(s.note)}>No sponsors. 2,940 people pay for Friday, and that is the whole business.</div>
                 </div>
               </section>
@@ -823,7 +836,7 @@ export default function NewsletterCreatorLanding() {
 
             <footer {...stylex.props(s.wrap, s.foot)}>
               <div {...stylex.props(s.footRow)}>
-                <span>Write back any time. June reads all of it.</span>
+                <span>Write back any time. Jude reads all of it.</span>
                 <nav aria-label="Footer" {...stylex.props(s.footLinks)}>
                   {['RSS', 'Privacy', 'Contact'].map(link => (
                     <a key={link} href="#newsletter-creator-landing" {...stylex.props(s.footLink)}>

@@ -7,24 +7,25 @@
  * who make a battery for the home.
  *
  * Frame: LayoutHeader (mark, links, visit) | LayoutContent, one scrolling
- * page: the bakery through ten years, the promises, the people who answer for
- * them, who owns it, a visit, footer.
+ * page: the first floor in a photograph, the bakery through ten years, the
+ * promises, the people who answer for them, who owns it, a visit, footer.
  *
  * The company history is the building it lives in. Drag the year and the
  * boards come off the windows one room at a time. Open a room and it says what
  * goes on inside. Book a visit and you are drawn at the front door.
  *
  * Responsive contract:
- * - >=1000px: words in the sky beside the bakery, year and facts in one row.
+ * - >=1000px: words on the photograph and in the sky beside the bakery, year
+ *   and facts in one row.
  * - 641-999px: words above the bakery, facts below the year.
- * - <=640px: the picture crops to the building, portraits go two across, links
- *   move to a menu.
+ * - <=640px: the picture crops to the building, links move to a menu.
  *
- * Container policy: no cards. The building, the ruled promises, and the
- * portraits carry the page.
+ * Container policy: no cards. The photographs, the building, and the ruled
+ * promises carry the page.
  *
- * Fixture policy: eleven fixed years, nine promises, six people. No clocks,
- * randomness, or photos. The room pictures keep their own colors at night
+ * Fixture policy: eleven fixed years, nine promises, four people who share one
+ * photograph. Photographs are local files. No clocks or randomness. The rooms
+ * in the drawing keep their own colors at night
  * because their lights are on.
  */
 
@@ -42,6 +43,10 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {ChevronDownIcon, MenuIcon, PlayIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 interface Year {
   year: number;
@@ -119,18 +124,17 @@ interface Leader {
   job: string;
   bio: string;
   ask: string;
-  back: string;
-  skin: string;
-  hair: string;
-  shirt: string;
+  /** The strip of the photograph that is theirs, and where the light falls. */
+  left: string;
+  width: string;
+  x: number;
 }
+/** In the order they sit. */
 const LEADERS: Leader[] = [
-  {id: 'ruth', name: 'Ruth Okafor', job: 'Started it, runs the science', bio: 'Ruth spent eight years on batteries for satellites, where nobody can come and fix one. She wanted to make something for people with a hallway.', ask: 'why the first one was blue', back: '#F2A541', skin: '#7A4A2E', hair: '#1E1512', shirt: '#0F5B4F'},
-  {id: 'bram', name: 'Bram Visser', job: 'Started it, runs the building', bio: 'Bram owned the shed. He is a carpenter, his mother was the baker, and he knows which floorboards will not hold a pallet.', ask: 'what is behind the oven', back: '#9CCFC0', skin: '#F0C6A4', hair: '#C9703A', shirt: '#F4EBDD'},
-  {id: 'ines', name: 'Ines Duarte', job: 'Makes 90 a day', bio: 'Ines joined to build batteries and now runs the floor that does. She has turned down two robots because neither could write its name.', ask: 'for the tour of the fire room', back: '#E9765B', skin: '#D49A6E', hair: '#2A1B16', shirt: '#F6C453'},
-  {id: 'tomasz', name: 'Tomasz Wren', job: 'Answers when it breaks', bio: 'Tomasz ran the recall in 2022 and rang the first four hundred people himself. He still gets Christmas cards from nine of them.', ask: 'about the damp', back: '#C7D7E6', skin: '#F3D0B5', hair: '#8B8D93', shirt: '#33485C'},
-  {id: 'mei', name: 'Mei Tanaka', job: 'Draws the next one', bio: 'Mei worked on kettles, then prams, then this. Her rule is that you should be able to open it with a coin.', ask: 'to see the drawings, she will say no', back: '#F5D98C', skin: '#EBC19A', hair: '#17131A', shirt: '#C2452D'},
-  {id: 'joel', name: 'Joel Adeyemi', job: 'Looks after the money', bio: 'Joel put every salary on the wall and slept badly for a week. He says it was the cheapest good idea he ever had.', ask: 'what we earned last month', back: '#B8C9A0', skin: '#5F3A26', hair: '#1A1210', shirt: '#E8DCC8'},
+  {id: 'ruth', name: 'Ruth Okafor', job: 'Started it, runs the science', bio: 'Ruth spent eight years on batteries for satellites, where nobody can come and fix one. She wanted to make something for people with a hallway.', ask: 'why the first one was blue', left: '0%', width: '28%', x: 21},
+  {id: 'kenji', name: 'Kenji Tanaka', job: 'Draws the next one', bio: 'Kenji worked on kettles, then prams, then this. His rule is that you should be able to open it with a coin.', ask: 'to see the drawings, he will say no', left: '28%', width: '25%', x: 41},
+  {id: 'ines', name: 'Ines Duarte', job: 'Makes 90 a day', bio: 'Ines joined to build batteries and now runs the floor that does. She has turned down two robots because neither could write its name.', ask: 'for the tour of the fire room', left: '53%', width: '23%', x: 64},
+  {id: 'bram', name: 'Bram Visser', job: 'Started it, runs the building', bio: 'Bram owned the shed. He is a carpenter, his mother was the baker, and he knows which floorboards will not hold a pallet.', ask: 'what is behind the oven', left: '76%', width: '24%', x: 85},
 ];
 
 interface Share {
@@ -197,16 +201,25 @@ const walkUp = stylex.keyframes({from: {transform: 'translateX(-420px)'}, to: {t
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
   wrap: {maxWidth: 1272, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
-  top: {backgroundColor: 'var(--ld-sky)', borderBlockEndWidth: 0},
+  top: {backgroundColor: 'var(--color-background-body)', borderBlockEndWidth: 0},
   header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1200, marginInline: 'auto'},
   brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', fontSize: 21, fontWeight: 690, letterSpacing: '-0.04em'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
 
+  image: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+
+  // ---- the opening ----
+  opening: {position: 'relative', display: 'flex', alignItems: 'end', overflow: 'hidden', minHeight: {default: 'clamp(440px, 62vh, 640px)', [PHONE]: 540}, color: '#FFFFFF', backgroundColor: '#1D1712'},
+  openingShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(to right, rgba(20, 13, 8, 0.86) 0%, rgba(20, 13, 8, 0.74) 34%, rgba(20, 13, 8, 0.2) 66%, rgba(20, 13, 8, 0) 100%)', [STACK]: 'linear-gradient(to top, rgba(20, 13, 8, 0.9) 0%, rgba(20, 13, 8, 0.76) 50%, rgba(20, 13, 8, 0.12) 74%, rgba(20, 13, 8, 0) 100%)'}},
+  openingIn: {position: 'relative', boxSizing: 'border-box', width: '100%', paddingBlock: {default: 56, [PHONE]: 28}},
+
   // ---- the bakery ----
   hero: {position: 'relative', overflow: 'hidden', backgroundColor: 'var(--ld-sky)'},
   heroWords: {position: {default: 'absolute', [STACK]: 'static'}, insetInline: 0, insetBlockStart: 0, zIndex: 1, pointerEvents: 'none', paddingBlockStart: {default: 52, [PHONE]: 18}, paddingBlockEnd: {default: 0, [STACK]: 28, [PHONE]: 14}},
-  h1: {margin: 0, color: 'inherit', fontSize: {default: 'clamp(52px, 5.5vw, 80px)', [STACK]: 82, [PHONE]: 54}, lineHeight: 0.95, fontWeight: 640, letterSpacing: '-0.064em', maxWidth: {default: 'min(46vw, 640px)', [STACK]: 640}, textWrap: 'balance'},
-  lede: {margin: 0, marginBlockStart: {default: 22, [PHONE]: 14}, fontSize: 18, lineHeight: '28px', maxWidth: {default: 'min(36vw, 420px)', [STACK]: 560}, textWrap: 'pretty'},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 'clamp(64px, 6.6vw, 96px)', [STACK]: 82, [PHONE]: 54}, lineHeight: 1.04, fontWeight: 640, letterSpacing: '-0.064em', maxWidth: 680, textWrap: 'balance'},
+  lede: {margin: 0, color: 'inherit', marginBlockStart: {default: 22, [PHONE]: 14}, fontSize: 18, lineHeight: '28px', maxWidth: 480, textWrap: 'pretty'},
+  hint: {margin: 0, marginBlockStart: 14, fontSize: 18, lineHeight: '28px', maxWidth: {default: 'min(34vw, 380px)', [STACK]: 560}, textWrap: 'pretty'},
+  hintTitle: {maxWidth: {default: 'min(42vw, 520px)', [STACK]: 640}},
   scene: {display: 'block', width: '100%', height: {default: 'min(640px, 44.5vw)', [STACK]: 'min(620px, 82vw)'}, overflow: 'visible'},
   front: {transitionProperty: 'opacity', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}},
   gone: {opacity: 0, pointerEvents: 'none'},
@@ -269,32 +282,34 @@ const s = stylex.create({
   last: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
 
   // ---- people ----
-  strip: {display: {default: 'flex', [PHONE]: 'grid'}, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, height: {default: 440, [PHONE]: 'auto'}, marginBlockStart: {default: 44, [PHONE]: 28}},
+  strip: {position: 'relative', overflow: 'hidden', aspectRatio: {default: '2.1', [PHONE]: '1.45'}, marginBlockStart: {default: 40, [PHONE]: 24}, marginInline: {default: 0, [PHONE]: -20}, borderRadius: {default: 14, [PHONE]: 0}, backgroundColor: '#3A2C22'},
+  stripImage: {objectPosition: '50% 0%'},
+  // One shade per person, lit where they sit.
+  shade: {position: 'absolute', inset: 0, opacity: 0, pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: {default: '320ms', [REDUCED]: '0ms'}},
+  shadeOn: {opacity: 1},
+  nameShade: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, height: 110, pointerEvents: 'none', backgroundImage: 'linear-gradient(to top, rgba(20, 12, 7, 0.88) 0%, rgba(20, 12, 7, 0.66) 42%, rgba(20, 12, 7, 0) 100%)'},
   face: {
-    position: 'relative',
-    flexGrow: 1,
-    flexBasis: 0,
-    minWidth: 0,
-    height: {default: 'auto', [PHONE]: 196},
+    position: 'absolute',
+    insetBlock: 0,
+    display: 'flex',
+    alignItems: 'end',
+    justifyContent: 'center',
     padding: 0,
+    paddingBlockEnd: 14,
     borderWidth: 0,
-    borderRadius: 6,
-    overflow: 'hidden',
-    color: '#1C120B',
+    borderRadius: 14,
+    backgroundColor: 'transparent',
+    color: '#FFFFFF',
     font: 'inherit',
     cursor: 'pointer',
-    transitionProperty: 'flex-grow',
-    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
-    transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
     outlineStyle: 'solid',
     outlineWidth: {default: 0, ':focus-visible': 3},
-    outlineColor: 'var(--color-accent)',
-    outlineOffset: 3,
+    outlineColor: '#FFFFFF',
+    outlineOffset: -6,
   },
-  faceOn: {flexGrow: {default: 2.5, [PHONE]: 1}, outlineWidth: {default: 0, ':focus-visible': 3, [PHONE]: 3}},
-  faceArt: {position: 'absolute', insetBlockEnd: 0, insetInlineStart: '50%', height: '100%', width: 'auto', overflow: 'visible', transform: 'translateX(-50%)'},
-  faceName: {position: 'absolute', insetInlineStart: 14, insetBlockStart: 11, fontWeight: 650},
-  bio: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 7fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 10, marginBlockStart: 26, minHeight: {default: 112, [PHONE]: 250}, alignContent: 'start'},
+  faceName: {paddingInline: {default: 14, [PHONE]: 10}, paddingBlock: 4, borderRadius: 99, fontWeight: 650},
+  faceNameOn: {backgroundColor: '#FFFFFF', color: '#261910'},
+  bio: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 7fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 10, marginBlockStart: 26, minHeight: {default: 112, [PHONE]: 220}, alignContent: 'start'},
   bioName: {fontSize: 32, lineHeight: '36px', fontWeight: 610, letterSpacing: '-0.045em'},
   bioText: {margin: 0, fontSize: 18, lineHeight: '28px', maxWidth: 660, textWrap: 'pretty'},
 
@@ -309,7 +324,9 @@ const s = stylex.create({
 
   // ---- visit ----
   visit: {marginBlockStart: {default: 128, [PHONE]: 84}, paddingBlock: {default: 88, [PHONE]: 56}, backgroundColor: 'var(--ld-sky)'},
-  visitIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 480px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 88, rowGap: 32, alignItems: 'center'},
+  visitIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.15fr) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 32, alignItems: 'center'},
+  visitShot: {position: 'relative', overflow: 'hidden', borderRadius: 14, aspectRatio: {default: '1.2', [STACK]: '1.7', [PHONE]: '1.35'}, backgroundColor: '#3A2C22'},
+  visitSide: {display: 'grid', gap: 28},
   visitText: {color: 'inherit'},
   form: {display: 'grid', gap: 18},
   cta: {height: 48, paddingInline: 24, fontSize: 17},
@@ -729,85 +746,22 @@ function Promises() {
 
 // ============= PEOPLE =============
 
-const HAIRDO: Record<string, (fill: string) => ReactNode> = {
-  ruth: fill => (
-    <g fill={fill}>
-      <circle cx="120" cy="92" r="34" />
-      <path d="M72 164c-8-52 14-80 48-80s56 28 48 80c-6-26-20-42-48-42s-42 16-48 42Z" />
-    </g>
-  ),
-  bram: fill => (
-    <g fill={fill}>
-      <path d="M72 158c-6-44 14-66 50-66 30 0 52 20 46 66-6-16-8-24-14-32-22 8-50 6-66-2-6 10-12 18-16 34Z" />
-      <path d="M76 176c0 46 18 66 44 66s44-20 44-66c-8 14-16 20-26 18-10-4-26-4-36 0-10 2-18-4-26-18Z" />
-    </g>
-  ),
-  ines: fill => <path d="M62 262c-10-60-6-108 4-132 10-26 28-40 54-40s44 14 54 40c10 24 14 72 4 132-14 6-26 6-34 2 18-40 22-86 10-116-24-4-44-12-54-24-10 14-16 24-18 40-4 34 2 68 14 100-10 4-22 4-34-2Z" fill={fill} />,
-  tomasz: fill => <path d="M70 156c-4-14-2-28 6-32-2 14 0 18 0 32ZM170 156c4-14 2-28-6-32 2 14 0 18 0 32ZM96 196c10-8 38-8 48 0-12 8-36 8-48 0Z" fill={fill} />,
-  mei: fill => <path d="M64 204c-8-70 12-114 56-114s64 44 56 114c-8 6-18 6-22 2 8-30 6-56 0-72H86c-6 16-8 42 0 72-4 4-14 4-22-2Z" fill={fill} />,
-  joel: fill => <path d="M74 146c-2-34 18-52 46-52s48 18 46 52c-6-12-10-18-14-22H88c-4 4-8 10-14 22Z" fill={fill} />,
-};
-
-/** What each of them would be holding if you walked in. */
-const HOLDING: Record<string, ReactNode> = {
-  ruth: (
-    <g transform="translate(150 292) rotate(8)">
-      <rect width="62" height="84" rx="11" fill="#FFF8EA" />
-      <rect y="54" width="62" height="11" fill="#0F5B4F" />
-      <circle cx="31" cy="27" r="8" fill="#C2452D" />
-    </g>
-  ),
-  bram: <path d="M34 380 92 280l14 8-58 100ZM76 282l20-34 42 24-20 34Z" fill="#7E4F2A" />,
-  ines: <path d="M168 380V300a22 22 0 1 1 20-2v82ZM170 270v14h12v-14Z" fill="#33485C" fillRule="evenodd" />,
-  tomasz: <path d="M160 186c22 6 24 40 8 58l-12-8c6-12 6-24-4-32ZM150 172h16v22h-16Z" fill="#17131A" />,
-  mei: <path d="m52 372 92-112 13 11-92 112-18 7ZM144 260l9-11 13 11-9 11Z" fill="#F2A541" />,
-  joel: (
-    <g>
-      <path d="M148 306h52v62c0 10-6 14-14 14h-24c-8 0-14-4-14-14Z" fill="#C2452D" />
-      <path d="M200 318c22-4 26 38 0 38v-10c12 0 10-20 0-18Z" fill="#C2452D" />
-    </g>
-  ),
-};
-
-function Portrait({leader}: {leader: Leader}) {
-  const {id, skin, hair, shirt} = leader;
-  const isBehind = id === 'ines';
-  return (
-    <svg viewBox="0 0 240 380" aria-hidden {...stylex.props(s.faceArt)}>
-      <circle cx="120" cy="246" r="150" fill="#FFFFFF" opacity="0.24" />
-      {isBehind && HAIRDO[id](hair)}
-      <path d="M100 210h40v52h-40Z" fill={skin} />
-      <path d="M100 224c12 12 28 12 40 0v14c-12 10-28 10-40 0Z" fill="#000000" opacity="0.14" />
-      <path d="M14 392c0-88 26-126 84-136 10 16 34 16 44 0 58 10 84 48 84 136Z" fill={shirt} />
-      <ellipse cx="120" cy="166" rx="46" ry="56" fill={skin} />
-      <circle cx="74" cy="170" r="9" fill={skin} />
-      <circle cx="166" cy="170" r="9" fill={skin} />
-      {isBehind ? <path d="M72 158c0-44 20-62 48-62s48 18 48 62c-8-14-12-22-16-30-30 0-46-6-52-14-10 10-22 24-28 44Z" fill={hair} /> : id !== 'tomasz' && HAIRDO[id](hair)}
-      <circle cx="103" cy="164" r="4.500" fill="#17100C" />
-      <circle cx="137" cy="164" r="4.500" fill="#17100C" />
-      <path d="M94 151c6-4 12-4 18-1M128 150c6-3 12-3 18 1" stroke="#17100C" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.7" />
-      <path d="M120 168c-3 8-6 12-2 15h6" stroke="#17100C" strokeWidth="2.500" strokeLinecap="round" fill="none" opacity="0.45" />
-      <path d={id === 'bram' ? 'M108 202q12 7 24 0' : 'M106 198q14 11 28 0'} stroke="#17100C" strokeWidth="3.200" strokeLinecap="round" fill="none" />
-      {id === 'tomasz' && HAIRDO[id](hair)}
-      {(id === 'tomasz' || id === 'mei') && <path d="M84 164a19 18 0 1 0 38 0a19 18 0 1 0 -38 0ZM118 164a19 18 0 1 0 38 0a19 18 0 1 0 -38 0Z" fill="none" stroke="#17100C" strokeWidth="3" />}
-      {id === 'ruth' && <path d="M66 184a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM162 184a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z" fill="#F2A541" />}
-      {HOLDING[id]}
-    </svg>
-  );
-}
-
 function People() {
   const [shownId, setShownId] = useState(LEADERS[0].id);
   const leader = LEADERS.find(item => item.id === shownId) ?? LEADERS[0];
   return (
     <>
-      <div {...stylex.props(s.strip)}>
+      <div role="group" aria-label="The four of them" {...stylex.props(s.strip)}>
+        <img src={photo('catalog/media-team-founders.webp')} alt="Ruth, Kenji, Ines and Bram laughing over drawings of the third model" {...stylex.props(s.image, s.stripImage)} />
+        {LEADERS.map(item => (
+          <span key={item.id} style={{backgroundImage: `radial-gradient(ellipse 20% 62% at ${item.x}% 38%, rgba(20, 12, 7, 0) 62%, rgba(20, 12, 7, 0.5) 125%)`}} {...stylex.props(s.shade, item.id === shownId && s.shadeOn)} />
+        ))}
+        <span {...stylex.props(s.nameShade)} />
         {LEADERS.map(item => {
           const isOn = item.id === shownId;
           return (
-            <button key={item.id} type="button" aria-pressed={isOn} aria-label={`${item.name}, ${item.job}`} onClick={() => setShownId(item.id)} style={{backgroundColor: item.back}} {...stylex.props(s.face, isOn && s.faceOn)}>
-              <Portrait leader={item} />
-              <span {...stylex.props(s.faceName)}>{item.name.split(' ')[0]}</span>
+            <button key={item.id} type="button" aria-pressed={isOn} aria-label={`${item.name}, ${item.job}`} onClick={() => setShownId(item.id)} style={{left: item.left, width: item.width}} {...stylex.props(s.face)}>
+              <span {...stylex.props(s.faceName, isOn && s.faceNameOn)}>{item.name.split(' ')[0]}</span>
             </button>
           );
         })}
@@ -884,6 +838,10 @@ function Visit({visitor, onBook, onLook}: {visitor: string; onBook: (name: strin
   };
   return (
     <div {...stylex.props(s.wrap, s.visitIn)}>
+      <div {...stylex.props(s.visitShot)}>
+        <img src={photo('smb/smb-cafe-bakery-preorder.webp')} alt="Croissants, a cut loaf and two cups of coffee on the counter in early sun" {...stylex.props(s.image)} />
+      </div>
+      <div {...stylex.props(s.visitSide)}>
       <div>
         <h2 {...stylex.props(s.h2)}>Come and look round</h2>
         <p {...stylex.props(s.sub, s.visitText)}>Every other Thursday at two. Bram shows you the oven and the fire room, and there is bread, because people still ask.</p>
@@ -925,6 +883,7 @@ function Visit({visitor, onBook, onLook}: {visitor: string; onBook: (name: strin
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -1003,11 +962,20 @@ export default function CompanyAboutPage() {
         content={
           <LayoutContent padding={0}>
             <main>
+              <section {...stylex.props(s.opening)}>
+                <img src={photo('catalog/scene-modern-office.webp')} alt="The first floor at Larder: long oak benches under tall factory windows" {...stylex.props(s.image)} />
+                <div {...stylex.props(s.openingShade)} />
+                <div {...stylex.props(s.wrap, s.openingIn)}>
+                  <h1 {...stylex.props(s.h1)}>We keep power for later</h1>
+                  <p {...stylex.props(s.lede)}>Larder makes a battery for the home. It fills when power is cheap and feeds you when it is not. We make it here, in an old bakery in Pittsburgh.</p>
+                </div>
+              </section>
+
               <section ref={sceneRef} {...stylex.props(s.hero)}>
                 <div {...stylex.props(s.heroWords)}>
                   <div {...stylex.props(s.wrap)}>
-                    <h1 {...stylex.props(s.h1)}>We keep power for later</h1>
-                    <p {...stylex.props(s.lede)}>Larder makes a battery for the home. It fills when power is cheap and feeds you when it is not. We make it in an old bakery. Press a room to look in.</p>
+                    <h2 {...stylex.props(s.h2, s.hintTitle)}>Ten years, one room at a time</h2>
+                    <p {...stylex.props(s.hint)}>Drag the year and the boards come off the windows. Press a room to look in.</p>
                   </div>
                 </div>
                 <Bakery
@@ -1025,7 +993,7 @@ export default function CompanyAboutPage() {
                 <div {...stylex.props(s.time)}>
                   <div {...stylex.props(s.yearBig)}>{year}</div>
                   <div aria-live="polite" {...stylex.props(s.story)}>
-                    <h2 {...stylex.props(s.storyTitle)}>{room ? room.name : now.title}</h2>
+                    <h3 {...stylex.props(s.storyTitle)}>{room ? room.name : now.title}</h3>
                     <p {...stylex.props(s.storyText)}>{room ? room.text : now.text}</p>
                   </div>
                   <div {...stylex.props(s.facts)}>

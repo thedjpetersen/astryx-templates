@@ -3,14 +3,15 @@
 'use client';
 
 /**
- * Team Sections — four ways to introduce the fourteen people behind
+ * Team Sections — four ways to introduce the eight people behind
  * Nightlight, a phone line for new parents.
  *
  * Frame: LayoutHeader (name, jump control) | LayoutContent, one scroll of four
  * sections, each under a short caption.
  *
- * - Photo: a team picture with everyone in it. Point at a face to meet them.
- *   The two dashed outlines are open jobs.
+ * - Photo: four of them, photographed on the one week a year they share a
+ *   table, beside a portrait of each of the others. Point at a face to meet them and
+ *   the light falls on it. The two dashed outlines are open jobs.
  * - Portraits: filter by team, and ask all of them the same question.
  * - Hours: every city is a house that moves through its own day. The slider
  *   sets the time in Lisbon and the lights go out as people go to bed.
@@ -24,17 +25,18 @@
  * - >=1200px: the day runs left to right.
  * - <1200px: the day runs top to bottom, one house per row.
  * - <960px: Names drops the large portrait and puts a face on each row.
- * - <=640px: the photo closes up to four across, portraits go two across, the
- *   jump control becomes a menu.
+ * - <=640px: the portraits move under the photo, three across, the jump control
+ *   becomes a menu.
  *
- * Container policy: no cards. Portraits are colour fields; names are rows
+ * Container policy: no cards. Portraits are photographs; names are rows
  * separated by rules.
  *
- * Fixture policy: fixed people and winter time differences. Faces are drawn
- * here from parts. No clocks, randomness or network assets.
+ * Fixture policy: fixed people and winter time differences. Photographs are
+ * local files; four of the faces are cut from the one team picture. No clocks
+ * or randomness.
  */
 
-import {useId, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode} from 'react';
+import {useRef, useState, type CSSProperties, type FormEvent, type PointerEvent, type ReactNode} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
@@ -53,21 +55,14 @@ import {ArrowLeftIcon, ArrowRightIcon} from 'lucide-react';
 // ============= FIXTURES =============
 
 type Team = 'Midwives' | 'Sleep' | 'App' | 'Office';
-type CityId = 'lisbon' | 'nairobi' | 'kochi' | 'hobart' | 'vancouver' | 'halifax';
-type HairStyle = 'bob' | 'long' | 'ponytail' | 'short' | 'quiff' | 'curly' | 'afro' | 'buzz' | 'sides' | 'waves' | 'locs' | 'bun' | 'scarf' | 'beanie';
-type TopStyle = 'scrubs' | 'crew' | 'collar' | 'roll' | 'stripes' | 'cardigan' | 'hoodie' | 'dungarees';
+type CityId = 'lisbon' | 'nairobi' | 'hobart' | 'vancouver' | 'halifax';
 
-interface Look {
-  skin: string;
-  hair: string;
-  style: HairStyle;
-  top: string;
-  wears: TopStyle;
-  beard?: 'full' | 'moustache';
-  hasGlasses?: boolean;
-  headset?: string;
-  earrings?: string;
-  mouth?: 'smile' | 'grin' | 'calm';
+/** One face: a file, where the face is in it (0 to 1), and how close to come. */
+interface Shot {
+  src: string;
+  x: number;
+  y: number;
+  zoom: number;
 }
 interface Person {
   id: string;
@@ -78,46 +73,49 @@ interface Person {
   desk: string;
   night: string;
   about: string;
-  look: Look;
+  shot: Shot;
 }
 
 /** Hours ahead of Lisbon, in winter. */
 const CITIES: {id: CityId; name: string; ahead: number; wall: string}[] = [
   {id: 'lisbon', name: 'Lisbon', ahead: 0, wall: '#FBF1DE'},
   {id: 'nairobi', name: 'Nairobi', ahead: 3, wall: '#F7B7A3'},
-  {id: 'kochi', name: 'Kochi', ahead: 5.5, wall: '#FFD98A'},
   {id: 'hobart', name: 'Hobart', ahead: 11, wall: '#C9BEF5'},
   {id: 'vancouver', name: 'Vancouver', ahead: -8, wall: '#A9D8C4'},
   {id: 'halifax', name: 'Halifax', ahead: -4, wall: '#F2C4D6'},
 ];
 
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+const TEAM_PHOTO = photo('catalog/media-team-founders.webp');
+
 const PEOPLE: Person[] = [
-  {id: 'rute', name: 'Rute Salgado', job: 'Founder and midwife', team: 'Midwives', city: 'lisbon', desk: 'Three cups of tea, all cold', night: 'Answers before the second ring', about: 'Twenty years on a ward in Setúbal, most of them at night. Started Nightlight when her sister rang at 3 a.m. to ask if babies always sound like that. They do.', look: {skin: '#E3AE85', hair: '#2B1B18', style: 'bob', top: '#2F6F62', wears: 'scrubs', headset: '#F7F2FF', mouth: 'smile'}},
-  {id: 'callum', name: 'Callum Reid', job: 'Midwife', team: 'Midwives', city: 'halifax', desk: 'A doll with a very tired face', night: 'Speaks slowly, on purpose', about: 'Has delivered 1,140 babies and remembers most of the names. Sings to them off key and says that is the trick.', look: {skin: '#F6D3BB', hair: '#C2582B', style: 'short', top: '#3D6FB6', wears: 'scrubs', beard: 'full', mouth: 'smile'}},
-  {id: 'anjali', name: 'Anjali Menon', job: 'Midwife for twins', team: 'Midwives', city: 'kochi', desk: 'Two of everything', night: 'Asks who is holding whom', about: 'Has twins, looks after twins and lives next door to twins. Takes her calls with noise on both sides.', look: {skin: '#B57A4C', hair: '#1C1416', style: 'long', top: '#C8415B', wears: 'scrubs', earrings: '#F2B632', mouth: 'grin'}},
-  {id: 'zainab', name: 'Zainab Said', job: 'Feeding midwife', team: 'Midwives', city: 'nairobi', desk: 'A list of songs that work', night: 'Tells you to drink some water', about: 'Ran a feeding clinic for eleven years. Will ask how you are before she asks about the baby.', look: {skin: '#8C5535', hair: '#F2B632', style: 'scarf', top: '#2F6F62', wears: 'scrubs', mouth: 'smile'}},
-  {id: 'tove', name: 'Tove Lindqvist', job: 'Midwife for the first weeks', team: 'Midwives', city: 'hobart', desk: 'Binoculars, for the gulls', night: 'Is wide awake. It is lunchtime', about: 'When Lisbon sleeps, Hobart is having lunch. Tove picks up the calls nobody else could, and has never set an alarm to do it.', look: {skin: '#F9DCC8', hair: '#E9C46A', style: 'ponytail', top: '#3D6FB6', wears: 'scrubs', headset: '#1D1826', mouth: 'calm'}},
-  {id: 'omar', name: 'Omar Haddad', job: 'Newborn sleep', team: 'Sleep', city: 'lisbon', desk: 'A white noise machine, off', night: 'Whispers, even by email', about: 'Studied sleep for nine years and got very little of it. Has a daughter who proved him wrong about naps.', look: {skin: '#D79F72', hair: '#1F1A1C', style: 'quiff', top: '#1F2A52', wears: 'roll', beard: 'full', mouth: 'calm'}},
-  {id: 'beth', name: 'Beth Comeau', job: 'Toddler sleep', team: 'Sleep', city: 'halifax', desk: 'Stickers. So many stickers', night: 'Has heard that one before', about: 'Raised four children and a fair number of other people’s. Knows eleven ways to leave a bedroom.', look: {skin: '#F3CDB4', hair: '#C9CCD6', style: 'waves', top: '#E5573A', wears: 'cardigan', hasGlasses: true, mouth: 'smile'}},
-  {id: 'juma', name: 'Juma Karisa', job: 'Sleep for new dads', team: 'Sleep', city: 'nairobi', desk: 'A photo of a folded pram', night: 'Walks the hallway with you', about: 'Runs the Tuesday call for new fathers. It started with three of them. Now he needs a bigger Tuesday.', look: {skin: '#5F3823', hair: '#17110F', style: 'buzz', top: '#F2B632', wears: 'crew', mouth: 'grin'}},
-  {id: 'arun', name: 'Arun Pillai', job: 'Night feeds', team: 'Sleep', city: 'kochi', desk: 'A chart he is proud of', night: 'Counts the minutes so you can stop', about: 'Keeps the numbers. When he says it gets easier at twelve weeks, he has 60,000 nights to point at.', look: {skin: '#9A623C', hair: '#1A1315', style: 'curly', top: '#F7EEDD', wears: 'collar', hasGlasses: true, mouth: 'smile'}},
-  {id: 'nuno', name: 'Nuno Brito', job: 'iPhone app', team: 'App', city: 'lisbon', desk: 'One plant, doing its best', night: 'Makes the screen darker', about: 'Built the button you can press with one thumb while holding a baby. Tested it with a bag of flour.', look: {skin: '#EBBE98', hair: '#4A2E22', style: 'beanie', top: '#5B6B7F', wears: 'hoodie', beard: 'moustache', mouth: 'calm'}},
-  {id: 'mei', name: 'Mei Chow', job: 'Design', team: 'App', city: 'vancouver', desk: 'Every pencil, sharpened', night: 'Takes one more thing away', about: 'Designs for people who can only read four words. Most of her work is choosing the four.', look: {skin: '#F2CDA6', hair: '#17161C', style: 'bun', top: '#1F2A52', wears: 'stripes', earrings: '#E5573A', mouth: 'smile'}},
-  {id: 'theo', name: 'Theo Laing', job: 'Android and the phone lines', team: 'App', city: 'vancouver', desk: 'Nine phones, six chargers', night: 'Checks that it rings', about: 'In two years the lines have been down for eleven minutes. He can tell you which eleven.', look: {skin: '#70442B', hair: '#231813', style: 'locs', top: '#2F6F62', wears: 'crew', mouth: 'smile'}},
-  {id: 'ines', name: 'Inês Prata', job: 'Answers the email', team: 'Office', city: 'lisbon', desk: 'A bell she is allowed to ring', night: 'Is asleep, sensibly', about: 'Writes back to everyone who writes to us. The photos you send are on the wall by the kettle.', look: {skin: '#A86B43', hair: '#38211A', style: 'afro', top: '#F08CA8', wears: 'dungarees', earrings: '#FBF1DE', mouth: 'grin'}},
-  {id: 'wil', name: 'Wil Groves', job: 'Money', team: 'Office', city: 'lisbon', desk: 'Paper. He likes paper', night: 'Went home at five', about: 'Has retired twice and come back twice. Makes sure the calls stay free and that we can afford the tea.', look: {skin: '#F1C3A7', hair: '#E4E3E6', style: 'sides', top: '#7A3B52', wears: 'collar', beard: 'moustache', mouth: 'calm'}},
+  {id: 'rute', name: 'Rute Salgado', job: 'Founder and midwife', team: 'Midwives', city: 'lisbon', desk: 'Three cups of tea, all cold', night: 'Answers before the second ring', about: 'Eleven years on a ward in Setúbal, most of them at night. Started Nightlight when her sister rang at 3 a.m. to ask if babies always sound like that. They do.', shot: {src: photo('catalog/smb-dentist-portrait.webp'), x: 0.462, y: 0.26, zoom: 1.85}},
+  {id: 'zainab', name: 'Zainab Said', job: 'Feeding midwife', team: 'Midwives', city: 'nairobi', desk: 'A list of songs that work', night: 'Tells you to drink some water', about: 'Ran a feeding clinic for six years. Will ask how you are before she asks about the baby.', shot: {src: TEAM_PHOTO, x: 0.215, y: 0.27, zoom: 2.2}},
+  {id: 'tove', name: 'Tove Lindqvist', job: 'Midwife for the first weeks', team: 'Midwives', city: 'hobart', desk: 'Clay. She makes the mugs', night: 'Is wide awake. It is lunchtime', about: 'When Lisbon sleeps, Hobart is having lunch. Tove picks up the calls nobody else could, from the pottery she shares with a friend, and has never set an alarm to do it.', shot: {src: photo('catalog/smb-portrait-editorial.webp'), x: 0.378, y: 0.245, zoom: 1.85}},
+  {id: 'omar', name: 'Omar Haddad', job: 'Newborn sleep', team: 'Sleep', city: 'lisbon', desk: 'A white noise machine, off', night: 'Whispers, even by email', about: 'Studied sleep for nine years and got very little of it. Has a daughter who proved him wrong about naps.', shot: {src: photo('catalog/media-portrait-author.webp'), x: 0.45, y: 0.4, zoom: 1.55}},
+  {id: 'callum', name: 'Callum Reid', job: 'Sleep for new dads', team: 'Sleep', city: 'halifax', desk: 'A photo of a folded pram', night: 'Walks the hallway with you', about: 'Runs the Tuesday call for new fathers. It started with three of them. Now he needs a bigger Tuesday.', shot: {src: TEAM_PHOTO, x: 0.855, y: 0.25, zoom: 2.2}},
+  {id: 'theo', name: 'Theo Laing', job: 'The app and the phone lines', team: 'App', city: 'vancouver', desk: 'Nine phones, six chargers', night: 'Checks that it rings', about: 'In two years the lines have been down for eleven minutes. He can tell you which eleven.', shot: {src: TEAM_PHOTO, x: 0.415, y: 0.24, zoom: 2.3}},
+  {id: 'ines', name: 'Inês Prata', job: 'Answers the email', team: 'Office', city: 'lisbon', desk: 'A bell she is allowed to ring', night: 'Is asleep, sensibly', about: 'Writes back to everyone who writes to us. The photos you send are on the wall by the kettle.', shot: {src: TEAM_PHOTO, x: 0.64, y: 0.285, zoom: 2.3}},
+  {id: 'nuno', name: 'Nuno Brito', job: 'Cooks the first week', team: 'Office', city: 'lisbon', desk: 'It is a stove', night: 'Left soup in the fridge', about: 'Cooks seven dinners for every family that joins, and drives them round himself. Ran a restaurant until his son was born. Says this is harder, and better.', shot: {src: photo('catalog/smb-chef-plating.webp'), x: 0.622, y: 0.155, zoom: 1.8}},
 ];
 
 type JobId = 'auckland' | 'phones';
-const JOBS: {id: JobId; title: string; place: string; about: string}[] = [
-  {id: 'auckland', title: 'Midwife', place: 'Auckland, or near it', about: 'There are two hours, just after Hobart goes to bed, when it is only Vancouver. You would be those two hours. Four days a week, all of them in daylight.'},
-  {id: 'phones', title: 'Phone engineer', place: 'Within three hours of Lisbon', about: 'Theo has not had a holiday since 2025. You would look after the lines with him, and then for two weeks without him.'},
+const JOBS: {id: JobId; title: string; team: Team; place: string; about: string; answers: Record<QuestionId, string>}[] = [
+  {id: 'auckland', title: 'Midwife', team: 'Midwives', answers: {job: 'Midwife, near Auckland', desk: 'There is no desk yet. Bring one', night: 'Wide awake. It is teatime'}, place: 'Auckland, or near it', about: 'There are two hours, just after Hobart goes to bed, when it is only Vancouver. You would be those two hours. Four days a week, all of them in daylight.'},
+  {id: 'phones', title: 'Phone engineer', team: 'App', answers: {job: 'Phone engineer', desk: 'There is a desk. It is empty', night: 'We hope you are asleep'}, place: 'Within three hours of Lisbon', about: 'Theo has not had a holiday since 2025. You would look after the lines with him, and then for two weeks without him.'},
 ];
 
-type Slot = {person: Person} | {job: JobId};
-const at = (id: string): Slot => ({person: PEOPLE.find(item => item.id === id) as Person});
-/** Back row first, left to right. */
-const PHOTO: Slot[] = [at('callum'), {job: 'auckland'}, at('juma'), at('theo'), at('wil'), at('tove'), at('omar'), at('beth'), at('nuno'), at('arun'), at('zainab'), at('ines'), at('mei'), at('rute'), {job: 'phones'}, at('anjali')];
+/** Where each face is in the team picture, and the strip of it that belongs to them. */
+const AT_TABLE = [
+  {id: 'zainab', left: '0%', width: '28%', x: 22, y: 26},
+  {id: 'theo', left: '28%', width: '25%', x: 42, y: 24},
+  {id: 'ines', left: '53%', width: '23%', x: 64, y: 29},
+  {id: 'callum', left: '76%', width: '24%', x: 84, y: 25},
+];
+const ELSEWHERE = ['rute', 'omar', 'tove', 'nuno'];
 
 const TEAMS = ['Everyone', 'Midwives', 'Sleep', 'App', 'Office'] as const;
 const QUESTIONS = [
@@ -128,16 +126,17 @@ const QUESTIONS = [
 type QuestionId = (typeof QUESTIONS)[number]['id'];
 
 const VARIANTS = [
-  {id: 'photo', name: 'Photo', note: 'For a home page. Everyone in one picture, open jobs included.'},
-  {id: 'portraits', name: 'Portraits', note: 'For an about page. One question, fourteen answers.'},
+  {id: 'photo', name: 'Photo', note: 'For a home page. Everyone in one place, open jobs included.'},
+  {id: 'portraits', name: 'Portraits', note: 'For an about page. One question, eight answers.'},
   {id: 'hours', name: 'Hours', note: 'For a team that is spread out.'},
   {id: 'names', name: 'Names', note: 'For longer lists. Search it, or just read down.'},
 ] as const;
 type VariantId = (typeof VARIANTS)[number]['id'];
 
-const NUMBERS = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen'];
+const NUMBERS = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
 
 const cityOf = (id: CityId) => CITIES.find(item => item.id === id) as (typeof CITIES)[number];
+const nameOf = (id: string) => PEOPLE.find(item => item.id === id)?.name ?? '';
 const firstName = (person: Person) => person.name.split(' ')[0];
 const localHour = (lisbon: number, ahead: number) => (lisbon + ahead + 24) % 24;
 const isUp = (hour: number) => hour >= 7 && hour < 23;
@@ -153,113 +152,19 @@ function distance(ahead: number): string {
 
 const INK = '#1D1826';
 const HEAD = 'M38 52c0-18 9-28 22-28s22 10 22 28v8c0 16-10 26-22 26S38 76 38 60Z';
-/** Runs well past the box, so that a row in front always covers the end. */
-const BODY = 'M2 300V150c0-31 13-44 41-50 4-1 6-3 7-7 5 8 15 8 20 0 1 4 3 6 7 7 28 6 41 19 41 50v150Z';
 const SHOULDERS = 'M2 300V150c0-31 13-44 41-50q17 9 34 0c28 6 41 19 41 50v150Z';
-const darker = (color: string, amount = 18) => `color-mix(in oklab, ${color}, #1D1030 ${amount}%)`;
 
-const HAIR_BACK: Partial<Record<HairStyle, (hair: string) => ReactNode>> = {
-  bob: hair => <path d="M29 56c0-26 12-39 31-39s31 13 31 39v24q0 9-9 9H38q-9 0-9-9Z" fill={hair} />,
-  long: hair => <path d="M28 58c0-28 12-41 32-41s32 13 32 41v50q-10 10-22 4H50q-12 6-22-4Z" fill={hair} />,
-  ponytail: hair => <path d="M76 24c18-5 30 6 28 26-1 15-9 24-12 38-9-10-12-28-18-44Z" fill={hair} />,
-  afro: hair => <circle cx="60" cy="44" r="36" fill={hair} />,
-  waves: hair => <path d="M27 62c-3-33 13-46 33-46s36 13 33 46c1 9-2 15-8 19-9 3-12-3-12-10H47c0 7-3 13-12 10-6-4-9-10-8-19Z" fill={hair} />,
-  bun: hair => <circle cx="60" cy="13" r="12" fill={hair} />,
-  locs: hair => <><circle cx="60" cy="44" r="29" fill={hair} /><path d="M36 50h48v46H36z" fill={darker(hair, 30)} /><path d="M35 46v46M44 46v58M76 46v58M85 46v46" stroke={hair} strokeWidth="9" strokeLinecap="round" fill="none" /></>,
-  curly: hair => <circle cx="60" cy="38" r="26" fill={hair} />,
-};
-
-const HAIR_FRONT: Record<HairStyle, (hair: string) => ReactNode> = {
-  bob: hair => <path d="M37 58c-1-24 8-37 23-37s24 13 23 37c-3-6-4-10-5-14-13 1-28 1-36 0-1 4-2 8-5 14Z" fill={hair} />,
-  long: hair => <path d="M36 62c-1-26 8-41 24-41s25 15 24 41c-4-5-6-12-7-19-7-2-13-7-17-13-4 6-10 11-17 13-1 7-3 14-7 19Z" fill={hair} />,
-  ponytail: hair => <path d="M36 56c-2-23 8-35 24-35s26 12 24 35c-4-6-6-11-8-17-13 2-23 0-29-4-4 6-8 13-11 21Z" fill={hair} />,
-  short: hair => <path d="M36 56c-5-26 8-38 25-38s27 12 23 38c-3-3-5-8-6-14-11 1-23-1-31-6-4 5-8 12-11 20Z" fill={hair} />,
-  quiff: hair => <path d="M36 54c-4-14-3-24 3-29 3-11 19-18 34-11 11 5 14 20 11 40-3-4-5-9-6-14-13 0-24-2-34-6-3 5-6 12-8 20Z" fill={hair} />,
-  curly: hair => (
-    <g fill={hair}>
-      {[[37, 46, 7], [39, 34, 9], [48, 24, 10], [60, 20, 10], [72, 24, 10], [81, 34, 9], [83, 46, 7], [52, 34, 8], [66, 33, 8]].map(([x, y, r]) => <circle key={`${x}.${y}`} cx={x} cy={y} r={r} />)}
-    </g>
-  ),
-  afro: hair => <path d="M36 54c0-22 9-34 24-34s24 12 24 34c-4-8-9-13-16-15H52c-7 2-12 7-16 15Z" fill={hair} />,
-  buzz: hair => <path d="M37 52c-1-20 8-30 23-30s24 10 23 30c-3-6-5-10-8-12-10-3-20-3-30 0-3 2-5 6-8 12Z" fill={hair} />,
-  sides: hair => <path d="M37 60c-7-4-7-18 1-23 1 8 1 15-1 23ZM83 60c7-4 7-18-1-23-1 8-1 15 1 23Z" fill={hair} />,
-  waves: hair => <path d="M37 56c-3-22 7-35 24-35 15 0 24 11 22 35-7-3-11-8-13-14-8 2-14 0-18-5-3 9-8 16-15 19Z" fill={hair} />,
-  locs: hair => (
-    <>
-      <path d="M36 52c-1-20 8-32 24-32s25 12 24 32c-3-5-6-9-8-14H44c-2 5-5 9-8 14Z" fill={hair} />
-      <path d="M60 20c-10 4-17 12-20 26M60 20c-4 6-7 12-7 20M60 20c4 6 7 12 7 20M60 20c10 4 17 12 20 26" stroke={darker(hair, 40)} strokeWidth="1.600" fill="none" />
-    </>
-  ),
-  bun: hair => <path d="M37 54c-1-21 8-33 23-33s24 12 23 33c-5-10-13-17-23-17s-18 7-23 17Z" fill={hair} />,
-  scarf: hair => (
-    <>
-      <path fillRule="evenodd" d="M60 14c24 0 33 17 32 42 0 20 3 33 12 44-14 16-74 16-88 0 9-11 12-24 12-44-1-25 8-42 32-42Zm0 17c-13 0-20 9-20 24 0 18 8 30 20 30s20-12 20-30c0-15-7-24-20-24Z" fill={hair} />
-      <path d="M34 88c14 12 36 12 50-2M30 100c20 10 44 8 58-6" stroke={darker(hair, 22)} strokeWidth="2" strokeLinecap="round" fill="none" />
-    </>
-  ),
-  beanie: hair => (
-    <>
-      <path d="M37 60V46h46v14c-3-3-4-6-5-10H42c-1 4-2 7-5 10Z" fill={hair} />
-      <path d="M34 42c0-19 11-28 26-28s26 9 26 28Z" fill="#E5573A" />
-      <rect x="31" y="37" width="58" height="12" rx="4" fill="#C2432A" />
-    </>
-  ),
-};
-
-function Top({look, clip}: {look: Look; clip: string}) {
-  const shade = darker(look.top);
-  const skin = look.skin;
-  switch (look.wears) {
-    case 'scrubs':
-      return <><path d="M44 97 60 122 76 97 70 90H50Z" fill={skin} /><path d="M42 98 60 125 78 98" stroke={shade} strokeWidth="5" strokeLinejoin="round" fill="none" /><path d="M82 128h18v3H82z" fill={shade} /></>;
-    case 'collar':
-      return <><path d="M60 108v72" stroke={shade} strokeWidth="2" /><path d="M46 92 60 108l-14 12-9-18ZM74 92 60 108l14 12 9-18Z" fill={darker(look.top, 9)} /></>;
-    case 'roll':
-      return <path d="M45 86q15 9 30 0v18q-15 9-30 0Z" fill={shade} />;
-    case 'stripes':
-      return <g clipPath={`url(#${clip})`}><path d="M0 124h120M0 138h120M0 152h120M0 166h120" stroke="#FBF1DE" strokeWidth="5" /></g>;
-    case 'cardigan':
-      return <><path d="M46 96h28l-8 84H54Z" fill="#FBF1DE" /><path d="M46 96q8 30 7 84M74 96q-8 30-7 84" stroke={shade} strokeWidth="4" fill="none" /></>;
-    case 'hoodie':
-      return <><path d="M36 102c4-14 14-14 24-6 10-8 20-8 24 6-8 12-40 12-48 0Z" fill={shade} /><path d="M52 108v18M68 108v18" stroke="#FBF1DE" strokeWidth="2.500" strokeLinecap="round" /></>;
-    case 'dungarees':
-      return <><path d="M38 180v-44h44v44Z" fill="#2D4FA8" /><path d="M41 138 33 102M79 138l8-36" stroke="#2D4FA8" strokeWidth="9" /><circle cx="42" cy="138" r="3" fill="#F2B632" /><circle cx="78" cy="138" r="3" fill="#F2B632" /></>;
-    default:
-      return <path d="M47 97q13 14 26 0" stroke={shade} strokeWidth="5" strokeLinecap="round" fill="none" />;
-  }
-}
-
-/** Head and shoulders in a 120 by 150 box. `crop` keeps only the face. */
-function Face({look, isAsleep = false, crop = false}: {look: Look; isAsleep?: boolean; crop?: boolean}) {
-  const clip = useId();
-  const {skin, hair, style} = look;
-  const line = `color-mix(in oklab, ${skin}, #4A1208 48%)`;
-  const mouth = isAsleep ? 'calm' : (look.mouth ?? 'smile');
+/**
+ * A face, cut from its photograph. The picture is laid out so that the face
+ * sits in the middle of the box whatever shape the box is.
+ */
+function Portrait({person}: {person: Person}) {
+  const {src, x, y, zoom} = person.shot;
+  const top = Math.min(43, y * zoom * 100);
   return (
-    <svg viewBox={crop ? '18 6 84 98' : '0 0 120 150'} preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.face, crop && s.faceCrop)}>
-      <defs><clipPath id={clip}><path d={BODY} /></clipPath></defs>
-      {HAIR_BACK[style]?.(hair)}
-      <path d="M50 72h20v26q-10 9-20 0Z" fill={skin} />
-      <path d="M50 81q10 9 20 0v6q-10 10-20 0Z" fill={darker(skin, 14)} />
-      <path d={BODY} fill={look.top} />
-      <path d="M50 88h20v7q-10 11-20 0Z" fill={skin} />
-      <Top look={look} clip={clip} />
-      {style !== 'scarf' && <><circle cx="37" cy="59" r="5.500" fill={skin} /><circle cx="83" cy="59" r="5.500" fill={skin} /></>}
-      <path d={HEAD} fill={skin} />
-      <circle cx="46" cy="67" r="4.500" fill="#E5573A" opacity="0.200" /><circle cx="74" cy="67" r="4.500" fill="#E5573A" opacity="0.200" />
-      {look.beard === 'full' && <path d="M38 56c1 6 4 10 9 11 7-4 19-4 26 0 5-1 8-5 9-11 3 22-6 33-22 33S35 78 38 56Z" fill={hair} />}
-      {look.beard === 'moustache' && <path d="M48 71c2-6 8-7 12-4 4-3 10-2 12 4-4 2-9 2-12-1-3 3-8 3-12 1Z" fill={hair} />}
-      {isAsleep ? <path d="M47.500 57q4 4 8 0M64.500 57q4 4 8 0" stroke={INK} strokeWidth="2.200" strokeLinecap="round" fill="none" /> : <><circle cx="51.500" cy="57" r="2.900" fill={INK} /><circle cx="68.500" cy="57" r="2.900" fill={INK} /></>}
-      <path d="M47 49q4-3 8-1M65 48q4-2 8 1" stroke={style === 'scarf' ? '#2A1A14' : darker(hair, 25)} strokeWidth="2.200" strokeLinecap="round" fill="none" />
-      <path d="M60 58q-4 6-1 8" stroke={line} strokeWidth="1.900" strokeLinecap="round" fill="none" />
-      {mouth === 'smile' && <path d="M53 74q7 6 14 0" stroke={look.beard === 'full' ? '#FBF1DE' : line} strokeWidth="2.300" strokeLinecap="round" fill="none" />}
-      {mouth === 'grin' && <path d="M51.500 72h17q-1 9-8.500 9t-8.500-9Z" fill="#FFFFFF" stroke={line} strokeWidth="1.300" strokeLinejoin="round" />}
-      {mouth === 'calm' && <path d="M55 76h10" stroke={look.beard === 'full' ? '#FBF1DE' : line} strokeWidth="2.300" strokeLinecap="round" />}
-      {HAIR_FRONT[style](hair)}
-      {look.hasGlasses && <g stroke={INK} strokeWidth="2" fill="none"><circle cx="51" cy="57" r="8" /><circle cx="69" cy="57" r="8" /><path d="M59 56q1-2 2 0M43 55l-5-1M77 55l5-1" /></g>}
-      {look.earrings && <><circle cx="37" cy="68" r="3" fill={look.earrings} /><circle cx="83" cy="68" r="3" fill={look.earrings} /></>}
-      {look.headset && <><path d="M35 57V48c0-19 10-30 25-30s25 11 25 30v9" stroke={look.headset} strokeWidth="3.500" fill="none" /><rect x="30" y="51" width="10" height="17" rx="5" fill={look.headset} /><rect x="80" y="51" width="10" height="17" rx="5" fill={look.headset} /><path d="M35 67q2 13 15 14" stroke={look.headset} strokeWidth="2.500" fill="none" /><circle cx="51" cy="81" r="3" fill={look.headset} /></>}
-    </svg>
+    <span {...stylex.props(s.shot)}>
+      <img src={src} alt="" style={{height: `${zoom * 100}%`, top: `${top}%`, transform: `translate(${-x * 100}%, ${-y * 100}%)`}} {...stylex.props(s.shotImage)} />
+    </span>
   );
 }
 
@@ -322,7 +227,8 @@ const s = stylex.create({
   end: {height: 96},
   reset: {padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'start', cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': 2}, outlineStyle: 'solid', outlineColor: 'var(--color-accent)', outlineOffset: 3},
   face: {display: 'block', width: '100%', height: '100%', overflow: 'visible'},
-  faceCrop: {overflow: 'hidden'},
+  shot: {position: 'relative', display: 'block', width: '100%', height: '100%', overflow: 'hidden'},
+  shotImage: {position: 'absolute', insetInlineStart: '50%', width: 'auto', maxWidth: 'none', objectFit: 'cover'},
 
   // ---- photo ----
   photo: {overflow: 'hidden', backgroundColor: 'var(--tm-field)', paddingBlockStart: {default: 52, [PHONE]: 32}},
@@ -330,12 +236,20 @@ const s = stylex.create({
   meet: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12, minHeight: {default: 156, [PHONE]: 192}},
   meetName: {margin: 0, color: 'inherit', fontSize: 22, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.025em'},
   meetText: {margin: 0, fontSize: 16, lineHeight: '24px', textWrap: 'pretty'},
-  group: {position: 'relative', width: '100%', maxWidth: {default: 1180, [PHONE]: 'none'}, marginInline: 'auto', marginBlockStart: {default: 40, [PHONE]: 44}, aspectRatio: {default: '1180 / 430', [PHONE]: '390 / 398'}},
-  stand: {position: 'absolute', width: {default: '17%', [PHONE]: '32%'}, aspectRatio: '120 / 150', transform: 'translateX(-50%)', pointerEvents: 'none', transitionProperty: 'transform', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}, transitionTimingFunction: SPRING, outlineWidth: 0},
-  standAt: (left: string, top: string) => ({insetInlineStart: left, insetBlockStart: top}),
-  standOn: {transform: 'translate(-50%, -14px)'},
-  solid: {display: 'block', height: '100%', pointerEvents: 'auto'},
-  tag: {position: 'absolute', zIndex: 5, padding: '6px 12px', borderRadius: 16, backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', fontSize: 15, lineHeight: '20px', fontWeight: 650, whiteSpace: 'nowrap', pointerEvents: 'none', transform: {default: 'translate(-50%, -34px)', [PHONE]: 'translate(-50%, -38px)'}},
+  group: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.72fr) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, gap: 12, marginBlockStart: {default: 28, [PHONE]: 24}, paddingBlockEnd: {default: 40, [PHONE]: 24}},
+  table: {position: 'relative', overflow: 'hidden', aspectRatio: '16 / 9', borderRadius: 16, backgroundColor: 'var(--tm-empty)'},
+  tableImage: {position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover'},
+  // One shade per person, lit where they sit. Only the one you met is shown.
+  shade: {position: 'absolute', inset: 0, opacity: 0, pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}},
+  shadeOn: {opacity: 1},
+  seat: {position: 'absolute', insetBlock: 0, outlineOffset: -4, borderRadius: 16},
+  tag: {position: 'absolute', zIndex: 2, insetBlockEnd: 14, padding: '6px 12px', borderRadius: 16, backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', fontSize: 15, lineHeight: '20px', fontWeight: 650, whiteSpace: 'nowrap', pointerEvents: 'none', transform: 'translateX(-50%)'},
+  others: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridAutoRows: {default: 'minmax(0, 1fr)', [STACK]: 'auto'}, gap: 12},
+  other: {position: 'relative', display: 'block', overflow: 'hidden', width: '100%', height: {default: '100%', [STACK]: 'auto'}, aspectRatio: {default: 'auto', [STACK]: '1 / 1.25'}, borderRadius: 16, backgroundColor: 'var(--tm-empty)', transitionProperty: 'transform', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}, transitionTimingFunction: SPRING},
+  otherOn: {transform: 'translateY(-6px)', outlineWidth: {default: 3, ':focus-visible': 3}, outlineOffset: 2},
+  otherName: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, paddingInline: 12, paddingBlockStart: 36, paddingBlockEnd: 9, color: '#FFFFFF', fontSize: 15, lineHeight: '20px', fontWeight: 650, backgroundImage: 'linear-gradient(to top, rgba(16, 10, 34, 0.86) 0%, rgba(16, 10, 34, 0.7) 45%, rgba(16, 10, 34, 0) 100%)'},
+  empty: {position: 'absolute', insetInline: '10%', insetBlockStart: '14%', aspectRatio: '120 / 150'},
+  emptyName: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, paddingInline: 12, paddingBlock: 9, fontSize: 15, lineHeight: '20px', fontWeight: 650, backgroundColor: 'var(--tm-empty)'},
 
   // ---- portraits ----
   ask: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 24, rowGap: 12, marginBlockEnd: 24},
@@ -344,8 +258,9 @@ const s = stylex.create({
   tiles: {display: 'grid', gridTemplateColumns: {default: 'repeat(5, minmax(0, 1fr))', [STACK]: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: {default: 20, [PHONE]: 12}, rowGap: {default: 20, [PHONE]: 16}},
   tile: {display: 'block', width: '100%', borderRadius: 16},
   tint: (color: string) => ({backgroundColor: color}),
-  tileArt: {display: 'block', position: 'relative', aspectRatio: '1 / 1.060', borderRadius: 16, overflow: 'hidden', paddingBlockStart: '12%', paddingInline: '7%', boxSizing: 'border-box'},
-  tileFace: {display: 'block', transitionProperty: 'transform', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}, transitionTimingFunction: SPRING, transform: {default: 'none', ':is(button:hover *)': 'translateY(-6px)'}},
+  tileArt: {display: 'block', position: 'relative', aspectRatio: '1 / 1.12', borderRadius: 16, overflow: 'hidden'},
+  tileFace: {display: 'block', height: '100%', transitionProperty: 'transform', transitionDuration: {default: '360ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)', transform: {default: 'none', ':is(button:hover *)': 'scale(1.04)'}},
+  tileOutline: {display: 'block', height: '100%', paddingBlockStart: '14%', paddingInline: '7%', boxSizing: 'border-box'},
   tileName: {display: 'block', marginBlockStart: 12, fontSize: 17, lineHeight: '22px', fontWeight: 700, letterSpacing: '-0.015em'},
   tileAnswer: {display: 'block', marginBlockStart: 2, fontSize: 15, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty', minHeight: 42},
 
@@ -373,7 +288,7 @@ const s = stylex.create({
   window: {display: 'block', flexShrink: 0, width: 44, height: 50, borderRadius: 6, overflow: 'hidden', borderWidth: 3, borderStyle: 'solid', borderColor: '#FFFFFF', boxSizing: 'border-box', outlineColor: '#FFD766'},
   lit: {backgroundColor: '#FFD766'},
   dark: {backgroundColor: '#2A2F5E'},
-  asleep: {display: 'block', height: '100%', filter: 'brightness(0.55) saturate(0.7)'},
+  asleep: {display: 'block', height: '100%', filter: 'brightness(0.42) saturate(0.6)'},
   awake: {display: 'block', height: '100%'},
   sign: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 86, whiteSpace: 'nowrap', fontWeight: 700, lineHeight: '21px'},
   signTime: {fontWeight: 500, fontVariantNumeric: 'tabular-nums'},
@@ -385,7 +300,7 @@ const s = stylex.create({
   // ---- names ----
   names: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 4fr) minmax(0, 8fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 80, alignItems: 'start'},
   portrait: {position: 'sticky', insetBlockStart: 24, display: {default: 'block', [STACK]: 'none'}},
-  portraitArt: {aspectRatio: '1 / 1.120', borderRadius: 20, overflow: 'hidden', paddingBlockStart: '14%', paddingInline: '6%', boxSizing: 'border-box'},
+  portraitArt: {aspectRatio: '1 / 1.12', borderRadius: 20, overflow: 'hidden'},
   portraitText: {marginBlockStart: 16, fontSize: 17, lineHeight: '26px', textWrap: 'pretty'},
   finder: {display: 'flex', alignItems: 'center', gap: 16, marginBlockEnd: 12},
   finderInput: {width: {default: 320, [PHONE]: '100%'}},
@@ -414,8 +329,8 @@ const s = stylex.create({
 
   // ---- dialogs ----
   dialog: {color: 'var(--color-text-primary)'},
-  dialogArt: {height: {default: 300, [PHONE]: 230}, display: 'flex', justifyContent: 'center', overflow: 'hidden', paddingBlockStart: 28, boxSizing: 'border-box'},
-  dialogFace: {width: {default: 270, [PHONE]: 210}, flexShrink: 0, aspectRatio: '120 / 150'},
+  dialogTop: {display: 'grid', gridTemplateColumns: {default: '216px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, gap: {default: 24, [PHONE]: 16}, alignItems: 'center'},
+  dialogArt: {height: {default: 260, [PHONE]: 240}, borderRadius: 16, overflow: 'hidden'},
   dialogHead: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 16, paddingBlockEnd: 16},
   dialogBody: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 20, paddingBlockEnd: 24},
   jobBody: {paddingBlockStart: 0},
@@ -457,35 +372,17 @@ function introduce(id: string, crew: Crew) {
 
 // ============= PHOTO =============
 
-interface Place {
-  left: string;
-  top: string;
-}
-
-function placeInPhoto(index: number, isPhone: boolean): Place {
-  if (isPhone) {
-    const row = Math.floor(index / 4);
-    const lean = row % 2 === 0 ? -2.5 : 2.5;
-    return {left: `${((index % 4) + 0.5) * 25 + lean}%`, top: `${row * 23}%`};
-  }
-  const row = index < 5 ? 0 : index < 11 ? 1 : 2;
-  const column = index - [0, 5, 11][row];
-  const left = row === 1 ? (column + 0.5) / 6 : (column + 1) / 6;
-  const wobble = [0, 2.6, -1.4, 1.8, 0.4, 2.2][column];
-  return {left: `${left * 100}%`, top: `${row * 27 + wobble}%`};
-}
-
 function Photo({crew}: SectionProps) {
   const isPhone = useMediaQuery('(max-width: 640px)');
   const person = PEOPLE.find(item => item.id === crew.met);
   const job = JOBS.find(item => item.id === crew.met);
-  const taken = job && crew.hopefuls[job.id];
-  const spot = PHOTO.findIndex(slot => ('person' in slot ? slot.person.id : slot.job) === crew.met);
-  const tag = placeInPhoto(spot, isPhone);
+  const seat = AT_TABLE.find(item => item.id === crew.met);
+  // The first press introduces somebody, the next one opens their page.
+  const press = (id: string) => (id === crew.met ? crew.open(id) : crew.meet(id));
   return (
     <div {...stylex.props(s.photo)}>
       <div {...stylex.props(s.wrap, s.photoText)}>
-        <h3 {...stylex.props(s.big)}>Fourteen people who pick up at 3 a.m.</h3>
+        <h3 {...stylex.props(s.big)}>Eight people who pick up at 3 a.m.</h3>
         <div aria-live="polite" {...stylex.props(s.meet)}>
           <div>
             <h4 {...stylex.props(s.meetName)}>{person ? person.name : job?.title}</h4>
@@ -495,25 +392,34 @@ function Photo({crew}: SectionProps) {
           {isPhone && <Button label={person ? `More about ${firstName(person)}` : 'About this job'} variant="primary" size="lg" onClick={() => (person ? crew.open(person.id) : job && crew.openJob(job.id))} />}
         </div>
       </div>
-      <div {...stylex.props(s.group)}>
-        {PHOTO.map((slot, index) => {
-          const id = 'person' in slot ? slot.person.id : slot.job;
-          const isOn = id === crew.met;
-          const place = placeInPhoto(index, isPhone);
-          // The first press introduces somebody, the next one opens their page.
-          const press = () => {
-            if (!isOn) crew.meet(id);
-            else if ('person' in slot) crew.open(id);
-            else crew.openJob(slot.job);
-          };
-          const label = 'person' in slot ? slot.person.name : `Open job: ${JOBS.find(item => item.id === slot.job)?.title}`;
-          return (
-            <button key={id} type="button" aria-label={label} {...introduce(id, crew)} onClick={press} {...stylex.props(s.reset, s.stand, s.standAt(place.left, place.top), isOn && s.standOn)}>
-              <span {...stylex.props(s.solid)}>{'person' in slot ? <Face look={slot.person.look} /> : <Outline isTaken={crew.hopefuls[slot.job] !== undefined} />}</span>
+      <div {...stylex.props(s.wrap, s.group)}>
+        <div {...stylex.props(s.table)}>
+          <img src={TEAM_PHOTO} alt="Zainab, Theo, Inês and Callum laughing over drawings at a long wooden table" {...stylex.props(s.tableImage)} />
+          {AT_TABLE.map(item => (
+            <span key={item.id} style={{backgroundImage: `radial-gradient(ellipse 19% 52% at ${item.x}% ${item.y + 8}%, rgba(20, 12, 44, 0) 62%, rgba(20, 12, 44, 0.58) 118%)`}} {...stylex.props(s.shade, item.id === crew.met && s.shadeOn)} />
+          ))}
+          {AT_TABLE.map(item => (
+            <button key={item.id} type="button" aria-label={nameOf(item.id)} {...introduce(item.id, crew)} onClick={() => press(item.id)} style={{left: item.left, width: item.width}} {...stylex.props(s.reset, s.seat)} />
+          ))}
+          {seat && person && <span aria-hidden="true" style={{left: `${seat.x}%`}} {...stylex.props(s.tag)}>{firstName(person)}</span>}
+        </div>
+        <div {...stylex.props(s.others)}>
+          {ELSEWHERE.map(id => {
+            const other = PEOPLE.find(item => item.id === id) as Person;
+            return (
+              <button key={id} type="button" aria-label={other.name} {...introduce(id, crew)} onClick={() => press(id)} {...stylex.props(s.reset, s.other, id === crew.met && s.otherOn)}>
+                <Portrait person={other} />
+                <span {...stylex.props(s.otherName)}>{firstName(other)}</span>
+              </button>
+            );
+          })}
+          {JOBS.map(item => (
+            <button key={item.id} type="button" aria-label={`Open job: ${item.title}`} {...introduce(item.id, crew)} onClick={() => press(item.id)} {...stylex.props(s.reset, s.other, item.id === crew.met && s.otherOn)}>
+              <span {...stylex.props(s.empty)}><Outline isTaken={crew.hopefuls[item.id] !== undefined} /></span>
+              <span {...stylex.props(s.emptyName)}>{crew.hopefuls[item.id] ?? 'You?'}</span>
             </button>
-          );
-        })}
-        <span aria-hidden="true" {...stylex.props(s.tag, s.standAt(tag.left, tag.top))}>{person ? firstName(person) : (taken ?? 'You?')}</span>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -526,6 +432,7 @@ function Portraits({crew}: SectionProps) {
   const [team, setTeam] = useState<string>('Everyone');
   const [question, setQuestion] = useState<string>('desk');
   const shown = PEOPLE.filter(person => team === 'Everyone' || person.team === team);
+  const open = JOBS.filter(job => team === 'Everyone' || job.team === team);
   return (
     <div {...stylex.props(s.wrap)}>
       <div {...stylex.props(s.ask, isPhone && s.askPhone)}>
@@ -547,18 +454,18 @@ function Portraits({crew}: SectionProps) {
       <div {...stylex.props(s.tiles)}>
         {shown.map(person => (
           <button key={person.id} type="button" onClick={() => crew.open(person.id)} {...stylex.props(s.reset, s.tile)}>
-            <span {...stylex.props(s.tileArt, s.tint(TEAM_TINT[person.team]))}><span {...stylex.props(s.tileFace)}><Face look={person.look} /></span></span>
+            <span {...stylex.props(s.tileArt, s.tint(TEAM_TINT[person.team]))}><span {...stylex.props(s.tileFace)}><Portrait person={person} /></span></span>
             <span {...stylex.props(s.tileName)}>{person.name}</span>
             <span {...stylex.props(s.tileAnswer)}>{person[question as QuestionId]}</span>
           </button>
         ))}
-        {team === 'Everyone' && (
-          <button type="button" onClick={() => crew.openJob('phones')} {...stylex.props(s.reset, s.tile)}>
-            <span {...stylex.props(s.tileArt, s.tint('var(--tm-job)'))}><span {...stylex.props(s.tileFace)}><Outline isTaken={crew.hopefuls.phones !== undefined} /></span></span>
-            <span {...stylex.props(s.tileName)}>{crew.hopefuls.phones ?? 'You?'}</span>
-            <span {...stylex.props(s.tileAnswer)}>{question === 'job' ? 'Phone engineer' : question === 'desk' ? 'There is a desk. It is empty' : 'We hope you are asleep'}</span>
+        {open.map(job => (
+          <button key={job.id} type="button" onClick={() => crew.openJob(job.id)} {...stylex.props(s.reset, s.tile)}>
+            <span {...stylex.props(s.tileArt, s.tint('var(--tm-job)'))}><span {...stylex.props(s.tileOutline)}><Outline isTaken={crew.hopefuls[job.id] !== undefined} /></span></span>
+            <span {...stylex.props(s.tileName)}>{crew.hopefuls[job.id] ?? 'You?'}</span>
+            <span {...stylex.props(s.tileAnswer)}>{job.answers[question as QuestionId]}</span>
           </button>
-        )}
+        ))}
       </div>
     </div>
   );
@@ -586,7 +493,7 @@ const share = (hour: number) => `${(hour / 24) * 100}%`;
 function Window({person, isAwake, crew, isRow = false}: {person: Person; isAwake: boolean; crew: Crew; isRow?: boolean}) {
   return (
     <button type="button" aria-label={`${person.name}, ${isAwake ? 'up' : 'asleep'}`} onClick={() => crew.open(person.id)} {...stylex.props(s.reset, s.window, isRow && s.windowRow, isAwake ? s.lit : s.dark)}>
-      <span {...stylex.props(isAwake ? s.awake : s.asleep)}><Face look={person.look} isAsleep={!isAwake} crop /></span>
+      <span {...stylex.props(isAwake ? s.awake : s.asleep)}><Portrait person={person} /></span>
     </button>
   );
 }
@@ -675,7 +582,7 @@ function Names({crew}: SectionProps) {
   return (
     <div {...stylex.props(s.wrap, s.names)}>
       <div {...stylex.props(s.portrait)}>
-        <div {...stylex.props(s.portraitArt, s.tint(person ? TEAM_TINT[person.team] : 'var(--tm-job)'))}>{person ? <Face look={person.look} /> : job && <Outline isTaken={crew.hopefuls[job.id] !== undefined} />}</div>
+        <div {...stylex.props(s.portraitArt, s.tint(person ? TEAM_TINT[person.team] : 'var(--tm-job)'))}>{person ? <Portrait person={person} /> : job && <span {...stylex.props(s.tileOutline)}><Outline isTaken={crew.hopefuls[job.id] !== undefined} /></span>}</div>
         <p {...stylex.props(s.portraitText)}>{person ? person.about : job?.about}</p>
       </div>
       <div>
@@ -687,7 +594,7 @@ function Names({crew}: SectionProps) {
           {found.map(item => (
             <li key={item.id}>
               <button type="button" {...introduce(item.id, crew)} onClick={() => crew.open(item.id)} {...stylex.props(s.reset, s.item)}>
-                <span {...stylex.props(s.itemFace, s.tint(TEAM_TINT[item.team]))}><Face look={item.look} crop /></span>
+                <span {...stylex.props(s.itemFace, s.tint(TEAM_TINT[item.team]))}><Portrait person={item} /></span>
                 <span>
                   <span {...stylex.props(s.itemName, crew.met === item.id && s.itemOn)}>{item.name}</span>
                   <span {...stylex.props(s.quiet, s.small, s.itemNarrow)}>{item.job}, {cityOf(item.city).name}</span>
@@ -713,7 +620,7 @@ function Names({crew}: SectionProps) {
         </ul>
         {found.length + jobs.length === 0 && (
           <div {...stylex.props(s.nobody)}>
-            <p {...stylex.props(s.quiet)}>Nobody here answers to “{query.trim()}”. There are only fourteen of us.</p>
+            <p {...stylex.props(s.quiet)}>Nobody here answers to “{query.trim()}”. There are only eight of us.</p>
             <Button label="Show everyone" variant="secondary" size="lg" onClick={() => setQuery('')} />
           </div>
         )}
@@ -728,9 +635,11 @@ function PersonPage({person, turn, write}: {person: Person; turn: (by: number) =
   const city = cityOf(person.city);
   return (
     <>
-      <div {...stylex.props(s.dialogArt, s.tint(TEAM_TINT[person.team]))}><div {...stylex.props(s.dialogFace)}><Face look={person.look} /></div></div>
-      <div {...stylex.props(s.dialogBody)}>
-        <p {...stylex.props(s.dialogText)}>{person.about}</p>
+      <div {...stylex.props(s.dialogBody, s.jobBody)}>
+        <div {...stylex.props(s.dialogTop)}>
+          <div {...stylex.props(s.dialogArt, s.tint(TEAM_TINT[person.team]))}><Portrait person={person} /></div>
+          <p {...stylex.props(s.dialogText)}>{person.about}</p>
+        </div>
         <dl {...stylex.props(s.facts)}>
           <dt {...stylex.props(s.quiet)}>Works in</dt><dd {...stylex.props(s.fact)}>{city.name}, {distance(city.ahead)}</dd>
           <dt {...stylex.props(s.quiet)}>On the desk</dt><dd {...stylex.props(s.fact)}>{person.desk}</dd>

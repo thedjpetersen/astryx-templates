@@ -3,16 +3,16 @@
 'use client';
 
 /**
- * Wornwell — Resale Listing Composer. The garment hangs up front with its price on the tag.
+ * Wornwell — Resale Listing Composer. The garment lies up front with its price on the tag.
  *
  * Frame: 60px header · garment photo with swing tag · photo strip · price scrubber ·
  *   condition and flaws · one action bar that names the next step.
  * Responsive contract: photo is edge to edge on a phone; from 480px a centered 430px column.
  * Container policy: the photo is the surface; everything else is plain sections.
- * Fixture policy: one garment drawn in SVG and twelve fixed past sales.
+ * Fixture policy: one local photo, cropped closer for each detail, and twelve fixed past sales.
  */
 
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import type {CSSProperties, KeyboardEvent, MouseEvent, PointerEvent} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
@@ -27,9 +27,7 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 
 const THEME = {
   '--brand': 'light-dark(#9A3B1E, #F2A285)',
-  '--wall': 'light-dark(#EBD8B4, #54452D)',
-  '--wall-shade': 'light-dark(#DCC598, #43371F)',
-  '--wire': 'light-dark(#3B3F46, #C9B892)',
+  '--wall': 'light-dark(#EDE8DE, #2B2A26)',
   '--sold': 'light-dark(#C9CDD3, #565B63)',
   '--color-accent': 'light-dark(#9A3B1E, #F2A285)',
   '--color-on-accent': 'light-dark(#FFFFFF, #35130A)',
@@ -52,7 +50,7 @@ function priceAdvice(price: number): string {
   return 'Higher than most';
 }
 
-type View = 'front' | 'back' | 'label' | 'flaw';
+type View = 'front' | 'collar' | 'buttons' | 'flaw';
 
 interface Shot {
   id: string;
@@ -73,9 +71,9 @@ const CONDITIONS = ['Like new', 'Good', 'Worn'];
 
 const SHOTS: Shot[] = [
   {id: 'front', view: 'front', name: 'Front', isTaken: true},
-  {id: 'back', view: 'back', name: 'Back', isTaken: true},
+  {id: 'collar', view: 'collar', name: 'Collar', isTaken: true},
   {id: 'f1', view: 'flaw', name: 'Moth hole', isTaken: true},
-  {id: 'label', view: 'label', name: 'Label', isTaken: false},
+  {id: 'buttons', view: 'buttons', name: 'Buttons', isTaken: false},
 ];
 const FLAWS: Flaw[] = [{id: 'f1', kind: 'Moth hole', x: 163, y: 214}];
 
@@ -105,10 +103,12 @@ const styles = stylex.create({
   toast: {display: 'flex', alignItems: 'center', minHeight: '52px', paddingInlineStart: '18px', paddingInlineEnd: '4px', borderRadius: '18px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', pointerEvents: 'auto', animationName: {default: rise, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '220ms'},
   toastText: {flexGrow: 1, minWidth: 0, paddingBlock: '10px', paddingInlineEnd: '10px', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
   toastButton: {height: '44px', paddingInline: '16px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': '2px'}, outlineStyle: 'solid', outlineColor: 'currentColor', outlineOffset: '-4px'},
-  stage: {position: 'relative', flexShrink: 0, backgroundColor: 'var(--wall)'},
-  stageArt: {display: 'block', width: '100%', height: 'auto', ...focus, outlineOffset: '-4px'},
+  stage: {position: 'relative', flexShrink: 0, aspectRatio: '390 / 296', overflow: 'hidden', backgroundColor: 'var(--wall)'},
+  photo: {position: 'absolute', maxWidth: 'none', objectFit: 'cover', userSelect: 'none'},
+  flawMark: {position: 'absolute', aspectRatio: '1', transform: 'translate(-50%, -50%)', filter: 'drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45))'},
+  stageArt: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', ...focus, outlineOffset: '-4px'},
   aim: {cursor: 'crosshair'},
-  tagSwing: {transformOrigin: '236px 74px', transitionProperty: 'transform', transitionDuration: {default: '260ms', '@media (prefers-reduced-motion: reduce)': '0ms'}},
+  tagSwing: {transformOrigin: '216px 88px', filter: 'drop-shadow(0 4px 6px rgba(40, 28, 14, 0.34))', transitionProperty: 'transform', transitionDuration: {default: '260ms', '@media (prefers-reduced-motion: reduce)': '0ms'}},
   hint: {position: 'absolute', insetInlineStart: '16px', bottom: '14px', paddingInline: '14px', paddingBlock: '8px', borderRadius: '14px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', fontSize: '15px', fontWeight: 600},
   strip: {display: 'flex', gap: '8px', overflowX: 'auto', paddingInline: '20px', paddingTop: '12px', scrollbarWidth: 'none'},
   shot: {flexShrink: 0, width: '80px'},
@@ -127,111 +127,72 @@ const styles = stylex.create({
   kinds: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px'},
   kind: {minHeight: '64px', paddingInline: '18px', borderRadius: '20px', backgroundColor: 'var(--color-background-muted)', fontSize: '17px', fontWeight: 600},
   receipt: {display: 'flex', alignItems: 'center', gap: '16px'},
-  receiptArt: {flexShrink: 0, width: '112px', height: '112px', borderRadius: '24px', overflow: 'hidden', backgroundColor: 'var(--wall)'},
+  receiptArt: {position: 'relative', flexShrink: 0, width: '112px', height: '112px', borderRadius: '24px', overflow: 'hidden', backgroundColor: 'var(--wall)'},
 });
 
 // ---------------------------------------------------------------------------
-// GARMENT ART
+// PHOTO
 // ---------------------------------------------------------------------------
 
-const WOOL = '#5E7450';
-const WOOL_DARK = '#46593B';
-const WOOL_LIGHT = '#728A62';
-
-function Hanger() {
-  return (
-    <path d="M195 62V46c0-5 9-6 9-15a10 10 0 0 0-19-4" fill="none" stroke="var(--wire)" strokeWidth="4.5" strokeLinecap="round" />
-  );
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
 }
 
-function Shirt({isBack = false}: {isBack?: boolean}) {
-  return (
-    <g strokeLinejoin="round" strokeLinecap="round">
-      <path d="M128 82C108 88 98 108 92 140L74 232l34 8 26-86Z" fill={WOOL} />
-      <path d="M262 82c20 6 30 26 36 58l18 92-34 8-26-86Z" fill={WOOL} />
-      <path d="m77 216 35 8-4 17-35-8Z" fill={WOOL_DARK} />
-      <path d="m313 216-35 8 4 17 35-8Z" fill={WOOL_DARK} />
-      <path d="M160 64 126 82c-4 40 4 76 2 192h134c-2-116 6-152 2-192l-34-18c-12 14-58 14-70 0Z" fill={WOOL} />
-      <path d="M134 150c0 38 1 70-1 118M256 150c0 38-1 70 1 118" fill="none" stroke={WOOL_DARK} strokeWidth="2.5" opacity="0.55" />
-      {isBack ? (
-        <>
-          <path d="M128 104c40 12 94 12 134 0" fill="none" stroke={WOOL_DARK} strokeWidth="3" />
-          <path d="M195 113v160" stroke={WOOL_DARK} strokeWidth="2.5" strokeDasharray="1 0" opacity="0.6" />
-          <path d="M160 64c12 14 58 14 70 0l4 10c-18 16-60 16-78 0Z" fill={WOOL_LIGHT} />
-        </>
-      ) : (
-        <>
-          <path d="M172 70h46l-23 20Z" fill="#2B3427" />
-          <path d="M183 84h24v190h-24Z" fill={WOOL_LIGHT} />
-          {[110, 146, 182, 218, 254].map(y => (
-            <circle key={y} cx="195" cy={y} r="4" fill="#33281C" />
-          ))}
-          {[140, 214].map(x => (
-            <g key={x}>
-              <path d={`M${x} 134h36v36l-18 9-18-9Z`} fill={WOOL} stroke={WOOL_DARK} strokeWidth="2.5" />
-              <path d={`M${x - 2} 130h40v13l-20 8-20-8Z`} fill={WOOL_LIGHT} stroke={WOOL_DARK} strokeWidth="2.5" />
-              <circle cx={x + 18} cy="144" r="2.8" fill="#33281C" />
-            </g>
-          ))}
-          <path d="m160 62-12 14 28 26 19-14-20-26Z" fill={WOOL_LIGHT} stroke={WOOL_DARK} strokeWidth="2.5" />
-          <path d="m230 62 12 14-28 26-19-14 20-26Z" fill={WOOL_LIGHT} stroke={WOOL_DARK} strokeWidth="2.5" />
-        </>
-      )}
-    </g>
-  );
+const OVERSHIRT = photo('catalog/shop-wool-overshirt.webp');
+
+/** What to center on, as shares of the photo, and how close to stand. */
+interface Frame {
+  x: number;
+  y: number;
+  zoom: number;
 }
 
-function LabelCloseUp() {
-  return (
-    <g>
-      <path d="M0 0h390v300H0Z" fill={WOOL} />
-      <path d="M0 0h390v44c-120 44-270 44-390 0Z" fill={WOOL_LIGHT} />
-      <rect x="110" y="98" width="170" height="104" rx="4" fill="#F4ECD8" />
-      <path d="M118 106h154v88H118Z" fill="none" stroke="#9A3B1E" strokeWidth="2" strokeDasharray="7 5" />
-      <text x="195" y="146" textAnchor="middle" fontSize="27" fontWeight="700" fill="#2B2A26">
-        Alder
-      </text>
-      <text x="195" y="174" textAnchor="middle" fontSize="16" fill="#2B2A26">
-        Pure wool, M
-      </text>
-    </g>
-  );
+const DETAILS: Record<'collar' | 'buttons', Frame> = {
+  collar: {x: 0.44, y: 0.24, zoom: 2},
+  buttons: {x: 0.82, y: 0.72, zoom: 2.7},
+};
+
+function frameFor(shot: Shot, flaws: Flaw[], isSquare: boolean): Frame {
+  if (shot.view === 'collar' || shot.view === 'buttons') return DETAILS[shot.view];
+  const flaw = flaws.find(f => f.id === shot.id);
+  if (shot.view === 'flaw' && flaw) return {x: flaw.x / 390, y: flaw.y / 296, zoom: 2.6};
+  return isSquare ? {x: 0.45, y: 0.49, zoom: 1.08} : {x: 0.5, y: 0.5, zoom: 1};
 }
 
-function FlawCloseUp({kind}: {kind: string}) {
-  return (
-    <g>
-      <path d="M0 0h390v300H0Z" fill={WOOL} />
-      {Array.from({length: 14}, (_, i) => (
-        <path key={i} d={`M${i * 40 - 140} 300 ${i * 40 + 20} 0`} stroke={WOOL_LIGHT} strokeWidth="9" opacity="0.45" />
-      ))}
-      {kind === 'Stain' ? <path d="M150 110c30-26 92-12 100 28s-34 72-74 60-60-60-26-88Z" fill="#3B2C1B" opacity="0.55" /> : null}
-      {kind === 'Moth hole' ? (
-        <path d="M172 128c16-16 44-10 50 10s-6 38-28 38-42-28-22-48Z" fill="#1F241B" stroke={WOOL_LIGHT} strokeWidth="6" strokeDasharray="5 6" />
-      ) : null}
-      {kind === 'Loose thread' ? <path d="M130 90c60 10 10 70 60 78s60-40 40 40 30 40 40 60" fill="none" stroke="#C6D4B8" strokeWidth="6" strokeLinecap="round" /> : null}
-      {kind === 'Pilling'
-        ? [[140, 100], [190, 140], [240, 110], [170, 190], [226, 196], [120, 160], [270, 168]].map(([x, y]) => (
-            <circle key={x} cx={x} cy={y} r="13" fill="#8FA67F" />
-          ))
-        : null}
-    </g>
-  );
-}
-
-function PhotoArt({shot, children}: {shot: Shot; children?: React.ReactNode}) {
+/** The defect itself, as it looks from close up. */
+function FlawMark({kind}: {kind: string}) {
   return (
     <>
-      {shot.view === 'front' || shot.view === 'back' ? (
-        <>
-          <path d="M0 262h390v40H0Z" fill="var(--wall-shade)" />
-          <Hanger />
-          <Shirt isBack={shot.view === 'back'} />
-        </>
+      {kind === 'Moth hole' ? (
+        <g transform="translate(13 12) scale(0.74)" style={{filter: 'blur(0.4px)'}}>
+          <path d="M43 42c4-5 9-2 12-4 6 1 5 7 8 10 0 6-5 6-7 11-6 4-9-1-14-1-5-4-2-8-4-11 1-3 3-2 5-5Z" fill="#6E8C7A" opacity="0.28" stroke="#6E8C7A" strokeWidth="4" strokeLinejoin="round" />
+          <path d="M44 43c4-5 8-1 11-3 5 1 4 7 7 9 0 6-5 5-7 9-5 4-8-1-12-1-5-3-1-7-3-10 1-3 2-1 4-4Z" fill="#0B110E" />
+        </g>
       ) : null}
-      {shot.view === 'label' ? <LabelCloseUp /> : null}
-      {shot.view === 'flaw' ? <FlawCloseUp kind={shot.name} /> : null}
-      {children}
+      {kind === 'Stain' ? <path d="M34 38c9-8 28-4 32 7s-8 24-22 20-21-18-10-27Z" fill="#2A1A0C" opacity="0.5" /> : null}
+      {kind === 'Loose thread' ? <path d="M30 34c22 2 6 24 20 27s18-18 12 11" fill="none" stroke="#7FA08C" strokeWidth="1.8" strokeLinecap="round" /> : null}
+      {kind === 'Pilling'
+        ? [[38, 40], [50, 36], [61, 44], [44, 52], [57, 56], [36, 60], [49, 65]].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2.8" fill="#6F8F7C" />)
+        : null}
+      <circle cx="50" cy="50" r="30" fill="none" stroke="#FFFFFF" strokeWidth="2.5" />
+    </>
+  );
+}
+
+/** Every picture is the same photo, seen from nearer or farther. */
+function ShotPhoto({shot, flaws, alt = '', isSquare = false}: {shot: Shot; flaws: Flaw[]; alt?: string; isSquare?: boolean}) {
+  const {x, y, zoom} = frameFor(shot, flaws, isSquare);
+  const width = zoom * (isSquare ? 4 / 3 : 1.012);
+  const left = Math.min(0, Math.max(1 - width, 0.5 - x * width));
+  const top = Math.min(0, Math.max(1 - zoom, 0.5 - y * zoom));
+  return (
+    <>
+      <img src={OVERSHIRT} alt={alt} draggable={false} {...stylex.props(styles.photo)} style={{left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${zoom * 100}%`}} />
+      {shot.view === 'flaw' ? (
+        <svg viewBox="0 0 100 100" aria-hidden="true" {...stylex.props(styles.flawMark)} style={{left: `${(left + x * width) * 100}%`, top: `${(top + y * zoom) * 100}%`, width: isSquare ? '90%' : '42%'}}>
+          <FlawMark kind={shot.name} />
+        </svg>
+      ) : null}
     </>
   );
 }
@@ -239,14 +200,14 @@ function PhotoArt({shot, children}: {shot: Shot; children?: React.ReactNode}) {
 function SwingTag({price}: {price: number}) {
   return (
     <g {...stylex.props(styles.tagSwing)} style={{transform: `rotate(${((48 - price) / 42) * 10}deg)`}}>
-      <path d="M236 74c22 10 50 20 74 46" fill="none" stroke="var(--wire)" strokeWidth="2" />
-      <g transform="rotate(7 312 118)">
-        <path d="M296 108h34l22 20v82a7 7 0 0 1-7 7h-64a7 7 0 0 1-7-7v-82Z" fill="#FFF9EC" stroke="#D9C49A" strokeWidth="1.5" />
-        <circle cx="313" cy="123" r="5" fill="var(--wall)" stroke="#B79B63" strokeWidth="2" />
-        <text x="313" y="176" textAnchor="middle" fontSize="33" fontWeight="700" letterSpacing="-1.2" fill="#29211A">
+      <path d="M216 88c26-20 70-22 104 13" fill="none" stroke="#7A5433" strokeWidth="2" />
+      <g transform="translate(8 -22) rotate(7 312 118)">
+        <path d="M296 108h34l22 20v72a7 7 0 0 1-7 7h-64a7 7 0 0 1-7-7v-72Z" fill="#FFF9EC" stroke="#D9C49A" strokeWidth="1.5" />
+        <circle cx="313" cy="123" r="5" fill="#5B4A38" stroke="#B79B63" strokeWidth="2" />
+        <text x="313" y="172" textAnchor="middle" fontSize="33" fontWeight="700" letterSpacing="-1.2" fill="#29211A">
           ${price}
         </text>
-        <path d="M288 192h50" stroke="#C9764F" strokeWidth="4" strokeLinecap="round" />
+        <path d="M288 187h50" stroke="#C9764F" strokeWidth="4" strokeLinecap="round" />
       </g>
     </g>
   );
@@ -333,6 +294,7 @@ export default function MobileResaleListingComposerTemplate() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const scroller = useRef<HTMLDivElement>(null);
   const shot = shots.find(s => s.id === active) ?? shots[0];
   const missing = shots.filter(s => !s.isTaken);
 
@@ -343,6 +305,7 @@ export default function MobileResaleListingComposerTemplate() {
   const startAiming = () => {
     setActive('front');
     setAiming(true);
+    scroller.current?.scrollTo({top: 0});
   };
   const aim = (event: MouseEvent<SVGSVGElement>) => {
     if (!isAiming) return;
@@ -388,29 +351,28 @@ export default function MobileResaleListingComposerTemplate() {
           <Button label="Save draft" variant="ghost" style={{height: 44}} onClick={() => setToast({text: 'Draft saved'})} />
         </header>
 
-        <div {...stylex.props(styles.scroll)}>
+        <div ref={scroller} {...stylex.props(styles.scroll)}>
           <div {...stylex.props(styles.stage)}>
+            <ShotPhoto shot={shot} flaws={flaws} />
             <svg
               viewBox="0 0 390 296"
               role={isAiming ? 'button' : 'img'}
               tabIndex={isAiming ? 0 : undefined}
-              aria-label={isAiming ? 'Tap the flaw on the shirt' : `${shot.name} photo, priced at $${price}`}
+              aria-label={isAiming ? 'Tap the flaw on the shirt' : shot.view === 'front' ? `Green wool overshirt, priced at $${price}` : `${shot.name}, close up`}
               onClick={aim}
               onKeyDown={aimByKey}
               {...stylex.props(styles.stageArt, isAiming && styles.aim)}>
-              <PhotoArt shot={shot}>
-                {shot.view === 'front'
-                  ? flaws.map((flaw, i) => (
-                      <g key={flaw.id}>
-                        <circle cx={flaw.x} cy={flaw.y} r="13" fill="var(--color-accent)" stroke="#FFF9EC" strokeWidth="3" />
-                        <text x={flaw.x} y={flaw.y + 5} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--color-on-accent)">
-                          {i + 1}
-                        </text>
-                      </g>
-                    ))
-                  : null}
-                {(shot.view === 'front' || shot.view === 'back') && !isAiming ? <SwingTag price={price} /> : null}
-              </PhotoArt>
+              {shot.view === 'front'
+                ? flaws.map((flaw, i) => (
+                    <g key={flaw.id}>
+                      <circle cx={flaw.x} cy={flaw.y} r="13" fill="var(--color-accent)" stroke="#FFF9EC" strokeWidth="3" />
+                      <text x={flaw.x} y={flaw.y + 5} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--color-on-accent)">
+                        {i + 1}
+                      </text>
+                    </g>
+                  ))
+                : null}
+              {shot.view === 'front' && !isAiming ? <SwingTag price={price} /> : null}
             </svg>
             {isAiming ? <span {...stylex.props(styles.hint)}>Tap the spot</span> : null}
           </div>
@@ -426,9 +388,7 @@ export default function MobileResaleListingComposerTemplate() {
                 onClick={() => (s.isTaken ? setActive(s.id) : takePhoto(s.id))}>
                 <span {...stylex.props(styles.frame, s.id === active && styles.frameOn, !s.isTaken && styles.frameEmpty)}>
                   {s.isTaken ? (
-                    <svg viewBox="55 16 280 280" width="80" height="80" aria-hidden>
-                      <PhotoArt shot={s} />
-                    </svg>
+                    <ShotPhoto shot={s} flaws={flaws} isSquare />
                   ) : (
                     <Icon icon={CameraIcon} size="md" />
                   )}
@@ -526,9 +486,7 @@ export default function MobileResaleListingComposerTemplate() {
             <Heading level={2}>It’s listed</Heading>
             <div {...stylex.props(styles.receipt)}>
               <span {...stylex.props(styles.receiptArt)}>
-                <svg viewBox="55 16 280 280" width="112" height="112" aria-hidden>
-                  <PhotoArt shot={SHOTS[0]} />
-                </svg>
+                <ShotPhoto shot={SHOTS[0]} flaws={flaws} alt="The green wool overshirt, folded" isSquare />
               </span>
               <div {...stylex.props(styles.grow)}>
                 <span {...stylex.props(styles.big)}>${price}</span>

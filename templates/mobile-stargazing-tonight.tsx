@@ -9,7 +9,8 @@
  *   site picker, and what is up, highest first.
  * Responsive contract: sky and strip scale with the column. From 480px up the
  *   column stays 430px wide and centered.
- * Container policy: the sky is a dark scene in both schemes; the list is flat rows
+ * Container policy: the sky is one night photograph in both schemes, tinted by the
+ *   hour, with everything that moves drawn over it; the list is flat rows
  *   on Astryx surface tokens. Red light forces dark and multiplies everything red.
  * Fixture policy: August 14, minutes after 7:30 PM. Altitudes come from each
  *   object's rise, transit and set; nothing about "up now" is stored.
@@ -49,6 +50,11 @@ const rise = stylex.keyframes({
 // ---------------------------------------------------------------------------
 // THE NIGHT
 // ---------------------------------------------------------------------------
+
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 const END = 660;
 const SUNSET = 42;
@@ -150,9 +156,10 @@ const GROUND = 336;
 const skyX = (azimuth: number) => 195 + ((azimuth - 180) / 96) * 205;
 const skyY = (altitude: number) => GROUND - (altitude / 80) * 262;
 
-const STARS = Array.from({length: 110}, (_, i) => ({
+/** The photograph has the faint stars. These few brighter ones turn with the hour. */
+const STARS = Array.from({length: 34}, (_, i) => ({
   x: (i * 137.5) % 470,
-  y: 14 + ((i * 89.3) % 300),
+  y: 14 + ((i * 89.3) % 240),
   r: 0.7 + ((i * 7) % 5) * 0.28,
   o: 0.4 + ((i * 11) % 6) * 0.1,
 }));
@@ -227,70 +234,81 @@ function Sky({t, trees, picked, onPick}: {t: number; trees: number; picked: Targ
   const moon = placeAt(MOON, t);
   const fir = treeLine(trees);
   return (
-    <svg viewBox="0 0 390 384" role="group" aria-label={`The southern sky at ${clock(t)}`} {...stylex.props(styles.sky)}>
-      <defs>
-        <linearGradient id="skyshed-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={sky.high} />
-          <stop offset="0.920" stopColor={sky.low} />
-        </linearGradient>
-      </defs>
-      <rect width="390" height="384" fill="url(#skyshed-sky)" />
-      <g fill="#fff" opacity={dark * (1 - cloud / 160) * (t < MOONSET ? 0.8 : 1)}>
-        {STARS.map((s, i) => {
-          const x = ((s.x + t * 0.36) % 470) - 40;
-          return <circle key={i} cx={x} cy={s.y + (x - 195) ** 2 * 0.0008} r={s.r} opacity={s.o} />;
-        })}
-      </g>
-      {moon.altitude > 0 ? (
-        <g transform={`translate(${skyX(moon.azimuth)} ${skyY(moon.altitude)})`}>
-          <circle r="30" fill="#FFF6DC" opacity="0.1" />
-          <circle r="15" fill="#54608C" />
-          <path d="M0-15a15 15 0 0 1 0 30a21 21 0 0 0 0-30Z" fill="#FFF3D2" />
-          <path d="M0-15a15 15 0 0 1 0 30Z" fill="#FFF3D2" />
+    <div {...stylex.props(styles.backdrop)}>
+      <img
+        src={photo('catalog/shop-night-sky.webp')}
+        alt=""
+        draggable={false}
+        {...stylex.props(styles.night)}
+        style={{transform: `translateX(${-50 + (t / END - 0.5) * 7}%)`}}
+      />
+      <svg viewBox="0 0 390 384" role="group" aria-label={`The southern sky at ${clock(t)}`} {...stylex.props(styles.sky)}>
+        <defs>
+          <linearGradient id="skyshed-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={sky.high} />
+            <stop offset="0.920" stopColor={sky.low} />
+          </linearGradient>
+        </defs>
+        <rect width="390" height="384" fill="url(#skyshed-sky)" opacity={0.94 * (1 - dark)} />
+        <g fill="#fff" opacity={dark * (1 - cloud / 160) * (t < MOONSET ? 0.8 : 1)}>
+          {STARS.map((s, i) => {
+            const x = ((s.x + t * 0.36) % 470) - 40;
+            return <circle key={i} cx={x} cy={s.y + (x - 195) ** 2 * 0.0008} r={s.r} opacity={s.o} />;
+          })}
         </g>
-      ) : null}
-      {TARGETS.map(target => {
-        const {altitude, azimuth} = placeAt(target, t);
-        if (altitude < 1) return null;
-        const x = skyX(azimuth);
-        const isPicked = picked === target.id;
-        const label = target.name.split(' ')[0];
-        const isRight = x > 330;
-        return (
-          <g
-            key={target.id}
-            role="button"
-            tabIndex={-1}
-            aria-label={target.name}
-            transform={`translate(${x} ${skyY(altitude)})`}
-            opacity={0.25 + dark * 0.75}
-            {...stylex.props(styles.star)}
-            onClick={() => onPick(target.id)}>
-            <circle r="24" fill="transparent" />
-            {isPicked ? <circle r="22" fill="none" stroke="#fff" strokeWidth="2.200" /> : null}
-            {GLYPH[target.id]}
-            {altitude > trees + 4 && dark > 0.25 ? (
-              <text x={isRight ? -28 : 28} y="5" textAnchor={isRight ? 'end' : 'start'} fill="#fff" fontSize="14" fontWeight={isPicked ? 700 : 500}>
-                {label}
-              </text>
-            ) : null}
+        {moon.altitude > 0 ? (
+          <g transform={`translate(${skyX(moon.azimuth)} ${skyY(moon.altitude)})`}>
+            <circle r="30" fill="#FFF6DC" opacity="0.1" />
+            <circle r="15" fill="#54608C" />
+            <path d="M0-15a15 15 0 0 1 0 30a21 21 0 0 0 0-30Z" fill="#FFF3D2" />
+            <path d="M0-15a15 15 0 0 1 0 30Z" fill="#FFF3D2" />
           </g>
-        );
-      })}
-      <g fill="#AEB9DA" opacity={cloud / 130}>
-        <path d={`M${-60 + t * 0.09} 128q24-26 58-12 24-28 62-8 40-10 46 20Z`} />
-        <path d={`M${200 + t * 0.09} 92q20-24 50-10 28-22 56 0 34-4 36 18H${200 + t * 0.09}Z`} />
-        <path d={`M${70 + t * 0.12} 214q28-28 64-10 32-18 58 4 30-2 34 14H${70 + t * 0.12}Z`} />
-      </g>
-      <path d={fir} fill="#070B1C" />
-      <g transform="translate(286 312)">
-        <path d="M0 24h72v60H0Z" fill="#1B2347" />
-        <path d="M-6 26 30 2l8 6-34 22Z" fill="#2C376A" />
-        <path d="M78 26 42 2l12-2 32 24Z" fill="#2C376A" />
-        <path d="M33 26 52-8" stroke="#9FB0E6" strokeWidth="7" strokeLinecap="round" />
-        <path d="M14 42h18v14H14Z" fill="#FF6A4D" />
-      </g>
-    </svg>
+        ) : null}
+        {TARGETS.map(target => {
+          const {altitude, azimuth} = placeAt(target, t);
+          if (altitude < 1) return null;
+          const x = skyX(azimuth);
+          const isPicked = picked === target.id;
+          const label = target.name.split(' ')[0];
+          const isRight = x > 330;
+          return (
+            <g
+              key={target.id}
+              role="button"
+              tabIndex={-1}
+              aria-label={target.name}
+              transform={`translate(${x} ${skyY(altitude)})`}
+              opacity={0.25 + dark * 0.75}
+              {...stylex.props(styles.star)}
+              onClick={() => onPick(target.id)}>
+              <circle r="24" fill="transparent" />
+              {isPicked ? <circle r="22" fill="none" stroke="#fff" strokeWidth="2.200" /> : null}
+              {GLYPH[target.id]}
+              {altitude > trees + 4 && dark > 0.25 ? (
+                <text x={isRight ? -28 : 28} y="5" textAnchor={isRight ? 'end' : 'start'} fill="#fff" fontSize="14" fontWeight={isPicked ? 700 : 600} {...stylex.props(styles.label)}>
+                  {label}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        <g fill="#AEB9DA" opacity={cloud / 110} {...stylex.props(styles.clouds)}>
+          <path d={`M${-60 + t * 0.09} 128q24-26 58-12 24-28 62-8 40-10 46 20Z`} />
+          <path d={`M${200 + t * 0.09} 92q20-24 50-10 28-22 56 0 34-4 36 18H${200 + t * 0.09}Z`} />
+          <path d={`M${70 + t * 0.12} 214q28-28 64-10 32-18 58 4 30-2 34 14H${70 + t * 0.12}Z`} />
+        </g>
+        <path d={fir} fill="#070B1C" />
+        <rect y={skyY(trees) + 22} width="390" height="384" fill="#070B1C" />
+        <g transform="translate(286 312)">
+          <path d="M0 24h72v60H0Z" fill="#11172F" />
+          <path d="M-6 26 30 2l8 6-34 22Z" fill="#1D2547" />
+          <path d="M78 26 42 2l12-2 32 24Z" fill="#1D2547" />
+          <path d="M33 26 52-8" stroke="#8E9CC9" strokeWidth="7" strokeLinecap="round" />
+          <path d="M14 42h18v14H14Z" fill="#FF6A4D" />
+        </g>
+      </svg>
+      <span aria-hidden {...stylex.props(styles.veil)} />
+    </div>
   );
 }
 
@@ -381,7 +399,13 @@ const styles = stylex.create({
   toastButton: {height: '44px', paddingInline: '16px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': '2px'}, outlineStyle: 'solid', outlineColor: 'currentColor', outlineOffset: '-4px'},
   brand: {position: 'relative', display: 'flex', alignItems: 'center', gap: '10px', flexGrow: 1, color: '#FFFFFF'},
   scene: {position: 'relative', flexShrink: 0},
-  sky: {display: 'block', width: '100%', height: 'auto', fontFamily: 'var(--font-family-body)'},
+  backdrop: {position: 'relative', overflow: 'hidden', backgroundColor: '#080C24'},
+  // Taller than the scene, so the photograph's shoreline sits where the drawn trees start.
+  night: {position: 'absolute', top: 0, left: '50%', height: '122%', width: 'auto', maxWidth: 'none', userSelect: 'none', transitionProperty: 'transform', transitionDuration: {default: '260ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'ease-out'},
+  veil: {position: 'absolute', insetInline: 0, top: 0, height: '104px', pointerEvents: 'none', backgroundImage: 'linear-gradient(180deg, rgba(6,9,28,0.62), rgba(6,9,28,0.4) 50%, rgba(6,9,28,0))'},
+  clouds: {filter: 'blur(9px)'},
+  label: {paintOrder: 'stroke', stroke: 'rgba(6,9,28,0.8)', strokeWidth: '4px', strokeLinejoin: 'round'},
+  sky: {position: 'relative', display: 'block', width: '100%', height: 'auto', fontFamily: 'var(--font-family-body)'},
   star: {cursor: 'pointer', outlineStyle: 'none'},
   over: {position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'center', height: '60px', paddingInlineStart: '20px', paddingInlineEnd: '8px'},
   lamp: {display: 'flex', alignItems: 'center', gap: '8px', height: '44px', paddingInline: '14px', borderRadius: '22px', color: '#FFFFFF', fontSize: '15px', fontWeight: 600, backgroundColor: 'rgba(8,12,36,0.42)', outlineColor: '#FFFFFF'},

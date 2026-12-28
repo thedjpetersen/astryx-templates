@@ -6,8 +6,8 @@
  * Roster, a people directory profile.
  *
  * Frame: Layout height="fill". A 60px header holds the mark, the reporting
- * path as breadcrumbs, and a person finder. The page below is one scroll:
- * identity, a year of work as 52 weekly bars, then tabs beside a 300px
+ * path as breadcrumbs, and a person finder. The page below is one scroll: a
+ * cover photograph, identity, featured work, a year of work as 52 weekly bars, then tabs beside a 300px
  * column with the reporting line, shared working hours and contact facts.
  *
  * The directory is live. Six people are fully described, so every name in
@@ -18,6 +18,7 @@
  *   week bar   filters Activity to that week; arrow keys move between weeks
  *   legend     keeps one kind of work, in the bars and in the list
  *   follow     changes the button and the follower count
+ *   featured   opens the photograph large, with what the work was
  *   skills     your endorsement adds one and can be taken back
  *
  * Responsive contract:
@@ -27,7 +28,8 @@
  *             breadcrumbs leave the header; the bars keep all 52 weeks
  *
  * Fixture policy: fixed people and dates, "now" is Tuesday 30 June 2026 at
- * 14:20 UTC. Portraits are inline SVG.
+ * 14:20 UTC. Portraits, covers and featured work are local
+ * photographs; four of the faces are cut from one team picture.
  */
 
 import {useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
@@ -63,7 +65,7 @@ import {
 
 // ============= PEOPLE =============
 
-type PersonId = 'maya' | 'rosa' | 'karim' | 'theo' | 'ana' | 'jonas';
+type PersonId = 'milo' | 'rosa' | 'nadia' | 'theo' | 'ana' | 'jonas';
 type Kind = 'design' | 'review' | 'writing';
 
 const KINDS: Record<Kind, {label: string; one: string; icon: IconType; color: string}> = {
@@ -92,6 +94,15 @@ interface Project {
   people: PersonId[];
 }
 
+interface Feature {
+  title: string;
+  detail: string;
+  about: string;
+  src: string;
+  alt: string;
+  focus: string;
+}
+
 interface Person {
   name: string;
   first: string;
@@ -114,13 +125,18 @@ interface Person {
   skills: Array<[string, number]>;
   tips: string[];
   projects: Project[];
+  featured?: Feature[];
   highlights: Highlight[];
 }
 
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
 const PEOPLE: Record<PersonId, Person> = {
-  maya: {
-    name: 'Maya Chen', first: 'Maya', role: 'Staff product designer', team: 'Design Systems', city: 'San Francisco',
-    zone: -7, hours: [9, 17.5], manager: 'rosa', handle: 'maya.chen', joined: 'March 2019', followers: 1284, pace: [7, 8, 3],
+  milo: {
+    name: 'Milo Hartmann', first: 'Milo', role: 'Staff product designer', team: 'Design Systems', city: 'San Francisco',
+    zone: -7, hours: [9, 17.5], manager: 'rosa', handle: 'milo.hartmann', joined: 'March 2019', followers: 1284, pace: [7, 8, 3],
     bio: 'I look after Meridian, our shared design system: component APIs, motion, and the token pipeline. Ask me about accessibility reviews, or why your spacing scale has too many steps.',
     more: 'Before this I redesigned checkout with the Payments team. That project taught me to test with a real card, on a real phone, on a train.',
     away: {from: 23, to: 18, label: 'Parental leave'},
@@ -131,6 +147,11 @@ const PEOPLE: Record<PersonId, Person> = {
       {name: 'Motion guidelines', role: 'Author', status: 'Published', tone: 'neutral', updated: '29 Jun', people: ['jonas']},
       {name: 'Color contrast audit', role: 'Reviewer', status: 'Needs a decision', tone: 'warning', updated: '24 Jun', people: ['ana', 'rosa']},
       {name: 'Design office hours', role: 'Host', status: 'Every Thursday', tone: 'neutral', updated: '25 Jun', people: ['theo']},
+    ],
+    featured: [
+      {title: 'The chair loads first', detail: 'Storefront, 2025', about: 'Product pages used to open on a price. We made the photograph the page, and let everything else arrive around it. The first picture now shows in under a second on a slow phone.', src: photo('catalog/ecom-chair-nordic.webp'), alt: 'A soft white armchair with oak arms in a sunlit plaster room', focus: '50% 70%'},
+      {title: 'One dial, one screen', detail: 'Speaker setup, 2025', about: 'The box has a single brass dial, so the setup has a single screen. It took nine rounds to remove the second one. People now finish in 40 seconds, usually while standing up.', src: photo('catalog/life-hardware-speaker.webp'), alt: 'An aluminium speaker with a woven front and a brass dial on an oak cabinet', focus: '45% 60%'},
+      {title: 'A city guide without a map', detail: 'Travel, 2024', about: 'We asked what people remember about a street, and nobody said the street name. The guide walks you from one lantern to the next instead, and works with no signal.', src: photo('catalog/life-kyoto-travel.webp'), alt: 'A stone street in Kyoto at sunset, under cherry blossom and lit paper lanterns', focus: '50% 60%'},
     ],
     highlights: [
       {ago: 0, day: 1, kind: 'review', title: 'Approved the new date picker', detail: 'Meridian 5, with 6 comments'},
@@ -145,14 +166,14 @@ const PEOPLE: Record<PersonId, Person> = {
   },
   rosa: {
     name: 'Rosa Delgado', first: 'Rosa', role: 'Director of design', team: 'Design', city: 'New York',
-    zone: -4, hours: [8.5, 17], manager: 'karim', handle: 'rosa.delgado', joined: 'August 2016', followers: 2107, pace: [1, 9, 6],
+    zone: -4, hours: [8.5, 17], manager: 'nadia', handle: 'rosa.delgado', joined: 'August 2016', followers: 2107, pace: [1, 9, 6],
     bio: 'I run the design group: systems, brand and product. Most of my week goes to reviews and hiring, and I still draw something every Friday.',
     more: 'I started here as the fourth designer. If you wonder why something is the way it is, I may remember the meeting.',
     skills: [['Design leadership', 88], ['Hiring', 52], ['Critique', 47], ['Brand', 23]],
     tips: ['Tell me what kind of feedback you want before you start.', 'I read everything, but I answer in batches at noon and five.'],
     projects: [
-      {name: 'Design hiring, second half', role: 'Owner', status: 'On track', tone: 'success', updated: 'Yesterday', people: ['maya', 'jonas']},
-      {name: 'Color contrast audit', role: 'Sponsor', status: 'Needs a decision', tone: 'warning', updated: '24 Jun', people: ['maya', 'ana']},
+      {name: 'Design hiring, second half', role: 'Owner', status: 'On track', tone: 'success', updated: 'Yesterday', people: ['milo', 'jonas']},
+      {name: 'Color contrast audit', role: 'Sponsor', status: 'Needs a decision', tone: 'warning', updated: '24 Jun', people: ['milo', 'ana']},
     ],
     highlights: [
       {ago: 0, day: 0, kind: 'writing', title: 'Posted the design plan for the second half', detail: 'Three priorities, two things we stop'},
@@ -161,9 +182,9 @@ const PEOPLE: Record<PersonId, Person> = {
       {ago: 5, day: 2, kind: 'writing', title: 'Rewrote the designer interview guide', detail: 'Now one exercise, not three'},
     ],
   },
-  karim: {
-    name: 'Karim Haddad', first: 'Karim', role: 'VP of product', team: 'Product', city: 'London',
-    zone: 1, hours: [8, 17], handle: 'karim.haddad', joined: 'January 2015', followers: 3942, pace: [0, 5, 7],
+  nadia: {
+    name: 'Nadia Okoro', first: 'Nadia', role: 'VP of product', team: 'Product', city: 'London',
+    zone: 1, hours: [8, 17], handle: 'nadia.okoro', joined: 'January 2015', followers: 3942, pace: [0, 5, 7],
     bio: 'I lead product and design. My job is to keep the list of things we are doing short enough to finish.',
     more: 'I hold open office hours every Wednesday at 15:00 London time. No agenda needed.',
     skills: [['Strategy', 120], ['Pricing', 61], ['Writing', 44]],
@@ -179,14 +200,14 @@ const PEOPLE: Record<PersonId, Person> = {
   },
   theo: {
     name: 'Theo Nakamura', first: 'Theo', role: 'Product designer', team: 'Design Systems', city: 'Tokyo',
-    zone: 9, hours: [10, 18.5], manager: 'maya', handle: 'theo.nakamura', joined: 'September 2023', followers: 312, pace: [11, 4, 1],
+    zone: 9, hours: [10, 18.5], manager: 'milo', handle: 'theo.nakamura', joined: 'September 2023', followers: 312, pace: [11, 4, 1],
     bio: 'I draw icons and data displays for Meridian. If a chart in our product is hard to read, please send it to me.',
     more: 'I studied type design first. It shows up in how I space things.',
     away: {from: 9, to: 8, label: 'Vacation'},
     skills: [['Iconography', 33], ['Data visualization', 29], ['Typography', 24]],
     tips: ['Tokyo is far from most of you. Record a short video and I will answer overnight.'],
     projects: [
-      {name: 'Meridian 5', role: 'Icons and charts', status: 'On track', tone: 'success', updated: 'Yesterday', people: ['maya', 'ana']},
+      {name: 'Meridian 5', role: 'Icons and charts', status: 'On track', tone: 'success', updated: 'Yesterday', people: ['milo', 'ana']},
       {name: 'Icon library', role: 'Owner', status: '14 requests open', tone: 'accent', updated: '26 Jun', people: ['jonas']},
     ],
     highlights: [
@@ -198,14 +219,14 @@ const PEOPLE: Record<PersonId, Person> = {
   },
   ana: {
     name: 'Ana Ferreira', first: 'Ana', role: 'Design engineer', team: 'Design Systems', city: 'Lisbon',
-    zone: 1, hours: [9, 17.5], manager: 'maya', handle: 'ana.ferreira', joined: 'May 2021', followers: 547, pace: [4, 12, 2],
+    zone: 1, hours: [9, 17.5], manager: 'milo', handle: 'ana.ferreira', joined: 'May 2021', followers: 547, pace: [4, 12, 2],
     bio: 'I build Meridian components in React and keep the design files honest about what the code can do.',
     more: 'I care about keyboard support more than is reasonable, and I will fix yours if you ask.',
     skills: [['React', 58], ['Accessibility', 49], ['CSS', 45], ['Testing', 20]],
     tips: ['Open a pull request early. I enjoy half-finished work.', 'Pair with me on Tuesdays; the calendar is open.'],
     projects: [
-      {name: 'Meridian 5', role: 'Engineering lead', status: 'On track', tone: 'success', updated: 'Yesterday', people: ['maya', 'theo']},
-      {name: 'Color contrast audit', role: 'Author', status: 'Needs a decision', tone: 'warning', updated: '24 Jun', people: ['maya', 'rosa']},
+      {name: 'Meridian 5', role: 'Engineering lead', status: 'On track', tone: 'success', updated: 'Yesterday', people: ['milo', 'theo']},
+      {name: 'Color contrast audit', role: 'Author', status: 'Needs a decision', tone: 'warning', updated: '24 Jun', people: ['milo', 'rosa']},
     ],
     highlights: [
       {ago: 0, day: 1, kind: 'review', title: 'Merged the new date picker', detail: 'Works with a keyboard from the first day'},
@@ -328,19 +349,30 @@ const s = stylex.create({
   column: {
     maxWidth: 1120,
     marginInline: 'auto',
-    paddingBlockStart: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-5)'},
+    paddingBlockStart: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-3)'},
     paddingBlockEnd: 'var(--spacing-12)',
     paddingInline: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-4)'},
   },
   // ---- identity ----
   identity: {
     display: 'grid',
-    gridTemplateColumns: {default: '120px minmax(0, 1fr) auto', [PHONE]: '88px minmax(0, 1fr)'},
+    gridTemplateColumns: {default: '148px minmax(0, 1fr) auto', [PHONE]: '104px minmax(0, 1fr)'},
     columnGap: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'},
     rowGap: 'var(--spacing-4)',
     alignItems: 'center',
   },
-  portrait: {display: 'block', width: '100%', height: 'auto', borderRadius: 'var(--radius-full)'},
+  cover: {position: 'relative', height: {default: 232, [PHONE]: 148}, overflow: 'hidden', backgroundColor: '#24322B'},
+  coverImage: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  // The portrait sits half on the cover, ringed in the page colour.
+  raised: {position: 'relative', alignSelf: 'end', marginBlockStart: {default: -84, [PHONE]: -48}, padding: 5, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-background-surface)'},
+  portrait: {position: 'relative', display: 'block', width: '100%', aspectRatio: '1', overflow: 'hidden', borderRadius: 'var(--radius-full)', backgroundColor: 'var(--pf-away)'},
+  portraitImage: {position: 'absolute', insetInlineStart: '50%', width: 'auto', maxWidth: 'none'},
+  featured: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'none'}, gap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}, marginBlockStart: 'var(--spacing-6)', marginInline: {default: 0, [PHONE]: -16}, paddingInline: {default: 0, [PHONE]: 16}, gridAutoFlow: 'column', gridAutoColumns: {default: 'auto', [PHONE]: '68%'}, overflowX: {default: 'visible', [PHONE]: 'auto'}, scrollbarWidth: 'none'},
+  feature: {display: 'grid', alignContent: 'start', padding: 0, borderWidth: 0, borderRadius: 'var(--radius-container)', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 14, lineHeight: '20px', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: 3},
+  featureShot: {display: 'block', overflow: 'hidden', borderRadius: 'var(--radius-container)', marginBlockEnd: 'var(--spacing-2)', backgroundColor: 'var(--pf-away)'},
+  featureImage: {display: 'block', width: '100%', aspectRatio: '1.6', objectFit: 'cover', transitionProperty: 'transform', transitionDuration: {default: '320ms', [CALM]: '0ms'}, transform: {default: 'none', ':is(button:hover *)': 'scale(1.03)'}},
+  featureTitle: {fontSize: 15, lineHeight: '21px', fontWeight: 600},
+  largeImage: {display: 'block', width: '100%', aspectRatio: '1.6', objectFit: 'cover', borderRadius: 'var(--radius-container)'},
   name: {
     margin: 0,
     fontFamily: 'var(--font-family-heading)',
@@ -614,69 +646,49 @@ const s = stylex.create({
 // ============= PORTRAITS =============
 
 interface Look {
-  back: string;
-  shirt: string;
-  skin: string;
-  shade: string;
-  hair: string;
-  style: 'bob' | 'bun' | 'beard' | 'side' | 'curls' | 'glasses';
+  src: string;
+  /** Middle of the face in the photograph, from 0 to 1. */
+  x: number;
+  y: number;
+  /** Height of the photograph against the height of the circle. */
+  zoom: number;
+  cover: string;
+  coverFocus: string;
 }
 
+const TEAM_PHOTO = photo('catalog/media-team-founders.webp');
+
 const LOOKS: Record<PersonId, Look> = {
-  maya: {back: '#F3C9B4', shirt: '#0F6E67', skin: '#F2C7A5', shade: '#DFA982', hair: '#2B2324', style: 'bob'},
-  rosa: {back: '#BFD9D3', shirt: '#B5452F', skin: '#D9A074', shade: '#C08457', hair: '#4A2A20', style: 'bun'},
-  karim: {back: '#D9D2EA', shirt: '#2D3A55', skin: '#C68E63', shade: '#AB7449', hair: '#1F1A1A', style: 'beard'},
-  theo: {back: '#F4DE9F', shirt: '#46536B', skin: '#F0C9A2', shade: '#DDAE82', hair: '#1D1B1F', style: 'side'},
-  ana: {back: '#C5DBEE', shirt: '#E2A03B', skin: '#B97F56', shade: '#9E6740', hair: '#33201A', style: 'curls'},
-  jonas: {back: '#D3E2BF', shirt: '#7C3F58', skin: '#F6D3B8', shade: '#E5B795', hair: '#B98145', style: 'glasses'},
+  milo: {src: photo('catalog/media-portrait-author.webp'), x: 0.45, y: 0.38, zoom: 1.75, cover: photo('catalog/scene-waterfall-hike.webp'), coverFocus: '50% 52%'},
+  rosa: {src: photo('catalog/smb-portrait-editorial.webp'), x: 0.378, y: 0.25, zoom: 2.4, cover: photo('catalog/scene-modern-office.webp'), coverFocus: '50% 55%'},
+  nadia: {src: TEAM_PHOTO, x: 0.215, y: 0.27, zoom: 2.7, cover: photo('catalog/media-river-forest.webp'), coverFocus: '50% 60%'},
+  theo: {src: TEAM_PHOTO, x: 0.415, y: 0.23, zoom: 2.9, cover: photo('catalog/life-kyoto-travel.webp'), coverFocus: '50% 40%'},
+  ana: {src: TEAM_PHOTO, x: 0.638, y: 0.28, zoom: 2.9, cover: photo('catalog/scene-ocean-surf.webp'), coverFocus: '50% 45%'},
+  jonas: {src: TEAM_PHOTO, x: 0.845, y: 0.24, zoom: 2.7, cover: photo('catalog/life-studio-team.webp'), coverFocus: '50% 60%'},
 };
 
+/** The photograph is moved so the face lands in the middle of the circle. */
 function Portrait({id}: {id: PersonId}) {
-  const {back, shirt, skin, shade, hair, style} = LOOKS[id];
-  const clip = `pf-${id}`;
+  const {src, x, y, zoom} = LOOKS[id];
+  const top = Math.min(50, y * zoom * 100);
   return (
-    <svg viewBox="0 0 96 96" aria-hidden {...stylex.props(s.portrait)}>
-      <clipPath id={clip}>
-        <circle cx="48" cy="48" r="48" />
-      </clipPath>
-      <g clipPath={`url(#${clip})`}>
-        <rect width="96" height="96" fill={back} />
-        {style === 'bob' && <path d="M26 46c0-19 9-28 22-28s22 9 22 28v16c0 5-4 7-8 5H34c-4 2-8 0-8-5Z" fill={hair} />}
-        {style === 'bun' && <circle cx="48" cy="15" r="9" fill={hair} />}
-        {style === 'curls' && (
-          <g fill={hair}>
-            <circle cx="33" cy="30" r="11" /><circle cx="48" cy="23" r="12" /><circle cx="63" cy="30" r="11" />
-            <circle cx="27" cy="43" r="10" /><circle cx="69" cy="43" r="10" /><circle cx="28" cy="56" r="9" />
-            <circle cx="68" cy="56" r="9" />
-          </g>
-        )}
-        <path d="M12 100c0-22 15-31 36-31s36 9 36 31Z" fill={shirt} />
-        <path d="M40 56h16v13c0 5-3 8-8 8s-8-3-8-8Z" fill={shade} />
-        <ellipse cx="48" cy="43" rx="15.500" ry="18.500" fill={skin} />
-        {style === 'bob' && <path d="M31 43c0-14 7-20 17-20s17 6 17 20c-7-1-14-5-18-11-3 6-8 10-16 11Z" fill={hair} />}
-        {style === 'bun' && <path d="M31 42c-1-14 6-21 17-21s18 7 17 21c-3-8-9-12-17-12s-14 4-17 12Z" fill={hair} />}
-        {style === 'curls' && (
-          <g fill={hair}>
-            <circle cx="37" cy="28" r="6" /><circle cx="46" cy="25" r="6" /><circle cx="56" cy="27" r="6" />
-          </g>
-        )}
-        {style === 'beard' && (
-          <>
-            <path d="M32 40c-1-12 6-18 16-18s17 6 16 18c-2-5-4-8-7-9-6 1-12 1-18 0-3 1-5 4-7 9Z" fill={hair} />
-            <path d="M32 44c1 6 2 9 5 10 7-3 15-3 22 0 3-1 4-4 5-10 1 12-6 20-16 20s-17-8-16-20Z" fill={hair} />
-          </>
-        )}
-        {style === 'side' && <path d="M31 42c-3-14 7-22 19-21 10 1 16 8 15 21-2-5-4-8-6-10-7 2-15 1-21-2-4 3-6 7-7 12Z" fill={hair} />}
-        {style === 'glasses' && (
-          <>
-            <path d="M32 40c-3-12 6-19 16-19s19 7 16 19c-2-6-5-9-9-10-6 2-11 1-15-1-4 2-7 5-8 11Z" fill={hair} />
-            <g fill="none" stroke="#33302F" strokeWidth="1.800">
-              <circle cx="41" cy="44" r="5.500" /><circle cx="55" cy="44" r="5.500" /><path d="M46.500 43.500h3" />
-            </g>
-          </>
-        )}
-      </g>
-    </svg>
+    <span {...stylex.props(s.portrait)}>
+      <img src={src} alt="" style={{height: `${zoom * 100}%`, top: `${top}%`, transform: `translate(${-x * 100}%, ${-y * 100}%)`}} {...stylex.props(s.portraitImage)} />
+    </span>
+  );
+}
+
+function FeatureDialog({feature, onClose}: {feature: Feature | null; onClose: () => void}) {
+  return (
+    <Dialog isOpen={feature !== null} onOpenChange={next => !next && onClose()} width="min(720px, calc(100vw - 24px))" padding={0}>
+      {feature && (
+        <div {...stylex.props(s.dialog)}>
+          <DialogHeader title={feature.title} subtitle={feature.detail} onOpenChange={onClose} />
+          <img src={feature.src} alt={feature.alt} style={{objectPosition: feature.focus}} {...stylex.props(s.largeImage)} />
+          <p {...stylex.props(s.prose)}>{feature.about}</p>
+        </div>
+      )}
+    </Dialog>
   );
 }
 
@@ -990,13 +1002,14 @@ type TabId = 'activity' | 'projects' | 'about';
 
 export default function ProfilePage() {
   const isPhone = useMediaQuery('(max-width: 639px)');
-  const [id, setId] = useState<PersonId>('maya');
+  const [id, setId] = useState<PersonId>('milo');
   const [tab, setTab] = useState<TabId>('activity');
   const [kind, setKind] = useState<Kind | null>(null);
   const [weekAgo, setWeekAgo] = useState<number | null>(null);
   const [followed, setFollowed] = useState<PersonId[]>(['rosa']);
-  const [endorsed, setEndorsed] = useState<string[]>(['maya:Accessibility']);
+  const [endorsed, setEndorsed] = useState<string[]>(['milo:Accessibility']);
   const [isMessaging, setIsMessaging] = useState(false);
+  const [feature, setFeature] = useState<Feature | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const barsRef = useRef<HTMLDivElement>(null);
 
@@ -1094,9 +1107,14 @@ export default function ProfilePage() {
         content={
           <LayoutContent padding={0} isScrollable={false} role="main">
             <div ref={scrollerRef} {...stylex.props(s.scroller)}>
+              <div {...stylex.props(s.cover)}>
+                <img key={id} src={LOOKS[id].cover} alt="" style={{objectPosition: LOOKS[id].coverFocus}} {...stylex.props(s.coverImage)} />
+              </div>
               <div {...stylex.props(s.column)}>
                 <header {...stylex.props(s.identity)}>
-                  <Portrait id={id} />
+                  <div {...stylex.props(s.raised)}>
+                    <Portrait id={id} />
+                  </div>
                   <div>
                     <h1 {...stylex.props(s.name)}>{person.name}</h1>
                     <div {...stylex.props(s.role)}>
@@ -1132,6 +1150,19 @@ export default function ProfilePage() {
                   </div>
                 </header>
                 <p {...stylex.props(s.bio)}>{person.bio}</p>
+                {person.featured && (
+                  <section aria-label="Featured work" {...stylex.props(s.featured)}>
+                    {person.featured.map(item => (
+                      <button key={item.title} type="button" onClick={() => setFeature(item)} {...stylex.props(s.feature)}>
+                        <span {...stylex.props(s.featureShot)}>
+                          <img src={item.src} alt={item.alt} style={{objectPosition: item.focus}} {...stylex.props(s.featureImage)} />
+                        </span>
+                        <span {...stylex.props(s.featureTitle)}>{item.title}</span>
+                        <span {...stylex.props(s.itemSub)}>{item.detail}</span>
+                      </button>
+                    ))}
+                  </section>
+                )}
 
                 <section aria-label="The past year" {...stylex.props(s.year)}>
                   <div {...stylex.props(s.yearHead)}>
@@ -1312,6 +1343,7 @@ export default function ProfilePage() {
                 </div>
               </div>
             </div>
+            <FeatureDialog feature={feature} onClose={() => setFeature(null)} />
             <MessageDialog key={id} id={id} isOpen={isMessaging} onOpenChange={setIsMessaging} />
           </LayoutContent>
         }

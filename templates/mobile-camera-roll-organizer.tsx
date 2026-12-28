@@ -17,10 +17,11 @@
  *
  * Container policy: photos run edge to edge with 2px gaps. No cards.
  *
- * Fixture policy: 33 unsorted and 14 filed photos, all drawn in SVG. No clocks, randomness or network.
+ * Fixture policy: 33 unsorted and 14 filed photographs from public/images. Look-alikes
+ * are one photograph reframed and re-exposed. No clocks or randomness.
  */
 
-import {useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {BottomSheet} from '@astryxdesign/core/BottomSheet';
@@ -43,18 +44,27 @@ import {
 
 // ============= PHOTOS =============
 
-type Light = 'dawn' | 'noon' | 'gold' | 'dusk' | 'night' | 'fog';
-type Subject =
-  | 'ridge' | 'lake' | 'forest' | 'falls' | 'tent' | 'coast' | 'plate' | 'coffee'
-  | 'dog' | 'people' | 'street' | 'flower' | 'board' | 'trail';
+/** The photos live with the site, so the path follows wherever it is served from. */
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+/** How one shot differs from the file: where it is framed, how close, how exposed. */
+interface Look {
+  x?: number;
+  y?: number;
+  zoom?: number;
+  flip?: boolean;
+  filter?: string;
+}
 
 interface Photo {
   id: string;
   name: string;
-  subject: Subject;
-  light: Light;
-  /** 0 to 1. Shifts the framing so two photos of one thing differ. */
-  shift: number;
+  src: string;
+  /** Width over height of the file. */
+  ratio: number;
+  look: Look;
   /** Shots of the same moment share a set. */
   set?: string;
   album: string | null;
@@ -72,89 +82,110 @@ interface Day {
 
 const DAYS: Day[] = [
   {id: 'jun28', date: 'Saturday, June 28', place: 'Ramona Falls', suggest: 'hikes', photos: []},
-  {id: 'jun19', date: 'Thursday, June 19', place: 'Peninsula Park', suggest: 'family', photos: []},
+  {id: 'jun19', date: 'Thursday, June 19', place: 'Mom’s birthday', suggest: 'family', photos: []},
   {id: 'jun14', date: 'Saturday, June 14', place: 'Cannon Beach', suggest: 'coast', photos: []},
   {id: 'jun5', date: 'Thursday, June 5', place: 'Work', suggest: 'keep', photos: []},
   {id: 'may30', date: 'Friday, May 30', place: 'Lost Lake', suggest: 'camping', photos: []},
   {id: 'may17', date: 'Saturday, May 17', place: 'Home', suggest: 'biscuit', photos: []},
+  {id: 'apr12', date: 'Saturday, April 12', place: 'Kyoto', suggest: 'keep', photos: []},
 ];
 
-type Shot = [name: string, subject: Subject, light: Light, shift: number, set?: string];
+type Shot = [name: string, src: string, look?: Look, set?: string];
+
+const SQUARE = ['smb/smb-omnichannel-cake.webp', 'catalog/media-album-vinyl.webp'];
+const WIDE = [
+  'catalog/scene-ocean-surf.webp',
+  'catalog/life-kyoto-travel.webp',
+  'catalog/life-cabin-retreat.webp',
+  'catalog/shop-night-sky.webp',
+  'catalog/media-river-forest.webp',
+  'catalog/media-trail-runner.webp',
+  'catalog/media-team-founders.webp',
+  'catalog/life-studio-team.webp',
+  'catalog/life-cinema-still.webp',
+  'catalog/smb-bath-after.webp',
+];
+function ratioOf(src: string): number {
+  if (SQUARE.includes(src)) return 1;
+  return WIDE.includes(src) || src.startsWith('smb/') ? 16 / 9 : 4 / 3;
+}
 
 const SHOTS: Record<string, Shot[]> = {
   jun28: [
-    ['Ramona Falls from the bridge', 'falls', 'noon', 0.35, 'falls'],
-    ['The falls, a step left', 'falls', 'noon', 0.45, 'falls'],
-    ['The falls, too bright', 'falls', 'fog', 0.4, 'falls'],
-    ['Mount Hood from the river', 'ridge', 'dawn', 0.2],
-    ['Sandy River trail', 'trail', 'noon', 0.6],
-    ['Old growth', 'forest', 'fog', 0.3],
-    ['Lunch on a log', 'people', 'noon', 0.2],
-    ['Biscuit, tired', 'dog', 'gold', 0.7],
+    ['Ramona Falls from the bridge', 'catalog/scene-waterfall-hike.webp', {x: 50}, 'falls'],
+    ['Theo, way ahead of us', 'catalog/media-trail-runner.webp', {x: 74}],
+    ['The falls, a step closer', 'catalog/scene-waterfall-hike.webp', {x: 54, y: 34, zoom: 1.5}, 'falls'],
+    ['The falls, too bright', 'catalog/scene-waterfall-hike.webp', {x: 42, zoom: 1.12, filter: 'brightness(1.65) saturate(.7)'}, 'falls'],
+    ['Sandy River, early', 'catalog/media-river-forest.webp', {x: 30}],
+    ['The pack, finally broken in', 'catalog/ecom-backpack.webp', {x: 46}],
+    ['Lunch when we got back', 'catalog/shop-healthy-bowl.webp', {x: 50}],
+    ['Tacos on the way home', 'smb/smb-food-truck-catering.webp', {x: 46, y: 100, zoom: 1.1}],
   ],
   jun19: [
-    ['Everyone at the cookout', 'people', 'gold', 0.1, 'group'],
-    ['Everyone, Dad blinking', 'people', 'gold', 0.15, 'group'],
-    ['Peach cobbler', 'plate', 'gold', 0.3],
-    ['Roses by the bandstand', 'flower', 'noon', 0.2],
-    ['Aunt Bea and Theo', 'people', 'dusk', 0.7],
-    ['Rose garden, wide', 'flower', 'gold', 0.8],
+    ['Mom’s cake', 'smb/smb-omnichannel-cake.webp', {}],
+    ['Before everyone sat down', 'smb/smb-catering-private-events.webp', {x: 50}, 'table'],
+    ['The table, a bit dark', 'smb/smb-catering-private-events.webp', {x: 34, zoom: 1.25, filter: 'brightness(.62)'}, 'table'],
+    ['Flowers from Aunt Bea', 'catalog/smb-plants-bouquet.webp', {x: 46}],
+    ['Theo’s burst tomato pasta', 'catalog/life-recipe-pasta.webp', {x: 50}],
+    ['The new kitchen', 'smb/smb-home-renovation-after.webp', {x: 50}],
   ],
   jun14: [
-    ['Haystack Rock at low tide', 'coast', 'fog', 0.4],
-    ['Haystack Rock at sunset', 'coast', 'gold', 0.5, 'rock'],
-    ['Sunset, a minute later', 'coast', 'gold', 0.58, 'rock'],
-    ['Sunset, last light', 'coast', 'dusk', 0.52, 'rock'],
-    ['Cortado before the drive', 'coffee', 'dawn', 0.4],
+    ['The wave', 'catalog/scene-ocean-surf.webp', {x: 78}, 'wave'],
+    ['A second later', 'catalog/scene-ocean-surf.webp', {x: 100, y: 60, zoom: 1.45}, 'wave'],
+    ['The wave, last light', 'catalog/scene-ocean-surf.webp', {x: 62, zoom: 1.1, filter: 'brightness(.6) saturate(1.2)'}, 'wave'],
+    ['Nina and Theo', 'catalog/smb-portrait-couple.webp', {x: 52}],
+    ['Bakery before the drive', 'smb/smb-cafe-bakery-preorder.webp', {x: 40}],
   ],
-  jun5: [['Whiteboard from the planning meeting', 'board', 'noon', 0.3]],
+  jun5: [['The studio table, mid-project', 'catalog/life-studio-team.webp', {x: 40}]],
   may30: [
-    ['Lost Lake at first light', 'lake', 'dawn', 0.4],
-    ['Tent with the lantern on', 'tent', 'night', 0.5],
-    ['Canoe rental dock', 'lake', 'noon', 0.7],
-    ['Stars over the tent', 'tent', 'dusk', 0.2],
-    ['Hood across the lake', 'ridge', 'gold', 0.5],
-    ['Camp pancakes', 'plate', 'dawn', 0.7],
-    ['Fir trees in fog', 'forest', 'dawn', 0.6],
-    ['Walk out to the road', 'trail', 'gold', 0.3],
+    ['Stars over the lake', 'catalog/shop-night-sky.webp', {x: 56}],
+    ['The cabin with the lights on', 'catalog/life-cabin-retreat.webp', {x: 74}],
+    ['Hot tub after dark', 'smb/smb-spa-massage-studio.webp', {x: 48}],
+    ['Camp pancakes', 'catalog/scene-pancakes-morning.webp', {x: 50}],
+    ['Coffee in town', 'catalog/shop-artisan-cafe.webp', {x: 38}],
   ],
   may17: [
-    ['Biscuit on the porch', 'dog', 'noon', 0.3, 'porch'],
-    ['Biscuit, looking away', 'dog', 'noon', 0.4, 'porch'],
-    ['Peonies opened', 'flower', 'dawn', 0.5],
-    ['Alberta Street', 'street', 'dusk', 0.4],
-    ['Flat white', 'coffee', 'noon', 0.6],
+    ['Biscuit in the clover', 'catalog/scene-golden-puppy.webp', {x: 50}, 'clover'],
+    ['Biscuit, a little closer', 'catalog/scene-golden-puppy.webp', {x: 54, y: 22, zoom: 1.7, filter: 'brightness(1.12)'}, 'clover'],
+    ['The path is in', 'smb/smb-landscaping-lawn-care.webp', {x: 40}],
+    ['Monstera, new leaf', 'catalog/smb-plants-monstera.webp', {x: 50}],
+    ['Elm Street at five', 'smb/smb-real-estate-agent.webp', {x: 40}],
+  ],
+  apr12: [
+    ['Higashiyama before the crowds', 'catalog/life-kyoto-travel.webp', {x: 50}],
+    ['The record shop upstairs', 'smb/smb-bookshop-record-store.webp', {x: 50}],
+    ['Last dinner', 'smb/smb-restaurant-bistro.webp', {x: 34}],
   ],
 };
 
 const PHOTOS: Photo[] = [];
 for (const day of DAYS) {
-  SHOTS[day.id].forEach(([name, subject, light, shift, set], i) => {
+  SHOTS[day.id].forEach(([name, src, look = {}, set], i) => {
     const id = `${day.id}-${i}`;
     day.photos.push(id);
-    PHOTOS.push({id, name, subject, light, shift, set, album: null, loved: false, removed: false});
+    PHOTOS.push({id, name, src, ratio: ratioOf(src), look, set, album: null, loved: false, removed: false});
   });
 }
 
 /** Photos that were already filed, so albums have covers from the start. */
 const FILED: [string, Shot][] = [
-  ['hikes', ['Angel’s Rest', 'ridge', 'gold', 0.8]],
-  ['hikes', ['Eagle Creek', 'forest', 'noon', 0.2]],
-  ['hikes', ['Dog Mountain', 'trail', 'dawn', 0.9]],
-  ['family', ['Easter table', 'plate', 'noon', 0.5]],
-  ['family', ['Theo and Mom', 'people', 'dawn', 0.9]],
-  ['family', ['The cousins', 'people', 'gold', 0.4]],
-  ['coast', ['Manzanita', 'coast', 'dawn', 0.2]],
-  ['coast', ['Yaquina Head', 'coast', 'night', 0.7]],
-  ['camping', ['Timothy Lake', 'lake', 'dusk', 0.2]],
-  ['camping', ['First night out', 'tent', 'night', 0.8]],
-  ['camping', ['Morning coffee', 'coffee', 'gold', 0.3]],
-  ['biscuit', ['Puppy class', 'dog', 'dawn', 0.5]],
-  ['biscuit', ['Bath day', 'dog', 'fog', 0.2]],
-  ['keep', ['Paint colors', 'board', 'gold', 0.6]],
+  ['hikes', ['The viaduct from the ridge', 'catalog/life-cinema-still.webp', {x: 60}]],
+  ['hikes', ['Summit, ten past ten', 'catalog/ecom-fieldwatch.webp', {x: 44}]],
+  ['hikes', ['Eagle Creek', 'catalog/media-river-forest.webp', {x: 58, y: 60, zoom: 1.35, flip: true}]],
+  ['family', ['Aunt Bea in her studio', 'catalog/smb-portrait-editorial.webp', {x: 42}]],
+  ['family', ['The cousins, plotting', 'catalog/media-team-founders.webp', {x: 50}]],
+  ['family', ['Nina and Theo’s wedding', 'smb/smb-photographer-portfolio.webp', {x: 42}]],
+  ['coast', ['Manzanita', 'catalog/scene-ocean-surf.webp', {x: 8, y: 20, zoom: 1.3, flip: true}]],
+  ['coast', ['Haystack Rock in February', 'catalog/media-album-vinyl.webp', {}]],
+  ['camping', ['Kettle on', 'catalog/ecom-pourover.webp', {x: 40}]],
+  ['camping', ['Timothy Lake', 'catalog/shop-night-sky.webp', {x: 6, y: 80, zoom: 1.3, flip: true}]],
+  ['biscuit', ['Bath day with Juno', 'smb/smb-pet-grooming-salon.webp', {x: 46}]],
+  ['biscuit', ['Puppy class', 'catalog/scene-golden-puppy.webp', {x: 58, y: 40, zoom: 1.25, flip: true}]],
+  ['keep', ['Tile we both liked', 'catalog/smb-bath-after.webp', {x: 40}]],
+  ['keep', ['Lamp for the study', 'catalog/ecom-lamp-ceramic.webp', {x: 78}]],
 ];
-FILED.forEach(([album, [name, subject, light, shift]], i) => {
-  PHOTOS.push({id: `old-${i}`, name, subject, light, shift, album, loved: i % 5 === 0, removed: false});
+FILED.forEach(([album, [name, src, look = {}]], i) => {
+  PHOTOS.push({id: `old-${i}`, name, src, ratio: ratioOf(src), look, album, loved: i % 5 === 0, removed: false});
 });
 
 interface Album {
@@ -172,251 +203,27 @@ const ALBUMS: Album[] = [
 ];
 
 const SETS = [
-  {id: 'falls', title: 'Ramona Falls', best: 'jun28-0', why: 'Sharpest, and the sky isn’t blown out'},
-  {id: 'rock', title: 'Haystack Rock at sunset', best: 'jun14-1', why: 'Most color in the sky'},
-  {id: 'group', title: 'The cookout', best: 'jun19-0', why: 'Everyone’s eyes are open'},
-  {id: 'porch', title: 'Biscuit on the porch', best: 'may17-0', why: 'Looking at the camera'},
+  {id: 'falls', title: 'Ramona Falls', best: 'jun28-0', why: 'All of the falls, and the ferns aren’t blown out'},
+  {id: 'wave', title: 'The wave', best: 'jun14-0', why: 'Caught the curl with the sun behind it'},
+  {id: 'table', title: 'The birthday table', best: 'jun19-1', why: 'You can see the candles and the food'},
+  {id: 'clover', title: 'Biscuit in the clover', best: 'may17-0', why: 'Ears, paws and all'},
 ];
 
-// ============= DRAWN PHOTOS =============
+// ============= PRINTS =============
 
-const LIGHTS: Record<Light, {top: string; low: string; sun: string; far: string; mid: string; near: string; water: string; land: string}> = {
-  dawn: {top: '#8FB0D6', low: '#F9D3B4', sun: '#FFF3DC', far: '#97A9C4', mid: '#5F7C90', near: '#2C4850', water: '#B3C6D6', land: '#D8C0A2'},
-  noon: {top: '#5FAEE3', low: '#D8EFFA', sun: '#FFFDEB', far: '#93B6C9', mid: '#5A9276', near: '#2A5E45', water: '#3C93BA', land: '#EAD8B0'},
-  gold: {top: '#EE9A52', low: '#FCE5AE', sun: '#FFF7D6', far: '#C08F74', mid: '#8B6047', near: '#46362B', water: '#DDA262', land: '#E3B679'},
-  dusk: {top: '#38487F', low: '#EC9C7B', sun: '#FFDDB8', far: '#6E6497', mid: '#444572', near: '#232646', water: '#8580AC', land: '#8F7C88'},
-  night: {top: '#0A142B', low: '#2E466E', sun: '#EEF3FF', far: '#243859', mid: '#172643', near: '#0A1323', water: '#1F3558', land: '#1C2A3D'},
-  fog: {top: '#C3CFD3', low: '#EEF1F0', sun: '#FBFCFB', far: '#B4C2C5', mid: '#879C9E', near: '#4F686A', water: '#A5B7BC', land: '#CBCDC4'},
-};
-
-const FIR = 'l4 -9 h-2.4 l3.6 -8 h-2 l3 -8 l3 8 h-2 l3.6 8 h-2.4 l4 9 z';
-
-function Scene({photo}: {photo: Photo}) {
-  const id = useId();
-  const c = LIGHTS[photo.light];
-  const s = photo.shift;
-  const x = (s - 0.5) * 40;
-  const sky = <rect width="100" height="100" fill={`url(#${id})`} />;
-  let art;
-  switch (photo.subject) {
-    case 'ridge':
-      art = (
-        <>
-          {sky}
-          <circle cx={74 - x} cy="24" r="7" fill={c.sun} />
-          <path d={`M${-20 + x} 78 L${22 + x} 44 L${38 + x} 26 L${46 + x} 20 L${55 + x} 30 L${74 + x} 50 L${130 + x} 80 V100 H-20z`} fill={c.far} />
-          <path d={`M${38 + x} 26 L${46 + x} 20 L${55 + x} 30 L${66 + x} 42 L${58 + x} 39 L${52 + x} 46 L${46 + x} 36 L${39 + x} 44 L${30 + x} 41z`} fill="#fff" opacity=".85" />
-          <path d="M-5 70 Q20 58 42 68 T105 62 V100 H-5z" fill={c.mid} />
-          <path d="M-5 86 Q30 74 60 84 T105 80 V100 H-5z" fill={c.near} />
-          {[6, 16, 25, 78, 88].map(px => <path key={px} d={`M${px} 94 ${FIR}`} fill={c.near} />)}
-        </>
-      );
-      break;
-    case 'lake':
-      art = (
-        <>
-          {sky}
-          <circle cx={30 + x} cy="26" r="6" fill={c.sun} />
-          <path d={`M-10 54 L${30 - x} 24 L${50 - x} 40 L${66 - x} 30 L112 54z`} fill={c.far} />
-          <path d="M-5 54 Q15 42 34 50 T70 47 T105 54z" fill={c.mid} />
-          <rect y="54" width="100" height="46" fill={c.water} />
-          <path d={`M-10 54 L${30 - x} 80 L${50 - x} 67 L${66 - x} 75 L112 54z`} fill={c.far} opacity=".4" />
-          <g stroke={c.sun} strokeWidth=".9" opacity=".55"><path d="M20 66h22M54 72h26M10 82h30M58 88h30" /></g>
-          <path d={`M${44 + x} 77 q14 7 28 0 q-3 7 -14 7 t-14 -7z`} fill="#B5402C" />
-          <path d={`M${57 + x} 77 v-9 q3 -3 5 0 v9z`} fill={c.near} />
-        </>
-      );
-      break;
-    case 'falls':
-      art = (
-        <>
-          {sky}
-          <path d="M0 14 Q26 6 50 12 T100 10 V100 H0z" fill={c.near} />
-          <path d={`M${26 + x} 18 H${70 + x} L${80 + x} 84 H${14 + x}z`} fill={c.mid} />
-          <g fill="#fff">
-            {[0, 1, 2, 3, 4, 5, 6].map(i => <path key={i} opacity={0.92 - (i % 3) * 0.16} d={`M${30 + x + i * 5.6} ${20 + (i % 2) * 3} q${(i - 3) * 1.2} 30 ${(i - 3) * 2.4} 62 h3.6 q${(3 - i) * 1.1} -30 ${(3 - i) * 2.2} -62z`} />)}
-          </g>
-          <ellipse cx={47 + x} cy="86" rx="40" ry="7" fill="#fff" opacity=".6" />
-          <path d="M0 88 Q24 82 50 89 T100 86 V100 H0z" fill={c.water} />
-          <path d="M-4 100 q8 -18 22 -8 q8 2 10 8zM76 100 q6 -14 18 -10 q8 2 12 10z" fill={c.near} />
-        </>
-      );
-      break;
-    case 'forest':
-      art = (
-        <>
-          {sky}
-          {[8, 24, 39, 55, 68, 84].map((px, i) => <rect key={px} x={px + x * 0.4} width={i % 2 ? 4 : 6} height="100" fill={i % 2 ? c.far : c.mid} />)}
-          <path d="M0 74 Q30 64 60 74 T100 70 V100 H0z" fill={c.mid} />
-          {[-2, 32, 74].map(px => <rect key={px} x={px + x} width="11" height="100" fill={c.near} />)}
-          <path d="M100 0 L38 100 H66 L100 40z" fill={c.sun} opacity=".28" />
-          <path d="M0 88 q8 -12 14 0 q8 -14 16 0 q10 -12 18 0 q8 -10 16 0 q8 -14 18 0 q8 -10 18 0 V100 H0z" fill={c.near} />
-        </>
-      );
-      break;
-    case 'trail':
-      art = (
-        <>
-          {sky}
-          <circle cx={72 + x * 0.5} cy="22" r="6" fill={c.sun} />
-          <path d="M-5 50 L28 30 L52 46 L80 34 L106 52 V100 H-5z" fill={c.far} />
-          <path d="M-5 58 Q30 44 60 54 T105 50 V100 H-5z" fill={c.mid} />
-          <path d={`M${54 + x} 54 q-14 8 -2 15 t-26 31 h44 q2 -20 -6 -30 t-4 -16z`} fill={c.land} />
-          {[4, 14, 82, 90].map((px, i) => <path key={px} d={`M${px} ${80 + i * 3} ${FIR}`} fill={c.near} />)}
-        </>
-      );
-      break;
-    case 'tent':
-      art = (
-        <>
-          {sky}
-          <g fill="#fff">{[[12, 12], [26, 24], [38, 9], [55, 18], [70, 8], [82, 26], [92, 14], [46, 30], [18, 38]].map(([sx, sy]) => <circle key={sx} cx={sx} cy={sy} r={sx % 3 ? 0.7 : 1.1} />)}</g>
-          {[2, 14, 74, 86].map((px, i) => <path key={px} transform={`translate(${px - 2} ${66 + (i % 2) * 4}) scale(1.5)`} d={`M0 0 ${FIR}`} fill={c.near} />)}
-          <path d="M0 74 Q40 68 100 74 V100 H0z" fill={c.near} />
-          <path d={`M${50 + x * 0.5} 50 L${22 + x * 0.5} 84 H${80 + x * 0.5}z`} fill="#F4A63A" />
-          <path d={`M${50 + x * 0.5} 50 L${43 + x * 0.5} 84 H${59 + x * 0.5}z`} fill="#FFE2A0" />
-          <path d={`M${50 + x * 0.5} 50 L${80 + x * 0.5} 84 H${66 + x * 0.5}z`} fill="#CE7D21" />
-        </>
-      );
-      break;
-    case 'coast':
-      art = (
-        <>
-          {sky}
-          <circle cx={26 + x * 0.6} cy="40" r="7" fill={c.sun} />
-          <rect y="52" width="100" height="22" fill={c.water} />
-          <path d={`M${44 + x} 62 q2 -26 14 -34 q6 -4 11 3 q10 12 13 31z`} fill={c.near} />
-          <path d={`M${34 + x} 62 q1 -10 4 -13 q4 3 5 13z`} fill={c.near} />
-          <path d="M0 68 q12 -4 25 0 t25 0 t25 0 t25 0 V76 H0z" fill="#fff" opacity=".7" />
-          <path d="M0 74 Q30 69 56 76 T100 73 V100 H0z" fill={c.land} />
-          <path d={`M${40 + x} 80 q20 -4 44 0 q-20 6 -44 0z`} fill={c.near} opacity=".25" />
-        </>
-      );
-      break;
-    case 'plate':
-      art = (
-        <>
-          <rect width="100" height="100" fill={photo.light === 'gold' ? '#7C5136' : '#6E8A8C'} />
-          <path d="M0 22h100M0 50h100M0 78h100" stroke="#000" strokeOpacity=".12" />
-          <circle cx={50 + x * 0.4} cy="52" r="36" fill="#F6F2EA" />
-          <circle cx={50 + x * 0.4} cy="52" r="27" fill="#E9E2D4" />
-          <circle cx={46 + x * 0.4} cy="50" r="19" fill="#D9964B" />
-          <circle cx={53 + x * 0.4} cy="55" r="18" fill="#E8AE62" />
-          <path d={`M${48 + x * 0.4} 48 h11 v10 h-11z`} fill="#FCE9A8" />
-          {[[38, 40], [44, 66], [66, 44], [36, 56]].map(([bx, by], i) => <circle key={bx} cx={bx + x * 0.4} cy={by} r="4" fill={i % 2 ? '#3B4A86' : '#B52F3E'} />)}
-        </>
-      );
-      break;
-    case 'coffee':
-      art = (
-        <>
-          <rect width="100" height="100" fill={photo.light === 'noon' ? '#DCE3E2' : '#C98F62'} />
-          <path d="M-10 90 L90 -10 H110 V20 L20 110 H-10z" fill="#fff" opacity=".22" />
-          <circle cx={48 + x * 0.4} cy="52" r="35" fill="#fff" opacity=".9" />
-          <circle cx={48 + x * 0.4} cy="52" r="24" fill="#2B4B57" />
-          <circle cx={48 + x * 0.4} cy="52" r="20" fill="#9B6238" />
-          <path d={`M${48 + x * 0.4} 66 q-15 -10 -12 -18 q5 -7 12 1 q7 -8 12 -1 q3 8 -12 18z`} fill="#F5E3C8" />
-          <path d={`M${70 + x * 0.4} 43 q13 -3 13 8 t-13 9`} fill="none" stroke="#2B4B57" strokeWidth="5" />
-        </>
-      );
-      break;
-    case 'dog':
-      art = (
-        <>
-          {sky}
-          <rect y="66" width="100" height="34" fill={c.land} />
-          <g transform={`translate(${x * 0.5} 4) rotate(${(s - 0.4) * 22} 50 50)`}>
-            <path d="M24 100 q0 -34 26 -34 t26 34z" fill="#C98544" />
-            <path d="M50 22 q24 0 24 26 q0 26 -24 26 t-24 -26 q0 -26 24 -26z" fill="#D9995A" />
-            <path d="M28 28 q-16 6 -11 30 q8 4 13 -8zM72 28 q16 6 11 30 q-8 4 -13 -8z" fill="#8E5526" />
-            <path d="M50 24 q8 14 7 26 q8 4 8 12 q-3 12 -15 12 t-15 -12 q0 -8 8 -12 q-1 -12 7 -26z" fill="#FBF3E7" />
-            <circle cx="40" cy="45" r="3" fill="#2A1A10" /><circle cx="60" cy="45" r="3" fill="#2A1A10" />
-            <path d="M44 56 h12 q0 7 -6 7 t-6 -7z" fill="#2A1A10" />
-            {s > 0.45 ? null : <path d="M46 66 h8 v6 q-4 5 -8 0z" fill="#E77982" />}
-          </g>
-        </>
-      );
-      break;
-    case 'people': {
-      const heads: [number, string, string, string][] = [
-        [22, '#7A4A2F', '#1E1512', '#D9483B'],
-        [44, '#A3683F', '#2B1B14', '#F2C14E'],
-        [66, '#5D3825', '#120D0B', '#3E7CB1'],
-        [86, '#8A5636', '#5B5B60', '#4F8A5B'],
-      ];
-      art = (
-        <>
-          {sky}
-          <path d="M-5 48 Q20 34 50 44 T105 40 V100 H-5z" fill={c.mid} />
-          {heads.slice(s > 0.6 ? 1 : 0, s > 0.6 ? 3 : 4).map(([hx, skin, hair, shirt], i) => {
-            const y = 52 + ((i * 7) % 10);
-            const k = s > 0.6 ? 1.5 : 1;
-            return (
-              <g key={hx} transform={`translate(${s > 0.6 ? 30 + i * 40 : hx + x * 0.2} ${y}) scale(${k})`}>
-                <path d="M-14 50 q0 -34 14 -34 t14 34z" fill={shirt} />
-                <rect x="-3" y="8" width="6" height="9" fill={skin} />
-                <path d="M-9.5 1 q-1 -13 9.500 -13 t9.500 13 v6 h-19z" fill={hair} />
-                <ellipse cy="2" rx="7.600" ry="9.200" fill={skin} />
-                <path d="M-7.600 -1 q2 -8 8 -7.400 t7.400 7 q-6 -3 -15.400 .4z" fill={hair} />
-                <path d="M-3 5.500 q3 3 6 0" stroke="#fff" strokeWidth="1.300" fill="none" strokeLinecap="round" />
-              </g>
-            );
-          })}
-        </>
-      );
-      break;
-    }
-    case 'street':
-      art = (
-        <>
-          {sky}
-          <path d="M0 26h26v60H0z" fill="#A6523F" /><path d="M26 16h30v70H26z" fill="#D9A441" /><path d="M56 32h22v54H56z" fill="#4F7F86" /><path d="M78 22h24v64H78z" fill="#7C4A5E" />
-          <g fill="#FFE9B0">{[5, 15, 31, 43, 61, 70, 83, 92].map((wx, i) => <rect key={wx} x={wx} y={38 + (i % 2) * 3} width="5" height="9" />)}</g>
-          <path d="M2 60h20l3 7H0zM29 60h24l3 7H26z" fill="#F3EFE4" /><path d="M58 60h18l3 7H55z" fill="#E36E4E" />
-          <path d="M0 84h100v16H0z" fill={c.near} /><path d="M10 92h18M44 92h18M78 92h18" stroke={c.low} strokeWidth="1.500" />
-        </>
-      );
-      break;
-    case 'flower':
-      art = (
-        <>
-          <rect width="100" height="100" fill={photo.light === 'dawn' ? '#40635A' : '#2F5A3E'} />
-          <path d="M20 100 Q34 70 48 52M84 100 Q76 78 72 34" stroke="#79A36A" strokeWidth="2.500" fill="none" />
-          <path d="M24 82 q-16 -2 -20 -16 q18 0 20 16zM80 74 q14 -4 18 -18 q-18 2 -18 18z" fill="#6A9860" />
-          {[[46 + x * 0.4, 46, 1.300], [74, 26, 0.700], [20, 24, 0.600]].map(([fx, fy, k]) => (
-            <g key={fx} transform={`translate(${fx} ${fy}) scale(${k})`}>
-              {[0, 60, 120, 180, 240, 300].map(a => <ellipse key={a} transform={`rotate(${a})`} cy="-12" rx="10" ry="13" fill={photo.light === 'dawn' ? '#F3B7C4' : '#E2564F'} />)}
-              {[30, 90, 150, 210, 270, 330].map(a => <ellipse key={a} transform={`rotate(${a})`} cy="-7" rx="6" ry="8" fill={photo.light === 'dawn' ? '#F9D7DD' : '#F08A74'} />)}
-              <circle r="4" fill="#F7D36B" />
-            </g>
-          ))}
-        </>
-      );
-      break;
-    default:
-      art = (
-        <>
-          <rect width="100" height="100" fill="#B9BDC1" />
-          <rect x="6" y="14" width="88" height="66" rx="2" fill="#FBFCFC" stroke="#8D9399" strokeWidth="2" />
-          <g fill="none" strokeWidth="1.800" strokeLinecap="round">
-            <path d="M14 26h30M14 34h22M14 42h26" stroke="#2D5FB8" />
-            <path d="M58 26h26v16H58zM71 42v12M58 54h26v14H58z" stroke="#C23B36" />
-            <path d="M14 56l8 8 14 -14" stroke="#2C8455" /><path d="M14 70h30" stroke="#3A3F44" />
-          </g>
-          {photo.light === 'gold' ? <rect x="50" y="20" width="40" height="54" fill="#E7C78D" opacity=".7" /> : null}
-        </>
-      );
-  }
+/** One photograph, filling whatever box it is put in. Buttons around it carry the name. */
+function Print({shot, alt = ''}: {shot: Photo; alt?: string}) {
+  const {x = 50, y = 50, zoom = 1, flip = false, filter} = shot.look;
+  const at = `${x}% ${y}%`;
   return (
-    <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(styles.scene)}>
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={c.top} />
-          <stop offset=".72" stopColor={c.low} />
-        </linearGradient>
-      </defs>
-      {art}
-    </svg>
+    <img
+      src={photo(shot.src)}
+      alt={alt}
+      draggable={false}
+      decoding="async"
+      {...stylex.props(styles.print)}
+      style={{objectPosition: at, transformOrigin: at, transform: `scale(${flip ? -zoom : zoom}, ${zoom})`, filter}}
+    />
   );
 }
 
@@ -633,8 +440,8 @@ export default function MobileCameraRollOrganizer() {
                     </div>
                     <div {...stylex.props(styles.grid)}>
                       {day.photos.map((id, i) => {
-                        const photo = byId.get(id);
-                        if (!photo) return null;
+                        const shot = byId.get(id);
+                        if (!shot) return null;
                         const size = span(i, day.photos.length);
                         const on = picked.includes(id);
                         return (
@@ -642,15 +449,15 @@ export default function MobileCameraRollOrganizer() {
                             key={id}
                             type="button"
                             data-photo={id}
-                            aria-label={photo.name}
+                            aria-label={shot.name}
                             aria-pressed={selecting ? on : undefined}
                             {...stylex.props(styles.tile, styles[size], leaving.includes(id) && styles.tileGone)}
                             onClick={e => {
                               if (!selecting) setViewing(id);
                               else if (e.detail === 0) toggle(id);
                             }}>
-                            <span {...stylex.props(styles.tileArt, on && styles.tileArtOn)}><Scene photo={photo} /></span>
-                            {photo.loved ? <span {...stylex.props(styles.tileHeart)}><Icon icon={HeartIcon} size="xsm" fill="currentColor" /></span> : null}
+                            <span {...stylex.props(styles.tileArt, on && styles.tileArtOn)}><Print shot={shot} /></span>
+                            {shot.loved ? <span {...stylex.props(styles.tileHeart)}><Icon icon={HeartIcon} size="xsm" fill="currentColor" /></span> : null}
                             {selecting ? <span {...stylex.props(styles.tick, on && styles.tickOn)}>{on ? <Icon icon={CheckIcon} size="xsm" strokeWidth={3} /> : null}</span> : null}
                           </button>
                         );
@@ -672,13 +479,13 @@ export default function MobileCameraRollOrganizer() {
                 const extra = set.photos.length - 1;
                 return (
                   <section key={set.id} aria-label={set.title} {...stylex.props(styles.set)}>
-                    <div {...stylex.props(styles.setStage)}><Scene photo={keeper} /></div>
+                    <div {...stylex.props(styles.setStage)}><Print shot={keeper} alt={keeper.name} /></div>
                     <div {...stylex.props(styles.setStrip)} role="radiogroup" aria-label={`Which ${set.title} photo to keep`}>
                       {set.photos.map(p => {
                         const on = p.id === keeper.id;
                         return (
                           <button key={p.id} type="button" role="radio" aria-checked={on} aria-label={p.name} {...stylex.props(styles.setThumb, on && styles.setThumbOn)} onClick={() => setKeepers(now => ({...now, [set.id]: p.id}))}>
-                            <Scene photo={p} />
+                            <Print shot={p} />
                           </button>
                         );
                       })}
@@ -708,9 +515,9 @@ export default function MobileCameraRollOrganizer() {
                   <button key={a.id} type="button" {...stylex.props(styles.album)} onClick={() => setOpenAlbum(a.id)}>
                     <span {...stylex.props(styles.pile)}>
                       {cover.length === 0 ? <span {...stylex.props(styles.pileEmpty)}><Icon icon={ImagesIcon} /></span> : null}
-                      {cover[2] ? <span {...stylex.props(styles.sheet, styles.sheetC)}><Scene photo={cover[2]} /></span> : null}
-                      {cover[1] ? <span {...stylex.props(styles.sheet, styles.sheetB)}><Scene photo={cover[1]} /></span> : null}
-                      {cover[0] ? <span {...stylex.props(styles.sheet)}><Scene photo={cover[0]} /></span> : null}
+                      {cover[2] ? <span {...stylex.props(styles.sheet, styles.sheetC)}><Print shot={cover[2]} /></span> : null}
+                      {cover[1] ? <span {...stylex.props(styles.sheet, styles.sheetB)}><Print shot={cover[1]} /></span> : null}
+                      {cover[0] ? <span {...stylex.props(styles.sheet)}><Print shot={cover[0]} /></span> : null}
                     </span>
                     <span {...stylex.props(styles.albumName)}>{a.name}</span>
                     <span {...stylex.props(styles.albumCount)}>{inside.length}</span>
@@ -724,7 +531,7 @@ export default function MobileCameraRollOrganizer() {
             <div {...stylex.props(styles.grid3)}>
               {albumPhotos(album.id).map(p => (
                 <button key={p.id} type="button" aria-label={p.name} {...stylex.props(styles.tile)} onClick={() => setViewing(p.id)}>
-                  <span {...stylex.props(styles.tileArt)}><Scene photo={p} /></span>
+                  <span {...stylex.props(styles.tileArt)}><Print shot={p} /></span>
                   {p.loved ? <span {...stylex.props(styles.tileHeart)}><Icon icon={HeartIcon} size="xsm" fill="currentColor" /></span> : null}
                 </button>
               ))}
@@ -749,7 +556,7 @@ export default function MobileCameraRollOrganizer() {
               {picked.slice(-3).map((id, i, all) => {
                 const p = byId.get(id);
                 const back = all.length - 1 - i;
-                return p ? <span key={id} {...stylex.props(styles.trayShot, back === 1 && styles.trayShotB, back === 2 && styles.trayShotC)}><Scene photo={p} /></span> : null;
+                return p ? <span key={id} {...stylex.props(styles.trayShot, back === 1 && styles.trayShotB, back === 2 && styles.trayShotC)}><Print shot={p} /></span> : null;
               })}
             </div>
             <span {...stylex.props(styles.trayText)}>{picked.length === 0 ? 'Tap photos, or slide across a row' : `${picked.length} picked`}</span>
@@ -786,7 +593,9 @@ export default function MobileCameraRollOrganizer() {
                 <Icon icon={HeartIcon} fill={viewed.loved ? 'currentColor' : 'none'} />
               </button>
             </div>
-            <div {...stylex.props(styles.viewerArt)}><Scene photo={viewed} /></div>
+            <div {...stylex.props(styles.viewerArt)}>
+              <div key={viewed.id} {...stylex.props(styles.viewerFrame)} style={{aspectRatio: viewed.ratio}}><Print shot={viewed} alt={viewed.name} /></div>
+            </div>
             <div {...stylex.props(styles.viewerFoot)}>
               <button type="button" aria-label="Previous photo" disabled={at <= 0} {...stylex.props(styles.viewerButton)} onClick={() => setViewing(reel[at - 1])}><Icon icon={ChevronLeftIcon} /></button>
               <span {...stylex.props(styles.viewerName)}>{viewed.name}</span>
@@ -824,7 +633,7 @@ export default function MobileCameraRollOrganizer() {
             const cover = inside.at(-1);
             return (
               <button key={a.id} type="button" {...stylex.props(styles.pickRow)} onClick={() => filing && file(filing, a.id)}>
-                <span {...stylex.props(styles.pickThumb)}>{cover ? <Scene photo={cover} /> : null}</span>
+                <span {...stylex.props(styles.pickThumb)}>{cover ? <Print shot={cover} /> : null}</span>
                 <span {...stylex.props(styles.pickName)}>{a.name}</span>
                 <span {...stylex.props(styles.albumCount)}>{inside.length}</span>
               </button>
@@ -903,9 +712,9 @@ const styles = stylex.create({
   hero: {gridColumn: 'span 4', gridRow: 'span 2', aspectRatio: 'auto'},
   tileArt: {position: 'absolute', inset: 0, overflow: 'hidden', transitionProperty: 'transform, border-radius', transitionDuration: '140ms'},
   tileArtOn: {transform: 'scale(0.86)', borderRadius: '8px'},
-  scene: {display: 'block', width: '100%', height: '100%'},
+  print: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', userSelect: 'none', pointerEvents: 'none'},
   tileHeart: {position: 'absolute', left: '7px', bottom: '6px', color: '#fff', display: 'flex', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.5))'},
-  tick: {position: 'absolute', right: '6px', bottom: '6px', width: '22px', height: '22px', boxSizing: 'border-box', display: 'grid', placeItems: 'center', borderRadius: '50%', borderWidth: '2px', borderStyle: 'solid', borderColor: '#fff', backgroundColor: 'rgba(0,0,0,.22)', color: 'var(--sb-on)'},
+  tick: {position: 'absolute', right: '6px', bottom: '6px', width: '22px', height: '22px', boxSizing: 'border-box', display: 'grid', placeItems: 'center', borderRadius: '50%', borderWidth: '2px', borderStyle: 'solid', borderColor: '#fff', backgroundColor: 'rgba(0,0,0,.34)', color: 'var(--sb-on)', boxShadow: '0 0 3px rgba(0,0,0,.35)'},
   tickOn: {backgroundColor: 'var(--sb)'},
   set: {paddingTop: '18px'},
   setStage: {height: '246px', overflow: 'hidden'},
@@ -949,7 +758,8 @@ const styles = stylex.create({
   viewerButton: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', borderWidth: 0, borderRadius: '50%', backgroundColor: {default: 'transparent', ':active': 'rgba(255,255,255,.16)'}, color: '#fff', cursor: 'pointer', opacity: {default: 1, ':disabled': 0.3}, outline: {default: 'none', ':focus-visible': '2px solid #fff'}},
   viewerLoved: {color: '#FF6B81'},
   viewerCount: {fontSize: '15px', fontVariantNumeric: 'tabular-nums', color: 'rgba(255,255,255,.72)'},
-  viewerArt: {flex: 1, minHeight: 0, overflow: 'hidden'},
+  viewerArt: {display: 'flex', alignItems: 'center', flex: 1, minHeight: 0, overflow: 'hidden'},
+  viewerFrame: {width: '100%', maxHeight: '100%', overflow: 'hidden', animationName: appear, animationDuration: '180ms'},
   viewerFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '6px', paddingTop: '10px'},
   viewerName: {fontSize: '17px', fontWeight: 600, textAlign: 'center'},
   viewerFile: {height: '48px', marginInline: '16px', marginTop: '10px', marginBottom: '22px', borderWidth: 0, borderRadius: '24px', backgroundColor: '#fff', color: '#0B0C0E', fontSize: '16px', fontWeight: 650, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid #fff'}, outlineOffset: '3px'},

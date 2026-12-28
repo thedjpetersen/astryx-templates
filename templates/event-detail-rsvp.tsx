@@ -6,7 +6,7 @@
  * Northbeam: the page for one event, built around one question.
  *
  * Frame: top bar 56, then a 1080px document in two columns.
- *   side 344   poster, hosts, replies by answer (sticky while reading)
+ *   side 344   photograph, hosts, replies by answer (sticky while reading)
  *   main       title, when, where, "Are you coming?", agenda, link, map,
  *              guest list, questions
  *
@@ -16,11 +16,11 @@
  *
  * Responsive contract:
  *   >=960px  two columns, side column sticky
- *   <960px   one column; the poster becomes a banner above the title
+ *   <960px   one column; the photograph becomes a banner above the title
  *   <600px   agenda times move above the session, reply buttons stay 48px
  *
- * Fixture policy: fixed guest list and copy, generated SVG poster and map.
- * No clocks, no randomness, no network.
+ * Fixture policy: fixed guest list and copy, one bundled
+ * photograph, a drawn map. No clocks, no randomness, no outside network.
  */
 
 import {useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
@@ -55,6 +55,12 @@ import {
 } from 'lucide-react';
 
 // ============= DATA =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+/** Last summer's table, at the end of the day. */
+const TABLE_PHOTO = photo('smb/smb-catering-private-events.webp');
 
 type Answer = 'yes' | 'maybe' | 'no';
 type Reply = Answer | 'waiting';
@@ -241,8 +247,10 @@ const s = stylex.create({
     display: 'block',
     width: '100%',
     aspectRatio: {default: '1 / 1', [STACK]: '2 / 1'},
+    objectFit: 'cover',
+    objectPosition: {default: '58% 50%', [STACK]: '50% 72%'},
+    backgroundColor: 'var(--nb-soft)',
     borderRadius: 'var(--radius-page)',
-    overflow: 'hidden',
   },
   main: {display: 'flex', flexDirection: 'column', gap: 44, minWidth: 0},
 
@@ -503,81 +511,8 @@ const s = stylex.create({
 
 // ============= ART =============
 
-type TileKind = 'sun' | 'quarter' | 'half' | 'stripes' | 'dots' | 'leaf' | 'steps' | 'ring';
-
-const INKS = {
-  coral: '#F0683A',
-  sun: '#FFC145',
-  cream: '#FFF1DC',
-  plum: '#4A1E3A',
-  teal: '#1F7A78',
-  sky: '#9AD4D6',
-};
-
-const POSTER: Array<[TileKind, string, string, number]> = [
-  ['quarter', INKS.sun, INKS.coral, 0],
-  ['sun', INKS.cream, INKS.coral, 0],
-  ['stripes', INKS.teal, INKS.sky, 0],
-  ['half', INKS.plum, INKS.sun, 180],
-  ['leaf', INKS.sky, INKS.teal, 0],
-  ['steps', INKS.coral, INKS.cream, 0],
-  ['quarter', INKS.sun, INKS.plum, 180],
-  ['dots', INKS.cream, INKS.teal, 0],
-  ['half', INKS.cream, INKS.plum, 90],
-  ['ring', INKS.sun, INKS.teal, 0],
-  ['leaf', INKS.plum, INKS.coral, 90],
-  ['quarter', INKS.sky, INKS.cream, 270],
-  ['dots', INKS.plum, INKS.sun, 0],
-  ['quarter', INKS.teal, INKS.sky, 90],
-  ['sun', INKS.coral, INKS.cream, 0],
-  ['stripes', INKS.sun, INKS.plum, 90],
-];
-
-function TileArt({kind, color}: {kind: TileKind; color: string}) {
-  switch (kind) {
-    case 'sun':
-      return <circle cx="50" cy="50" r="34" fill={color} />;
-    case 'ring':
-      return <circle cx="50" cy="50" r="27" fill="none" stroke={color} strokeWidth="18" />;
-    case 'quarter':
-      return <path d="M0 0h100A100 100 0 0 1 0 100z" fill={color} />;
-    case 'half':
-      return <path d="M0 50a50 50 0 0 1 100 0z M0 100a50 50 0 0 1 100 0z" fill={color} />;
-    case 'leaf':
-      return <path d="M0 100V50A50 50 0 0 1 50 0h50v50a50 50 0 0 1-50 50z" fill={color} />;
-    case 'steps':
-      return <path d="M0 100V75h25V50h25V25h25V0h25v100z" fill={color} />;
-    case 'stripes':
-      return <path d="M0 10h100v15H0zM0 42h100v15H0zM0 74h100v15H0z" fill={color} />;
-    case 'dots':
-      return (
-        <>
-          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => (
-            <circle key={i} cx={20 + (i % 3) * 30} cy={20 + Math.floor(i / 3) * 30} r="8" fill={color} />
-          ))}
-        </>
-      );
-  }
-}
-
-function Poster({isBanner}: {isBanner: boolean}) {
-  const tiles = isBanner ? POSTER.slice(0, 8) : POSTER;
-  return (
-    <svg
-      viewBox={isBanner ? '0 0 400 200' : '0 0 400 400'}
-      role="img"
-      aria-label="Poster: a quilt of suns, leaves and stripes"
-      {...stylex.props(s.poster)}>
-      {tiles.map(([kind, back, front, turn], i) => (
-        <g key={i} transform={`translate(${(i % 4) * 100} ${Math.floor(i / 4) * 100})`}>
-          <rect width="100.5" height="100.5" fill={back} />
-          <g transform={`rotate(${turn} 50 50)`}>
-            <TileArt kind={kind} color={front} />
-          </g>
-        </g>
-      ))}
-    </svg>
-  );
+function Poster() {
+  return <img src={TABLE_PHOTO} alt="A long table set for a summer evening, with candles, bread and figs under string lights" decoding="async" {...stylex.props(s.poster)} />;
 }
 
 function NorthbeamMark() {
@@ -984,7 +919,7 @@ function EventPage() {
 
       <main {...stylex.props(s.doc)}>
         <aside {...stylex.props(s.side)}>
-          <Poster isBanner={isStacked} />
+          <Poster />
           {!isStacked && hosts}
           {!isStacked && breakdown}
         </aside>

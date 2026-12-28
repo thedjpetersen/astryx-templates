@@ -7,25 +7,26 @@
  * plants the banks of one river, one bend at a time.
  *
  * Frame: LayoutHeader (mark, links, give) | LayoutContent, one scrolling page:
- * the bend from above, the gift desk joined to it, one bank over eight years,
- * the ledger, employer match, papers, footer.
+ * the river with the gift desk joined to it, the bend from above, one bank over
+ * eight years, the ledger, employer match, papers, footer.
  *
- * The hero is the bend being planted now, drawn from above and measured in
- * feet. The far end is bare and muddy. Gifts so far have planted part of it,
- * and the slider plants yours: trees grow in, the water clears, and the desk
- * says what that is in trees and mud and fish. The ledger below splits the
- * same gift, dollar by dollar.
+ * The hero is a photograph of the river the fund wants back. Where the bank is
+ * still bare the picture is mud-brown; the feet already planted are in full
+ * colour, and the slider clears yours. Below, the same bend is drawn from above
+ * and measured in feet: trees grow in, the water clears, and the desk says what
+ * that is in trees and mud and fish. The ledger splits the same gift, dollar by
+ * dollar.
  *
  * Responsive contract:
- * - >=1040px: headline on the land above the river, desk in three columns.
- * - 641-1039px: same map, desk in two columns.
+ * - >=1040px: headline over the photograph, desk in three columns.
+ * - 641-1039px: same photograph, desk in two columns.
  * - <=640px: a taller map with its own bend, everything stacks, links move to
  *   a menu.
  *
  * Container policy: the gift desk is the only card. Money and papers are rows.
  *
- * Fixture policy: $2 plants one foot. Fixed budget, fixed counts. Tree places
- * come from a fixed hash. No network, clocks, or randomness.
+ * Fixture policy: $2 plants one foot. Fixed budget, fixed counts, one bundled
+ * photograph. Tree places come from a fixed hash. No outside network, clocks, or randomness.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type RefObject} from 'react';
@@ -42,6 +43,11 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {CheckIcon, ChevronDownIcon, CopyIcon, DownloadIcon, MenuIcon, SearchIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+const RIVER_PHOTO = photo('catalog/media-river-forest.webp');
 
 /** The bend being planted now. */
 const BEND_FEET = 250;
@@ -174,15 +180,26 @@ const STILL = '@media (prefers-reduced-motion: reduce)';
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
   wrap: {maxWidth: 1312, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}},
-  bar: {backgroundColor: 'var(--al-land)', color: 'var(--al-ink)'},
+  bar: {backgroundColor: 'var(--color-background-body)', color: 'var(--al-ink)'},
   header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1248, minHeight: 36, marginInline: 'auto'},
   brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 720, letterSpacing: '-0.03em', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
 
-  // ---- map ----
-  hero: {position: 'relative', height: {default: 620, [PHONE]: 610}, overflow: 'hidden', backgroundColor: 'var(--al-land)', color: 'var(--al-ink)'},
+  // ---- river ----
+  hero: {position: 'relative', height: {default: 640, [PHONE]: 610}, overflow: 'hidden', backgroundColor: '#1C2417', color: '#FFFFFF'},
+  river: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 62%', [PHONE]: '44% 50%'}},
+  bare: {filter: 'sepia(1) saturate(1.15) hue-rotate(-10deg) brightness(0.92) contrast(0.86)'},
+  veil: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(100deg, rgba(8, 20, 12, 0.86) 0%, rgba(8, 20, 12, 0.76) 30%, rgba(8, 20, 12, 0.6) 46%, rgba(8, 20, 12, 0.1) 62%, rgba(8, 20, 12, 0) 70%)', [STACK]: 'linear-gradient(to bottom, rgba(8, 20, 12, 0.84) 0%, rgba(8, 20, 12, 0.76) 38%, rgba(8, 20, 12, 0.12) 62%, rgba(8, 20, 12, 0) 76%)', [PHONE]: 'linear-gradient(to bottom, rgba(8, 20, 12, 0.86) 0%, rgba(8, 20, 12, 0.7) 40%, rgba(8, 20, 12, 0.12) 64%, rgba(8, 20, 12, 0) 80%)'}},
+  edge: {position: 'absolute', insetBlockStart: {default: '56%', [PHONE]: '58%'}, insetBlockEnd: 0, width: 0, borderInlineStartWidth: 3, borderInlineStartStyle: 'dotted', borderInlineStartColor: 'rgba(255, 255, 255, 0.9)'},
+  tag: {position: 'absolute', insetBlockStart: {default: '64%', [PHONE]: '70%'}, transform: 'translate(-50%, -50%)', paddingInline: 14, paddingBlock: 6, borderRadius: 8, backgroundColor: 'var(--color-background-card)', color: 'var(--color-text-primary)', fontWeight: 680, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-med)'},
+  // ---- the bend from above ----
+  plot: {position: 'relative', height: {default: 620, [PHONE]: 610}, borderRadius: 18, overflow: 'hidden', backgroundColor: 'var(--al-land)', color: 'var(--al-ink)'},
   map: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
-  heroText: {position: 'relative', paddingBlockStart: {default: 28, [PHONE]: 12}, pointerEvents: 'none'},
+  plotText: {position: 'relative', width: 'fit-content', maxWidth: {default: 400, [PHONE]: 'none'}, paddingInline: {default: 32, [PHONE]: 18}, paddingBlockStart: {default: 32, [PHONE]: 20}},
+  plotSlide: {display: 'flex', alignItems: 'center', gap: 14, marginBlockStart: {default: 18, [PHONE]: 12}},
+  plotGift: {minWidth: 48, fontSize: 21, fontWeight: 700, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  plotSub: {margin: 0, marginBlockStart: 12, color: 'inherit', fontSize: 17, lineHeight: '26px', textWrap: 'pretty'},
+  heroText: {position: 'relative', paddingBlockStart: {default: 64, [PHONE]: 28}, pointerEvents: 'none'},
   headline: {margin: 0, color: 'inherit', fontSize: {default: 88, [STACK]: 70, [PHONE]: 49}, lineHeight: {default: '82px', [STACK]: '67px', [PHONE]: '47px'}, fontWeight: 740, letterSpacing: '-0.06em', maxWidth: {default: 620, [STACK]: 500, [PHONE]: 330}},
   lede: {margin: 0, marginBlockStart: {default: 20, [PHONE]: 14}, color: 'inherit', fontSize: {default: 19, [PHONE]: 17}, lineHeight: {default: '28px', [PHONE]: '25px'}, maxWidth: {default: 390, [PHONE]: 330}, textWrap: 'pretty'},
   tree: {transformBox: 'fill-box', transformOrigin: 'center', transitionProperty: 'transform, opacity', transitionDuration: {default: '340ms', [STILL]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 1.3, 0.4, 1)'},
@@ -204,7 +221,7 @@ const s = stylex.create({
   sideGift: {display: 'grid', alignContent: 'space-between', gap: 12},
   sideMid: {borderInlineStartWidth: {default: 1, [PHONE]: 0}, borderBlockStartWidth: {default: 0, [PHONE]: 1}},
   sideEnd: {borderInlineStartWidth: {default: 1, [STACK]: 0}, borderBlockStartWidth: {default: 0, [STACK]: 1}, gridColumn: {default: 'auto', [STACK]: '1 / -1'}, display: 'grid', alignContent: 'space-between', gap: 20},
-  amountRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12},
+  amountRow: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12},
   amount: {fontSize: {default: 96, [PHONE]: 64}, lineHeight: 1, fontWeight: 750, letterSpacing: '-0.05em', fontVariantNumeric: 'tabular-nums'},
   quick: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 4},
   sideTitle: {margin: 0, color: 'inherit', fontSize: 21, lineHeight: '28px', fontWeight: 680, letterSpacing: '-0.025em', marginBlockEnd: 8},
@@ -280,6 +297,27 @@ const s = stylex.create({
   footLinks: {display: 'flex', flexWrap: 'wrap', columnGap: 22},
   footLink: {color: 'inherit', paddingBlock: 6, textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 3},
 });
+
+// ============= THE RIVER =============
+
+/** Full colour where trees stand, mud where they do not. The slider moves the line. */
+function River({yours}: {yours: number}) {
+  const done = (DONE_FEET / BEND_FEET) * 100;
+  const mine = Math.min(100, done + (yours / BEND_FEET) * 100);
+  const clear = mine >= 100 ? 'none' : `linear-gradient(90deg, #000 ${mine - 1.5}%, transparent ${mine + 1.5}%)`;
+  return (
+    <>
+      <img src={RIVER_PHOTO} alt={`The Alder running clear through old trees. ${DONE_FEET} of ${BEND_FEET} feet are planted. Your gift plants ${yours} more.`} decoding="async" {...stylex.props(s.river, s.bare)} />
+      <img src={RIVER_PHOTO} alt="" decoding="async" style={{maskImage: clear}} {...stylex.props(s.river)} />
+      <span aria-hidden {...stylex.props(s.veil)} />
+      <span aria-hidden style={{insetInlineStart: `${done}%`}} {...stylex.props(s.edge)} />
+      {mine < 100 && <span aria-hidden style={{insetInlineStart: `${mine}%`}} {...stylex.props(s.edge)} />}
+      <span aria-hidden style={{insetInlineStart: `clamp(78px, ${(done + mine) / 2}%, calc(100% - 78px))`}} {...stylex.props(s.tag)}>
+        Your {yours} feet
+      </span>
+    </>
+  );
+}
 
 // ============= THE BEND =============
 
@@ -759,17 +797,18 @@ export default function NonprofitDonationLanding() {
   const isPhone = useMediaQuery('(max-width: 640px)');
   const [gift, setGift] = useState(100);
   const [pace, setPace] = useState<Pace>('once');
-  const [width, setWidth] = useState(1440);
+  const [width, setWidth] = useState(1248);
   const topRef = useRef<HTMLElement>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
   const yearRef = useRef<HTMLElement>(null);
   const moneyRef = useRef<HTMLElement>(null);
   const paperRef = useRef<HTMLElement>(null);
   const feet = Math.min(BEND_FEET - DONE_FEET, Math.round((gift * (pace === 'month' ? 12 : 1)) / DOLLARS_A_FOOT));
 
   useEffect(() => {
-    if (!topRef.current) return;
+    if (!plotRef.current) return;
     const watch = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
-    watch.observe(topRef.current);
+    watch.observe(plotRef.current);
     return () => watch.disconnect();
   }, []);
 
@@ -805,7 +844,7 @@ export default function NonprofitDonationLanding() {
           <LayoutContent padding={0}>
             <main>
               <section ref={topRef} {...stylex.props(s.hero)}>
-                <Bend width={width} height={isPhone ? 610 : 620} yours={feet} isPhone={isPhone} />
+                <River yours={feet} />
                 <div {...stylex.props(s.wrap, s.heroText)}>
                   <h1 {...stylex.props(s.headline)}>Give a river its banks back</h1>
                   <p {...stylex.props(s.lede)}>The Alder lost its trees in 1961. Two dollars puts back one foot.</p>
@@ -813,6 +852,20 @@ export default function NonprofitDonationLanding() {
               </section>
               <section aria-label="Your gift" {...stylex.props(s.wrap)}>
                 <GiftDesk gift={gift} onGift={setGift} pace={pace} onPace={setPace} feet={feet} />
+              </section>
+
+              <section aria-label="The bend from above" {...stylex.props(s.wrap, s.section)}>
+                <div ref={plotRef} {...stylex.props(s.plot)}>
+                  <Bend width={width} height={isPhone ? 610 : 620} yours={feet} isPhone={isPhone} />
+                  <div style={{'--color-text-primary': 'var(--al-ink)'} as CSSProperties} {...stylex.props(s.plotText)}>
+                    <h2 {...stylex.props(s.h2)}>The bend from above</h2>
+                    {!isPhone && <p {...stylex.props(s.plotSub)}>Move your gift and watch your stretch grow in.</p>}
+                    <div {...stylex.props(s.plotSlide)}>
+                      <span {...stylex.props(s.plotGift)}>{usd(gift)}</span>
+                      <Slider label="Gift, on the map" isLabelHidden valueDisplay="none" width="100%" min={pace === 'month' ? 2 : 10} max={pace === 'month' ? Math.ceil(LEFT_DOLLARS / 12) : LEFT_DOLLARS} step={pace === 'month' ? 1 : 2} value={gift} onChange={setGift} formatValue={value => usd(value)} />
+                    </div>
+                  </div>
+                </div>
               </section>
 
               <section ref={yearRef} {...stylex.props(s.wrap, s.section)}>

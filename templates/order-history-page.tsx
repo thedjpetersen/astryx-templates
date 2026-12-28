@@ -3,7 +3,7 @@
 'use client';
 
 /**
- * Two years of orders at Rule & Ink, an art supply shop.
+ * Two years of orders at Hearth & Field, a shop for things that last.
  *
  * Frame: Layout height="fill". 60px header | list of orders | 416px receipt.
  * The receipt is the detail view: it looks like the slip that came in the box
@@ -30,7 +30,7 @@
  * Fixture policy: today is July 9, 2026. No clock, no network.
  */
 
-import {useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
+import {useId, useState, type CSSProperties, type KeyboardEvent} from 'react';
 import * as stylex from '@stylexjs/stylex';
 
 import {Button} from '@astryxdesign/core/Button';
@@ -48,137 +48,23 @@ import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {DownloadIcon, RotateCcwIcon, SearchIcon, ShoppingBasketIcon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ============= SUPPLIES (60 x 60) =============
+// ============= PHOTOS =============
 
-type SupplyId = 'sketchbook' | 'ink' | 'brush' | 'pencils' | 'paints' | 'tape' | 'knife' | 'marker' | 'ruler' | 'pen' | 'roll' | 'eraser';
+type SupplyId = 'boots' | 'pan' | 'chair' | 'watch' | 'pourover' | 'jacket' | 'headphones' | 'overshirt';
 
-function SupplyArt({id}: {id: SupplyId}): ReactNode {
-  switch (id) {
-    case 'sketchbook':
-      return (
-        <g transform="rotate(-6 30 30)">
-          <rect x="15" y="11" width="32" height="40" rx="2.5" fill="#3E434C" />
-          <rect x="17" y="10" width="32" height="40" rx="2.5" fill="#F3EEE3" />
-          <rect x="13" y="9" width="32" height="40" rx="2.5" fill="#2F6F73" />
-          <path d="M39 9 V49" stroke="#1C4A4D" strokeWidth="2.4" />
-          <rect x="18" y="18" width="16" height="9" rx="1.5" fill="#F3EEE3" />
-        </g>
-      );
-    case 'ink':
-      return (
-        <g>
-          <rect x="22" y="9" width="16" height="11" rx="2" fill="#3E434C" />
-          <path d="M24 20 H36 V24 L45 31 V49 Q45 52 42 52 H18 Q15 52 15 49 V31 L24 24z" fill="#BFD3E4" />
-          <path d="M15 35 H45 V49 Q45 52 42 52 H18 Q15 52 15 49z" fill="#27408F" />
-          <rect x="20" y="36" width="20" height="11" rx="1.5" fill="#F8F3E8" />
-          <path d="M24 41.500 h12" stroke="#27408F" strokeWidth="2" />
-        </g>
-      );
-    case 'brush':
-      return (
-        <g transform="rotate(38 30 30)">
-          <path d="M28 26 H32 L31.500 56 Q30 58 28.500 56z" fill="#B5432F" />
-          <rect x="26.500" y="17" width="7" height="10" rx="1" fill="#C9CDD2" />
-          <path d="M26.500 20 h7 M26.500 23 h7" stroke="#8E959C" strokeWidth="1" />
-          <path d="M26.500 17 C25 10 28 6 30 2 C32 6 35 10 33.500 17z" fill="#6B4A33" />
-          <path d="M28 8 L30 2 L32 8 Q30 10 28 8" fill="#27408F" />
-        </g>
-      );
-    case 'pencils':
-      return (
-        <g>
-          {(
-            [
-              ['#D6483A', 14, 4],
-              ['#E8A93A', 22, 0],
-              ['#3E8E63', 30, 3],
-              ['#3566B8', 38, 1],
-            ] as const
-          ).map(([color, x, dy]) => (
-            <g key={color} transform={`translate(${x} ${dy})`}>
-              <path d="M0 17 L4 7 L8 17z" fill="#EBCFA2" />
-              <path d="M2.700 10.500 L4 7 L5.300 10.500z" fill={color} />
-              <path d="M0 17 H8 V51 H0z" fill={color} />
-              <path d="M5.500 17 H8 V51 H5.500z" fill="#000000" opacity="0.18" />
-            </g>
-          ))}
-        </g>
-      );
-    case 'paints':
-      return (
-        <g>
-          <rect x="7" y="17" width="46" height="30" rx="4" fill="#3E434C" />
-          <rect x="10" y="20" width="40" height="24" rx="2" fill="#F3EEE3" />
-          {['#D6483A', '#E8A93A', '#F2DD6B', '#3E8E63', '#3566B8', '#6A4C9C', '#8A5A3A', '#3E434C'].map((color, i) => (
-            <rect key={color} x={12 + (i % 4) * 9.400} y={22 + Math.floor(i / 4) * 10.500} width="7.800" height="9" rx="1.200" fill={color} />
-          ))}
-        </g>
-      );
-    case 'tape':
-      return (
-        <g>
-          <circle cx="29" cy="31" r="20" fill="#E8B84A" />
-          <circle cx="29" cy="31" r="20" fill="none" stroke="#C6962B" strokeWidth="2" />
-          <circle cx="29" cy="31" r="11" fill="#C6962B" />
-          <circle cx="29" cy="31" r="9" fill="var(--well)" />
-          <path d="M29 51 H54 V45 H44z" fill="#F2CD72" />
-        </g>
-      );
-    case 'knife':
-      return (
-        <g transform="rotate(-40 30 30)">
-          <path d="M42 26 H56 L50 34 H42z" fill="#D5DADF" />
-          <rect x="4" y="24" width="40" height="12" rx="3" fill="#E8A93A" />
-          <rect x="30" y="24" width="14" height="12" rx="2" fill="#3E434C" />
-          <rect x="14" y="27" width="12" height="5" rx="2.500" fill="#3E434C" />
-        </g>
-      );
-    case 'marker':
-      return (
-        <g transform="rotate(32 30 30)">
-          <rect x="24" y="12" width="12" height="38" rx="2" fill="#F3EEE3" />
-          <rect x="24" y="30" width="12" height="22" rx="2" fill="#D05B8E" />
-          <path d="M26 12 H34 L32.500 5 L29 3 L27.500 6z" fill="#D05B8E" />
-          <rect x="24" y="24" width="12" height="3" fill="#3E434C" />
-        </g>
-      );
-    case 'ruler':
-      return (
-        <g transform="rotate(-32 30 30)">
-          <rect x="3" y="22" width="54" height="15" rx="2" fill="#C9CDD2" />
-          <path d={Array.from({length: 13}, (_, i) => `M${7 + i * 4} 22 v${i % 4 ? 4 : 8}`).join(' ')} stroke="#4C535A" strokeWidth="1.200" />
-          <circle cx="51" cy="32" r="1.800" fill="var(--well)" />
-        </g>
-      );
-    case 'pen':
-      return (
-        <g transform="rotate(45 30 30)">
-          <rect x="25" y="18" width="10" height="34" rx="4" fill="#2E7060" />
-          <rect x="25" y="24" width="10" height="3" fill="#D2A749" />
-          <path d="M26 18 H34 L30 3z" fill="#D2A749" />
-          <path d="M30 15 V6" stroke="#6E521A" strokeWidth="1.200" />
-          <circle cx="30" cy="14" r="1.400" fill="#6E521A" />
-        </g>
-      );
-    case 'roll':
-      return (
-        <g>
-          <path d="M14 14 H40 V50 H14z" fill="#E3CFA8" />
-          <path d="M14 14 q6 6 13 6 t13 -6 V50 q-6 -5 -13 -5 t-13 5z" fill="#D2BA8C" opacity="0.5" />
-          <rect x="38" y="9" width="10" height="46" rx="5" fill="#C2A671" />
-          <ellipse cx="43" cy="11" rx="5" ry="2.600" fill="#8D7444" />
-        </g>
-      );
-    case 'eraser':
-      return (
-        <g transform="rotate(-18 30 30)">
-          <rect x="12" y="20" width="36" height="20" rx="4" fill="#F7F4EE" />
-          <path d="M24 20 H44 Q48 20 48 24 V36 Q48 40 44 40 H24z" fill="#3566B8" />
-          <path d="M31 20 V40" stroke="#F7F4EE" strokeWidth="3" />
-          <path d="M12 34 V36 Q12 40 16 40 H24 V34z" fill="#D9D3C6" />
-        </g>
-      );
-  }
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
+
+/**
+ * Places a 4:3 photo inside a square frame: `cx` and `cy` say what to center on,
+ * `zoom` how close to stand. It never shows past the edge of the photo.
+ */
+function crop(cx: number, cy: number, zoom: number): CSSProperties {
+  const width = (zoom * 4) / 3;
+  const left = Math.min(0, Math.max(1 - width, 0.5 - cx * width));
+  const top = Math.min(0, Math.max(1 - zoom, 0.5 - cy * zoom));
+  return {position: 'absolute', left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${zoom * 100}%`, maxWidth: 'none', objectFit: 'cover'};
 }
 
 // ============= ORDERS (money in cents) =============
@@ -187,23 +73,21 @@ interface Supply {
   name: string;
   detail: string;
   price: number;
+  src: string;
+  frame: CSSProperties;
   /** Why it can no longer be bought. */
   gone?: string;
 }
 
 const SUPPLIES: Record<SupplyId, Supply> = {
-  sketchbook: {name: 'Sewn sketchbook', detail: 'A5, 160 pages', price: 2400},
-  ink: {name: 'Ultramarine ink', detail: '50 ml', price: 1650},
-  brush: {name: 'Sable brush, no. 8', detail: 'Round', price: 3850},
-  pencils: {name: 'Color pencils', detail: 'Set of 24', price: 4200},
-  paints: {name: 'Travel watercolors', detail: 'Eight half pans', price: 5600},
-  tape: {name: 'Washi tape', detail: '15 mm, ochre', price: 480},
-  knife: {name: 'Craft knife', detail: 'Five spare blades', price: 1290},
-  marker: {name: 'Paint marker', detail: 'Rose, 4 mm', price: 720, gone: 'sold out until August'},
-  ruler: {name: 'Steel ruler', detail: '30 cm, cork back', price: 1100},
-  pen: {name: 'Fountain pen', detail: 'Pine green, medium', price: 9800},
-  roll: {name: 'Kraft paper roll', detail: '10 m', price: 1850},
-  eraser: {name: 'Plastic eraser', detail: 'Pair', price: 390, gone: 'no longer made'},
+  boots: {name: 'Leather boots', detail: 'Chestnut, size 10', price: 24800, src: photo('catalog/shop-leather-boots.webp'), frame: crop(0.52, 0.53, 1.18)},
+  pan: {name: 'Cast iron set', detail: 'Skillet and Dutch oven', price: 18900, src: photo('catalog/shop-cast-iron-pan.webp'), frame: crop(0.4, 0.55, 1)},
+  chair: {name: 'Bouclé lounge chair', detail: 'Oak frame, cream', price: 68000, src: photo('catalog/ecom-chair-nordic.webp'), frame: crop(0.46, 0.68, 1.45), gone: 'sold out until August'},
+  watch: {name: 'Field watch', detail: 'Olive dial, 38 mm', price: 32500, src: photo('catalog/ecom-fieldwatch.webp'), frame: crop(0.46, 0.48, 1.12)},
+  pourover: {name: 'Pour-over set', detail: 'Dripper and carafe', price: 7800, src: photo('catalog/ecom-pourover.webp'), frame: crop(0.55, 0.62, 1.12)},
+  jacket: {name: 'Chore jacket', detail: 'Rust cotton, medium', price: 16500, src: photo('catalog/ecom-jacket.webp'), frame: crop(0.28, 0.51, 1.34)},
+  headphones: {name: 'Travel headphones', detail: 'Silver and tan', price: 27900, src: photo('catalog/shop-headphones.webp'), frame: crop(0.5, 0.5, 1.05)},
+  overshirt: {name: 'Wool overshirt', detail: 'Loden green, medium', price: 17800, src: photo('catalog/shop-wool-overshirt.webp'), frame: crop(0.45, 0.49, 1.08), gone: 'no longer made'},
 };
 
 type Status = 'moving' | 'delivered' | 'returned' | 'cancelled';
@@ -230,17 +114,17 @@ const VISA = 'Visa ending 4417';
 const AMEX = 'Amex ending 1009';
 
 const ORDERS: Order[] = [
-  {id: 'RI-3092', month: 18, day: 6, lines: [{id: 'paints', qty: 1}, {id: 'brush', qty: 1}, {id: 'sketchbook', qty: 2}], delivery: 0, status: 'moving', note: 'Arrives Friday, July 10', card: VISA, back: []},
-  {id: 'RI-3027', month: 17, day: 19, lines: [{id: 'marker', qty: 3}, {id: 'tape', qty: 2}], delivery: 490, status: 'delivered', note: 'Delivered June 22', card: VISA, back: []},
-  {id: 'RI-2961', month: 16, day: 3, lines: [{id: 'pen', qty: 1}, {id: 'ink', qty: 2}], delivery: 0, status: 'delivered', note: 'Delivered May 6', card: AMEX, back: []},
-  {id: 'RI-2840', month: 14, day: 21, lines: [{id: 'pencils', qty: 1}, {id: 'eraser', qty: 1}, {id: 'sketchbook', qty: 1}], delivery: 0, status: 'returned', note: 'Pencils returned April 2', card: VISA, back: ['pencils']},
-  {id: 'RI-2788', month: 13, day: 8, lines: [{id: 'roll', qty: 2}, {id: 'knife', qty: 1}, {id: 'ruler', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered February 11', card: VISA, back: []},
-  {id: 'RI-2655', month: 11, day: 14, lines: [{id: 'pen', qty: 1}, {id: 'paints', qty: 1}, {id: 'sketchbook', qty: 3}, {id: 'roll', qty: 1}, {id: 'tape', qty: 4}], delivery: 0, status: 'delivered', note: 'Delivered December 18', card: AMEX, back: []},
-  {id: 'RI-2583', month: 10, day: 27, lines: [{id: 'brush', qty: 2}], delivery: 0, status: 'cancelled', note: 'Cancelled before it shipped', card: VISA, back: []},
-  {id: 'RI-2419', month: 8, day: 11, lines: [{id: 'ink', qty: 1}, {id: 'sketchbook', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered September 15', card: VISA, back: []},
-  {id: 'RI-2304', month: 6, day: 2, lines: [{id: 'pencils', qty: 1}, {id: 'ruler', qty: 1}, {id: 'eraser', qty: 2}], delivery: 0, status: 'delivered', note: 'Delivered July 5', card: VISA, back: []},
-  {id: 'RI-2177', month: 3, day: 24, lines: [{id: 'brush', qty: 1}, {id: 'ink', qty: 1}, {id: 'tape', qty: 1}], delivery: 0, status: 'delivered', note: 'Delivered April 28', card: AMEX, back: []},
-  {id: 'RI-2051', month: 1, day: 13, lines: [{id: 'knife', qty: 1}, {id: 'roll', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered February 17', card: VISA, back: []},
+  {id: 'HF-3092', month: 18, day: 6, lines: [{id: 'boots', qty: 1}, {id: 'jacket', qty: 1}, {id: 'pourover', qty: 2}], delivery: 0, status: 'moving', note: 'Arrives Friday, July 10', card: VISA, back: []},
+  {id: 'HF-3027', month: 17, day: 19, lines: [{id: 'pan', qty: 1}, {id: 'overshirt', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered June 22', card: VISA, back: []},
+  {id: 'HF-2961', month: 16, day: 3, lines: [{id: 'watch', qty: 1}], delivery: 0, status: 'delivered', note: 'Delivered May 6', card: AMEX, back: []},
+  {id: 'HF-2840', month: 14, day: 21, lines: [{id: 'headphones', qty: 1}, {id: 'pourover', qty: 1}, {id: 'boots', qty: 1}], delivery: 0, status: 'returned', note: 'Headphones returned April 2', card: VISA, back: ['headphones']},
+  {id: 'HF-2788', month: 13, day: 8, lines: [{id: 'jacket', qty: 1}, {id: 'pan', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered February 11', card: VISA, back: []},
+  {id: 'HF-2655', month: 11, day: 14, lines: [{id: 'chair', qty: 1}, {id: 'overshirt', qty: 1}, {id: 'pourover', qty: 2}, {id: 'headphones', qty: 1}], delivery: 0, status: 'delivered', note: 'Delivered December 18', card: AMEX, back: []},
+  {id: 'HF-2583', month: 10, day: 27, lines: [{id: 'watch', qty: 2}], delivery: 0, status: 'cancelled', note: 'Cancelled before it shipped', card: VISA, back: []},
+  {id: 'HF-2419', month: 8, day: 11, lines: [{id: 'pourover', qty: 1}, {id: 'overshirt', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered September 15', card: VISA, back: []},
+  {id: 'HF-2304', month: 6, day: 2, lines: [{id: 'headphones', qty: 1}, {id: 'boots', qty: 1}], delivery: 0, status: 'delivered', note: 'Delivered July 5', card: VISA, back: []},
+  {id: 'HF-2177', month: 3, day: 24, lines: [{id: 'jacket', qty: 1}, {id: 'pourover', qty: 1}], delivery: 0, status: 'delivered', note: 'Delivered April 28', card: AMEX, back: []},
+  {id: 'HF-2051', month: 1, day: 13, lines: [{id: 'pan', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered February 17', card: VISA, back: []},
 ];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -273,7 +157,7 @@ const STATUS: Record<Status, {name: string; color: string}> = {
 };
 
 const REASONS = [
-  {value: 'color', label: 'Not the color I expected'},
+  {value: 'color', label: 'Not the size or color I expected'},
   {value: 'broken', label: 'Arrived damaged'},
   {value: 'extra', label: 'I bought too much'},
 ];
@@ -332,8 +216,9 @@ const s = stylex.create({
   rowOn: {backgroundColor: 'var(--rule-soft)'},
   rowHit: {position: 'absolute', inset: 0, padding: 0, borderWidth: 0, borderRadius: 18, backgroundColor: 'transparent', cursor: 'pointer', outline: RING, outlineOffset: -2},
   pics: {display: 'flex', gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
-  pic: {width: 52, height: 52, borderRadius: 14, backgroundColor: 'var(--well)', boxShadow: '0 0 0 3px var(--page)', flexShrink: 0},
-  picNext: {marginInlineStart: -4},
+  window: {position: 'relative', display: 'block', overflow: 'hidden', flexShrink: 0},
+  pic: {width: 46, height: 46, borderRadius: 12, backgroundColor: 'var(--well)'},
+  picNext: {marginInlineStart: 5},
   picGray: {filter: 'grayscale(1)', opacity: 0.55},
   rowTitle: {fontSize: '0.9375rem', lineHeight: '22px', fontWeight: 600},
   status: {display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap'},
@@ -350,7 +235,7 @@ const s = stylex.create({
   slipHead: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center', paddingBottom: 18},
   dash: {borderTopWidth: 1.5, borderTopStyle: 'dashed', borderTopColor: 'var(--color-border-emphasized)', paddingTop: 14, marginTop: 14},
   slipLine: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', paddingBlock: 6},
-  slipPic: {width: 44, height: 44, borderRadius: 12, backgroundColor: 'var(--well)'},
+  slipPic: {width: 48, height: 48, borderRadius: 12, backgroundColor: 'var(--well)'},
   sums: {display: 'flex', flexDirection: 'column', gap: 6, fontVariantNumeric: 'tabular-nums'},
   grand: {fontSize: '1.125rem', lineHeight: '26px', fontWeight: 600, paddingTop: 6},
   back: {color: 'var(--color-text-success)'},
@@ -360,7 +245,7 @@ const s = stylex.create({
   returning: {display: 'flex', flexDirection: 'column', gap: 14, padding: 18, borderRadius: 18, backgroundColor: 'var(--paper)'},
 
   basket: {width: 'min(320px, calc(100vw - 32px))', padding: 16},
-  basketRow: {display: 'grid', gridTemplateColumns: '44px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', paddingBlock: 6},
+  basketRow: {display: 'grid', gridTemplateColumns: '48px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', paddingBlock: 6},
   basketFoot: {display: 'flex', justifyContent: 'space-between', paddingBlock: 12, marginTop: 6, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontWeight: 600},
 });
 
@@ -370,17 +255,19 @@ function ShopMark() {
   return (
     <svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true" style={{display: 'block', flexShrink: 0}}>
       <rect width="30" height="30" rx="9" fill="var(--rule)" />
-      <path d="M8 22 V8 M8 11 h4 M8 15 h6 M8 19 h4" stroke="var(--rule-on)" strokeWidth="2" strokeLinecap="round" />
-      <path d="M20.500 7 C24 12.500 25 15 25 17.500 a4.500 4.500 0 0 1 -9 0 C16 15 17 12.500 20.500 7z" fill="var(--rule-on)" />
+      <path d="M7 22.500 V14 L15 7.500 L23 14 V22.500z" fill="none" stroke="var(--rule-on)" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M15 13 C17.500 16 18.500 17.300 18.500 19 a3.500 3.500 0 0 1 -7 0 C11.500 17.300 12.500 16 15 13z" fill="var(--rule-on)" />
     </svg>
   );
 }
 
+/** The name always sits beside the picture, so the picture stays silent. */
 function Pic({id, xstyle}: {id: SupplyId; xstyle: stylex.StyleXStyles}) {
+  const item = SUPPLIES[id];
   return (
-    <svg viewBox="-3 -3 66 66" aria-hidden="true" {...stylex.props(xstyle)}>
-      <SupplyArt id={id} />
-    </svg>
+    <span {...stylex.props(s.window, xstyle)}>
+      <img src={item.src} alt="" style={item.frame} />
+    </span>
   );
 }
 
@@ -433,7 +320,7 @@ function Receipt({order, onClose, onBuy, onReturn, onSave}: ReceiptProps) {
           <div {...stylex.props(s.slipHead)}>
             <ShopMark />
             <div {...stylex.props(s.strong)} style={{marginTop: 6}}>
-              Rule &amp; Ink
+              Hearth &amp; Field
             </div>
             <div {...stylex.props(s.quiet, s.num)}>
               {order.id}, {MONTHS[order.month % 12]} {order.day}, {2025 + Math.floor(order.month / 12)}
@@ -611,7 +498,7 @@ function History() {
   /** A plain text copy, made in the page. */
   function save() {
     const rows = open.lines.map(l => `${l.qty} x ${SUPPLIES[l.id].name}  ${money(SUPPLIES[l.id].price * l.qty)}`);
-    const text = ['Rule & Ink', `${open.id}, ${monthName(open.month)}`, '', ...rows, '', `Paid ${money(paidOf(open))}, ${open.card}`].join('\n');
+    const text = ['Hearth & Field', `${open.id}, ${monthName(open.month)}`, '', ...rows, '', `Paid ${money(paidOf(open))}, ${open.card}`].join('\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([text], {type: 'text/plain'}));
     link.download = `${open.id}.txt`;
@@ -668,7 +555,7 @@ function History() {
             <div {...stylex.props(s.header)}>
               <div {...stylex.props(s.brand)}>
                 <ShopMark />
-                Rule &amp; Ink
+                Hearth &amp; Field
               </div>
               <Popover label="Basket" isOpen={isBasketOpen} onOpenChange={setIsBasketOpen} padding={0} placement="below" alignment="end" content={basketPanel}>
                 <Button label={`Basket, ${basketCount}`} variant="ghost" size="lg" icon={<Icon icon={ShoppingBasketIcon} size="sm" />} endContent={<span {...stylex.props(s.count)}>{basketCount}</span>}>
@@ -716,7 +603,7 @@ function History() {
                   ))}
                 </SegmentedControl>
                 <div {...stylex.props(s.find)}>
-                  <TextInput label="Search orders" isLabelHidden startIcon={SearchIcon} placeholder="Search ink, brushes, RI-2655" value={query} onChange={setQuery} hasClear />
+                  <TextInput label="Search orders" isLabelHidden startIcon={SearchIcon} placeholder="Search boots, jacket, HF-2655" value={query} onChange={setQuery} hasClear />
                 </div>
                 {isFiltered && <Button label="Clear" variant="ghost" onClick={clear} />}
               </div>
@@ -740,9 +627,9 @@ function History() {
                             {o.lines.slice(0, 3).map((l, n) => {
                               const isNext = n > 0;
                               return (
-                                <svg key={l.id} viewBox="-3 -3 66 66" aria-hidden="true" {...stylex.props(s.pic, isNext && s.picNext, isCancelled && s.picGray)}>
-                                  <SupplyArt id={l.id} />
-                                </svg>
+                                <span key={l.id} {...stylex.props(s.window, s.pic, isNext && s.picNext, isCancelled && s.picGray)}>
+                                  <img src={SUPPLIES[l.id].src} alt="" style={SUPPLIES[l.id].frame} />
+                                </span>
                               );
                             })}
                           </div>

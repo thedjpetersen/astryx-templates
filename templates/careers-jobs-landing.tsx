@@ -7,8 +7,8 @@
  * ordering software for independent restaurants.
  *
  * Frame: LayoutHeader (mark, links, open roles) | LayoutContent, one scrolling
- * page: everyone at one table, the open roles, what a year is worth, how
- * hiring goes, footer.
+ * page: a photograph of one team beside everyone at one table, the open
+ * roles, what a year is worth, the room itself, how hiring goes, footer.
  *
  * The whole company sits at one long table and every open role is an empty
  * red chair. Press a chair to read the role, filter the list and the table
@@ -16,14 +16,16 @@
  *
  * Responsive contract:
  * - >=1000px: the table runs edge to edge, roles show place and pay in line.
- * - 641-999px: the table wraps into more rows, the calculator stacks.
+ * - 641-999px: the photograph moves under the words, the table wraps into more
+ *   rows, the calculator stacks.
  * - <=640px: smaller seats, roles stack their facts, links move to a menu.
  *
- * Container policy: the table is a picture and the roles are rows that open
- * in place. The only dialog is the application.
+ * Container policy: the table is a seating plan and the roles are rows that
+ * open in place. The only dialog is the application.
  *
- * Fixture policy: fixed people, roles, and pay. Faces are drawn from seeded
- * parts. No clocks, randomness, or photos.
+ * Fixture policy: fixed people, roles, and pay. Two local photographs; the
+ * small faces on the seating plan are drawn from seeded parts. No clocks or
+ * randomness.
  */
 
 import {useMemo, useRef, useState, type CSSProperties, type RefObject} from 'react';
@@ -44,6 +46,10 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {ChevronDownIcon, MenuIcon, SearchIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+function photo(rel: string): string {
+  return `${import.meta.env.BASE_URL}images/${rel}`;
+}
 
 type Team = 'engineering' | 'design' | 'support' | 'sales' | 'operations';
 type Place = 'Chicago' | 'Lisbon' | 'Anywhere';
@@ -202,10 +208,15 @@ const s = stylex.create({
 
   // ---- hero ----
   hero: {backgroundColor: 'var(--lt-room)', overflow: 'hidden', paddingBlockStart: {default: 44, [PHONE]: 18}, paddingBlockEnd: {default: 40, [PHONE]: 28}},
-  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 380px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 20, alignItems: 'end'},
-  h1: {margin: 0, color: 'inherit', fontSize: {default: 'clamp(84px, 9vw, 132px)', [STACK]: 88, [PHONE]: 62}, lineHeight: 0.9, fontWeight: 640, letterSpacing: '-0.068em', textWrap: 'balance'},
-  lede: {margin: 0, color: 'inherit', fontSize: 18, lineHeight: '28px', textWrap: 'pretty'},
+  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 0.78fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 56, rowGap: 24, alignItems: 'center'},
+  heroWords: {display: 'grid', gap: {default: 26, [PHONE]: 16}},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 'clamp(76px, 7.8vw, 112px)', [STACK]: 88, [PHONE]: 58}, lineHeight: 0.92, fontWeight: 640, letterSpacing: '-0.068em', textWrap: 'balance'},
+  lede: {margin: 0, color: 'inherit', fontSize: 18, lineHeight: '28px', maxWidth: 480, textWrap: 'pretty'},
   red: {color: 'var(--lt-stop)', fontWeight: 650},
+
+  shot: {position: 'relative', margin: 0, overflow: 'hidden', borderRadius: {default: 18, [PHONE]: 14}, aspectRatio: {default: '1.5', [STACK]: '1.9', [PHONE]: '1.5'}, backgroundColor: '#3A2C22'},
+  image: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  shotNote: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, paddingInline: {default: 20, [PHONE]: 16}, paddingBlockStart: 56, paddingBlockEnd: 14, color: '#FFFFFF', fontSize: 16, lineHeight: '22px', textWrap: 'balance', backgroundImage: 'linear-gradient(to top, rgba(24, 14, 8, 0.9) 0%, rgba(24, 14, 8, 0.74) 44%, rgba(24, 14, 8, 0) 100%)'},
 
   // ---- the table ----
   table: {display: 'grid', gridTemplateColumns: {default: 'repeat(22, minmax(0, 1fr))', [STACK]: 'repeat(11, minmax(0, 1fr))'}, rowGap: {default: 24, [PHONE]: 14}, marginBlockStart: {default: 38, [PHONE]: 22}, marginInline: -2},
@@ -278,8 +289,13 @@ const s = stylex.create({
   line: {display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'baseline', paddingBlock: 9, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
   key: {width: 14, height: 14, borderRadius: 3, transform: 'translateY(2px)'},
 
+  // ---- the room ----
+  room: {position: 'relative', display: 'flex', alignItems: 'end', overflow: 'hidden', minHeight: {default: 620, [PHONE]: 520}, marginBlockStart: {default: 116, [PHONE]: 76}, color: '#FFFFFF', backgroundColor: '#1B1612'},
+  roomShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(to top, rgba(18, 11, 7, 0.88) 0%, rgba(18, 11, 7, 0.74) 30%, rgba(18, 11, 7, 0.1) 58%, rgba(18, 11, 7, 0) 100%)', [STACK]: 'linear-gradient(to top, rgba(18, 11, 7, 0.9) 0%, rgba(18, 11, 7, 0.78) 50%, rgba(18, 11, 7, 0.1) 78%, rgba(18, 11, 7, 0) 100%)'}},
+  roomIn: {position: 'relative', boxSizing: 'border-box', width: '100%', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 420px)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 14, alignItems: 'end', paddingBlockEnd: {default: 52, [PHONE]: 32}},
+
   // ---- hiring ----
-  hiring: {marginBlockStart: {default: 116, [PHONE]: 76}, paddingBlock: {default: 96, [PHONE]: 60}, backgroundColor: 'var(--lt-room)'},
+  hiring: {paddingBlock: {default: 96, [PHONE]: 60}, backgroundColor: 'var(--lt-room)'},
   steps: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [STACK]: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 32, margin: 0, marginBlockStart: 44, padding: 0, listStyle: 'none'},
   day: {color: 'var(--lt-stop)', fontWeight: 650},
   stepTitle: {margin: 0, marginBlock: 6, color: 'inherit', fontSize: 25, lineHeight: '30px', fontWeight: 600, letterSpacing: '-0.035em'},
@@ -737,10 +753,16 @@ export default function CareersJobsLanding() {
             <main>
               <section ref={tableRef} {...stylex.props(s.hero)}>
                 <div {...stylex.props(s.wrap, s.heroIn)}>
-                  <h1 {...stylex.props(s.h1)}>We kept you a chair</h1>
-                  <p {...stylex.props(s.lede)}>
-                    Longtable is 55 people who make ordering software for restaurants that belong to someone. The <span {...stylex.props(s.red)}>{chairs} red chairs</span> are open. Press one.
-                  </p>
+                  <div {...stylex.props(s.heroWords)}>
+                    <h1 {...stylex.props(s.h1)}>We kept you a chair</h1>
+                    <p {...stylex.props(s.lede)}>
+                      Longtable is 55 people who make ordering software for restaurants that belong to someone. The <span {...stylex.props(s.red)}>{chairs} red chairs</span> are open. Press one.
+                    </p>
+                  </div>
+                  <figure {...stylex.props(s.shot)}>
+                    <img src={photo('catalog/media-team-founders.webp')} alt="Four people laughing over sketches and coffee at a long wooden table" {...stylex.props(s.image)} />
+                    <figcaption {...stylex.props(s.shotNote)}>The menus team, on whether half and half counts as one pizza</figcaption>
+                  </figure>
                 </div>
                 <LongTable team={team} shownIds={shown.map(role => role.id)} openId={openId} applied={applied} onPick={pick} />
               </section>
@@ -797,6 +819,15 @@ export default function CareersJobsLanding() {
                 <h2 {...stylex.props(s.h2)}>What a year here is worth</h2>
                 <p {...stylex.props(s.sub)}>Worked out for the {yearRole.title.toLowerCase().replace('spanish', 'Spanish')} role. Open another role above to see its numbers.</p>
                 <Year role={yearRole} />
+              </section>
+
+              <section aria-label="The room" {...stylex.props(s.room)}>
+                <img src={photo('catalog/scene-modern-office.webp')} alt="Long oak desks under tall factory windows, with olive trees in clay pots" {...stylex.props(s.image)} />
+                <div {...stylex.props(s.roomShade)} />
+                <div {...stylex.props(s.wrap, s.roomIn)}>
+                  <h2 {...stylex.props(s.h2)}>The chair comes with a window</h2>
+                  <p {...stylex.props(s.lede)}>This is the Lisbon room at nine in the morning. Nobody owns a desk, Ines waters the olive trees, and lunch is at one.</p>
+                </div>
               </section>
 
               <section ref={hiringRef} {...stylex.props(s.hiring)}>
