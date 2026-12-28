@@ -30,12 +30,13 @@ import {CopyButton} from './CopyButton';
 import {cachedHighlight, highlight, warmHighlighter} from './highlight';
 import {browseHref, embedPath, REPO_URL} from './routes';
 import type {SchemePref} from './scheme';
-import {CommandMenu, SchemeToggle} from './SiteControls';
+import {CommandMenu, SchemeToggle, ThemePicker} from './SiteControls';
 import {AstryxMark} from './SiteHeader';
 import {TemplateFrame} from './TemplateFrame';
 import {TemplateInfo} from './TemplateInfo';
 import {templates} from './templateRegistry';
 import type {TemplateEntry} from './templateRegistry';
+import type {ThemeId} from './templateThemes';
 import {useIsPhone, useMediaQuery} from './useMediaQuery';
 
 type Mode = 'preview' | 'source' | 'info';
@@ -271,6 +272,8 @@ export function DetailView({
   const [mode, setMode] = useState<Mode>('preview');
   const [wantedViewport, setViewport] = useState<Viewport>('desktop');
   const viewport = wantedViewport === 'split' && !canSplit ? 'desktop' : wantedViewport;
+  // Kept as you page through, so you can see every template in one theme.
+  const [theme, setTheme] = useState<ThemeId>('own');
   const [desktopScale, setDesktopScale] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -449,6 +452,16 @@ export function DetailView({
     </button>
   );
 
+  const themePicker = (
+    <ThemePicker
+      value={theme}
+      onChange={next => {
+        setTheme(next);
+        setMode('preview');
+      }}
+    />
+  );
+
   const templateList = (
     <TemplateList
       list={list}
@@ -485,6 +498,7 @@ export function DetailView({
               onClick={toggleList}>
               <ListIcon size={20} strokeWidth={1.75} aria-hidden="true" />
             </button>
+            {themePicker}
             <SchemeToggle compact value={scheme} onChange={onSchemeChange} />
           </>
         ) : (
@@ -538,7 +552,7 @@ export function DetailView({
               <div className="detail-tools">
                 <a
                   className="site-icon-button detail-embed"
-                  href={embedPath(template.id)}
+                  href={embedPath(template.id, {theme})}
                   target="_blank"
                   rel="noreferrer"
                   aria-label="Embed: open this template on its own in a new tab"
@@ -553,6 +567,7 @@ export function DetailView({
                   onBeforeOpen={() => setIsDrawerOpen(false)}
                   disabled={isFullscreen}
                 />
+                {themePicker}
                 <SchemeToggle compact value={scheme} onChange={onSchemeChange} />
               </div>
             </div>
@@ -622,6 +637,7 @@ export function DetailView({
                 id={template.id}
                 title={`${template.name} preview`}
                 scheme={scheme}
+                theme={theme}
                 minWidth={isSplit ? SPLIT_DESKTOP_WIDTH : undefined}
                 onScale={setDesktopScale}
               />
@@ -637,6 +653,7 @@ export function DetailView({
                   id={template.id}
                   title={`${template.name} on a phone`}
                   scheme={scheme}
+                  theme={theme}
                 />
               </div>
             ) : null}

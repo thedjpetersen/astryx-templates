@@ -3,7 +3,9 @@ import type {BrowseScope} from './catalog';
 import {findCollection} from './collections';
 import {DOC_SECTIONS} from './docsSections';
 import type {DocSectionId} from './docsSections';
+import type {SchemePref} from './scheme';
 import {templates, templatesById} from './templateRegistry';
+import type {ThemeId} from './templateThemes';
 
 export type Route =
   | {view: 'landing'}
@@ -67,6 +69,15 @@ export const docsHref = (section?: DocSectionId, anchor?: string) =>
 
 export const templateHref = (id: string) => `#${id}`;
 
-export const embedPath = (id: string) => `${import.meta.env.BASE_URL}?embed=1#${id}`;
+/** A template on its own. Without a scheme it follows the device. */
+export function embedPath(
+  id: string,
+  {scheme, theme = 'own'}: {scheme?: SchemePref; theme?: ThemeId} = {},
+): string {
+  const params = new URLSearchParams({embed: '1'});
+  if (scheme) params.set('scheme', scheme);
+  if (theme !== 'own') params.set('theme', theme);
+  return `${import.meta.env.BASE_URL}?${params}#${id}`;
+}
 
 export const REPO_URL = 'https://github.com/thedjpetersen/astryx-templates';
