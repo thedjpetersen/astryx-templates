@@ -3,1683 +3,1111 @@
 'use client';
 
 /**
- * @file hotel-housekeeping-turnover.tsx
- * @input Deterministic Turndown fixtures only: the Bellwether Hotel's three
- *   guest floors for Fri Jul 10 — 36 rooms, every one a literal with
- *   number, type code (K / QQ / STE), and an authored housekeeping state.
- *   Initial state census cross-checks by hand: 10 ready + 9 occupied
- *   (stayovers) + 7 dirty + 4 cleaning + 5 awaiting inspection + 1 out of
- *   order = 36; "left to turn" = 7 + 4 + 5 = 16 (Floor 4: 2+2+3 = 7 ·
- *   Floor 3: 2+1+1 = 4 · Floor 2: 3+1+1 = 5). Eight authored arrivals
- *   map to rooms by id — exactly TWO of their rooms (302, 202) start
- *   ready, so arrivals readiness opens at 2/8 = 25%. The inspection
- *   queue opens with 5 rooms split Marisol 3 / Ken 2. Four attendants
- *   rotate onto new cleans in a fixed order. No clock reads, no
- *   randomness, no timers, no network assets; every ETA is a fixed
- *   string.
- * @output Turndown — Hotel Housekeeping Turnover: an exec-housekeeper
- *   surface for the 3:00 PM check-in push. A brand header (turned-sheet
- *   mark, property + date scope, four derived stat tiles: arrivals today,
- *   arrivals ready %, awaiting inspection, rooms left to turn) sits over
- *   a two-region body: the FLOOR BOARD — three floor sections, each a
- *   48px floor header with a live turned/left readout and a grid of 72px
- *   state-coded room tiles (ready / stayover / dirty / cleaning with
- *   attendant name / awaiting inspection / out of order, plus arrival-ETA
- *   chips, VIP stars, and REDO badges) — beside a 328px rail stacking the
- *   INSPECTOR QUEUE (ordered cards per inspector with Pass and Fail
- *   actions; Fail expands an inline three-reason picker), the ARRIVALS
- *   list (guest, ETA, VIP flag, and a room-state chip that live-tracks
- *   the tile), and the housekeeping log. Signature move: the whole state
- *   machine is drivable — tapping a dirty tile starts a clean (attendant
- *   assigned from the fixed rotation), tapping that cleaning tile sends
- *   it to the least-loaded inspector's queue, and PASSING it flips the
- *   tile to ready, re-derives arrivals readiness and left-to-turn, and
- *   shrinks the queue in the same render — while FAILING it (Linens /
- *   Bathroom / Amenities) BOUNCES the tile back to cleaning with a REDO
- *   badge and a shake, and the arrival chip tracking that room falls
- *   back with it. Stayover and out-of-order tiles refuse with the exact
- *   reason ("Room 311 is out of order — engineering ticket EN-2214,
- *   back Jul 12"). Tapping an arrival highlights its room tile; Escape
- *   clears. Every mutation appends to the log and announces through a
- *   visually hidden live region.
- * @position Page template; emitted by `astryx template hotel-housekeeping-turnover`
+ * Hotel Housekeeping Turnover: which rooms still need cleaning before their next
+ * guest arrives, and who gets to them in what order.
  *
- * Frame: Layout height="fill" → LayoutHeader (brand + stat strip) →
- *   LayoutContent padding 0 → `.hht-body` hand-rolled grid
- *   `minmax(0, 1fr) 328px` (hand-rolled rather than LayoutPanel so the
- *   <=900px restructure — the inspector queue re-stacks ABOVE the floors
- *   as a horizontal strip — is pure CSS; a DS panel would pin the rail
- *   width inline and defeat the media query). Left cell scrolls the
- *   floor board; right cell scrolls queue + arrivals + log. ONE state
- *   owner: `rooms`, `queue`, `assignCounter`, `focusRoomId`, `failFor`,
- *   `log`, `announcement` — start-clean, finish-clean, pass, fail,
- *   refuse, and highlight all flow through the same reducers, so tiles,
- *   queue cards, arrival chips, floor readouts, and stat tiles can never
- *   disagree.
- * Container policy: tiles, rails, rows, and cards-with-a-job (queue
- *   cards carry the verdict buttons) — no decorative card grids. Room
- *   tiles and arrival rows are real <button>s: the displayed state IS
- *   the affordance. Stat tiles are static derived readouts.
- * Color policy: token-pure chrome. ONE quarantined brand accent
- *   (Turndown lavender) as a light-dark() pair with contrast math at
- *   the declaration; the dirty amber, cleaning blue, ready green, and
- *   out-of-order red state pairs each carry their own math. The
- *   nonexistent bare text token is never used — text is
- *   --color-text-primary / --color-text-secondary throughout.
- * Density grid (repeated verbatim): 12px page gutter · 16px floor
- *   section gap · 48px floor header · room tiles minmax(104px, 1fr) ×
- *   min 72px on an 8px grid gap · 328px rail · queue cards 12px
- *   padding · 48px arrival rows · 56px stat tiles · 40px minimum hit
- *   targets · 2px focus ring at 2px offset. Type: 14px/700 room
- *   numbers · 13px/600 guest names · 12px body meta · 11px/600 chips,
- *   overlines, and type codes — nothing under 11px; tabular-nums on
- *   every room number, count, percent, and ETA.
- * Fixture policy: fixed strings for every clock ("ETA 3:00 PM",
- *   "back Jul 12"); readiness percentages derive live from the room
- *   set, never captioned. Stress rows live in the data: the VIP guest's
- *   23-character name exercises arrival-row truncation, room 311's
- *   out-of-order note exercises the refusal path, and rooms 302/202
- *   start ready so the arrival-chip happy path is visible before any
- *   mutation.
+ * Frame: LayoutHeader (mark, hotel, which rooms to show) | LayoutContent: the
+ * answer as a sentence, three floors as corridors with rooms on both sides, then
+ * every cleaner's afternoon on one time axis | LayoutPanel end 360: the chosen
+ * room with its next step, above the arrivals in order.
+ *
+ * Nobody types a finish time. A cleaner's rooms are added up in order, plus ten
+ * minutes to check each one, and compared with when the guest arrives. Moving a
+ * room up or to somebody else redraws the axis, the floors and the sentence. A
+ * room is ready only once all five checks are ticked, and can be sent back.
  *
  * Responsive contract:
- * - >= 901px (including the ~1045px inline demo stage, where viewport
- *   media queries never fire — this default IS the stage layout): floor
- *   board + 328px rail side by side; room tiles auto-fill
- *   minmax(104px, 1fr) columns so the board tracks the stage width with
- *   no breakpoint.
- * - <= 900px: the body drops to one column (subtraction + reorder, not
- *   a squeeze): the inspector queue re-stacks ABOVE the floor board as
- *   a horizontal scroll strip of 300px cards; arrivals and the log
- *   follow below the board full-width.
- * - <= 560px (the 390px embed iframe): stat tiles wrap two-up, the
- *   header subtitle drops, room tiles relax to minmax(96px, 1fr), and
- *   every control keeps a >= 40px hit target.
- * - prefers-reduced-motion collapses the pass flash and fail shake to
- *   static outline styling.
+ * - >=1080px: floors, axis and room side by side.
+ * - <1080px: one column; a room opens in a BottomSheet.
+ * - <=640px: rooms keep six across and drop to number, state and time.
+ *
+ * Container policy: rooms are the only boxes. Everything else is on the page.
+ *
+ * Color policy: tokens plus one bottle green for ready. Red means a guest will
+ * wait, and the minutes are written next to it.
+ *
+ * Fixture policy: fixed at 12:40 PM on Friday, July 10. No clock is read.
  */
 
-import {useMemo, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  BedDoubleIcon,
-  ClipboardCheckIcon,
-  ClipboardListIcon,
-  ConciergeBellIcon,
-  SparklesIcon,
-  StarIcon,
-  WrenchIcon,
-  XIcon,
-} from 'lucide-react';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {ArrowUpIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= TIME =============
 
-// THE quarantined Turndown brand accent (lavender). #6D28D9 on #FFFFFF
-// ≈ 6.3:1 (passes 4.5:1 for 11px+ text); #C4B5FD on the dark body
-// (~#17191C) ≈ 10.5:1.
-const BRAND_ACCENT = 'light-dark(#6D28D9, #C4B5FD)';
-// Text/glyphs over a BRAND_ACCENT fill: #FFFFFF on #6D28D9 ≈ 6.3:1;
-// #2B1A5E on #C4B5FD ≈ 8.4:1 (white on #C4B5FD would fail at ≈2.0:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #2B1A5E)';
-// Brand wash for awaiting-inspection tiles / highlighted rows. Text on
-// the wash is BRAND_ACCENT: #6D28D9 on rgba(109,40,217,.10)-over-white
-// (≈ #EFE9FB) ≈ 5.6:1; #C4B5FD on rgba(196,181,253,.14)-over-#17191C
-// ≈ 8.9:1.
-const BRAND_TINT = 'light-dark(rgba(109, 40, 217, 0.10), rgba(196, 181, 253, 0.14))';
+/** Minutes after midnight. */
+const NOW = 760;
+const END = 960;
+const CHECK = 10;
 
-// Dirty / checkout amber: #92400E on #FFFFFF ≈ 7.3:1; #F2B84B on
-// #17191C ≈ 9.8:1. Tints are washes only.
-const DIRTY_TEXT = 'light-dark(#92400E, #F2B84B)';
-const DIRTY_TINT = 'light-dark(rgba(180, 83, 9, 0.12), rgba(242, 184, 75, 0.14))';
-// Cleaning-in-progress blue: #1D4ED8 on #FFFFFF ≈ 6.3:1; #8AB4FF on
-// #17191C ≈ 8.6:1.
-const CLEAN_TEXT = 'light-dark(#1D4ED8, #8AB4FF)';
-const CLEAN_TINT = 'light-dark(rgba(29, 78, 216, 0.10), rgba(138, 180, 255, 0.14))';
-// Ready green: #15803D on #FFFFFF ≈ 4.9:1; #6FDB96 on #17191C ≈ 9.4:1.
-const READY_TEXT = 'light-dark(#15803D, #6FDB96)';
-const READY_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(111, 219, 150, 0.14))';
-// Out-of-order / fail red: #B42318 on #FFFFFF ≈ 6.4:1; #FF8A7A on
-// #17191C ≈ 7.4:1.
-const OOO_TEXT = 'light-dark(#B42318, #FF8A7A)';
-const OOO_TINT = 'light-dark(rgba(180, 35, 24, 0.10), rgba(255, 138, 122, 0.14))';
+function clock(minutes: number): string {
+  const hour = Math.floor(minutes / 60);
+  return `${hour > 12 ? hour - 12 : hour}:${String(minutes % 60).padStart(2, '0')}`;
+}
 
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + FIXTURES
-// ---------------------------------------------------------------------------
+function wait(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 === 0
+    ? `${minutes / 60} hr`
+    : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
+}
 
-/**
- * The housekeeping state machine:
- *   dirty → cleaning → inspect → ready, with inspect --fail--> cleaning
- * (REDO). `occupied` (stayover) and `ooo` (out of order) never enter the
- * cycle today and refuse with a reason.
- */
-type RoomState = 'ready' | 'occupied' | 'dirty' | 'cleaning' | 'inspect' | 'ooo';
+// ============= ROOMS =============
 
-type RoomType = 'K' | 'QQ' | 'STE';
+type State = 'dirty' | 'cleaning' | 'check' | 'ready' | 'guest' | 'broken';
+type Kind = 'King' | 'Twin' | 'Suite';
+const TAKES: Record<Kind, number> = {King: 30, Twin: 35, Suite: 50};
 
 interface Room {
-  id: string;
-  /** Display number — "412". */
-  number: string;
-  floor: number;
-  type: RoomType;
-  state: RoomState;
-  /** Attendant currently on (or last on) the room, for cleaning/REDO. */
-  attendant: string | null;
-  /** True after a failed inspection bounced it back to cleaning. */
-  redo: boolean;
-  /** Fixed out-of-order note (state === 'ooo' only). */
-  oooNote?: string;
+  number: number;
+  kind: Kind;
+  state: State;
+  /** When the next guest arrives, and who. */
+  arrives?: number;
+  guest?: string;
+  /** Minutes of cleaning still to do. */
+  left: number;
+  note?: string;
 }
 
-interface Arrival {
-  id: string;
-  guest: string;
-  roomId: string;
-  eta: string;
-  /** Compact chip ETA — "3p". */
-  etaShort: string;
-  isVip: boolean;
+function room(
+  number: number,
+  kind: Kind,
+  state: State,
+  arrives?: number,
+  guest?: string,
+  more: Partial<Room> = {},
+): Room {
+  return {
+    number,
+    kind,
+    state,
+    arrives,
+    guest,
+    left: state === 'dirty' || state === 'guest' || state === 'broken' ? TAKES[kind] : 0,
+    ...more,
+  };
 }
 
-interface QueueEntry {
-  roomId: string;
-  inspector: string;
-}
-
-interface LogEntry {
-  id: string;
-  text: string;
-  tone: 'pass' | 'fail' | 'move';
-}
-
-const PROPERTY = 'The Bellwether Hotel';
-const DATE_LABEL = 'Fri Jul 10 · check-in 3:00 PM';
-
-const INSPECTORS = ['Marisol Duarte', 'Ken Watanabe'] as const;
-/** Fixed rotation for newly started cleans — deterministic by counter. */
-const ATTENDANT_ROTATION = [
-  'Rosa Ibarra',
-  'Dmitri Sokolov',
-  'Lena Fournier',
-  'Paulo Reis',
-] as const;
-
-const FAIL_REASONS = [
-  {id: 'linens', label: 'Linens', detail: 'linens below standard'},
-  {id: 'bathroom', label: 'Bathroom', detail: 'bathroom not reset'},
-  {id: 'amenities', label: 'Amenities', detail: 'amenity tray incomplete'},
-] as const;
-
-/**
- * 36 rooms across floors 4/3/2. Census cross-check (also in the header):
- * ready 10 · occupied 9 · dirty 7 · cleaning 4 · inspect 5 · ooo 1 = 36.
- */
-// prettier-ignore
-const INITIAL_ROOMS: Room[] = [
-  // Floor 4 — the VIP floor. Left to turn: 2 dirty + 2 cleaning + 3 inspect = 7.
-  {id: 'r401', number: '401', floor: 4, type: 'K',   state: 'ready',    attendant: null,             redo: false},
-  {id: 'r402', number: '402', floor: 4, type: 'K',   state: 'occupied', attendant: null,             redo: false},
-  {id: 'r403', number: '403', floor: 4, type: 'QQ',  state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r404', number: '404', floor: 4, type: 'K',   state: 'cleaning', attendant: 'Rosa Ibarra',    redo: false},
-  {id: 'r405', number: '405', floor: 4, type: 'QQ',  state: 'inspect',  attendant: 'Lena Fournier',  redo: false},
-  {id: 'r406', number: '406', floor: 4, type: 'K',   state: 'ready',    attendant: null,             redo: false},
-  {id: 'r407', number: '407', floor: 4, type: 'K',   state: 'occupied', attendant: null,             redo: false},
-  {id: 'r408', number: '408', floor: 4, type: 'QQ',  state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r409', number: '409', floor: 4, type: 'K',   state: 'inspect',  attendant: 'Paulo Reis',     redo: false},
-  {id: 'r410', number: '410', floor: 4, type: 'QQ',  state: 'ready',    attendant: null,             redo: false},
-  {id: 'r411', number: '411', floor: 4, type: 'K',   state: 'cleaning', attendant: 'Dmitri Sokolov', redo: false},
-  {id: 'r412', number: '412', floor: 4, type: 'STE', state: 'inspect',  attendant: 'Rosa Ibarra',    redo: false},
-  // Floor 3. Left to turn: 2 dirty + 1 cleaning + 1 inspect = 4.
-  {id: 'r301', number: '301', floor: 3, type: 'K',   state: 'occupied', attendant: null,             redo: false},
-  {id: 'r302', number: '302', floor: 3, type: 'QQ',  state: 'ready',    attendant: null,             redo: false},
-  {id: 'r303', number: '303', floor: 3, type: 'K',   state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r304', number: '304', floor: 3, type: 'QQ',  state: 'occupied', attendant: null,             redo: false},
-  {id: 'r305', number: '305', floor: 3, type: 'K',   state: 'inspect',  attendant: 'Lena Fournier',  redo: false},
-  {id: 'r306', number: '306', floor: 3, type: 'QQ',  state: 'cleaning', attendant: 'Lena Fournier',  redo: false},
-  {id: 'r307', number: '307', floor: 3, type: 'K',   state: 'ready',    attendant: null,             redo: false},
-  {id: 'r308', number: '308', floor: 3, type: 'QQ',  state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r309', number: '309', floor: 3, type: 'K',   state: 'occupied', attendant: null,             redo: false},
-  {id: 'r310', number: '310', floor: 3, type: 'QQ',  state: 'ready',    attendant: null,             redo: false},
-  {id: 'r311', number: '311', floor: 3, type: 'K',   state: 'ooo',      attendant: null,             redo: false, oooNote: 'engineering ticket EN-2214, back Jul 12'},
-  {id: 'r312', number: '312', floor: 3, type: 'STE', state: 'occupied', attendant: null,             redo: false},
-  // Floor 2. Left to turn: 3 dirty + 1 cleaning + 1 inspect = 5.
-  {id: 'r201', number: '201', floor: 2, type: 'QQ',  state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r202', number: '202', floor: 2, type: 'K',   state: 'ready',    attendant: null,             redo: false},
-  {id: 'r203', number: '203', floor: 2, type: 'QQ',  state: 'occupied', attendant: null,             redo: false},
-  {id: 'r204', number: '204', floor: 2, type: 'K',   state: 'cleaning', attendant: 'Paulo Reis',     redo: false},
-  {id: 'r205', number: '205', floor: 2, type: 'QQ',  state: 'ready',    attendant: null,             redo: false},
-  {id: 'r206', number: '206', floor: 2, type: 'K',   state: 'inspect',  attendant: 'Dmitri Sokolov', redo: false},
-  {id: 'r207', number: '207', floor: 2, type: 'QQ',  state: 'occupied', attendant: null,             redo: false},
-  {id: 'r208', number: '208', floor: 2, type: 'K',   state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r209', number: '209', floor: 2, type: 'QQ',  state: 'ready',    attendant: null,             redo: false},
-  {id: 'r210', number: '210', floor: 2, type: 'K',   state: 'occupied', attendant: null,             redo: false},
-  {id: 'r211', number: '211', floor: 2, type: 'QQ',  state: 'dirty',    attendant: null,             redo: false},
-  {id: 'r212', number: '212', floor: 2, type: 'K',   state: 'ready',    attendant: null,             redo: false},
+const START: Room[] = [
+  room(401, 'King', 'ready', 840, 'Ellis Moreau'),
+  room(402, 'King', 'cleaning', 840, 'Jun Watanabe', {left: 15}),
+  room(403, 'Twin', 'guest', undefined, undefined, {note: 'Staying until Sunday'}),
+  room(404, 'King', 'dirty', 900, 'Rosalind Beck'),
+  room(405, 'Twin', 'check', 810, 'The Okafor family'),
+  room(406, 'King', 'ready', 960, 'Marco Silva'),
+  room(407, 'King', 'guest', undefined, undefined, {note: 'Staying until Monday'}),
+  room(408, 'King', 'ready'),
+  room(409, 'Suite', 'dirty', 870, 'Ada and Tom Lindholm', {
+    note: 'Honeymoon. Flowers are at the front desk.',
+  }),
+  room(410, 'Twin', 'guest', undefined, undefined, {note: 'Staying until tomorrow'}),
+  room(411, 'King', 'ready', 1020, 'Petra Novak'),
+  room(412, 'Twin', 'dirty', 930, 'Sam and Lee Carver'),
+  room(301, 'King', 'cleaning', 870, 'Noah Fischer', {left: 20}),
+  room(302, 'King', 'ready', 780, 'Grace Adeyemi'),
+  room(303, 'King', 'guest', undefined, undefined, {note: 'Staying until Sunday'}),
+  room(304, 'King', 'dirty', 900, 'Ivan Petrov'),
+  room(305, 'Twin', 'broken', undefined, undefined, {
+    note: 'The shower leaks. A plumber comes at 9:00 AM tomorrow.',
+  }),
+  room(306, 'Twin', 'dirty', 900, 'The Hartley family', {note: 'Needs a cot.'}),
+  room(307, 'King', 'ready', 900, 'Mina Farrow'),
+  room(308, 'King', 'check', 840, 'Dana Whitlock'),
+  room(309, 'Twin', 'guest', undefined, undefined, {note: 'Late checkout at 1:00 PM'}),
+  room(310, 'King', 'dirty', 930, 'Colin Shaw'),
+  room(311, 'King', 'dirty', 840, 'Yara Haddad'),
+  room(312, 'King', 'ready'),
+  room(201, 'Twin', 'ready', 840, 'The Bianchi family'),
+  room(202, 'King', 'ready', 900, 'Oskar Lund'),
+  room(203, 'King', 'cleaning', 840, 'Hugo Bernard', {left: 10}),
+  room(204, 'King', 'guest', undefined, undefined, {note: 'Staying until Tuesday'}),
+  room(205, 'King', 'dirty', 870, 'Leila Aziz'),
+  room(206, 'Twin', 'check', 900, 'Kim and Jae Park'),
+  room(207, 'King', 'guest', undefined, undefined, {note: 'Staying until tomorrow'}),
+  room(208, 'King', 'dirty', 900, 'Ruth Coleman'),
+  room(209, 'King', 'ready'),
+  room(210, 'Twin', 'dirty', 960, 'The Moretti family'),
+  room(211, 'King', 'guest', undefined, undefined, {note: 'Do not disturb until 3:00 PM'}),
+  room(212, 'Suite', 'cleaning', 900, 'Bea Sandoval', {left: 25}),
 ];
 
-/**
- * Today's eight arrivals. Exactly two rooms (302, 202) start ready →
- * arrivals readiness opens at 2/8 = 25%. The VIP suite (412) opens in
- * the inspection queue at position 1 — the whole rail exists to get
- * that tile green before the 2:00 PM ETA.
- */
-// prettier-ignore
-const ARRIVALS: Arrival[] = [
-  {id: 'a1', guest: 'Okonkwo-Baptiste, Amara', roomId: 'r412', eta: '2:00 PM', etaShort: '2p',    isVip: true},
-  {id: 'a2', guest: 'Chen, Rosalind',          roomId: 'r403', eta: '3:00 PM', etaShort: '3p',    isVip: false},
-  {id: 'a3', guest: 'Ferreira, Luca',          roomId: 'r206', eta: '3:00 PM', etaShort: '3p',    isVip: false},
-  {id: 'a4', guest: 'Nkemelu, Daniel',         roomId: 'r302', eta: '3:00 PM', etaShort: '3p',    isVip: false},
-  {id: 'a5', guest: 'Silva, Teresa',           roomId: 'r303', eta: '3:30 PM', etaShort: '3:30p', isVip: false},
-  {id: 'a6', guest: 'Park, Minji',             roomId: 'r405', eta: '4:15 PM', etaShort: '4:15p', isVip: false},
-  {id: 'a7', guest: 'Goldberg, Hannah',        roomId: 'r208', eta: '5:00 PM', etaShort: '5p',    isVip: false},
-  {id: 'a8', guest: 'Whitcombe, Priya',        roomId: 'r202', eta: '6:45 PM', etaShort: '6:45p', isVip: false},
-];
+const PEOPLE = ['Rosa', 'Milan', 'Thi', 'Adaeze'] as const;
+type Person = (typeof PEOPLE)[number];
+type Lists = Record<Person, number[]>;
 
-const ARRIVAL_BY_ROOM = new Map(ARRIVALS.map(arrival => [arrival.roomId, arrival]));
-
-/** Opening inspection queue: Marisol 3 / Ken 2, VIP suite first. */
-const INITIAL_QUEUE: QueueEntry[] = [
-  {roomId: 'r412', inspector: 'Marisol Duarte'},
-  {roomId: 'r405', inspector: 'Ken Watanabe'},
-  {roomId: 'r305', inspector: 'Marisol Duarte'},
-  {roomId: 'r206', inspector: 'Ken Watanabe'},
-  {roomId: 'r409', inspector: 'Marisol Duarte'},
-];
-
-const FLOORS = [4, 3, 2] as const;
-
-const STATE_META: Record<RoomState, {label: string; tileWord: string}> = {
-  ready: {label: 'Ready', tileWord: 'Ready'},
-  occupied: {label: 'Stayover', tileWord: 'Stayover'},
-  dirty: {label: 'Dirty — checkout', tileWord: 'Dirty'},
-  cleaning: {label: 'Cleaning in progress', tileWord: 'Cleaning'},
-  inspect: {label: 'Awaiting inspection', tileWord: 'Inspect'},
-  ooo: {label: 'Out of order', tileWord: 'OOO'},
+const START_LISTS: Lists = {
+  Rosa: [402, 404, 412, 409],
+  Milan: [301, 304, 306, 311],
+  Thi: [203, 205, 208],
+  Adaeze: [212, 210],
 };
 
-const TYPE_LABELS: Record<RoomType, string> = {
-  K: 'King',
-  QQ: 'Double queen',
-  STE: 'Suite',
+const CHECKS = [
+  'Bed and pillows',
+  'Bathroom',
+  'Towels and soap',
+  'Floor and dust',
+  'Lights and TV',
+];
+
+const WORDS: Record<State, string> = {
+  dirty: 'To clean',
+  cleaning: 'Being cleaned',
+  check: 'To check',
+  ready: 'Ready',
+  guest: 'Guest in room',
+  broken: 'Out of use',
 };
 
-// ---------------------------------------------------------------------------
-// PURE HELPERS
-// ---------------------------------------------------------------------------
-
-/** First name only — tiles are 104px wide. */
-function firstName(full: string): string {
-  return full.split(' ')[0];
+interface Stop {
+  number: number;
+  from: number;
+  to: number;
 }
 
-/** Rooms still in the turnover cycle (dirty / cleaning / inspect). */
-function isInCycle(room: Room): boolean {
+function planOf(list: number[], rooms: Room[]): Stop[] {
+  let at = NOW;
+  return list.map(number => {
+    const from = at;
+    at += rooms.find(item => item.number === number)!.left;
+    return {number, from, to: at};
+  });
+}
+
+interface Outlook {
+  person: Person | null;
+  /** When the room can be given out, or null if nobody has it. */
+  ready: number | null;
+  /** Minutes the guest waits. */
+  late: number;
+  isTrouble: boolean;
+}
+
+function outlookOf(item: Room, rooms: Room[], lists: Lists): Outlook {
+  const person = PEOPLE.find(name => lists[name].includes(item.number)) ?? null;
+  if (item.state === 'ready' || item.state === 'guest' || item.state === 'broken')
+    return {person, ready: NOW, late: 0, isTrouble: false};
+  const stop = person
+    ? planOf(lists[person], rooms).find(each => each.number === item.number)
+    : undefined;
+  const ready = item.state === 'check' ? NOW + CHECK : stop ? stop.to + CHECK : null;
+  const late = item.arrives !== undefined && ready !== null ? Math.max(0, ready - item.arrives) : 0;
+  return {
+    person,
+    ready,
+    late,
+    isTrouble: item.arrives !== undefined && (ready === null || late > 0),
+  };
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#14594A, #7FD3B8)',
+  '--color-text-accent': 'light-dark(#14594A, #7FD3B8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06281F)',
+  '--color-accent-muted': 'light-dark(#E6F2EE, #17302A)',
+  '--color-background-body': 'light-dark(#FFFFFF, #111413)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #111413)',
+  '--color-text-secondary': 'light-dark(#5A645F, #A3ADA8)',
+  '--hk-late': 'light-dark(#BF2B2B, #FF9189)',
+  '--hk-late-soft': 'light-dark(#FDEEEC, #3E1C1A)',
+  '--hk-ready': 'light-dark(#DDEFE8, #1C3C33)',
+  '--hk-hall': 'light-dark(#F1EFEA, #1B1E1D)',
+  '--hk-quiet': 'light-dark(#F6F6F4, #181B1A)',
+  '--hk-line': 'light-dark(#C5CBC7, #48504C)',
+  '--hk-block': 'light-dark(#A9D3C5, #2F6455)',
+  '--hk-on-block': 'light-dark(#0A3229, #EAF7F2)',
+  '--hk-grid': 'light-dark(#E8EAE8, #262B29)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  brandNote: {
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+
+  main: {
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlock: {default: 22, [PHONE]: 16},
+    maxWidth: 1180,
+    boxSizing: 'border-box',
+  },
+  title: {
+    fontSize: {default: 24, [PHONE]: 21},
+    lineHeight: {default: '32px', [PHONE]: '27px'},
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+  },
+  para: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+
+  // ---- floors ----
+  floor: {
+    display: 'grid',
+    gridTemplateColumns: {default: '76px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 12,
+    rowGap: 6,
+    alignItems: 'center',
+    marginBlockStart: 16,
+  },
+  floorWord: {
+    display: {default: 'block', [PHONE]: 'flex'},
+    gap: 8,
+    alignItems: 'baseline',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  strong: {fontWeight: 600},
+  note: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  late: {color: 'var(--hk-late)'},
+  side: {display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 4},
+  hall: {height: 8, marginBlock: 4, borderRadius: 2, backgroundColor: 'var(--hk-hall)'},
+  room: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr)'},
+    alignItems: 'center',
+    height: {default: 54, [PHONE]: 58},
+    boxSizing: 'border-box',
+    paddingInline: {default: 9, [PHONE]: 5},
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--hk-line)',
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {
+      default: 'var(--color-background-body)',
+      [HOVER]: {default: 'var(--color-background-body)', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '18px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    transitionProperty: 'opacity, background-color',
+    transitionDuration: {default: '140ms', '@media (prefers-reduced-motion: reduce)': '0s'},
+  },
+  roomReady: {
+    backgroundColor: {
+      default: 'var(--hk-ready)',
+      [HOVER]: {default: 'var(--hk-ready)', ':hover': 'var(--hk-ready)'},
+    },
+    borderColor: 'transparent',
+  },
+  roomQuiet: {
+    backgroundColor: {
+      default: 'var(--hk-quiet)',
+      [HOVER]: {default: 'var(--hk-quiet)', ':hover': 'var(--hk-quiet)'},
+    },
+    borderColor: 'transparent',
+    color: 'var(--color-text-secondary)',
+  },
+  roomLate: {
+    backgroundColor: {
+      default: 'var(--hk-late-soft)',
+      [HOVER]: {default: 'var(--hk-late-soft)', ':hover': 'var(--hk-late-soft)'},
+    },
+    borderColor: 'var(--hk-late)',
+  },
+  roomOn: {boxShadow: '0 0 0 2px var(--color-background-body), 0 0 0 4px var(--color-accent)'},
+  roomDim: {opacity: 0.28},
+  roomTop: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    justifyContent: {default: 'flex-start', [PHONE]: 'space-between'},
+  },
+  roomTime: {fontSize: 13, whiteSpace: 'nowrap', textAlign: {default: 'end', [PHONE]: 'start'}},
+  roomWord: {
+    display: {default: 'block', [PHONE]: 'none'},
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    gridColumn: '1 / -1',
+  },
+
+  // ---- afternoon ----
+  afternoon: {
+    marginBlockStart: 24,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    paddingBlockStart: 16,
+  },
+  sectionTitle: {fontSize: 16, lineHeight: '22px'},
+  lane: {
+    display: 'grid',
+    gridTemplateColumns: {default: '76px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 12,
+    rowGap: 2,
+    alignItems: 'center',
+    minHeight: {default: 44, [PHONE]: 40},
+    paddingBlockStart: {default: 0, [PHONE]: 8},
+  },
+  axis: {
+    position: 'relative',
+    height: 20,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  tick: (at: number) => ({
+    position: 'absolute',
+    insetInlineStart: `${at}%`,
+    transform: 'translateX(-50%)',
+    whiteSpace: 'nowrap',
+  }),
+  tickFirst: {transform: 'none', color: 'var(--color-text-primary)', fontWeight: 600},
+  tickLast: {transform: 'translateX(-100%)'},
+  track: {position: 'relative', height: 32},
+  gridline: (at: number) => ({
+    position: 'absolute',
+    insetInlineStart: `${at}%`,
+    insetBlock: -4,
+    width: 1,
+    backgroundColor: 'var(--hk-grid)',
+  }),
+  stop: (from: number, width: number) => ({
+    position: 'absolute',
+    insetInlineStart: `${from}%`,
+    width: `calc(${width}% - 2px)`,
+    insetBlock: 0,
+    padding: 0,
+    overflow: 'hidden',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--hk-block)',
+    color: 'var(--hk-on-block)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    transitionProperty: 'inset-inline-start, width',
+    transitionDuration: {default: '220ms', '@media (prefers-reduced-motion: reduce)': '0s'},
+  }),
+  stopNow: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  stopLate: {
+    backgroundColor: 'var(--hk-late-soft)',
+    color: 'var(--hk-late)',
+    boxShadow: 'inset 0 0 0 1.5px var(--hk-late)',
+  },
+  stopOn: {
+    boxShadow: '0 0 0 2px var(--color-background-body), 0 0 0 4px var(--color-accent)',
+    zIndex: 1,
+  },
+  free: (at: number) => ({
+    position: 'absolute',
+    insetInlineStart: `calc(${at}% + 8px)`,
+    insetBlockStart: 7,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  }),
+
+  // ---- one room ----
+  panel: {paddingInline: {default: 24, [NARROW]: 4}, paddingBlock: {default: 22, [NARROW]: 4}},
+  panelTop: {display: 'flex', alignItems: 'flex-start', gap: 8},
+  grow: {flexGrow: 1, minWidth: 0},
+  roomTitle: {fontSize: 24, lineHeight: '30px', letterSpacing: '-0.02em'},
+  facts: {
+    margin: 0,
+    marginBlockStart: 14,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
+  fact: {
+    display: 'grid',
+    gridTemplateColumns: '84px minmax(0, 1fr)',
+    columnGap: 12,
+    paddingBlock: 9,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  factWord: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, overflowWrap: 'anywhere'},
+  steps: {display: 'flex', flexDirection: 'column', gap: 10, marginBlockStart: 16},
+  checks: {display: 'flex', flexDirection: 'column', gap: 6, marginBlockStart: 4},
+  buttons: {display: 'flex', flexWrap: 'wrap', gap: 8},
+
+  // ---- arrivals ----
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  arrivalsTitle: {fontSize: 16, lineHeight: '22px', marginBlockEnd: 2},
+  arrivals: {marginBlockStart: {default: 28, ':first-child': 0}},
+  arrival: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'baseline',
+    width: '100%',
+    paddingBlock: 9,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  arrivalEnd: {textAlign: 'end', whiteSpace: 'nowrap'},
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    room.state === 'dirty' || room.state === 'cleaning' || room.state === 'inspect'
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TEMPLATE CSS — every selector scoped under .tpl-hotel-housekeeping-turnover
-// ---------------------------------------------------------------------------
-// Density grid (verbatim from the header): 12px page gutter · 16px floor
-// section gap · 48px floor header · room tiles minmax(104px, 1fr) × min
-// 72px on an 8px grid gap · 328px rail · queue cards 12px padding · 48px
-// arrival rows · 56px stat tiles · 40px minimum hit targets · 2px focus
-// ring at 2px offset.
-
-const TEMPLATE_CSS = `
-.tpl-hotel-housekeeping-turnover {
-  --hht-accent: ${BRAND_ACCENT};
-  --hht-on-accent: ${BRAND_ON};
-  --hht-accent-tint: ${BRAND_TINT};
-  --hht-dirty-text: ${DIRTY_TEXT};
-  --hht-dirty-tint: ${DIRTY_TINT};
-  --hht-clean-text: ${CLEAN_TEXT};
-  --hht-clean-tint: ${CLEAN_TINT};
-  --hht-ready-text: ${READY_TEXT};
-  --hht-ready-tint: ${READY_TINT};
-  --hht-ooo-text: ${OOO_TEXT};
-  --hht-ooo-tint: ${OOO_TINT};
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-  height: 100%;
-  min-height: 0;
-}
-.tpl-hotel-housekeeping-turnover *,
-.tpl-hotel-housekeeping-turnover *::before,
-.tpl-hotel-housekeeping-turnover *::after {
-  box-sizing: border-box;
-}
-.tpl-hotel-housekeeping-turnover button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.tpl-hotel-housekeeping-turnover button:focus-visible {
-  outline: 2px solid var(--hht-accent);
-  outline-offset: 2px;
-}
-.tpl-hotel-housekeeping-turnover .hht-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* ---- header ---- */
-.tpl-hotel-housekeeping-turnover .hht-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  width: 100%;
-  min-width: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-brand-name {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-}
-.tpl-hotel-housekeeping-turnover .hht-brand-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-hotel-housekeeping-turnover .hht-stats {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
-  flex-wrap: wrap;
-}
-.tpl-hotel-housekeeping-turnover .hht-stat {
-  min-height: 56px;
-  min-width: 116px;
-  padding: 8px 12px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  background: var(--color-background-body);
-}
-.tpl-hotel-housekeeping-turnover .hht-stat-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-hotel-housekeeping-turnover .hht-stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-hotel-housekeeping-turnover .hht-stat-value.is-accent {
-  color: var(--hht-accent);
-}
-.tpl-hotel-housekeeping-turnover .hht-stat-value.is-ready {
-  color: var(--hht-ready-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-stat-value.is-hot {
-  color: var(--hht-ooo-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-stat-sub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---- body split: floor board | 328px rail ---- */
-.tpl-hotel-housekeeping-turnover .hht-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 328px;
-  gap: 16px;
-  padding: 12px;
-  height: 100%;
-  min-height: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-board {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.tpl-hotel-housekeeping-turnover .hht-rail {
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding-right: 2px;
-}
-
-/* ---- floor sections ---- */
-.tpl-hotel-housekeeping-turnover .hht-floor {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-body);
-}
-.tpl-hotel-housekeeping-turnover .hht-floor-head {
-  height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.tpl-hotel-housekeeping-turnover .hht-floor-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-}
-.tpl-hotel-housekeeping-turnover .hht-floor-note {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-.tpl-hotel-housekeeping-turnover .hht-floor-left {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  border-radius: 999px;
-  padding: 3px 8px;
-  color: var(--hht-accent);
-  background: var(--hht-accent-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-floor-left.is-done {
-  color: var(--hht-ready-text);
-  background: var(--hht-ready-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-floor-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 8px;
-  padding: 8px;
-}
-
-/* ---- room tiles (real buttons; state-coded) ---- */
-.tpl-hotel-housekeeping-turnover .hht-tile {
-  min-height: 72px;
-  border-radius: 10px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  position: relative;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-@media (hover: hover) {
-  .tpl-hotel-housekeeping-turnover .hht-tile:hover {
-    border-color: var(--hht-accent);
-  }
-}
-.tpl-hotel-housekeeping-turnover .hht-tile-top {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  min-width: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile-num {
-  font-size: 14px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile-type {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  letter-spacing: 0.03em;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile-vip {
-  margin-left: auto;
-  display: inline-flex;
-  color: var(--hht-accent);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile-state {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile-chips {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-top: auto;
-}
-.tpl-hotel-housekeeping-turnover .hht-chip {
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  border-radius: 5px;
-  padding: 1px 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-.tpl-hotel-housekeeping-turnover .hht-chip.is-arrival {
-  color: var(--hht-accent);
-  background: var(--hht-accent-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-chip.is-redo {
-  color: var(--hht-ooo-text);
-  background: var(--hht-ooo-tint);
-  letter-spacing: 0.04em;
-}
-/* state variants */
-.tpl-hotel-housekeeping-turnover .hht-tile.is-ready {
-  background: var(--hht-ready-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-ready .hht-tile-state {
-  color: var(--hht-ready-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-dirty {
-  background: var(--hht-dirty-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-dirty .hht-tile-state {
-  color: var(--hht-dirty-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-cleaning {
-  background: var(--hht-clean-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-cleaning .hht-tile-state {
-  color: var(--hht-clean-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-inspect {
-  background: var(--hht-accent-tint);
-  border-style: dashed;
-  border-color: var(--hht-accent);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-inspect .hht-tile-state {
-  color: var(--hht-accent);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-occupied {
-  opacity: 0.72;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-ooo {
-  background: var(--hht-ooo-tint);
-  border-style: dashed;
-  border-color: var(--hht-ooo-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-ooo .hht-tile-state {
-  color: var(--hht-ooo-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-focus {
-  border: 2px solid var(--hht-accent);
-  padding: 7px;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-flash {
-  animation: hht-pass-flash 900ms ease-out 1;
-}
-.tpl-hotel-housekeeping-turnover .hht-tile.is-shake {
-  animation: hht-fail-shake 360ms ease-in-out 1;
-}
-@keyframes hht-pass-flash {
-  0% { box-shadow: 0 0 0 3px var(--hht-ready-text); }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-@keyframes hht-fail-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-4px); }
-  50% { transform: translateX(4px); }
-  75% { transform: translateX(-2px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tpl-hotel-housekeeping-turnover .hht-tile.is-flash {
-    animation: none;
-    box-shadow: 0 0 0 2px var(--hht-ready-text);
-  }
-  .tpl-hotel-housekeeping-turnover .hht-tile.is-shake {
-    animation: none;
-    box-shadow: 0 0 0 2px var(--hht-ooo-text);
-  }
-  .tpl-hotel-housekeeping-turnover .hht-tile {
-    transition: none;
-  }
-}
-
-/* ---- rail sections ---- */
-.tpl-hotel-housekeeping-turnover .hht-section {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-body);
-  display: flex;
-  flex-direction: column;
-}
-.tpl-hotel-housekeeping-turnover .hht-section-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.tpl-hotel-housekeeping-turnover .hht-section-title {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-hotel-housekeeping-turnover .hht-section-count {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--hht-accent);
-  background: var(--hht-accent-tint);
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-.tpl-hotel-housekeeping-turnover .hht-section-body {
-  display: flex;
-  flex-direction: column;
-}
-
-/* ---- inspector queue cards ---- */
-.tpl-hotel-housekeeping-turnover .hht-q {
-  padding: 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.tpl-hotel-housekeeping-turnover .hht-q:last-child {
-  border-bottom: none;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-pos {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--hht-on-accent);
-  background: var(--hht-accent);
-  flex-shrink: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-room {
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-meta {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-vipchip {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--hht-accent);
-  background: var(--hht-accent-tint);
-  border-radius: 5px;
-  padding: 2px 6px;
-  flex-shrink: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.tpl-hotel-housekeeping-turnover .hht-q-actions {
-  display: flex;
-  gap: 8px;
-}
-.tpl-hotel-housekeeping-turnover .hht-btn {
-  min-height: 40px;
-  flex: 1;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  border: var(--border-width) solid var(--color-border);
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.tpl-hotel-housekeeping-turnover .hht-btn.is-pass {
-  background: var(--hht-accent);
-  border-color: transparent;
-  color: var(--hht-on-accent);
-}
-@media (hover: hover) {
-  .tpl-hotel-housekeeping-turnover .hht-btn.is-pass:hover {
-    filter: brightness(1.06);
-  }
-  .tpl-hotel-housekeeping-turnover .hht-btn.is-fail:hover {
-    border-color: var(--hht-ooo-text);
-    color: var(--hht-ooo-text);
-  }
-  .tpl-hotel-housekeeping-turnover .hht-btn.is-reason:hover {
-    border-color: var(--hht-ooo-text);
-    color: var(--hht-ooo-text);
-  }
-}
-.tpl-hotel-housekeeping-turnover .hht-q-reasons {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.tpl-hotel-housekeeping-turnover .hht-q-reasons-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--hht-ooo-text);
-  flex-shrink: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-btn.is-reason {
-  min-height: 40px;
-  font-size: 11px;
-}
-
-/* ---- arrivals ---- */
-.tpl-hotel-housekeeping-turnover .hht-arr {
-  min-height: 48px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  transition: background-color 120ms ease;
-}
-.tpl-hotel-housekeeping-turnover .hht-arr:last-child {
-  border-bottom: none;
-}
-@media (hover: hover) {
-  .tpl-hotel-housekeeping-turnover .hht-arr:hover {
-    background: var(--color-background-muted);
-  }
-}
-.tpl-hotel-housekeeping-turnover .hht-arr.is-focus {
-  background: var(--hht-accent-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-id {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-guest {
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-guest .hht-arr-star {
-  color: var(--hht-accent);
-  display: inline-flex;
-  flex-shrink: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-meta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-state {
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 5px;
-  padding: 2px 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-state.is-ready {
-  color: var(--hht-ready-text);
-  background: var(--hht-ready-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-state.is-dirty {
-  color: var(--hht-dirty-text);
-  background: var(--hht-dirty-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-state.is-cleaning {
-  color: var(--hht-clean-text);
-  background: var(--hht-clean-tint);
-}
-.tpl-hotel-housekeeping-turnover .hht-arr-state.is-inspect {
-  color: var(--hht-accent);
-  background: var(--hht-accent-tint);
-}
-
-/* ---- readiness bar (arrivals section head) ---- */
-.tpl-hotel-housekeeping-turnover .hht-readybar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--color-background-muted);
-  overflow: hidden;
-  margin: 0 12px 10px;
-}
-.tpl-hotel-housekeeping-turnover .hht-readybar-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--hht-ready-text);
-  transition: width 240ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tpl-hotel-housekeeping-turnover .hht-readybar-fill {
-    transition: none;
-  }
-}
-
-/* ---- log ---- */
-.tpl-hotel-housekeeping-turnover .hht-log-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 8px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  font-size: 12px;
-  line-height: 1.4;
-}
-.tpl-hotel-housekeeping-turnover .hht-log-row:last-child {
-  border-bottom: none;
-}
-.tpl-hotel-housekeeping-turnover .hht-log-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-top: 4px;
-  flex-shrink: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-log-dot.is-pass {
-  background: var(--hht-ready-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-log-dot.is-fail {
-  background: var(--hht-ooo-text);
-}
-.tpl-hotel-housekeeping-turnover .hht-log-dot.is-move {
-  background: var(--hht-accent);
-}
-.tpl-hotel-housekeeping-turnover .hht-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 20px 12px;
-  text-align: center;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-.tpl-hotel-housekeeping-turnover .hht-empty-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--hht-ready-text);
-}
-
-/* ---- notice banner (refusals) ---- */
-.tpl-hotel-housekeeping-turnover .hht-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0 0 4px;
-  padding: 10px 12px;
-  border: var(--border-width) solid var(--hht-ooo-text);
-  border-radius: 10px;
-  background: var(--hht-ooo-tint);
-  font-size: 12px;
-  line-height: 1.4;
-}
-.tpl-hotel-housekeeping-turnover .hht-notice-text {
-  flex: 1;
-  min-width: 0;
-}
-.tpl-hotel-housekeeping-turnover .hht-notice-close {
-  width: 40px;
-  height: 40px;
-  margin: -8px -8px -8px 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  color: var(--hht-ooo-text);
-  flex-shrink: 0;
-}
-
-/* ---- responsive: <= 900px re-stack (subtraction + reorder) ---- */
-@media (max-width: 900px) {
-  .tpl-hotel-housekeeping-turnover .hht-body {
-    grid-template-columns: minmax(0, 1fr);
-    overflow-y: auto;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-board {
-    order: 2;
-    overflow: visible;
-    min-height: auto;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-rail {
-    display: contents;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-section.is-queue {
-    order: 1;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-section.is-queue .hht-section-body {
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 8px;
-    padding: 8px;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-section.is-queue .hht-q {
-    flex: 0 0 300px;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: 10px;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-section.is-arrivals {
-    order: 3;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-section.is-log {
-    order: 4;
-  }
-}
-
-/* ---- responsive: <= 560px (390px embed) ---- */
-@media (max-width: 560px) {
-  .tpl-hotel-housekeeping-turnover .hht-brand-sub {
-    display: none;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-stats {
-    margin-left: 0;
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-stat {
-    min-width: 0;
-  }
-  .tpl-hotel-housekeeping-turnover .hht-floor-grid {
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  }
-  .tpl-hotel-housekeeping-turnover .hht-section.is-queue .hht-q {
-    flex-basis: 272px;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — Turndown: a bed with the sheet corner folded back.
-// ---------------------------------------------------------------------------
-
-function BrandMark() {
-  return (
-    <svg
-      width={28}
-      height={28}
-      viewBox="0 0 28 28"
-      role="img"
-      aria-label="Turndown"
-      style={{flexShrink: 0}}>
-      <rect width={28} height={28} rx={8} fill="var(--hht-accent)" />
-      {/* Mattress line + folded sheet triangle. */}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
       <path
-        d="M5.5 18.5v-5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v5"
+        d="M6 20.500V9M6 17.500h16v3M22 17.500v-2.800a2.500 2.500 0 0 0-2.500-2.500H12v5.300"
         fill="none"
-        stroke="var(--hht-on-accent)"
-        strokeWidth={2}
+        stroke="var(--color-on-accent)"
+        strokeWidth="1.900"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <path d="M5.5 18.5h17" stroke="var(--hht-on-accent)" strokeWidth={2} strokeLinecap="round" />
-      {/* The turndown: sheet corner folded into a triangle. */}
-      <path d="M15 11.5h5.5l-5.5 4.6z" fill="var(--hht-on-accent)" />
-      {/* Pillow dot. */}
-      <rect x={7.8} y={13.4} width={4.6} height={2.6} rx={1.3} fill="var(--hht-on-accent)" />
+      <circle cx="9" cy="14" r="1.700" fill="var(--color-on-accent)" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// ROOM TILE — one room; a real <button> whose state IS the affordance.
-// ---------------------------------------------------------------------------
+function StateGlyph({state}: {state: State}) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      role="img"
+      aria-label={WORDS[state]}
+      style={{flexShrink: 0}}>
+      {state === 'ready' && (
+        <>
+          <circle cx="7" cy="7" r="6.500" fill="var(--color-accent)" />
+          <path
+            d="m4.300 7.200 1.900 1.900 3.500-3.900"
+            fill="none"
+            stroke="var(--color-on-accent)"
+            strokeWidth="1.500"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {state === 'check' && (
+        <>
+          <circle
+            cx="7"
+            cy="7"
+            r="5.700"
+            fill="none"
+            stroke="var(--color-accent)"
+            strokeWidth="1.500"
+          />
+          <circle cx="7" cy="7" r="2.500" fill="var(--color-accent)" />
+        </>
+      )}
+      {state === 'cleaning' && (
+        <>
+          <circle
+            cx="7"
+            cy="7"
+            r="5.700"
+            fill="none"
+            stroke="var(--color-accent)"
+            strokeWidth="1.500"
+          />
+          <path d="M7 1.300a5.700 5.700 0 0 1 0 11.400z" fill="var(--color-accent)" />
+        </>
+      )}
+      {state === 'dirty' && (
+        <circle cx="7" cy="7" r="5.700" fill="none" stroke="currentColor" strokeWidth="1.500" />
+      )}
+      {state === 'guest' && (
+        <path
+          d="M7 6.500a2.400 2.400 0 1 0 0-4.800 2.400 2.400 0 0 0 0 4.800zM2.300 12.500c.400-2.500 2.300-3.800 4.700-3.800s4.300 1.300 4.700 3.800z"
+          fill="currentColor"
+        />
+      )}
+      {state === 'broken' && (
+        <path
+          d="M3 3l8 8M11 3l-8 8"
+          stroke="currentColor"
+          strokeWidth="1.700"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+}
 
 interface RoomTileProps {
-  room: Room;
-  arrival: Arrival | undefined;
-  isFocus: boolean;
-  isFlash: boolean;
-  isShake: boolean;
-  onActivate: (room: Room) => void;
+  item: Room;
+  outlook: Outlook;
+  isOn: boolean;
+  isDim: boolean;
+  onOpen: () => void;
 }
 
-function RoomTile({room, arrival, isFocus, isFlash, isShake, onActivate}: RoomTileProps) {
-  const classes = [
-    'hht-tile',
-    `is-${room.state}`,
-    isFocus ? 'is-focus' : '',
-    isFlash ? 'is-flash' : '',
-    isShake ? 'is-shake' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const stateText =
-    room.state === 'cleaning' && room.attendant != null
-      ? firstName(room.attendant)
-      : STATE_META[room.state].tileWord;
-  const actionHint =
-    room.state === 'dirty'
-      ? 'tap to start cleaning'
-      : room.state === 'cleaning'
-        ? 'tap when clean to queue inspection'
-        : room.state === 'inspect'
-          ? 'awaiting inspector verdict'
-          : '';
-  const label = [
-    `Room ${room.number}, ${TYPE_LABELS[room.type]}, ${STATE_META[room.state].label}`,
-    room.state === 'cleaning' && room.attendant != null ? `with ${room.attendant}` : '',
-    room.redo ? 'redo after failed inspection' : '',
-    arrival != null
-      ? `${arrival.isVip ? 'VIP arrival' : 'arrival'} ${arrival.guest} at ${arrival.eta}`
-      : '',
-    actionHint,
-  ]
-    .filter(Boolean)
-    .join(' — ');
-  return (
-    <button type="button" className={classes} aria-label={label} onClick={() => onActivate(room)}>
-      <span className="hht-tile-top">
-        <span className="hht-tile-num">{room.number}</span>
-        <span className="hht-tile-type">{room.type}</span>
-        {arrival?.isVip === true && (
-          <span className="hht-tile-vip" aria-hidden>
-            <Icon icon={StarIcon} size="xsm" color="inherit" />
-          </span>
-        )}
-      </span>
-      <span className="hht-tile-state">{stateText}</span>
-      <span className="hht-tile-chips">
-        {arrival != null && <span className="hht-chip is-arrival">{arrival.etaShort}</span>}
-        {room.redo && <span className="hht-chip is-redo">REDO</span>}
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// INSPECTOR QUEUE CARD — Pass / Fail; Fail expands the reason picker.
-// ---------------------------------------------------------------------------
-
-interface QueueCardProps {
-  position: number;
-  entry: QueueEntry;
-  room: Room;
-  arrival: Arrival | undefined;
-  isFailOpen: boolean;
-  onPass: (roomId: string) => void;
-  onFailOpen: (roomId: string) => void;
-  onFailCommit: (roomId: string, reasonId: string) => void;
-}
-
-function QueueCard({
-  position,
-  entry,
-  room,
-  arrival,
-  isFailOpen,
-  onPass,
-  onFailOpen,
-  onFailCommit,
-}: QueueCardProps) {
-  return (
-    <article className="hht-q" aria-label={`Inspection ${position}: room ${room.number}`}>
-      <div className="hht-q-top">
-        <span className="hht-q-pos" aria-hidden>
-          {position}
-        </span>
-        <span className="hht-q-room">Room {room.number}</span>
-        <span className="hht-q-meta">
-          {TYPE_LABELS[room.type]} · {entry.inspector.split(' ')[0]}
-        </span>
-        {arrival?.isVip === true && (
-          <span className="hht-q-vipchip">
-            <Icon icon={StarIcon} size="xsm" color="inherit" />
-            VIP {arrival.eta}
-          </span>
-        )}
-      </div>
-      <div className="hht-q-sub">
-        Cleaned by {room.attendant ?? '—'}
-        {room.redo ? ' · redo pass' : ''}
-        {arrival != null && !arrival.isVip ? ` · arrival ${arrival.eta}` : ''}
-      </div>
-      {isFailOpen ? (
-        <div className="hht-q-reasons" role="group" aria-label={`Fail reason for room ${room.number}`}>
-          <span className="hht-q-reasons-label">Fail:</span>
-          {FAIL_REASONS.map(reason => (
-            <button
-              key={reason.id}
-              type="button"
-              className="hht-btn is-reason"
-              onClick={() => onFailCommit(room.id, reason.id)}>
-              {reason.label}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="hht-q-actions">
-          <button type="button" className="hht-btn is-pass" onClick={() => onPass(room.id)}>
-            <Icon icon={ClipboardCheckIcon} size="sm" color="inherit" />
-            Pass
-          </button>
-          <button type="button" className="hht-btn is-fail" onClick={() => onFailOpen(room.id)}>
-            <Icon icon={XIcon} size="sm" color="inherit" />
-            Fail…
-          </button>
-        </div>
-      )}
-    </article>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ARRIVAL ROW — the room-state chip live-tracks the tile.
-// ---------------------------------------------------------------------------
-
-interface ArrivalRowProps {
-  arrival: Arrival;
-  room: Room;
-  isFocus: boolean;
-  onToggle: (roomId: string) => void;
-}
-
-function ArrivalRow({arrival, room, isFocus, onToggle}: ArrivalRowProps) {
-  const chipClass =
-    room.state === 'ready'
-      ? 'is-ready'
-      : room.state === 'cleaning'
-        ? 'is-cleaning'
-        : room.state === 'inspect'
-          ? 'is-inspect'
-          : 'is-dirty';
+function RoomTile({item, outlook, isOn, isDim, onOpen}: RoomTileProps) {
+  const isQuiet = item.state === 'guest' || item.state === 'broken';
+  const word = outlook.isTrouble
+    ? outlook.ready === null
+      ? 'Nobody yet'
+      : `${wait(outlook.late)} late`
+    : (item.state === 'cleaning' || item.state === 'dirty') && outlook.person
+      ? `${outlook.person}${item.state === 'cleaning' ? ' is there' : ''}`
+      : WORDS[item.state];
   return (
     <button
       type="button"
-      className={`hht-arr${isFocus ? ' is-focus' : ''}`}
-      aria-pressed={isFocus}
-      aria-label={`${arrival.guest}${arrival.isVip ? ', VIP' : ''}, room ${room.number}, ETA ${arrival.eta}, room is ${STATE_META[room.state].label} — highlight the tile`}
-      onClick={() => onToggle(arrival.roomId)}>
-      <span className="hht-arr-id">
-        <span className="hht-arr-guest">
-          {arrival.isVip && (
-            <span className="hht-arr-star" aria-hidden>
-              <Icon icon={StarIcon} size="xsm" color="inherit" />
-            </span>
-          )}
-          {arrival.guest}
-        </span>
-        <span className="hht-arr-meta">
-          Room {room.number} · {TYPE_LABELS[room.type]} · ETA {arrival.eta}
-        </span>
+      aria-pressed={isOn}
+      aria-label={`Room ${item.number}, ${WORDS[item.state].toLowerCase()}${item.arrives ? `, guest at ${clock(item.arrives)}` : ''}${outlook.isTrouble ? `, ${word}` : ''}`}
+      onClick={onOpen}
+      {...stylex.props(
+        s.room,
+        item.state === 'ready' && s.roomReady,
+        isQuiet && s.roomQuiet,
+        outlook.isTrouble && s.roomLate,
+        isOn && s.roomOn,
+        isDim && s.roomDim,
+      )}>
+      <span {...stylex.props(s.roomTop)}>
+        <span {...stylex.props(s.strong)}>{item.number}</span>
+        <StateGlyph state={item.state} />
       </span>
-      <span className={`hht-arr-state ${chipClass}`}>{STATE_META[room.state].tileWord}</span>
+      <span {...stylex.props(s.roomTime, outlook.isTrouble && s.late)}>
+        {item.arrives ? clock(item.arrives) : '\u00a0'}
+      </span>
+      <span {...stylex.props(s.roomWord, outlook.isTrouble && s.late)}>{word}</span>
     </button>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one state owner; every transition flows through the reducers below.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-export default function HotelHousekeepingTurnoverTemplate() {
-  const [rooms, setRooms] = useState<Room[]>(INITIAL_ROOMS);
-  const [queue, setQueue] = useState<QueueEntry[]>(INITIAL_QUEUE);
-  /** Fixed-rotation pointer for newly started cleans. */
-  const [assignCounter, setAssignCounter] = useState(0);
-  const [focusRoomId, setFocusRoomId] = useState<string | null>(null);
-  /** Room id whose queue card is showing the fail-reason picker. */
-  const [failFor, setFailFor] = useState<string | null>(null);
-  const [flashRoomId, setFlashRoomId] = useState<string | null>(null);
-  const [shakeRoomId, setShakeRoomId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [log, setLog] = useState<LogEntry[]>([]);
-  const [logCounter, setLogCounter] = useState(0);
-  const [announcement, setAnnouncement] = useState('');
+type View = 'all' | 'dirty' | 'check' | 'ready';
 
-  const roomById = useMemo(() => new Map(rooms.map(room => [room.id, room])), [rooms]);
+const TICKS = [760, 780, 840, 900, 960];
+const across = (minutes: number) => ((minutes - NOW) / (END - NOW)) * 100;
 
-  // ---- derived stats (every tile is a derivation, not a caption) ----
-  const leftToTurn = useMemo(() => rooms.filter(isInCycle).length, [rooms]);
-  const inspectCount = useMemo(
-    () => rooms.filter(room => room.state === 'inspect').length,
-    [rooms],
+export default function HotelHousekeepingTurnover() {
+  const isWide = !useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [rooms, setRooms] = useState(START);
+  const [lists, setLists] = useState(START_LISTS);
+  const [ticked, setTicked] = useState<Record<number, string[]>>({
+    405: ['Bed and pillows', 'Bathroom'],
+  });
+  const [openRoom, setOpenRoom] = useState<number | null>(409);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [view, setView] = useState<View>('all');
+
+  const outlook = Object.fromEntries(
+    rooms.map(item => [item.number, outlookOf(item, rooms, lists)]),
   );
-  const arrivalsReady = useMemo(
-    () =>
-      ARRIVALS.filter(arrival => roomById.get(arrival.roomId)?.state === 'ready')
-        .length,
-    [roomById],
-  );
-  const readyPct = Math.round((arrivalsReady / ARRIVALS.length) * 100);
-  const vipArrival = ARRIVALS.find(arrival => arrival.isVip);
-  const vipReady =
-    vipArrival != null && roomById.get(vipArrival.roomId)?.state === 'ready';
+  const troubled = rooms.filter(item => outlook[item.number].isTrouble);
+  const nobody = troubled.filter(item => outlook[item.number].ready === null);
+  const late = troubled.length - nobody.length;
+  const inView = (item: Room, id: View) =>
+    id === 'all' ||
+    (id === 'dirty' ? item.state === 'dirty' || item.state === 'cleaning' : item.state === id);
+  const count = (id: View) => rooms.filter(item => inView(item, id)).length;
+  const selected = rooms.find(item => item.number === openRoom) ?? null;
 
-  const leftByFloor = useMemo(() => {
-    const map = new Map<number, number>();
-    for (const floor of FLOORS) {
-      map.set(floor, 0);
-    }
-    for (const room of rooms) {
-      if (isInCycle(room)) {
-        map.set(room.floor, (map.get(room.floor) ?? 0) + 1);
-      }
-    }
-    return map;
-  }, [rooms]);
-
-  const roomsByFloor = useMemo(() => {
-    const map = new Map<number, Room[]>();
-    for (const floor of FLOORS) {
-      map.set(
-        floor,
-        rooms.filter(room => room.floor === floor),
-      );
-    }
-    return map;
-  }, [rooms]);
-
-  // ---- shared plumbing ----
-  const appendLog = (text: string, tone: LogEntry['tone']) => {
-    setLogCounter(prev => prev + 1);
-    setLog(prev => [{id: `log-${logCounter + 1}`, text, tone}, ...prev]);
+  const open = (number: number | null) => {
+    setOpenRoom(number);
+    setIsSheetOpen(number !== null);
   };
-
-  const patchRoom = (roomId: string, patch: Partial<Room>) => {
-    setRooms(prev =>
-      prev.map(room => (room.id === roomId ? {...room, ...patch} : room)),
+  const change = (number: number, part: Partial<Room>) =>
+    setRooms(all => all.map(item => (item.number === number ? {...item, ...part} : item)));
+  const without = (all: Lists, number: number): Lists => ({
+    Rosa: all.Rosa.filter(each => each !== number),
+    Milan: all.Milan.filter(each => each !== number),
+    Thi: all.Thi.filter(each => each !== number),
+    Adaeze: all.Adaeze.filter(each => each !== number),
+  });
+  const give = (number: number, person: Person | null) =>
+    setLists(all =>
+      person === null
+        ? without(all, number)
+        : {...without(all, number), [person]: [...without(all, number)[person], number]},
     );
-  };
-
-  /** Least-loaded inspector for a newly finished clean; tie → Marisol. */
-  const nextInspector = (currentQueue: QueueEntry[]): string => {
-    const loads = INSPECTORS.map(
-      inspector =>
-        currentQueue.filter(entry => entry.inspector === inspector).length,
-    );
-    return loads[1] < loads[0] ? INSPECTORS[1] : INSPECTORS[0];
-  };
-
-  // ---- the state machine ----
-  const activateRoom = (room: Room) => {
-    setNotice(null);
-    if (room.state === 'dirty') {
-      const attendant = ATTENDANT_ROTATION[assignCounter % ATTENDANT_ROTATION.length];
-      setAssignCounter(prev => prev + 1);
-      patchRoom(room.id, {state: 'cleaning', attendant});
-      appendLog(`Clean started · Room ${room.number} · ${attendant}`, 'move');
-      setAnnouncement(`Room ${room.number}: cleaning started, ${attendant} assigned.`);
-      return;
-    }
-    if (room.state === 'cleaning') {
-      const inspector = nextInspector(queue);
-      setQueue(prev => [...prev, {roomId: room.id, inspector}]);
-      patchRoom(room.id, {state: 'inspect'});
-      appendLog(
-        `Clean finished · Room ${room.number} → ${inspector.split(' ')[0]}'s queue`,
-        'move',
+  /** The room being cleaned stays first, and this one follows it. */
+  const moveUp = (number: number, person: Person) =>
+    setLists(all => {
+      const rest = all[person].filter(each => each !== number);
+      const busy = rest.filter(
+        each => rooms.find(item => item.number === each)!.state === 'cleaning',
       );
-      setAnnouncement(
-        `Room ${room.number} is ready for inspection — queued for ${inspector}.`,
-      );
-      return;
-    }
-    if (room.state === 'inspect') {
-      setAnnouncement(
-        `Room ${room.number} is awaiting its inspector — verdicts happen in the queue.`,
-      );
-      return;
-    }
-    if (room.state === 'ready') {
-      const arrival = ARRIVAL_BY_ROOM.get(room.id);
-      setAnnouncement(
-        arrival != null
-          ? `Room ${room.number} is ready for ${arrival.guest}, ETA ${arrival.eta}.`
-          : `Room ${room.number} is ready — no arrival assigned today.`,
-      );
-      return;
-    }
-    // Refusals: stayover + out of order, each with the exact reason.
-    const reason =
-      room.state === 'occupied'
-        ? `Room ${room.number} is a stayover — no turnover scheduled today.`
-        : `Room ${room.number} is out of order — ${room.oooNote ?? 'engineering hold'}.`;
-    setNotice(reason);
-    setShakeRoomId(room.id);
-    setAnnouncement(reason);
-  };
-
-  const passRoom = (roomId: string) => {
-    const room = roomById.get(roomId);
-    if (room == null) {
-      return;
-    }
-    setQueue(prev => prev.filter(entry => entry.roomId !== roomId));
-    setFailFor(prev => (prev === roomId ? null : prev));
-    patchRoom(roomId, {state: 'ready', redo: false, attendant: null});
-    setFlashRoomId(roomId);
-    setShakeRoomId(null);
-    const arrival = ARRIVAL_BY_ROOM.get(roomId);
-    appendLog(`Passed · Room ${room.number}${arrival != null ? ` · ${arrival.guest}` : ''}`, 'pass');
-    setAnnouncement(
-      arrival != null
-        ? `Room ${room.number} passed inspection — ready for ${arrival.guest} at ${arrival.eta}. Arrivals readiness updated.`
-        : `Room ${room.number} passed inspection and is ready.`,
-    );
-  };
-
-  const failRoom = (roomId: string, reasonId: string) => {
-    const room = roomById.get(roomId);
-    const reason = FAIL_REASONS.find(entry => entry.id === reasonId);
-    if (room == null || reason == null) {
-      return;
-    }
-    setQueue(prev => prev.filter(entry => entry.roomId !== roomId));
-    setFailFor(null);
-    patchRoom(roomId, {state: 'cleaning', redo: true});
-    setShakeRoomId(roomId);
-    setFlashRoomId(null);
-    appendLog(
-      `Failed · Room ${room.number} · ${reason.label} — back to ${room.attendant ?? 'attendant'}`,
-      'fail',
-    );
-    setAnnouncement(
-      `Room ${room.number} failed inspection: ${reason.detail}. Bounced back to ${room.attendant ?? 'the attendant'} as a redo.`,
-    );
-  };
-
-  const toggleRoomFocus = (roomId: string) => {
-    const room = roomById.get(roomId);
-    setFocusRoomId(prev => {
-      const next = prev === roomId ? null : roomId;
-      setAnnouncement(
-        next == null
-          ? 'Cleared the room highlight.'
-          : `Highlighting room ${room?.number ?? roomId} on the floor board.`,
-      );
-      return next;
+      return {...all, [person]: [...busy, number, ...rest.filter(each => !busy.includes(each))]};
     });
-  };
 
-  const handleRootKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (
-      event.key === 'Escape' &&
-      (focusRoomId != null || failFor != null || notice != null)
-    ) {
-      event.stopPropagation();
-      setFocusRoomId(null);
-      setFailFor(null);
-      setNotice(null);
-      setAnnouncement('Cleared highlights and open pickers.');
+  const title =
+    troubled.length === 0
+      ? 'Every guest gets their room on time'
+      : [
+          late > 0 && `${late} ${late === 1 ? 'room' : 'rooms'} will be late`,
+          nobody.length > 0 &&
+            `${nobody.length} ${nobody.length === 1 ? 'has' : 'have'} no cleaner`,
+        ]
+          .filter(Boolean)
+          .join(', ');
+  const left = rooms.filter(item => ['dirty', 'cleaning', 'check'].includes(item.state));
+
+  const steps = (item: Room) => {
+    const view = outlook[item.number];
+    const person = view.person;
+    const isFirst =
+      person !== null &&
+      planOf(lists[person], rooms).filter(
+        stop => rooms.find(each => each.number === stop.number)!.state === 'dirty',
+      )[0]?.number === item.number;
+    if (item.state === 'dirty') {
+      const isBusy =
+        person !== null &&
+        lists[person].some(
+          number => rooms.find(each => each.number === number)!.state === 'cleaning',
+        );
+      return (
+        <>
+          <Selector
+            label="Cleaned by"
+            value={person ?? 'nobody'}
+            onChange={(value: string) =>
+              give(item.number, value === 'nobody' ? null : (value as Person))
+            }
+            options={[
+              {value: 'nobody', label: 'Nobody yet'},
+              ...PEOPLE.map(name => ({value: name as string, label: name as string})),
+            ]}
+          />
+          {person && (
+            <div {...stylex.props(s.buttons)}>
+              {!isFirst && (
+                <Button
+                  label={`Make it ${person}’s next room`}
+                  variant="primary"
+                  icon={<Icon icon={ArrowUpIcon} size="sm" />}
+                  onClick={() => moveUp(item.number, person)}
+                />
+              )}
+              {!isBusy && (
+                <Button
+                  label="Start cleaning"
+                  variant={isFirst ? 'primary' : 'secondary'}
+                  onClick={() => {
+                    moveUp(item.number, person);
+                    change(item.number, {state: 'cleaning'});
+                  }}
+                />
+              )}
+              {isFirst && isBusy && <span {...stylex.props(s.note)}>{person} goes here next.</span>}
+            </div>
+          )}
+        </>
+      );
     }
+    if (item.state === 'cleaning') {
+      return (
+        <div {...stylex.props(s.buttons)}>
+          <Button
+            label="Cleaning is done"
+            variant="primary"
+            onClick={() => {
+              give(item.number, null);
+              change(item.number, {state: 'check', left: 0});
+            }}
+          />
+        </div>
+      );
+    }
+    if (item.state === 'check') {
+      const done = ticked[item.number] ?? [];
+      return (
+        <>
+          <span {...stylex.props(s.strong)} style={{fontSize: 14, lineHeight: '20px'}}>
+            Check before giving it out
+          </span>
+          <div {...stylex.props(s.checks)}>
+            {CHECKS.map(word => (
+              <CheckboxInput
+                key={word}
+                label={word}
+                value={done.includes(word)}
+                onChange={isOn =>
+                  setTicked(all => ({
+                    ...all,
+                    [item.number]: isOn ? [...done, word] : done.filter(each => each !== word),
+                  }))
+                }
+              />
+            ))}
+          </div>
+          <div {...stylex.props(s.buttons)}>
+            <Button
+              label="Room is ready"
+              variant="primary"
+              isDisabled={done.length < CHECKS.length}
+              onClick={() => change(item.number, {state: 'ready'})}
+            />
+            <Button
+              label="Clean again"
+              variant="ghost"
+              onClick={() => {
+                change(item.number, {state: 'dirty', left: 15});
+                setTicked(all => ({...all, [item.number]: []}));
+              }}
+            />
+          </div>
+        </>
+      );
+    }
+    return (
+      <div {...stylex.props(s.buttons)}>
+        <Button
+          label={
+            item.state === 'ready'
+              ? 'Not ready after all'
+              : item.state === 'guest'
+                ? 'Guest has left'
+                : 'It’s fixed'
+          }
+          variant="secondary"
+          onClick={() => {
+            if (item.state === 'ready') {
+              setTicked(all => ({...all, [item.number]: []}));
+              change(item.number, {state: 'check'});
+            } else change(item.number, {state: 'dirty', left: TAKES[item.kind], note: undefined});
+          }}
+        />
+      </div>
+    );
   };
 
-  // ---- render ----
+  const roomPanel = selected && (
+    <section aria-label={`Room ${selected.number}`}>
+      <div {...stylex.props(s.panelTop)}>
+        <div {...stylex.props(s.grow)}>
+          <Heading level={2} xstyle={s.roomTitle}>
+            Room {selected.number}
+          </Heading>
+          <p {...stylex.props(s.para)}>
+            {selected.kind}. {WORDS[selected.state]}
+            {selected.state === 'cleaning' && outlook[selected.number].person
+              ? ` by ${outlook[selected.number].person}`
+              : ''}
+            .
+          </p>
+        </div>
+        {isWide && (
+          <IconButton
+            label="Close room"
+            variant="ghost"
+            icon={<Icon icon={XIcon} size="sm" />}
+            onClick={() => open(null)}
+          />
+        )}
+      </div>
+      <dl aria-live="polite" {...stylex.props(s.facts)}>
+        {selected.arrives !== undefined && (
+          <div {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factWord)}>Next guest</dt>
+            <dd {...stylex.props(s.factValue)}>
+              {selected.guest} at {clock(selected.arrives)}
+            </dd>
+          </div>
+        )}
+        {left.includes(selected) && (
+          <div {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factWord)}>Ready by</dt>
+            <dd {...stylex.props(s.factValue, outlook[selected.number].isTrouble && s.late)}>
+              {outlook[selected.number].ready === null
+                ? 'Nobody is cleaning it yet'
+                : clock(outlook[selected.number].ready!)}
+              {outlook[selected.number].late > 0 &&
+                `, guest waits ${wait(outlook[selected.number].late)}`}
+            </dd>
+          </div>
+        )}
+        {selected.note && (
+          <div {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factWord)}>Note</dt>
+            <dd {...stylex.props(s.factValue)}>{selected.note}</dd>
+          </div>
+        )}
+      </dl>
+      <div {...stylex.props(s.steps)}>{steps(selected)}</div>
+    </section>
+  );
+
+  const arrivals = [...rooms]
+    .filter(item => item.arrives !== undefined)
+    .sort((a, b) => a.arrives! - b.arrives! || a.number - b.number);
+  const arrivalList = (
+    <section {...stylex.props(s.arrivals)}>
+      <Heading level={2} xstyle={s.arrivalsTitle}>
+        Arrivals
+      </Heading>
+      <ul {...stylex.props(s.list)}>
+        {arrivals.map(item => {
+          const view = outlook[item.number];
+          return (
+            <li key={item.number}>
+              <button type="button" onClick={() => open(item.number)} {...stylex.props(s.arrival)}>
+                <span>{clock(item.arrives!)}</span>
+                <span>
+                  {item.guest}
+                  <span {...stylex.props(s.note)}>Room {item.number}</span>
+                </span>
+                <span {...stylex.props(s.note, s.arrivalEnd, view.isTrouble && s.late)}>
+                  {item.state === 'ready'
+                    ? 'Ready'
+                    : view.ready === null
+                      ? 'Nobody yet'
+                      : view.late > 0
+                        ? `${wait(view.late)} late`
+                        : `Ready ${clock(view.ready)}`}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
+  const main = (
+    <div {...stylex.props(s.main)}>
+      <Heading level={2} xstyle={s.title}>
+        {title}
+      </Heading>
+      <p aria-live="polite" {...stylex.props(s.para)}>
+        {left.length} rooms to finish. {rooms.filter(item => item.state === 'ready').length} are
+        ready for guests.
+      </p>
+      {[4, 3, 2].map(floor => {
+        const here = rooms.filter(item => Math.floor(item.number / 100) === floor);
+        const tile = (item: Room) => (
+          <RoomTile
+            key={item.number}
+            item={item}
+            outlook={outlook[item.number]}
+            isOn={item.number === openRoom && (isWide || isSheetOpen)}
+            isDim={!inView(item, view)}
+            onOpen={() => open(item.number)}
+          />
+        );
+        const more = here.filter(item =>
+          ['dirty', 'cleaning', 'check'].includes(item.state),
+        ).length;
+        return (
+          <section key={floor} aria-label={`Floor ${floor}`} {...stylex.props(s.floor)}>
+            <div {...stylex.props(s.floorWord)}>
+              <span {...stylex.props(s.strong)}>Floor {floor}</span>
+              <span {...stylex.props(s.note)}>{more === 0 ? 'Finished' : `${more} to do`}</span>
+            </div>
+            <div>
+              <div {...stylex.props(s.side)}>
+                {here.filter(item => item.number % 2 === 1).map(tile)}
+              </div>
+              <div aria-hidden="true" {...stylex.props(s.hall)} />
+              <div {...stylex.props(s.side)}>
+                {here.filter(item => item.number % 2 === 0).map(tile)}
+              </div>
+            </div>
+          </section>
+        );
+      })}
+
+      <section {...stylex.props(s.afternoon)}>
+        <div {...stylex.props(s.lane)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            Cleaners
+          </Heading>
+          <div {...stylex.props(s.axis)}>
+            {TICKS.map((minutes, i) => (
+              <span
+                key={minutes}
+                {...stylex.props(
+                  s.tick(across(minutes)),
+                  i === 0 && s.tickFirst,
+                  i === TICKS.length - 1 && s.tickLast,
+                )}>
+                {i === 1 && isPhone ? '' : i === 0 ? `Now, ${clock(minutes)}` : clock(minutes)}
+              </span>
+            ))}
+          </div>
+        </div>
+        {PEOPLE.map(person => {
+          const plan = planOf(lists[person], rooms);
+          const free = plan.length === 0 ? NOW : plan[plan.length - 1].to;
+          return (
+            <div key={person} {...stylex.props(s.lane)}>
+              <span {...stylex.props(s.strong)} style={{fontSize: 14, lineHeight: '20px'}}>
+                {person}
+              </span>
+              <div {...stylex.props(s.track)}>
+                {TICKS.map(minutes => (
+                  <span
+                    key={minutes}
+                    aria-hidden="true"
+                    {...stylex.props(s.gridline(across(minutes)))}
+                  />
+                ))}
+                {plan.map(stop => {
+                  const item = rooms.find(each => each.number === stop.number)!;
+                  const from = Math.min(across(stop.from), 100);
+                  const width = Math.max(0, Math.min(across(stop.to), 100) - from);
+                  return (
+                    <button
+                      key={stop.number}
+                      type="button"
+                      aria-label={`${person}, room ${stop.number}, until ${clock(stop.to)}`}
+                      onClick={() => open(stop.number)}
+                      {...stylex.props(
+                        s.stop(from, width),
+                        item.state === 'cleaning' && s.stopNow,
+                        outlook[stop.number].isTrouble && s.stopLate,
+                        stop.number === openRoom && (isWide || isSheetOpen) && s.stopOn,
+                      )}>
+                      {width > (isPhone ? 6.5 : 4) ? stop.number : ''}
+                    </button>
+                  );
+                })}
+                {across(free) < 82 && (
+                  <span {...stylex.props(s.free(across(free)))}>
+                    {free === NOW ? 'Free now' : isPhone ? '' : `Free at ${clock(free)}`}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+
   return (
-    <div className="tpl-hotel-housekeeping-turnover" onKeyDown={handleRootKeyDown}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="hht-head">
-              <div className="hht-brand">
-                <BrandMark />
-                <div>
-                  <h1 className="hht-brand-name">Turndown · {PROPERTY}</h1>
-                  <div className="hht-brand-sub">
-                    Housekeeping turnover · {DATE_LABEL} · {rooms.length} rooms
-                  </div>
-                </div>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  Rooms
+                </Heading>
+                <span {...stylex.props(s.brandNote)}>
+                  Harbor House{!isPhone && ', Friday, July 10'}
+                </span>
               </div>
-              <div className="hht-stats">
-                <div className="hht-stat">
-                  <span className="hht-stat-label">Arrivals today</span>
-                  <span className="hht-stat-value">{ARRIVALS.length}</span>
-                  <span className="hht-stat-sub">
-                    {vipReady ? 'VIP suite ready' : 'VIP suite not ready'}
-                  </span>
-                </div>
-                <div className="hht-stat">
-                  <span className="hht-stat-label">Arrivals ready</span>
-                  <span
-                    className={`hht-stat-value${readyPct === 100 ? ' is-ready' : readyPct < 50 ? ' is-hot' : ' is-accent'}`}>
-                    {readyPct}%
-                  </span>
-                  <span className="hht-stat-sub">
-                    {arrivalsReady} of {ARRIVALS.length} rooms
-                  </span>
-                </div>
-                <div className="hht-stat">
-                  <span className="hht-stat-label">Awaiting inspection</span>
-                  <span className="hht-stat-value is-accent">{inspectCount}</span>
-                  <span className="hht-stat-sub">{queue.length} queued</span>
-                </div>
-                <div className="hht-stat">
-                  <span className="hht-stat-label">Left to turn</span>
-                  <span
-                    className={`hht-stat-value${leftToTurn === 0 ? ' is-ready' : ''}`}>
-                    {leftToTurn}
-                  </span>
-                  <span className="hht-stat-sub">dirty · cleaning · inspect</span>
-                </div>
-              </div>
+              <SegmentedControl
+                label="Show"
+                value={view}
+                onChange={value => setView(value as View)}>
+                <SegmentedControlItem value="all" label="All" />
+                <SegmentedControlItem
+                  value="dirty"
+                  label={`${isPhone ? 'Clean' : 'To clean'} ${count('dirty')}`}
+                />
+                <SegmentedControlItem
+                  value="check"
+                  label={`${isPhone ? 'Check' : 'To check'} ${count('check')}`}
+                />
+                <SegmentedControlItem value="ready" label={`Ready ${count('ready')}`} />
+              </SegmentedControl>
             </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0} role="main" label="Housekeeping turnover board">
-            <div aria-live="polite" className="hht-vh">
-              {announcement}
-            </div>
-            <div className="hht-body">
-              {/* ---- floor board ---- */}
-              <div
-                className="hht-board"
-                role="region"
-                aria-label="Floor board — room status tiles">
-                {notice != null && (
-                  <div className="hht-notice" role="status">
-                    <Icon icon={WrenchIcon} size="sm" color="inherit" />
-                    <span className="hht-notice-text">{notice}</span>
-                    <button
-                      type="button"
-                      className="hht-notice-close"
-                      aria-label="Dismiss notice"
-                      onClick={() => setNotice(null)}>
-                      <Icon icon={XIcon} size="sm" color="inherit" />
-                    </button>
-                  </div>
-                )}
-                {FLOORS.map(floor => {
-                  const floorRooms = roomsByFloor.get(floor) ?? [];
-                  const left = leftByFloor.get(floor) ?? 0;
-                  return (
-                    <section key={floor} className="hht-floor" aria-label={`Floor ${floor}`}>
-                      <div className="hht-floor-head">
-                        <Icon icon={BedDoubleIcon} size="sm" color="secondary" />
-                        <h2 className="hht-floor-title">Floor {floor}</h2>
-                        {floor === 4 && <span className="hht-floor-note">VIP floor</span>}
-                        <span className={`hht-floor-left${left === 0 ? ' is-done' : ''}`}>
-                          {left === 0 ? 'All turned' : `${left} to turn`}
-                        </span>
-                      </div>
-                      <div className="hht-floor-grid">
-                        {floorRooms.map(room => (
-                          <RoomTile
-                            key={room.id}
-                            room={room}
-                            arrival={ARRIVAL_BY_ROOM.get(room.id)}
-                            isFocus={focusRoomId === room.id}
-                            isFlash={flashRoomId === room.id}
-                            isShake={shakeRoomId === room.id}
-                            onActivate={activateRoom}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })}
+          <LayoutContent padding={0} role="main" label="Rooms">
+            {main}
+            {!isWide && (
+              <div style={{paddingInline: isPhone ? 12 : 28, paddingBlockEnd: 24}}>
+                <div {...stylex.props(s.panel)}>{arrivalList}</div>
               </div>
-
-              {/* ---- rail: inspector queue · arrivals · log ---- */}
-              <div className="hht-rail">
-                <section className="hht-section is-queue" aria-label="Inspector queue">
-                  <div className="hht-section-head">
-                    <Icon icon={ClipboardCheckIcon} size="sm" color="secondary" />
-                    <h2 className="hht-section-title">Inspector queue</h2>
-                    <span className="hht-section-count">{queue.length}</span>
-                  </div>
-                  <div className="hht-section-body">
-                    {queue.length === 0 ? (
-                      <div className="hht-empty">
-                        <Icon icon={SparklesIcon} size="md" color="secondary" />
-                        <span className="hht-empty-title">Queue clear</span>
-                        <span>
-                          Finished cleans land here for a Pass / Fail verdict.
-                        </span>
-                      </div>
-                    ) : (
-                      queue.map((entry, index) => {
-                        const room = roomById.get(entry.roomId);
-                        if (room == null) {
-                          return null;
-                        }
-                        return (
-                          <QueueCard
-                            key={entry.roomId}
-                            position={index + 1}
-                            entry={entry}
-                            room={room}
-                            arrival={ARRIVAL_BY_ROOM.get(entry.roomId)}
-                            isFailOpen={failFor === entry.roomId}
-                            onPass={passRoom}
-                            onFailOpen={roomId =>
-                              setFailFor(prev => (prev === roomId ? null : roomId))
-                            }
-                            onFailCommit={failRoom}
-                          />
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
-
-                <section
-                  className="hht-section is-arrivals"
-                  aria-label="Today's arrivals">
-                  <div className="hht-section-head">
-                    <Icon icon={ConciergeBellIcon} size="sm" color="secondary" />
-                    <h2 className="hht-section-title">Arrivals · {readyPct}% ready</h2>
-                    <span className="hht-section-count">
-                      {arrivalsReady}/{ARRIVALS.length}
-                    </span>
-                  </div>
-                  <div
-                    className="hht-readybar"
-                    role="progressbar"
-                    aria-label="Arrivals readiness"
-                    aria-valuenow={readyPct}
-                    aria-valuemin={0}
-                    aria-valuemax={100}>
-                    <div className="hht-readybar-fill" style={{width: `${readyPct}%`}} />
-                  </div>
-                  <div className="hht-section-body">
-                    {ARRIVALS.map(arrival => {
-                      const room = roomById.get(arrival.roomId);
-                      if (room == null) {
-                        return null;
-                      }
-                      return (
-                        <ArrivalRow
-                          key={arrival.id}
-                          arrival={arrival}
-                          room={room}
-                          isFocus={focusRoomId === arrival.roomId}
-                          onToggle={toggleRoomFocus}
-                        />
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="hht-section is-log" aria-label="Housekeeping log">
-                  <div className="hht-section-head">
-                    <Icon icon={ClipboardListIcon} size="sm" color="secondary" />
-                    <h2 className="hht-section-title">Housekeeping log</h2>
-                    <span className="hht-section-count">{log.length}</span>
-                  </div>
-                  <div className="hht-section-body">
-                    {log.length === 0 ? (
-                      <div className="hht-empty">
-                        <span>
-                          Cleans, verdicts, and redos land here as an audit trail.
-                        </span>
-                      </div>
-                    ) : (
-                      log.map(entry => (
-                        <div key={entry.id} className="hht-log-row">
-                          <span className={`hht-log-dot is-${entry.tone}`} aria-hidden />
-                          <span>{entry.text}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </section>
-              </div>
-            </div>
+            )}
           </LayoutContent>
         }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={360} padding={0} label="Room and arrivals">
+              <div {...stylex.props(s.panel)}>
+                {roomPanel}
+                {arrivalList}
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
       />
+      {!isWide && (
+        <BottomSheet
+          isOpen={isSheetOpen && selected !== null}
+          onOpenChange={setIsSheetOpen}
+          label={selected ? `Room ${selected.number}` : 'Room'}
+          padding={4}>
+          {roomPanel}
+        </BottomSheet>
+      )}
     </div>
   );
 }

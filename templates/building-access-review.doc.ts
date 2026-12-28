@@ -4,9 +4,20 @@ const template = {
   type: 'page',
   name: 'Building Access Review',
   description:
-    'Doorward quarterly badge-review console: a manager attestation queue with per-person badge-group chips that flip keep/revoke, an orphaned-access detector with severity spines and dormancy meters, and a 304px revocation batch tray. Queuing findings from either surface re-derives the coverage ring, orphan count, and batch rollup; executing the batch stamps a new entry into the audit log and strikes revoked chips back in the queue.',
+    'Quarterly badge review for one building. Four floors shown as small slabs lead to an SVG floor plan with walls, doors and readers, where every room carries the number of badges still to decide; the 620px end panel lists the badges that open the chosen room with 13 weeks of use, longest unused first, and a Keep or Remove choice each. Unused badges can be selected and decided together with undo, a list under the plan removes every badge of someone who left or moved in one press, and Finish lists exactly what stops working. Below 1180px plan and badges share one column. Choose over it-access-requests when the access is to rooms and doors, not to software.',
   category: 'Security - Building Access Review',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'LayoutPanel'],
+  componentsUsed: [
+    'Avatar',
+    'Button',
+    'CheckboxInput',
+    'Dialog',
+    'EmptyState',
+    'Heading',
+    'Icon',
+    'Layout',
+    'SegmentedControl',
+    'TextInput',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;

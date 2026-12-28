@@ -3,1730 +3,1271 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Retainer governance picture for
- *   Nortech Home on a FIXED demo "today" of Wed Jul 15 2026. Nine retention
- *   scopes in four groups, three legal holds, six July purge windows, and
- *   four purge-exception requests (three pending + one pre-denied).
- *   Hand-checked ledger at first render:
- *     Records governed: 1,284,300 + 862,110 + 214,800 + 18,240 + 96,500 +
- *       9,412,000 + 122,400 + 402,300 + 8,050 = 12,420,700.
- *     Past retention (overdue): 41,200 + 96,400 + 58,300 + 1,120 + 0 +
- *       388,000 + 9,850 + 12,700 + 0 = 607,570.
- *     Blocked by holds (records-at-risk): chat 96,400 + calls 58,300 +
- *       crash 9,850 + invoices 12,700 = 177,250 — approvals subtract in
- *       exception order: 177,250 → 80,850 (EX-341) → 22,550 (EX-342) →
- *       12,700 (EX-347); fin-inv stays held (EX-338 was denied Jul 9).
- *     Window W-2609 (Jul 18, chat+calls) eligible when clear: 96,400 +
- *       58,300 = 154,700; W-2611 (Jul 25) eligible: 388,000 + 1,120 =
- *       389,120. Completed runs cross-check the tree: W-2607 purged 4,180
- *       so emp-payroll overdue is 0; W-2608 purged 38,600 of cd-tickets
- *       with 41,200 re-queued to Aug 8 (the row's remaining overdue).
- *     Next CLEAR window: Jul 25 at first render (Jul 18 and Jul 22 are
- *       hold-blocked, Jul 31 stays blocked after the EX-338 denial); the
- *       stat flips to Jul 18 the moment BOTH LH-011 releases are approved.
- *     Calendar geometry: Jul 1 2026 is a Wednesday ⇒ Sun-start grid with 3
- *       leading blanks, 31 days, 1 trailing blank (5 rows × 7).
- *   No clock reads, no randomness, no timers, no network assets; the decision
- *   log clock is a frozen 15:04 start advanced +3 min per session decision.
- * @output Retainer — Data Retention Policy Center: a records-governance
- *   console. A 56px brand header (strapped-archive mark, tenant title,
- *   pending-exception chip) over a 44px derived stat strip (records
- *   governed · past retention · blocked by holds · next clear window), then
- *   a three-region body: left, a 288px policy scope tree (rule, record
- *   count, overdue count, legal-hold gavel badges) above the legal-hold
- *   ledger; center, the July 2026 purge-window calendar — day cells carry
- *   window pills whose overlay badge counts ACTIVE holds — over a detail
- *   bar for the selected window or scope; right, a 316px purge-exception
- *   queue with approve/deny actions and a decision log. Signature move:
- *   Approve a purge exception → the scope's gavel badge lifts to a green
- *   "released" chip in the tree, the calendar window's hold badge
- *   decrements (and the cell unblocks at zero), records-at-risk and the
- *   next-clear-window stat re-derive, the hold ledger's release tally
- *   moves, and the decision logs with snapshot-exact Undo — one render, no
- *   confirms, no timers.
- * @position Page template; emitted by `astryx template data-retention-policy-center`
+ * Retention Policy Center: how long each kind of record is kept, and what the
+ * next deletion will remove.
  *
- * Frame: root 100dvh div > Layout height="fill". LayoutHeader (brand +
- *   pending chip) | content column: stat strip 44 → body grid
- *   [288px | minmax(0,1fr) | 316px] (hand-rolled grid so the media query
- *   can restack it — the DS grid would inline the track list). Each body
- *   column scrolls independently; the center column stacks calendar over
- *   the detail bar (min 112, flex-shrink 0).
+ * Frame: LayoutHeader (mark, view, next deletion) | LayoutContent: every kind
+ * of record as a bar on one time axis, from 30 days to 10 years | LayoutPanel
+ * end 480: the chosen record by age, with the limit as a line through it.
+ *
+ * Moving the limit shows its price before it is saved: records past the line
+ * turn red and are counted, records under a legal hold stay hatched and are
+ * counted apart. The bar on the axis follows. Tax and labor law set a shortest
+ * time that can't be saved below. Holds are released from their own view, and
+ * the dialog says how many records that sets free.
+ *
  * Responsive contract:
- * - Default desktop (~1045px demo stage, no media query needed): 288 +
- *   316 rails leave ≈440px for the calendar — 7 columns at ≈58px cells,
- *   which the 64px-min rows are designed around. Nothing squeezes.
- * - <=900px: the grid restacks to one column (tree → calendar → detail →
- *   exceptions) and the page scrolls as a whole; inner scrollers release
- *   their max-heights.
- * - <=600px (390px embed): day cells drop their window id text and keep
- *   only the status glyph + badge (subtraction, not squeeze); exception
- *   card actions wrap; every interactive row/cell keeps a >=40px hit
- *   target (tree rows are 40, cells 64, buttons 40).
- * Container policy: dense governance console — rows, rails, a calendar
- *   grid, and one detail bar; no Cards. Tree scope rows, calendar window
- *   cells, and hold rows are real <button>s (aria-pressed marks the
- *   selection). All numerals tabular.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Retainer
- *   umber): light-dark(#92400E, #E5A54B) — #92400E on #FFFFFF ≈ 6.3:1,
- *   #E5A54B on #1C1C1E ≈ 8.0:1 — used for the mark, today's ring,
- *   scheduled-clear window pills, and selection accents. State pairs with
- *   math at the declaration: legal-hold red light-dark(#B91C1C, #F87171)
- *   (≈5.9:1 / ≈7.2:1), released/clear green light-dark(#15803D, #4ADE80)
- *   (≈5.0:1 / ≈9.6:1). Tints are sub-16% alpha washes under text that
- *   keeps its own contrast.
- * Density grid (repeated verbatim in the CSS): header 56 · stat strip 44 ·
- *   left rail 288 · tree rows 40 · group headers 32 · hold rows 56 ·
- *   weekday row 24 · day cells 64 min · window detail bar min 112 · right
- *   rail 316 · action buttons 40 · badges 18 · 16px page gutters · 12px
- *   pane gaps · focus ring 2px.
- * Fixture policy: one state owner — a decisions map (exceptionId →
- *   approved/denied) plus its ordered session log — drives EVERYTHING
- *   derived: per-scope hold status, window blocked counts, records-at-risk,
- *   the next-clear-window stat, hold-ledger tallies, queue membership, and
- *   the log itself. Undo deletes the latest decision and every surface
- *   re-derives in the same render.
+ * - >=1100px: axis and record side by side.
+ * - <1100px: the axis fills the page, a record opens in an end Drawer.
+ * - <=640px: names sit above their bars and only three ticks are named.
+ *
+ * Container policy: rows with hairlines, no cards.
+ *
+ * Color policy: tokens plus one plum for "kept". Red means it will be deleted,
+ * and hatching always means held.
+ *
+ * Fixture policy: fixed on October 14, 2026. Counts are summed from the ages.
  */
 
-import {useState} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  ArchiveIcon,
-  CalendarDaysIcon,
-  CheckCircle2Icon,
-  DatabaseIcon,
-  GavelIcon,
-  HistoryIcon,
-  ScaleIcon,
-  Trash2Icon,
-  Undo2Icon,
-  XCircleIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Button} from '@astryxdesign/core/Button';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
+import {LockIcon, PauseIcon, PlayIcon, PlusIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. Chrome is token-pure; these are product semantics only.
-// ---------------------------------------------------------------------------
+// ============= RECORDS =============
 
-const SCOPE = 'tpl-data-retention-policy-center';
+type RecordId =
+  | 'recordings'
+  | 'chats'
+  | 'accounts'
+  | 'invoices'
+  | 'payroll'
+  | 'applicants'
+  | 'email'
+  | 'logins'
+  | 'video'
+  | 'crashes';
 
-// THE quarantined Retainer brand umber. #92400E on #FFFFFF ≈ 6.3:1 (passes
-// 4.5:1 for the 11–13px pill text it colors); #E5A54B on a ~#1C1C1E dark
-// surface ≈ 8.0:1. Also today's ring and scheduled-clear window pills.
-const BRAND = 'light-dark(#92400E, #E5A54B)';
-// Text/glyph ON a solid brand fill (selected window pill): #FFFFFF on
-// #92400E ≈ 6.3:1; #2A1B04 on #E5A54B ≈ 7.4:1 (white on #E5A54B fails ~1.9:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #2A1B04)';
-// Brand wash: 10% / 14% alpha surface nudge; text on it keeps its own pair.
-const BRAND_TINT = 'light-dark(rgba(146, 64, 14, 0.10), rgba(229, 165, 75, 0.14))';
-// Legal-hold red: #B91C1C on #FFFFFF ≈ 5.9:1; #F87171 on #1C1C1E ≈ 7.2:1.
-const HOLD = 'light-dark(#B91C1C, #F87171)';
-const HOLD_TINT = 'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.14))';
-// Released / clear green: #15803D on #FFFFFF ≈ 5.0:1; #4ADE80 on #1C1C1E ≈ 9.6:1.
-const CLEAR = 'light-dark(#15803D, #4ADE80)';
-const CLEAR_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-// ---------------------------------------------------------------------------
-// FIXTURES — Nortech Home records governance, frozen at Wed Jul 15 2026.
-// Every aggregate in the header ledger re-derives live from these rows.
-// ---------------------------------------------------------------------------
-
-type ScopeId =
-  | 'cd-tickets'
-  | 'cd-chat'
-  | 'cd-calls'
-  | 'emp-hr'
-  | 'emp-payroll'
-  | 'tel-events'
-  | 'tel-crash'
-  | 'fin-inv'
-  | 'fin-tax';
-
-type HoldId = 'lh-011' | 'lh-003' | 'lh-019';
-
-interface RetentionScope {
-  id: ScopeId;
+interface RecordKind {
+  id: RecordId;
   name: string;
-  rule: string;
-  records: number;
-  /** Records past their retention deadline right now. */
-  overdue: number;
-  holdId?: HoldId;
+  group: 'Customers' | 'Staff' | 'Systems';
+  where: string;
+  why: string;
+  /** Limits that can be chosen, in days. A month is 30 days. */
+  stops: number[];
+  limit: number;
+  law?: {days: number; reason: string};
+  /** Days covered by one bar of the age chart. */
+  step: number;
+  bars: number;
+  /** Records in the newest bar. */
+  newest: number;
+  /** Kilobytes per record. */
+  size: number;
 }
 
-interface ScopeGroup {
+const RECORDS: RecordKind[] = [
+  {
+    id: 'recordings',
+    name: 'Call recordings',
+    group: 'Customers',
+    where: 'Phone system',
+    why: 'Coaching and disputes. Most disputes arrive within six weeks.',
+    stops: [30, 60, 90, 120, 180],
+    limit: 90,
+    step: 5,
+    bars: 48,
+    newest: 5900,
+    size: 4100,
+  },
+  {
+    id: 'chats',
+    name: 'Support chats',
+    group: 'Customers',
+    where: 'Help desk',
+    why: 'Agents look back about a year when a customer returns.',
+    stops: [180, 360, 540, 720, 1080, 1440],
+    limit: 720,
+    step: 30,
+    bars: 54,
+    newest: 21400,
+    size: 46,
+  },
+  {
+    id: 'accounts',
+    name: 'Closed accounts',
+    group: 'Customers',
+    where: 'Customer database',
+    why: 'Time for someone to change their mind and come back.',
+    stops: [30, 60, 90],
+    limit: 30,
+    step: 3,
+    bars: 36,
+    newest: 310,
+    size: 180,
+  },
+  {
+    id: 'invoices',
+    name: 'Invoices',
+    group: 'Customers',
+    where: 'Billing',
+    why: 'Needed for tax audits.',
+    stops: [1800, 2520, 3600],
+    limit: 2520,
+    law: {days: 2520, reason: 'Tax law asks for at least 7 years.'},
+    step: 90,
+    bars: 42,
+    newest: 38200,
+    size: 85,
+  },
+  {
+    id: 'payroll',
+    name: 'Payroll',
+    group: 'Staff',
+    where: 'Payroll provider',
+    why: 'Kept one year longer than labor law asks for.',
+    stops: [1800, 2160, 2520, 3600],
+    limit: 2520,
+    law: {days: 2160, reason: 'Labor law asks for at least 6 years.'},
+    step: 90,
+    bars: 42,
+    newest: 2900,
+    size: 60,
+  },
+  {
+    id: 'applicants',
+    name: 'Job applicants',
+    group: 'Staff',
+    where: 'Hiring tool',
+    why: 'So recruiters can get back to people from last year.',
+    stops: [180, 360, 540, 720],
+    limit: 360,
+    step: 30,
+    bars: 30,
+    newest: 640,
+    size: 720,
+  },
+  {
+    id: 'email',
+    name: 'Staff email',
+    group: 'Staff',
+    where: 'Mail archive',
+    why: 'Covers most contract questions.',
+    stops: [360, 720, 1080, 1800, 2520],
+    limit: 1080,
+    step: 60,
+    bars: 48,
+    newest: 184000,
+    size: 92,
+  },
+  {
+    id: 'logins',
+    name: 'Login history',
+    group: 'Systems',
+    where: 'Identity logs',
+    why: 'Security looks back one year after an incident.',
+    stops: [90, 180, 360, 720],
+    limit: 360,
+    step: 15,
+    bars: 48,
+    newest: 96000,
+    size: 1.4,
+  },
+  {
+    id: 'video',
+    name: 'Door camera video',
+    group: 'Systems',
+    where: 'Building cameras',
+    why: 'Reviewed only after an incident.',
+    stops: [30, 60, 90],
+    limit: 30,
+    step: 3,
+    bars: 36,
+    newest: 720,
+    size: 64000,
+  },
+  {
+    id: 'crashes',
+    name: 'Crash reports',
+    group: 'Systems',
+    where: 'App telemetry',
+    why: 'Two releases back is enough to find a bug.',
+    stops: [30, 60, 90, 180],
+    limit: 90,
+    step: 5,
+    bars: 48,
+    newest: 7200,
+    size: 310,
+  },
+];
+
+const GROUPS = ['Customers', 'Staff', 'Systems'] as const;
+
+interface Hold {
   id: string;
-  label: string;
-  scopes: RetentionScope[];
+  name: string;
+  note: string;
+  since: string;
+  /** Share of each kind of record the hold covers. */
+  covers: Partial<Record<RecordId, number>>;
 }
 
-const SCOPE_GROUPS: ScopeGroup[] = [
+const HOLDS: Hold[] = [
   {
-    id: 'grp-customer',
-    label: 'Customer data',
-    scopes: [
-      {
-        id: 'cd-tickets',
-        name: 'Support tickets',
-        rule: '3y after close',
-        records: 1_284_300,
-        overdue: 41_200,
-      },
-      {
-        id: 'cd-chat',
-        name: 'Chat transcripts',
-        rule: '18m after session',
-        records: 862_110,
-        overdue: 96_400,
-        holdId: 'lh-011',
-      },
-      {
-        id: 'cd-calls',
-        name: 'Call recordings',
-        rule: '12m after call',
-        records: 214_800,
-        overdue: 58_300,
-        holdId: 'lh-011',
-      },
-    ],
+    id: 'northwind',
+    name: 'Northwind contract dispute',
+    note: 'Every message with a Northwind address.',
+    since: 'March 3, 2025',
+    covers: {chats: 0.12, email: 0.17},
   },
   {
-    id: 'grp-employee',
-    label: 'Employee data',
-    scopes: [
-      {
-        id: 'emp-hr',
-        name: 'HR case files',
-        rule: '7y after separation',
-        records: 18_240,
-        overdue: 1_120,
-      },
-      {
-        id: 'emp-payroll',
-        name: 'Payroll stubs',
-        rule: '7y after issue',
-        records: 96_500,
-        overdue: 0,
-      },
-    ],
+    id: 'regulator',
+    name: 'Payment regulator inquiry',
+    note: 'Calls and invoices about refunds.',
+    since: 'May 19, 2026',
+    covers: {recordings: 0.21, invoices: 0.09},
   },
   {
-    id: 'grp-telemetry',
-    label: 'Product telemetry',
-    scopes: [
-      {
-        id: 'tel-events',
-        name: 'Event logs',
-        rule: '13m rolling',
-        records: 9_412_000,
-        overdue: 388_000,
-      },
-      {
-        id: 'tel-crash',
-        name: 'Crash dumps',
-        rule: '6m rolling',
-        records: 122_400,
-        overdue: 9_850,
-        holdId: 'lh-019',
-      },
-    ],
-  },
-  {
-    id: 'grp-financial',
-    label: 'Financial',
-    scopes: [
-      {
-        id: 'fin-inv',
-        name: 'Invoices',
-        rule: '10y after issue',
-        records: 402_300,
-        overdue: 12_700,
-        holdId: 'lh-003',
-      },
-      {
-        id: 'fin-tax',
-        name: 'Tax filings',
-        rule: 'permanent',
-        records: 8_050,
-        overdue: 0,
-      },
-    ],
+    id: 'wages',
+    name: 'Overtime claim',
+    note: 'Warehouse staff in Tacoma.',
+    since: 'August 7, 2026',
+    covers: {payroll: 0.14},
   },
 ];
 
-const ALL_SCOPES: RetentionScope[] = SCOPE_GROUPS.flatMap(
-  group => group.scopes,
-);
+interface Policy {
+  limit: number;
+  holds: string[];
+}
+type Policies = Record<RecordId, Policy>;
 
-interface LegalHold {
-  id: HoldId;
-  ref: string;
-  shortRef: string;
-  matter: string;
-  custodian: string;
-  scopeIds: ScopeId[];
+const START = Object.fromEntries(
+  RECORDS.map(record => [
+    record.id,
+    {limit: record.limit, holds: HOLDS.filter(hold => hold.covers[record.id]).map(hold => hold.id)},
+  ]),
+) as Policies;
+
+function heldShare(record: RecordKind, holds: string[]): number {
+  return Math.min(
+    0.9,
+    holds.reduce(
+      (sum, id) => sum + (HOLDS.find(hold => hold.id === id)?.covers[record.id] ?? 0.08),
+      0,
+    ),
+  );
 }
 
-// The 50-char Delgado matter line is the deliberate truncation stress row.
-const HOLDS: LegalHold[] = [
-  {
-    id: 'lh-011',
-    ref: 'LH-2024-011',
-    shortRef: 'LH-011',
-    matter: 'Delgado v. Nortech Ltd. — N.D. Cal. 3:24-cv-04412',
-    custodian: 'Meyer & Bloch LLP',
-    scopeIds: ['cd-chat', 'cd-calls'],
-  },
-  {
-    id: 'lh-003',
-    ref: 'LH-2025-003',
-    shortRef: 'LH-003',
-    matter: 'FY23 state tax audit — Franchise Tax Board',
-    custodian: 'Internal tax counsel',
-    scopeIds: ['fin-inv'],
-  },
-  {
-    id: 'lh-019',
-    ref: 'LH-2026-019',
-    shortRef: 'LH-019',
-    matter: 'Crashloop incident review (eng litigation hold)',
-    custodian: 'Meyer & Bloch LLP',
-    scopeIds: ['tel-crash'],
-  },
-];
-
-interface PurgeException {
-  id: string;
-  holdId: HoldId;
-  scopeId: ScopeId;
-  /** Held-overdue records this release would unblock. */
-  records: number;
-  requestedBy: string;
-  requestedOn: string;
-  basis: string;
+interface AgeBar {
+  age: number;
+  free: number;
+  held: number;
 }
 
-const PENDING_EXCEPTIONS: PurgeException[] = [
-  {
-    id: 'EX-341',
-    holdId: 'lh-011',
-    scopeId: 'cd-chat',
-    records: 96_400,
-    requestedBy: 'A. Okafor · Legal Ops',
-    requestedOn: 'Jul 13',
-    basis:
-      'Stipulated order (Dkt. 84) narrows discovery to post-2023 sessions; transcripts past retention fall outside the preserved class.',
-  },
-  {
-    id: 'EX-342',
-    holdId: 'lh-011',
-    scopeId: 'cd-calls',
-    records: 58_300,
-    requestedBy: 'A. Okafor · Legal Ops',
-    requestedOn: 'Jul 14',
-    basis:
-      'Outside-counsel memo M-2216 extends the Dkt. 84 carve-out to call recordings; audio past the 12m rule is releasable.',
-  },
-  {
-    id: 'EX-347',
-    holdId: 'lh-019',
-    scopeId: 'tel-crash',
-    records: 9_850,
-    requestedBy: 'D. Reyes · SRE governance',
-    requestedOn: 'Jul 12',
-    basis:
-      'Incident review closed Jul 10; counsel drafted the release — no claim was filed within the notice period.',
-  },
-];
-
-/** Pre-session decision — shown in the log, not undoable in this session. */
-const RESOLVED_FIXTURE = {
-  id: 'EX-338',
-  holdRef: 'LH-2025-003',
-  scopeName: 'Invoices',
-  records: 12_700,
-  verdict: 'denied' as const,
-  decidedOn: 'Jul 9',
-  decidedBy: 'R. Whitfield · Deputy GC',
-  reason: 'Audit fieldwork extended to Sep 30 — hold must stand.',
-};
-
-interface PurgeWindow {
-  id: string;
-  /** Day of July 2026 (1–31). */
-  day: number;
-  scopeIds: ScopeId[];
-  kind: 'completed' | 'scheduled';
-  purged?: number;
-  note?: string;
+/**
+ * Records by age. Past the limit in force, only what a hold ever covered is
+ * left, plus the one bar that has just crossed the line.
+ */
+function agesOf(record: RecordKind, holds: string[]): AgeBar[] {
+  const everHeld = heldShare(
+    record,
+    HOLDS.filter(hold => hold.covers[record.id]).map(hold => hold.id),
+  );
+  const nowHeld = heldShare(record, holds);
+  return Array.from({length: record.bars}, (_, i) => {
+    const age = i * record.step;
+    const wave = Math.sin(i * 12.9 + record.name.length * 7.7) * 43758.5;
+    const bump = wave - Math.floor(wave);
+    const all = record.newest * (1 - (0.45 * i) / record.bars) * (0.84 + bump * 0.28);
+    const isPast = age > record.limit;
+    const left = isPast ? all * Math.max(everHeld, nowHeld) : all;
+    const held = all * nowHeld;
+    return {age, held, free: Math.max(0, left - held)};
+  });
 }
 
-const WINDOWS: PurgeWindow[] = [
-  {
-    id: 'W-2607',
-    day: 3,
-    scopeIds: ['emp-payroll'],
-    kind: 'completed',
-    purged: 4_180,
-  },
-  {
-    id: 'W-2608',
-    day: 11,
-    scopeIds: ['cd-tickets'],
-    kind: 'completed',
-    purged: 38_600,
-    note: '41,200 re-queued to Aug 8',
-  },
-  {id: 'W-2609', day: 18, scopeIds: ['cd-chat', 'cd-calls'], kind: 'scheduled'},
-  {id: 'W-2610', day: 22, scopeIds: ['tel-crash'], kind: 'scheduled'},
-  {
-    id: 'W-2611',
-    day: 25,
-    scopeIds: ['tel-events', 'emp-hr'],
-    kind: 'scheduled',
-  },
-  {
-    id: 'W-2612',
-    day: 31,
-    scopeIds: ['fin-inv'],
-    kind: 'scheduled',
-    note: 'EX-338 denied Jul 9 — remains blocked',
-  },
-];
-
-// July 2026: Jul 1 is a Wednesday ⇒ Sun-start grid has 3 leading blanks,
-// 31 days, 1 trailing blank (5 rows × 7). Fixed demo "today" is Jul 15.
-const TODAY_DAY = 15;
-const LEADING_BLANKS = 3;
-const DAYS_IN_MONTH = 31;
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-// Frozen session clock for the decision log: 15:04 start, +3 min per
-// session decision. Pure arithmetic — never a clock read.
-const SESSION_CLOCK_START_MIN = 15 * 60 + 4;
-const SESSION_CLOCK_STEP_MIN = 3;
-
-// ---------------------------------------------------------------------------
-// DERIVATION HELPERS — every displayed aggregate re-derives from the row set
-// plus the decisions map, so no surface can drift from the fixtures.
-// ---------------------------------------------------------------------------
-
-type Verdict = 'approved' | 'denied';
-type Decisions = Record<string, Verdict | undefined>;
-
-type ScopeHoldState =
-  | {kind: 'none'}
-  | {kind: 'held'; hold: LegalHold}
-  | {kind: 'released'; hold: LegalHold; exceptionId: string};
-
-function scopeOf(id: ScopeId): RetentionScope {
-  return ALL_SCOPES.find(scope => scope.id === id) ?? ALL_SCOPES[0];
+function outcome(record: RecordKind, policy: Policy, limit = policy.limit) {
+  const bars = agesOf(record, policy.holds);
+  const past = bars.filter(bar => bar.age >= limit);
+  const sum = (list: AgeBar[], key: 'free' | 'held') =>
+    Math.round(list.reduce((total, bar) => total + bar[key], 0) / 10) * 10;
+  return {
+    bars,
+    deleted: sum(past, 'free'),
+    held: sum(past, 'held'),
+    total: sum(bars, 'free') + sum(bars, 'held'),
+  };
 }
 
-function holdOf(id: HoldId): LegalHold {
-  return HOLDS.find(hold => hold.id === id) ?? HOLDS[0];
+// ============= WORDS =============
+
+function span(days: number): string {
+  if (days < 180) return `${days} days`;
+  if (days < 360) return `${days / 30} months`;
+  if (days === 540) return '18 months';
+  return days === 360 ? '1 year' : `${days / 360} years`;
 }
 
-function fmtInt(value: number): string {
+function count(value: number): string {
+  if (value >= 1e6) return `${(value / 1e6).toFixed(value >= 1e7 ? 0 : 1)} million`;
   return value.toLocaleString('en-US');
 }
 
-/** Session log clock: frozen 15:04 start advanced +3 min per decision. */
-function sessionClockLabel(eventIndex: number): string {
-  const total = SESSION_CLOCK_START_MIN + eventIndex * SESSION_CLOCK_STEP_MIN;
-  const hours = Math.floor(total / 60) % 24;
-  const minutes = total % 60;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+function size(records: number, record: RecordKind): string {
+  const gigabytes = (records * record.size) / 1e6;
+  if (gigabytes >= 1000) return `${(gigabytes / 1000).toFixed(1)} TB`;
+  return gigabytes >= 10
+    ? `${Math.round(gigabytes)} GB`
+    : gigabytes >= 0.1
+      ? `${gigabytes.toFixed(1)} GB`
+      : `${Math.max(1, Math.round(gigabytes * 1000))} MB`;
 }
 
-/**
- * A scope's hold state under the current decisions: a hold is RELEASED for
- * a scope iff a pending exception targeting that (hold, scope) pair has
- * been approved this session. Denials leave the hold standing.
- */
-function scopeHoldState(scopeId: ScopeId, decisions: Decisions): ScopeHoldState {
-  const scope = scopeOf(scopeId);
-  if (scope.holdId === undefined) {
-    return {kind: 'none'};
-  }
-  const hold = holdOf(scope.holdId);
-  const release = PENDING_EXCEPTIONS.find(
-    exception =>
-      exception.scopeId === scopeId &&
-      exception.holdId === scope.holdId &&
-      decisions[exception.id] === 'approved',
-  );
-  return release === undefined
-    ? {kind: 'held', hold}
-    : {kind: 'released', hold, exceptionId: release.id};
+/** Share of the axis, which runs from 30 days to 10 years by ratio. */
+function along(days: number): number {
+  return 7 + (Math.log(Math.min(3600, days) / 30) / Math.log(120)) * 93;
 }
 
-/** Count of ACTIVE holds over a window's scope batch. */
-function windowActiveHolds(window: PurgeWindow, decisions: Decisions): number {
-  return window.scopeIds.filter(
-    scopeId => scopeHoldState(scopeId, decisions).kind === 'held',
-  ).length;
-}
+const TICKS: {days: number; label: string; isMain?: boolean}[] = [
+  {days: 30, label: '30 days', isMain: true},
+  {days: 90, label: '90 days'},
+  {days: 360, label: '1 year', isMain: true},
+  {days: 1080, label: '3 years'},
+  {days: 3600, label: '10 years', isMain: true},
+];
 
-type WindowStatus = 'completed' | 'blocked' | 'clear';
+// ============= STYLES =============
 
-function windowStatus(window: PurgeWindow, decisions: Decisions): WindowStatus {
-  if (window.kind === 'completed') {
-    return 'completed';
-  }
-  return windowActiveHolds(window, decisions) > 0 ? 'blocked' : 'clear';
-}
+const PALETTE = {
+  '--color-accent': 'light-dark(#7A2E62, #E8A3CF)',
+  '--color-text-accent': 'light-dark(#7A2E62, #E8A3CF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #35092A)',
+  '--color-accent-muted': 'light-dark(#F9EEF5, #33202D)',
+  '--color-background-body': 'light-dark(#FFFFFF, #151215)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #151215)',
+  '--color-text-secondary': 'light-dark(#645A62, #B2A7B0)',
+  '--color-error': 'light-dark(#BE2433, #FF8D91)',
+  '--rp-kept': 'light-dark(#C98AB6, #8E4F7A)',
+  '--rp-kept-on': 'light-dark(#7A2E62, #D68CBC)',
+  '--rp-on-bar': 'light-dark(#2C0823, #FFFFFF)',
+  '--rp-on-kept': 'light-dark(#FFFFFF, #2C0823)',
+  '--rp-held': 'light-dark(#7A2E62, #D68CBC)',
+  '--rp-held-paper': 'light-dark(#F5E6F0, #3A2334)',
+  '--rp-delete': 'light-dark(#D2374A, #F0737E)',
+  '--rp-delete-word': 'light-dark(#BE2433, #FF9A9D)',
+  '--rp-grid': 'light-dark(#ECE7EB, #2B262A)',
+} as CSSProperties;
 
-/** Overdue records a scheduled window would purge once fully clear. */
-function windowEligible(window: PurgeWindow): number {
-  return window.scopeIds.reduce(
-    (sum, scopeId) => sum + scopeOf(scopeId).overdue,
-    0,
-  );
-}
+const NARROW = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+const COLUMNS = '220px minmax(0, 1fr) 128px';
 
-/** Records past retention but blocked by an ACTIVE hold (records-at-risk). */
-function recordsAtRisk(decisions: Decisions): number {
-  return ALL_SCOPES.reduce(
-    (sum, scope) =>
-      scopeHoldState(scope.id, decisions).kind === 'held'
-        ? sum + scope.overdue
-        : sum,
-    0,
-  );
-}
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 20,
+    rowGap: 10,
+    minHeight: 32,
+  },
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto'},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  next: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    fontSize: 14,
+    lineHeight: '20px',
+    order: {default: 0, [PHONE]: 1},
+    width: {default: 'auto', [PHONE]: '100%'},
+    justifyContent: {default: 'flex-start', [PHONE]: 'space-between'},
+  },
+  strong: {fontWeight: 600},
+  soft: {color: 'var(--color-text-secondary)'},
+  danger: {color: 'var(--rp-delete-word)'},
 
-/** First scheduled window after today with zero active holds. */
-function nextClearWindow(decisions: Decisions): PurgeWindow | undefined {
-  return WINDOWS.find(
-    window =>
-      window.kind === 'scheduled' &&
-      window.day > TODAY_DAY &&
-      windowStatus(window, decisions) === 'clear',
-  );
-}
+  // ---- axis ----
+  axis: {
+    position: 'sticky',
+    top: 0,
+    zIndex: 2,
+    display: 'grid',
+    gridTemplateColumns: {default: COLUMNS, [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 20,
+    alignItems: 'end',
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlockStart: 18,
+    paddingBlockEnd: 8,
+    backgroundColor: 'var(--color-background-body)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  wide: {display: {default: 'block', [PHONE]: 'none'}},
+  ticks: {position: 'relative', height: 18},
+  tick: (at: number) => ({position: 'absolute', insetInlineStart: `${at}%`, whiteSpace: 'nowrap'}),
+  tickMiddle: {transform: 'translateX(-50%)'},
+  tickEnd: {transform: 'translateX(-100%)'},
+  tickMinor: {display: {default: 'block', [PHONE]: 'none'}},
+  end: {textAlign: 'end'},
+  group: {
+    fontSize: 15,
+    lineHeight: '20px',
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlockStart: 24,
+    paddingBlockEnd: 6,
+  },
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: COLUMNS, [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: 20,
+    rowGap: 8,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: {default: 8, [PHONE]: 12},
+    paddingInline: {default: 32, [PHONE]: 16},
+    borderWidth: 0,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      [HOVER]: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'},
+    },
+  },
+  name: {display: 'block', fontWeight: 600},
+  sub: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  lane: {
+    position: 'relative',
+    height: 30,
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    gridRow: {default: 'auto', [PHONE]: '2'},
+  },
+  gridline: (at: number) => ({
+    position: 'absolute',
+    insetInlineStart: `${at}%`,
+    insetBlockStart: -9,
+    insetBlockEnd: -9,
+    width: 1,
+    backgroundColor: 'var(--rp-grid)',
+  }),
+  bar: (width: number) => ({
+    position: 'absolute',
+    insetInlineStart: 0,
+    insetBlock: 0,
+    width: `${width}%`,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--rp-kept)',
+    transitionProperty: 'width, background-color',
+    transitionDuration: {default: '160ms', '@media (prefers-reduced-motion: reduce)': '0s'},
+  }),
+  barOn: {backgroundColor: 'var(--rp-kept-on)'},
+  held: (from: number, to: number) => ({
+    position: 'absolute',
+    insetInlineStart: `calc(${from}% + 2px)`,
+    width: `calc(${to - from}% - 2px)`,
+    insetBlock: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--rp-held-paper)',
+    backgroundImage:
+      'repeating-linear-gradient(135deg, var(--rp-held) 0 1.5px, transparent 1.5px 6px)',
+    transitionProperty: 'inset-inline-start, width',
+    transitionDuration: {default: '160ms', '@media (prefers-reduced-motion: reduce)': '0s'},
+  }),
+  barWord: (at: number) => ({
+    position: 'absolute',
+    insetBlockStart: 4,
+    insetInlineStart: `${at}%`,
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 22,
+    marginInlineStart: 10,
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+  }),
+  barWordInside: {transform: 'translateX(calc(-100% - 20px))', color: 'var(--rp-on-bar)'},
+  barWordOn: {color: 'var(--rp-on-kept)'},
+  key: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: 24,
+    rowGap: 6,
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlock: 22,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  keyItem: {display: 'inline-flex', alignItems: 'center', gap: 8},
 
-const TOTAL_RECORDS = ALL_SCOPES.reduce((sum, scope) => sum + scope.records, 0);
-const TOTAL_OVERDUE = ALL_SCOPES.reduce((sum, scope) => sum + scope.overdue, 0);
+  // ---- one record ----
+  detail: {paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: {default: 24, [PHONE]: 16}},
+  top: {display: 'flex', alignItems: 'flex-start', gap: 12},
+  topWords: {flexGrow: 1, minWidth: 0},
+  title: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  para: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  chartBox: {position: 'relative', marginBlockStart: 22},
+  chart: {display: 'block', width: '100%', height: 176, overflow: 'visible'},
+  chartWord: (at: number) => ({
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInlineStart: `${at}%`,
+    marginInlineStart: 8,
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+  }),
+  chartWordBefore: {transform: 'translateX(calc(-100% - 16px))'},
+  chartEnds: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginBlockStart: 6,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  keep: {
+    marginBlockStart: 20,
+    fontSize: 17,
+    lineHeight: '24px',
+    fontWeight: 600,
+    marginBlockEnd: 6,
+  },
+  law: {
+    margin: 0,
+    marginBlockStart: 8,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  results: {
+    margin: 0,
+    marginBlockStart: 18,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
+  result: {
+    display: 'grid',
+    gridTemplateColumns: '14px minmax(0, 1fr) auto',
+    columnGap: 10,
+    alignItems: 'center',
+    paddingBlock: 10,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  resultValue: {margin: 0, textAlign: 'end', fontWeight: 600},
+  resultSize: {
+    display: 'inline-block',
+    minWidth: 64,
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+  },
+  swatch: {width: 12, height: 12, borderRadius: 3, flexShrink: 0},
+  swatchKept: {backgroundColor: 'var(--rp-kept)'},
+  swatchDelete: {backgroundColor: 'var(--rp-delete)'},
+  swatchHeld: {
+    backgroundColor: 'var(--rp-held-paper)',
+    backgroundImage:
+      'repeating-linear-gradient(135deg, var(--rp-held) 0 1.5px, transparent 1.5px 4.5px)',
+  },
+  actions: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginBlockStart: 16,
+    minHeight: 32,
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  sectionTitle: {fontSize: 15, lineHeight: '20px', marginBlockStart: 28, marginBlockEnd: 4},
+  holdRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    paddingBlock: 8,
+    minHeight: 36,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
 
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all selectors scoped under .tpl-data-retention-policy-center.
-// Density grid (verbatim): header 56 · stat strip 44 · left rail 288 · tree
-// rows 40 · group headers 32 · hold rows 56 · weekday row 24 · day cells 64
-// min · window detail bar min 112 · right rail 316 · action buttons 40 ·
-// badges 18 · 16px page gutters · 12px pane gaps · focus ring 2px.
-// ---------------------------------------------------------------------------
+  // ---- holds ----
+  holds: {paddingInline: {default: 32, [PHONE]: 16}, paddingBlock: 24, maxWidth: 1000},
+  hold: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 24,
+    rowGap: 12,
+    alignItems: 'start',
+    paddingBlock: 20,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  holdName: {fontSize: 17, lineHeight: '24px'},
+  covers: {
+    display: 'grid',
+    gridTemplateColumns: 'max-content max-content',
+    columnGap: 24,
+    rowGap: 4,
+    margin: 0,
+    marginBlockStart: 12,
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  linkish: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    cursor: 'pointer',
+    textAlign: 'start',
+    textDecorationLine: {default: 'none', [HOVER]: {default: 'none', ':hover': 'underline'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    borderRadius: 2,
+  },
+});
 
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  font-family: var(--font-family-sans);
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} .rpc-focusable:focus-visible {
-  outline: 2px solid ${BRAND};
-  outline-offset: -2px;
-}
-.${SCOPE} .rpc-num {
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .rpc-mono {
-  font-family: ${MONO_FONT};
-}
-.${SCOPE} .rpc-header-row {
-  padding: var(--spacing-2) var(--spacing-4);
-  min-height: 56px;
-  box-sizing: border-box;
-}
-.${SCOPE} .rpc-mark {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: ${BRAND};
-}
-.${SCOPE} .rpc-content {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* --- stat strip: 44px of derived governance chips ------------------------- */
-.${SCOPE} .rpc-stats {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: var(--spacing-1) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  overflow-x: auto;
-  white-space: nowrap;
-}
-.${SCOPE} .rpc-stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-.${SCOPE} .rpc-stat strong {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .rpc-stat--risk strong {
-  color: ${HOLD};
-}
-.${SCOPE} .rpc-stat--clear strong {
-  color: ${CLEAR};
-}
-/* --- body grid: 288 | fill | 316 ------------------------------------------- */
-/* Hand-rolled grid (not the DS grid) so the <=900px media query can restack
-   the three panes — the DS grid would inline the track list. */
-.${SCOPE} .rpc-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 288px minmax(0, 1fr) 316px;
-}
-.${SCOPE} .rpc-pane {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .rpc-pane + .rpc-pane {
-  border-inline-start: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .rpc-pane-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.${SCOPE} .rpc-pane-title {
-  padding: var(--spacing-3) var(--spacing-3) var(--spacing-1);
-}
-/* --- policy scope tree: 32px group headers, 40px scope rows ---------------- */
-.${SCOPE} .rpc-group-head {
-  min-height: 32px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  padding: 0 var(--spacing-3);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .rpc-scope-row {
-  width: 100%;
-  min-height: 40px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  padding: 2px var(--spacing-3) 2px var(--spacing-4);
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  text-align: start;
-  min-width: 0;
-}
-.${SCOPE} .rpc-scope-row[aria-pressed='true'] {
-  background: ${BRAND_TINT};
-  box-shadow: inset 2px 0 0 0 ${BRAND};
-}
-.${SCOPE} .rpc-scope-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .rpc-scope-name {
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .rpc-scope-rule {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .rpc-scope-counts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex-shrink: 0;
-}
-.${SCOPE} .rpc-scope-records {
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .rpc-scope-overdue {
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .rpc-scope-overdue--held {
-  color: ${HOLD};
-}
-/* Hold / released badges: 18px pills shared by tree, calendar, and detail. */
-.${SCOPE} .rpc-hold-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 18px;
-  box-sizing: border-box;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  flex-shrink: 0;
-  color: ${HOLD};
-  background: ${HOLD_TINT};
-  border: var(--border-width) solid ${HOLD};
-}
-.${SCOPE} .rpc-hold-badge--released {
-  color: ${CLEAR};
-  background: ${CLEAR_TINT};
-  border-color: ${CLEAR};
-}
-/* --- legal-hold ledger: 56px rows ------------------------------------------ */
-.${SCOPE} .rpc-hold-row {
-  min-height: 56px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: var(--spacing-1) var(--spacing-3);
-  border-top: var(--border-width) solid var(--color-border);
-  min-width: 0;
-}
-.${SCOPE} .rpc-hold-top {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.${SCOPE} .rpc-hold-matter {
-  flex: 1;
-  min-width: 0;
-  font-size: 11.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .rpc-hold-meta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* --- purge calendar: 24px weekday row, 64px-min day cells ------------------ */
-.${SCOPE} .rpc-cal {
-  padding: var(--spacing-2) var(--spacing-3) var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-}
-.${SCOPE} .rpc-cal-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .rpc-weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  min-height: 24px;
-  align-items: center;
-}
-.${SCOPE} .rpc-weekday {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  text-align: center;
-}
-.${SCOPE} .rpc-cal-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
-}
-.${SCOPE} .rpc-day {
-  min-height: 64px;
-  box-sizing: border-box;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 6px;
-  padding: 3px 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  background: transparent;
-  text-align: start;
-}
-.${SCOPE} .rpc-day--blank {
-  border-color: transparent;
-}
-.${SCOPE} .rpc-day--window {
-  cursor: pointer;
-}
-.${SCOPE} .rpc-day--window[aria-pressed='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .rpc-day--scope-hit {
-  box-shadow: inset 0 0 0 1px ${BRAND};
-}
-.${SCOPE} .rpc-day--today {
-  box-shadow: inset 0 2px 0 0 ${BRAND};
-}
-.${SCOPE} .rpc-day-num {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .rpc-day-num--today {
-  color: ${BRAND};
-  font-weight: 700;
-}
-.${SCOPE} .rpc-day-pill {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  border-radius: 4px;
-  padding: 1px 4px;
-  font-size: 10px;
-  font-weight: 600;
-  min-width: 0;
-}
-.${SCOPE} .rpc-day-pill--completed {
-  color: var(--color-text-secondary);
-  background: var(--color-background-secondary, ${BRAND_TINT});
-}
-.${SCOPE} .rpc-day-pill--blocked {
-  color: ${HOLD};
-  background: ${HOLD_TINT};
-}
-.${SCOPE} .rpc-day-pill--clear {
-  color: ${BRAND};
-  background: ${BRAND_TINT};
-}
-/* Selected clear window: pill flips to a solid brand fill (BRAND_ON text). */
-.${SCOPE} .rpc-day--window[aria-pressed='true'] .rpc-day-pill--clear {
-  color: ${BRAND_ON};
-  background: ${BRAND};
-}
-.${SCOPE} .rpc-day-pill-id {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .rpc-day-sub {
-  font-size: 9.5px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* --- window / scope detail bar: min 112 ------------------------------------ */
-.${SCOPE} .rpc-detail {
-  flex-shrink: 0;
-  min-height: 112px;
-  box-sizing: border-box;
-  border-top: var(--border-width) solid var(--color-border);
-  padding: var(--spacing-2) var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-  overflow-y: auto;
-  max-height: 200px;
-}
-.${SCOPE} .rpc-detail-head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .rpc-detail-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 24px;
-  font-size: 12px;
-  min-width: 0;
-}
-.${SCOPE} .rpc-detail-row-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* --- exceptions rail: cards with 40px actions ------------------------------- */
-.${SCOPE} .rpc-exc-card {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  margin: 0 var(--spacing-3) var(--spacing-2);
-  padding: var(--spacing-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-  min-width: 0;
-}
-.${SCOPE} .rpc-exc-top {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.${SCOPE} .rpc-exc-id {
-  font-family: ${MONO_FONT};
-  font-size: 12px;
-  font-weight: 700;
-}
-.${SCOPE} .rpc-exc-records {
-  margin-inline-start: auto;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-.${SCOPE} .rpc-exc-basis {
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .rpc-exc-actions {
-  display: flex;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-/* --- decision log ----------------------------------------------------------- */
-.${SCOPE} .rpc-log-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2);
-  padding: var(--spacing-1) var(--spacing-3);
-  font-size: 12px;
-}
-.${SCOPE} .rpc-log-clock {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-.${SCOPE} .rpc-log-body {
-  min-width: 0;
-  flex: 1;
-}
-.${SCOPE} .rpc-verdict {
-  font-weight: 700;
-}
-.${SCOPE} .rpc-verdict--approved {
-  color: ${CLEAR};
-}
-.${SCOPE} .rpc-verdict--denied {
-  color: ${HOLD};
-}
-/* --- responsive subtraction -------------------------------------------------- */
-@media (max-width: 900px) {
-  .${SCOPE} .rpc-body {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .${SCOPE} .rpc-pane {
-    flex: none;
-  }
-  .${SCOPE} .rpc-pane + .rpc-pane {
-    border-inline-start: none;
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .rpc-pane-scroll {
-    overflow-y: visible;
-    flex: none;
-  }
-  .${SCOPE} .rpc-detail {
-    max-height: none;
-  }
-}
-@media (max-width: 600px) {
-  .${SCOPE} .rpc-day-pill-id {
-    display: none;
-  }
-  .${SCOPE} .rpc-day-sub {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .rpc-scope-row,
-  .${SCOPE} .rpc-day--window {
-    transition: background-color 120ms ease, border-color 120ms ease;
-  }
-}
-`;
+// ============= PIECES =============
 
-// ---------------------------------------------------------------------------
-// BRAND MARK — the Retainer strapped archive: a records box with a retention
-// band and clasp. Inline SVG, brand-colored via currentColor.
-// ---------------------------------------------------------------------------
-
-function RetainerMark() {
+function Mark() {
   return (
-    <span className="rpc-mark" aria-hidden>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-        <rect
-          x="3"
-          y="4"
-          width="14"
-          height="12"
-          rx="2"
-          stroke="currentColor"
-          strokeWidth="1.6"
-        />
-        <path d="M3 9.2h14" stroke="currentColor" strokeWidth="1.6" />
-        <path d="M10 4v12" stroke="currentColor" strokeWidth="1.2" />
-        <circle cx="10" cy="9.2" r="1.9" fill="currentColor" />
-      </svg>
-    </span>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path
+        d="M6.500 9h15M6.500 14h10.500M6.500 19h6"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.600"
+        strokeLinecap="round"
+      />
+      <path
+        d="M20.500 13.500v8.500"
+        stroke="var(--color-on-accent)"
+        strokeWidth="1.600"
+        strokeDasharray="1.500 2.200"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PRESENTATIONAL PIECES — props in, callbacks out; the page owns all state.
-// ---------------------------------------------------------------------------
-
-interface HoldBadgeProps {
-  state: ScopeHoldState;
+interface LaneProps {
+  record: RecordKind;
+  limit: number;
+  isHeld: boolean;
+  isOn: boolean;
 }
 
-/**
- * The shared 18px hold pill: a red gavel + hold ref while a hold is active;
- * it "lifts" to a green released pill (naming the approving exception) the
- * moment that exception is approved — the same pill component renders in
- * the tree, the calendar detail rows, and the hold ledger.
- */
-function HoldBadge({state}: HoldBadgeProps) {
-  if (state.kind === 'none') {
-    return null;
-  }
-  if (state.kind === 'held') {
-    return (
-      <span className="rpc-hold-badge" title={state.hold.matter}>
-        <Icon icon={GavelIcon} size="xsm" color="inherit" />
-        {state.hold.shortRef}
+function Lane({record, limit, isHeld, isOn}: LaneProps) {
+  const at = along(limit);
+  const oldest = along(Math.max(record.bars * record.step, limit));
+  // A bar too short for its own words has them after its end.
+  const isInside = at > 25;
+  const wordAt = isInside ? at : isHeld ? oldest : at;
+  return (
+    <span {...stylex.props(s.lane)}>
+      {TICKS.map(tick => (
+        <span key={tick.days} aria-hidden="true" {...stylex.props(s.gridline(along(tick.days)))} />
+      ))}
+      <span {...stylex.props(s.bar(at), isOn && s.barOn)} />
+      {isHeld && oldest > at && <span {...stylex.props(s.held(at, oldest))} />}
+      <span
+        {...stylex.props(
+          s.barWord(wordAt),
+          isInside && s.barWordInside,
+          isInside && isOn && s.barWordOn,
+        )}>
+        {span(limit)}
+        {isHeld && <Icon icon={LockIcon} size="xsm" label="Has a legal hold" />}
       </span>
-    );
-  }
-  return (
-    <span
-      className="rpc-hold-badge rpc-hold-badge--released"
-      title={`${state.hold.matter} — released via ${state.exceptionId}`}>
-      <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-      released
     </span>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one state owner: the decisions map + its ordered session log drive
-// every derived surface (tree badges, window blocks, stats, queue, log).
-// ---------------------------------------------------------------------------
-
-type Selection =
-  | {kind: 'window'; id: string}
-  | {kind: 'scope'; id: ScopeId};
-
-interface DecisionEvent {
-  id: string;
-  clockLabel: string;
-  exceptionId: string;
-  verdict: Verdict;
-  summary: string;
-}
-
-export default function DataRetentionPolicyCenterTemplate() {
-  const [decisions, setDecisions] = useState<Decisions>({});
-  const [decisionEvents, setDecisionEvents] = useState<DecisionEvent[]>([]);
-  // Monotonic — undo does not rewind the clock, so labels stay unique.
-  const [eventCount, setEventCount] = useState(0);
-  const [selection, setSelection] = useState<Selection>({
-    kind: 'window',
-    id: 'W-2609',
-  });
-  const [announcement, setAnnouncement] = useState('');
-
-  const atRisk = recordsAtRisk(decisions);
-  const nextClear = nextClearWindow(decisions);
-  const pendingQueue = PENDING_EXCEPTIONS.filter(
-    exception => decisions[exception.id] === undefined,
-  );
-  const activeHoldPairs = HOLDS.reduce(
-    (sum, hold) =>
-      sum +
-      hold.scopeIds.filter(
-        scopeId => scopeHoldState(scopeId, decisions).kind === 'held',
-      ).length,
-    0,
-  );
-
-  const decide = (exceptionId: string, verdict: Verdict) => {
-    const exception = PENDING_EXCEPTIONS.find(
-      entry => entry.id === exceptionId,
-    );
-    if (exception === undefined || decisions[exceptionId] !== undefined) {
-      return;
-    }
-    const nextDecisions: Decisions = {...decisions, [exceptionId]: verdict};
-    const scope = scopeOf(exception.scopeId);
-    const hold = holdOf(exception.holdId);
-    const relatedWindow = WINDOWS.find(entry =>
-      entry.scopeIds.includes(exception.scopeId),
-    );
-    const clockLabel = sessionClockLabel(eventCount);
-    let summary: string;
-    let liveNote: string;
-    if (verdict === 'approved') {
-      const remainingHolds =
-        relatedWindow === undefined
-          ? 0
-          : windowActiveHolds(relatedWindow, nextDecisions);
-      const windowNote =
-        relatedWindow === undefined
-          ? ''
-          : remainingHolds === 0
-            ? ` ${relatedWindow.id} (Jul ${relatedWindow.day}) is now CLEAR — ${fmtInt(
-                windowEligible(relatedWindow),
-              )} records purge-eligible.`
-            : ` ${relatedWindow.id} still has ${remainingHolds} active hold${
-                remainingHolds === 1 ? '' : 's'
-              }.`;
-      summary = `${exceptionId} approved — ${hold.shortRef} released for ${
-        scope.name
-      } (${fmtInt(exception.records)} records unblocked).${windowNote}`;
-      liveNote = `${exceptionId} approved. Hold badge lifted on ${
-        scope.name
-      }; records at risk now ${fmtInt(
-        recordsAtRisk(nextDecisions),
-      )}.${windowNote}`;
-    } else {
-      summary = `${exceptionId} denied — ${hold.shortRef} stands on ${scope.name}; window stays blocked.`;
-      liveNote = `${exceptionId} denied. ${hold.shortRef} remains active on ${scope.name}.`;
-    }
-    setDecisions(nextDecisions);
-    setEventCount(count => count + 1);
-    setDecisionEvents(events => [
-      {
-        id: `dec-${clockLabel}-${exceptionId}`,
-        clockLabel,
-        exceptionId,
-        verdict,
-        summary,
-      },
-      ...events,
-    ]);
-    setAnnouncement(liveNote);
-  };
-
-  const undoLatest = () => {
-    const latest = decisionEvents[0];
-    if (latest === undefined) {
-      return;
-    }
-    setDecisions(previous => {
-      const next = {...previous};
-      delete next[latest.exceptionId];
-      return next;
-    });
-    setDecisionEvents(events => events.slice(1));
-    setAnnouncement(
-      `Decision on ${latest.exceptionId} undone — every derived surface reverted.`,
-    );
-  };
-
-  const selectScope = (scopeId: ScopeId) => {
-    setSelection({kind: 'scope', id: scopeId});
-    setAnnouncement(`Inspecting scope ${scopeOf(scopeId).name}.`);
-  };
-
-  const selectWindow = (windowId: string) => {
-    setSelection({kind: 'window', id: windowId});
-  };
-
-  // ---- left rail: policy scope tree + legal-hold ledger ----
-
-  const scopeTree = (
-    <div className="rpc-pane" aria-label="Policy scopes">
-      <div className="rpc-pane-scroll">
-        <div className="rpc-pane-title">
-          <HStack gap={1} vAlign="center">
-            <Icon icon={ArchiveIcon} size="sm" color="secondary" />
-            <Text type="label" size="sm" color="secondary">
-              Policy scopes
-            </Text>
-          </HStack>
-        </div>
-        {SCOPE_GROUPS.map(group => {
-          const groupRecords = group.scopes.reduce(
-            (sum, scope) => sum + scope.records,
-            0,
-          );
+function AgeChart({record, bars, limit}: {record: RecordKind; bars: AgeBar[]; limit: number}) {
+  const width = 424;
+  const height = 176;
+  const each = width / bars.length;
+  const top = Math.max(...bars.map(bar => bar.free + bar.held));
+  const tall = (value: number) => (value / top) * (height - 30);
+  const lineX = Math.min(width, (limit / record.step) * each);
+  const isLate = lineX > width * 0.72;
+  const place = (limit / record.step / bars.length) * 100;
+  return (
+    <div {...stylex.props(s.chartBox)}>
+      <span {...stylex.props(s.chartWord(place), isLate && s.chartWordBefore)}>{span(limit)}</span>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`${record.name} by age, with the limit at ${span(limit)}`}
+        {...stylex.props(s.chart)}>
+        <defs>
+          <pattern
+            id="rp-hatch"
+            width="5"
+            height="5"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)">
+            <rect width="5" height="5" fill="var(--rp-held-paper)" />
+            <rect width="1.600" height="5" fill="var(--rp-held)" />
+          </pattern>
+        </defs>
+        {bars.map((bar, i) => {
+          const isPast = bar.age >= limit;
+          const held = tall(bar.held);
+          const free = tall(bar.free);
           return (
-            <div key={group.id} role="group" aria-label={group.label}>
-              <div className="rpc-group-head">
-                <span>{group.label}</span>
-                <span className="rpc-num">{fmtInt(groupRecords)}</span>
-              </div>
-              {group.scopes.map(scope => {
-                const holdState = scopeHoldState(scope.id, decisions);
-                const isSelected =
-                  selection.kind === 'scope' && selection.id === scope.id;
-                return (
-                  <button
-                    key={scope.id}
-                    type="button"
-                    className="rpc-scope-row rpc-focusable"
-                    aria-pressed={isSelected}
-                    onClick={() => selectScope(scope.id)}>
-                    <span className="rpc-scope-main">
-                      <span className="rpc-scope-name">{scope.name}</span>
-                      <span className="rpc-scope-rule">{scope.rule}</span>
-                    </span>
-                    <HoldBadge state={holdState} />
-                    <span className="rpc-scope-counts">
-                      <span className="rpc-scope-records">
-                        {fmtInt(scope.records)}
-                      </span>
-                      <span
-                        className={
-                          holdState.kind === 'held' && scope.overdue > 0
-                            ? 'rpc-scope-overdue rpc-scope-overdue--held'
-                            : 'rpc-scope-overdue'
-                        }>
-                        {scope.overdue > 0
-                          ? `${fmtInt(scope.overdue)} overdue`
-                          : 'none overdue'}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
-        <div className="rpc-pane-title">
-          <HStack gap={1} vAlign="center">
-            <Icon icon={ScaleIcon} size="sm" color="secondary" />
-            <Text type="label" size="sm" color="secondary">
-              Legal holds ({HOLDS.length})
-            </Text>
-          </HStack>
-        </div>
-        {HOLDS.map(hold => {
-          const releasedCount = hold.scopeIds.filter(
-            scopeId => scopeHoldState(scopeId, decisions).kind === 'released',
-          ).length;
-          const activeCount = hold.scopeIds.length - releasedCount;
-          return (
-            <div className="rpc-hold-row" key={hold.id}>
-              <div className="rpc-hold-top">
-                <span
-                  className={
-                    activeCount === 0
-                      ? 'rpc-hold-badge rpc-hold-badge--released'
-                      : 'rpc-hold-badge'
-                  }>
-                  <Icon icon={GavelIcon} size="xsm" color="inherit" />
-                  {hold.shortRef}
-                </span>
-                <span className="rpc-hold-matter" title={hold.matter}>
-                  {hold.matter}
-                </span>
-              </div>
-              <span className="rpc-hold-meta">
-                {hold.custodian} ·{' '}
-                <span className="rpc-num">
-                  {activeCount === 0
-                    ? 'fully released this session'
-                    : `${activeCount} of ${hold.scopeIds.length} scope${
-                        hold.scopeIds.length === 1 ? '' : 's'
-                      } still held`}
-                </span>
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  // ---- center pane: purge-window calendar + detail bar ----
-
-  const dayCells: Array<number | null> = [
-    ...Array.from({length: LEADING_BLANKS}, () => null),
-    ...Array.from({length: DAYS_IN_MONTH}, (_, index) => index + 1),
-  ];
-  while (dayCells.length % 7 !== 0) {
-    dayCells.push(null);
-  }
-
-  const selectedWindow =
-    selection.kind === 'window'
-      ? WINDOWS.find(entry => entry.id === selection.id)
-      : undefined;
-  const selectedScope =
-    selection.kind === 'scope' ? scopeOf(selection.id) : undefined;
-
-  const calendarPane = (
-    <div className="rpc-pane" aria-label="Purge-window calendar">
-      <div className="rpc-pane-scroll">
-        <div className="rpc-cal">
-          <div className="rpc-cal-head">
-            <HStack gap={1} vAlign="center">
-              <Icon icon={CalendarDaysIcon} size="sm" color="secondary" />
-              <Heading level={4} accessibilityLevel={2}>
-                July 2026 purge windows
-              </Heading>
-            </HStack>
-            <Text type="supporting" size="sm" color="secondary">
-              today: Wed Jul 15 · windows run 01:00–05:00 UTC
-            </Text>
-          </div>
-          <div className="rpc-weekdays" aria-hidden>
-            {WEEKDAY_LABELS.map(label => (
-              <span className="rpc-weekday" key={label}>
-                {label}
-              </span>
-            ))}
-          </div>
-          <div className="rpc-cal-grid">
-            {dayCells.map((day, index) => {
-              if (day === null) {
-                return (
-                  <div
-                    className="rpc-day rpc-day--blank"
-                    key={`blank-${index}`}
-                    aria-hidden
-                  />
-                );
-              }
-              const isToday = day === TODAY_DAY;
-              const dayWindow = WINDOWS.find(entry => entry.day === day);
-              const dayNum = (
-                <span
-                  className={
-                    isToday ? 'rpc-day-num rpc-day-num--today' : 'rpc-day-num'
-                  }>
-                  {day}
-                  {isToday ? ' · today' : ''}
-                </span>
-              );
-              if (dayWindow === undefined) {
-                return (
-                  <div
-                    className={isToday ? 'rpc-day rpc-day--today' : 'rpc-day'}
-                    key={`day-${day}`}>
-                    {dayNum}
-                  </div>
-                );
-              }
-              const status = windowStatus(dayWindow, decisions);
-              const activeHolds = windowActiveHolds(dayWindow, decisions);
-              const isSelected =
-                selection.kind === 'window' && selection.id === dayWindow.id;
-              const scopeHit =
-                selection.kind === 'scope' &&
-                dayWindow.scopeIds.includes(selection.id);
-              const classes = [
-                'rpc-day',
-                'rpc-day--window',
-                'rpc-focusable',
-                isToday ? 'rpc-day--today' : '',
-                scopeHit ? 'rpc-day--scope-hit' : '',
-              ]
-                .filter(Boolean)
-                .join(' ');
-              const subLabel =
-                status === 'completed'
-                  ? `${fmtInt(dayWindow.purged ?? 0)} purged`
-                  : `${fmtInt(windowEligible(dayWindow))} eligible`;
-              return (
-                <button
-                  key={dayWindow.id}
-                  type="button"
-                  className={classes}
-                  aria-pressed={isSelected}
-                  aria-label={`Jul ${day}: ${dayWindow.id}, ${
-                    status === 'blocked'
-                      ? `blocked by ${activeHolds} active hold${
-                          activeHolds === 1 ? '' : 's'
-                        }`
-                      : status
-                  }, ${subLabel}`}
-                  onClick={() => selectWindow(dayWindow.id)}>
-                  {dayNum}
-                  <span className={`rpc-day-pill rpc-day-pill--${status}`}>
-                    <Icon
-                      icon={
-                        status === 'completed'
-                          ? CheckCircle2Icon
-                          : status === 'blocked'
-                            ? GavelIcon
-                            : Trash2Icon
-                      }
-                      size="xsm"
-                      color="inherit"
-                    />
-                    <span className="rpc-day-pill-id">{dayWindow.id}</span>
-                    {status === 'blocked' && (
-                      <span className="rpc-num">×{activeHolds}</span>
-                    )}
-                  </span>
-                  <span className="rpc-day-sub">{subLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-      <div className="rpc-detail" aria-label="Selection detail">
-        {selectedWindow !== undefined && (
-          <>
-            <div className="rpc-detail-head">
-              <Heading level={5} accessibilityLevel={3}>
-                {selectedWindow.id} · Jul {selectedWindow.day}
-              </Heading>
-              <Badge
-                label={
-                  selectedWindow.kind === 'completed'
-                    ? `completed · ${fmtInt(selectedWindow.purged ?? 0)} purged`
-                    : windowStatus(selectedWindow, decisions) === 'blocked'
-                      ? `blocked · ${windowActiveHolds(
-                          selectedWindow,
-                          decisions,
-                        )} active hold${
-                          windowActiveHolds(selectedWindow, decisions) === 1
-                            ? ''
-                            : 's'
-                        }`
-                      : `clear · ${fmtInt(
-                          windowEligible(selectedWindow),
-                        )} purge-eligible`
-                }
-                variant={
-                  selectedWindow.kind === 'completed'
-                    ? 'neutral'
-                    : windowStatus(selectedWindow, decisions) === 'blocked'
-                      ? 'error'
-                      : 'success'
-                }
-              />
-              {selectedWindow.note !== undefined && (
-                <Text type="supporting" size="sm" color="secondary">
-                  {selectedWindow.note}
-                </Text>
-              )}
-            </div>
-            {selectedWindow.scopeIds.map(scopeId => {
-              const scope = scopeOf(scopeId);
-              const holdState = scopeHoldState(scopeId, decisions);
-              return (
-                <div className="rpc-detail-row" key={scopeId}>
-                  <span className="rpc-detail-row-name">{scope.name}</span>
-                  <span className="rpc-num">
-                    {fmtInt(scope.overdue)} overdue
-                  </span>
-                  {holdState.kind === 'none' ? (
-                    <Badge label="no hold" variant="neutral" />
-                  ) : (
-                    <HoldBadge state={holdState} />
-                  )}
-                </div>
-              );
-            })}
-            {selectedWindow.kind === 'scheduled' &&
-              windowStatus(selectedWindow, decisions) === 'blocked' && (
-                <Text type="supporting" size="sm" color="secondary">
-                  Unblocks when every hold above is released — approvals live
-                  in the exception queue.
-                </Text>
-              )}
-          </>
-        )}
-        {selectedScope !== undefined && (
-          <>
-            <div className="rpc-detail-head">
-              <Heading level={5} accessibilityLevel={3}>
-                {selectedScope.name}
-              </Heading>
-              <Badge label={selectedScope.rule} variant="neutral" />
-              <HoldBadge state={scopeHoldState(selectedScope.id, decisions)} />
-            </div>
-            <div className="rpc-detail-row">
-              <span className="rpc-detail-row-name">Records governed</span>
-              <span className="rpc-num">{fmtInt(selectedScope.records)}</span>
-            </div>
-            <div className="rpc-detail-row">
-              <span className="rpc-detail-row-name">Past retention</span>
-              <span className="rpc-num">{fmtInt(selectedScope.overdue)}</span>
-            </div>
-            <div className="rpc-detail-row">
-              <span className="rpc-detail-row-name">Next purge window</span>
-              <span className="rpc-num">
-                {(() => {
-                  const upcoming = WINDOWS.find(
-                    entry =>
-                      entry.kind === 'scheduled' &&
-                      entry.scopeIds.includes(selectedScope.id),
-                  );
-                  return upcoming === undefined
-                    ? 'none scheduled'
-                    : `${upcoming.id} · Jul ${upcoming.day}`;
-                })()}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-
-  // ---- right rail: purge-exception queue + decision log ----
-
-  const exceptionsPane = (
-    <div className="rpc-pane" aria-label="Purge exceptions">
-      <div className="rpc-pane-scroll">
-        <div className="rpc-pane-title">
-          <HStack gap={2} vAlign="center">
-            <Text type="label" size="sm" color="secondary">
-              Purge exceptions
-            </Text>
-            <Badge
-              label={`${pendingQueue.length} pending`}
-              variant={pendingQueue.length > 0 ? 'warning' : 'success'}
-            />
-          </HStack>
-        </div>
-        {pendingQueue.length === 0 ? (
-          <div className="rpc-log-row">
-            <Text type="supporting" size="sm" color="secondary">
-              Queue clear — every pending exception has a decision. Undo from
-              the log below to revisit one.
-            </Text>
-          </div>
-        ) : (
-          pendingQueue.map(exception => {
-            const scope = scopeOf(exception.scopeId);
-            const hold = holdOf(exception.holdId);
-            return (
-              <div className="rpc-exc-card" key={exception.id}>
-                <div className="rpc-exc-top">
-                  <span className="rpc-exc-id">{exception.id}</span>
-                  <span className="rpc-hold-badge">
-                    <Icon icon={GavelIcon} size="xsm" color="inherit" />
-                    {hold.shortRef}
-                  </span>
-                  <span className="rpc-exc-records">
-                    {fmtInt(exception.records)} rec
-                  </span>
-                </div>
-                <Text type="body" size="sm">
-                  Release <strong>{scope.name}</strong> from {hold.ref}
-                </Text>
-                <span className="rpc-exc-basis">{exception.basis}</span>
-                <Text type="supporting" size="sm" color="secondary">
-                  {exception.requestedBy} · requested {exception.requestedOn}
-                </Text>
-                <div className="rpc-exc-actions">
-                  <Button
-                    label="Approve release"
-                    variant="primary"
-                    size="md"
-                    icon={<Icon icon={CheckCircle2Icon} size="sm" />}
-                    onClick={() => decide(exception.id, 'approved')}
-                  />
-                  <Button
-                    label="Deny"
-                    variant="secondary"
-                    size="md"
-                    icon={<Icon icon={XCircleIcon} size="sm" />}
-                    onClick={() => decide(exception.id, 'denied')}
-                  />
-                </div>
-              </div>
-            );
-          })
-        )}
-        <div className="rpc-pane-title">
-          <HStack gap={1} vAlign="center">
-            <Icon icon={HistoryIcon} size="sm" color="secondary" />
-            <Text type="label" size="sm" color="secondary">
-              Decision log
-            </Text>
-          </HStack>
-        </div>
-        {decisionEvents.map((event, index) => (
-          <div className="rpc-log-row" key={event.id}>
-            <span className="rpc-log-clock">{event.clockLabel}</span>
-            <div className="rpc-log-body">
-              <Text type="body" size="sm">
-                <span className={`rpc-verdict rpc-verdict--${event.verdict}`}>
-                  {event.verdict}
-                </span>{' '}
-                — {event.summary}
-              </Text>
-              {index === 0 && (
-                <Button
-                  label="Undo"
-                  variant="ghost"
-                  size="sm"
-                  icon={<Icon icon={Undo2Icon} size="sm" />}
-                  onClick={undoLatest}
+            <g key={bar.age}>
+              {held > 0 && (
+                <rect
+                  x={i * each + 0.6}
+                  y={height - held}
+                  width={each - 1.2}
+                  height={held}
+                  fill="url(#rp-hatch)"
                 />
               )}
-            </div>
-          </div>
-        ))}
-        <div className="rpc-log-row">
-          <span className="rpc-log-clock">{RESOLVED_FIXTURE.decidedOn}</span>
-          <div className="rpc-log-body">
-            <Text type="body" size="sm" color="secondary">
-              <span className="rpc-verdict rpc-verdict--denied">denied</span> —{' '}
-              {RESOLVED_FIXTURE.id} ({RESOLVED_FIXTURE.holdRef} ·{' '}
-              {RESOLVED_FIXTURE.scopeName},{' '}
-              <span className="rpc-num">
-                {fmtInt(RESOLVED_FIXTURE.records)}
-              </span>{' '}
-              rec) by {RESOLVED_FIXTURE.decidedBy}: {RESOLVED_FIXTURE.reason}
-            </Text>
-          </div>
+              {free > 0 && (
+                <rect
+                  x={i * each + 0.6}
+                  y={height - held - free}
+                  width={each - 1.2}
+                  height={free}
+                  fill={isPast ? 'var(--rp-delete)' : 'var(--rp-kept)'}
+                />
+              )}
+            </g>
+          );
+        })}
+        <line x1="0" x2={width} y1={height} y2={height} stroke="var(--color-border-emphasized)" />
+        <line
+          x1={lineX}
+          x2={lineX}
+          y1="4"
+          y2={height}
+          stroke="var(--color-text-primary)"
+          strokeWidth="1.750"
+        />
+      </svg>
+    </div>
+  );
+}
+
+interface RecordPanelProps {
+  record: RecordKind;
+  policy: Policy;
+  draft: number;
+  isPaused: boolean;
+  saved: number | null;
+  onDraft: (limit: number) => void;
+  onSave: () => void;
+  onUndo: () => void;
+  onHold: (holdId: string) => void;
+  onRelease: (holdId: string) => void;
+  onClose?: () => void;
+}
+
+function RecordPanel({
+  record,
+  policy,
+  draft,
+  isPaused,
+  saved,
+  onDraft,
+  onSave,
+  onUndo,
+  onHold,
+  onRelease,
+  onClose,
+}: RecordPanelProps) {
+  const result = outcome(record, policy, draft);
+  const isDirty = draft !== policy.limit;
+  const isTooShort = record.law !== undefined && draft < record.law.days;
+  const others = HOLDS.filter(hold => !policy.holds.includes(hold.id));
+  return (
+    <article {...stylex.props(s.detail)}>
+      <div {...stylex.props(s.top)}>
+        <div {...stylex.props(s.topWords)}>
+          <Heading level={2} xstyle={s.title}>
+            {record.name}
+          </Heading>
+          <p {...stylex.props(s.para)}>
+            {record.where}. {count(result.total)} records, {size(result.total, record)}.
+          </p>
         </div>
+        {onClose && (
+          <IconButton
+            label="Close"
+            variant="ghost"
+            icon={<Icon icon={XIcon} size="sm" />}
+            onClick={onClose}
+          />
+        )}
       </div>
+
+      <AgeChart record={record} bars={result.bars} limit={draft} />
+      <div {...stylex.props(s.chartEnds)}>
+        <span>New today</span>
+        <span>{span(record.bars * record.step)} old</span>
+      </div>
+
+      <div {...stylex.props(s.keep)}>Keep for {span(draft)}</div>
+      <Slider
+        label="Keep for"
+        isLabelHidden
+        min={0}
+        max={record.stops.length - 1}
+        step={1}
+        value={record.stops.indexOf(draft)}
+        valueDisplay="none"
+        formatValue={(value: number) => span(record.stops[value])}
+        onChange={(value: number) => onDraft(record.stops[value])}
+      />
+      <p {...stylex.props(s.law, isTooShort && s.danger)}>
+        {record.law ? record.law.reason : record.why}
+      </p>
+
+      <dl aria-live="polite" {...stylex.props(s.results)}>
+        <div {...stylex.props(s.result)}>
+          <span {...stylex.props(s.swatch, s.swatchDelete)} />
+          <dt>{isPaused ? 'Past the limit, deletion paused' : 'Deleted on November 1'}</dt>
+          <dd {...stylex.props(s.resultValue)}>
+            {count(result.deleted)}{' '}
+            <span {...stylex.props(s.resultSize)}>
+              {result.deleted === 0 ? '' : size(result.deleted, record)}
+            </span>
+          </dd>
+        </div>
+        <div {...stylex.props(s.result)}>
+          <span {...stylex.props(s.swatch, s.swatchHeld)} />
+          <dt>Past the limit, kept by a hold</dt>
+          <dd {...stylex.props(s.resultValue)}>
+            {count(result.held)}{' '}
+            <span {...stylex.props(s.resultSize)}>
+              {result.held === 0 ? '' : size(result.held, record)}
+            </span>
+          </dd>
+        </div>
+      </dl>
+
+      <div {...stylex.props(s.actions)}>
+        {isDirty ? (
+          <>
+            <Button label="Save" variant="primary" isDisabled={isTooShort} onClick={onSave} />
+            <Button label="Reset" variant="ghost" onClick={() => onDraft(policy.limit)} />
+            {isTooShort && <span {...stylex.props(s.danger)}>Too short to save.</span>}
+          </>
+        ) : saved !== null ? (
+          <>
+            <span {...stylex.props(s.grow)}>Saved. It was {span(saved)} before.</span>
+            <Button label="Undo" variant="ghost" onClick={onUndo} />
+          </>
+        ) : (
+          <span {...stylex.props(s.soft)}>
+            Move the slider to see what another limit would delete.
+          </span>
+        )}
+      </div>
+
+      <Heading level={3} xstyle={s.sectionTitle}>
+        Legal holds
+      </Heading>
+      {policy.holds.length === 0 && (
+        <p {...stylex.props(s.para)}>None. Everything past the limit is deleted.</p>
+      )}
+      {policy.holds.map(id => {
+        const hold = HOLDS.find(item => item.id === id)!;
+        return (
+          <div key={id} {...stylex.props(s.holdRow)}>
+            <Icon icon={LockIcon} size="sm" color="accent" />
+            <span {...stylex.props(s.grow)}>{hold.name}</span>
+            <Button label="Release" size="sm" variant="ghost" onClick={() => onRelease(id)} />
+          </div>
+        );
+      })}
+      {others.length > 0 && (
+        <div {...stylex.props(s.actions)}>
+          <DropdownMenu
+            button={{
+              label: 'Add to a hold',
+              variant: 'secondary',
+              size: 'sm',
+              icon: <Icon icon={PlusIcon} size="sm" />,
+            }}
+            items={others.map(hold => ({label: hold.name, onClick: () => onHold(hold.id)}))}
+          />
+        </div>
+      )}
+    </article>
+  );
+}
+
+// ============= PAGE =============
+
+export default function DataRetentionPolicyCenter() {
+  const isWide = !useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [policies, setPolicies] = useState<Policies>(START);
+  const [selectedId, setSelectedId] = useState<RecordId>('chats');
+  const [draft, setDraft] = useState(policies.chats.limit);
+  const [saved, setSaved] = useState<number | null>(null);
+  const [view, setView] = useState<'records' | 'holds'>('records');
+  const [isOpen, setIsOpen] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [releasing, setReleasing] = useState<{holdId: string; recordIds: RecordId[]} | null>(null);
+
+  const selected = RECORDS.find(record => record.id === selectedId)!;
+  const total = RECORDS.reduce(
+    (sum, record) => sum + outcome(record, policies[record.id]).deleted,
+    0,
+  );
+  const coveredBy = (holdId: string) =>
+    RECORDS.filter(record => policies[record.id].holds.includes(holdId));
+  const activeHolds = HOLDS.filter(hold => coveredBy(hold.id).length > 0);
+  const change = (id: RecordId, part: Partial<Policy>) =>
+    setPolicies(all => ({...all, [id]: {...all[id], ...part}}));
+
+  const open = (id: RecordId) => {
+    setSelectedId(id);
+    setDraft(policies[id].limit);
+    setSaved(null);
+    setIsOpen(true);
+  };
+
+  /** Records a release would set free for the next deletion. */
+  const freed = releasing
+    ? releasing.recordIds.reduce((sum, id) => {
+        const record = RECORDS.find(item => item.id === id)!;
+        const policy = policies[id];
+        const after = {...policy, holds: policy.holds.filter(hold => hold !== releasing.holdId)};
+        return sum + outcome(record, after).deleted - outcome(record, policy).deleted;
+      }, 0)
+    : 0;
+
+  const panel = (
+    <RecordPanel
+      record={selected}
+      policy={policies[selectedId]}
+      draft={draft}
+      isPaused={isPaused}
+      saved={saved}
+      onDraft={limit => {
+        setDraft(limit);
+        setSaved(null);
+      }}
+      onSave={() => {
+        setSaved(policies[selectedId].limit);
+        change(selectedId, {limit: draft});
+      }}
+      onUndo={() => {
+        if (saved === null) return;
+        change(selectedId, {limit: saved});
+        setDraft(saved);
+        setSaved(null);
+      }}
+      onHold={holdId => change(selectedId, {holds: [...policies[selectedId].holds, holdId]})}
+      onRelease={holdId => setReleasing({holdId, recordIds: [selectedId]})}
+      onClose={isWide ? undefined : () => setIsOpen(false)}
+    />
+  );
+
+  const records = (
+    <>
+      <div {...stylex.props(s.axis)}>
+        <span {...stylex.props(s.wide)}>Kept for</span>
+        <span {...stylex.props(s.ticks)}>
+          {TICKS.map((tick, i) => (
+            <span
+              key={tick.days}
+              {...stylex.props(
+                s.tick(along(tick.days)),
+                s.tickMiddle,
+                i === TICKS.length - 1 && s.tickEnd,
+                !tick.isMain && s.tickMinor,
+              )}>
+              {tick.label}
+            </span>
+          ))}
+        </span>
+        <span {...stylex.props(s.wide, s.end)}>
+          {isPaused ? 'Past the limit' : 'Deleted Nov 1'}
+        </span>
+      </div>
+      {GROUPS.map(group => (
+        <section key={group} aria-label={group}>
+          <Heading level={2} xstyle={s.group}>
+            {group}
+          </Heading>
+          <ul {...stylex.props(s.list)}>
+            {RECORDS.filter(record => record.group === group).map(record => {
+              const policy = policies[record.id];
+              const isOn = isWide && record.id === selectedId;
+              return (
+                <li key={record.id}>
+                  <button
+                    type="button"
+                    aria-current={isOn || undefined}
+                    onClick={() => open(record.id)}
+                    {...stylex.props(s.row, isOn && s.rowOn)}>
+                    <span>
+                      <span {...stylex.props(s.name)}>{record.name}</span>
+                      <span {...stylex.props(s.sub)}>{record.where}</span>
+                    </span>
+                    <Lane
+                      record={record}
+                      limit={isOn ? draft : policy.limit}
+                      isHeld={policy.holds.length > 0}
+                      isOn={isOn}
+                    />
+                    <span {...stylex.props(s.end)}>
+                      {count(outcome(record, policy, isOn ? draft : policy.limit).deleted)}
+                      {isPhone && <span {...stylex.props(s.sub)}>deleted Nov 1</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <div {...stylex.props(s.key)}>
+        <span {...stylex.props(s.keyItem)}>
+          <span {...stylex.props(s.swatch, s.swatchKept)} />
+          Kept
+        </span>
+        <span {...stylex.props(s.keyItem)}>
+          <span {...stylex.props(s.swatch, s.swatchHeld)} />
+          Past the limit, but on a legal hold
+        </span>
+      </div>
+    </>
+  );
+
+  const holds = (
+    <div {...stylex.props(s.holds)}>
+      {activeHolds.length === 0 ? (
+        <EmptyState
+          title="No legal holds"
+          description="Open a record to add it to a hold."
+          actions={
+            <Button label="See records" variant="secondary" onClick={() => setView('records')} />
+          }
+        />
+      ) : (
+        activeHolds.map(hold => {
+          const covered = coveredBy(hold.id);
+          return (
+            <section key={hold.id} aria-label={hold.name} {...stylex.props(s.hold)}>
+              <div>
+                <Heading level={2} xstyle={s.holdName}>
+                  {hold.name}
+                </Heading>
+                <p {...stylex.props(s.para)}>
+                  {hold.note} Since {hold.since}.
+                </p>
+                <dl {...stylex.props(s.covers)}>
+                  {covered.map(record => (
+                    <div key={record.id} style={{display: 'contents'}}>
+                      <dt>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            open(record.id);
+                            setView('records');
+                          }}
+                          {...stylex.props(s.linkish)}>
+                          {record.name}
+                        </button>
+                      </dt>
+                      <dd style={{margin: 0}}>
+                        {count(
+                          Math.round(
+                            (outcome(record, policies[record.id], 0).held *
+                              (hold.covers[record.id] ?? 0.08)) /
+                              heldShare(record, policies[record.id].holds) /
+                              10,
+                          ) * 10,
+                        )}{' '}
+                        records
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <div>
+                <Button
+                  label="Release hold"
+                  variant="secondary"
+                  onClick={() =>
+                    setReleasing({holdId: hold.id, recordIds: covered.map(record => record.id)})
+                  }
+                />
+              </div>
+            </section>
+          );
+        })
+      )}
     </div>
   );
 
-  // ---- frame ----
+  const releasingHold = HOLDS.find(hold => hold.id === releasing?.holdId);
 
   return (
-    <div className={SCOPE} style={{height: '100dvh', width: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="rpc-header-row">
-              <HStack gap={3} vAlign="center" wrap="wrap">
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <HStack gap={2} vAlign="center">
-                    <RetainerMark />
-                    <Heading level={1} maxLines={1}>
-                      Retainer — Data Retention Policy Center
-                    </Heading>
-                    <Badge label="Nortech Home · FY26" variant="neutral" />
-                  </HStack>
-                </StackItem>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Badge
-                    label={`${pendingQueue.length} exception${
-                      pendingQueue.length === 1 ? '' : 's'
-                    } pending`}
-                    variant={pendingQueue.length > 0 ? 'warning' : 'success'}
-                  />
-                  <Badge
-                    label={`${activeHoldPairs} hold-scope pair${
-                      activeHoldPairs === 1 ? '' : 's'
-                    } active`}
-                    variant={activeHoldPairs > 0 ? 'error' : 'success'}
-                  />
-                </HStack>
-              </HStack>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  Data retention
+                </Heading>
+              </div>
+              <div {...stylex.props(s.next)}>
+                <span>
+                  {isPaused ? (
+                    <span {...stylex.props(s.strong)}>Deletion is paused</span>
+                  ) : (
+                    <>
+                      <span {...stylex.props(s.strong)}>{count(total)}</span> records will be
+                      deleted Nov 1
+                    </>
+                  )}
+                </span>
+                <Button
+                  label={isPaused ? 'Resume' : 'Pause'}
+                  size="sm"
+                  variant="secondary"
+                  icon={<Icon icon={isPaused ? PlayIcon : PauseIcon} size="sm" />}
+                  onClick={() => setIsPaused(!isPaused)}
+                />
+              </div>
+              <SegmentedControl
+                label="Show"
+                value={view}
+                onChange={value => setView(value as 'records' | 'holds')}>
+                <SegmentedControlItem value="records" label="Records" />
+                <SegmentedControlItem value="holds" label={`Holds ${activeHolds.length}`} />
+              </SegmentedControl>
             </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div className="rpc-content">
-              <div
-                aria-live="polite"
-                style={{
-                  position: 'absolute',
-                  width: 1,
-                  height: 1,
-                  margin: -1,
-                  padding: 0,
-                  overflow: 'hidden',
-                  clipPath: 'inset(50%)',
-                  whiteSpace: 'nowrap',
-                }}>
-                {announcement}
-              </div>
-              <div className="rpc-stats" role="status" aria-label="Governance stats">
-                <span className="rpc-stat">
-                  <Icon icon={DatabaseIcon} size="sm" color="secondary" />
-                  <strong>{fmtInt(TOTAL_RECORDS)}</strong> records governed
-                </span>
-                <span className="rpc-stat">
-                  <Icon icon={Trash2Icon} size="sm" color="secondary" />
-                  <strong>{fmtInt(TOTAL_OVERDUE)}</strong> past retention
-                </span>
-                <span className="rpc-stat rpc-stat--risk">
-                  <Icon icon={GavelIcon} size="sm" color="secondary" />
-                  <strong>{fmtInt(atRisk)}</strong> blocked by holds
-                </span>
-                <span className="rpc-stat rpc-stat--clear">
-                  <Icon icon={CalendarDaysIcon} size="sm" color="secondary" />
-                  <strong>
-                    {nextClear === undefined
-                      ? '—'
-                      : `Jul ${nextClear.day} · ${nextClear.id}`}
-                  </strong>{' '}
-                  next clear window
-                </span>
-              </div>
-              <div className="rpc-body">
-                {scopeTree}
-                {calendarPane}
-                {exceptionsPane}
-              </div>
-            </div>
+          <LayoutContent
+            padding={0}
+            role="main"
+            label={view === 'records' ? 'Records' : 'Legal holds'}>
+            {view === 'records' ? records : holds}
           </LayoutContent>
         }
+        end={
+          isWide && view === 'records' ? (
+            <LayoutPanel hasDivider width={480} padding={0} label={selected.name}>
+              {panel}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      {!isWide && (
+        <Drawer
+          isOpen={isOpen}
+          onOpenChange={setIsOpen}
+          side="end"
+          width={isPhone ? '100%' : 520}
+          experimental={{isFullWidthOnMobile: true}}
+          padding={0}
+          label={selected.name}>
+          {panel}
+        </Drawer>
+      )}
+      <AlertDialog
+        isOpen={releasing !== null}
+        onOpenChange={isShown => !isShown && setReleasing(null)}
+        title={`Release ${releasing?.recordIds.length === 1 ? `${RECORDS.find(record => record.id === releasing.recordIds[0])?.name.toLowerCase()} from this hold` : 'this hold'}?`}
+        description={
+          freed > 0
+            ? `${count(freed)} records under “${releasingHold?.name}” are past their limit. They will be deleted on November 1 and can’t be brought back.`
+            : `Nothing under “${releasingHold?.name}” is past its limit yet, so nothing is deleted now.`
+        }
+        actionLabel="Release"
+        onAction={() => {
+          if (!releasing) return;
+          setPolicies(all => ({
+            ...all,
+            ...Object.fromEntries(
+              releasing.recordIds.map(id => [
+                id,
+                {...all[id], holds: all[id].holds.filter(hold => hold !== releasing.holdId)},
+              ]),
+            ),
+          }));
+          setReleasing(null);
+        }}
       />
     </div>
   );
 }
-
-
-

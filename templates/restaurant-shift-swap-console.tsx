@@ -3,1676 +3,1200 @@
 'use client';
 
 /**
- * @file restaurant-shift-swap-console.tsx
- * @input Deterministic Shiftly fixtures only: a hand-authored week of
- *   service (Mon Jul 6 – Sun Jul 12) for the fictional restaurant Juniper &
- *   Vine — 12 roster members and 52 shifts across five role lines (9 host,
- *   14 server, 8 bar, 14 line-cook, 7 dish; 50 assigned + 2 open dish
- *   shifts). Per-staff hours are NEVER hand-captioned — they derive live
- *   from the shift set — but the initial sums cross-check by hand:
- *   Priya 6+6+6+6.5 = 24.5 · Marcus 6×3 = 18.0 · Tess 6×4 = 24.0 ·
- *   Jordan 6+6+6.5 = 18.5 · Dana 8×4+4.5 = 36.5 · Cole 8×3 = 24.0 ·
- *   Ren 7×3+8×3 = 45.0 · Sofia 7×2+8×2 = 30.0 · Gabe 7×2+8×2 = 30.0 ·
- *   June 5.5×3+6×2 = 28.5 · Nia 5.5×4 = 22.0 · Alvaro 6.5×5 = 32.5;
- *   total scheduled = 333.5 h, open (uncovered) = 6.5×2 = 13.0 h, and
- *   exactly ONE person starts over 40 h (Ren, +5.0 OT). Four pending
- *   requests (three swaps, one drop) reference those shifts by id. No
- *   clock reads, no randomness, no timers, no network assets.
- * @output Shiftly — Restaurant Shift Swap Console: a manager's approval
- *   surface. A brand header (swap-loop mark, week scope, four derived stat
- *   tiles: pending requests, open shifts, staff over 40 h, scheduled
- *   hours) sits over a two-region body: the WEEK GRID — five role lines ×
- *   seven day columns of 34px-min shift chips (assignee + compact time),
- *   where chips carrying a pending request wear a dashed paprika overlay
- *   + swap glyph and uncovered shifts render as dashed OPEN slots — beside
- *   a 316px rail stacking the swap-request queue (each card names giver →
- *   taker, shows the shift, the reason, and a LIVE before → after hours
- *   preview for both parties with an over-40 warning chip) over the
- *   overtime meter list (per-staff 8px hour bars on a fixed 0–48 h scale
- *   with a 40 h tick; the over-40 segment burns red) and a decision log.
- *   Signature move: approving a swap re-assigns the grid chip to the new
- *   owner, strips its overlay, and re-derives BOTH parties' meters, the
- *   over-40 stat, and the header in the same render — approving Ren's
- *   Saturday shed drops the over-40 count to zero, while approving Cole's
- *   Thursday give would push Dana to 44.5 h and the card says so before
- *   you click. Approving the drop request empties the chip to an OPEN
- *   slot and bumps the open-shift stat. Tapping any chip or meter
- *   highlights that person's whole week across both surfaces
- *   (aria-pressed); Escape clears. Every decision appends to the log and
- *   announces through a visually hidden live region.
- * @position Page template; emitted by `astryx template restaurant-shift-swap-console`
+ * Restaurant Shift Swap Console: staff asking to give away a shift, and whether
+ * the person taking it is allowed to work it.
  *
- * Frame: Layout height="fill" → LayoutHeader (brand + stat strip) →
- *   LayoutContent padding 0 → `.ssc-body` hand-rolled grid
- *   `minmax(0, 1fr) 316px` (hand-rolled rather than LayoutPanel so the
- *   <=900px restructure — rail content re-stacks BELOW the grid — is pure
- *   CSS; a DS panel would pin the rail width inline and defeat the media
- *   query). Left cell scrolls the week grid (horizontally too, below the
- *   breakpoint); right cell scrolls the request queue + meters + log. ONE
- *   state owner: `shifts`, `requests`, `log`, `focusStaffId`,
- *   `announcement` — approve, deny, and highlight all flow through the
- *   same setState reducers, so chips, meters, stat tiles, card previews,
- *   and the log can never disagree.
- * Container policy: rows, rails, chips, and cards-with-a-job (request
- *   cards carry actions) — no decorative card grids. Shift chips and
- *   overtime meters are real <button>s: the displayed owner IS the
- *   affordance for highlighting their week. Stat tiles are static derived
- *   readouts.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Shiftly
- *   paprika) as a light-dark() pair with contrast math at the
- *   declaration; overtime red, caution amber, and cleared green are also
- *   light-dark() pairs, each with math. The nonexistent bare text token
- *   is never used — text is --color-text-primary /
- *   --color-text-secondary throughout.
- * Density grid (repeated verbatim): 12px page gutter · 16px section gap ·
- *   84px role-label column · day columns minmax(84px, 1fr) · 32px day
- *   header row · role rows min 76px · shift chips min 34px on a 4px
- *   stack gap · 316px rail · 40px meter rows · request cards 12px
- *   padding · 56px stat tiles · 40px minimum hit targets · 2px focus
- *   ring at 2px offset. Type: 13px/600 names and card titles · 12px body
- *   meta · 11px/600 chips, overlines, and day headers — nothing under
- *   11px; tabular-nums on every hour figure, count, and time.
- * Fixture policy: fixed strings for every clock ("Submitted Tue 9:14
- *   AM"); shift records carry dual fields (display `time` "5:00 PM –
- *   11:30 PM", compact `short` "5p–11:30p", numeric `hours` 6.5) so
- *   display and math never drift. Stress rows live in the data: Alvaro
- *   Reyes-Santamaría's 23-character name exercises meter truncation, the
- *   drop request carries a 2-sentence reason to exercise card wrapping,
- *   and the two OPEN dish slots make the gap path visible before any
- *   mutation.
+ * Frame: LayoutHeader (mark, week, waiting and decided) | LayoutPanel start 300:
+ * requests | LayoutContent: one request as a sentence with its decision, then a
+ * week grid shared by three things, so a day is always the same column: how many
+ * people each station has against how many it needs, and the week of both people
+ * with the shift moving between them. Rules and other takers sit below.
+ *
+ * Four rules are worked out from the schedule: same time, rest of 10 hours
+ * between days, the card a station needs, and 40 hours. The first three block
+ * approval. Overtime only warns and says what it costs. Picking somebody else
+ * reruns all four. Approving moves the shift for good, and can be undone.
  *
  * Responsive contract:
- * - >= 901px (including the ~1045px inline demo stage, where viewport
- *   media queries never fire — this default IS the stage layout): week
- *   grid + 316px rail side by side; day columns are minmax(84px, 1fr)
- *   so the grid tracks the stage width with no breakpoint.
- * - <= 900px: the body drops to one column (subtraction + reorder, not a
- *   squeeze): the request queue re-stacks ABOVE the grid as a horizontal
- *   scroll strip of 300px cards, the week grid keeps a 648px minimum
- *   width inside its own horizontal scroller, and meters + log follow
- *   below full-width.
- * - <= 560px (the 390px embed iframe): stat tiles wrap two-up, the
- *   header subtitle drops, day columns pin at 92px inside the scroller,
- *   and every control keeps a >= 40px hit target.
- * - prefers-reduced-motion collapses the approval flash to a static
- *   outline.
+ * - >=1040px: requests and request side by side.
+ * - <1040px: requests fill the page and one opens in an end Drawer.
+ * - <=640px: names sit above their week and shifts drop their hours.
+ *
+ * Container policy: hairline rows and one grid, no cards. Shifts are the boxes.
+ *
+ * Color policy: tokens plus one olive for work. Red means not allowed or nobody
+ * there, amber means it costs more, both in words too.
+ *
+ * Fixture policy: the week of July 6, fixed. Hours are always added up.
  */
 
-import {useMemo, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  ArrowLeftRightIcon,
-  ArrowRightIcon,
-  CheckIcon,
-  ClipboardListIcon,
-  FlameIcon,
-  InboxIcon,
-  UserRoundMinusIcon,
-  XIcon,
-} from 'lucide-react';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= THE WEEK =============
 
-// THE quarantined Shiftly brand accent (paprika). #A63A11 on #FFFFFF ≈ 5.6:1
-// (passes 4.5:1 for 11px+ text); #FF9B72 on the dark body (~#17191C) ≈ 8.3:1.
-const BRAND_ACCENT = 'light-dark(#A63A11, #FF9B72)';
-// Text/glyphs over a BRAND_ACCENT fill: #FFFFFF on #A63A11 ≈ 5.6:1;
-// #3B1204 on #FF9B72 ≈ 8.9:1 (white on #FF9B72 would fail at ≈1.9:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #3B1204)';
-// Brand wash for highlighted chips / armed cards. Text on the wash is
-// BRAND_ACCENT: #A63A11 on rgba(166,58,17,.10)-over-white (≈ #F5E9E4)
-// ≈ 5.0:1; #FF9B72 on rgba(255,155,114,.14)-over-#17191C ≈ 7.1:1.
-const BRAND_TINT = 'light-dark(rgba(166, 58, 17, 0.10), rgba(255, 155, 114, 0.14))';
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const TODAY = 1;
+const LIMIT = 40;
+const REST = 10;
 
-// Overtime / open-shift red. Text on card surfaces: #B42318 on #FFFFFF
-// ≈ 6.4:1; #FF8A7A on #17191C ≈ 7.4:1. The tint is a wash only.
-const HOT_TEXT = 'light-dark(#B42318, #FF8A7A)';
-const HOT_TINT = 'light-dark(rgba(180, 35, 24, 0.10), rgba(255, 138, 122, 0.14))';
-// Caution amber (pushes-past-40 previews): #92400E on #FFFFFF ≈ 7.3:1;
-// #F2B84B on #17191C ≈ 9.8:1.
-const WARN_TEXT = 'light-dark(#92400E, #F2B84B)';
-const WARN_TINT = 'light-dark(rgba(180, 83, 9, 0.12), rgba(242, 184, 75, 0.14))';
-// Cleared / approved green: #15803D on #FFFFFF ≈ 4.9:1; #6FDB96 on
-// #17191C ≈ 9.4:1.
-const GOOD_TEXT = 'light-dark(#15803D, #6FDB96)';
-const GOOD_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(111, 219, 150, 0.14))';
+type Station = 'host' | 'floor' | 'bar' | 'kitchen';
+const STATIONS: {id: Station; name: string; needs: number[]}[] = [
+  {id: 'host', name: 'Door', needs: [1, 1, 1, 1, 1, 1, 1]},
+  {id: 'floor', name: 'Floor', needs: [3, 3, 3, 3, 4, 4, 3]},
+  {id: 'bar', name: 'Bar', needs: [1, 1, 1, 1, 2, 2, 1]},
+  {id: 'kitchen', name: 'Kitchen', needs: [2, 2, 2, 2, 3, 3, 2]},
+];
 
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + FIXTURES
-// ---------------------------------------------------------------------------
+type Slot = 'L' | 'D' | 'C';
+const SLOTS: Record<Slot, {name: string; from: number; to: number; words: string}> = {
+  L: {name: 'Lunch', from: 10.5, to: 16, words: '10:30–4'},
+  D: {name: 'Dinner', from: 16, to: 23, words: '4–11'},
+  C: {name: 'Late', from: 17, to: 25.5, words: '5–1:30'},
+};
 
-type RoleId = 'host' | 'server' | 'bar' | 'cook' | 'dish';
-
-interface StaffMember {
+interface Person {
   id: string;
   name: string;
-  /** Compact chip label — first name + last initial. */
-  short: string;
-  role: RoleId;
+  /** Dollars an hour. */
+  pay: number;
+  /** Stations they know. */
+  knows: Station[];
+  station: Station;
+  /** One letter a day, Monday first. */
+  week: string;
+  /** Why they can't pour drinks. */
+  noCard?: string;
 }
+
+const PEOPLE: Person[] = [
+  {id: 'priya', name: 'Priya', pay: 19, station: 'floor', knows: ['floor'], week: 'DD-DDD-'},
+  {
+    id: 'tess',
+    name: 'Tess',
+    pay: 18,
+    station: 'floor',
+    knows: ['floor', 'host', 'bar'],
+    week: 'LLL-L-L',
+    noCard: 'Tess’s alcohol card ran out on June 30',
+  },
+  {id: 'marcus', name: 'Marcus', pay: 18, station: 'floor', knows: ['floor'], week: 'D-D-DDD'},
+  {id: 'june', name: 'June', pay: 17, station: 'floor', knows: ['floor', 'host'], week: '-DDL-L-'},
+  {id: 'dana', name: 'Dana', pay: 21, station: 'floor', knows: ['floor', 'bar'], week: '---DDDD'},
+  {id: 'cole', name: 'Cole', pay: 24, station: 'bar', knows: ['bar', 'floor'], week: 'C-CCCC-'},
+  {id: 'ren', name: 'Ren', pay: 23, station: 'bar', knows: ['bar'], week: '-C--CCC'},
+  {id: 'nia', name: 'Nia', pay: 17, station: 'host', knows: ['host'], week: 'DD--DD-'},
+  {
+    id: 'jordan',
+    name: 'Jordan',
+    pay: 17,
+    station: 'host',
+    knows: ['host', 'floor'],
+    week: '--DD--D',
+  },
+  {id: 'gabe', name: 'Gabe', pay: 22, station: 'kitchen', knows: ['kitchen'], week: 'LLLLL--'},
+  {id: 'sofia', name: 'Sofia', pay: 25, station: 'kitchen', knows: ['kitchen'], week: 'DD--DDD'},
+  {id: 'alvaro', name: 'Alvaro', pay: 23, station: 'kitchen', knows: ['kitchen'], week: '--DDDDL'},
+];
 
 interface Shift {
   id: string;
-  role: RoleId;
-  /** 0 = Mon … 6 = Sun. */
   day: number;
-  /** Full display time, used in cards and aria labels. */
-  time: string;
-  /** Compact chip time. */
-  short: string;
-  /** Numeric hours — the ONLY field arithmetic ever touches. */
-  hours: number;
-  /** null = uncovered OPEN slot. */
-  staffId: string | null;
-  /** Sort key within a cell (0 = earlier shift). */
-  slot: number;
+  slot: Slot;
+  station: Station;
+  who: string | null;
 }
 
-interface SwapRequest {
+const OPEN_SHIFT = 'open-5';
+
+const START: Shift[] = [
+  ...PEOPLE.flatMap(person =>
+    [...person.week].flatMap((letter, day) =>
+      letter === '-'
+        ? []
+        : [
+            {
+              id: `${person.id}-${day}`,
+              day,
+              slot: letter as Slot,
+              station: person.station,
+              who: person.id,
+            },
+          ],
+    ),
+  ),
+  {id: OPEN_SHIFT, day: 5, slot: 'L', station: 'kitchen', who: null},
+];
+
+/** “Friday dinner” or “Friday’s late shift”. */
+const callIt = (shift: Shift) =>
+  shift.slot === 'C'
+    ? `${DAY_NAMES[shift.day]}’s late shift`
+    : `${DAY_NAMES[shift.day]} ${SLOTS[shift.slot].name.toLowerCase()}`;
+const personOf = (id: string) => PEOPLE.find(person => person.id === id)!;
+const lengthOf = (shift: Shift) => SLOTS[shift.slot].to - SLOTS[shift.slot].from;
+const hoursOf = (id: string, shifts: Shift[]) =>
+  shifts.filter(shift => shift.who === id).reduce((sum, shift) => sum + lengthOf(shift), 0);
+
+// ============= REQUESTS =============
+
+interface Request {
   id: string;
-  kind: 'swap' | 'drop';
-  shiftId: string;
-  fromId: string;
-  /** Present only on kind === 'swap'. */
-  toId?: string;
-  submitted: string;
-  reason: string;
+  shift: string;
+  from: string | null;
+  to: string | null;
+  why: string;
+  asked: string;
 }
 
-interface LogEntry {
+const REQUESTS: Request[] = [
+  {
+    id: 'cole',
+    shift: 'cole-2',
+    from: 'cole',
+    to: 'dana',
+    why: 'My daughter’s school play got moved to that evening.',
+    asked: 'Sunday',
+  },
+  {
+    id: 'marcus',
+    shift: 'marcus-5',
+    from: 'marcus',
+    to: null,
+    why: 'My brother is getting married. Sorry, I should have said sooner.',
+    asked: 'Today',
+  },
+  {
+    id: 'ren',
+    shift: 'ren-6',
+    from: 'ren',
+    to: 'tess',
+    why: 'Early flight on Monday.',
+    asked: 'Yesterday',
+  },
+  {
+    id: 'open',
+    shift: OPEN_SHIFT,
+    from: null,
+    to: null,
+    why: 'Nobody has been on this shift since the schedule went out.',
+    asked: 'Friday',
+  },
+  {
+    id: 'sofia',
+    shift: 'sofia-6',
+    from: 'sofia',
+    to: 'alvaro',
+    why: 'Alvaro wants the hours and I’d like the evening off.',
+    asked: 'Yesterday',
+  },
+  {
+    id: 'priya',
+    shift: 'priya-4',
+    from: 'priya',
+    to: 'june',
+    why: 'Dentist in the afternoon, I won’t be good company after that.',
+    asked: 'Sunday',
+  },
+];
+
+// ============= RULES =============
+
+interface Rule {
   id: string;
-  text: string;
-  tone: 'approve' | 'deny';
+  tone: 'good' | 'cost' | 'bad';
+  words: string;
 }
 
-const WEEK_LABEL = 'Week of Mon Jul 6 – Sun Jul 12';
-const DAYS = [
-  {short: 'MON', date: '7/6'},
-  {short: 'TUE', date: '7/7'},
-  {short: 'WED', date: '7/8'},
-  {short: 'THU', date: '7/9'},
-  {short: 'FRI', date: '7/10'},
-  {short: 'SAT', date: '7/11'},
-  {short: 'SUN', date: '7/12'},
-] as const;
+const hourWords = (hours: number) => `${Number(hours.toFixed(1))} hr`;
 
-const ROLES: Array<{id: RoleId; label: string}> = [
-  {id: 'host', label: 'Host'},
-  {id: 'server', label: 'Server'},
-  {id: 'bar', label: 'Bartender'},
-  {id: 'cook', label: 'Line Cook'},
-  {id: 'dish', label: 'Dish'},
-];
+/** Checks one person against one shift, given everybody's week. */
+function rulesFor(id: string, shift: Shift, shifts: Shift[]): Rule[] {
+  const person = personOf(id);
+  const mine = shifts.filter(each => each.who === id && each.id !== shift.id);
+  const {from, to} = SLOTS[shift.slot];
+  const start = shift.day * 24 + from;
+  const end = shift.day * 24 + to;
+  const clash = mine.find(
+    each => each.day === shift.day && SLOTS[each.slot].from < to && SLOTS[each.slot].to > from,
+  );
+  const rests = mine
+    .filter(each => Math.abs(each.day - shift.day) === 1)
+    .map(each => ({
+      each,
+      gap:
+        each.day > shift.day
+          ? each.day * 24 + SLOTS[each.slot].from - end
+          : start - (each.day * 24 + SLOTS[each.slot].to),
+    }))
+    .sort((a, b) => a.gap - b.gap);
+  const tight = rests[0];
+  const hours =
+    hoursOf(
+      id,
+      shifts.filter(each => each.id !== shift.id),
+    ) + lengthOf(shift);
+  const over = hours - LIMIT;
+  const rules: Rule[] = [
+    clash
+      ? {
+          id: 'clash',
+          tone: 'bad',
+          words: `${person.name} already works ${SLOTS[clash.slot].name.toLowerCase()} on ${DAY_NAMES[clash.day]}`,
+        }
+      : {id: 'clash', tone: 'good', words: `${person.name} is free at that time`},
+    tight && tight.gap < REST
+      ? {
+          id: 'rest',
+          tone: 'bad',
+          words: `Only ${hourWords(tight.gap)} of rest ${tight.each.day > shift.day ? 'before' : 'after'} ${DAY_NAMES[tight.each.day]}, needs ${REST}`,
+        }
+      : {
+          id: 'rest',
+          tone: 'good',
+          words: tight
+            ? `${hourWords(tight.gap)} of rest around the shift`
+            : 'Day off before and after',
+        },
+  ];
+  if (shift.station === 'bar')
+    rules.push(
+      person.noCard
+        ? {id: 'card', tone: 'bad', words: person.noCard}
+        : {id: 'card', tone: 'good', words: `${person.name}’s alcohol card is valid`},
+    );
+  rules.push(
+    over > 0
+      ? {
+          id: 'hours',
+          tone: 'cost',
+          words: `${hourWords(over)} over ${LIMIT}, costs $${Math.round(over * person.pay * 0.5)} extra`,
+        }
+      : {id: 'hours', tone: 'good', words: `${hourWords(hours)} this week, under ${LIMIT}`},
+  );
+  return rules;
+}
 
-// prettier-ignore
-const STAFF: StaffMember[] = [
-  {id: 'priya',  name: 'Priya Shah',              short: 'Priya S.',  role: 'server'},
-  {id: 'marcus', name: 'Marcus Bell',             short: 'Marcus B.', role: 'server'},
-  {id: 'tess',   name: 'Tess Nguyen',             short: 'Tess N.',   role: 'server'},
-  {id: 'jordan', name: 'Jordan Ellis',            short: 'Jordan E.', role: 'server'},
-  {id: 'dana',   name: 'Dana Whitfield',          short: 'Dana W.',   role: 'bar'},
-  {id: 'cole',   name: 'Cole Barrera',            short: 'Cole B.',   role: 'bar'},
-  {id: 'ren',    name: 'Ren Okafor',              short: 'Ren O.',    role: 'cook'},
-  {id: 'sofia',  name: 'Sofia Marin',             short: 'Sofia M.',  role: 'cook'},
-  {id: 'gabe',   name: 'Gabe Lindqvist',          short: 'Gabe L.',   role: 'cook'},
-  {id: 'june',   name: 'June Park',               short: 'June P.',   role: 'host'},
-  {id: 'nia',    name: 'Nia Thompson',            short: 'Nia T.',    role: 'host'},
-  // 23-character stress name — exercises overtime-meter truncation.
-  {id: 'alvaro', name: 'Alvaro Reyes-Santamaría', short: 'Alvaro R.', role: 'dish'},
-];
+const worst = (rules: Rule[]): Rule =>
+  rules.find(rule => rule.tone === 'bad') ??
+  rules.find(rule => rule.tone === 'cost') ??
+  rules[rules.length - 1];
 
-const STAFF_BY_ID = new Map(STAFF.map(person => [person.id, person]));
+type Decision = {result: 'approved' | 'declined'; to: string | null};
 
-/**
- * The whole week, one literal per shift. Header cross-check: 9 host +
- * 14 server + 8 bar + 14 cook + 7 dish = 52 shifts; the two `null`
- * assignees are the Wed/Sat dish OPEN slots (6.5 h each = 13.0 h open).
- */
-// prettier-ignore
-const INITIAL_SHIFTS: Shift[] = [
-  // Host — door 4:30 PM – 10:00 PM (5.5 h) daily; brunch host Sat + Sun.
-  {id: 'host-0-door',   role: 'host', day: 0, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'june',   slot: 1},
-  {id: 'host-1-door',   role: 'host', day: 1, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'nia',    slot: 1},
-  {id: 'host-2-door',   role: 'host', day: 2, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'june',   slot: 1},
-  {id: 'host-3-door',   role: 'host', day: 3, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'nia',    slot: 1},
-  {id: 'host-4-door',   role: 'host', day: 4, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'june',   slot: 1},
-  {id: 'host-5-brunch', role: 'host', day: 5, time: '9:30 AM – 3:30 PM',   short: '9:30a–3:30p', hours: 6.0, staffId: 'june',   slot: 0},
-  {id: 'host-5-door',   role: 'host', day: 5, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'nia',    slot: 1},
-  {id: 'host-6-brunch', role: 'host', day: 6, time: '9:30 AM – 3:30 PM',   short: '9:30a–3:30p', hours: 6.0, staffId: 'june',   slot: 0},
-  {id: 'host-6-door',   role: 'host', day: 6, time: '4:30 PM – 10:00 PM',  short: '4:30p–10p',   hours: 5.5, staffId: 'nia',    slot: 1},
-  // Server — lunch 11:00 AM – 5:00 PM (6 h); dinner 5:00 PM – 11:00 PM
-  // (6 h), stretching to 11:30 PM (6.5 h) on Fri + Sat.
-  {id: 'server-0-lunch',  role: 'server', day: 0, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'priya',  slot: 0},
-  {id: 'server-0-dinner', role: 'server', day: 0, time: '5:00 PM – 11:00 PM', short: '5p–11p',     hours: 6.0, staffId: 'marcus', slot: 1},
-  {id: 'server-1-lunch',  role: 'server', day: 1, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'tess',   slot: 0},
-  {id: 'server-1-dinner', role: 'server', day: 1, time: '5:00 PM – 11:00 PM', short: '5p–11p',     hours: 6.0, staffId: 'priya',  slot: 1},
-  {id: 'server-2-lunch',  role: 'server', day: 2, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'priya',  slot: 0},
-  {id: 'server-2-dinner', role: 'server', day: 2, time: '5:00 PM – 11:00 PM', short: '5p–11p',     hours: 6.0, staffId: 'tess',   slot: 1},
-  {id: 'server-3-lunch',  role: 'server', day: 3, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'jordan', slot: 0},
-  {id: 'server-3-dinner', role: 'server', day: 3, time: '5:00 PM – 11:00 PM', short: '5p–11p',     hours: 6.0, staffId: 'marcus', slot: 1},
-  {id: 'server-4-lunch',  role: 'server', day: 4, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'tess',   slot: 0},
-  {id: 'server-4-dinner', role: 'server', day: 4, time: '5:00 PM – 11:30 PM', short: '5p–11:30p',  hours: 6.5, staffId: 'priya',  slot: 1},
-  {id: 'server-5-lunch',  role: 'server', day: 5, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'marcus', slot: 0},
-  {id: 'server-5-dinner', role: 'server', day: 5, time: '5:00 PM – 11:30 PM', short: '5p–11:30p',  hours: 6.5, staffId: 'jordan', slot: 1},
-  {id: 'server-6-lunch',  role: 'server', day: 6, time: '11:00 AM – 5:00 PM', short: '11a–5p',     hours: 6.0, staffId: 'jordan', slot: 0},
-  {id: 'server-6-dinner', role: 'server', day: 6, time: '5:00 PM – 11:00 PM', short: '5p–11p',     hours: 6.0, staffId: 'tess',   slot: 1},
-  // Bartender — night bar 4:00 PM – 12:00 AM (8 h) daily; Sat day bar.
-  {id: 'bar-0-night', role: 'bar', day: 0, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'dana', slot: 1},
-  {id: 'bar-1-night', role: 'bar', day: 1, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'cole', slot: 1},
-  {id: 'bar-2-night', role: 'bar', day: 2, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'dana', slot: 1},
-  {id: 'bar-3-night', role: 'bar', day: 3, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'cole', slot: 1},
-  {id: 'bar-4-night', role: 'bar', day: 4, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'dana', slot: 1},
-  {id: 'bar-5-day',   role: 'bar', day: 5, time: '11:30 AM – 4:00 PM',  short: '11:30a–4p',   hours: 4.5, staffId: 'dana', slot: 0},
-  {id: 'bar-5-night', role: 'bar', day: 5, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'cole', slot: 1},
-  {id: 'bar-6-night', role: 'bar', day: 6, time: '4:00 PM – 12:00 AM',  short: '4p–12a',      hours: 8.0, staffId: 'dana', slot: 1},
-  // Line cook — prep 9:00 AM – 4:00 PM (7 h); line 3:00 PM – 11:00 PM (8 h).
-  {id: 'cook-0-prep', role: 'cook', day: 0, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'ren',   slot: 0},
-  {id: 'cook-0-line', role: 'cook', day: 0, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'sofia', slot: 1},
-  {id: 'cook-1-prep', role: 'cook', day: 1, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'sofia', slot: 0},
-  {id: 'cook-1-line', role: 'cook', day: 1, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'ren',   slot: 1},
-  {id: 'cook-2-prep', role: 'cook', day: 2, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'ren',   slot: 0},
-  {id: 'cook-2-line', role: 'cook', day: 2, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'gabe',  slot: 1},
-  {id: 'cook-3-prep', role: 'cook', day: 3, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'gabe',  slot: 0},
-  {id: 'cook-3-line', role: 'cook', day: 3, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'ren',   slot: 1},
-  {id: 'cook-4-prep', role: 'cook', day: 4, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'ren',   slot: 0},
-  {id: 'cook-4-line', role: 'cook', day: 4, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'gabe',  slot: 1},
-  {id: 'cook-5-prep', role: 'cook', day: 5, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'sofia', slot: 0},
-  {id: 'cook-5-line', role: 'cook', day: 5, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'ren',   slot: 1},
-  {id: 'cook-6-prep', role: 'cook', day: 6, time: '9:00 AM – 4:00 PM',  short: '9a–4p',  hours: 7.0, staffId: 'gabe',  slot: 0},
-  {id: 'cook-6-line', role: 'cook', day: 6, time: '3:00 PM – 11:00 PM', short: '3p–11p', hours: 8.0, staffId: 'sofia', slot: 1},
-  // Dish — 5:00 PM – 11:30 PM (6.5 h); Wed + Sat are the OPEN slots.
-  {id: 'dish-0', role: 'dish', day: 0, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: 'alvaro', slot: 0},
-  {id: 'dish-1', role: 'dish', day: 1, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: 'alvaro', slot: 0},
-  {id: 'dish-2', role: 'dish', day: 2, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: null,     slot: 0},
-  {id: 'dish-3', role: 'dish', day: 3, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: 'alvaro', slot: 0},
-  {id: 'dish-4', role: 'dish', day: 4, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: 'alvaro', slot: 0},
-  {id: 'dish-5', role: 'dish', day: 5, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: null,     slot: 0},
-  {id: 'dish-6', role: 'dish', day: 6, time: '5:00 PM – 11:30 PM', short: '5p–11:30p', hours: 6.5, staffId: 'alvaro', slot: 0},
-];
+// ============= STYLES =============
 
-/**
- * The pending queue. rq-cole is the deliberate trap: approving it pushes
- * Dana from 36.5 h to 44.5 h, and the card's live preview says so before
- * the manager clicks. rq-tess is the drop path — approval CREATES an open
- * slot. rq-tess's reason is the 2-sentence wrap stress fixture.
- */
-const INITIAL_REQUESTS: SwapRequest[] = [
-  {
-    id: 'rq-priya',
-    kind: 'swap',
-    shiftId: 'server-4-dinner',
-    fromId: 'priya',
-    toId: 'marcus',
-    submitted: 'Tue 9:14 AM',
-    reason:
-      'My sister’s graduation dinner is Friday night — Marcus already confirmed he can cover.',
+const PALETTE = {
+  '--color-accent': 'light-dark(#4F5E14, #C3D37A)',
+  '--color-text-accent': 'light-dark(#4F5E14, #C3D37A)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1E2503)',
+  '--color-accent-muted': 'light-dark(#F1F4E2, #292E17)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131410)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131410)',
+  '--color-text-secondary': 'light-dark(#5F6256, #AAAD9F)',
+  '--ss-bad': 'light-dark(#BB2D22, #FF978B)',
+  '--ss-bad-soft': 'light-dark(#FCEDEA, #3D1D19)',
+  '--ss-cost': 'light-dark(#945300, #EDB366)',
+  '--ss-shift': 'light-dark(#E3E9C6, #3A4220)',
+  '--ss-on-shift': 'light-dark(#2D360A, #E6EEC4)',
+  '--ss-line': 'light-dark(#E8E9E3, #2A2C25)',
+  '--ss-pip': 'light-dark(#8C9A4E, #97A65A)',
+  '--ss-today': 'light-dark(#F8F9F3, #191B15)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 1039px)';
+const PHONE = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+const WEEK = '104px repeat(7, minmax(0, 1fr)) 128px';
+const WEEK_PHONE = 'repeat(7, minmax(0, 1fr))';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  {
-    id: 'rq-ren',
-    kind: 'swap',
-    shiftId: 'cook-5-line',
-    fromId: 'ren',
-    toId: 'gabe',
-    submitted: 'Wed 7:02 AM',
-    reason:
-      'GM flagged my week at 45 hours. Shedding Saturday line keeps me under 40 and Gabe wants the hours.',
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  brandNote: {
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    display: {default: 'inline', [PHONE]: 'none'},
   },
-  {
-    id: 'rq-cole',
-    kind: 'swap',
-    shiftId: 'bar-3-night',
-    fromId: 'cole',
-    toId: 'dana',
-    submitted: 'Wed 3:40 PM',
-    reason:
-      'My band got booked for a Thursday gig. Dana said she’d take the bar if you approve it.',
+
+  // ---- requests ----
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr)',
+    columnGap: 14,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 13,
+    paddingInline: {default: 20, [PHONE]: 16},
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  {
-    id: 'rq-tess',
-    kind: 'drop',
-    shiftId: 'server-6-dinner',
-    fromId: 'tess',
-    submitted: 'Thu 11:26 AM',
-    reason:
-      'Moving apartments that weekend and the freight elevator is only reserved for Sunday evening. I asked the whole server thread and nobody can take it, so I’m requesting a straight drop.',
+  rowOn: {
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      [HOVER]: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'},
+    },
   },
-];
+  date: {
+    display: 'grid',
+    justifyItems: 'center',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-element)',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    fontSize: 18,
+    lineHeight: '25px',
+    fontWeight: 600,
+  },
+  dateDay: {
+    justifySelf: 'stretch',
+    textAlign: 'center',
+    backgroundColor: 'var(--ss-shift)',
+    color: 'var(--ss-on-shift)',
+    fontSize: 12,
+    lineHeight: '18px',
+  },
+  strong: {fontWeight: 600},
+  note: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  bad: {color: 'var(--ss-bad)'},
+  cost: {color: 'var(--ss-cost)'},
+  empty: {paddingBlock: 56, paddingInline: 24},
 
-/** Weekly hour scale for the meters; the 40 h line sits at 40/48 ≈ 83.3%. */
-const METER_MAX = 48;
-const OT_LINE = 40;
+  // ---- one request ----
+  detail: {
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlock: {default: 24, [PHONE]: 16},
+    maxWidth: 1160,
+    boxSizing: 'border-box',
+  },
+  top: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 24, rowGap: 14},
+  topWords: {flexGrow: 1, flexBasis: {default: 360, [PHONE]: 240}, minWidth: 0},
+  title: {
+    fontSize: {default: 26, [PHONE]: 21},
+    lineHeight: {default: '34px', [PHONE]: '27px'},
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+  },
+  para: {
+    margin: 0,
+    marginBlockStart: 3,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  buttons: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  buttonsRow: {marginBlockStart: 14},
 
-// ---------------------------------------------------------------------------
-// PURE HELPERS
-// ---------------------------------------------------------------------------
+  // ---- week grid ----
+  week: {marginBlockStart: 22},
+  line: {
+    display: 'grid',
+    gridTemplateColumns: {default: WEEK, [PHONE]: WEEK_PHONE},
+    alignItems: 'stretch',
+  },
+  lineRule: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  head: {
+    textAlign: 'center',
+    paddingBlock: 6,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  today: {backgroundColor: 'var(--ss-today)'},
+  todayWord: {color: 'var(--color-text-primary)', fontWeight: 600},
+  label: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 14,
+    lineHeight: '20px',
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    justifyContent: 'space-between',
+    paddingBlockStart: {default: 0, [PHONE]: 6},
+  },
+  role: {
+    display: {default: 'block', [PHONE]: 'inline'},
+    marginInlineStart: {default: 0, [PHONE]: 6},
+  },
+  wideOnly: {display: {default: 'block', [PHONE]: 'none'}},
+  phoneOnly: {display: {default: 'none', [PHONE]: 'block'}},
+  cell: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: {default: 4, [PHONE]: 3},
+    height: 32,
+    boxSizing: 'border-box',
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--ss-line)',
+  },
+  cellOn: {backgroundColor: 'var(--color-accent-muted)'},
+  pip: {
+    width: {default: 10, [PHONE]: 8},
+    height: {default: 10, [PHONE]: 8},
+    borderRadius: 3,
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--ss-pip)',
+  },
+  pipGone: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--ss-bad)',
+  },
+  stationEnd: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  day: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 3,
+    padding: {default: 4, [PHONE]: 2},
+    minHeight: 62,
+    boxSizing: 'border-box',
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--ss-line)',
+  },
+  shift: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    flexGrow: 1,
+    minHeight: 40,
+    paddingInline: {default: 7, [PHONE]: 3},
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--ss-shift)',
+    color: 'var(--ss-on-shift)',
+    fontSize: {default: 13, [PHONE]: 12},
+    lineHeight: '17px',
+    fontWeight: 600,
+    overflow: 'hidden',
+    textAlign: {default: 'start', [PHONE]: 'center'},
+  },
+  shiftHours: {
+    display: {default: 'block', [PHONE]: 'none'},
+    fontSize: 12,
+    lineHeight: '16px',
+    fontWeight: 400,
+    whiteSpace: 'nowrap',
+  },
+  shiftLeaving: {
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-secondary)',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'var(--color-border-emphasized)',
+    textDecorationLine: 'line-through',
+  },
+  shiftComing: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  shiftBad: {
+    backgroundColor: 'var(--ss-bad-soft)',
+    color: 'var(--ss-bad)',
+    boxShadow: 'inset 0 0 0 1.5px var(--ss-bad)',
+  },
+  hours: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 5,
+    paddingInlineStart: 14,
+    textAlign: 'end',
+    fontSize: 14,
+    lineHeight: '18px',
+  },
+  hoursBar: {position: 'relative', height: 6, borderRadius: 3, backgroundColor: 'var(--ss-line)'},
+  hoursFill: (width: number) => ({
+    position: 'absolute',
+    insetInlineStart: 0,
+    insetBlock: 0,
+    width: `${width}%`,
+    borderRadius: 3,
+    backgroundColor: 'var(--ss-pip)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '200ms', '@media (prefers-reduced-motion: reduce)': '0s'},
+  }),
+  hoursOver: {backgroundColor: 'var(--ss-cost)'},
+  hoursLimit: {
+    position: 'absolute',
+    insetInlineStart: '80%',
+    insetBlock: -3,
+    width: 2,
+    backgroundColor: 'var(--color-text-primary)',
+  },
 
-/** "24.5h" / "18h" — one decimal only when the half hour exists. */
-function fmtHours(hours: number): string {
-  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`;
-}
+  // ---- rules and people ----
+  below: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 48,
+    rowGap: 24,
+    marginBlockStart: 26,
+  },
+  sectionTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 4},
+  rule: {
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'center',
+    minHeight: 40,
+    paddingBlock: 6,
+    boxSizing: 'border-box',
+    borderTopWidth: {default: 1, ':first-child': 0},
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  other: {
+    display: 'grid',
+    gridTemplateColumns: '18px 64px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'center',
+    width: 'calc(100% + 10px)',
+    minHeight: 40,
+    paddingBlock: 6,
+    paddingInline: 10,
+    marginInlineStart: -10,
+    boxSizing: 'border-box',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  otherOn: {
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      [HOVER]: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'},
+    },
+  },
+  quiet: {color: 'var(--color-text-secondary)'},
+});
 
-/** Live per-staff totals — THE derivation every surface reads. */
-function hoursByStaff(shifts: Shift[]): Map<string, number> {
-  const totals = new Map<string, number>();
-  for (const person of STAFF) {
-    totals.set(person.id, 0);
-  }
-  for (const shift of shifts) {
-    if (shift.staffId != null) {
-      totals.set(shift.staffId, (totals.get(shift.staffId) ?? 0) + shift.hours);
-    }
-  }
-  return totals;
-}
+// ============= PIECES =============
 
-function dayName(day: number): string {
-  const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  return names[day];
-}
-
-function roleLabel(role: RoleId): string {
-  return ROLES.find(entry => entry.id === role)?.label ?? role;
-}
-
-/** "Fri Server 5:00 PM – 11:30 PM" — the shift named for cards + log. */
-function shiftPhrase(shift: Shift): string {
-  return `${dayName(shift.day)} ${roleLabel(shift.role)} ${shift.time}`;
-}
-
-// ---------------------------------------------------------------------------
-// TEMPLATE CSS — every selector scoped under .tpl-restaurant-shift-swap-console
-// ---------------------------------------------------------------------------
-// Density grid (verbatim from the header): 12px page gutter · 16px section
-// gap · 84px role-label column · day columns minmax(84px, 1fr) · 32px day
-// header row · role rows min 76px · shift chips min 34px on a 4px stack
-// gap · 316px rail · 40px meter rows · request cards 12px padding · 56px
-// stat tiles · 40px minimum hit targets · 2px focus ring at 2px offset.
-
-const TEMPLATE_CSS = `
-.tpl-restaurant-shift-swap-console {
-  --ssc-accent: ${BRAND_ACCENT};
-  --ssc-on-accent: ${BRAND_ON};
-  --ssc-accent-tint: ${BRAND_TINT};
-  --ssc-hot-text: ${HOT_TEXT};
-  --ssc-hot-tint: ${HOT_TINT};
-  --ssc-warn-text: ${WARN_TEXT};
-  --ssc-warn-tint: ${WARN_TINT};
-  --ssc-good-text: ${GOOD_TEXT};
-  --ssc-good-tint: ${GOOD_TINT};
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-  height: 100%;
-  min-height: 0;
-}
-.tpl-restaurant-shift-swap-console *,
-.tpl-restaurant-shift-swap-console *::before,
-.tpl-restaurant-shift-swap-console *::after {
-  box-sizing: border-box;
-}
-.tpl-restaurant-shift-swap-console button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.tpl-restaurant-shift-swap-console button:focus-visible {
-  outline: 2px solid var(--ssc-accent);
-  outline-offset: 2px;
-}
-.tpl-restaurant-shift-swap-console .ssc-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* ---- header ---- */
-.tpl-restaurant-shift-swap-console .ssc-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  width: 100%;
-  min-width: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-brand-name {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-}
-.tpl-restaurant-shift-swap-console .ssc-brand-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-restaurant-shift-swap-console .ssc-stats {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
-  flex-wrap: wrap;
-}
-.tpl-restaurant-shift-swap-console .ssc-stat {
-  min-height: 56px;
-  min-width: 108px;
-  padding: 8px 12px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  background: var(--color-background-body);
-}
-.tpl-restaurant-shift-swap-console .ssc-stat-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-restaurant-shift-swap-console .ssc-stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-restaurant-shift-swap-console .ssc-stat-value.is-accent {
-  color: var(--ssc-accent);
-}
-.tpl-restaurant-shift-swap-console .ssc-stat-value.is-hot {
-  color: var(--ssc-hot-text);
-}
-.tpl-restaurant-shift-swap-console .ssc-stat-value.is-good {
-  color: var(--ssc-good-text);
-}
-
-/* ---- body split: week grid | 316px rail ---- */
-.tpl-restaurant-shift-swap-console .ssc-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 316px;
-  gap: 16px;
-  padding: 12px;
-  height: 100%;
-  min-height: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-grid-scroll {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-body);
-}
-.tpl-restaurant-shift-swap-console .ssc-rail {
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding-right: 2px;
-}
-
-/* ---- week grid ---- */
-.tpl-restaurant-shift-swap-console .ssc-week {
-  min-width: 648px;
-}
-.tpl-restaurant-shift-swap-console .ssc-week-row {
-  display: grid;
-  grid-template-columns: 84px repeat(7, minmax(84px, 1fr));
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.tpl-restaurant-shift-swap-console .ssc-week-row:last-child {
-  border-bottom: none;
-}
-.tpl-restaurant-shift-swap-console .ssc-dayhead-row {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--color-background-muted);
-}
-.tpl-restaurant-shift-swap-console .ssc-dayhead {
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  border-left: var(--border-width) solid var(--color-border);
-}
-.tpl-restaurant-shift-swap-console .ssc-dayhead:first-child {
-  border-left: none;
-  justify-content: flex-start;
-  padding-left: 10px;
-}
-.tpl-restaurant-shift-swap-console .ssc-role-label {
-  padding: 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: flex-start;
-}
-.tpl-restaurant-shift-swap-console .ssc-cell {
-  min-height: 76px;
-  padding: 6px;
-  border-left: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* ---- shift chips (real buttons) ---- */
-.tpl-restaurant-shift-swap-console .ssc-chip {
-  min-height: 34px;
-  width: 100%;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-  padding: 4px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-@media (hover: hover) {
-  .tpl-restaurant-shift-swap-console .ssc-chip:hover {
-    border-color: var(--ssc-accent);
-  }
-}
-.tpl-restaurant-shift-swap-console .ssc-chip-name {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-chip-time {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-restaurant-shift-swap-console .ssc-chip.is-pending {
-  border: 1.5px dashed var(--ssc-accent);
-  background: var(--ssc-accent-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-chip.is-open {
-  border: 1.5px dashed var(--ssc-hot-text);
-  background: var(--ssc-hot-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-chip.is-open .ssc-chip-name {
-  color: var(--ssc-hot-text);
-  letter-spacing: 0.04em;
-}
-.tpl-restaurant-shift-swap-console .ssc-chip.is-focus {
-  border: 1.5px solid var(--ssc-accent);
-  background: var(--ssc-accent-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-chip.is-dim {
-  opacity: 0.45;
-}
-.tpl-restaurant-shift-swap-console .ssc-chip.is-flash {
-  animation: ssc-approve-flash 900ms ease-out 1;
-}
-@keyframes ssc-approve-flash {
-  0% { box-shadow: 0 0 0 3px var(--ssc-accent); }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tpl-restaurant-shift-swap-console .ssc-chip.is-flash {
-    animation: none;
-    box-shadow: 0 0 0 2px var(--ssc-accent);
-  }
-  .tpl-restaurant-shift-swap-console .ssc-chip,
-  .tpl-restaurant-shift-swap-console .ssc-meter-fill,
-  .tpl-restaurant-shift-swap-console .ssc-meter-over {
-    transition: none;
-  }
-}
-.tpl-restaurant-shift-swap-console .ssc-chip-swapglyph {
-  color: var(--ssc-accent);
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-/* ---- rail sections ---- */
-.tpl-restaurant-shift-swap-console .ssc-section {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-body);
-  display: flex;
-  flex-direction: column;
-}
-.tpl-restaurant-shift-swap-console .ssc-section-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.tpl-restaurant-shift-swap-console .ssc-section-title {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-restaurant-shift-swap-console .ssc-section-count {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ssc-accent);
-  background: var(--ssc-accent-tint);
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-.tpl-restaurant-shift-swap-console .ssc-section-body {
-  display: flex;
-  flex-direction: column;
-}
-
-/* ---- request cards ---- */
-.tpl-restaurant-shift-swap-console .ssc-req {
-  padding: 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.tpl-restaurant-shift-swap-console .ssc-req:last-child {
-  border-bottom: none;
-}
-.tpl-restaurant-shift-swap-console .ssc-req.is-linked {
-  background: var(--ssc-accent-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-req-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-kind {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  border-radius: 6px;
-  padding: 2px 6px;
-  flex-shrink: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-kind.is-swap {
-  color: var(--ssc-accent);
-  background: var(--ssc-accent-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-req-kind.is-drop {
-  color: var(--ssc-hot-text);
-  background: var(--ssc-hot-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-req-when {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-shift {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-reason {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  padding: 6px 8px;
-  background: var(--color-background-muted);
-}
-.tpl-restaurant-shift-swap-console .ssc-req-preview-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-preview-name {
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-preview-delta {
-  margin-left: auto;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
-}
-.tpl-restaurant-shift-swap-console .ssc-req-preview-delta.is-warn {
-  color: var(--ssc-warn-text);
-  font-weight: 600;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-preview-delta.is-good {
-  color: var(--ssc-good-text);
-  font-weight: 600;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-warnchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ssc-warn-text);
-  background: var(--ssc-warn-tint);
-  border-radius: 6px;
-  padding: 3px 6px;
-  width: fit-content;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-gapchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ssc-hot-text);
-  background: var(--ssc-hot-tint);
-  border-radius: 6px;
-  padding: 3px 6px;
-  width: fit-content;
-}
-.tpl-restaurant-shift-swap-console .ssc-req-actions {
-  display: flex;
-  gap: 8px;
-}
-.tpl-restaurant-shift-swap-console .ssc-btn {
-  min-height: 40px;
-  flex: 1;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  border: var(--border-width) solid var(--color-border);
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.tpl-restaurant-shift-swap-console .ssc-btn.is-approve {
-  background: var(--ssc-accent);
-  border-color: transparent;
-  color: var(--ssc-on-accent);
-}
-@media (hover: hover) {
-  .tpl-restaurant-shift-swap-console .ssc-btn.is-approve:hover {
-    filter: brightness(1.06);
-  }
-  .tpl-restaurant-shift-swap-console .ssc-btn.is-deny:hover {
-    border-color: var(--ssc-hot-text);
-    color: var(--ssc-hot-text);
-  }
-}
-
-/* ---- overtime meters ---- */
-.tpl-restaurant-shift-swap-console .ssc-meter-row {
-  min-height: 40px;
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  transition: background-color 120ms ease;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-row:last-child {
-  border-bottom: none;
-}
-@media (hover: hover) {
-  .tpl-restaurant-shift-swap-console .ssc-meter-row:hover {
-    background: var(--color-background-muted);
-  }
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-row.is-focus {
-  background: var(--ssc-accent-tint);
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-id {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-name {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-track {
-  position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
-  background: var(--ssc-accent);
-  opacity: 0.75;
-  transition: width 240ms ease;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-over {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--ssc-hot-text);
-  transition: width 240ms ease, left 240ms ease;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-tick {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  width: 2px;
-  background: var(--color-text-secondary);
-  /* sits OUTSIDE .ssc-meter-track so overflow:hidden cannot clip it */
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-scale {
-  position: relative;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-hours {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-hours .is-ot {
-  color: var(--ssc-hot-text);
-}
-.tpl-restaurant-shift-swap-console .ssc-meter-role {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  text-align: right;
-}
-
-/* ---- decision log ---- */
-.tpl-restaurant-shift-swap-console .ssc-log-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 8px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  font-size: 12px;
-  line-height: 1.4;
-}
-.tpl-restaurant-shift-swap-console .ssc-log-row:last-child {
-  border-bottom: none;
-}
-.tpl-restaurant-shift-swap-console .ssc-log-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-top: 4px;
-  flex-shrink: 0;
-}
-.tpl-restaurant-shift-swap-console .ssc-log-dot.is-approve {
-  background: var(--ssc-good-text);
-}
-.tpl-restaurant-shift-swap-console .ssc-log-dot.is-deny {
-  background: var(--ssc-hot-text);
-}
-.tpl-restaurant-shift-swap-console .ssc-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 20px 12px;
-  text-align: center;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-.tpl-restaurant-shift-swap-console .ssc-empty-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ssc-good-text);
-}
-
-/* ---- responsive: <= 900px re-stack (subtraction + reorder) ---- */
-@media (max-width: 900px) {
-  .tpl-restaurant-shift-swap-console .ssc-body {
-    grid-template-columns: minmax(0, 1fr);
-    overflow-y: auto;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-grid-scroll {
-    order: 2;
-    overflow: visible;
-    overflow-x: auto;
-    min-height: auto;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-rail {
-    display: contents;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-section.is-queue {
-    order: 1;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-section.is-queue .ssc-section-body {
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 8px;
-    padding: 8px;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-section.is-queue .ssc-req {
-    flex: 0 0 300px;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: 10px;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-section.is-meters {
-    order: 3;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-section.is-log {
-    order: 4;
-  }
-}
-
-/* ---- responsive: <= 560px (390px embed) ---- */
-@media (max-width: 560px) {
-  .tpl-restaurant-shift-swap-console .ssc-brand-sub {
-    display: none;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-stats {
-    margin-left: 0;
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-stat {
-    min-width: 0;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-week-row {
-    grid-template-columns: 84px repeat(7, 92px);
-  }
-  .tpl-restaurant-shift-swap-console .ssc-week {
-    min-width: 728px;
-  }
-  .tpl-restaurant-shift-swap-console .ssc-section.is-queue .ssc-req {
-    flex-basis: 272px;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — Shiftly: two counter-rotating swap arrows forming a loop.
-// ---------------------------------------------------------------------------
-
-function BrandMark() {
+function Mark() {
   return (
-    <svg
-      width={28}
-      height={28}
-      viewBox="0 0 28 28"
-      role="img"
-      aria-label="Shiftly"
-      style={{flexShrink: 0}}>
-      <rect width={28} height={28} rx={8} fill="var(--ssc-accent)" />
-      {/* Two half-loops with arrowheads — the swap glyph. */}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
       <path
-        d="M8.5 12.5a6 6 0 0 1 10.2-3.4"
+        d="M7 11h12.500M16 7l4 4-4 4"
         fill="none"
-        stroke="var(--ssc-on-accent)"
-        strokeWidth={2.2}
+        stroke="var(--color-on-accent)"
+        strokeWidth="2"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <path d="M19.8 5.4l-.4 4.4-4.2-1.5z" fill="var(--ssc-on-accent)" />
       <path
-        d="M19.5 15.5a6 6 0 0 1-10.2 3.4"
+        d="M21 18.500H8.500M12 14.500l-4 4 4 4"
         fill="none"
-        stroke="var(--ssc-on-accent)"
-        strokeWidth={2.2}
+        stroke="var(--color-on-accent)"
+        strokeWidth="2"
         strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity="0.6"
       />
-      <path d="M8.2 22.6l.4-4.4 4.2 1.5z" fill="var(--ssc-on-accent)" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// SHIFT CHIP — one shift in one grid cell; a real <button>.
-// ---------------------------------------------------------------------------
-
-interface ShiftChipProps {
-  shift: Shift;
-  person: StaffMember | null;
-  hasPending: boolean;
-  isFocus: boolean;
-  isDim: boolean;
-  isFlash: boolean;
-  onActivate: (shift: Shift) => void;
-}
-
-function ShiftChip({
-  shift,
-  person,
-  hasPending,
-  isFocus,
-  isDim,
-  isFlash,
-  onActivate,
-}: ShiftChipProps) {
-  const classes = [
-    'ssc-chip',
-    person == null ? 'is-open' : '',
-    hasPending ? 'is-pending' : '',
-    isFocus ? 'is-focus' : '',
-    isDim ? 'is-dim' : '',
-    isFlash ? 'is-flash' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const label =
-    person == null
-      ? `Open ${roleLabel(shift.role)} shift, ${dayName(shift.day)} ${shift.time}, ${fmtHours(shift.hours)} uncovered`
-      : `${person.name}, ${dayName(shift.day)} ${shift.time}, ${fmtHours(shift.hours)}${
-          hasPending ? ' — swap requested' : ''
-        }${isFocus ? ' — highlighted' : ''}`;
+function ToneGlyph({tone}: {tone: Rule['tone']}) {
   return (
-    <button
-      type="button"
-      className={classes}
-      aria-label={label}
-      aria-pressed={person != null ? isFocus : undefined}
-      onClick={() => onActivate(shift)}>
-      <span className="ssc-chip-name">
-        {hasPending && (
-          <span className="ssc-chip-swapglyph" aria-hidden>
-            <Icon icon={ArrowLeftRightIcon} size="xsm" color="inherit" />
-          </span>
-        )}
-        {person == null ? 'OPEN' : person.short}
-      </span>
-      <span className="ssc-chip-time">
-        {shift.short} · {fmtHours(shift.hours)}
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// OVERTIME METER ROW — fixed 0–48 h scale, 40 h tick at 83.3%.
-// ---------------------------------------------------------------------------
-
-interface MeterRowProps {
-  person: StaffMember;
-  hours: number;
-  isFocus: boolean;
-  onToggle: (staffId: string) => void;
-}
-
-function MeterRow({person, hours, isFocus, onToggle}: MeterRowProps) {
-  const basePct = (Math.min(hours, OT_LINE) / METER_MAX) * 100;
-  const overPct = hours > OT_LINE ? ((hours - OT_LINE) / METER_MAX) * 100 : 0;
-  const tickPct = (OT_LINE / METER_MAX) * 100;
-  const overHours = hours > OT_LINE ? hours - OT_LINE : 0;
-  return (
-    <button
-      type="button"
-      className={`ssc-meter-row${isFocus ? ' is-focus' : ''}`}
-      aria-pressed={isFocus}
-      aria-label={`${person.name}, ${roleLabel(person.role)}, ${fmtHours(hours)} scheduled${
-        overHours > 0 ? `, ${fmtHours(overHours)} over 40` : ''
-      } — highlight their week`}
-      onClick={() => onToggle(person.id)}>
-      <span className="ssc-meter-id">
-        <span className="ssc-meter-name">{person.name}</span>
-        <span className="ssc-meter-scale">
-          <span className="ssc-meter-track" aria-hidden>
-            <span className="ssc-meter-fill" style={{width: `${basePct}%`}} />
-            {overPct > 0 && (
-              <span
-                className="ssc-meter-over"
-                style={{left: `${tickPct}%`, width: `${overPct}%`}}
-              />
-            )}
-          </span>
-          <span
-            className="ssc-meter-tick"
-            style={{left: `${tickPct}%`}}
-            aria-hidden
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 18 18"
+      role="img"
+      aria-label={tone === 'good' ? 'Allowed' : tone === 'cost' ? 'Costs more' : 'Not allowed'}>
+      {tone === 'good' && (
+        <>
+          <circle cx="9" cy="9" r="8" fill="var(--color-accent)" />
+          <path
+            d="m5.600 9.200 2.400 2.400 4.500-5"
+            fill="none"
+            stroke="var(--color-on-accent)"
+            strokeWidth="1.800"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-        </span>
-      </span>
-      <span>
-        <span className="ssc-meter-hours">
-          {fmtHours(hours)}
-          {overHours > 0 && <span className="is-ot"> +{fmtHours(overHours)} OT</span>}
-        </span>
-        <span className="ssc-meter-role" style={{display: 'block'}}>
-          {roleLabel(person.role)}
-        </span>
-      </span>
-    </button>
+        </>
+      )}
+      {tone === 'cost' && (
+        <>
+          <path
+            d="M9 1.800 17 16H1z"
+            fill="none"
+            stroke="var(--ss-cost)"
+            strokeWidth="1.600"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9 7v3.800M9 13.200v.1"
+            stroke="var(--ss-cost)"
+            strokeWidth="1.700"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+      {tone === 'bad' && (
+        <>
+          <circle cx="9" cy="9" r="8" fill="var(--ss-bad)" />
+          <path
+            d="m6 6 6 6M12 6l-6 6"
+            stroke="var(--color-background-body)"
+            strokeWidth="1.900"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// REQUEST CARD — live before → after hours preview for both parties.
-// ---------------------------------------------------------------------------
-
-interface RequestCardProps {
-  request: SwapRequest;
-  shift: Shift;
-  totals: Map<string, number>;
-  isLinked: boolean;
-  onResolve: (requestId: string, verdict: 'approve' | 'deny') => void;
+function PersonWeek({
+  id,
+  shifts,
+  target,
+  role,
+  isBlocked,
+}: {
+  id: string;
+  shifts: Shift[];
+  target: Shift;
+  role: 'giver' | 'taker';
+  isBlocked: boolean;
+}) {
+  const person = personOf(id);
+  const others = shifts.filter(shift => shift.who === id && shift.id !== target.id);
+  const base = others.reduce((sum, shift) => sum + lengthOf(shift), 0);
+  const after = role === 'taker' ? base + lengthOf(target) : base;
+  const before = role === 'taker' ? base : base + lengthOf(target);
+  const words = (
+    <>
+      <span {...stylex.props(s.strong, after > LIMIT && s.cost)}>{hourWords(after)}</span>
+      <span style={{color: 'var(--color-text-secondary)'}}>, was {Number(before.toFixed(1))}</span>
+    </>
+  );
+  return (
+    <div {...stylex.props(s.line, s.lineRule)}>
+      <div {...stylex.props(s.label)}>
+        <span>
+          <span {...stylex.props(s.strong)}>{person.name}</span>
+          <span {...stylex.props(s.note, s.role)}>{role === 'giver' ? 'gives' : 'takes'}</span>
+        </span>
+        <span {...stylex.props(s.phoneOnly)}>{words}</span>
+      </div>
+      {DAYS.map((name, day) => {
+        const mine = others.filter(shift => shift.day === day);
+        const isTarget = target.day === day;
+        const all = isTarget
+          ? [...mine, target].sort((a, b) => SLOTS[a.slot].from - SLOTS[b.slot].from)
+          : mine;
+        return (
+          <div key={name} {...stylex.props(s.day, day === TODAY && s.today)}>
+            {all.map(shift => {
+              const isMoving = shift.id === target.id;
+              const slot = SLOTS[shift.slot];
+              return (
+                <span
+                  key={shift.id}
+                  {...stylex.props(
+                    s.shift,
+                    isMoving && role === 'giver' && s.shiftLeaving,
+                    isMoving && role === 'taker' && s.shiftComing,
+                    isMoving && role === 'taker' && isBlocked && s.shiftBad,
+                  )}>
+                  {slot.name}
+                  <span {...stylex.props(s.shiftHours)}>{slot.words}</span>
+                </span>
+              );
+            })}
+          </div>
+        );
+      })}
+      <div {...stylex.props(s.hours)}>
+        <span>{words}</span>
+        <span {...stylex.props(s.hoursBar)}>
+          <span
+            {...stylex.props(
+              s.hoursFill(Math.min(100, (after / 50) * 100)),
+              after > LIMIT && s.hoursOver,
+            )}
+          />
+          <span {...stylex.props(s.hoursLimit)} />
+        </span>
+      </div>
+    </div>
+  );
 }
 
-function RequestCard({request, shift, totals, isLinked, onResolve}: RequestCardProps) {
-  const from = STAFF_BY_ID.get(request.fromId);
-  const to = request.toId != null ? STAFF_BY_ID.get(request.toId) : null;
-  if (from == null) {
-    return null;
-  }
-  const fromNow = totals.get(from.id) ?? 0;
-  const fromAfter = fromNow - shift.hours;
-  const toNow = to != null ? (totals.get(to.id) ?? 0) : 0;
-  const toAfter = toNow + shift.hours;
-  const pushesOver = to != null && toAfter > OT_LINE && toNow <= OT_LINE;
-  const stillOver = to != null && toNow > OT_LINE;
-  const clearsOver = fromNow > OT_LINE && fromAfter <= OT_LINE;
+interface RequestPanelProps {
+  request: Request;
+  shifts: Shift[];
+  to: string | null;
+  decision?: Decision;
+  onPick: (id: string) => void;
+  onDecide: (result: Decision['result']) => void;
+  onUndo: () => void;
+  onClose?: () => void;
+}
+
+function headline(request: Request, shift: Shift): string {
+  const what = callIt(shift);
+  if (request.from === null) return `Nobody works ${what} in the kitchen`;
+  if (request.to === null) return `${personOf(request.from).name} can’t work ${what}`;
+  return `${personOf(request.from).name} wants ${personOf(request.to).name} to take ${what}`;
+}
+
+function RequestPanel({
+  request,
+  shifts,
+  to,
+  decision,
+  onPick,
+  onDecide,
+  onUndo,
+  onClose,
+}: RequestPanelProps) {
+  const live = shifts.find(shift => shift.id === request.shift)!;
+  // Rules read the week as it was before this shift moved.
+  const target = {...live, who: request.from};
+  const rules = to ? rulesFor(to, target, shifts) : [];
+  const isBlocked = rules.some(rule => rule.tone === 'bad');
+  const isCostly = rules.some(rule => rule.tone === 'cost');
+  const others = PEOPLE.filter(
+    person => person.knows.includes(target.station) && person.id !== request.from,
+  )
+    .map(person => ({person, rule: worst(rulesFor(person.id, target, shifts))}))
+    .sort(
+      (a, b) =>
+        ['good', 'cost', 'bad'].indexOf(a.rule.tone) - ['good', 'cost', 'bad'].indexOf(b.rule.tone),
+    );
+  // Coverage shows the week as it would be if this were approved now.
+  const planned =
+    decision || isBlocked
+      ? shifts
+      : shifts.map(shift => (shift.id === target.id ? {...shift, who: to} : shift));
+  const isSwapped = to !== request.to;
+  const name = to ? personOf(to).name : '';
+
   return (
-    <article
-      className={`ssc-req${isLinked ? ' is-linked' : ''}`}
-      aria-label={`${request.kind === 'swap' ? 'Swap' : 'Drop'} request from ${from.name}`}>
-      <div className="ssc-req-top">
-        <span className={`ssc-req-kind ${request.kind === 'swap' ? 'is-swap' : 'is-drop'}`}>
-          {request.kind === 'swap' ? 'Swap' : 'Drop'}
-        </span>
-        <span className="ssc-req-when">Submitted {request.submitted}</span>
-      </div>
-      <div className="ssc-req-title">
-        {from.name}
-        {to != null && (
-          <>
-            <Icon icon={ArrowRightIcon} size="xsm" color="secondary" />
-            {to.name}
-          </>
-        )}
-        {to == null && (
-          <>
-            <Icon icon={UserRoundMinusIcon} size="xsm" color="secondary" />
-            no taker
-          </>
-        )}
-      </div>
-      <div className="ssc-req-shift">{shiftPhrase(shift)} · {fmtHours(shift.hours)}</div>
-      <p className="ssc-req-reason">“{request.reason}”</p>
-      <div className="ssc-req-preview">
-        <div className="ssc-req-preview-row">
-          <span className="ssc-req-preview-name">{from.short}</span>
-          <span
-            className={`ssc-req-preview-delta${clearsOver ? ' is-good' : ''}`}>
-            {fmtHours(fromNow)} → {fmtHours(fromAfter)}
-            {clearsOver ? ' · clears OT' : ''}
-          </span>
+    <article {...stylex.props(s.detail)}>
+      <div {...stylex.props(s.top)} style={{flexWrap: 'nowrap'}}>
+        <div {...stylex.props(s.topWords)}>
+          <Heading level={2} xstyle={s.title}>
+            {headline(request, target)}
+          </Heading>
+          <p {...stylex.props(s.para)}>
+            {request.from ? `“${request.why}”` : request.why}{' '}
+            {request.from
+              ? `Asked ${request.asked.toLowerCase().replace(/^(sunday|friday)$/, day => `on ${day[0].toUpperCase()}${day.slice(1)}`)}.`
+              : ''}
+          </p>
         </div>
-        {to != null && (
-          <div className="ssc-req-preview-row">
-            <span className="ssc-req-preview-name">{to.short}</span>
-            <span
-              className={`ssc-req-preview-delta${
-                pushesOver || stillOver ? ' is-warn' : ''
-              }`}>
-              {fmtHours(toNow)} → {fmtHours(toAfter)}
-            </span>
-          </div>
+        {onClose && (
+          <IconButton
+            label="Close"
+            variant="ghost"
+            icon={<Icon icon={XIcon} size="sm" />}
+            onClick={onClose}
+          />
         )}
       </div>
-      {pushesOver && to != null && (
-        <span className="ssc-req-warnchip">
-          <Icon icon={FlameIcon} size="xsm" color="inherit" />
-          Pushes {to.short} to {fmtHours(toAfter)} (+{fmtHours(toAfter - OT_LINE)} OT)
-        </span>
-      )}
-      {request.kind === 'drop' && (
-        <span className="ssc-req-gapchip">
-          <Icon icon={UserRoundMinusIcon} size="xsm" color="inherit" />
-          Approval leaves {dayName(shift.day)} {roleLabel(shift.role).toLowerCase()} uncovered
-        </span>
-      )}
-      <div className="ssc-req-actions">
-        <button
-          type="button"
-          className="ssc-btn is-approve"
-          onClick={() => onResolve(request.id, 'approve')}>
-          <Icon icon={CheckIcon} size="sm" color="inherit" />
-          Approve
-        </button>
-        <button
-          type="button"
-          className="ssc-btn is-deny"
-          onClick={() => onResolve(request.id, 'deny')}>
-          <Icon icon={XIcon} size="sm" color="inherit" />
-          Deny
-        </button>
+
+      <div aria-live="polite" {...stylex.props(s.buttons, s.buttonsRow)}>
+        {decision ? (
+          <>
+            <span {...stylex.props(s.strong)}>
+              {decision.result === 'declined'
+                ? request.from
+                  ? `Declined. ${personOf(request.from).name} keeps the shift.`
+                  : 'Left open.'
+                : `${personOf(decision.to!).name} works it now.`}
+            </span>
+            <Button label="Undo" variant="ghost" onClick={onUndo} />
+          </>
+        ) : (
+          <>
+            <Button
+              label={
+                !to
+                  ? 'Pick someone first'
+                  : isSwapped || !request.from
+                    ? `Give it to ${name}`
+                    : isCostly
+                      ? 'Approve with overtime'
+                      : 'Approve'
+              }
+              variant="primary"
+              isDisabled={!to || isBlocked}
+              onClick={() => onDecide('approved')}
+            />
+            <Button
+              label={request.from ? 'Decline' : 'Leave it open'}
+              variant="secondary"
+              onClick={() => onDecide('declined')}
+            />
+            {isBlocked && <span {...stylex.props(s.bad)}>{name} can’t take it.</span>}
+          </>
+        )}
+      </div>
+
+      <div {...stylex.props(s.week)}>
+        <div {...stylex.props(s.line)}>
+          <span {...stylex.props(s.wideOnly)} />
+          {DAYS.map((day, i) => (
+            <span
+              key={day}
+              {...stylex.props(s.head, i === TODAY && s.today, i === TODAY && s.todayWord)}>
+              {day} {6 + i}
+            </span>
+          ))}
+        </div>
+        {STATIONS.map(station => {
+          const short = station.needs.reduce(
+            (sum, need, day) =>
+              sum +
+              Math.max(
+                0,
+                need -
+                  planned.filter(
+                    shift =>
+                      shift.station === station.id && shift.day === day && shift.who !== null,
+                  ).length,
+              ),
+            0,
+          );
+          return (
+            <div key={station.id} {...stylex.props(s.line, s.lineRule)}>
+              <div {...stylex.props(s.label)}>{station.name}</div>
+              {station.needs.map((need, day) => {
+                const here = planned.filter(
+                  shift => shift.station === station.id && shift.day === day && shift.who !== null,
+                ).length;
+                const isOn = target.station === station.id && target.day === day;
+                return (
+                  <div
+                    key={DAYS[day]}
+                    role="img"
+                    aria-label={`${station.name}, ${DAY_NAMES[day]}: ${here} of ${need}`}
+                    {...stylex.props(s.cell, day === TODAY && s.today, isOn && s.cellOn)}>
+                    {Array.from({length: need}, (_, i) => (
+                      <span key={i} {...stylex.props(s.pip, i >= here && s.pipGone)} />
+                    ))}
+                  </div>
+                );
+              })}
+              <div {...stylex.props(s.stationEnd, short > 0 && s.bad)}>
+                {short === 0 ? 'Full' : `${short} missing`}
+              </div>
+            </div>
+          );
+        })}
+        {request.from && (
+          <PersonWeek
+            id={request.from}
+            shifts={shifts}
+            target={target}
+            role="giver"
+            isBlocked={false}
+          />
+        )}
+        {to && (
+          <PersonWeek id={to} shifts={shifts} target={target} role="taker" isBlocked={isBlocked} />
+        )}
+      </div>
+
+      <div {...stylex.props(s.below)}>
+        <section>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            {to ? `Can ${name} work it?` : 'Can someone work it?'}
+          </Heading>
+          {to ? (
+            <ul aria-live="polite" {...stylex.props(s.list)}>
+              {rules.map(rule => (
+                <li key={rule.id} {...stylex.props(s.rule)}>
+                  <ToneGlyph tone={rule.tone} />
+                  <span
+                    {...stylex.props(rule.tone === 'bad' && s.bad, rule.tone === 'cost' && s.cost)}>
+                    {rule.words}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p {...stylex.props(s.para)}>Pick someone to check their week.</p>
+          )}
+        </section>
+        <section>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            Who can take it
+          </Heading>
+          {others.map(({person, rule}) => (
+            <button
+              key={person.id}
+              type="button"
+              disabled={decision !== undefined}
+              aria-pressed={person.id === to}
+              onClick={() => onPick(person.id)}
+              {...stylex.props(s.other, person.id === to && s.otherOn)}>
+              <ToneGlyph tone={rule.tone} />
+              <span {...stylex.props(s.strong)}>{person.name}</span>
+              <span
+                {...stylex.props(
+                  rule.tone === 'good' && s.quiet,
+                  rule.tone === 'cost' && s.cost,
+                  rule.tone === 'bad' && s.bad,
+                )}>
+                {rule.words}
+              </span>
+            </button>
+          ))}
+        </section>
       </div>
     </article>
   );
 }
 
+// ============= PAGE =============
 
-
-// ---------------------------------------------------------------------------
-// PAGE — one state owner; every mutation flows through resolveRequest.
-// ---------------------------------------------------------------------------
-
-export default function RestaurantShiftSwapConsoleTemplate() {
-  const [shifts, setShifts] = useState<Shift[]>(INITIAL_SHIFTS);
-  const [requests, setRequests] = useState<SwapRequest[]>(INITIAL_REQUESTS);
-  const [log, setLog] = useState<LogEntry[]>([]);
-  const [focusStaffId, setFocusStaffId] = useState<string | null>(null);
-  const [linkedRequestId, setLinkedRequestId] = useState<string | null>(null);
-  const [flashShiftId, setFlashShiftId] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-
-  const shiftById = useMemo(
-    () => new Map(shifts.map(shift => [shift.id, shift])),
-    [shifts],
+export default function RestaurantShiftSwapConsole() {
+  const isWide = !useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [shifts, setShifts] = useState(START);
+  const [picks, setPicks] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(REQUESTS.map(request => [request.id, request.to])),
   );
-  const totals = useMemo(() => hoursByStaff(shifts), [shifts]);
-  const pendingByShiftId = useMemo(
-    () => new Map(requests.map(request => [request.shiftId, request])),
-    [requests],
+  const [decisions, setDecisions] = useState<Record<string, Decision | undefined>>({});
+  const [selectedId, setSelectedId] = useState('cole');
+  const [view, setView] = useState<'waiting' | 'decided'>('waiting');
+  const [isOpen, setIsOpen] = useState(false);
+
+  const waiting = REQUESTS.filter(request => !decisions[request.id]);
+  const decided = REQUESTS.filter(request => decisions[request.id]);
+  const visible = view === 'waiting' ? waiting : decided;
+  const selected = REQUESTS.find(request => request.id === selectedId)!;
+  const shiftOf = (request: Request) => shifts.find(shift => shift.id === request.shift)!;
+  const move = (id: string, who: string | null) =>
+    setShifts(all => all.map(shift => (shift.id === id ? {...shift, who} : shift)));
+
+  const statusOf = (request: Request): {words: string; tone: Rule['tone'] | 'quiet'} => {
+    const decision = decisions[request.id];
+    if (decision)
+      return {
+        words:
+          decision.result === 'declined'
+            ? request.from
+              ? 'Declined'
+              : 'Left open'
+            : `${personOf(decision.to!).name} works it`,
+        tone: 'quiet',
+      };
+    const to = picks[request.id];
+    if (!to) return {words: 'Needs someone', tone: 'bad'};
+    const rule = worst(rulesFor(to, {...shiftOf(request), who: request.from}, shifts));
+    return rule.tone === 'good'
+      ? {words: 'Allowed', tone: 'quiet'}
+      : {words: rule.tone === 'bad' ? 'Not allowed' : 'Overtime', tone: rule.tone};
+  };
+
+  const panel = (
+    <RequestPanel
+      request={selected}
+      shifts={shifts}
+      to={picks[selected.id]}
+      decision={decisions[selected.id]}
+      onPick={id => setPicks(all => ({...all, [selected.id]: id}))}
+      onDecide={result => {
+        const to = picks[selected.id];
+        setDecisions(all => ({...all, [selected.id]: {result, to}}));
+        if (result === 'approved') move(selected.shift, to);
+      }}
+      onUndo={() => {
+        setDecisions(all => ({...all, [selected.id]: undefined}));
+        move(selected.shift, selected.from);
+        setView('waiting');
+      }}
+      onClose={isWide ? undefined : () => setIsOpen(false)}
+    />
   );
 
-  // ---- derived header stats (every tile is a derivation, not a caption) ----
-  const openShifts = useMemo(
-    () => shifts.filter(shift => shift.staffId == null),
-    [shifts],
-  );
-  const overStaff = useMemo(
-    () => STAFF.filter(person => (totals.get(person.id) ?? 0) > OT_LINE),
-    [totals],
-  );
-  const scheduledHours = useMemo(
-    () =>
-      shifts.reduce(
-        (sum, shift) => (shift.staffId != null ? sum + shift.hours : sum),
-        0,
-      ),
-    [shifts],
-  );
-
-  /** Meters sorted heaviest-first so the OT problem is always on top. */
-  const meterOrder = useMemo(
-    () =>
-      [...STAFF].sort(
-        (a, b) =>
-          (totals.get(b.id) ?? 0) - (totals.get(a.id) ?? 0) ||
-          a.name.localeCompare(b.name),
-      ),
-    [totals],
-  );
-
-  /** Cell index: `${role}:${day}` → shifts sorted by slot. */
-  const cellIndex = useMemo(() => {
-    const map = new Map<string, Shift[]>();
-    for (const shift of shifts) {
-      const key = `${shift.role}:${shift.day}`;
-      const list = map.get(key);
-      if (list) {
-        list.push(shift);
-      } else {
-        map.set(key, [shift]);
-      }
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => a.slot - b.slot);
-    }
-    return map;
-  }, [shifts]);
-
-  // ---- THE mutation: approve / deny a request ----
-  const resolveRequest = (requestId: string, verdict: 'approve' | 'deny') => {
-    const request = requests.find(entry => entry.id === requestId);
-    if (request == null) {
-      return;
-    }
-    const shift = shiftById.get(request.shiftId);
-    if (shift == null) {
-      return;
-    }
-    const from = STAFF_BY_ID.get(request.fromId);
-    const to = request.toId != null ? STAFF_BY_ID.get(request.toId) : null;
-    setRequests(prev => prev.filter(entry => entry.id !== requestId));
-    setLinkedRequestId(prev => (prev === requestId ? null : prev));
-    if (verdict === 'deny') {
-      const text = `Denied · ${from?.name ?? request.fromId} keeps ${shiftPhrase(shift)}`;
-      setLog(prev => [
-        {id: `log-${requestId}-deny`, text, tone: 'deny'},
-        ...prev,
-      ]);
-      setAnnouncement(
-        `Denied ${from?.name ?? 'the'} request — ${shiftPhrase(shift)} is unchanged.`,
-      );
-      return;
-    }
-    // Approve: reassign (swap) or vacate (drop) the shift in the one store.
-    const nextOwner = request.kind === 'swap' ? (request.toId ?? null) : null;
-    setShifts(prev =>
-      prev.map(entry =>
-        entry.id === shift.id ? {...entry, staffId: nextOwner} : entry,
-      ),
+  const list =
+    visible.length === 0 ? (
+      <div {...stylex.props(s.empty)}>
+        <EmptyState
+          title={view === 'waiting' ? 'No one is waiting' : 'Nothing decided yet'}
+          description={
+            view === 'waiting'
+              ? 'New requests show up here.'
+              : 'Approved and declined requests move here.'
+          }
+        />
+      </div>
+    ) : (
+      <ul {...stylex.props(s.list)}>
+        {visible.map(request => {
+          const shift = shiftOf(request);
+          const status = statusOf(request);
+          const isOn = isWide && request.id === selectedId;
+          return (
+            <li key={request.id}>
+              <button
+                type="button"
+                aria-current={isOn || undefined}
+                onClick={() => {
+                  setSelectedId(request.id);
+                  setIsOpen(true);
+                }}
+                {...stylex.props(s.row, isOn && s.rowOn)}>
+                <span {...stylex.props(s.date)}>
+                  <span {...stylex.props(s.dateDay)}>{DAYS[shift.day]}</span>
+                  {6 + shift.day}
+                </span>
+                <span>
+                  <span {...stylex.props(s.strong)}>
+                    {request.from
+                      ? `${personOf(request.from).name}${request.to ? ` to ${personOf(request.to).name}` : ' can’t work'}`
+                      : 'Open shift'}
+                  </span>
+                  <span {...stylex.props(s.note)}>
+                    {SLOTS[shift.slot].name},{' '}
+                    {STATIONS.find(station => station.id === shift.station)!.name.toLowerCase()}
+                  </span>
+                  <span
+                    {...stylex.props(
+                      s.note,
+                      status.tone === 'bad' && s.bad,
+                      status.tone === 'cost' && s.cost,
+                    )}>
+                    {status.words}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     );
-    setFlashShiftId(shift.id);
-    if (request.kind === 'swap' && to != null) {
-      const text = `Approved · ${from?.short ?? request.fromId} → ${to.short} · ${shiftPhrase(shift)}`;
-      setLog(prev => [
-        {id: `log-${requestId}-ok`, text, tone: 'approve'},
-        ...prev,
-      ]);
-      setAnnouncement(
-        `Approved — ${to.name} now works ${shiftPhrase(shift)}. Overtime meters updated.`,
-      );
-    } else {
-      const text = `Approved drop · ${shiftPhrase(shift)} is now OPEN`;
-      setLog(prev => [
-        {id: `log-${requestId}-ok`, text, tone: 'approve'},
-        ...prev,
-      ]);
-      setAnnouncement(
-        `Approved drop — ${shiftPhrase(shift)} is now an open shift.`,
-      );
-    }
-  };
 
-  // ---- highlight plumbing (chips + meters share one focusStaffId) ----
-  const toggleStaffFocus = (staffId: string) => {
-    setFocusStaffId(prev => {
-      const next = prev === staffId ? null : staffId;
-      const person = STAFF_BY_ID.get(staffId);
-      setAnnouncement(
-        next == null
-          ? 'Cleared the week highlight.'
-          : `Highlighting ${person?.name ?? staffId}'s week — ${fmtHours(totals.get(staffId) ?? 0)} scheduled.`,
-      );
-      return next;
-    });
-  };
-
-  const activateChip = (shift: Shift) => {
-    const pending = pendingByShiftId.get(shift.id);
-    if (pending != null) {
-      setLinkedRequestId(prev => (prev === pending.id ? null : pending.id));
-    }
-    if (shift.staffId != null) {
-      toggleStaffFocus(shift.staffId);
-    } else {
-      setAnnouncement(
-        `${shiftPhrase(shift)} is uncovered — ${fmtHours(shift.hours)} with no assignee.`,
-      );
-    }
-  };
-
-  const handleRootKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && (focusStaffId != null || linkedRequestId != null)) {
-      event.stopPropagation();
-      setFocusStaffId(null);
-      setLinkedRequestId(null);
-      setAnnouncement('Cleared highlights.');
-    }
-  };
-
-  // ---- render ----
   return (
-    <div className="tpl-restaurant-shift-swap-console" onKeyDown={handleRootKeyDown}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="ssc-head">
-              <div className="ssc-brand">
-                <BrandMark />
-                <div>
-                  <h1 className="ssc-brand-name">Shiftly · Juniper &amp; Vine</h1>
-                  <div className="ssc-brand-sub">
-                    Swap console · {WEEK_LABEL} · {STAFF.length} on roster
-                  </div>
-                </div>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  {isPhone ? 'Swaps' : 'Shift swaps'}
+                </Heading>
+                <span {...stylex.props(s.brandNote)}>Juniper & Vine, July 6 to 12</span>
               </div>
-              <div className="ssc-stats">
-                <div className="ssc-stat">
-                  <span className="ssc-stat-label">Pending requests</span>
-                  <span className="ssc-stat-value is-accent">{requests.length}</span>
-                </div>
-                <div className="ssc-stat">
-                  <span className="ssc-stat-label">Open shifts</span>
-                  <span
-                    className={`ssc-stat-value${openShifts.length > 0 ? ' is-hot' : ' is-good'}`}>
-                    {openShifts.length}
-                  </span>
-                </div>
-                <div className="ssc-stat">
-                  <span className="ssc-stat-label">Over 40 h</span>
-                  <span
-                    className={`ssc-stat-value${overStaff.length > 0 ? ' is-hot' : ' is-good'}`}>
-                    {overStaff.length}
-                  </span>
-                </div>
-                <div className="ssc-stat">
-                  <span className="ssc-stat-label">Scheduled</span>
-                  <span className="ssc-stat-value">{fmtHours(scheduledHours)}</span>
-                </div>
-              </div>
+              <SegmentedControl
+                label="Show"
+                value={view}
+                onChange={value => {
+                  const next = value as 'waiting' | 'decided';
+                  const first = (next === 'waiting' ? waiting : decided)[0];
+                  setView(next);
+                  if (first) setSelectedId(first.id);
+                }}>
+                <SegmentedControlItem value="waiting" label={`Waiting ${waiting.length}`} />
+                <SegmentedControlItem value="decided" label={`Decided ${decided.length}`} />
+              </SegmentedControl>
             </div>
           </LayoutHeader>
         }
+        start={
+          isWide ? (
+            <LayoutPanel hasDivider width={300} padding={0} label="Requests">
+              {list}
+            </LayoutPanel>
+          ) : undefined
+        }
         content={
-          <LayoutContent padding={0} role="main" label="Shift swap console">
-            <div aria-live="polite" className="ssc-vh">
-              {announcement}
-            </div>
-            <div className="ssc-body">
-              {/* ---- week grid ---- */}
-              <div
-                className="ssc-grid-scroll"
-                role="region"
-                aria-label={`Week schedule grid, ${WEEK_LABEL}`}>
-                <div className="ssc-week">
-                  <div className="ssc-week-row ssc-dayhead-row" aria-hidden>
-                    <div className="ssc-dayhead">Role</div>
-                    {DAYS.map(day => (
-                      <div key={day.short} className="ssc-dayhead">
-                        {day.short} <span>{day.date}</span>
-                      </div>
-                    ))}
-                  </div>
-                  {ROLES.map(role => (
-                    <div key={role.id} className="ssc-week-row">
-                      <div className="ssc-role-label">{role.label}</div>
-                      {DAYS.map((day, dayIdx) => {
-                        const cellShifts =
-                          cellIndex.get(`${role.id}:${dayIdx}`) ?? [];
-                        return (
-                          <div key={day.short} className="ssc-cell">
-                            {cellShifts.map(shift => {
-                              const person =
-                                shift.staffId != null
-                                  ? (STAFF_BY_ID.get(shift.staffId) ?? null)
-                                  : null;
-                              return (
-                                <ShiftChip
-                                  key={shift.id}
-                                  shift={shift}
-                                  person={person}
-                                  hasPending={pendingByShiftId.has(shift.id)}
-                                  isFocus={
-                                    focusStaffId != null &&
-                                    shift.staffId === focusStaffId
-                                  }
-                                  isDim={
-                                    focusStaffId != null &&
-                                    shift.staffId !== focusStaffId &&
-                                    shift.staffId != null
-                                  }
-                                  isFlash={flashShiftId === shift.id}
-                                  onActivate={activateChip}
-                                />
-                              );
-                            })}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* ---- rail: queue · meters · log ---- */}
-              <div className="ssc-rail">
-                <section
-                  className="ssc-section is-queue"
-                  aria-label="Pending swap and drop requests">
-                  <div className="ssc-section-head">
-                    <Icon icon={ArrowLeftRightIcon} size="sm" color="secondary" />
-                    <h2 className="ssc-section-title">Requests</h2>
-                    <span className="ssc-section-count">{requests.length}</span>
-                  </div>
-                  <div className="ssc-section-body">
-                    {requests.length === 0 ? (
-                      <div className="ssc-empty">
-                        <Icon icon={InboxIcon} size="md" color="secondary" />
-                        <span className="ssc-empty-title">Queue clear</span>
-                        <span>
-                          Every request is decided. New asks from the crew land
-                          here.
-                        </span>
-                      </div>
-                    ) : (
-                      requests.map(request => {
-                        const shift = shiftById.get(request.shiftId);
-                        if (shift == null) {
-                          return null;
-                        }
-                        return (
-                          <RequestCard
-                            key={request.id}
-                            request={request}
-                            shift={shift}
-                            totals={totals}
-                            isLinked={linkedRequestId === request.id}
-                            onResolve={resolveRequest}
-                          />
-                        );
-                      })
-                    )}
-                  </div>
-                </section>
-
-                <section
-                  className="ssc-section is-meters"
-                  aria-label="Projected weekly hours per staff member">
-                  <div className="ssc-section-head">
-                    <Icon icon={FlameIcon} size="sm" color="secondary" />
-                    <h2 className="ssc-section-title">Weekly hours · 40 h line</h2>
-                    <span className="ssc-section-count">
-                      {overStaff.length} over
-                    </span>
-                  </div>
-                  <div className="ssc-section-body">
-                    {meterOrder.map(person => (
-                      <MeterRow
-                        key={person.id}
-                        person={person}
-                        hours={totals.get(person.id) ?? 0}
-                        isFocus={focusStaffId === person.id}
-                        onToggle={toggleStaffFocus}
-                      />
-                    ))}
-                  </div>
-                </section>
-
-                <section className="ssc-section is-log" aria-label="Decision log">
-                  <div className="ssc-section-head">
-                    <Icon icon={ClipboardListIcon} size="sm" color="secondary" />
-                    <h2 className="ssc-section-title">Decision log</h2>
-                    <span className="ssc-section-count">{log.length}</span>
-                  </div>
-                  <div className="ssc-section-body">
-                    {log.length === 0 ? (
-                      <div className="ssc-empty">
-                        <span>
-                          Approvals and denials land here as an audit trail.
-                        </span>
-                      </div>
-                    ) : (
-                      log.map(entry => (
-                        <div key={entry.id} className="ssc-log-row">
-                          <span
-                            className={`ssc-log-dot is-${entry.tone}`}
-                            aria-hidden
-                          />
-                          <span>{entry.text}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </section>
-              </div>
-            </div>
+          <LayoutContent padding={0} role="main" label={isWide ? 'Request' : 'Requests'}>
+            {isWide ? panel : list}
           </LayoutContent>
         }
       />
+      {!isWide && (
+        <Drawer
+          isOpen={isOpen}
+          onOpenChange={setIsOpen}
+          side="end"
+          width={isPhone ? '100%' : 760}
+          experimental={{isFullWidthOnMobile: true}}
+          padding={0}
+          label="Request">
+          {panel}
+        </Drawer>
+      )}
     </div>
   );
 }
