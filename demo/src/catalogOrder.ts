@@ -11,6 +11,35 @@ export const CATALOG_ORDER: ReadonlyArray<
   readonly [category: string, ids: readonly string[]]
 > = [
   [
+    'Small Business Sites',
+    [
+      'smb-plant-flower-shop',
+      'smb-omnichannel-business-hub',
+      'smb-restaurant-bistro',
+      'smb-cafe-bakery-preorder',
+      'smb-food-truck-catering',
+      'smb-pet-grooming-salon',
+      'smb-home-renovation-contractor',
+      'smb-plumbing-hvac-trades',
+      'smb-salon-barbershop',
+      'smb-spa-massage-studio',
+      'smb-photographer-portfolio',
+      'smb-interior-design-studio',
+      'smb-real-estate-agent',
+      'smb-yoga-fitness-studio',
+      'smb-dental-wellness-clinic',
+      'smb-cpa-bookkeeping-firm',
+      'smb-home-cleaning-service',
+      'smb-landscaping-lawn-care',
+      'smb-auto-repair-detailing',
+      'smb-artisan-boutique-shop',
+      'smb-bookshop-record-store',
+      'smb-catering-private-events',
+      'smb-bed-and-breakfast',
+      'smb-music-tutoring-workshops',
+    ],
+  ],
+  [
     'Dashboard',
     [
       'dashboard-executive-summary',

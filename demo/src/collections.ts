@@ -2,6 +2,7 @@ import {
   BriefcaseBusinessIcon,
   ChartNoAxesColumnIcon,
   Gamepad2Icon,
+  LayoutTemplateIcon,
   MegaphoneIcon,
   SmartphoneIcon,
   SparklesIcon,
@@ -30,6 +31,29 @@ interface CollectionSpec extends Omit<Collection, 'entries'> {
 }
 
 const SPECS: CollectionSpec[] = [
+  {
+    slug: 'smb-sites',
+    label: 'SMB Websites',
+    title: 'Small business websites',
+    description:
+      'Squarespace-style sites for Main Street: restaurants, plant shops, salons, groomers, contractors, studios, clinics and omnichannel booking.',
+    icon: LayoutTemplateIcon,
+    ids: [
+      'smb-plant-flower-shop',
+      'smb-omnichannel-business-hub',
+      'smb-restaurant-bistro',
+      'smb-food-truck-catering',
+      'smb-pet-grooming-salon',
+      'smb-home-renovation-contractor',
+      'smb-cafe-bakery-preorder',
+      'smb-photographer-portfolio',
+      'smb-interior-design-studio',
+      'smb-real-estate-agent',
+      'smb-plumbing-hvac-trades',
+      'smb-spa-massage-studio',
+    ],
+    categories: ['Small Business Sites'],
+  },
   {
     slug: 'ecommerce',
     label: 'Ecommerce',

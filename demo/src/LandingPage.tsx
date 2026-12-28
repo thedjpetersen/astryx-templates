@@ -16,12 +16,12 @@ import {SchemeContext, Thumb, ThumbCollage, ThumbImage, thumbUrl} from './Thumb'
 import {useIsPhone} from './useMediaQuery';
 
 const FEATURED_IDS = [
+  'smb-plant-flower-shop',
+  'smb-omnichannel-business-hub',
   'storefront-browse',
+  'smb-home-renovation-contractor',
   'invoice-builder',
   'venue-seat-picker',
-  'dashboard-executive-summary',
-  'crane-lift-planner',
-  'ai-chat-artifact',
 ];
 
 /** A desktop screen and a phone screen, each with the name of the product on it. */
@@ -29,13 +29,18 @@ type Screen = [id: string, product: string];
 
 const HERO_PAIRS: Array<{label: string; desktop: Screen; phone: Screen}> = [
   {
-    label: 'Ecommerce',
-    desktop: ['product-detail-gallery', 'Tarn Fieldwatch'],
+    label: 'SMB Websites',
+    desktop: ['smb-plant-flower-shop', 'fern & sill'],
     phone: ['mobile-store-aisle-finder', 'Weeknight Run'],
   },
   {
+    label: 'Ecommerce',
+    desktop: ['product-detail-gallery', 'Tarn Fieldwatch'],
+    phone: ['mobile-resale-listing-composer', 'Resale Composer'],
+  },
+  {
     label: 'Small Business',
-    desktop: ['invoice-builder', 'Invoice Builder'],
+    desktop: ['smb-omnichannel-business-hub', "Paloma's Cakes"],
     phone: ['mobile-tip-pool-split', 'Splitshift'],
   },
   {
@@ -48,11 +53,6 @@ const HERO_PAIRS: Array<{label: string; desktop: Screen; phone: Screen}> = [
     desktop: ['venue-seat-picker', 'Venue Seat Map'],
     phone: ['mobile-parking-spot-memory', 'Pinbay'],
   },
-  {
-    label: 'AI & Code',
-    desktop: ['ai-chat-artifact', 'AI Chat with Artifact'],
-    phone: ['mobile-receipt-inbox', 'Shoebill'],
-  },
 ];
 
 const SUGGESTION_COUNT = 6;
@@ -60,7 +60,9 @@ const SUGGESTION_COUNT = 6;
 /** Categories shown with a picture; the rest are a plain list. */
 const PICTURED_CATEGORIES = 8;
 
-const LANDING_COLLECTIONS = collections.filter(c => c.slug !== 'marketing');
+const LANDING_COLLECTIONS = collections
+  .filter(c => c.slug !== 'marketing')
+  .slice(0, 6);
 
 const isTemplate = (entry: TemplateEntry | undefined): entry is TemplateEntry =>
   entry !== undefined;
