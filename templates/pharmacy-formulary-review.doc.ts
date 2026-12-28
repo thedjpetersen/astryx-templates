@@ -4,17 +4,18 @@ const template = {
   type: 'page',
   name: 'Pharmacy Formulary Review',
   description:
-    'Compendia P&T committee motion board: a therapeutic-class coverage matrix (class rows × tier/PA/NC placement columns) beside a filterable motion docket and a per-member vote recorder. Recording For/Against/Abstain ballots re-derives tally bars, the 6-segment quorum meter, and motion readiness; ratifying a passing motion moves the agent count between matrix cells, appends a session-minute entry, and locks the roster. Tracks abstentions and a recused member; deterministic fixtures throughout.',
+    'Drug-list review for a pharmacy committee. Each drug is a row with its trial result and likely range on a shared axis, its yearly cost, and a four-step tier picker; below, drawn shelves show what patients would pay on each tier. Moving a tier or a try-another-first rule shifts patients between drugs, re-derives plan spend, flags unfair placements, and clears the vote taken on the old proposal. Members vote from seats around a table, with one sitting out over a tie to a maker. Includes three drug classes.',
   category: 'Healthcare - Pharmacy Formulary Review',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
+    'Button',
     'Heading',
-    'Text',
-    'Badge',
     'Icon',
-    'Toast',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'Selector',
+    'Switch',
   ],
 } satisfies AstryxPageTemplate;
 

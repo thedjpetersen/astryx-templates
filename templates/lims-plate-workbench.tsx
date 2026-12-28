@@ -3,1743 +3,773 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Aliquot LIMS plate-and-sample
- *   console for run RUN-2026-0417 (plate PLT-88F3A1, assay
- *   "25-OH Vitamin D — LC-MS/MS"): a 96-well plate (8 rows A–H × 12 cols)
- *   whose wells carry three orthogonal encodings (fill intensity = measured
- *   value, ring style = sample type, corner tick = QC role), a logical
- *   sample manifest of the same 96 wells, a four-node chain-of-custody rail
- *   with one pre-severed segment, and a dilution lineage for sample S-1047
- *   (parent D7 → 1:10 aliquot F7 → extract H7). The demo "today" is
- *   Tue Apr 07, 2026 — every timestamp is a pre-computed string, never
- *   clock math. No randomness, no network assets. Signed-in user:
- *   Dr. Elena Rivera (analyst).
- * @output Aliquot Plate Workbench — a bench scientist's console: pick a
- *   run, read the physical 96-well plate beside the logical manifest, and
- *   trace any tube's custody and dilution ancestry. The signature is
- *   consequence traversal: flagging ONE well (D7) as contaminated
- *   propagates through a single store to FOUR other surfaces — the 7
- *   reagent-lot siblings (EB-2292: D5–D8, E5–E8) gain amber hold rings, the
- *   manifest rows for the derived aliquot F7 and extract H7 flip to
- *   "Hold — parent flagged", their dilution chips taint red, the custody
- *   rail appends an amber QC-deviation node, and the release gate disables
- *   with a tooltip listing all 8 blocked wells. Spatial selection drives
- *   the table: clicking a column selector or row label filters the manifest;
- *   clicking a manifest row selects its well back on the grid.
- * @position Page template; emitted by `astryx template lims-plate-workbench`
+ * LIMS Plate Workbench: turn 96 readings into results a scientist can sign.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (48px app bar: brand + RunSelector | ReleaseGate + avatar)
- *   > run meta strip (40px filter row: run id, barcode, assay, lot legend,
- *     active-filter chip)
- *   > content row: PLATE PANEL (560 fixed, own scroll, 44px legend footer)
- *     | MANIFEST PANEL (flex, own scroll, 32px sticky header + sticky
- *     aggregate footer) | CUSTODY ASIDE (360 fixed, own scroll).
- * Container policy: dense tool-surface archetype — frame panels and rows
- *   only, no Cards. The plate is a fully-custom inline-SVG grid; the manifest
- *   is a native <table>; the custody rail and lineage chips are styled divs.
- * Color policy: token-pure chrome. ONE quarantined brand literal (#7C3AED,
- *   a `light-dark()` pair) is the runtime value that drives well fill
- *   intensity and the selection ring. Brand *text* is a separate darker
- *   pair (contrast math below). Amber (hold) and danger (contamination) are
- *   `light-dark()` pairs; corner-tick colors use data-viz categorical tokens
- *   with the repo-standard fallback. No scheme-locked surfaces.
+ * Frame: LayoutHeader (mark, plate, Sign) | LayoutContent: what needs a look, the
+ * plate with every well's number, then all results on one line against the normal
+ * range | LayoutPanel end 428: the standard curve with the chosen well on it, both
+ * readings of that sample, and a dilution to try next time.
  *
- * FIXED DENSITY GRID (honored everywhere):
- * - App header bar height: 48px
- * - Run meta strip (filter row) height: 40px
- * - Manifest column-header row height: 32px
- * - Manifest data row height: 34px
- * - Legend footer strip height: 44px
- * - Plate canvas panel: 560px FIXED width (never flexes)
- * - Custody aside: 360px FIXED width
- * - Well cell: 36px × 36px square, 4px inter-well gap
- * - Plate row-label lane (A–H): 28px wide
- * - Plate column-selector lane (1–12): 20px tall
- * - Panel inner padding: 20px (all three panels)
- * - Gutter (--space-gutter): 16px between composite pieces
- * - Micro spacing reused elsewhere: 4 / 8 / 12 only
- * - Hairline border: 1px, --color-border-subtle
- * - Type scale: 11px caps, 12px meta, 13px row body, 15px panel titles
- * Fit check: 560 − 40 padding = 520; 28 + (12×36) + (11×4) = 504 ≤ 520. OK.
+ * The curve is fitted here, from whichever standards are switched on. Leaving a bad
+ * one out bends the curve and every result on the plate moves with it. A sample's
+ * result is the average of the wells still in use.
  *
- * Responsive contract (SUBTRACTION, not reflow — single breakpoint 1200px,
- * measured on the template ROOT's own width via ResizeObserver, not the
- * viewport — host chrome around the template starves the panels
- * independently of the viewport; see useElementWidth):
- * - > 1200px: three columns (plate 560 fixed + manifest flex + custody 360).
- * - <= 1200px: the 360 custody aside is REMOVED from flow and reached via a
- *   "Custody" button in the header right cluster that opens a Dialog holding
- *   the same rail. Plate 560 + manifest flex remain; nothing restacks. The
- *   plate never shrinks (physical fidelity); a narrow manifest scrolls
- *   horizontally rather than collapsing columns. This is a bench
- *   workstation — no mobile stacking pretense.
+ * Responsive contract:
+ * - >=1140px: plate and curve side by side.
+ * - <1140px: the curve moves under the plate.
+ * - <720px: wells drop their numbers and rely on shade; the plate fits the width.
+ *
+ * Container policy: the plate is drawn as an object; everything else is hairlines.
+ *
+ * Color policy: plum for the brand and the reading ramp. Teal marks controls, red
+ * marks a problem, always with a shape as well (a cross, a link, an arrow).
+ *
+ * Fixture policy: readings are generated from fixed formulas; nothing is random.
  */
 
-import {Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject} from 'react';
+import {useCallback, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
 
-import {
-  ClipboardCheckIcon,
-  DropletIcon,
-  FlagIcon,
-  FlaskConicalIcon,
-  MicroscopeIcon,
-  PackageIcon,
-  PanelRightOpenIcon,
-  ThermometerIcon,
-  TriangleAlertIcon,
-  TruckIcon,
-  UserRoundIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Dialog} from '@astryxdesign/core/Dialog';
-import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Popover} from '@astryxdesign/core/Popover';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark pair
-// (dark side shifted to the lighter 300–400-weight hue). Data-viz categorical
-// tokens are NOT injected by the demo, so each carries the repo-standard
-// fallback.
-// ---------------------------------------------------------------------------
+// ============= THE PLATE =============
 
-// The ONE quarantined brand literal (#7C3AED). Used as a RUNTIME value: the
-// SVG well-fill paint (at the opacity ramp) and the selection focus ring.
-const BRAND = 'light-dark(#7C3AED, #A78BFA)';
-// Brand-tinted TEXT is a separate, darker pair so it passes 4.5:1 in both
-// schemes: #6D28D9 on white ≈ 7.1:1; #C4B5FD on the dark card ≈ 8.0:1.
-const BRAND_TEXT = 'light-dark(#6D28D9, #C4B5FD)';
+const ROWS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const COLS = Array.from({length: 12}, (_, i) => i + 1);
 
-// Hold (QC hold / reagent-lot cascade) — amber. Stroke/icon pair; passes the
-// 3:1 graphics bar on both surfaces (#B45309 on white ≈ 4.9:1; #FBBF24 on
-// dark ≈ 10:1). Amber TEXT uses the darker AMBER_TEXT pair below.
-const AMBER = 'light-dark(#B45309, #FBBF24)';
-const AMBER_SOFT = 'light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.16))';
-// Amber TEXT is a separate, darker light-half (same split as BRAND vs
-// BRAND_TEXT): the 12px supporting note and the label on the AMBER_SOFT card
-// need more headroom than the stroke pair. #92400E on white ≈ 7.1:1 and on
-// the AMBER_SOFT-tinted light card ≈ 6.2:1; dark side unchanged (#FBBF24 on
-// dark ≈ 10:1).
-const AMBER_TEXT = 'light-dark(#92400E, #FBBF24)';
-// Contamination — danger red.
-const DANGER = 'light-dark(#DC2626, #F87171)';
-const DANGER_SOFT = 'light-dark(rgba(220, 38, 38, 0.10), rgba(248, 113, 113, 0.16))';
-
-// Neutral well outline (ring style is drawn in this, so shape — not color —
-// carries the sample-type encoding).
-const WELL_RING = 'light-dark(#475569, #CBD5E1)';
-
-// Corner-tick QC-role colors (data-viz categorical tokens + fallbacks).
-const TICK_BLANK = 'var(--color-data-categorical-gray, light-dark(#64748B, #94A3B8))';
-const TICK_SPIKE = 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))';
-const TICK_DUPLICATE = 'var(--color-data-categorical-indigo, light-dark(#4F46E5, #818CF8))';
-
-// ---------------------------------------------------------------------------
-// DATA MODEL
-// ---------------------------------------------------------------------------
-
-type SampleType = 'patient' | 'calibrator' | 'blank' | 'duplicate' | 'extract';
-type QcRole = 'none' | 'blank' | 'spike' | 'duplicate';
-type FlagState = 'contaminated';
+type Kind = 'standard' | 'control' | 'sample' | 'empty';
 
 interface Well {
-  id: string; // 'D7'
-  row: string; // 'D'
-  rowIdx: number; // 0–7
-  col: number; // 1–12
-  sampleId: string | null;
-  type: SampleType;
-  qcRole: QcRole;
-  value: number | null; // measured ng/mL, null = unmeasured
-  valueDisplay: string; // '42.7 ng/mL' or '—'
-  reagentLot: string;
-  lineageId?: string; // key into LINEAGE when part of a derivation chain
-  flag?: FlagState;
-}
-
-interface Sample {
   id: string;
-  patientRef?: string;
-  note?: string;
+  row: number;
+  col: number;
+  kind: Kind;
+  /** Which standard, control or sample; both wells of a pair share it. */
+  group: string;
+  name: string;
+  /** Light absorbed; 0 when the well is empty. */
+  light: number;
+  /** Known amount, for standards and controls, ng/mL. */
+  known?: number;
 }
 
-const ROWS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
+const LEVELS = [100, 50, 25, 12.5, 6.25, 3.13, 1.56, 0];
+const CONTROLS = [
+  {name: 'Low control', known: 45},
+  {name: 'Middle control', known: 180},
+  {name: 'High control', known: 520},
+];
+/** Every sample and control was thinned one part in ten before it was read. */
+const THINNED = 10;
+const NORMAL: [number, number] = [30, 300];
 
-// The featured reagent block: exactly D5–D8 and E5–E8 share EB-2292, so a
-// single flag on D7 puts a tractable 8-well sibling set on hold.
-const EB2292_WELLS = new Set([
-  'D5', 'D6', 'D7', 'D8', 'E5', 'E6', 'E7', 'E8',
-]);
-
-function reagentLotFor(id: string, rowIdx: number, col: number): string {
-  if (EB2292_WELLS.has(id)) return 'EB-2292';
-  const seg = col <= 4 ? 0 : col <= 8 ? 1 : 2; // 3 column bands
-  const band = Math.floor(rowIdx / 2); // A/B=0, C/D=1, E/F=2, G/H=3
-  let code = 2291 + band * 3 + seg;
-  if (code === 2292) code = 2291; // EB-2292 is reserved for the featured block
-  return `EB-${code}`;
+/** The real curve behind the fixture; the page never sees these numbers. */
+function readOut(amount: number): number {
+  if (amount <= 0) return 0.06;
+  return 3.4 + (0.06 - 3.4) / (1 + (amount / 22) ** 1.15);
 }
 
-// Per-well overrides for the QC controls, calibrator curve, lineage, and the
-// deliberate stress specimens. Everything else is a measured patient sample.
-interface Override {
-  sampleId: string;
-  type?: SampleType;
-  qcRole?: QcRole;
-  value: number | null;
-  lineageId?: string;
+function jitter(seed: number, size: number): number {
+  return 1 + Math.sin(seed * 12.9898) * size;
 }
 
-// Calibrator curve C0–C6 in column 1 (A1–G1) — values span the FULL fill
-// ramp (0 → 140 ng/mL) so the intensity encoding is legible in one line.
-const CAL_VALUES = [0, 8, 20, 40, 60, 95, 140];
+/** True amounts of the 32 samples, ng/mL. */
+const AMOUNTS = [86, 142, 24, 210, 64, 330, 118, 47, 175, 52, 260, 94, 1450, 38, 128, 72, 410, 156, 18, 230, 81, 104, 290, 61, 190, 33, 620, 112, 148, 76, 1880, 58];
 
-const OVERRIDES: Record<string, Override> = {
-  // Calibrator curve (column 1, rows A–G).
-  A1: {sampleId: 'CAL-C0', type: 'calibrator', value: CAL_VALUES[0]},
-  B1: {sampleId: 'CAL-C1', type: 'calibrator', value: CAL_VALUES[1]},
-  C1: {sampleId: 'CAL-C2', type: 'calibrator', value: CAL_VALUES[2]},
-  D1: {sampleId: 'CAL-C3', type: 'calibrator', value: CAL_VALUES[3]},
-  E1: {sampleId: 'CAL-C4', type: 'calibrator', value: CAL_VALUES[4]},
-  F1: {sampleId: 'CAL-C5', type: 'calibrator', value: CAL_VALUES[5]},
-  G1: {sampleId: 'CAL-C6', type: 'calibrator', value: CAL_VALUES[6]},
-  // Method blanks (dotted ring + slate tick, near-zero fill).
-  A2: {sampleId: 'BLK-01', type: 'blank', qcRole: 'blank', value: 0.6},
-  D2: {sampleId: 'BLK-02', type: 'blank', qcRole: 'blank', value: 0.8},
-  H2: {sampleId: 'BLK-03', type: 'blank', qcRole: 'blank', value: 0.5},
-  // Recovery spikes (teal tick, high fill) — patient matrix, spiked.
-  B10: {sampleId: 'S-1180-SPK', qcRole: 'spike', value: 112.4},
-  E10: {sampleId: 'S-1210-SPK', qcRole: 'spike', value: 126.9},
-  H10: {sampleId: 'S-1244-SPK', qcRole: 'spike', value: 138.2},
-  // Duplicates (double ring + indigo tick).
-  C6: {sampleId: 'S-1093-DUP', type: 'duplicate', qcRole: 'duplicate', value: 33.1},
-  F9: {sampleId: 'S-1155-DUP', type: 'duplicate', qcRole: 'duplicate', value: 51.7},
-  // MAX-ENCODING stress well: duplicate TYPE + spike ROLE + 0.90 fill — proves
-  // all three encodings compose (double ring + teal tick + top fill ramp).
-  G11: {sampleId: 'S-2210-DUP-SPK', type: 'duplicate', qcRole: 'spike', value: 149.5},
-  // Dilution lineage for S-1047: parent (D7) → 1:10 aliquot (F7) → extract (H7).
-  D7: {sampleId: 'S-1047', value: 42.7, lineageId: 'S-1047'},
-  F7: {sampleId: 'S-1047-D10', value: 4.3, lineageId: 'S-1047'},
-  // Long id 'S-1047-D10-EX-RERUN' (stress: truncates in the mono column).
-  H7: {sampleId: 'S-1047-D10-EX-RERUN', type: 'extract', value: 8.9, lineageId: 'S-1047'},
-};
-
-const LINEAGE_PARENT_WELL = 'D7';
-const LINEAGE_DERIVED_WELLS = ['F7', 'H7'];
-
-function buildWells(): Well[] {
+function buildPlate(): Well[] {
   const wells: Well[] = [];
-  for (let r = 0; r < ROWS.length; r++) {
-    const row = ROWS[r];
-    for (let col = 1; col <= 12; col++) {
-      const id = `${row}${col}`;
-      const ov = OVERRIDES[id];
-      // Column 12 is a reserved, UNMEASURED lane (stress: hollow wells + em-dash
-      // manifest results — the omit-when-undefined proof).
-      const isReserved = col === 12 && ov == null;
-      // Deterministic base value — no clock, no randomness.
-      const base = 12 + ((r * 5 + col * 7) % 70) + ((r + col) % 10) / 10;
-      const value = ov != null ? ov.value : isReserved ? null : Number(base.toFixed(1));
-      const valueDisplay = value == null ? '—' : `${value.toFixed(1)} ng/mL`;
-      const sampleId = ov?.sampleId ?? (isReserved ? `S-RSV-${id}` : `S-${1000 + r * 12 + col}`);
-      wells.push({
-        id,
-        row,
-        rowIdx: r,
-        col,
-        sampleId,
-        type: ov?.type ?? 'patient',
-        qcRole: ov?.qcRole ?? 'none',
-        value,
-        valueDisplay,
-        reagentLot: reagentLotFor(id, r, col),
-        lineageId: ov?.lineageId,
-      });
-    }
-  }
+  ROWS.forEach((letter, row) => {
+    COLS.forEach(col => {
+      const id = `${letter}${col}`;
+      const seed = row * 12 + col;
+      if (col <= 2) {
+        // C2 is the pipetting slip: it reads far below its twin.
+        const light = id === 'C2' ? 0.98 : readOut(LEVELS[row]) * jitter(seed, 0.022);
+        wells.push({id, row, col, kind: 'standard', group: `std${row}`, name: LEVELS[row] === 0 ? 'Blank' : `Standard ${row + 1}`, light, known: LEVELS[row]});
+      } else if (col === 3 && row < 6) {
+        const control = CONTROLS[Math.floor(row / 2)];
+        wells.push({id, row, col, kind: 'control', group: `ctl${Math.floor(row / 2)}`, name: control.name, light: readOut(control.known / THINNED) * jitter(seed, 0.025), known: control.known});
+      } else if (col >= 4 && col <= 11) {
+        const index = Math.floor((col - 4) / 2) * 8 + row;
+        const isSlip = id === 'E7' || id === 'B11';
+        const light = readOut(AMOUNTS[index] / THINNED) * (isSlip ? 0.62 : jitter(seed, 0.024));
+        wells.push({id, row, col, kind: 'sample', group: `smp${index + 1}`, name: `Sample ${index + 1}`, light});
+      } else {
+        wells.push({id, row, col, kind: 'empty', group: id, name: 'Empty', light: 0});
+      }
+    });
+  });
   return wells;
 }
 
-const WELLS: Well[] = buildWells();
+const PLATE = buildPlate();
 
-const SAMPLES: Record<string, Sample> = {
-  'S-1047': {id: 'S-1047', patientRef: 'MRN-4471', note: 'Parent draw, Ward 4B'},
-  'S-1047-D10': {id: 'S-1047-D10', patientRef: 'MRN-4471', note: '1:10 dilution of S-1047'},
-  'S-1047-D10-EX-RERUN': {
-    id: 'S-1047-D10-EX-RERUN',
-    patientRef: 'MRN-4471',
-    note: 'Solid-phase extract, rerun',
-  },
-};
+// ============= THE CURVE =============
 
-// Sample-type distribution CROSS-CHECKS to 96 (footer asserts sum === 96):
-// 80 patient + 7 calibrators + 3 blanks + 3 spikes + 3 duplicates.
-// Extract (H7) and the 1:10 aliquot (F7) fold into the Patient tally; the 8
-// reserved col-12 wells are unmeasured patient slots.
-type FooterCategory = 'Patient' | 'Calibrator' | 'Blank' | 'Spike' | 'Duplicate';
-function footerCategory(w: Well): FooterCategory {
-  if (w.type === 'calibrator') return 'Calibrator';
-  if (w.type === 'blank') return 'Blank';
-  if (w.type === 'duplicate') return 'Duplicate';
-  if (w.qcRole === 'spike') return 'Spike';
-  return 'Patient';
+interface Curve {
+  floor: number;
+  top: number;
+  middle: number;
+  slope: number;
+  /** 0 to 1: how closely the standards sit on the line. */
+  match: number;
 }
 
-// Fill-intensity ramp: measured value → one of five opacity steps.
-function fillLevel(value: number | null): number {
-  if (value == null) return 0;
-  if (value < 10) return 0.12;
-  if (value < 25) return 0.3;
-  if (value < 45) return 0.5;
-  if (value < 70) return 0.7;
-  return 0.9;
+function lightAt(curve: Curve, amount: number): number {
+  if (amount <= 0) return curve.floor;
+  return curve.top + (curve.floor - curve.top) / (1 + (amount / curve.middle) ** curve.slope);
 }
 
-const TYPE_LABEL: Record<SampleType, string> = {
-  patient: 'Patient',
-  calibrator: 'Calibrator',
-  blank: 'Blank',
-  duplicate: 'Duplicate',
-  extract: 'Extract',
-};
-
-const TYPE_TOKEN_COLOR: Record<SampleType, 'gray' | 'purple' | 'blue' | 'teal' | 'cyan'> = {
-  patient: 'gray',
-  calibrator: 'blue',
-  blank: 'gray',
-  duplicate: 'purple',
-  extract: 'cyan',
-};
-
-const QC_TICK_COLOR: Record<QcRole, string | null> = {
-  none: null,
-  blank: TICK_BLANK,
-  spike: TICK_SPIKE,
-  duplicate: TICK_DUPLICATE,
-};
-
-const QC_ROLE_LABEL: Record<QcRole, string | null> = {
-  none: null,
-  blank: 'Blank',
-  spike: 'Spike',
-  duplicate: 'Dup',
-};
-
-// ---------------------------------------------------------------------------
-// CUSTODY + LINEAGE FIXTURES — ticket-shaped prose, fixed timestamps.
-// ---------------------------------------------------------------------------
-
-const PEOPLE = {
-  MBEKI: 'Thandi Mbeki', // collector
-  CHEN: 'Wei Chen', // courier
-  OKAFOR: 'Sam Okafor', // accessioner
-  RIVERA: 'Dr. Elena Rivera', // analyst (signed-in user)
-} as const;
-
-type NodeState = 'signed' | 'pending' | 'deviation';
-
-interface CustodyNode {
-  id: string;
-  role: string;
-  person: string;
-  timestamp: string;
-  note: string;
-  container: string;
-  tempDisplay: string;
-  state: NodeState;
-  // Connector INTO this node from the previous one: false = severed.
-  linkIntact: boolean;
-  glyph: typeof TruckIcon;
+function amountAt(curve: Curve, light: number): number {
+  if (light <= curve.floor * 1.02) return 0;
+  if (light >= curve.top * 0.995) return Infinity;
+  return curve.middle * ((curve.floor - curve.top) / (light - curve.top) - 1) ** (1 / curve.slope);
 }
 
-const CUSTODY_NODES: CustodyNode[] = [
-  {
-    id: 'collector',
-    role: 'Collector',
-    person: PEOPLE.MBEKI,
-    timestamp: '07 Apr 2026, 09:14',
-    note: 'Draw at Ward 4B, gel-barrier tube, ambient.',
-    container: 'Gel-barrier tube',
-    tempDisplay: 'Ambient',
-    state: 'signed',
-    linkIntact: true, // first node — no inbound connector
-    glyph: UserRoundIcon,
-  },
-  {
-    id: 'courier',
-    role: 'Courier',
-    person: PEOPLE.CHEN,
-    timestamp: '07 Apr 2026, 10:02',
-    note: 'Cooler in transit, 3.8 °C at pickup.',
-    container: 'Insulated cooler',
-    tempDisplay: '3.8 °C',
-    state: 'signed',
-    linkIntact: true,
-    glyph: TruckIcon,
-  },
-  {
-    id: 'accessioner',
-    role: 'Accessioner',
-    person: PEOPLE.OKAFOR,
-    timestamp: '07 Apr 2026, 13:41',
-    // Stress: wraps to 2 lines in the meta table.
-    note: 'Received — SEVERED: temp excursion 9.2 °C, seal intact, logged as CUST-DEV-021.',
-    container: 'Seal intact',
-    tempDisplay: '9.2 °C',
-    state: 'deviation',
-    linkIntact: false, // PRE-SEVERED on load: courier → accessioner break
-    glyph: ClipboardCheckIcon,
-  },
-  {
-    id: 'analyst',
-    role: 'Analyst',
-    person: PEOPLE.RIVERA,
-    timestamp: '07 Apr 2026, 15:20',
-    note: 'Extracted and plated — awaiting sign-off.',
-    container: 'Plate PLT-88F3A1',
-    tempDisplay: '4.0 °C',
-    state: 'pending', // signable — see onSign
-    linkIntact: true,
-    glyph: MicroscopeIcon,
-  },
-];
-
-interface LineageNode {
-  key: string;
-  label: string;
-  shape: 'parent' | 'aliquot' | 'extract';
-  volumeDisplay: string;
-}
-interface LineageEdge {
-  factor: string;
-}
-const LINEAGE_NODES: LineageNode[] = [
-  {key: 'parent', label: 'S-1047', shape: 'parent', volumeDisplay: '500 µL'},
-  {key: 'aliquot', label: 'S-1047-D10', shape: 'aliquot', volumeDisplay: '50 µL'},
-  {key: 'extract', label: 'S-1047-EX', shape: 'extract', volumeDisplay: '200 µL'},
-];
-const LINEAGE_EDGES: LineageEdge[] = [{factor: '1:10'}, {factor: 'EX'}];
-
-const RUNS = [
-  {id: 'RUN-2026-0417', barcode: 'PLT-88F3A1', archived: false},
-  {id: 'RUN-2026-0416', barcode: 'PLT-88F2C7', archived: true},
-];
-const ASSAY = '25-OH Vitamin D — LC-MS/MS'; // long — truncates in the meta strip
-
-// ---------------------------------------------------------------------------
-// STORE — ONE state owner. update(id, patch) shallow-merges into wells[id] OR
-// samples[id] (uniform keyed entity table) OR the top-level state (id 'run').
-// selectWell / selectColumn / selectRow / flagWell / releaseRun / signNode are
-// thin named wrappers over the same setState. Every consequence is DERIVED
-// (useMemo in the page) from this single source, never stored.
-// ---------------------------------------------------------------------------
-
-interface RunState {
-  selectedRunId: string;
-  wells: Record<string, Well>;
-  samples: Record<string, Sample>;
-  nodeStates: Record<string, NodeState>;
-  selectedWellId: string | null;
-  selectedColumn: number | null;
-  selectedRow: string | null;
-  runStatus: 'in-review' | 'released';
-  announce: string;
+/** Fit an S-shaped curve: try each ceiling, straighten the rest into a line, keep the closest. */
+function fitCurve(off: Set<string>): Curve {
+  const used = PLATE.filter(well => well.kind === 'standard' && !off.has(well.id));
+  const blanks = used.filter(well => well.known === 0);
+  const floor = blanks.length > 0 ? blanks.reduce((sum, well) => sum + well.light, 0) / blanks.length : 0.06;
+  const points = used.filter(well => (well.known ?? 0) > 0);
+  const mean = used.reduce((sum, well) => sum + well.light, 0) / Math.max(1, used.length);
+  const spread = used.reduce((sum, well) => sum + (well.light - mean) ** 2, 0);
+  let best: Curve = {floor, top: 3.4, middle: 22, slope: 1.15, match: 0};
+  let least = Infinity;
+  for (let top = 2.9; top <= 4.4; top += 0.05) {
+    const line = points.filter(well => well.light > floor && well.light < top).map(well => ({x: Math.log(well.known ?? 1), y: Math.log((well.light - floor) / (top - well.light))}));
+    if (line.length < 3) continue;
+    const mx = line.reduce((sum, one) => sum + one.x, 0) / line.length;
+    const my = line.reduce((sum, one) => sum + one.y, 0) / line.length;
+    const slope = line.reduce((sum, one) => sum + (one.x - mx) * (one.y - my), 0) / line.reduce((sum, one) => sum + (one.x - mx) ** 2, 0);
+    const curve: Curve = {floor, top, slope, middle: Math.exp(mx - my / slope), match: 0};
+    const miss = used.reduce((sum, well) => sum + (well.light - lightAt(curve, well.known ?? 0)) ** 2, 0);
+    if (miss < least) {
+      least = miss;
+      best = {...curve, match: 1 - miss / spread};
+    }
+  }
+  return best;
 }
 
-function initialState(): RunState {
-  const wells: Record<string, Well> = {};
-  for (const w of WELLS) wells[w.id] = w;
-  const nodeStates: Record<string, NodeState> = {};
-  for (const n of CUSTODY_NODES) nodeStates[n.id] = n.state;
-  return {
-    selectedRunId: RUNS[0].id,
-    wells,
-    samples: SAMPLES,
-    nodeStates,
-    selectedWellId: LINEAGE_PARENT_WELL, // D7 pre-selected — the flag target
-    selectedColumn: null,
-    selectedRow: null,
-    runStatus: 'in-review',
-    announce: '',
-  };
+// ============= RESULTS =============
+
+interface Result {
+  group: string;
+  name: string;
+  kind: Kind;
+  wells: Well[];
+  /** Average of the wells in use, ng/mL; Infinity when it is off the top of the curve. */
+  value: number;
+  /** How far apart the pair is, as a share of their average. */
+  apart: number;
+  known?: number;
 }
 
-function useRunStore() {
-  const [state, setState] = useState<RunState>(initialState);
+const TOP_LEVEL = LEVELS[0];
 
-  // The one keyed mutation every surface routes through.
-  const update = useCallback((id: string, patch: Record<string, unknown>) => {
-    setState(prev => {
-      if (id in prev.wells) {
-        return {...prev, wells: {...prev.wells, [id]: {...prev.wells[id], ...patch}}};
+function valueOf(curve: Curve, well: Well): number {
+  const amount = amountAt(curve, well.light);
+  if (well.kind === 'standard') return amount;
+  return amount > TOP_LEVEL ? Infinity : amount * THINNED;
+}
+
+function resultsOf(curve: Curve, off: Set<string>): Map<string, Result> {
+  const found = new Map<string, Result>();
+  for (const well of PLATE) {
+    if (well.kind === 'empty' || found.has(well.group)) continue;
+    const wells = PLATE.filter(one => one.group === well.group);
+    const values = wells.filter(one => !off.has(one.id)).map(one => valueOf(curve, one));
+    const value = values.length > 0 ? values.reduce((sum, one) => sum + one, 0) / values.length : NaN;
+    const apart = values.length === 2 && Number.isFinite(value) && value > 0 ? Math.abs(values[0] - values[1]) / value : 0;
+    found.set(well.group, {group: well.group, name: well.name, kind: well.kind, wells, value, apart, known: well.known});
+  }
+  return found;
+}
+
+interface Problem {
+  group: string;
+  wellId: string;
+  text: string;
+}
+
+function problemsOf(curve: Curve, results: Map<string, Result>, off: Set<string>, again: Record<string, number>): Problem[] {
+  const found: Problem[] = [];
+  for (const result of results.values()) {
+    if (result.kind === 'standard' && (result.known ?? 0) > 2) {
+      const lights = result.wells.filter(well => !off.has(well.id));
+      const gap = lights.length === 2 ? Math.abs(lights[0].light - lights[1].light) / ((lights[0].light + lights[1].light) / 2) : 0;
+      if (gap > 0.2) {
+        const worst = lights.reduce((a, b) => (Math.abs(a.light - lightAt(curve, a.known ?? 0)) > Math.abs(b.light - lightAt(curve, b.known ?? 0)) ? a : b));
+        found.push({group: result.group, wellId: worst.id, text: `${worst.id} off the curve`});
       }
-      if (id in prev.samples) {
-        return {...prev, samples: {...prev.samples, [id]: {...prev.samples[id], ...patch}}};
-      }
-      return {...prev, ...patch}; // top-level keys (e.g. id === 'run')
-    });
-  }, []);
-
-  const selectWell = useCallback((id: string) => {
-    setState(prev => ({...prev, selectedWellId: id}));
-  }, []);
-
-  const selectColumn = useCallback((col: number) => {
-    setState(prev => ({
-      ...prev,
-      selectedColumn: prev.selectedColumn === col ? null : col,
-      selectedRow: null,
-    }));
-  }, []);
-
-  const selectRow = useCallback((row: string) => {
-    setState(prev => ({
-      ...prev,
-      selectedRow: prev.selectedRow === row ? null : row,
-      selectedColumn: null,
-    }));
-  }, []);
-
-  const clearFilter = useCallback(() => {
-    setState(prev => ({...prev, selectedColumn: null, selectedRow: null}));
-  }, []);
-
-  const flagWell = useCallback((id: string) => {
-    setState(prev => {
-      const well = prev.wells[id];
-      if (well == null) return prev;
-      const nextFlag: FlagState | undefined = well.flag === 'contaminated' ? undefined : 'contaminated';
-      // Count the reagent-lot siblings that will go on hold, for the announce.
-      const lot = well.reagentLot;
-      const siblings = nextFlag
-        ? Object.values(prev.wells).filter(w => w.reagentLot === lot).length
-        : 0;
-      return {
-        ...prev,
-        wells: {...prev.wells, [id]: {...well, flag: nextFlag}},
-        announce: nextFlag
-          ? `Contamination hold applied to ${siblings} wells; run release blocked.`
-          : `Contamination flag cleared on ${id}; run release restored.`,
-      };
-    });
-  }, []);
-
-  const releaseRun = useCallback((holdCount: number) => {
-    setState(prev => {
-      if (holdCount > 0) return prev; // guarded no-op
-      return {
-        ...prev,
-        runStatus: 'released',
-        announce: `Run ${prev.selectedRunId} released.`,
-      };
-    });
-  }, []);
-
-  const signNode = useCallback((nodeId: string) => {
-    setState(prev => ({
-      ...prev,
-      nodeStates: {...prev.nodeStates, [nodeId]: 'signed'},
-      announce: 'Custody node signed.',
-    }));
-  }, []);
-
-  return {state, update, selectWell, selectColumn, selectRow, clearFilter, flagWell, releaseRun, signNode};
+    }
+    if (result.kind !== 'sample' || again[result.group]) continue;
+    if (result.value === Infinity) found.push({group: result.group, wellId: result.wells[0].id, text: `${result.name} too strong`});
+    else if (result.apart > 0.25) found.push({group: result.group, wellId: result.wells[0].id, text: `${result.name} disagrees`});
+  }
+  // Standards first: fixing one can change every result below it.
+  return found.sort((a, b) => Number(b.group.startsWith('std')) - Number(a.group.startsWith('std')));
 }
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= WORDS =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height stage —
-  // the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
+function amountWord(value: number): string {
+  if (value === Infinity) return 'Too strong';
+  if (Number.isNaN(value)) return 'None';
+  return value >= 100 ? Math.round(value).toLocaleString('en-US') : value.toFixed(value >= 10 ? 0 : 1);
+}
 
-  // App header bar (48px) --------------------------------------------------
-  headerBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-gutter, 16px)',
-    height: 48,
-    padding: '0 20px',
-  },
-  brand: {display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0},
-  brandGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 18,
-    height: 18,
-    color: BRAND_TEXT,
-  },
-  wordmark: {color: BRAND_TEXT, fontWeight: 600, letterSpacing: '0.01em'},
+// ============= STYLES =============
 
-  // Run meta strip (40px filter row) --------------------------------------
-  metaStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    height: 40,
-    padding: '0 20px',
-    overflow: 'hidden',
-  },
-  metaAssay: {minWidth: 0, maxWidth: 240, overflow: 'hidden'},
-  legendChips: {display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0},
-  spacer: {flex: 1},
+const PALETTE = {
+  '--color-accent': 'light-dark(#8A2470, #F0A3DA)',
+  '--color-text-accent': 'light-dark(#8A2470, #F0A3DA)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0A2E)',
+  '--color-accent-muted': 'light-dark(#FAEBF6, #371B30)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131014)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131014)',
+  '--color-text-secondary': 'light-dark(#665D66, #ADA3AD)',
+  '--heat-low': 'light-dark(#FBE9F4, #2E1C2B)',
+  '--heat-high': 'light-dark(#7A1761, #E67FC8)',
+  '--heat-ink-low': 'light-dark(#0A1317, #FFFFFF)',
+  '--heat-ink-high': 'light-dark(#FFFFFF, #0F000B)',
+  '--plate-body': 'light-dark(#F7F5F8, #1D191F)',
+  '--plate-edge': 'light-dark(#D3CCD5, #423A45)',
+  '--plate-well': 'light-dark(#FFFFFF, #131014)',
+  '--plate-teal': 'light-dark(#BFE5E1, #1D4F4B)',
+  '--plate-teal-ink': 'light-dark(#0B625B, #7FD8CF)',
+  '--plate-red': 'light-dark(#C0312B, #FF9189)',
+  '--plate-red-soft': 'light-dark(#FDECEA, #40201F)',
+  '--plate-normal': 'light-dark(#E6F3F1, #15302E)',
+} as CSSProperties;
 
-  // Content row ------------------------------------------------------------
-  contentRow: {
-    display: 'flex',
-    flexDirection: 'row',
-    height: '100%',
-    minHeight: 0,
-    overflow: 'hidden',
-  },
+const NO_END = '@media (max-width: 1139px)';
+const PHONE = '@media (max-width: 719px)';
 
-  // Plate panel (560 fixed) ------------------------------------------------
-  platePanel: {
-    width: 560,
-    flexShrink: 0,
-    borderRight: '1px solid var(--color-border-subtle)',
-    display: 'flex',
-    flexDirection: 'column',
-    minHeight: 0,
-  },
-  plateScroll: {flex: 1, minHeight: 0, overflow: 'auto', padding: 20},
-  plateControlRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-    minHeight: 32,
-  },
-  plateInner: {width: 520},
-  colLane: {
-    display: 'grid',
-    gridTemplateColumns: '28px repeat(12, 36px)',
-    columnGap: 4,
-    height: 20,
-    marginBottom: 4,
-  },
-  colBtn: {
-    height: 20,
-    padding: 0,
-    border: 'none',
-    borderRadius: 4,
-    background: 'transparent',
-    color: 'var(--color-text-secondary)',
-    font: 'inherit',
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-  },
-  colBtnActive: {
-    backgroundColor: AMBER_SOFT,
-    color: BRAND_TEXT,
-    fontWeight: 600,
-  },
-  plateBody: {display: 'flex', flexDirection: 'row'},
-  rowLane: {
-    display: 'grid',
-    gridTemplateRows: 'repeat(8, 36px)',
-    rowGap: 4,
-    width: 28,
-    marginRight: 4,
-  },
-  rowBtn: {
-    width: 28,
-    padding: 0,
-    border: 'none',
-    borderRadius: 4,
-    background: 'transparent',
-    color: 'var(--color-text-secondary)',
-    font: 'inherit',
-    fontSize: 11,
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowBtnActive: {
-    backgroundColor: AMBER_SOFT,
-    color: BRAND_TEXT,
-    fontWeight: 600,
-  },
-  wellGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(12, 36px)',
-    gridTemplateRows: 'repeat(8, 36px)',
-    gap: 4,
-  },
-  wellBtn: {
-    width: 36,
-    height: 36,
-    padding: 0,
-    border: 'none',
-    borderRadius: 9,
-    background: 'transparent',
-    cursor: 'pointer',
-    display: 'block',
-  },
-  legendFooter: {
-    height: 44,
-    flexShrink: 0,
-    borderTop: '1px solid var(--color-border-subtle)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    padding: '0 20px',
-    overflowX: 'auto',
-  },
-  legendItem: {display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, whiteSpace: 'nowrap'},
-
-  // Manifest panel (flex) --------------------------------------------------
-  manifestPanel: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    minHeight: 0,
-  },
-  manifestScroll: {flex: 1, minHeight: 0, overflow: 'auto'},
-  table: {
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    // = the colgroup sum (52+150+96+108+112+64+132). A percent Sample ID col
-    // under tableLayout:fixed only got the leftover after the px cols
-    // (620−564 = 56px → every id ellipsized to "S-…"), so the col is fixed at
-    // 150px and the table scrolls horizontally when the panel is narrower.
-    minWidth: 714,
-    borderCollapse: 'collapse',
-    tableLayout: 'fixed',
-  },
-  thRow: {height: 32},
-  th: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 1,
-    height: 32,
-    padding: '0 12px',
-    textAlign: 'left',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: '1px solid var(--color-border-subtle)',
-    whiteSpace: 'nowrap',
-  },
-  thNum: {textAlign: 'right'},
-  td: {
-    height: 34,
-    padding: '0 12px',
-    borderBottom: '1px solid var(--color-border-subtle)',
-    verticalAlign: 'middle',
     overflow: 'hidden',
-  },
-  tdNum: {textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  mono: {
-    fontFamily: 'var(--font-family-code, monospace)',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
     fontVariantNumeric: 'tabular-nums',
   },
-  cellTrunc: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
-  manifestFooter: {
-    height: 44,
-    flexShrink: 0,
-    borderTop: '1px solid var(--color-border-subtle)',
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  headerNote: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', marginInlineEnd: 'auto', display: {default: 'inline', [PHONE]: 'none'}},
+  sign: {marginInlineStart: 'auto'},
+  note: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+
+  // ---- plate ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: {default: '100%', [NO_END]: 0}, minWidth: 0, boxSizing: 'border-box', paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 16},
+  tools: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBlockEnd: 12},
+  problems: {display: 'flex', flexWrap: 'wrap', gap: 8, marginInlineEnd: 'auto'},
+  problem: {
     display: 'flex',
     alignItems: 'center',
-    gap: 12,
-    padding: '0 20px',
-    overflowX: 'auto',
+    height: 32,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: 'var(--plate-red-soft)',
+    color: 'var(--plate-red)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    boxShadow: {default: 'none', ':hover': 'inset 0 0 0 1px var(--plate-red)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
+  clear: {fontSize: 14, lineHeight: '32px', color: 'var(--plate-teal-ink)', fontWeight: 600},
+  plate: {display: 'block', width: '100%', height: 'auto', maxHeight: {default: 'calc(100dvh - 318px)', [NO_END]: 'none'}, borderRadius: 12, fontFamily: 'inherit', userSelect: 'none', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  well: {cursor: 'pointer'},
+  key: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 6, marginBlockStart: 12, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  keyItem: {display: 'flex', alignItems: 'center', columnGap: 7, whiteSpace: 'nowrap'},
+  ramp: {width: 88, height: 10, borderRadius: 5, backgroundImage: 'linear-gradient(90deg in oklab, var(--heat-low), var(--heat-high))'},
 
-  // Custody aside (360 fixed) ---------------------------------------------
-  custodyScroll: {padding: 20},
-  railHead: {display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 16},
-  rail: {position: 'relative', paddingLeft: 44},
-  spine: {
-    position: 'absolute',
-    left: 20,
-    top: 12,
-    bottom: 12,
-    width: 2,
-    backgroundColor: 'var(--color-border)',
-  },
-  node: {position: 'relative', marginBottom: 8},
-  nodeDot: {
-    position: 'absolute',
-    left: -38,
-    top: 2,
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: '2px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    zIndex: 1,
-  },
-  nodeCard: {
-    border: '1px solid var(--color-border-subtle)',
-    borderRadius: 'var(--radius-container, 8px)',
-    padding: 12,
-    backgroundColor: 'var(--color-background-card)',
-  },
-  connector: {height: 24, width: 2, marginLeft: -24, backgroundColor: 'var(--color-border)'},
-  nodeIdentity: {display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', marginTop: 2},
-  nodeNote: {marginTop: 4},
-  metaTable: {display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 8, marginTop: 8},
-  metaTableRow: {minHeight: 20, display: 'flex', alignItems: 'center'},
+  // ---- results line ----
+  strip: {marginBlockStart: 'auto', paddingBlockStart: 18},
+  svg: {display: 'block', width: '100%', height: 'auto', overflow: 'visible', fontFamily: 'inherit'},
 
-  // Dilution lineage chip --------------------------------------------------
-  lineageChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 22,
-    borderRadius: 11,
-    padding: '0 8px',
-    gap: 2,
-    border: '1px solid var(--color-border-subtle)',
-    backgroundColor: 'var(--color-background-muted)',
-    cursor: 'default',
-  },
-  lineageEdge: {display: 'flex', flexDirection: 'column', alignItems: 'center', margin: '0 1px'},
-  lineageFactor: {fontSize: 9, lineHeight: 1, color: 'var(--color-text-secondary)'},
-  lineageLine: {width: 12, height: 2, backgroundColor: WELL_RING},
-  volTable: {display: 'grid', gridTemplateColumns: 'auto auto auto', columnGap: 12, rowGap: 4},
+  // ---- curve ----
+  curve: {maxWidth: 440},
+  sideWrap: {borderTopWidth: {default: 0, [NO_END]: 1}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  side: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 18, maxWidth: {default: 'none', [NO_END]: 560}},
+  sideHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 8, marginBlockEnd: 10},
+  picked: {marginBlockStart: 20, paddingBlockStart: 18, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  big: {margin: 0, marginBlockStart: 2, fontSize: 28, lineHeight: '36px', fontWeight: 600, letterSpacing: '-0.02em'},
+  unit: {fontSize: 14, fontWeight: 400, letterSpacing: 0, color: 'var(--color-text-secondary)'},
+  bad: {color: 'var(--plate-red)'},
+  pair: {margin: 0, marginBlockStart: 12, padding: 0, listStyle: 'none'},
+  reading: {display: 'grid', gridTemplateColumns: '40px 76px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', minHeight: 44, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  strong: {fontWeight: 600},
+  soft: {color: 'var(--color-text-secondary)'},
+  struck: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)'},
+  again: {marginBlockStart: 18},
+  againRow: {display: 'flex', alignItems: 'center', columnGap: 10, marginBlockStart: 8},
+  againWords: {margin: 0, marginBlockStart: 8, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  grow: {flexGrow: 1, minWidth: 0},
+});
 
-  noShrink: {flexShrink: 0, whiteSpace: 'nowrap'},
-  srOnly: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    padding: 0,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
-};
+// ============= DRAWINGS =============
 
-// ---------------------------------------------------------------------------
-// WELL SVG — the three orthogonal encodings + overlays. Purely presentational.
-// (1) FILL INTENSITY = value ramp; (2) RING STYLE = sample type; (3) CORNER
-// TICK = QC role. Overlays: hold = amber dashed ring, contaminated = red ring
-// + X, selected = brand ring.
-// ---------------------------------------------------------------------------
-
-function ringDash(type: SampleType): string | undefined {
-  switch (type) {
-    case 'calibrator':
-      return '4 2'; // dashed
-    case 'blank':
-      return '1 3'; // dotted
-    default:
-      return undefined; // solid
-  }
-}
-
-function WellSvg({
-  well,
-  selected,
-  hold,
-  contaminated,
-  reduceMotion,
-}: {
-  well: Well;
-  selected: boolean;
-  hold: boolean;
-  contaminated: boolean;
-  reduceMotion: boolean;
-}) {
-  const level = fillLevel(well.value);
-  const measured = well.value != null;
-  const dash = ringDash(well.type);
-  const tick = QC_TICK_COLOR[well.qcRole];
-  const ringStyle: CSSProperties = {
-    fill: 'none',
-    stroke: WELL_RING,
-    strokeWidth: 2,
-    ...(dash != null ? {strokeDasharray: dash} : null),
-  };
+function Mark() {
   return (
-    <svg
-      viewBox="0 0 36 36"
-      width={36}
-      height={36}
-      aria-hidden
-      style={{transition: reduceMotion ? 'none' : 'opacity 120ms ease'}}>
-      {/* (1) fill intensity — brand paint at the value ramp opacity */}
-      {measured ? (
-        <rect x={5} y={5} width={26} height={26} rx={7} style={{fill: BRAND, fillOpacity: level}} />
-      ) : null}
-      {/* (2) ring style = sample type */}
-      <rect x={5} y={5} width={26} height={26} rx={7} style={ringStyle} />
-      {well.type === 'duplicate' ? (
-        <rect x={8.5} y={8.5} width={19} height={19} rx={5} style={{...ringStyle, strokeWidth: 1.5}} />
-      ) : null}
-      {well.type === 'extract' ? (
-        <rect x={9} y={9} width={18} height={18} rx={4} style={{fill: 'none', stroke: WELL_RING, strokeWidth: 2}} />
-      ) : null}
-      {/* (3) corner tick = QC role (6px triangle, top-right) */}
-      {tick != null ? <polygon points="24,6 30,6 30,12" style={{fill: tick}} /> : null}
-      {/* overlay: reagent-lot hold ring (amber dashed) */}
-      {hold ? (
-        <rect x={2} y={2} width={32} height={32} rx={10} style={{fill: 'none', stroke: AMBER, strokeWidth: 2, strokeDasharray: '3 3'}} />
-      ) : null}
-      {/* overlay: contamination (red ring + X) */}
-      {contaminated ? (
-        <>
-          <rect x={2} y={2} width={32} height={32} rx={10} style={{fill: 'none', stroke: DANGER, strokeWidth: 2}} />
-          <line x1={12} y1={12} x2={24} y2={24} style={{stroke: DANGER, strokeWidth: 2}} />
-          <line x1={24} y1={12} x2={12} y2={24} style={{stroke: DANGER, strokeWidth: 2}} />
-        </>
-      ) : null}
-      {/* overlay: selection (brand ring) */}
-      {selected ? (
-        <rect x={1} y={1} width={34} height={34} rx={11} style={{fill: 'none', stroke: BRAND, strokeWidth: 2}} />
-      ) : null}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      {[8, 14, 20].map((x, i) =>
+        [8, 14, 20].map((y, j) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2.200" fill="var(--color-on-accent)" opacity={[0.45, 0.7, 1][(i + j) % 3]} />),
+      )}
     </svg>
   );
 }
 
-function wellAriaLabel(well: Well, hold: boolean): string {
-  const parts = [`Well ${well.id}`, `${TYPE_LABEL[well.type]} sample ${well.sampleId ?? 'none'}`];
-  const role = QC_ROLE_LABEL[well.qcRole];
-  if (role != null) parts.push(`QC ${role}`);
-  parts.push(well.value == null ? 'unmeasured' : well.valueDisplay);
-  if (well.flag === 'contaminated') parts.push('contamination flagged');
-  else if (hold) parts.push('QC hold');
-  return parts.join(', ');
+type View = 'result' | 'light' | 'kind';
+
+const PITCH = 62;
+const LEFT = 44;
+const HEAD = 34;
+const RADIUS = 26;
+
+/** 0 to 1 along the ramp. */
+function heatOf(well: Well, curve: Curve, view: View): number {
+  if (view === 'light') return Math.min(1, well.light / 3.3);
+  const value = valueOf(curve, well) * (well.kind === 'standard' ? THINNED : 1);
+  if (value === Infinity) return 1;
+  return Math.max(0, Math.min(1, Math.log10(Math.max(10, value) / 10) / 2));
 }
 
-// ---------------------------------------------------------------------------
-// PLATE MAP GRID — role="grid", roving tabindex, arrow-key nav, Enter selects,
-// F flags. All state lifted to the run store.
-// ---------------------------------------------------------------------------
-
-interface PlateGridProps {
-  wells: Record<string, Well>;
-  selectedWellId: string | null;
-  selectedColumn: number | null;
-  selectedRow: string | null;
-  holdSet: ReadonlySet<string>;
-  flaggedSet: ReadonlySet<string>;
-  reduceMotion: boolean;
-  onSelectWell: (id: string) => void;
-  onSelectColumn: (col: number) => void;
-  onSelectRow: (row: string) => void;
-  onFlagWell: (id: string) => void;
+function wellWord(well: Well, curve: Curve, view: View): string {
+  if (well.kind === 'empty') return '';
+  if (view === 'light') return well.light.toFixed(2);
+  if (view === 'kind') return well.kind === 'standard' ? (well.known === 0 ? '0' : String(well.known)) : well.kind === 'control' ? well.name[0] : well.group.slice(3);
+  const value = valueOf(curve, well);
+  return value === Infinity ? 'High' : value === 0 ? '0' : amountWord(value);
 }
 
-function PlateMapGrid(props: PlateGridProps) {
-  const {wells, selectedWellId, selectedColumn, selectedRow, holdSet, flaggedSet, reduceMotion} = props;
-  const gridRef = useRef<HTMLDivElement>(null);
-  const rovingId = selectedWellId ?? 'A1';
+interface PlateProps {
+  curve: Curve;
+  view: View;
+  off: Set<string>;
+  selected: Well;
+  flagged: Set<string>;
+  isSmall: boolean;
+  onPick: (id: string) => void;
+}
 
-  const focusWell = (id: string) => {
-    const el = gridRef.current?.querySelector<HTMLButtonElement>(`[data-well="${id}"]`);
-    el?.focus();
+function Plate({curve, view, off, selected, flagged, isSmall, onPick}: PlateProps) {
+  const width = LEFT + 12 * PITCH + 16;
+  const height = HEAD + 8 * PITCH + 16;
+  const at = (well: Well) => ({x: LEFT + (well.col - 0.5) * PITCH, y: HEAD + (well.row + 0.5) * PITCH});
+  const move = (event: KeyboardEvent<SVGSVGElement>) => {
+    const by = {ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0]}[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const row = Math.max(0, Math.min(7, selected.row + by[0]));
+    const col = Math.max(1, Math.min(12, selected.col + by[1]));
+    onPick(`${ROWS[row]}${col}`);
   };
-
-  const handleKeyDown = (e: React.KeyboardEvent, well: Well) => {
-    let target: string | null = null;
-    if (e.key === 'ArrowRight') target = `${well.row}${Math.min(12, well.col + 1)}`;
-    else if (e.key === 'ArrowLeft') target = `${well.row}${Math.max(1, well.col - 1)}`;
-    else if (e.key === 'ArrowUp') target = `${ROWS[Math.max(0, well.rowIdx - 1)]}${well.col}`;
-    else if (e.key === 'ArrowDown') target = `${ROWS[Math.min(7, well.rowIdx + 1)]}${well.col}`;
-    else if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      props.onSelectWell(well.id);
-      return;
-    } else if (e.key === 'f' || e.key === 'F') {
-      e.preventDefault();
-      props.onFlagWell(well.id);
-      return;
-    }
-    if (target != null) {
-      e.preventDefault();
-      props.onSelectWell(target);
-      focusWell(target);
-    }
-  };
-
   return (
-    <div style={styles.plateInner}>
-      {/* column-selector lane */}
-      <div style={styles.colLane} role="presentation">
-        <span aria-hidden />
-        {Array.from({length: 12}, (_, i) => i + 1).map(col => (
-          <button
-            key={col}
-            type="button"
-            style={col === selectedColumn ? {...styles.colBtn, ...styles.colBtnActive} : styles.colBtn}
-            aria-pressed={col === selectedColumn}
-            aria-label={`Filter manifest to column ${col}`}
-            onClick={() => props.onSelectColumn(col)}>
-            {col}
-          </button>
-        ))}
-      </div>
-      <div style={styles.plateBody}>
-        {/* row-label lane */}
-        <div style={styles.rowLane} role="presentation">
-          {ROWS.map(row => (
-            <button
-              key={row}
-              type="button"
-              style={row === selectedRow ? {...styles.rowBtn, ...styles.rowBtnActive} : styles.rowBtn}
-              aria-pressed={row === selectedRow}
-              aria-label={`Filter manifest to row ${row}`}
-              onClick={() => props.onSelectRow(row)}>
-              {row}
-            </button>
-          ))}
-        </div>
-        {/* well grid */}
-        <div
-          ref={gridRef}
-          style={styles.wellGrid}
-          role="grid"
-          aria-label="96-well plate PLT-88F3A1 — value, sample type, and QC role encoded per well">
-          {WELLS.map(baseWell => {
-            const well = wells[baseWell.id];
-            const selected = selectedWellId === well.id;
-            const hold = holdSet.has(well.id);
-            const contaminated = flaggedSet.has(well.id);
-            return (
-              <button
-                key={well.id}
-                type="button"
-                role="gridcell"
-                data-well={well.id}
-                aria-selected={selected}
-                aria-label={wellAriaLabel(well, hold)}
-                tabIndex={well.id === rovingId ? 0 : -1}
-                style={styles.wellBtn}
-                onClick={() => props.onSelectWell(well.id)}
-                onKeyDown={e => handleKeyDown(e, well)}>
-                <WellSvg
-                  well={well}
-                  selected={selected}
-                  hold={hold}
-                  contaminated={contaminated}
-                  reduceMotion={reduceMotion}
-                />
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function WellLegend() {
-  return (
-    <div style={styles.legendFooter} aria-label="Plate legend">
-      <span style={styles.legendItem}>
-        <Text type="supporting" size="xsm" color="secondary">
-          Fill = value
-        </Text>
-        <span aria-hidden style={{display: 'flex', gap: 2}}>
-          {[0.12, 0.3, 0.5, 0.7, 0.9].map(op => (
-            <span
-              key={op}
-              style={{width: 12, height: 12, borderRadius: 3, backgroundColor: BRAND, opacity: op}}
-            />
-          ))}
-        </span>
-      </span>
-      <span style={styles.legendItem}>
-        <Text type="supporting" size="xsm" color="secondary">
-          Hollow = unmeasured
-        </Text>
-        {/* matches the col-12 wells: type ring only, no fill */}
-        <span
-          aria-hidden
-          style={{
-            width: 12,
-            height: 12,
-            borderRadius: 3,
-            border: `2px solid ${WELL_RING}`,
-            boxSizing: 'border-box',
-          }}
-        />
-      </span>
-      {/* No style enumeration here — the four items must fit the panel's
-          fixed 520px inner width on one 44px line (the old
-          "solid / dashed / dotted / double / inner" descriptor flat-cut at
-          the panel edge once the unmeasured swatch joined the row). */}
-      <span style={styles.legendItem}>
-        <Text type="supporting" size="xsm" color="secondary">
-          Ring = type
-        </Text>
-      </span>
-      <span style={styles.legendItem}>
-        <Text type="supporting" size="xsm" color="secondary">
-          Tick = QC
-        </Text>
-        <span aria-hidden style={{width: 8, height: 8, borderRadius: 2, backgroundColor: TICK_BLANK}} />
-        <span aria-hidden style={{width: 8, height: 8, borderRadius: 2, backgroundColor: TICK_SPIKE}} />
-        <span aria-hidden style={{width: 8, height: 8, borderRadius: 2, backgroundColor: TICK_DUPLICATE}} />
-      </span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DILUTION LINEAGE CHIP — parent → aliquot → extract with transformation
-// factors; taints when the parent well is flagged.
-// ---------------------------------------------------------------------------
-
-function LineageGlyph({shape, tainted}: {shape: LineageNode['shape']; tainted: boolean}) {
-  const color = tainted && shape === 'parent' ? DANGER : BRAND_TEXT;
-  if (shape === 'extract') {
-    return (
-      <svg width={10} height={10} viewBox="0 0 10 10" aria-hidden>
-        <polygon points="5,0 10,5 5,10 0,5" style={{fill: 'none', stroke: color, strokeWidth: 1.5}} />
-      </svg>
-    );
-  }
-  return (
-    <svg width={10} height={10} viewBox="0 0 10 10" aria-hidden>
-      <circle cx={5} cy={5} r={4} style={{fill: shape === 'parent' ? color : 'none', stroke: color, strokeWidth: 1.5}} />
-    </svg>
-  );
-}
-
-function DilutionLineageChip({tainted}: {tainted: boolean}) {
-  const chipStyle: CSSProperties = tainted
-    ? {...styles.lineageChip, borderColor: AMBER, backgroundColor: AMBER_SOFT}
-    : styles.lineageChip;
-  const content = (
-    <div style={styles.volTable}>
-      <Text type="label" size="xsm">
-        Node
-      </Text>
-      <Text type="label" size="xsm">
-        Sample
-      </Text>
-      <Text type="label" size="xsm">
-        Volume
-      </Text>
-      {LINEAGE_NODES.map(n => (
-        <Fragment key={n.key}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {n.shape === 'parent' ? 'Parent' : n.shape === 'aliquot' ? `Aliquot @ ${LINEAGE_EDGES[0].factor}` : 'Extract'}
-          </Text>
-          <Text type="supporting" size="xsm">
-            {n.label}
-          </Text>
-          <Text type="supporting" size="xsm" hasTabularNumbers>
-            {n.volumeDisplay}
-          </Text>
-        </Fragment>
+    <svg viewBox={`0 0 ${width} ${height}`} role="application" aria-label={`Plate. ${selected.id} chosen, ${selected.name}. Arrow keys move between wells.`} tabIndex={0} onKeyDown={move} {...stylex.props(s.plate)}>
+      {/* The clipped corner marks A1, as on a real plate. */}
+      <path d={`M26 1H${width - 14}a13 13 0 0 1 13 13V${height - 14}a13 13 0 0 1-13 13H14A13 13 0 0 1 1 ${height - 14}V26Z`} fill="var(--plate-body)" stroke="var(--plate-edge)" strokeWidth="1.500" />
+      {COLS.map(col => (
+        <text key={col} x={LEFT + (col - 0.5) * PITCH} y="24" fontSize={isSmall ? 20 : 14} textAnchor="middle" fill={selected.col === col ? 'var(--color-text-primary)' : 'var(--color-text-secondary)'} fontWeight={selected.col === col ? 700 : 400}>
+          {col}
+        </text>
       ))}
-    </div>
+      {ROWS.map((letter, row) => (
+        <text key={letter} x="25" y={HEAD + (row + 0.5) * PITCH + 5} fontSize={isSmall ? 20 : 14} textAnchor="middle" fill={selected.row === row ? 'var(--color-text-primary)' : 'var(--color-text-secondary)'} fontWeight={selected.row === row ? 700 : 400}>
+          {letter}
+        </text>
+      ))}
+      {PLATE.filter(well => flagged.has(well.group) && well.kind === 'sample' && well.col % 2 === 0).map(well => {
+        const spot = at(well);
+        return <path key={well.id} d={`M${spot.x} ${spot.y}h${PITCH}`} stroke="var(--plate-red)" strokeWidth="6" />;
+      })}
+      {PLATE.map(well => {
+        const spot = at(well);
+        const isOff = off.has(well.id);
+        const heat = heatOf(well, curve, view);
+        const isEmpty = well.kind === 'empty';
+        const isTeal = view === 'kind' && well.kind === 'control';
+        const isPlain = view === 'kind' && well.kind === 'sample';
+        const fill = isEmpty ? 'var(--plate-well)' : isTeal ? 'var(--plate-teal)' : isPlain ? 'var(--plate-well)' : view === 'kind' ? 'color-mix(in oklab, var(--heat-high) 22%, var(--heat-low))' : `color-mix(in oklab, var(--heat-high) ${Math.round(heat * 100)}%, var(--heat-low))`;
+        const isDark = !isEmpty && view !== 'kind' && heat > 0.64;
+        const isPicked = well.id === selected.id;
+        const isTwin = !isPicked && well.group === selected.group && !isEmpty;
+        const isFlagged = flagged.has(well.group) && (well.kind === 'sample' || flagged.has(well.id));
+        return (
+          <g key={well.id} transform={`translate(${spot.x} ${spot.y})`} onClick={() => onPick(well.id)} {...stylex.props(s.well)}>
+            <title>{`${well.id}, ${well.name}`}</title>
+            <circle r={RADIUS + 4} fill="transparent" />
+            {(isPicked || isTwin) && <circle r={RADIUS + 3.5} fill="var(--plate-body)" stroke="var(--color-text-primary)" strokeWidth={isPicked ? 3 : 1.5} strokeDasharray={isTwin ? '4 3' : undefined} />}
+            <circle r={RADIUS} style={{fill}} stroke={isFlagged ? 'var(--plate-red)' : 'var(--plate-edge)'} strokeWidth={isFlagged ? 3 : 1} strokeDasharray={isEmpty ? '3 3' : undefined} opacity={isOff ? 0.35 : 1} />
+            {!isSmall && !isOff && (
+              <text y="5" fontSize="14" fontWeight="600" textAnchor="middle" fill={isDark ? 'var(--heat-ink-high)' : isTeal ? 'var(--plate-teal-ink)' : view === 'kind' ? 'var(--color-text-primary)' : 'var(--heat-ink-low)'}>
+                {wellWord(well, curve, view)}
+              </text>
+            )}
+            {isOff && <path d="m-10-10 20 20m0-20-20 20" stroke="var(--color-text-primary)" strokeWidth="2.500" strokeLinecap="round" />}
+          </g>
+        );
+      })}
+    </svg>
   );
+}
+
+interface CurveProps {
+  curve: Curve;
+  off: Set<string>;
+  selected: Well;
+  /** Amount in the well if it is thinned differently next time. */
+  ghost?: number;
+  onPick: (id: string) => void;
+}
+
+function CurveChart({curve, off, selected, ghost, onPick}: CurveProps) {
+  const width = 380;
+  const height = 262;
+  const left = 30;
+  const right = 372;
+  const top = 10;
+  const bottom = 224;
+  const low = Math.log10(1);
+  const high = Math.log10(260);
+  const x = (amount: number) => left + ((Math.log10(Math.max(1, Math.min(260, amount))) - low) / (high - low)) * (right - left);
+  const y = (light: number) => bottom - (light / 3.85) * (bottom - top);
+  const line = Array.from({length: 61}, (_, i) => {
+    const amount = 10 ** (low + ((high - low) * i) / 60);
+    return `${i ? 'L' : 'M'}${x(amount).toFixed(1)} ${y(lightAt(curve, amount)).toFixed(1)}`;
+  }).join('');
+  const read = amountAt(curve, selected.light);
+  const isStrong = selected.kind !== 'standard' && read > TOP_LEVEL;
+  const standards = PLATE.filter(well => well.kind === 'standard' && (well.known ?? 0) > 0);
   return (
-    <Popover content={content} placement="above" label="Dilution lineage volumes" width={280}>
-      <button type="button" style={chipStyle} aria-label="Dilution lineage: parent, aliquot, extract">
-        {tainted ? (
-          <span aria-hidden style={{marginRight: 2, display: 'inline-flex'}}>
-            <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" style={{color: AMBER}} />
-          </span>
-        ) : null}
-        {LINEAGE_NODES.map((n, i) => (
-          <span key={n.key} style={{display: 'inline-flex', alignItems: 'center', gap: 2}}>
-            <LineageGlyph shape={n.shape} tainted={tainted} />
-            {i < LINEAGE_EDGES.length ? (
-              <span style={styles.lineageEdge}>
-                <span style={styles.lineageFactor}>{LINEAGE_EDGES[i].factor}</span>
-                <span
-                  style={
-                    tainted && i === 0
-                      ? {...styles.lineageLine, backgroundColor: DANGER, height: 2}
-                      : styles.lineageLine
-                  }
-                />
-              </span>
-            ) : null}
-          </span>
-        ))}
-      </button>
-    </Popover>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Standard curve, match ${(curve.match * 100).toFixed(1)} percent`} {...stylex.props(s.svg)}>
+      {[0, 1, 2, 3].map(value => (
+        <g key={value}>
+          <path d={`M${left} ${y(value)}H${right}`} stroke="var(--color-border)" />
+          <text x={left - 8} y={y(value) + 4} fontSize="12" textAnchor="end" fill="var(--color-text-secondary)">
+            {value}
+          </text>
+        </g>
+      ))}
+      <rect x={x(TOP_LEVEL)} y={top} width={right - x(TOP_LEVEL)} height={bottom - top} fill="var(--plate-red-soft)" opacity="0.6" />
+      {[1, 3, 10, 30, 100].map(value => (
+        <text key={value} x={x(value)} y={bottom + 18} fontSize="12" textAnchor="middle" fill="var(--color-text-secondary)">
+          {value}
+        </text>
+      ))}
+      <text x={(left + right) / 2} y={height - 4} fontSize="12" textAnchor="middle" fill="var(--color-text-secondary)">
+        ng/mL in the well
+      </text>
+      <path d={line} fill="none" stroke="var(--color-accent)" strokeWidth="2.250" />
+      {selected.kind !== 'empty' && selected.light > curve.floor * 1.1 && (
+        <path d={`M${left} ${y(selected.light)}H${x(read)}V${bottom}`} fill="none" stroke="var(--color-text-primary)" strokeWidth="1.250" strokeDasharray="4 3" />
+      )}
+      {standards.map(well => {
+        const isOff = off.has(well.id);
+        const isMe = well.id === selected.id;
+        const cx = x(well.known ?? 1);
+        const cy = y(well.light);
+        return (
+          <g key={well.id} onClick={() => onPick(well.id)} {...stylex.props(s.well)}>
+            <title>{well.id}</title>
+            <circle cx={cx} cy={cy} r="11" fill="transparent" />
+            {isOff ? <path d={`m${cx - 4} ${cy - 4} 8 8m0-8-8 8`} stroke="var(--color-text-secondary)" strokeWidth="1.750" strokeLinecap="round" /> : <circle cx={cx} cy={cy} r={isMe ? 6 : 4.5} fill={isMe ? 'var(--color-text-primary)' : 'var(--color-background-body)'} stroke={isMe ? 'var(--color-text-primary)' : 'var(--color-accent)'} strokeWidth="2" />}
+          </g>
+        );
+      })}
+      {(selected.kind === 'sample' || selected.kind === 'control') && <circle cx={x(read)} cy={y(selected.light)} r="6.500" fill={isStrong ? 'var(--plate-red)' : 'var(--color-text-primary)'} stroke="var(--color-background-body)" strokeWidth="2" />}
+      <text x={right - 6} y={bottom - 8} fontSize="12" textAnchor="end" fill="var(--plate-red)" stroke="var(--color-background-body)" strokeWidth="4" style={{paintOrder: 'stroke'}}>
+        Too strong
+      </text>
+      {ghost !== undefined && (
+        <>
+          <circle cx={x(ghost)} cy={y(lightAt(curve, ghost))} r="7" fill="var(--color-background-body)" stroke="var(--color-text-primary)" strokeWidth="2" strokeDasharray="3 2.500" />
+          <text x={x(ghost) - 13} y={y(lightAt(curve, ghost)) - 4} fontSize="12" fontWeight="600" textAnchor="end" fill="var(--color-text-primary)">
+            Next time
+          </text>
+        </>
+      )}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MANIFEST — native <table>; row selects its well; on-hold rows go amber,
-// contaminated rows go red; derived (parent-flagged) rows re-status.
-// ---------------------------------------------------------------------------
-
-interface ManifestRowProps {
-  well: Well;
-  selected: boolean;
-  hold: boolean;
-  contaminated: boolean;
-  parentFlagged: boolean;
-  samples: Record<string, Sample>;
-  onSelect: (id: string) => void;
-}
-
-function ManifestRow({well, selected, hold, contaminated, parentFlagged, samples, onSelect}: ManifestRowProps) {
-  const rowBg = contaminated
-    ? DANGER_SOFT
-    : hold || parentFlagged
-      ? AMBER_SOFT
-      : selected
-        ? 'var(--color-background-muted)'
-        : undefined;
-  const statusLabel = contaminated
-    ? 'Contaminated'
-    : parentFlagged
-      ? 'Hold — parent flagged'
-      : hold
-        ? 'Hold — reagent lot'
-        : well.value == null
-          ? 'Unmeasured'
-          : 'Ready';
-  const statusColor: 'red' | 'orange' | 'gray' | 'green' = contaminated
-    ? 'red'
-    : hold || parentFlagged
-      ? 'orange'
-      : well.value == null
-        ? 'gray'
-        : 'green';
-  const isLineage = well.lineageId != null;
-  const sample = well.sampleId != null ? samples[well.sampleId] : undefined;
-  const role = QC_ROLE_LABEL[well.qcRole];
-  return (
-    <tr
-      onClick={() => onSelect(well.id)}
-      aria-selected={selected}
-      style={{cursor: 'pointer', backgroundColor: rowBg}}>
-      <td style={{...styles.td, ...styles.mono}}>{well.id}</td>
-      <td style={styles.td}>
-        <Tooltip content={sample?.patientRef != null ? `${well.sampleId} · ${sample.patientRef}` : (well.sampleId ?? '')}>
-          <span style={{...styles.mono, ...styles.cellTrunc, display: 'block'}}>{well.sampleId}</span>
-        </Tooltip>
-      </td>
-      <td style={styles.td}>
-        <Token size="sm" color={TYPE_TOKEN_COLOR[well.type]} label={TYPE_LABEL[well.type]} />
-      </td>
-      <td style={styles.td}>
-        {isLineage ? <DilutionLineageChip tainted={parentFlagged || contaminated} /> : null}
-      </td>
-      <td style={{...styles.td, ...styles.tdNum}}>{well.valueDisplay}</td>
-      <td style={styles.td}>
-        {role != null ? <Token size="sm" color="default" label={role} /> : null}
-      </td>
-      <td style={styles.td}>
-        <Token size="sm" color={statusColor} label={statusLabel} />
-      </td>
-    </tr>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CUSTODY HANDOFF RAIL — vertical spine; solid connector = intact custody,
-// dashed danger = severed; a deviation node appends on contamination.
-// ---------------------------------------------------------------------------
-
-const NODE_DOT_STYLE: Record<NodeState, CSSProperties> = {
-  signed: {backgroundColor: BRAND, borderColor: BRAND, color: '#fff'},
-  pending: {backgroundColor: 'var(--color-background-card)', borderColor: 'var(--color-border)'},
-  deviation: {backgroundColor: AMBER_SOFT, borderColor: AMBER, color: AMBER},
-};
-
-interface CustodyRailProps {
-  nodeStates: Record<string, NodeState>;
-  flagged: boolean;
-  holdCount: number;
-  onSign: (nodeId: string) => void;
-}
-
-function CustodyHandoffRail({nodeStates, flagged, holdCount, onSign}: CustodyRailProps) {
-  return (
-    <div>
-      <div style={styles.railHead}>
-        <Heading level={3}>Chain of custody</Heading>
-        <Text type="supporting" size="xsm" color="secondary">
-          Sample S-1047 · four handoffs
-        </Text>
-      </div>
-      <div style={styles.rail}>
-        <span style={styles.spine} aria-hidden />
-        <ol role="list" style={{listStyle: 'none', margin: 0, padding: 0}}>
-          {CUSTODY_NODES.map((node, i) => {
-            const state = nodeStates[node.id];
-            const dotStyle = NODE_DOT_STYLE[state];
-            return (
-              <li key={node.id} role="listitem">
-                {i > 0 ? (
-                  <div
-                    aria-label={node.linkIntact ? undefined : 'Custody break — temperature excursion'}
-                    style={
-                      node.linkIntact
-                        ? styles.connector
-                        : {...styles.connector, width: 0, borderLeft: `2px dashed`, borderColor: DANGER, backgroundColor: 'transparent'}
-                    }
-                  />
-                ) : null}
-                <div style={styles.node}>
-                  <span style={{...styles.nodeDot, ...dotStyle}} aria-hidden>
-                    <Icon icon={node.glyph} size="xsm" color="inherit" />
-                  </span>
-                  <div style={styles.nodeCard}>
-                    <Text as="div" type="label" size="xsm" color="secondary">
-                      {node.role.toUpperCase()}
-                    </Text>
-                    <div style={styles.nodeIdentity}>
-                      <Text type="body" size="sm">
-                        {node.person}
-                      </Text>
-                      <Text type="supporting" size="xsm" color="secondary" aria-hidden>
-                        ·
-                      </Text>
-                      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                        {node.timestamp}
-                      </Text>
-                    </div>
-                    <Text
-                      as="div"
-                      type="supporting"
-                      size="xsm"
-                      color={state === 'deviation' ? 'inherit' : 'secondary'}
-                      style={state === 'deviation' ? {...styles.nodeNote, color: AMBER_TEXT} : styles.nodeNote}>
-                      {node.note}
-                    </Text>
-                    <div style={styles.metaTable}>
-                      <div style={styles.metaTableRow}>
-                        <Icon icon={PackageIcon} size="xsm" color="secondary" />
-                      </div>
-                      <div style={styles.metaTableRow}>
-                        <Text type="supporting" size="xsm" color="secondary">
-                          {node.container}
-                        </Text>
-                      </div>
-                      <div style={styles.metaTableRow}>
-                        <Icon icon={ThermometerIcon} size="xsm" color="secondary" />
-                      </div>
-                      <div style={styles.metaTableRow}>
-                        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                          {node.tempDisplay}
-                        </Text>
-                      </div>
-                    </div>
-                    {state === 'pending' ? (
-                      <div style={{marginTop: 8}}>
-                        <Button label="Sign handoff" variant="secondary" size="sm" onClick={() => onSign(node.id)} />
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-          {/* Deviation node — appended by the contamination cascade */}
-          {flagged ? (
-            <li role="listitem">
-              <div style={{...styles.connector, width: 0, borderLeft: '2px dashed', borderColor: AMBER, backgroundColor: 'transparent'}} />
-              <div style={styles.node}>
-                <span style={{...styles.nodeDot, ...NODE_DOT_STYLE.deviation}} aria-hidden>
-                  <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-                </span>
-                <div style={{...styles.nodeCard, borderColor: AMBER, backgroundColor: AMBER_SOFT}}>
-                  <Text as="div" type="label" size="xsm" style={{color: AMBER_TEXT}}>
-                    QC DEVIATION
-                  </Text>
-                  <Text as="div" type="body" size="sm" style={{marginTop: 2}}>
-                    Contamination flagged at {LINEAGE_PARENT_WELL}
-                  </Text>
-                  <Text as="div" type="supporting" size="xsm" color="secondary" hasTabularNumbers style={styles.nodeNote}>
-                    07 Apr 2026, 15:52 · {holdCount} wells on hold
-                  </Text>
-                </div>
-              </div>
-            </li>
-          ) : null}
-        </ol>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RELEASE GATE BUTTON — primary; disabled (with a tooltip listing blocked
-// wells) whenever the derived hold count is > 0.
-// ---------------------------------------------------------------------------
-
-function ReleaseGateButton({
-  holdCount,
-  blockedWells,
-  released,
-  onRelease,
-}: {
-  holdCount: number;
-  blockedWells: string[];
-  released: boolean;
-  onRelease: () => void;
-}) {
-  if (released) {
-    return <Button label="Run released" variant="primary" size="sm" isDisabled icon={<Icon icon={ClipboardCheckIcon} size="sm" />} />;
-  }
-  if (holdCount > 0) {
-    const tip = `Blocked: ${blockedWells.join(', ')} — reagent lot EB-2292 on QC hold`;
-    return (
-      <Tooltip content={tip}>
-        <span style={styles.noShrink}>
-          <Button label={`Release ${RUNS[0].id}`} variant="primary" size="sm" isDisabled />
-        </span>
-      </Tooltip>
-    );
-  }
-  return <Button label={`Release ${RUNS[0].id}`} variant="primary" size="sm" onClick={onRelease} />;
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-/**
- * Observe the template root's real width. Host chrome around the template
- * (the demo's sidebar, preview padding) starves the panels independently of
- * the viewport, so viewport media queries alone cannot tell when the fixed
- * 560px plate + 360px custody aside have run the flex manifest out of room.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
   const [width, setWidth] = useState(0);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
+    if (!element) return;
+    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
-  return width;
+  }, [element]);
+  return [attach, width];
 }
 
-export default function LimsPlateWorkbenchTemplate() {
-  const store = useRunStore();
-  const {state} = store;
-  // Responsive subtraction: < 1200px of ROOT width removes the 360 custody
-  // aside (reached via the header "Custody" Dialog). Measured on the root
-  // itself, not the viewport — see useElementWidth. Width 0 = first
-  // pre-observer render; fall back to the viewport query for that frame so
-  // wide hosts don't flash the aside away.
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const rootWidth = useElementWidth(rootRef);
-  const isViewportNarrow = useMediaQuery('(max-width: 1200px)');
-  const isNarrow = rootWidth > 0 ? rootWidth < 1200 : isViewportNarrow;
-  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const [custodyOpen, setCustodyOpen] = useState(false);
-
-  // ---- DERIVED (never stored) ------------------------------------------
-  const wellList = useMemo(() => Object.values(state.wells), [state.wells]);
-
-  const flaggedSet = useMemo(
-    () => new Set(wellList.filter(w => w.flag === 'contaminated').map(w => w.id)),
-    [wellList],
+/** Drawings with words in them are drawn at their real width, so text never shrinks. */
+function Measured({height, children}: {height: number; children: (width: number) => ReactNode}) {
+  const [attach, width] = useWidth();
+  return (
+    <div ref={attach} style={{height}}>
+      {width > 0 && children(width)}
+    </div>
   );
+}
 
-  // Hold = every well sharing a flagged well's reagent lot (the 8-well EB-2292
-  // block when D7 is flagged). This is the number the release gate reads.
-  const {holdSet, holdCount, blockedWells} = useMemo(() => {
-    const lots = new Set(wellList.filter(w => w.flag === 'contaminated').map(w => w.reagentLot));
-    const set = new Set(wellList.filter(w => lots.has(w.reagentLot)).map(w => w.id));
-    const blocked = [...set].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
-    return {holdSet: set, holdCount: set.size, blockedWells: blocked};
-  }, [wellList]);
+interface StripProps {
+  results: Result[];
+  selectedGroup: string;
+  width: number;
+  onPick: (id: string) => void;
+}
 
-  // Lineage-derived hold: F7/H7 re-status when their parent (D7) is flagged.
-  const lineageParentFlagged = flaggedSet.has(LINEAGE_PARENT_WELL);
-  const lineageHoldSet = useMemo(
-    () => new Set(lineageParentFlagged ? LINEAGE_DERIVED_WELLS : []),
-    [lineageParentFlagged],
+/** Every sample on one log line, so the odd ones stand apart. */
+function ResultStrip({results, selectedGroup, width, onPick}: StripProps) {
+  const x = (value: number) => 8 + (Math.log10(Math.max(10, Math.min(1400, value)) / 10) / Math.log10(140)) * (width - 16);
+  const lanes = new Map<number, number>();
+  const spots = [...results]
+    .sort((a, b) => a.value - b.value)
+    .map(result => {
+      const cx = x(result.value === Infinity ? 1300 : result.value);
+      const slot = Math.round(cx / 13);
+      const lane = lanes.get(slot) ?? 0;
+      lanes.set(slot, lane + 1);
+      return {result, cx, cy: 46 - lane * 13};
+    });
+  return (
+    <svg viewBox={`0 0 ${width} 78`} role="img" aria-label="All sample results" {...stylex.props(s.svg)}>
+      <rect x={x(NORMAL[0])} y="2" width={x(NORMAL[1]) - x(NORMAL[0])} height="54" rx="4" fill="var(--plate-normal)" />
+      <text x={x(NORMAL[0]) + 8} y="17" fontSize="12" fill="var(--plate-teal-ink)">
+        Normal
+      </text>
+      <path d={`M8 56H${width - 8}`} stroke="var(--color-border-emphasized)" />
+      {[10, 30, 100, 300, 1000].map(value => (
+        <text key={value} x={x(value)} y="73" fontSize="12" textAnchor={value === 10 ? 'start' : 'middle'} fill="var(--color-text-secondary)">
+          {value.toLocaleString('en-US')}
+        </text>
+      ))}
+      {spots.map(({result, cx, cy}) => {
+        const isMe = result.group === selectedGroup;
+        return (
+          <g key={result.group} onClick={() => onPick(result.wells[0].id)} {...stylex.props(s.well)}>
+            <title>{`${result.name}, ${amountWord(result.value)}`}</title>
+            <circle cx={cx} cy={cy} r={isMe ? 6.5 : 5} fill={isMe ? 'var(--color-text-primary)' : result.value === Infinity ? 'var(--plate-red)' : 'var(--color-accent)'} stroke="var(--color-background-body)" strokeWidth="1.500" />
+          </g>
+        );
+      })}
+    </svg>
   );
+}
 
-  // Spatial selection drives the table.
-  const filteredWells = useMemo(() => {
-    if (state.selectedColumn != null) return WELLS.filter(w => w.col === state.selectedColumn);
-    if (state.selectedRow != null) return WELLS.filter(w => w.row === state.selectedRow);
-    return WELLS;
-  }, [state.selectedColumn, state.selectedRow]);
+// ============= PAGE =============
 
-  // Footer sample-type tally — derived live from the rows, asserts === 96.
-  const typeCounts = useMemo(() => {
-    const counts: Record<FooterCategory, number> = {Patient: 0, Calibrator: 0, Blank: 0, Spike: 0, Duplicate: 0};
-    for (const w of wellList) counts[footerCategory(w)] += 1;
-    return counts;
-  }, [wellList]);
-  const typeTotal = typeCounts.Patient + typeCounts.Calibrator + typeCounts.Blank + typeCounts.Spike + typeCounts.Duplicate;
+const THINNINGS = [20, 50, 100, 200];
 
-  const activeFilterLabel =
-    state.selectedColumn != null ? `Column ${state.selectedColumn}` : state.selectedRow != null ? `Row ${state.selectedRow}` : null;
+export default function LimsPlateWorkbench() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [view, setView] = useState<View>('result');
+  const [offList, setOffList] = useState<string[]>([]);
+  const [again, setAgain] = useState<Record<string, number>>({});
+  const [selectedId, setSelectedId] = useState('C2');
+  const [thin, setThin] = useState(50);
+  const [isSigned, setIsSigned] = useState(false);
 
-  const selectedWell = state.selectedWellId != null ? state.wells[state.selectedWellId] : null;
+  const off = useMemo(() => new Set(offList), [offList]);
+  const curve = useMemo(() => fitCurve(off), [off]);
+  const results = useMemo(() => resultsOf(curve, off), [curve, off]);
+  const problems = problemsOf(curve, results, off, again);
+  const flagged = new Set(problems.flatMap(one => [one.group, one.wellId]));
+  const selected = PLATE.find(one => one.id === selectedId)!;
+  const result = results.get(selected.group);
+  const samples = [...results.values()].filter(one => one.kind === 'sample');
+  const isStrong = result?.value === Infinity;
+  const isApart = selected.kind === 'sample' && (result?.apart ?? 0) > 0.25;
+  const canRepeat = selected.kind === 'sample' && !isSigned;
+  // Past the top of the curve the reading only gives a floor, so plan from the raw estimate.
+  const estimate = Math.min(3000, amountAt(curve, selected.light) * THINNED);
+  const ghost = canRepeat && (isStrong || again[selected.group]) ? estimate / thin : undefined;
+  const againCount = Object.keys(again).length;
 
-  const rail = (
-    <CustodyHandoffRail
-      nodeStates={state.nodeStates}
-      flagged={flaggedSet.size > 0}
-      holdCount={holdCount}
-      onSign={store.signNode}
-    />
+  const toggle = (id: string) => setOffList(list => (list.includes(id) ? list.filter(one => one !== id) : [...list, id]));
+  const landing = ghost === undefined ? '' : ghost > TOP_LEVEL ? 'Still too strong.' : ghost < 3 ? 'Too weak to read well.' : 'Lands on the good part of the curve.';
+
+  const side = (
+    <div {...stylex.props(s.sideWrap)}>
+      <div {...stylex.props(s.side)}>
+        <div {...stylex.props(s.sideHead)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            Standard curve
+          </Heading>
+          <span {...stylex.props(s.note, curve.match < 0.99 && s.bad)} aria-live="polite">
+            {(curve.match * 100).toFixed(1)}% match
+          </span>
+        </div>
+        <div {...stylex.props(s.curve)}>
+          <CurveChart curve={curve} off={off} selected={selected} ghost={ghost} onPick={setSelectedId} />
+        </div>
+
+        <section aria-live="polite" {...stylex.props(s.picked)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            {selected.name}
+          </Heading>
+          {result ? (
+            <>
+              <p {...stylex.props(s.big, isStrong && s.bad)}>
+                {isStrong ? 'Over 1,000' : amountWord(result.value)} <span {...stylex.props(s.unit)}>ng/mL{result.known !== undefined ? `, should be ${result.known}` : ''}</span>
+              </p>
+              {isApart && <span {...stylex.props(s.note, s.bad)}>The two wells are {Math.round(result.apart * 100)}% apart.</span>}
+              <ul {...stylex.props(s.pair)}>
+                {result.wells.map(well => {
+                  const isOff = off.has(well.id);
+                  return (
+                    <li key={well.id} {...stylex.props(s.reading)}>
+                      <span {...stylex.props(s.strong)}>{well.id}</span>
+                      <span {...stylex.props(s.soft)}>{well.light.toFixed(2)} light</span>
+                      <span {...stylex.props(isOff && s.struck)}>{valueOf(curve, well) === Infinity ? 'Too strong' : `${amountWord(valueOf(curve, well))} ng/mL`}</span>
+                      <Switch label={`Use ${well.id}`} isLabelHidden value={!isOff} isDisabled={isSigned} onChange={() => toggle(well.id)} />
+                    </li>
+                  );
+                })}
+              </ul>
+              {canRepeat && (
+                <div {...stylex.props(s.again)}>
+                  <Heading level={3} xstyle={s.sectionTitle}>
+                    Run it again, one part in
+                  </Heading>
+                  <div {...stylex.props(s.againRow)}>
+                    <div {...stylex.props(s.grow)}>
+                      <SegmentedControl label="Thin it to one part in" layout="fill" size="sm" value={String(thin)} onChange={value => setThin(Number(value))}>
+                        {THINNINGS.map(one => (
+                          <SegmentedControlItem key={one} value={String(one)} label={String(one)} />
+                        ))}
+                      </SegmentedControl>
+                    </div>
+                    {again[selected.group] ? (
+                      <Button
+                        label="Take off"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          setAgain(all => {
+                            const next = {...all};
+                            delete next[selected.group];
+                            return next;
+                          })
+                        }
+                      />
+                    ) : (
+                      <Button label="Add" variant={isStrong ? 'primary' : 'secondary'} size="sm" isDisabled={ghost !== undefined && ghost > TOP_LEVEL} onClick={() => setAgain(all => ({...all, [selected.group]: thin}))} />
+                    )}
+                  </div>
+                  <p {...stylex.props(s.againWords)}>
+                    {again[selected.group] ? `On the next plate, one part in ${again[selected.group]}.` : landing || 'Goes on the next plate.'}
+                  </p>
+                </div>
+              )}
+            </>
+          ) : (
+            <p {...stylex.props(s.againWords)}>Nothing was put in {selected.id}.</p>
+          )}
+        </section>
+      </div>
+    </div>
   );
 
   return (
-    <div ref={rootRef} style={styles.root}>
-      {/* polite/assertive live region for the cascade announcement */}
-      <div aria-live="assertive" style={styles.srOnly}>
-        {state.announce}
-      </div>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader padding={0} hasDivider>
-            <VStack gap={0}>
-              {/* App header bar (48px) */}
-              <div style={styles.headerBar}>
-                <span style={styles.brand}>
-                  <span style={styles.brandGlyph} aria-hidden>
-                    <Icon icon={DropletIcon} size="sm" color="inherit" />
-                  </span>
-                  <Text type="body" size="sm" color="inherit" style={styles.wordmark}>
-                    Aliquot
-                  </Text>
-                </span>
-                <DropdownMenu
-                  button={{
-                    label: `${state.selectedRunId} · ${RUNS[0].barcode}`,
-                    variant: 'secondary',
-                    size: 'sm',
-                  }}
-                  menuWidth={260}
-                  items={RUNS.map(run => ({
-                    label: run.archived ? `${run.id} · archived` : `${run.id} · ${run.barcode}`,
-                    isDisabled: run.archived,
-                    onClick: () => store.update('run', {selectedRunId: run.id}),
-                  }))}
-                />
-                <span style={styles.spacer} />
-                {isNarrow ? (
-                  <Button
-                    label="Custody"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Icon icon={PanelRightOpenIcon} size="sm" />}
-                    onClick={() => setCustodyOpen(true)}
-                  />
-                ) : null}
-                <ReleaseGateButton
-                  holdCount={holdCount}
-                  blockedWells={blockedWells}
-                  released={state.runStatus === 'released'}
-                  onRelease={() => store.releaseRun(holdCount)}
-                />
-                <Avatar name={PEOPLE.RIVERA} size="md" />
-              </div>
-              {/* Run meta strip (40px filter row) */}
-              <div style={styles.metaStrip}>
-                <Token size="sm" color="purple" label={state.selectedRunId} />
-                <Text type="supporting" size="xsm" color="secondary" style={styles.mono}>
-                  {RUNS[0].barcode}
-                </Text>
-                <span style={styles.metaAssay}>
-                  <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                    {ASSAY}
-                  </Text>
-                </span>
-                <span style={styles.legendChips} aria-label="Reagent lots">
-                  {['EB-2291', 'EB-2292', 'EB-2293'].map(lot => (
-                    <Token
-                      key={lot}
-                      size="sm"
-                      color={lot === 'EB-2292' && holdCount > 0 ? 'orange' : 'gray'}
-                      label={lot}
-                    />
-                  ))}
-                </span>
-                <span style={styles.spacer} />
-                {activeFilterLabel != null ? (
-                  <span style={styles.noShrink}>
-                    <Token
-                      size="sm"
-                      color="default"
-                      label={`Filter: ${activeFilterLabel}`}
-                      icon={<Icon icon={XIcon} size="xsm" color="inherit" />}
-                      onClick={store.clearFilter}
-                    />
-                  </span>
-                ) : null}
-              </div>
-            </VStack>
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Plate 214
+              </Heading>
+              <span {...stylex.props(s.headerNote)}>Iron stores (ferritin), read Mon, Jun 8</span>
+              <span {...stylex.props(s.sign)}>
+                {isSigned ? <Button label="Signed. Reopen" variant="secondary" onClick={() => setIsSigned(false)} /> : <Button label="Sign results" variant="primary" isDisabled={problems.length > 0} onClick={() => setIsSigned(true)} />}
+              </span>
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentRow}>
-              {/* PLATE PANEL (560 fixed) */}
-              <div style={styles.platePanel}>
-                <div style={styles.plateScroll}>
-                  <div style={styles.plateControlRow}>
-                    <Heading level={2}>Plate</Heading>
-                    {selectedWell != null ? (
-                      <>
-                        <Text type="supporting" size="xsm" color="secondary" style={styles.mono}>
-                          {selectedWell.id}
-                        </Text>
-                        <Button
-                          label={selectedWell.flag === 'contaminated' ? 'Clear flag' : 'Flag contamination'}
-                          variant={selectedWell.flag === 'contaminated' ? 'ghost' : 'secondary'}
-                          size="sm"
-                          icon={<Icon icon={FlagIcon} size="sm" />}
-                          onClick={() => store.flagWell(selectedWell.id)}
-                        />
-                      </>
-                    ) : null}
-                  </div>
-                  <PlateMapGrid
-                    wells={state.wells}
-                    selectedWellId={state.selectedWellId}
-                    selectedColumn={state.selectedColumn}
-                    selectedRow={state.selectedRow}
-                    holdSet={holdSet}
-                    flaggedSet={flaggedSet}
-                    reduceMotion={reduceMotion}
-                    onSelectWell={store.selectWell}
-                    onSelectColumn={store.selectColumn}
-                    onSelectRow={store.selectRow}
-                    onFlagWell={store.flagWell}
-                  />
+          <LayoutContent padding={0} role="main" label="Plate">
+            <div {...stylex.props(s.center)}>
+              <div {...stylex.props(s.tools)}>
+                <div {...stylex.props(s.problems)}>
+                  {problems.map(problem => (
+                    <button key={problem.wellId} type="button" onClick={() => setSelectedId(problem.wellId)} {...stylex.props(s.problem)}>
+                      {problem.text}
+                    </button>
+                  ))}
+                  {problems.length === 0 && <span {...stylex.props(s.clear)}>{isSigned ? 'Signed by Elena Rivera' : 'Nothing left to look at'}</span>}
                 </div>
-                <WellLegend />
+                <SegmentedControl label="Show in each well" value={view} onChange={value => setView(value as View)} layout={isPhone ? 'fill' : 'hug'}>
+                  <SegmentedControlItem value="result" label="Result" />
+                  <SegmentedControlItem value="light" label="Light" />
+                  <SegmentedControlItem value="kind" label="What’s in it" />
+                </SegmentedControl>
               </div>
-
-              {/* MANIFEST PANEL (flex) */}
-              <div style={styles.manifestPanel}>
-                <div style={styles.manifestScroll}>
-                  <table style={styles.table}>
-                    <colgroup>
-                      <col style={{width: 52}} />
-                      <col style={{width: 150}} />
-                      <col style={{width: 96}} />
-                      <col style={{width: 108}} />
-                      <col style={{width: 112}} />
-                      <col style={{width: 64}} />
-                      <col style={{width: 132}} />
-                    </colgroup>
-                    <thead>
-                      <tr style={styles.thRow}>
-                        <th scope="col" style={styles.th}>
-                          <Text type="label" size="xsm" color="secondary">Well</Text>
-                        </th>
-                        <th scope="col" style={styles.th}>
-                          <Text type="label" size="xsm" color="secondary">Sample ID</Text>
-                        </th>
-                        <th scope="col" style={styles.th}>
-                          <Text type="label" size="xsm" color="secondary">Type</Text>
-                        </th>
-                        <th scope="col" style={styles.th}>
-                          <Text type="label" size="xsm" color="secondary">Lineage</Text>
-                        </th>
-                        <th scope="col" style={{...styles.th, ...styles.thNum}}>
-                          <Text type="label" size="xsm" color="secondary">Result</Text>
-                        </th>
-                        <th scope="col" style={styles.th}>
-                          <Text type="label" size="xsm" color="secondary">QC</Text>
-                        </th>
-                        <th scope="col" style={styles.th}>
-                          <Text type="label" size="xsm" color="secondary">Status</Text>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredWells.map(baseWell => {
-                        const well = state.wells[baseWell.id];
-                        return (
-                          <ManifestRow
-                            key={well.id}
-                            well={well}
-                            selected={state.selectedWellId === well.id}
-                            hold={holdSet.has(well.id)}
-                            contaminated={flaggedSet.has(well.id)}
-                            parentFlagged={lineageHoldSet.has(well.id)}
-                            samples={state.samples}
-                            onSelect={store.selectWell}
-                          />
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                {/* Aggregate footer — counts cross-check to 96 + live hold count.
-                    Every item is nowrap + flexShrink 0 so a squeezed footer
-                    scrolls horizontally instead of stacking word-per-line.
-                    (StatusDot's label is aria-only; the trailing Text is its
-                    visible echo and must stay at every width.) */}
-                <div style={styles.manifestFooter} aria-live="polite">
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers style={styles.noShrink}>
-                    {typeCounts.Patient} patient · {typeCounts.Calibrator} cal · {typeCounts.Blank} blank ·{' '}
-                    {typeCounts.Spike} spike · {typeCounts.Duplicate} dup = {typeTotal}
-                  </Text>
-                  <span style={styles.spacer} />
-                  {holdCount > 0 ? (
-                    <span style={styles.noShrink}>
-                      <StatusDot variant="warning" label={`${holdCount} wells on hold`} />
-                    </span>
-                  ) : (
-                    <span style={styles.noShrink}>
-                      <StatusDot variant="success" label="No holds" />
-                    </span>
-                  )}
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers style={styles.noShrink}>
-                    {holdCount > 0 ? `${holdCount} on hold` : 'No holds'}
-                  </Text>
-                </div>
+              <Plate curve={curve} view={view} off={off} selected={selected} flagged={flagged} isSmall={isPhone} onPick={setSelectedId} />
+              <div {...stylex.props(s.key)}>
+                {view === 'kind' ? (
+                  <span>Columns 1 and 2 are standards, 3 is controls, the rest are samples in pairs.</span>
+                ) : (
+                  <span {...stylex.props(s.keyItem)}>
+                    {view === 'light' ? 'Clear' : '10'}
+                    <span {...stylex.props(s.ramp)} />
+                    {view === 'light' ? 'Dark' : '1,000 ng/mL'}
+                  </span>
+                )}
+                <span {...stylex.props(s.keyItem)}>
+                  <svg width="14" height="14" aria-hidden="true">
+                    <circle cx="7" cy="7" r="5.500" fill="none" stroke="var(--plate-red)" strokeWidth="2.500" />
+                  </svg>
+                  Needs a look
+                </span>
+                <span {...stylex.props(s.keyItem)}>
+                  <svg width="12" height="12" aria-hidden="true">
+                    <path d="m2 2 8 8m0-8-8 8" stroke="var(--color-text-primary)" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                  Left out
+                </span>
               </div>
+              <section {...stylex.props(s.strip)}>
+                <div {...stylex.props(s.sideHead)}>
+                  <Heading level={2} xstyle={s.sectionTitle}>
+                    All {samples.length} samples
+                  </Heading>
+                  <span {...stylex.props(s.note)}>{againCount > 0 ? `${againCount} to run again` : 'ng/mL'}</span>
+                </div>
+                <Measured height={78}>{width => <ResultStrip results={samples.filter(one => !Number.isNaN(one.value))} selectedGroup={selected.group} width={width} onPick={setSelectedId} />}</Measured>
+              </section>
             </div>
+            {!hasEnd && side}
           </LayoutContent>
         }
         end={
-          isNarrow ? undefined : (
-            <LayoutPanel width={360} padding={0} hasDivider isScrollable={false} label="Chain of custody">
-              <div style={styles.custodyScroll}>{rail}</div>
+          hasEnd ? (
+            <LayoutPanel hasDivider width={428} padding={0} label="Curve and chosen well">
+              {side}
             </LayoutPanel>
-          )
+          ) : undefined
         }
       />
-      {/* Below 1200px the aside is reached through this Dialog (subtraction, not
-          reflow — nothing on the plate/manifest restacks). */}
-      {isNarrow ? (
-        <Dialog isOpen={custodyOpen} onOpenChange={setCustodyOpen} width={400} aria-label="Chain of custody">
-          <div style={{padding: 20}}>{rail}</div>
-        </Dialog>
-      ) : null}
     </div>
   );
 }

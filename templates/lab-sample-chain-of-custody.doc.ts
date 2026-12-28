@@ -4,9 +4,25 @@ const template = {
   type: 'page',
   name: 'Lab Sample Chain of Custody',
   description:
-    'Chainpoint specimen custody ledger: 64px rows with cap-colored tube glyphs, barcodes, and a four-node custody spine (draw, courier pickup, lab receipt, accession) plus hold-time chips counted against per-test stability windows, beside a 340px custody rail with the full event ledger and the one next action. Recording a handoff appends the event and advances the action-driven lab clock, re-deriving every other specimen hold chip in the same render; recording past a deadline attaches a stability exception, drops the clean-rate stat, and unlocks a recollect escalation. Status filter chips, derived census stats, and deterministic minute-based fixtures throughout.',
+    'Specimen tracker where every blood tube is a row on one shared time axis: a bar for each person who held it, a hatched hole where nobody did, and a line where its result stops being good. The chosen tube shows a drawn, barcoded tube, its temperature log against the safe band, and each handoff with a signature. Signing for a tube needs a seal check, a name check and a drawn signature; a gap has to be explained before the next handoff, and a tube that is too old can only be redrawn. Filters, search and time-left order all derive from the same handoffs.',
   category: 'Healthcare - Lab Sample Chain of Custody',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Icon'],
+  componentsUsed: [
+    'Button',
+    'CheckboxInput',
+    'Dialog',
+    'DialogHeader',
+    'EmptyState',
+    'Heading',
+    'Icon',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'TextArea',
+    'TextInput',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;

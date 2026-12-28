@@ -3,1537 +3,938 @@
 'use client';
 
 /**
- * @file lab-sample-chain-of-custody.tsx
- * @input Deterministic Chainpoint fixtures only: twelve hand-authored
- *   specimens (SP-24-018319 … SP-24-018347) with tube-type meta, draw
- *   sites, priorities, literal draw times and stability windows in
- *   minutes-since-midnight, and authored custody event chains. There is NO
- *   real clock: the lab clock is a fixture that starts at 872 min (14:32)
- *   and advances exactly +4 minutes per recorded custody event — the only
- *   thing that moves time. Cross-checks verified by hand: initial derived
- *   census is 3 awaiting pickup (018336, 018342, 018347) · 3 in transit
- *   (018334, 018338, 018339) · 2 received (018341, 018319) · 4 accessioned
- *   (018326, 018327, 018330, 018345); 1 authored exception — CSF 018319
- *   received at 864 vs its 802+60=862 deadline (+2 min late) — so the
- *   header reads 11/12 clean ≈ 92%. Ammonia 018336 has 845+30−872 = 3 min
- *   remaining at load and lactate 018334 has 850+30−872 = 8 (both inside
- *   the ≤40%-of-window amber band; 40% of 30 = 12). No clock reads, no
- *   randomness, no timers, no network assets.
- * @output Chainpoint — Lab Sample Chain of Custody: a specimen custody
- *   ledger. A brand header carries the action-driven lab clock and four
- *   derived stats (awaiting pickup, in transit, exceptions, clean rate);
- *   a 32px filter-chip strip scopes the ledger by custody status; each
- *   64px ledger row is a real <button> with a cap-colored tube glyph,
- *   barcode + de-identified patient, panel name, a four-node custody
- *   spine (draw → courier pickup → lab receipt → accession), and a
- *   hold-time chip counting minutes against the specimen's stability
- *   window. A 340px custody rail shows the selected specimen's full
- *   event ledger — actor, time, and note per event — its stability
- *   deadline math, and the ONE next action. Signature move: recording a
- *   handoff appends the custody event AND advances the lab clock 4
- *   minutes, so every OTHER specimen's hold chip re-derives in the same
- *   render — a chip across the ledger can slip green → amber → expired
- *   because you processed someone else first. Recording past the
- *   deadline attaches a stability exception to the event, flips the row
- *   into the exception lane, drops the clean-rate stat, and unlocks a
- *   "Request recollect" escalation that appends its own ledger event.
- * @position Page template; emitted by `astryx template lab-sample-chain-of-custody`
+ * Lab Sample Chain of Custody: who held each blood tube, minute by minute.
  *
- * Frame: Layout height="fill" → LayoutHeader (brand + lab clock + stat
- *   strip) → LayoutContent padding 0 → `.lcc-body` hand-rolled grid
- *   `minmax(0, 1fr) 340px` (hand-rolled rather than LayoutPanel so the
- *   <=900px restructure — the custody rail becomes a right-side overlay
- *   drawer with a shadow and close button — stays pure CSS). One state
- *   owner: `samples`, `clockMin`, `selectedId`, `filter`,
- *   `announcement`; recordNext() and requestRecollect() are the only
- *   mutations, and both re-derive every chip, stat, spine, and filter
- *   count from the same two values.
- * Container policy: dense ledger rows + one detail rail — no cards. Rows
- *   and filter chips are real <button>s (aria-pressed on chips; the
- *   selected row carries aria-pressed too); the spine is decorative SVG
- *   with the custody status carried by the row's aria-label.
- * Color policy: token-pure chrome. ONE quarantined brand accent
- *   (Chainpoint violet) as a light-dark() pair with contrast math at the
- *   declaration; hold-state green/amber/red pairs likewise. Tube-cap
- *   colors are NON-TEXT glyph fills (token-bordered 14px caps) — each
- *   still ships as a light-dark() pair so caps stay saturated on the
- *   dark scheme. The nonexistent bare text token is never used — text is
- *   --color-text-primary / --color-text-secondary throughout.
- * Density grid (repeated verbatim): 12px page gutter · 64px ledger rows ·
- *   32px filter chips · 14px spine nodes on 2px connectors (spine track
- *   132px) · 340px custody rail · 22px hold chips · 60px stat tiles ·
- *   40px minimum hit targets · 2px focus ring at 2px offset. Type:
- *   13px/600 barcodes and values · 12px meta · 11px/600 chips and
- *   overlines — nothing under 11px; tabular-nums on every time, minute
- *   count, and percent.
- * Fixture policy: all times are minute integers formatted by fmtClock();
- *   aggregates derive live from the sample set (never captions). Stress
- *   fixtures live in the data: 018345's 56-character send-out panel name
- *   exercises row ellipsis, 018319 is the authored exception so the
- *   exception lane is populated at load, and 018336 is 3 minutes from
- *   expiry so one unrelated handoff visibly flips it.
+ * Frame: LayoutHeader (mark, clock) | LayoutContent: every tube as a row on one
+ * shared time axis, a bar per person who held it, a hatched hole where nobody
+ * did, and the hour its result stops being good | LayoutPanel end 400: the
+ * chosen tube, its label, its temperature, every handoff and the next one.
+ *
+ * Signing for a tube ends one person's bar and starts the next. Explaining a gap
+ * keeps the hole on record but clears the warning. Time left, order and the
+ * filter counts all come from the same handoffs.
  *
  * Responsive contract:
- * - >= 901px (including the ~1045px inline demo stage, where viewport
- *   media queries never fire — this default IS the stage layout): ledger
- *   + docked 340px custody rail; rows show tube, identity, panel, spine,
- *   and hold chip.
- * - <= 900px: the rail undocks into a fixed right-edge drawer
- *   (min(340px, 92vw)) with a shadow and a close button that appears
- *   only in this mode; the ledger keeps full width beneath it.
- * - <= 560px (the 390px embed iframe): rows drop the panel-name column
- *   (subtraction — identity and spine stay), the spine track compresses
- *   to 96px, stat tiles wrap two-up, and every control keeps a >= 40px
- *   hit target.
- * - prefers-reduced-motion removes the next-node pulse and all
- *   transitions.
+ * - >=1120px: rows and the chosen tube side by side.
+ * - <1120px: a tube opens over the rows, with a way back.
+ * - <720px: each row's bar moves under its name and the axis shows fewer hours.
+ *
+ * Container policy: hairline rows; the tube drawing is the only object with depth.
+ *
+ * Color policy: ink is the brand, so cap colors stay the loudest thing. Four pale
+ * tones mark the four hands a tube passes through; red is only for gaps and lateness.
+ *
+ * Fixture policy: fixed tubes and people; the board is frozen at 1:30 PM.
  */
 
-import {useMemo, useState} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  AlertTriangleIcon,
-  ClockIcon,
-  FlaskConicalIcon,
-  RotateCcwIcon,
-  XIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ArrowLeftIcon, ArrowRightIcon, SearchIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= TUBES =============
 
-// THE quarantined Chainpoint brand accent (violet). #6D28D9 on #FFFFFF ≈
-// 7.6:1; #B6A3F7 on the dark body (~#17191C) ≈ 8.3:1 — both clear 4.5:1
-// down to the 11px chip floor.
-const BRAND_ACCENT = 'light-dark(#6D28D9, #B6A3F7)';
-// Text/glyphs over a BRAND_ACCENT fill: #FFFFFF on #6D28D9 ≈ 7.6:1;
-// #231447 on #B6A3F7 ≈ 7.9:1 (white on #B6A3F7 would fail at ≈1.9:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #231447)';
-// Brand wash (selected rows, active filter chips). Text on the wash is
-// BRAND_ACCENT: #6D28D9 on rgba(109,40,217,.08)-over-white ≈ 6.9:1;
-// #B6A3F7 on rgba(182,163,247,.12)-over-#17191C ≈ 7.4:1.
-const BRAND_TINT = 'light-dark(rgba(109, 40, 217, 0.08), rgba(182, 163, 247, 0.12))';
+/** The four hands a tube passes through, in order. */
+type Stage = 0 | 1 | 2 | 3;
 
-// Hold-chip amber (≤40% of window remaining): #92400E on #FFFFFF ≈ 7.3:1;
-// #F2B84B on #17191C ≈ 9.8:1.
-const WARN_TEXT = 'light-dark(#92400E, #F2B84B)';
-const WARN_TINT = 'light-dark(rgba(180, 83, 9, 0.12), rgba(242, 184, 75, 0.14))';
-// Expired / exception red: #B42318 on #FFFFFF ≈ 6.4:1; #FF8A7A on #17191C
-// ≈ 7.4:1.
-const ERR_TEXT = 'light-dark(#B42318, #FF8A7A)';
-const ERR_TINT = 'light-dark(rgba(180, 35, 24, 0.10), rgba(255, 138, 122, 0.14))';
-// Healthy hold-chip green: #15703B on #FFFFFF ≈ 5.9:1; #6FD597 on #17191C
-// ≈ 9.1:1.
-const OK_TEXT = 'light-dark(#15703B, #6FD597)';
-const OK_TINT = 'light-dark(rgba(21, 112, 59, 0.10), rgba(111, 213, 151, 0.14))';
-// Drawer shadow (the one sanctioned shadow literal).
-const DRAWER_SHADOW = 'light-dark(rgba(24, 18, 43, 0.18), rgba(0, 0, 0, 0.55))';
-
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + META TABLES
-// ---------------------------------------------------------------------------
-
-/** 'recollect' is a ledger-only annotation stage — never on the spine. */
-type StageId = 'draw' | 'pickup' | 'receipt' | 'accession' | 'recollect';
-
-/** The custody spine: the four stages every specimen must clear, in order. */
-const STAGE_ORDER: StageId[] = ['draw', 'pickup', 'receipt', 'accession'];
-
-const STAGE_META: Record<StageId, {label: string; action: string}> = {
-  draw: {label: 'Drawn', action: 'Record draw'},
-  pickup: {label: 'Courier pickup', action: 'Record courier pickup'},
-  receipt: {label: 'Lab receipt', action: 'Record lab receipt'},
-  accession: {label: 'Accessioned', action: 'Record accession'},
-  recollect: {label: 'Recollect requested', action: 'Request recollect'},
-};
-
-type TubeKind =
-  | 'lavender'
-  | 'pink'
-  | 'gold'
-  | 'lightblue'
-  | 'gray'
-  | 'green'
-  | 'culture'
-  | 'clear'
-  | 'yellow';
-
-/**
- * Tube-cap meta: cap colors are NON-TEXT glyph fills on a token-bordered
- * 14px cap (the tube shape carries meaning; cap color is reinforcement).
- * Pairs keep caps saturated against the dark scheme; none is used as text.
- */
-const TUBE_META: Record<TubeKind, {cap: string; label: string}> = {
-  lavender: {cap: 'light-dark(#9D8CE0, #B0A2ED)', label: 'Lavender · EDTA'},
-  pink: {cap: 'light-dark(#E58BB4, #F0A3C6)', label: 'Pink · EDTA crossmatch'},
-  gold: {cap: 'light-dark(#D9A917, #E7C24D)', label: 'Gold · SST'},
-  lightblue: {cap: 'light-dark(#5BA7DC, #7FBDE8)', label: 'Light blue · citrate'},
-  gray: {cap: 'light-dark(#8E959D, #A8AFB8)', label: 'Gray · NaF/KOx'},
-  green: {cap: 'light-dark(#4E9E63, #6FBE84)', label: 'Green · lithium heparin'},
-  culture: {cap: 'light-dark(#7A5C3E, #A3805C)', label: 'Culture bottle set'},
-  clear: {cap: 'light-dark(#B9C0C7, #CDD3D9)', label: 'Sterile · no additive'},
-  yellow: {cap: 'light-dark(#C9B93A, #DACD5E)', label: 'Urine collection cup'},
-};
-
-interface CustodyEvent {
-  stage: StageId;
-  /** Minutes since midnight — formatted by fmtClock(). */
-  timeMin: number;
-  actor: string;
-  note?: string;
-  /** Present when the event was recorded past the stability deadline. */
-  exception?: string;
-}
-
-interface Sample {
-  id: string;
-  patient: string;
-  panel: string;
-  tube: TubeKind;
-  site: string;
-  priority: 'stat' | 'routine';
-  drawMin: number;
-  /** Stability window in minutes from draw; deadline = drawMin + windowMin. */
-  windowMin: number;
-  events: CustodyEvent[];
-  /** True once a recollect has been escalated. */
-  recollect: boolean;
-}
-
-/** Lab clock fixture: starts 14:32; +4 min per recorded custody event. */
-const CLOCK_START_MIN = 872;
-const HANDLING_MIN = 4;
-/** Hold chip goes amber when remaining ≤ 40% of the window. */
-const AMBER_FRACTION = 0.4;
-
-function fmtClock(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-// ---------------------------------------------------------------------------
-// SPECIMEN FIXTURES — twelve hand-authored chains (census cross-checked in
-// the @input comment: 3 awaiting pickup · 3 in transit · 2 received ·
-// 4 accessioned · 1 authored exception).
-// ---------------------------------------------------------------------------
-
-const INITIAL_SAMPLES: Sample[] = [
-  {
-    id: 'SP-24-018327',
-    patient: 'K. Osei · ····4821',
-    panel: 'CBC with differential',
-    tube: 'lavender',
-    site: 'Draw Site 12 — Fairview',
-    priority: 'routine',
-    drawMin: 730,
-    windowMin: 1440,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 730, actor: 'M. Arendt, phlebotomy'},
-      {stage: 'pickup', timeMin: 745, actor: 'Courier R-7 · T. Vidal', note: 'Cooler 3, ambient'},
-      {stage: 'receipt', timeMin: 810, actor: 'Central receiving · J. Mun'},
-      {stage: 'accession', timeMin: 818, actor: 'L. Ortiz', note: 'Acc #A-55201'},
-    ],
-  },
-  {
-    id: 'SP-24-018330',
-    patient: 'R. Calder · ····9032',
-    panel: 'Basic metabolic panel',
-    tube: 'gold',
-    site: 'Draw Site 12 — Fairview',
-    priority: 'routine',
-    drawMin: 735,
-    windowMin: 480,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 735, actor: 'M. Arendt, phlebotomy'},
-      {stage: 'pickup', timeMin: 745, actor: 'Courier R-7 · T. Vidal', note: 'Cooler 3, ambient'},
-      {stage: 'receipt', timeMin: 810, actor: 'Central receiving · J. Mun'},
-      {stage: 'accession', timeMin: 821, actor: 'L. Ortiz', note: 'Acc #A-55202'},
-    ],
-  },
-  {
-    id: 'SP-24-018334',
-    patient: 'D. Whelan · ····2214',
-    panel: 'Lactate, plasma — confirm POC',
-    tube: 'gray',
-    site: 'ED phlebotomy',
-    priority: 'stat',
-    drawMin: 850,
-    windowMin: 30,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 850, actor: 'S. Kwan, RN', note: 'On ice per protocol'},
-      {stage: 'pickup', timeMin: 858, actor: 'Tube station 4 → core lab', note: 'Pneumatic send'},
-    ],
-  },
-  {
-    id: 'SP-24-018336',
-    patient: 'A. Mireles · ····7748',
-    panel: 'Ammonia, plasma — on ice',
-    tube: 'lavender',
-    site: 'ICU-4',
-    priority: 'stat',
-    drawMin: 845,
-    windowMin: 30,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 845, actor: 'B. Ferro, RN', note: 'Ice slurry, capped'},
-    ],
-  },
-  {
-    id: 'SP-24-018338',
-    patient: 'H. Stroud · ····1189',
-    panel: 'Prothrombin time / INR',
-    tube: 'lightblue',
-    site: 'Draw Site 3 — Northgate',
-    priority: 'routine',
-    drawMin: 800,
-    windowMin: 240,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 800, actor: 'P. Ilic, phlebotomy', note: 'Full draw, no clots'},
-      {stage: 'pickup', timeMin: 812, actor: 'Courier R-3 · K. Adeyemi', note: 'Route 3 north loop'},
-    ],
-  },
-  {
-    id: 'SP-24-018339',
-    patient: 'H. Stroud · ····1189',
-    panel: 'Activated PTT',
-    tube: 'lightblue',
-    site: 'Draw Site 3 — Northgate',
-    priority: 'routine',
-    drawMin: 801,
-    windowMin: 240,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 801, actor: 'P. Ilic, phlebotomy'},
-      {stage: 'pickup', timeMin: 812, actor: 'Courier R-3 · K. Adeyemi', note: 'Route 3 north loop'},
-    ],
-  },
-  {
-    id: 'SP-24-018341',
-    patient: 'W. Nakato · ····5507',
-    panel: 'Blood culture ×2, set A (aerobic + anaerobic)',
-    tube: 'culture',
-    site: 'ED bay 9',
-    priority: 'stat',
-    drawMin: 820,
-    windowMin: 120,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 820, actor: 'S. Kwan, RN', note: 'Two-site draw, 10 mL each'},
-      {stage: 'pickup', timeMin: 838, actor: 'Courier R-5 · M. Grau'},
-      {stage: 'receipt', timeMin: 866, actor: 'Micro receiving · F. Ellery', note: 'To incubator queue'},
-    ],
-  },
-  {
-    id: 'SP-24-018342',
-    patient: 'J. Paz · ····6631',
-    panel: 'Type and screen',
-    tube: 'pink',
-    site: 'L&D triage',
-    priority: 'stat',
-    drawMin: 860,
-    windowMin: 180,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 860, actor: 'C. Roth, RN', note: 'Armband verified ×2'},
-    ],
-  },
-  {
-    id: 'SP-24-018345',
-    patient: 'E. Fontaine · ····3390',
-    // 56-char send-out panel name — the row-ellipsis stress fixture.
-    panel: 'Heparin-induced thrombocytopenia PF4 IgG ELISA, send-out',
-    tube: 'gold',
-    site: 'Draw Site 3 — Northgate',
-    priority: 'routine',
-    drawMin: 780,
-    windowMin: 480,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 780, actor: 'P. Ilic, phlebotomy'},
-      {stage: 'pickup', timeMin: 795, actor: 'Courier R-3 · K. Adeyemi'},
-      {stage: 'receipt', timeMin: 840, actor: 'Central receiving · J. Mun'},
-      {stage: 'accession', timeMin: 846, actor: 'P. Deng', note: 'Acc #A-55214 · batch to ref lab 16:00'},
-    ],
-  },
-  {
-    id: 'SP-24-018326',
-    patient: 'T. Ibarra · ····8873',
-    panel: 'Ionized calcium',
-    tube: 'green',
-    site: 'ICU-4',
-    priority: 'stat',
-    drawMin: 815,
-    windowMin: 60,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 815, actor: 'B. Ferro, RN', note: 'Anaerobic, capped'},
-      {stage: 'pickup', timeMin: 826, actor: 'Tube station 7 → core lab', note: 'Pneumatic send'},
-      {stage: 'receipt', timeMin: 852, actor: 'Central receiving · J. Mun'},
-      {stage: 'accession', timeMin: 858, actor: 'P. Deng', note: 'Acc #A-55217'},
-    ],
-  },
-  {
-    id: 'SP-24-018319',
-    patient: 'N. Vasquez · ····0456',
-    panel: 'CSF cell count, tube 3 — irreplaceable specimen',
-    tube: 'clear',
-    site: 'OR 2 — neurosurgery',
-    priority: 'stat',
-    drawMin: 802,
-    windowMin: 60,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 802, actor: 'Dr. Y. Halloran', note: 'Hand-carry ordered'},
-      {stage: 'pickup', timeMin: 815, actor: 'OR runner · D. Small'},
-      {
-        stage: 'receipt',
-        timeMin: 864,
-        actor: 'Central receiving · J. Mun',
-        note: 'Runner diverted to code — delay documented',
-        exception:
-          'Received 2 min past the 60-min stability window (deadline 14:22).',
-      },
-    ],
-  },
-  {
-    id: 'SP-24-018347',
-    patient: 'G. Brandt · ····7702',
-    panel: 'Urine culture, clean catch',
-    tube: 'yellow',
-    site: 'Draw Site 12 — Fairview',
-    priority: 'routine',
-    drawMin: 855,
-    windowMin: 120,
-    recollect: false,
-    events: [
-      {stage: 'draw', timeMin: 855, actor: 'M. Arendt, phlebotomy', note: 'Refrigerate if delayed'},
-    ],
-  },
+const STAGES: {name: string; next: string; person: string}[] = [
+  {name: 'Ward', next: 'Give to courier', person: 'Thandi Mbeki'},
+  {name: 'Courier', next: 'Receive at front desk', person: 'Wei Chen'},
+  {name: 'Front desk', next: 'Take to bench', person: 'Sam Okafor'},
+  {name: 'Bench', next: 'Mark as tested', person: 'Elena Rivera'},
 ];
 
-// ---------------------------------------------------------------------------
-// DERIVATIONS — pure functions of (sample, clock).
-// ---------------------------------------------------------------------------
-
-type CustodyStatus = 'awaiting' | 'transit' | 'received' | 'accessioned';
-
-const STATUS_LABEL: Record<CustodyStatus, string> = {
-  awaiting: 'Awaiting pickup',
-  transit: 'In transit',
-  received: 'Received',
-  accessioned: 'Accessioned',
-};
-
-function custodyStatus(sample: Sample): CustodyStatus {
-  const stages = new Set(sample.events.map(event => event.stage));
-  if (stages.has('accession')) {
-    return 'accessioned';
-  }
-  if (stages.has('receipt')) {
-    return 'received';
-  }
-  if (stages.has('pickup')) {
-    return 'transit';
-  }
-  return 'awaiting';
+interface Hold {
+  stage: Stage;
+  who: string;
+  /** Minutes after 7 AM. */
+  from: number;
+  to?: number;
 }
 
-function hasException(sample: Sample): boolean {
-  return sample.events.some(event => event.exception != null);
+type Cap = 'lavender' | 'blue' | 'green' | 'gray' | 'gold' | 'red';
+
+interface Tube {
+  id: string;
+  test: string;
+  person: string;
+  cap: Cap;
+  /** Minutes after the draw that the result stays good. */
+  good: number;
+  isCold: boolean;
+  holds: Hold[];
+  /** Temperature set points: minutes after 7 AM, °C. */
+  temps: [number, number][];
+  tested?: number;
+  /** The ward has been asked for a new one. */
+  isRedrawn?: boolean;
+  /** Why nobody signed for it, once someone has said. */
+  reason?: string;
 }
 
-function nextStage(sample: Sample): StageId | null {
-  const stages = new Set(sample.events.map(event => event.stage));
-  for (const stage of STAGE_ORDER) {
-    if (!stages.has(stage)) {
-      return stage;
-    }
+const TUBES: Tube[] = [
+  {id: '482135', test: 'Clotting time', person: 'Marta Ilves', cap: 'blue', good: 240, isCold: false, holds: [{stage: 0, who: 'Thandi Mbeki', from: 130, to: 155}, {stage: 1, who: 'Wei Chen', from: 155, to: 228}, {stage: 2, who: 'Sam Okafor', from: 286}], temps: [[130, 23], [155, 21.5], [228, 20.8], [258, 26.8], [286, 24.2], [330, 21.4], [390, 21.2]]},
+  {id: '482190', test: 'Ammonia', person: 'Dev Kapoor', cap: 'lavender', good: 120, isCold: true, holds: [{stage: 0, who: 'Ana Brandt', from: 318, to: 334}, {stage: 1, who: 'Wei Chen', from: 334}], temps: [[318, 7.6], [334, 4.4], [390, 3.8]]},
+  {id: '482163', test: 'Lactate', person: 'Ida Moreau', cap: 'gray', good: 240, isCold: true, holds: [{stage: 0, who: 'Thandi Mbeki', from: 216, to: 241}, {stage: 1, who: 'Wei Chen', from: 241, to: 292}, {stage: 2, who: 'Sam Okafor', from: 292}], temps: [[216, 7.2], [241, 4.6], [292, 4.1], [390, 4.4]]},
+  {id: '482178', test: 'Potassium', person: 'Kofi Asante', cap: 'green', good: 240, isCold: false, holds: [{stage: 0, who: 'Ana Brandt', from: 262, to: 304}, {stage: 1, who: 'Lin Torres', from: 304}], temps: [[262, 23.4], [304, 21.8], [390, 20.6]]},
+  {id: '482202', test: 'Troponin', person: 'Walter Brandt', cap: 'green', good: 240, isCold: false, holds: [{stage: 0, who: 'Thandi Mbeki', from: 352}], temps: [[352, 24], [390, 22.8]]},
+  {id: '482118', test: 'Glucose', person: 'Noor Rahman', cap: 'gray', good: 480, isCold: false, holds: [{stage: 0, who: 'Thandi Mbeki', from: 88, to: 138}, {stage: 1, who: 'Lin Torres', from: 204, to: 262}, {stage: 2, who: 'Sam Okafor', from: 262, to: 300}, {stage: 3, who: 'Elena Rivera', from: 300}], temps: [[88, 23], [138, 22], [204, 23.8], [262, 21], [390, 21.4]]},
+  {id: '482104', test: 'Parathyroid', person: 'Greta Holm', cap: 'lavender', good: 360, isCold: true, holds: [{stage: 0, who: 'Ana Brandt', from: 64, to: 92}, {stage: 1, who: 'Wei Chen', from: 92, to: 170}, {stage: 2, who: 'Sam Okafor', from: 170, to: 215}, {stage: 3, who: 'Elena Rivera', from: 215}], temps: [[64, 7], [92, 5], [130, 9.4], [150, 11.2], [170, 7.4], [215, 4.4], [390, 4]]},
+  {id: '482151', test: 'Vancomycin level', person: 'Omar Haddad', cap: 'red', good: 360, isCold: false, holds: [{stage: 0, who: 'Ana Brandt', from: 182, to: 214}, {stage: 1, who: 'Lin Torres', from: 214, to: 268}, {stage: 2, who: 'Sam Okafor', from: 268, to: 322}, {stage: 3, who: 'Elena Rivera', from: 322}], temps: [[182, 23.5], [268, 21], [390, 21.6]]},
+  {id: '482127', test: 'Thyroid', person: 'Lucia Ferro', cap: 'gold', good: 480, isCold: false, holds: [{stage: 0, who: 'Thandi Mbeki', from: 112, to: 146}, {stage: 1, who: 'Wei Chen', from: 146, to: 228}, {stage: 2, who: 'Sam Okafor', from: 228}], temps: [[112, 23], [228, 21.2], [390, 21]]},
+  {id: '482096', test: 'Blood count', person: 'Peter Oyelaran', cap: 'lavender', good: 480, isCold: false, holds: [{stage: 0, who: 'Ana Brandt', from: 40, to: 70}, {stage: 1, who: 'Wei Chen', from: 70, to: 128}, {stage: 2, who: 'Sam Okafor', from: 128, to: 160}, {stage: 3, who: 'Elena Rivera', from: 160, to: 238}], temps: [[40, 23], [128, 21], [238, 21.4]], tested: 238},
+  {id: '482089', test: 'Liver panel', person: 'Alma Reyes', cap: 'gold', good: 480, isCold: false, holds: [{stage: 0, who: 'Thandi Mbeki', from: 22, to: 58}, {stage: 1, who: 'Lin Torres', from: 58, to: 110}, {stage: 2, who: 'Sam Okafor', from: 110, to: 150}, {stage: 3, who: 'Elena Rivera', from: 150, to: 296}], temps: [[22, 24], [110, 21.6], [296, 21.2]], tested: 296},
+];
+
+const DAY = 600;
+/** 1:30 PM. */
+const NOW = 390;
+const START = 7 * 60;
+
+// ============= RULES =============
+
+interface Gap {
+  from: number;
+  to: number;
+}
+
+function gapOf(tube: Tube): Gap | null {
+  for (let i = 1; i < tube.holds.length; i++) {
+    const before = tube.holds[i - 1].to ?? NOW;
+    if (tube.holds[i].from - before > 5) return {from: before, to: tube.holds[i].from};
   }
   return null;
 }
 
-type HoldTone = 'ok' | 'warn' | 'expired' | 'closed';
-
-interface Hold {
-  tone: HoldTone;
-  /** Chip copy, e.g. "3 min left", "over by 6", "closed 14:38". */
-  text: string;
-  /** Long-form for aria-labels and the rail. */
-  detail: string;
+function drawn(tube: Tube): number {
+  return tube.holds[0].from;
 }
 
-/**
- * Hold-time derivation. The clock STOPS mattering once the specimen is
- * accessioned — the chip then reports the closed chain (still red if the
- * chain carries an exception).
- */
-function deriveHold(sample: Sample, clockMin: number): Hold {
-  const deadline = sample.drawMin + sample.windowMin;
-  if (custodyStatus(sample) === 'accessioned') {
-    const closedAt = sample.events.find(event => event.stage === 'accession');
-    const late = hasException(sample);
-    return {
-      tone: late ? 'expired' : 'closed',
-      text: `closed ${fmtClock(closedAt?.timeMin ?? deadline)}`,
-      detail: late
-        ? 'Chain closed with a stability exception.'
-        : 'Chain closed inside the stability window.',
-    };
+/** Minutes until the result stops being good; negative once it has. */
+function leftOf(tube: Tube): number {
+  return drawn(tube) + tube.good - (tube.tested ?? NOW);
+}
+
+type Mood = 'done' | 'late' | 'gap' | 'soon' | 'fine';
+
+function moodOf(tube: Tube): Mood {
+  if (tube.tested !== undefined || tube.isRedrawn) return 'done';
+  if (leftOf(tube) < 0) return 'late';
+  if (gapOf(tube) && !tube.reason) return 'gap';
+  return leftOf(tube) <= 70 ? 'soon' : 'fine';
+}
+
+function needsHelp(tube: Tube): boolean {
+  const mood = moodOf(tube);
+  return mood === 'late' || mood === 'soon' || (mood !== 'done' && Boolean(gapOf(tube)) && !tube.reason);
+}
+
+function bandOf(tube: Tube): [number, number] {
+  return tube.isCold ? [2, 8] : [15, 25];
+}
+
+function tempsOf(tube: Tube): {at: number; t: number}[] {
+  const last = tube.temps[tube.temps.length - 1][0];
+  const first = tube.temps[0][0];
+  const found: {at: number; t: number}[] = [];
+  for (let at = first; at <= last; at += 4) {
+    const next = Math.max(1, tube.temps.findIndex(([minute]) => minute >= at));
+    const [m1, t1] = tube.temps[next - 1];
+    const [m2, t2] = tube.temps[next];
+    const share = (at - m1) / (m2 - m1);
+    found.push({at, t: t1 + (t2 - t1) * (share * share * (3 - 2 * share)) + Math.sin(at * 0.9) * 0.12});
   }
-  const remaining = deadline - clockMin;
-  if (hasException(sample) || remaining <= 0) {
-    const over = Math.max(0, -remaining);
-    return {
-      tone: 'expired',
-      text: hasException(sample)
-        ? 'exception'
-        : `over by ${over} min`,
-      detail: hasException(sample)
-        ? 'Stability exception on the chain — escalate or annotate.'
-        : `Stability window exceeded by ${over} min (deadline ${fmtClock(deadline)}).`,
-    };
+  return found;
+}
+
+// ============= WORDS =============
+
+function clock(at: number): string {
+  const total = START + at;
+  const hour = Math.floor(total / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(total % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+function hourWord(at: number): string {
+  const hour = Math.floor((START + at) / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+function span(minutes: number): string {
+  const whole = Math.abs(minutes);
+  const hours = Math.floor(whole / 60);
+  const rest = whole % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+function leftWord(tube: Tube): string {
+  if (tube.tested !== undefined) return 'Tested';
+  if (tube.isRedrawn) return 'New draw';
+  const left = leftOf(tube);
+  return left < 0 ? `${span(left)} late` : `${span(left)} left`;
+}
+
+function idWord(id: string): string {
+  return `${id.slice(0, 3)} ${id.slice(3)}`;
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#1D2935, #E6EBF0)',
+  '--color-text-accent': 'light-dark(#1D2935, #E6EBF0)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #131920)',
+  '--color-accent-muted': 'light-dark(#EEF2F5, #20272F)',
+  '--color-background-body': 'light-dark(#FFFFFF, #0F1317)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #0F1317)',
+  '--color-text-secondary': 'light-dark(#5A6672, #A0ABB6)',
+  '--hand-0': 'light-dark(#FADFD3, #533325)',
+  '--hand-1': 'light-dark(#D3E5FA, #21405F)',
+  '--hand-2': 'light-dark(#D8ECD2, #294A2A)',
+  '--hand-3': 'light-dark(#E5DDF8, #43366A)',
+  '--lab-grid': 'light-dark(#EBEEF1, #1E252C)',
+  '--lab-safe': 'light-dark(#E8F3EF, #142A26)',
+  '--lab-safe-ink': 'light-dark(#1D6B57, #7ACDB5)',
+  '--lab-red': 'light-dark(#C2352B, #FF8F85)',
+  '--lab-red-soft': 'light-dark(#FDECEA, #3D1F1D)',
+  '--lab-amber': 'light-dark(#8A5200, #F2BA66)',
+  '--cap-lavender': 'light-dark(#8E6BC4, #A585DA)',
+  '--cap-blue': 'light-dark(#6CB3E4, #6CB3E4)',
+  '--cap-green': 'light-dark(#3E9B5B, #52B470)',
+  '--cap-gray': 'light-dark(#8A939C, #98A2AC)',
+  '--cap-gold': 'light-dark(#D9A62E, #E0B347)',
+  '--cap-red': 'light-dark(#CB4038, #DE5A51)',
+  '--tube-glass': 'light-dark(#F1F5F8, #28313A)',
+  '--tube-edge': 'light-dark(#C5CED6, #4A5662)',
+  '--tube-blood': 'light-dark(#9E1F2B, #B3323D)',
+} as CSSProperties;
+
+const HANDS = ['var(--hand-0)', 'var(--hand-1)', 'var(--hand-2)', 'var(--hand-3)'];
+
+const MOOD_INK: Record<Mood, string> = {
+  done: 'var(--color-text-secondary)',
+  late: 'var(--lab-red)',
+  gap: 'var(--color-text-primary)',
+  soon: 'var(--lab-amber)',
+  fine: 'var(--color-text-primary)',
+};
+
+const NO_END = '@media (max-width: 1119px)';
+const PHONE = '@media (max-width: 719px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  headerNote: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', marginInlineStart: 'auto'},
+  ink: (color: string) => ({color}),
+  note: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+
+  // ---- rows ----
+  board: {display: 'flex', flexDirection: 'column', minHeight: '100%', boxSizing: 'border-box', paddingBlockEnd: 16},
+  tools: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 14},
+  search: {width: {default: 240, [PHONE]: '100%'}, marginInlineStart: {default: 'auto', [PHONE]: 0}},
+  axisRow: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 2,
+    display: 'grid',
+    gridTemplateColumns: {default: '208px minmax(0, 1fr) 112px', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 16,
+    paddingInline: {default: 24, [PHONE]: 16},
+    height: 30,
+    alignItems: 'end',
+    backgroundColor: 'var(--color-background-body)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  axis: {position: 'relative', height: 30, gridColumn: {default: 2, [PHONE]: 1}},
+  hour: (left: string) => ({position: 'absolute', insetInlineStart: left, insetBlockEnd: 6, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'}),
+  hourMid: {transform: 'translateX(-50%)'},
+  hourEnd: {transform: 'translateX(-100%)'},
+  nowFlag: (left: string) => ({position: 'absolute', insetInlineStart: left, insetBlockEnd: 4, transform: 'translateX(-50%)', paddingInline: 7, borderRadius: 5, backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', fontSize: 12, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'}),
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: '208px minmax(0, 1fr) 112px', [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: 16,
+    rowGap: 8,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 60,
+    boxSizing: 'border-box',
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlock: {default: 0, [PHONE]: 12},
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  who: {display: 'flex', alignItems: 'center', columnGap: 12, minWidth: 0},
+  name: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  person: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  left: {fontSize: 14, lineHeight: '20px', fontWeight: 600, textAlign: 'end', whiteSpace: 'nowrap', gridColumn: {default: 3, [PHONE]: 2}, gridRow: 1},
+  trackCell: {position: 'relative', alignSelf: {default: 'stretch', [PHONE]: 'auto'}, height: {default: 'auto', [PHONE]: 28}, gridColumn: {default: 2, [PHONE]: '1 / -1'}, gridRow: {default: 1, [PHONE]: 2}, minWidth: 0},
+  gridLine: (left: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: left, width: 1, backgroundColor: 'var(--lab-grid)'}),
+  nowLine: (left: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: left, width: 1.5, marginInlineStart: -0.75, backgroundColor: 'var(--color-accent)', opacity: 0.55}),
+  bar: (left: string, width: string, color: string) => ({
+    position: 'absolute',
+    insetBlockStart: 'calc(50% - 13px)',
+    insetInlineStart: left,
+    width,
+    height: 26,
+    boxSizing: 'border-box',
+    borderInlineEndWidth: 1.5,
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-background-body)',
+    backgroundColor: color,
+    fontSize: 12,
+    lineHeight: '26px',
+    paddingInlineStart: 6,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+  }),
+  barFirst: {borderStartStartRadius: 6, borderEndStartRadius: 6},
+  barLast: {borderStartEndRadius: 6, borderEndEndRadius: 6},
+  hole: (left: string, width: string) => ({
+    position: 'absolute',
+    insetBlockStart: 'calc(50% - 13px)',
+    insetInlineStart: left,
+    width,
+    height: 26,
+    boxSizing: 'border-box',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'var(--lab-red)',
+    backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 4px, var(--lab-red-soft) 4px 8px)',
+  }),
+  holeKnown: {borderColor: 'var(--color-text-secondary)', backgroundImage: 'none'},
+  goodUntil: (left: string, color: string) => ({position: 'absolute', insetBlockStart: 'calc(50% - 18px)', insetInlineStart: left, width: 2, height: 36, marginInlineStart: -1, borderRadius: 1, backgroundColor: color}),
+  spare: (left: string, width: string, color: string) => ({position: 'absolute', insetBlockStart: 'calc(50% - 1px)', insetInlineStart: left, width, height: 2, backgroundImage: `repeating-linear-gradient(90deg, ${color} 0 3px, transparent 3px 7px)`, opacity: 0.75}),
+  legend: {display: 'flex', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginBlockStart: 'auto', paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 16, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  legendItem: {display: 'flex', alignItems: 'center', columnGap: 6, whiteSpace: 'nowrap'},
+  swatch: (color: string) => ({width: 16, height: 12, borderRadius: 3, backgroundColor: color}),
+  swatchHole: {width: 16, height: 12, boxSizing: 'border-box', borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'var(--lab-red)'},
+  swatchEnd: {width: 2, height: 14, borderRadius: 1, backgroundColor: 'var(--color-text-secondary)'},
+
+  // ---- the tube ----
+  detail: {display: 'flex', flexDirection: 'column', minHeight: '100%'},
+  detailBody: {flexGrow: 1, paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 18, paddingBlockEnd: 20, width: '100%', maxWidth: {default: 'none', [NO_END]: 620}, boxSizing: 'border-box'},
+  back: {marginBlockEnd: 10, marginInlineStart: -8},
+  tube: {display: 'block', width: '100%', height: 'auto', maxWidth: 460},
+  detailName: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em', marginBlockStart: 14},
+  about: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  alert: {marginBlockStart: 12, paddingBlock: 10, paddingInline: 12, borderRadius: 10, backgroundColor: 'var(--lab-red-soft)', fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+  alertHead: {fontWeight: 600, color: 'var(--lab-red)'},
+  section: {marginBlockStart: 20},
+  sectionHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 8, marginBlockEnd: 6},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  svg: {display: 'block', width: '100%', overflow: 'visible', fontFamily: 'inherit'},
+  handoff: {position: 'relative', display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) 92px', columnGap: 12, alignItems: 'center', minHeight: 52},
+  handDot: (color: string) => ({width: 14, height: 14, borderRadius: 7, backgroundColor: color, boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)', zIndex: 1}),
+  thread: {position: 'absolute', insetInlineStart: 6.5, insetBlockStart: 33, height: 38, width: 1, backgroundColor: 'var(--color-border-emphasized)'},
+  gapRow: {position: 'relative', display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', columnGap: 12, alignItems: 'center', minHeight: 52, fontSize: 14, lineHeight: '20px'},
+  gapDot: {width: 14, height: 14, boxSizing: 'border-box', borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'var(--lab-red)', borderRadius: 7},
+  gapDotKnown: {borderColor: 'var(--color-text-secondary)'},
+  next: {position: 'sticky', insetBlockEnd: 0, paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 14, display: 'grid', gap: 8, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', backgroundColor: 'var(--color-background-body)'},
+
+  // ---- signing ----
+  dialogBody: {paddingInline: 20, paddingBlockStart: 4, paddingBlockEnd: 20, display: 'grid', gap: 18},
+  swap: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 20px minmax(0, 1fr)', columnGap: 12, alignItems: 'center', color: 'var(--color-text-secondary)'},
+  swapSide: (color: string) => ({paddingBlock: 10, paddingInline: 12, borderRadius: 10, backgroundColor: color, color: 'var(--color-text-primary)'}),
+  checks: {display: 'grid', gap: 10},
+  padHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 28, marginBlockEnd: 6},
+  pad: {
+    display: 'block',
+    width: '100%',
+    height: 120,
+    boxSizing: 'border-box',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 10,
+    backgroundColor: 'var(--color-accent-muted)',
+    touchAction: 'none',
+    cursor: 'crosshair',
+  },
+});
+
+// ============= DRAWINGS =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M11 7.500v10a3 3 0 0 0 6 0v-10" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M9 7.500h10" stroke="var(--color-on-accent)" strokeWidth="2.500" strokeLinecap="round" />
+      <path d="M12 14h4v3.500a2 2 0 0 1-4 0Z" fill="var(--cap-red)" />
+    </svg>
+  );
+}
+
+function TubeGlyph({cap}: {cap: Cap}) {
+  return (
+    <svg width="16" height="36" viewBox="0 0 16 36" aria-hidden="true" style={{flexShrink: 0}}>
+      <path d="M3.500 10v19a4.500 4.500 0 0 0 9 0V10Z" fill="var(--tube-glass)" stroke="var(--tube-edge)" />
+      <path d="M4 18h8v11a4 4 0 0 1-8 0Z" fill="var(--tube-blood)" />
+      <rect x="1.500" y="1" width="13" height="10" rx="2.500" fill={`var(--cap-${cap})`} />
+    </svg>
+  );
+}
+
+/** Bars from the digits, the way the printed label carries the same number. */
+function bars(id: string): {x: number; w: number}[] {
+  const found: {x: number; w: number}[] = [];
+  let x = 0;
+  for (let i = 0; i < 26; i++) {
+    const digit = Number(id[i % id.length]) + i * 3;
+    const w = 1 + (digit % 3) * 0.9;
+    found.push({x, w});
+    x += w + 1.2 + ((digit >> 1) % 3) * 0.8;
   }
-  const amberAt = Math.round(sample.windowMin * AMBER_FRACTION);
-  const span = fmtRemaining(remaining);
-  return {
-    tone: remaining <= amberAt ? 'warn' : 'ok',
-    text: `${span} left`,
-    detail: `${span} left in the ${sample.windowMin}-min window (deadline ${fmtClock(deadline)}).`,
+  return found;
+}
+
+function BigTube({tube}: {tube: Tube}) {
+  const lines = bars(tube.id);
+  const wide = lines[lines.length - 1].x + 3;
+  return (
+    <svg viewBox="0 0 352 84" role="img" aria-label={`Tube ${idWord(tube.id)} with a ${tube.cap} cap`} {...stylex.props(s.tube)}>
+      <path d="M52 14h262a28 28 0 0 1 0 56H52Z" fill="var(--tube-glass)" stroke="var(--tube-edge)" strokeWidth="1.500" />
+      <path d="M150 17h163a25 25 0 0 1 0 50H150Z" fill="var(--tube-blood)" />
+      <path d="M58 21h252" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round" />
+      <rect x="4" y="6" width="54" height="72" rx="9" fill={`var(--cap-${tube.cap})`} />
+      <path d="M14 14v56M23 14v56M32 14v56M41 14v56" stroke="#000000" strokeOpacity="0.14" strokeWidth="2.500" strokeLinecap="round" />
+      <rect x="84" y="13" width="172" height="58" fill="#FFFFFF" stroke="var(--tube-edge)" strokeWidth="1.500" />
+      <text x="94" y="28" fontSize="11.500" fontWeight="600" fill="#1D2935">
+        {tube.person}
+      </text>
+      <text x="246" y="28" fontSize="11.500" textAnchor="end" fill="#1D2935">
+        {idWord(tube.id)}
+      </text>
+      <g transform={`translate(94 35) scale(${152 / wide} 1)`}>
+        {lines.map(line => (
+          <rect key={line.x} x={line.x} width={line.w} height="28" fill="#1D2935" />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+/** A steady scrawl made from the letters of a name: tall loops for capitals, a flat run for the rest. */
+function scrawl(name: string): string {
+  let x = 3;
+  let d = `M${x} 17`;
+  name.split(' ').forEach((part, word) => {
+    const code = part.charCodeAt(0);
+    const tall = 2 + (code % 4);
+    // Three ways to start a capital, so no two signatures open alike.
+    const capital = [
+      `C${x + 2} ${tall} ${x + 13} ${tall - 3} ${x + 9} 12S${x + 1} 25 ${x + 7} 24S${x + 13} 17 ${x + 16} 16`,
+      `C${x + 6} 14 ${x + 10} ${tall} ${x + 6} ${tall}S${x + 3} 24 ${x + 5} 24S${x + 12} ${tall + 2} ${x + 13} ${tall + 3}S${x + 10} 23 ${x + 16} 16`,
+      `C${x + 14} ${tall - 2} ${x + 14} ${tall + 1} ${x + 6} ${tall + 3}S${x + 2} 13 ${x + 9} 13S${x + 1} 25 ${x + 7} 24S${x + 14} 18 ${x + 16} 16`,
+    ][(code + part.length) % 3];
+    d += capital;
+    x += 16;
+    const run = Math.min(4, part.length - 1);
+    for (let i = 1; i <= run; i++) {
+      const letter = part.charCodeAt(i);
+      const wide = 4 + (letter % 3);
+      const isLoop = 'bdfhklt'.includes(part[i]);
+      const rise = isLoop ? 13 : 2.5 + (letter % 2) - i * 0.5;
+      d += `c${wide * 0.3} ${-rise} ${wide * 0.8} ${-rise} ${wide * 0.6} 0s${wide * 0.2} ${2 + (letter % 2)} ${wide * 0.4} ${0.4 - word * 0.3}`;
+      x += wide;
+    }
+  });
+  return `${d}q5 2 ${Math.max(5, 88 - x)} -4`;
+}
+
+function Signature({name}: {name: string}) {
+  return (
+    <svg width="92" height="28" viewBox="0 0 92 28" role="img" aria-label={`Signed by ${name}`}>
+      <path d={scrawl(name)} fill="none" stroke="var(--color-text-primary)" strokeWidth="1.400" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+    </svg>
+  );
+}
+
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, width];
+}
+
+function TempChart({tube}: {tube: Tube}) {
+  const [attach, width] = useWidth();
+  const readings = tempsOf(tube);
+  const [low, high] = bandOf(tube);
+  const height = 118;
+  const left = 30;
+  const top = 8;
+  const bottom = 92;
+  const min = low - 2;
+  const max = Math.max(high + 3, ...readings.map(one => one.t + 1));
+  const first = readings[0].at;
+  const last = Math.max(readings[readings.length - 1].at, first + 20);
+  const x = (at: number) => left + ((at - first) / (last - first)) * (width - left - 4);
+  const y = (t: number) => bottom - ((t - min) / (max - min)) * (bottom - top);
+  const line = readings.map((one, i) => `${i ? 'L' : 'M'}${x(one.at).toFixed(1)} ${y(one.t).toFixed(1)}`).join('');
+  const hot = readings.filter(one => one.t > high);
+  return (
+    <div ref={attach}>
+      {width > 0 && (
+        <svg height={height} role="img" aria-label={`Temperature from ${clock(first)} to ${clock(last)}`} {...stylex.props(s.svg)}>
+          <rect x={left} y={y(high)} width={width - left - 4} height={y(low) - y(high)} fill="var(--lab-safe)" />
+          {[low, high].map(t => (
+            <text key={t} x={left - 6} y={y(t) + 4} fontSize="12" textAnchor="end" fill="var(--lab-safe-ink)" fontWeight="600">
+              {t}°
+            </text>
+          ))}
+          {tube.holds.slice(1).map(hold => (
+            <path key={hold.from} d={`M${x(hold.from)} ${top}V${bottom}`} stroke="var(--color-border-emphasized)" strokeDasharray="2 3" />
+          ))}
+          <path d={line} fill="none" stroke="var(--color-text-primary)" strokeWidth="2" strokeLinejoin="round" />
+          {hot.length > 1 && <path d={hot.map((one, i) => `${i ? 'L' : 'M'}${x(one.at).toFixed(1)} ${y(one.t).toFixed(1)}`).join('')} fill="none" stroke="var(--lab-red)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />}
+          <text x={left} y={height - 6} fontSize="12" fill="var(--color-text-secondary)">
+            {clock(first)}
+          </text>
+          <text x={width - 4} y={height - 6} fontSize="12" textAnchor="end" fill="var(--color-text-secondary)">
+            {tube.tested === undefined ? 'Now' : clock(last)}
+          </text>
+        </svg>
+      )}
+    </div>
+  );
+}
+
+// ============= ROW =============
+
+function pct(at: number): string {
+  return `${(at / DAY) * 100}%`;
+}
+
+const HOURS = [0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600];
+
+function Track({tube, width}: {tube: Tube; width: number}) {
+  const gap = gapOf(tube);
+  const deadline = drawn(tube) + tube.good;
+  const color = moodOf(tube) === 'late' ? 'var(--lab-red)' : moodOf(tube) === 'soon' ? 'var(--lab-amber)' : 'var(--color-text-secondary)';
+  const end = tube.tested ?? NOW;
+  const from = Math.min(deadline, end);
+  return (
+    <span {...stylex.props(s.trackCell)}>
+      {HOURS.map(at => (
+        <span key={at} {...stylex.props(s.gridLine(pct(at)))} />
+      ))}
+      {tube.tested === undefined && <span {...stylex.props(s.spare(pct(from), pct(Math.abs(deadline - end)), color))} />}
+      {tube.holds.map((hold, i) => {
+        // A bar that begins this minute still needs a sliver to be seen.
+        const wide = Math.max(7, (hold.to ?? NOW) - hold.from);
+        const room = (wide / DAY) * width;
+        const word = STAGES[hold.stage].name;
+        const isLast = i === tube.holds.length - 1;
+        return (
+          <span key={hold.stage} {...stylex.props(s.bar(pct(hold.from), pct(wide), HANDS[hold.stage]), i === 0 && s.barFirst, isLast && s.barLast)}>
+            {room > word.length * 6.6 + 14 ? word : ''}
+          </span>
+        );
+      })}
+      {gap && <span {...stylex.props(s.hole(pct(gap.from), pct(gap.to - gap.from)), Boolean(tube.reason) && s.holeKnown)} />}
+      <span {...stylex.props(s.nowLine(pct(NOW)))} />
+      {tube.tested === undefined && <span {...stylex.props(s.goodUntil(pct(deadline), color))} />}
+    </span>
+  );
+}
+
+// ============= SIGNING =============
+
+interface SignProps {
+  tube: Tube;
+  onClose: () => void;
+  onSign: () => void;
+}
+
+function SignDialog({tube, onClose, onSign}: SignProps) {
+  const from = tube.holds[tube.holds.length - 1];
+  const to = STAGES[from.stage + 1];
+  const [isSealed, setIsSealed] = useState(false);
+  const [isMatched, setIsMatched] = useState(false);
+  const [strokes, setStrokes] = useState<string[]>([]);
+  const [isTyped, setIsTyped] = useState(false);
+  const pen = useRef(false);
+  const isSigned = strokes.length > 0 || isTyped;
+
+  const spot = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return `${(event.clientX - box.left).toFixed(1)} ${(event.clientY - box.top).toFixed(1)}`;
   };
-}
+  const down = (event: PointerEvent<SVGSVGElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pen.current = true;
+    const place = spot(event);
+    setIsTyped(false);
+    setStrokes(list => [...list, `M${place}l0.1 0`]);
+  };
+  const drag = (event: PointerEvent<SVGSVGElement>) => {
+    if (!pen.current) return;
+    const place = spot(event);
+    setStrokes(list => [...list.slice(0, -1), `${list[list.length - 1]}L${place}`]);
+  };
+  const missing = !isSealed || !isMatched ? 'Check the tube first.' : !isSigned ? `${to.person} still has to sign.` : '';
 
-/** "8 min" under two hours, "3.2 h" beyond — long windows stay readable. */
-function fmtRemaining(min: number): string {
-  return min < 120 ? `${min} min` : `${(min / 60).toFixed(1)} h`;
-}
-
-// ---------------------------------------------------------------------------
-// TEMPLATE CSS — every selector scoped under .tpl-lab-sample-chain-of-custody.
-// Density grid repeated verbatim: 12px page gutter · 64px ledger rows · 32px
-// filter chips · 14px spine nodes / 2px connectors on a 132px track · 340px
-// custody rail · 22px hold chips · 60px stat tiles · 40px hit targets ·
-// 2px focus ring offset 2.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.tpl-lab-sample-chain-of-custody {
-  --lcc-accent: ${BRAND_ACCENT};
-  --lcc-on-accent: ${BRAND_ON};
-  --lcc-accent-tint: ${BRAND_TINT};
-  --lcc-warn-text: ${WARN_TEXT};
-  --lcc-warn-tint: ${WARN_TINT};
-  --lcc-err-text: ${ERR_TEXT};
-  --lcc-err-tint: ${ERR_TINT};
-  --lcc-ok-text: ${OK_TEXT};
-  --lcc-ok-tint: ${OK_TINT};
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-  height: 100%;
-  min-height: 0;
-}
-.tpl-lab-sample-chain-of-custody *,
-.tpl-lab-sample-chain-of-custody *::before,
-.tpl-lab-sample-chain-of-custody *::after {
-  box-sizing: border-box;
-}
-.tpl-lab-sample-chain-of-custody button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.tpl-lab-sample-chain-of-custody button:focus-visible {
-  outline: 2px solid var(--lcc-accent);
-  outline-offset: 2px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* ---- header --------------------------------------------------------------- */
-.tpl-lab-sample-chain-of-custody .lcc-head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  flex-wrap: wrap;
-  width: 100%;
-}
-.tpl-lab-sample-chain-of-custody .lcc-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.tpl-lab-sample-chain-of-custody .lcc-brand-mark {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--lcc-accent);
-  color: var(--lcc-on-accent);
-}
-.tpl-lab-sample-chain-of-custody .lcc-brand-name {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  margin: 0;
-}
-.tpl-lab-sample-chain-of-custody .lcc-brand-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-/* Action-driven lab clock readout. */
-.tpl-lab-sample-chain-of-custody .lcc-clock {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.tpl-lab-sample-chain-of-custody .lcc-clock strong {
-  color: var(--color-text-primary);
-  font-weight: 700;
-}
-.tpl-lab-sample-chain-of-custody .lcc-stats {
-  display: flex;
-  gap: var(--spacing-2);
-  margin-inline-start: auto;
-  flex-wrap: wrap;
-}
-/* 60px stat tiles (density grid). */
-.tpl-lab-sample-chain-of-custody .lcc-stat {
-  min-width: 104px;
-  height: 60px;
-  padding: 8px 12px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-stat-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.tpl-lab-sample-chain-of-custody .lcc-stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-.tpl-lab-sample-chain-of-custody .lcc-stat-value.is-accent { color: var(--lcc-accent); }
-.tpl-lab-sample-chain-of-custody .lcc-stat-value.is-err { color: var(--lcc-err-text); }
-
-/* ---- body grid --------------------------------------------------------------
-   Hand-rolled minmax(0,1fr)/340px grid (not LayoutPanel) so the <=900px
-   restructure — rail undocks into a fixed right-edge drawer — is pure CSS. */
-.tpl-lab-sample-chain-of-custody .lcc-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 12px;
-  padding: 12px;
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-.tpl-lab-sample-chain-of-custody .lcc-main {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* ---- filter strip: 32px chips ------------------------------------------------ */
-.tpl-lab-sample-chain-of-custody .lcc-filters {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  flex: none;
-}
-.tpl-lab-sample-chain-of-custody .lcc-chip {
-  height: 32px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
-}
-.tpl-lab-sample-chain-of-custody .lcc-chip[aria-pressed='true'] {
-  background: var(--lcc-accent);
-  border-color: var(--lcc-accent);
-  color: var(--lcc-on-accent);
-}
-.tpl-lab-sample-chain-of-custody .lcc-chip-count {
-  font-variant-numeric: tabular-nums;
-}
-@media (hover: hover) {
-  .tpl-lab-sample-chain-of-custody .lcc-chip:not([aria-pressed='true']):hover {
-    border-color: color-mix(in srgb, var(--color-text-primary) 35%, var(--color-border));
-    color: var(--color-text-primary);
-  }
-}
-
-/* ---- ledger: 64px rows --------------------------------------------------------- */
-.tpl-lab-sample-chain-of-custody .lcc-ledger {
-  min-height: 0;
-  overflow-y: auto;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-}
-.tpl-lab-sample-chain-of-custody .lcc-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 8px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  transition: background-color 160ms ease;
-}
-.tpl-lab-sample-chain-of-custody .lcc-row:last-child { border-bottom: none; }
-.tpl-lab-sample-chain-of-custody .lcc-row[aria-pressed='true'] {
-  background: var(--lcc-accent-tint);
-  box-shadow: inset 3px 0 0 var(--lcc-accent);
-}
-@media (hover: hover) {
-  .tpl-lab-sample-chain-of-custody .lcc-row:not([aria-pressed='true']):hover {
-    background: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
-  }
-}
-.tpl-lab-sample-chain-of-custody .lcc-row.is-exception {
-  box-shadow: inset 3px 0 0 var(--lcc-err-text);
-}
-.tpl-lab-sample-chain-of-custody .lcc-row.is-exception[aria-pressed='true'] {
-  background: var(--lcc-err-tint);
-}
-.tpl-lab-sample-chain-of-custody .lcc-tube { flex: none; }
-.tpl-lab-sample-chain-of-custody .lcc-ident {
-  flex: none;
-  width: 168px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-ident-id {
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-stat-chip {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--lcc-err-tint);
-  color: var(--lcc-err-text);
-}
-.tpl-lab-sample-chain-of-custody .lcc-ident-patient {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-lab-sample-chain-of-custody .lcc-panel {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-panel-name {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-lab-sample-chain-of-custody .lcc-panel-site {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Custody spine: 132px track, 14px nodes, 2px connectors. */
-.tpl-lab-sample-chain-of-custody .lcc-spine { flex: none; width: 132px; }
-.tpl-lab-sample-chain-of-custody .lcc-spine svg { display: block; }
-/* 22px hold chips (density grid). */
-.tpl-lab-sample-chain-of-custody .lcc-hold {
-  flex: none;
-  min-width: 92px;
-  height: 22px;
-  padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transition: background-color 200ms ease, color 200ms ease;
-}
-.tpl-lab-sample-chain-of-custody .lcc-hold.is-ok { background: var(--lcc-ok-tint); color: var(--lcc-ok-text); }
-.tpl-lab-sample-chain-of-custody .lcc-hold.is-warn { background: var(--lcc-warn-tint); color: var(--lcc-warn-text); }
-.tpl-lab-sample-chain-of-custody .lcc-hold.is-expired { background: var(--lcc-err-tint); color: var(--lcc-err-text); }
-.tpl-lab-sample-chain-of-custody .lcc-hold.is-closed { background: var(--color-background-muted); color: var(--color-text-secondary); }
-
-/* ---- custody rail ---------------------------------------------------------------- */
-.tpl-lab-sample-chain-of-custody .lcc-rail {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 12px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background: var(--color-background-body);
-}
-.tpl-lab-sample-chain-of-custody .lcc-rail-close { display: none; }
-.tpl-lab-sample-chain-of-custody .lcc-rail-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-rail-id {
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  margin: 0;
-}
-.tpl-lab-sample-chain-of-custody .lcc-rail-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.tpl-lab-sample-chain-of-custody .lcc-window {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.tpl-lab-sample-chain-of-custody .lcc-window strong {
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-/* Event ledger rows: dot + time + actor + note. */
-.tpl-lab-sample-chain-of-custody .lcc-events {
-  display: flex;
-  flex-direction: column;
-}
-.tpl-lab-sample-chain-of-custody .lcc-event {
-  position: relative;
-  padding: 8px 0 8px 22px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-event::before {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 14px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--lcc-accent);
-}
-.tpl-lab-sample-chain-of-custody .lcc-event::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  top: 26px;
-  bottom: -6px;
-  width: 2px;
-  background: var(--color-border);
-}
-.tpl-lab-sample-chain-of-custody .lcc-event:last-child::after { display: none; }
-.tpl-lab-sample-chain-of-custody .lcc-event.is-exception::before { background: var(--lcc-err-text); }
-.tpl-lab-sample-chain-of-custody .lcc-event-top {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
-}
-.tpl-lab-sample-chain-of-custody .lcc-event-stage { font-weight: 600; }
-.tpl-lab-sample-chain-of-custody .lcc-event-time {
-  margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.tpl-lab-sample-chain-of-custody .lcc-event-actor,
-.tpl-lab-sample-chain-of-custody .lcc-event-note {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  line-height: 1.35;
-}
-.tpl-lab-sample-chain-of-custody .lcc-event-exc {
-  margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.4;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: var(--lcc-err-tint);
-  color: var(--lcc-err-text);
-}
-/* Rail actions: primary record button + recollect escalation. */
-.tpl-lab-sample-chain-of-custody .lcc-action {
-  min-height: 40px;
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  background: var(--lcc-accent);
-  color: var(--lcc-on-accent);
-  transition: opacity 160ms ease;
-}
-@media (hover: hover) {
-  .tpl-lab-sample-chain-of-custody .lcc-action:hover { opacity: 0.88; }
-}
-.tpl-lab-sample-chain-of-custody .lcc-action.is-danger {
-  background: transparent;
-  border: var(--border-width) solid color-mix(in srgb, var(--lcc-err-text) 45%, var(--color-border));
-  color: var(--lcc-err-text);
-}
-.tpl-lab-sample-chain-of-custody .lcc-action-note {
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--color-text-secondary);
-}
-.tpl-lab-sample-chain-of-custody .lcc-done {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--lcc-ok-text);
-  font-weight: 600;
-}
-.tpl-lab-sample-chain-of-custody .lcc-empty {
-  padding: 24px 12px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-/* ---- responsive: drawer at <=900px, subtraction at <=560px ------------------------ */
-@media (max-width: 900px) {
-  .tpl-lab-sample-chain-of-custody .lcc-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tpl-lab-sample-chain-of-custody .lcc-rail {
-    position: fixed;
-    inset-block: 0;
-    inset-inline-end: 0;
-    width: min(340px, 92vw);
-    border-radius: 12px 0 0 12px;
-    box-shadow: -12px 0 32px ${DRAWER_SHADOW};
-    z-index: 30;
-  }
-  .tpl-lab-sample-chain-of-custody .lcc-rail.is-drawer-closed { display: none; }
-  .tpl-lab-sample-chain-of-custody .lcc-rail-close {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 40px;
-    height: 40px;
-    margin-inline-start: auto;
-    border-radius: 8px;
-    color: var(--color-text-secondary);
-  }
-}
-@media (max-width: 560px) {
-  .tpl-lab-sample-chain-of-custody .lcc-brand-sub { display: none; }
-  .tpl-lab-sample-chain-of-custody .lcc-stats { margin-inline-start: 0; width: 100%; }
-  .tpl-lab-sample-chain-of-custody .lcc-stat { flex: 1 1 40%; min-width: 0; }
-  .tpl-lab-sample-chain-of-custody .lcc-panel { display: none; }
-  .tpl-lab-sample-chain-of-custody .lcc-ident { flex: 1 1 auto; width: auto; }
-  .tpl-lab-sample-chain-of-custody .lcc-spine { width: 96px; }
-  .tpl-lab-sample-chain-of-custody .lcc-hold { min-width: 76px; }
-}
-/* Next-node pulse on the custody spine (opacity only — SVG-safe). */
-@keyframes lcc-node-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-.tpl-lab-sample-chain-of-custody .lcc-spine-next {
-  animation: lcc-node-pulse 1.6s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tpl-lab-sample-chain-of-custody .lcc-chip,
-  .tpl-lab-sample-chain-of-custody .lcc-row,
-  .tpl-lab-sample-chain-of-custody .lcc-hold,
-  .tpl-lab-sample-chain-of-custody .lcc-action { transition: none; }
-  .tpl-lab-sample-chain-of-custody .lcc-spine-next { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// PRESENTATIONAL PIECES — all state lifts to the page owner below.
-// ---------------------------------------------------------------------------
-
-/** Chainpoint mark: three custody links reduced to a chain glyph. */
-function BrandMark() {
   return (
-    <span className="lcc-brand-mark" aria-hidden>
-      <svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-        <circle cx={4} cy={8} r={2.4} stroke="currentColor" strokeWidth={1.5} />
-        <circle cx={12} cy={8} r={2.4} stroke="currentColor" strokeWidth={1.5} />
-        <path d="M6.4 8h3.2" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
-      </svg>
-    </span>
-  );
-}
-
-/**
- * Tube glyph: 16×28 tube silhouette with a cap-colored 14px cap band. Cap
- * color is reinforcement only (never text); the border is a token so the
- * shape survives both schemes.
- */
-function TubeGlyph({tube}: {tube: TubeKind}) {
-  return (
-    <span className="lcc-tube" title={TUBE_META[tube].label} aria-hidden>
-      <svg width={16} height={28} viewBox="0 0 16 28">
-        <rect
-          x={3.5}
-          y={1}
-          width={9}
-          height={5}
-          rx={1.5}
-          fill={TUBE_META[tube].cap}
-          stroke="var(--color-border)"
-          strokeWidth={1}
-        />
-        <path
-          d="M4.5 7h7v14.5a3.5 3.5 0 0 1-7 0Z"
-          fill="var(--color-background-muted)"
-          stroke="var(--color-border)"
-          strokeWidth={1}
-        />
-        <path
-          d="M5.5 13h5v8.3a2.5 2.5 0 0 1-5 0Z"
-          fill={TUBE_META[tube].cap}
-          opacity={0.45}
-        />
-      </svg>
-    </span>
-  );
-}
-
-/**
- * Custody spine: four 14px nodes on 2px connectors across a 132px track.
- * Done nodes fill with the accent (red when that event carries an
- * exception); the next expected node pulses as a ring. Decorative — the
- * row's aria-label narrates the same status.
- */
-function CustodySpine({sample}: {sample: Sample}) {
-  const doneByStage = new Map(sample.events.map(event => [event.stage, event]));
-  const next = nextStage(sample);
-  const positions = [10, 47, 84, 121];
-  return (
-    <span className="lcc-spine" aria-hidden>
-      <svg width="100%" height={20} viewBox="0 0 132 20" preserveAspectRatio="xMidYMid meet">
-        {STAGE_ORDER.slice(0, -1).map((stage, index) => {
-          const from = positions[index];
-          const to = positions[index + 1];
-          const reached = doneByStage.has(STAGE_ORDER[index + 1]);
-          return (
-            <line
-              key={stage}
-              x1={from + 7}
-              y1={10}
-              x2={to - 7}
-              y2={10}
-              stroke={reached ? 'var(--lcc-accent)' : 'var(--color-border)'}
-              strokeWidth={2}
-            />
-          );
-        })}
-        {STAGE_ORDER.map((stage, index) => {
-          const event = doneByStage.get(stage);
-          const isNext = stage === next;
-          if (event != null) {
-            return (
-              <circle
-                key={stage}
-                cx={positions[index]}
-                cy={10}
-                r={7}
-                fill={event.exception != null ? 'var(--lcc-err-text)' : 'var(--lcc-accent)'}
+    <Dialog isOpen onOpenChange={onClose} width={440} purpose="form" aria-label="Sign for this tube">
+      <DialogHeader title={`Sign for ${tube.test.toLowerCase()}`} subtitle={`Tube ${idWord(tube.id)}, ${tube.person}`} onOpenChange={onClose} />
+      <div {...stylex.props(s.dialogBody)}>
+        <div {...stylex.props(s.swap)}>
+          <div {...stylex.props(s.swapSide(HANDS[from.stage]))}>
+            <span {...stylex.props(s.name)}>{from.who}</span>
+            <span {...stylex.props(s.note)}>{STAGES[from.stage].name}</span>
+          </div>
+          <Icon icon={ArrowRightIcon} size="sm" color="inherit" />
+          <div {...stylex.props(s.swapSide(HANDS[from.stage + 1]))}>
+            <span {...stylex.props(s.name)}>{to.person}</span>
+            <span {...stylex.props(s.note)}>{to.name}</span>
+          </div>
+        </div>
+        <div {...stylex.props(s.checks)}>
+          <CheckboxInput label="The seal is unbroken" value={isSealed} onChange={setIsSealed} />
+          <CheckboxInput label={`The label says ${tube.person}`} value={isMatched} onChange={setIsMatched} />
+        </div>
+        <div>
+          <div {...stylex.props(s.padHead)}>
+            <span {...stylex.props(s.name)}>{to.person} signs here</span>
+            {isSigned ? (
+              <Button
+                label="Clear"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setStrokes([]);
+                  setIsTyped(false);
+                }}
               />
-            );
-          }
-          return (
-            <circle
-              key={stage}
-              cx={positions[index]}
-              cy={10}
-              r={6}
-              fill="none"
-              stroke={isNext ? 'var(--lcc-accent)' : 'var(--color-border)'}
-              strokeWidth={2}
-              className={isNext ? 'lcc-spine-next' : undefined}
-            />
-          );
-        })}
-      </svg>
-    </span>
+            ) : (
+              <Button label="Use saved" variant="ghost" size="sm" onClick={() => setIsTyped(true)} />
+            )}
+          </div>
+          <svg role="img" aria-label={isSigned ? 'Signed' : 'Empty signature box'} onPointerDown={down} onPointerMove={drag} onPointerUp={() => (pen.current = false)} {...stylex.props(s.pad)}>
+            <path d="M20 92H380" stroke="var(--color-border-emphasized)" />
+            {strokes.map((d, i) => (
+              <path key={i} d={d} fill="none" stroke="var(--color-text-primary)" strokeWidth="2.250" strokeLinecap="round" strokeLinejoin="round" />
+            ))}
+            {isTyped && <path d={scrawl(to.person)} transform="translate(24 30) scale(2.400)" fill="none" stroke="var(--color-text-primary)" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />}
+          </svg>
+        </div>
+        <div {...stylex.props(s.checks)}>
+          <Button label={`Hand over at ${clock(NOW)}`} variant="primary" size="lg" width="100%" isDisabled={missing !== ''} onClick={onSign} />
+          {missing && <span {...stylex.props(s.note)}>{missing}</span>}
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
-/** One 64px ledger row: real <button>; selection is aria-pressed. */
-function LedgerRow({
-  sample,
-  hold,
-  isSelected,
-  onSelect,
-}: {
-  sample: Sample;
-  hold: Hold;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const status = custodyStatus(sample);
-  const exception = hasException(sample);
+// ============= DETAIL =============
+
+interface DetailProps {
+  tube: Tube;
+  onBack?: () => void;
+  onNext: () => void;
+  onExplain: (reason: string) => void;
+  onRedraw: () => void;
+}
+
+function Detail({tube, onBack, onNext, onExplain, onRedraw}: DetailProps) {
+  const [reason, setReason] = useState('');
+  const gap = gapOf(tube);
+  const mood = moodOf(tube);
+  const current = tube.holds[tube.holds.length - 1];
+  const [low, high] = bandOf(tube);
+  const peak = Math.max(...tempsOf(tube).map(one => one.t));
+  const isOpenGap = gap !== null && !tube.reason;
+  const top = useRef<HTMLDivElement>(null);
+  const isOver = onBack !== undefined;
+  // Opening over the rows keeps their scroll position, so start this page from its top.
+  useEffect(() => {
+    if (isOver) top.current?.scrollIntoView({block: 'start'});
+  }, [isOver]);
+
   return (
-    <button
-      type="button"
-      className={`lcc-row${exception ? ' is-exception' : ''}`}
-      aria-pressed={isSelected}
-      aria-label={`${sample.id}, ${sample.panel}, ${TUBE_META[sample.tube].label}, ${
-        sample.priority === 'stat' ? 'STAT, ' : ''
-      }${STATUS_LABEL[status]}${exception ? ', stability exception' : ''}. ${hold.detail}`}
-      onClick={() => onSelect(sample.id)}>
-      <TubeGlyph tube={sample.tube} />
-      <span className="lcc-ident">
-        <span className="lcc-ident-id">
-          {sample.id}
-          {sample.priority === 'stat' ? (
-            <span className="lcc-stat-chip">STAT</span>
-          ) : null}
-        </span>
-        <span className="lcc-ident-patient">{sample.patient}</span>
-      </span>
-      <span className="lcc-panel">
-        <span className="lcc-panel-name">{sample.panel}</span>
-        <span className="lcc-panel-site">
-          {sample.site} · drawn {fmtClock(sample.drawMin)}
-        </span>
-      </span>
-      <CustodySpine sample={sample} />
-      <span className={`lcc-hold is-${hold.tone}`}>{hold.text}</span>
-    </button>
+    <div ref={top} {...stylex.props(s.detail)}>
+      <div {...stylex.props(s.detailBody)}>
+        {onBack && <Button label="All tubes" variant="ghost" size="sm" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={onBack} xstyle={s.back} />}
+        <BigTube tube={tube} />
+        <Heading level={2} xstyle={s.detailName}>
+          {tube.test}
+        </Heading>
+        <p {...stylex.props(s.about)}>
+          Drawn at {clock(drawn(tube))}. Good until {clock(drawn(tube) + tube.good)}.
+        </p>
+        {mood === 'late' && (
+          <div {...stylex.props(s.alert)}>
+            <span {...stylex.props(s.alertHead)}>{span(leftOf(tube))} too old.</span> Testing it now could give a wrong result. Ask the ward for a new draw.
+          </div>
+        )}
+
+        <section {...stylex.props(s.section)}>
+          <div {...stylex.props(s.sectionHead)}>
+            <Heading level={3} xstyle={s.sectionTitle}>
+              Temperature
+            </Heading>
+            <span {...stylex.props(s.note, peak > high && s.ink('var(--lab-red)'))}>{peak > high + 0.3 ? `Reached ${peak.toFixed(1)} °C` : `Stayed ${low} to ${high} °C`}</span>
+          </div>
+          <TempChart tube={tube} />
+        </section>
+
+        <section {...stylex.props(s.section)}>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            Who held it
+          </Heading>
+          <ol {...stylex.props(s.list)}>
+            {tube.holds.map((hold, i) => {
+              const isGapHere = gap !== null && i > 0 && tube.holds[i - 1].to === gap.from;
+              return (
+                <li key={hold.stage}>
+                  {isGapHere && gap && (
+                    <div {...stylex.props(s.gapRow)}>
+                      <span {...stylex.props(s.gapDot, Boolean(tube.reason) && s.gapDotKnown)} />
+                      <span {...stylex.props(s.thread)} />
+                      <span>
+                        <span {...stylex.props(s.name, isOpenGap && s.ink('var(--lab-red)'))}>Nobody for {span(gap.to - gap.from)}</span>
+                        <span {...stylex.props(s.note)}>{tube.reason ? `“${tube.reason}”` : `${clock(gap.from)} to ${clock(gap.to)}`}</span>
+                      </span>
+                    </div>
+                  )}
+                  <div {...stylex.props(s.handoff)}>
+                    <span {...stylex.props(s.handDot(HANDS[hold.stage]))} />
+                    {i < tube.holds.length - 1 && <span {...stylex.props(s.thread)} />}
+                    <span>
+                      <span {...stylex.props(s.name)}>{hold.who}</span>
+                      <span {...stylex.props(s.person)}>
+                        {STAGES[hold.stage].name}, {clock(hold.from)}
+                      </span>
+                    </span>
+                    <Signature name={hold.who} />
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      </div>
+      <div {...stylex.props(s.next)}>
+        {tube.tested !== undefined ? (
+          <span {...stylex.props(s.about)}>Tested at {clock(tube.tested)}. Nothing left to do.</span>
+        ) : tube.isRedrawn ? (
+          <span {...stylex.props(s.about)}>The ward was asked for a new draw at {clock(NOW)}.</span>
+        ) : mood === 'late' ? (
+          <Button label="Ask for a new draw" variant="primary" size="lg" width="100%" onClick={onRedraw} />
+        ) : isOpenGap ? (
+          <>
+            <TextArea label="Where was it?" placeholder="Left in the pickup box on 4B…" rows={2} width="100%" value={reason} onChange={setReason} />
+            <Button label="Save what happened" variant="primary" size="lg" width="100%" isDisabled={reason.trim().length < 8} onClick={() => onExplain(reason.trim())} />
+          </>
+        ) : (
+          <Button label={STAGES[current.stage].next} variant="primary" size="lg" width="100%" onClick={onNext} />
+        )}
+      </div>
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — the single state owner. recordNext() and requestRecollect() are
-// the only mutations; both advance the action-driven lab clock, so every
-// hold chip, stat tile, filter count, and spine re-derives together.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-type FilterId = 'all' | CustodyStatus | 'exceptions';
+type View = 'all' | 'help' | 'open' | 'done';
 
-const FILTERS: Array<{id: FilterId; label: string}> = [
-  {id: 'all', label: 'All'},
-  {id: 'awaiting', label: 'Awaiting pickup'},
-  {id: 'transit', label: 'In transit'},
-  {id: 'received', label: 'Received'},
-  {id: 'accessioned', label: 'Accessioned'},
-  {id: 'exceptions', label: 'Exceptions'},
-];
+const EMPTY: Record<View, string> = {
+  all: 'No tube has that name or number.',
+  help: 'Every open tube is on time and accounted for.',
+  open: 'Nothing is on its way.',
+  done: 'Nothing has been tested yet.',
+};
+
+function inView(tube: Tube, view: View): boolean {
+  if (view === 'help') return needsHelp(tube);
+  if (view === 'open') return tube.tested === undefined;
+  return view === 'all' || tube.tested !== undefined;
+}
 
 export default function LabSampleChainOfCustody() {
-  const [samples, setSamples] = useState<Sample[]>(INITIAL_SAMPLES);
-  const [clockMin, setClockMin] = useState(CLOCK_START_MIN);
-  const [filter, setFilter] = useState<FilterId>('all');
-  const [selectedId, setSelectedId] = useState<string | null>(
-    INITIAL_SAMPLES[3].id, // Ammonia 018336 — 3 min from expiry at load.
-  );
-  // Drawer state only matters <=900px (the docked rail ignores it); it
-  // starts closed so the 390px embed opens on the ledger, not the detail.
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [tubes, setTubes] = useState(TUBES);
+  const [selectedId, setSelectedId] = useState('482135');
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSigning, setIsSigning] = useState(false);
+  const [view, setView] = useState<View>('all');
+  const [query, setQuery] = useState('');
+  const [attach, width] = useWidth();
 
-  // ---- derived census (live from the sample set — never captions) ----
-  const counts = useMemo(() => {
-    const byFilter: Record<FilterId, number> = {
-      all: samples.length,
-      awaiting: 0,
-      transit: 0,
-      received: 0,
-      accessioned: 0,
-      exceptions: 0,
-    };
-    for (const sample of samples) {
-      byFilter[custodyStatus(sample)] += 1;
-      if (hasException(sample)) {
-        byFilter.exceptions += 1;
-      }
-    }
-    return byFilter;
-  }, [samples]);
-  const cleanCount = samples.length - counts.exceptions;
-  const cleanPct = Math.round((cleanCount / samples.length) * 100);
+  const tube = tubes.find(one => one.id === selectedId)!;
+  const words = query.trim().toLowerCase();
+  const shown = tubes
+    .filter(one => inView(one, view) && (!words || `${one.test} ${one.person} ${one.id} ${idWord(one.id)}`.toLowerCase().includes(words)))
+    .sort((a, b) => Number(a.tested !== undefined) - Number(b.tested !== undefined) || leftOf(a) - leftOf(b));
+  const helpCount = tubes.filter(needsHelp).length;
+  const openCount = tubes.filter(one => one.tested === undefined).length;
 
-  const visible = useMemo(
-    () =>
-      samples.filter(sample =>
-        filter === 'all'
-          ? true
-          : filter === 'exceptions'
-            ? hasException(sample)
-            : custodyStatus(sample) === filter,
-      ),
-    [samples, filter],
-  );
-
-  const selected = selectedId != null
-    ? samples.find(sample => sample.id === selectedId) ?? null
-    : null;
-  const selectedHold = selected != null ? deriveHold(selected, clockMin) : null;
-  const selectedNext = selected != null ? nextStage(selected) : null;
-
-  // ---- mutations ----
-  const selectSample = (id: string) => {
-    setSelectedId(id);
-    setDrawerOpen(true);
-    const sample = samples.find(entry => entry.id === id);
-    if (sample != null) {
-      const hold = deriveHold(sample, clockMin);
-      setAnnouncement(
-        `${sample.id} selected — ${STATUS_LABEL[custodyStatus(sample)]}. ${hold.detail}`,
-      );
-    }
-  };
-
-  /**
-   * The signature mutation: append the next custody event stamped at the
-   * lab clock, then advance the clock 4 minutes — so every other
-   * specimen's hold chip re-derives against the new time.
-   */
-  const recordNext = () => {
-    if (selected == null || selectedNext == null) {
+  const change = (patch: Partial<Tube>) => setTubes(list => list.map(one => (one.id === selectedId ? {...one, ...patch} : one)));
+  const next = () => {
+    const current = tube.holds[tube.holds.length - 1];
+    if (current.stage < 3) {
+      setIsSigning(true);
       return;
     }
-    const stage = selectedNext;
-    const deadline = selected.drawMin + selected.windowMin;
-    const late = clockMin > deadline;
-    const actorByStage: Record<StageId, string> = {
-      draw: 'Recorded at console',
-      pickup: 'Courier dispatch · console',
-      receipt: 'Central receiving · console',
-      accession: 'Accessioning · console',
-      recollect: 'Console escalation',
-    };
-    setSamples(prev =>
-      prev.map(sample =>
-        sample.id === selected.id
-          ? {
-              ...sample,
-              events: [
-                ...sample.events,
-                {
-                  stage,
-                  timeMin: clockMin,
-                  actor: actorByStage[stage],
-                  ...(late
-                    ? {
-                        exception: `Recorded ${clockMin - deadline} min past the ${sample.windowMin}-min stability window (deadline ${fmtClock(deadline)}).`,
-                      }
-                    : {}),
-                },
-              ],
-            }
-          : sample,
-      ),
-    );
-    setClockMin(prev => prev + HANDLING_MIN);
-    setAnnouncement(
-      late
-        ? `${STAGE_META[stage].label} recorded for ${selected.id} at ${fmtClock(clockMin)} — STABILITY EXCEPTION, ${clockMin - deadline} min past the window. Lab clock is now ${fmtClock(clockMin + HANDLING_MIN)}.`
-        : `${STAGE_META[stage].label} recorded for ${selected.id} at ${fmtClock(clockMin)}. Lab clock is now ${fmtClock(clockMin + HANDLING_MIN)} — hold timers updated on every open specimen.`,
-    );
+    change({tested: NOW, holds: tube.holds.map(hold => (hold === current ? {...hold, to: NOW} : hold))});
+  };
+  const sign = () => {
+    const current = tube.holds[tube.holds.length - 1];
+    const stage = (current.stage + 1) as Stage;
+    change({holds: [...tube.holds.slice(0, -1), {...current, to: NOW}, {stage, who: STAGES[stage].person, from: NOW}]});
+    setIsSigning(false);
   };
 
-  /** Escalation: appends its own ledger event; the chain stays flagged. */
-  const requestRecollect = () => {
-    if (selected == null) {
-      return;
-    }
-    setSamples(prev =>
-      prev.map(sample =>
-        sample.id === selected.id
-          ? {
-              ...sample,
-              recollect: true,
-              events: [
-                ...sample.events,
-                {
-                  stage: 'recollect' as const,
-                  timeMin: clockMin,
-                  actor: 'Console escalation',
-                  note: `Recollect requested from ${sample.site}; original specimen held for review.`,
-                },
-              ],
-            }
-          : sample,
-      ),
-    );
-    setClockMin(prev => prev + HANDLING_MIN);
-    setAnnouncement(
-      `Recollect requested for ${selected.id}. Lab clock is now ${fmtClock(clockMin + HANDLING_MIN)}.`,
-    );
-  };
+  const detail = <Detail key={tube.id} tube={tube} onBack={hasEnd ? undefined : () => setIsOpen(false)} onNext={next} onExplain={reason => change({reason})} onRedraw={() => change({isRedrawn: true})} />;
+  const hours = isPhone ? [0, 180, 600] : HOURS.filter(at => at % 120 === 0 && Math.abs(at - NOW) > 45);
 
-  // ---- render ----
   return (
-    <div className="tpl-lab-sample-chain-of-custody">
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="lcc-head">
-              <div className="lcc-brand">
-                <BrandMark />
-                <div>
-                  <h1 className="lcc-brand-name">Chainpoint · Central Lab</h1>
-                  <div className="lcc-brand-sub">
-                    Specimen chain of custody · Meridian Health draw network
-                  </div>
-                </div>
-              </div>
-              <span className="lcc-clock">
-                <Icon icon={ClockIcon} size="xsm" color="inherit" />
-                Lab clock <strong>{fmtClock(clockMin)}</strong>
-              </span>
-              <div className="lcc-stats">
-                <div className="lcc-stat">
-                  <span className="lcc-stat-label">Awaiting pickup</span>
-                  <span className="lcc-stat-value">{counts.awaiting}</span>
-                </div>
-                <div className="lcc-stat">
-                  <span className="lcc-stat-label">In transit</span>
-                  <span className="lcc-stat-value is-accent">{counts.transit}</span>
-                </div>
-                <div className="lcc-stat">
-                  <span className="lcc-stat-label">Exceptions</span>
-                  <span
-                    className={`lcc-stat-value${counts.exceptions > 0 ? ' is-err' : ''}`}>
-                    {counts.exceptions}
-                  </span>
-                </div>
-                <div className="lcc-stat">
-                  <span className="lcc-stat-label">Clean chains</span>
-                  <span className="lcc-stat-value">
-                    {cleanCount}/{samples.length} · {cleanPct}%
-                  </span>
-                </div>
-              </div>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Tube tracker
+              </Heading>
+              <span {...stylex.props(s.headerNote)}>{isPhone ? clock(NOW) : `Thu, Apr 9, ${clock(NOW)}`}</span>
             </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0} role="main" label="Specimen custody ledger">
-            <div aria-live="polite" className="lcc-vh">
-              {announcement}
-            </div>
-            <div className="lcc-body">
-              <div className="lcc-main">
-                {/* 32px status filter chips with live counts. */}
-                <div className="lcc-filters" role="group" aria-label="Filter by custody status">
-                  {FILTERS.map(entry => (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      className="lcc-chip"
-                      aria-pressed={filter === entry.id}
-                      onClick={() => setFilter(entry.id)}>
-                      {entry.label}
-                      <span className="lcc-chip-count">{counts[entry.id]}</span>
-                    </button>
-                  ))}
+          <LayoutContent padding={0} role="main" label="Tubes">
+            {!hasEnd && isOpen ? (
+              detail
+            ) : (
+              <div {...stylex.props(s.board)}>
+                <div {...stylex.props(s.tools)}>
+                  <SegmentedControl label="Show" value={view} onChange={value => setView(value as View)} layout={isPhone ? 'fill' : 'hug'}>
+                    <SegmentedControlItem value="all" label="All" />
+                    <SegmentedControlItem value="help" label={`At risk ${helpCount}`} />
+                    <SegmentedControlItem value="open" label={`Open ${openCount}`} />
+                    {isPhone ? null : <SegmentedControlItem value="done" label="Tested" />}
+                  </SegmentedControl>
+                  <div {...stylex.props(s.search)}>
+                    <TextInput label="Find a tube" isLabelHidden placeholder="Name, test or number" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} width="100%" />
+                  </div>
                 </div>
-
-                <div className="lcc-ledger" aria-label="Specimen ledger">
-                  {visible.length === 0 ? (
-                    <div className="lcc-empty">
-                      No specimens in this lane right now — every chain here has
-                      moved on. Pick another status or All.
-                    </div>
-                  ) : (
-                    visible.map(sample => (
-                      <LedgerRow
-                        key={sample.id}
-                        sample={sample}
-                        hold={deriveHold(sample, clockMin)}
-                        isSelected={selectedId === sample.id}
-                        onSelect={selectSample}
-                      />
-                    ))
-                  )}
+                <div {...stylex.props(s.axisRow)}>
+                  <div ref={attach} {...stylex.props(s.axis)}>
+                    {hours.map(at => (
+                      <span key={at} {...stylex.props(s.hour(pct(at)), at !== 0 && s.hourMid, at === DAY && s.hourEnd)}>
+                        {hourWord(at)}
+                      </span>
+                    ))}
+                    <span {...stylex.props(s.nowFlag(pct(NOW)))}>{clock(NOW)}</span>
+                  </div>
+                </div>
+                {shown.length === 0 ? (
+                  <EmptyState title={words ? 'No match' : 'All clear'} description={words ? EMPTY.all : EMPTY[view]} actions={<Button label="Show all tubes" variant="secondary" onClick={() => {
+                    setView('all');
+                    setQuery('');
+                  }} />} />
+                ) : (
+                  <ul {...stylex.props(s.list)}>
+                    {shown.map(one => (
+                      <li key={one.id}>
+                        <button
+                          type="button"
+                          aria-current={(hasEnd && one.id === selectedId) || undefined}
+                          onClick={() => {
+                            setSelectedId(one.id);
+                            setIsOpen(true);
+                          }}
+                          {...stylex.props(s.row, hasEnd && one.id === selectedId && s.rowOn)}
+                        >
+                          <span {...stylex.props(s.who)}>
+                            <TubeGlyph cap={one.cap} />
+                            <span>
+                              <span {...stylex.props(s.name)}>{one.test}</span>
+                              <span {...stylex.props(s.person)}>{one.person}</span>
+                            </span>
+                          </span>
+                          <Track tube={one} width={width} />
+                          <span {...stylex.props(s.left, s.ink(MOOD_INK[moodOf(one)]))}>{leftWord(one)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div {...stylex.props(s.legend)}>
+                  {STAGES.map((stage, i) => (
+                    <span key={stage.name} {...stylex.props(s.legendItem)}>
+                      <span {...stylex.props(s.swatch(HANDS[i]))} />
+                      {stage.name}
+                    </span>
+                  ))}
+                  <span {...stylex.props(s.legendItem)}>
+                    <span {...stylex.props(s.swatchHole)} />
+                    Nobody signed
+                  </span>
+                  <span {...stylex.props(s.legendItem)}>
+                    <span {...stylex.props(s.swatchEnd)} />
+                    Good until
+                  </span>
                 </div>
               </div>
-
-              {/* Custody rail (docked >=901px; overlay drawer below). */}
-              {selected != null ? (
-                <aside
-                  className={`lcc-rail${drawerOpen ? '' : ' is-drawer-closed'}`}
-                  aria-label={`Custody detail for ${selected.id}`}>
-                  <div className="lcc-rail-head">
-                    <TubeGlyph tube={selected.tube} />
-                    <div style={{minWidth: 0, flex: 1}}>
-                      <h2 className="lcc-rail-id">{selected.id}</h2>
-                      <div className="lcc-rail-sub">
-                        {selected.panel}
-                        <br />
-                        {selected.patient} · {selected.site}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="lcc-rail-close"
-                      aria-label="Close custody detail"
-                      onClick={() => setDrawerOpen(false)}>
-                      <Icon icon={XIcon} size="sm" color="inherit" />
-                    </button>
-                  </div>
-
-                  <div className="lcc-window">
-                    <span>
-                      Stability window <strong>{selected.windowMin} min</strong> from
-                      draw at <strong>{fmtClock(selected.drawMin)}</strong> — deadline{' '}
-                      <strong>{fmtClock(selected.drawMin + selected.windowMin)}</strong>
-                    </span>
-                    {selectedHold != null ? (
-                      <span className={`lcc-hold is-${selectedHold.tone}`} style={{alignSelf: 'flex-start'}}>
-                        {selectedHold.text}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <div className="lcc-events" aria-label="Custody events">
-                    {selected.events.map((event, index) => (
-                      <div
-                        key={`${event.stage}-${index}`}
-                        className={`lcc-event${event.exception != null ? ' is-exception' : ''}`}>
-                        <div className="lcc-event-top">
-                          <span className="lcc-event-stage">
-                            {STAGE_META[event.stage].label}
-                          </span>
-                          <span className="lcc-event-time">{fmtClock(event.timeMin)}</span>
-                        </div>
-                        <div className="lcc-event-actor">{event.actor}</div>
-                        {event.note != null ? (
-                          <div className="lcc-event-note">{event.note}</div>
-                        ) : null}
-                        {event.exception != null ? (
-                          <div className="lcc-event-exc" role="alert">
-                            <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />{' '}
-                            {event.exception}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-
-                  {selectedNext != null ? (
-                    <>
-                      <button type="button" className="lcc-action" onClick={recordNext}>
-                        <Icon icon={FlaskConicalIcon} size="sm" color="inherit" />
-                        {STAGE_META[selectedNext].action} · {fmtClock(clockMin)}
-                      </button>
-                      <span className="lcc-action-note">
-                        Recording stamps the event at the lab clock and advances it{' '}
-                        {HANDLING_MIN} minutes — hold timers on every open specimen
-                        re-derive.
-                      </span>
-                    </>
-                  ) : (
-                    <span className="lcc-done">
-                      <Icon icon={FlaskConicalIcon} size="sm" color="inherit" />
-                      Chain complete — accessioned and in the LIS.
-                    </span>
-                  )}
-
-                  {hasException(selected) && !selected.recollect ? (
-                    <button
-                      type="button"
-                      className="lcc-action is-danger"
-                      onClick={requestRecollect}>
-                      <Icon icon={RotateCcwIcon} size="sm" color="inherit" />
-                      Request recollect from {selected.site}
-                    </button>
-                  ) : null}
-                  {selected.recollect ? (
-                    <span className="lcc-action-note">
-                      Recollect requested — original specimen held for pathologist
-                      review.
-                    </span>
-                  ) : null}
-                </aside>
-              ) : null}
-            </div>
+            )}
+            {isSigning && <SignDialog tube={tube} onClose={() => setIsSigning(false)} onSign={sign} />}
           </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={400} padding={0} label="Chosen tube">
+              {detail}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>
   );
 }
-

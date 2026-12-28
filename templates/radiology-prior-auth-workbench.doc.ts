@@ -4,18 +4,18 @@ const template = {
   type: 'page',
   name: 'Radiology Prior Auth Workbench',
   description:
-    'Aperia payer pre-certification workbench for an imaging group: a 300px auth queue with live denial-risk pips beside the selected auth — a derived verdict banner, patient/order banner with a 240-degree denial-risk gauge, a weighted payer-criteria checklist (Locate / Verify / Detach per rule), and a clinical-evidence pane where note passages highlight as candidates and take inline Attach chips alongside a chart-document tray; attaching or verifying evidence re-derives the rule chips, gauge, verdict, queue pips, and header counters from one link map, and Submit is gated on all criteria.',
+    'Workbench for proving to an insurer that a scan is needed. The doctor’s note sits on a sheet of paper beside the insurer’s questions, with measured lines joining marked words to the question they answer. Press Find on an open question, then pick the words or the chart page that prove it; proof that doesn’t fit is kept but flagged. The same links drive the approval odds, the queue marks and the pages in the packet, and missing proof can be asked of the doctor. Lines drop away and the note stacks below the questions on narrower screens.',
   category: 'Healthcare - Radiology Prior Auth Workbench',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Heading',
-    'Text',
-    'Badge',
     'Button',
+    'Heading',
     'Icon',
-    'Tooltip',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'Selector',
   ],
 } satisfies AstryxPageTemplate;
 

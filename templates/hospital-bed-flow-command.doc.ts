@@ -4,9 +4,20 @@ const template = {
   type: 'page',
   name: 'Hospital Bed Flow Command',
   description:
-    'Wardline house-supervisor surface: a four-unit floor grid of state-coded 64px bed tiles (occupied, discharge-pending, cleaning, blocked, available, assigned) with per-unit segmented census bars, beside a 328px pending-admit rail with boarding-age chips and a shift log. Arming an admit highlights compatible beds and dims the rest; assigning re-derives census bars, boarding hours, and availability stats, while isolation, telemetry, or unit mismatches refuse with the exact failing rule. Discharge → EVS clean → available → assign is a fully tappable lifecycle with deterministic fixtures.',
+    'House-supervisor bed board. A step chart sets patients who will need a bed against beds coming free for the next nine hours, and dragging along it redraws the floor at that time. Four units are drawn as rooms either side of a corridor, each room showing full, leaving, cleaning, open or held. Picking a waiting patient fades every room that can’t take them (wrong unit, no monitor, no private room) and lists the ones that fit, soonest first; holding one takes a patient and a bed out of the forecast together. Discharge times, cleaning and closures can all be changed. The detail panel docks under the floor on tablets and phones.',
   category: 'Healthcare - Hospital Bed Flow Command',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Icon'],
+  componentsUsed: [
+    'Button',
+    'Heading',
+    'Icon',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'SegmentedControlItem',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;

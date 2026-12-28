@@ -3,1878 +3,772 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic Compendia fixtures only: a 9-member P&T committee
- *   roster (one member, Dr. Ellison, recused on M-2026-044 for a declared
- *   conflict), a 7-class × 5-placement therapeutic coverage matrix (agent
- *   placements per class: Statins 10, GLP-1 7, SGLT2 4, DOAC 4, Biologic
- *   DMARDs 7, ICS/LABA 6, SSRI/SNRI 8 — 46 tracked agents, row sums stated
- *   per fixture and asserted in the matrix footer), and a 7-motion docket
- *   with pre-recorded votes. Pre-recorded vote cross-check, done by hand:
- *   M-038 4F/1A/1Ab (6), M-039 2F (2), M-040 none (0), M-041 2F/3A/1Ab (6),
- *   M-042 none (0), M-043 2F/0A/1Ab (3), M-044 3F/2A (5, Ellison recused);
- *   totals 13 For + 6 Against + 3 Abstain = 22 recorded ✓. Quorum is 6
- *   recorded ballots (abstentions count toward quorum, not toward the
- *   majority), so at load M-038 sits at quorum-and-passing, M-041 at
- *   quorum-and-failing, and M-044 one ballot short of quorum. No clock
- *   reads, no randomness, no timers, no network assets — appended minute
- *   timestamps derive from a frozen 13:47 session clock advancing a fixed
- *   3 minutes per recorded decision.
- * @output Compendia — P&T Formulary Motion Board: a committee-session
- *   surface for a Pharmacy & Therapeutics quarterly review. Left, the
- *   therapeutic-class coverage matrix (class rows × T1/T2/T3/PA-ST/NC
- *   placement columns) with the selected motion's from→to cells outlined
- *   and ratified deltas ringed in the brand accent, above the running
- *   session minutes. Center, the motion docket: filterable motion cards
- *   carrying tier-movement chips, evidence chips, a stacked For/Against/
- *   Abstain tally bar, and a recorded-ballots dot strip. Right, the vote
- *   recorder for the selected motion: per-member For/Against/Abstain
- *   segmented ballot buttons (toggle to clear; recused rows locked), a
- *   6-segment quorum meter, a full-width tally bar, and the decision gate.
- *   Signature interaction: recording a ballot re-derives the tally bar,
- *   quorum meter, readiness chip, and docket card in the same render;
- *   ratifying a passing motion moves the agent count between the two
- *   matrix cells it names, appends a session-minute entry, bumps the
- *   docket-progress stat, and locks the roster — abstentions visibly fill
- *   quorum without moving the majority needle.
- * @position Page template; emitted by `astryx template pharmacy-formulary-review`
+ * Pharmacy Formulary Review: a committee decides what patients pay for each drug.
  *
- * Frame: a 100dvh root gives Layout height="fill" a definite height.
- *   LayoutHeader carries the Compendia mark, session title, docket-progress
- *   badge, and attendance chip. LayoutContent owns a hand-rolled 3-column
- *   CSS grid (296px matrix rail · minmax(0,1fr) docket · 344px recorder) —
- *   hand-rolled because the responsive contract restacks regions with media
- *   queries that a DS grid's inline styles would defeat. Each column scrolls
- *   independently (overflow-y auto, min-height 0).
+ * Frame: LayoutHeader (mark, which kind of drug) | LayoutContent: one row per drug
+ * with its trial result and cost on shared axes and a four-step tier picker, then
+ * the shelves those picks add up to | LayoutPanel end 360: what the change costs,
+ * anything unfair about it, and the committee's vote around the table.
+ *
+ * Tiers and "try another first" rules are the only inputs. People moving between
+ * drugs, plan spend and the fairness check are worked out from them. Changing the
+ * proposal clears the vote, because people voted on something else.
  *
  * Responsive contract:
- * - Default desktop (the ~1045px inline demo stage, where viewport media
- *   queries never fire): all three columns render side by side — 296 + 344
- *   fixed leaves the docket ~400px, which the card column is designed for
- *   (single-column cards, movement chip wraps under the title). No
- *   breakpoint is needed at the stage width; wider full-screen windows
- *   only widen the docket column.
- * - <=920px: the grid restacks to one scrolling column in reading order —
- *   docket, vote recorder, coverage matrix + minutes — and the page owns
- *   the scroll instead of the columns (subtraction of the side-by-side
- *   arrangement, not a squeeze).
- * - <=560px (390px embed iframe): ballot buttons grow to 44px hit targets,
- *   the header sheds the attendance chip, the matrix table scrolls
- *   horizontally inside its own body, and filter chips grow to 40px and
- *   wrap to extra rows.
+ * - >=1140px: comparison and vote side by side.
+ * - <1140px: the vote moves under the shelves.
+ * - <760px: a row stacks its result, cost and tier; shelves go two by two.
  *
- * Container policy (committee-session archetype): the matrix is a dense
- *   table, the docket is a list of selectable motion cards (cards earn
- *   their keep here — each motion is a self-contained ballot object with
- *   its own tally), the recorder is a panel of 48px roster rows. No
- *   marketing layout, no hero.
+ * Container policy: hairline rows; shelves are drawn as ledges, not cards.
  *
- * Color policy: token-first chrome (var(--color-*), var(--spacing-*)).
- *   ONE quarantined brand accent — Compendia emerald
- *   light-dark(#047857, #34D399): #047857 on #FFFFFF ≈ 5.5:1 (passes 4.5:1
- *   text), #34D399 on ~#1C1C1E ≈ 8.9:1. Ballot state pairs, each with math:
- *   Against light-dark(#B42318, #F97066) ≈ 6.6:1 / 6.1:1; Abstain
- *   light-dark(#B54708, #FDB022) ≈ 5.4:1 / 9.2:1. Tints are the same hues
- *   at ≤0.16 alpha and only ever carry text in the paired solid color.
- *   NEVER the phantom bare color-text token — all text paints from
- *   --color-text-primary / --color-text-secondary.
+ * Color policy: forest green for the brand and the committee's picks. Cost is
+ * ochre, benefit is ink, so the two axes never read as one scale.
  *
- * Density grid (repeated verbatim in the CSS): 56px header · 296px matrix
- *   rail · 344px recorder panel · 36px matrix rows · 48px roster rows ·
- *   40px minute rows · 10px tally bars (8px compact on docket cards) ·
- *   12px quorum segments · 28px ballot buttons (44px under 560px) ·
- *   var(--spacing-3) column gutters · tabular-nums on every count, sum,
- *   and tally figure.
- *
- * Fixture policy: fixed data only. Ballots, decisions, and minutes live in
- *   one state owner; tallies, quorum, readiness, matrix deltas, and docket
- *   progress are all derived from that state in render — nothing is stored
- *   twice, so every surface that shows a number recomputes from the same
- *   ballots. Appended minute clocks step a frozen counter (13:47 + 3min ×
- *   decisions recorded); no clock reads anywhere.
+ * Fixture policy: invented drugs, trials and prices; fixed committee.
  */
 
-import {useMemo, useState} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {useToast} from '@astryxdesign/core/Toast';
-import {
-  CheckIcon,
-  FileTextIcon,
-  GavelIcon,
-  MinusIcon,
-  ScaleIcon,
-  ShieldAlertIcon,
-  XIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Switch} from '@astryxdesign/core/Switch';
+import {Undo2Icon} from 'lucide-react';
 
-const SCOPE = 'tpl-pharmacy-formulary-review';
+// ============= DRUGS =============
 
-// ============= BRAND + STATE COLORS =============
-// THE quarantined Compendia brand accent (emerald). Contrast math:
-// #047857 on #FFFFFF ≈ 5.5:1 (passes 4.5:1 for text at any size);
-// #34D399 on the dark surface (~#1C1C1E) ≈ 8.9:1.
-const ACCENT = 'light-dark(#047857, #34D399)';
-// Wash behind accent-colored text/cells; text on a wash is always the solid
-// ACCENT pair, never a tinted color — rgba washes at ≤0.16 alpha shift the
-// backing luminance by <6%, keeping the pairs above their 4.5:1 floors.
-const ACCENT_TINT =
-  'light-dark(rgba(4, 120, 87, 0.10), rgba(52, 211, 153, 0.14))';
-// Against (opposed ballots): #B42318 on #FFFFFF ≈ 6.6:1;
-// #F97066 on ~#1C1C1E ≈ 6.1:1.
-const AGAINST = 'light-dark(#B42318, #F97066)';
-const AGAINST_TINT =
-  'light-dark(rgba(180, 35, 24, 0.10), rgba(249, 112, 102, 0.14))';
-// Abstain (present, not voting): #B54708 on #FFFFFF ≈ 5.4:1;
-// #FDB022 on ~#1C1C1E ≈ 9.2:1.
-const ABSTAIN = 'light-dark(#B54708, #FDB022)';
-const ABSTAIN_TINT =
-  'light-dark(rgba(181, 71, 8, 0.10), rgba(253, 176, 34, 0.16))';
+type Tier = 1 | 2 | 3 | 4;
+type Form = 'pill' | 'capsule' | 'pen' | 'drip';
 
-// ============= TEMPLATE CSS =============
-// Density grid (verbatim from the header): 56px header · 296px matrix rail ·
-// 344px recorder panel · 36px matrix rows · 48px roster rows · 40px minute
-// rows · 10px tally bars (8px compact on docket cards) · 12px quorum
-// segments · 28px ballot buttons (44px under 560px) · var(--spacing-3)
-// gutters.
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  --pfr-accent: ${ACCENT};
-  --pfr-accent-tint: ${ACCENT_TINT};
-  --pfr-against: ${AGAINST};
-  --pfr-against-tint: ${AGAINST_TINT};
-  --pfr-abstain: ${ABSTAIN};
-  --pfr-abstain-tint: ${ABSTAIN_TINT};
-  color: var(--color-text-primary);
-  font-family: var(--font-family-sans);
-}
-.${SCOPE} *,
-.${SCOPE} *::before,
-.${SCOPE} *::after {
-  box-sizing: border-box;
-}
-.${SCOPE} button {
-  font-family: inherit;
-}
-.${SCOPE} button:focus-visible {
-  outline: 2px solid var(--pfr-accent);
-  outline-offset: 2px;
+interface Drug {
+  id: string;
+  name: string;
+  isGeneric: boolean;
+  form: Form;
+  how: string;
+  /** Trial result with its likely range. */
+  effect: number;
+  low: number;
+  high: number;
+  /** Of 100 people, how many stop because of side effects. */
+  quit: number;
+  /** What the plan pays a year after rebates, dollars. */
+  cost: number;
+  patients: number;
+  tier: Tier;
+  /** Patients must try a tier 1 drug before this one is paid for. */
+  isStepped: boolean;
+  tint: string;
 }
 
-/* ---- header ---- */
-.${SCOPE} .brandLockup {
-  align-items: center;
-  display: flex;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.${SCOPE} .brandMark {
-  flex: none;
-}
-.${SCOPE} .brandMeta {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-.${SCOPE} .headerRow {
-  align-items: center;
-  display: flex;
-  gap: var(--spacing-3);
-  min-height: 56px;
-  min-width: 0;
-  width: 100%;
-}
-.${SCOPE} .headerRight {
-  align-items: center;
-  display: flex;
-  flex: none;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .attendanceChip {
-  align-items: center;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  color: var(--color-text-secondary);
-  display: inline-flex;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  white-space: nowrap;
+interface DrugClass {
+  id: string;
+  name: string;
+  /** What the effect number counts. */
+  measure: string;
+  ticks: number[];
+  drugs: Drug[];
 }
 
-/* ---- 3-column session frame ----
-   Hand-rolled grid: the <=920px restack below needs media queries that a
-   DS grid's inline styles would defeat. 296px rail + 344px recorder leaves
-   ~400px for the docket at the ~1045px demo stage. */
-.${SCOPE} .frame {
-  display: grid;
-  grid-template-columns: 296px minmax(0, 1fr) 344px;
-  height: 100%;
-  min-height: 0;
-}
-.${SCOPE} .pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow-y: auto;
-}
-.${SCOPE} .paneMatrix {
-  border-right: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .paneRecorder {
-  border-left: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .paneSection {
-  flex: none;
-  padding: var(--spacing-3);
-}
-.${SCOPE} .paneSection + .paneSection {
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .sectionLabel {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  margin: 0 0 var(--spacing-2);
-  text-transform: uppercase;
-}
+const CLASSES: DrugClass[] = [
+  {
+    id: 'migraine',
+    name: 'Migraine prevention',
+    measure: 'Migraine days avoided a month',
+    ticks: [0, 1, 2, 3],
+    drugs: [
+      {id: 'topralin', name: 'Topralin', isGeneric: true, form: 'pill', how: 'Daily pill', effect: 1.2, low: 0.7, high: 1.7, quit: 19, cost: 120, patients: 1840, tier: 1, isStepped: false, tint: 'var(--pill-1)'},
+      {id: 'betanol', name: 'Betanol', isGeneric: true, form: 'pill', how: 'Daily pill', effect: 1.1, low: 0.5, high: 1.6, quit: 8, cost: 90, patients: 1420, tier: 1, isStepped: false, tint: 'var(--pill-2)'},
+      {id: 'quilepant', name: 'Quilepant', isGeneric: false, form: 'capsule', how: 'Daily capsule', effect: 1.7, low: 1.3, high: 2.1, quit: 5, cost: 7900, patients: 380, tier: 2, isStepped: false, tint: 'var(--pill-3)'},
+      {id: 'zelmorix', name: 'Zelmorix', isGeneric: false, form: 'pen', how: 'Monthly pen', effect: 1.9, low: 1.5, high: 2.3, quit: 3, cost: 5200, patients: 610, tier: 3, isStepped: true, tint: 'var(--pill-4)'},
+      {id: 'neurotol', name: 'Neurotol', isGeneric: false, form: 'drip', how: 'Every 3 months', effect: 1.6, low: 0.9, high: 2.2, quit: 4, cost: 3100, patients: 290, tier: 3, isStepped: true, tint: 'var(--pill-5)'},
+      {id: 'avenzo', name: 'Avenzo', isGeneric: false, form: 'pen', how: 'Monthly pen', effect: 2.1, low: 1.7, high: 2.5, quit: 3, cost: 4300, patients: 240, tier: 4, isStepped: true, tint: 'var(--pill-6)'},
+    ],
+  },
+  {
+    id: 'cholesterol',
+    name: 'High cholesterol',
+    measure: 'Drop in bad cholesterol, percent',
+    ticks: [0, 20, 40, 60],
+    drugs: [
+      {id: 'atorvil', name: 'Atorvil', isGeneric: true, form: 'pill', how: 'Daily pill', effect: 43, low: 40, high: 46, quit: 5, cost: 45, patients: 9200, tier: 1, isStepped: false, tint: 'var(--pill-2)'},
+      {id: 'rosuvel', name: 'Rosuvel', isGeneric: true, form: 'pill', how: 'Daily pill', effect: 48, low: 45, high: 51, quit: 5, cost: 60, patients: 6100, tier: 1, isStepped: false, tint: 'var(--pill-1)'},
+      {id: 'ezetol', name: 'Ezetol', isGeneric: true, form: 'pill', how: 'Daily pill', effect: 18, low: 15, high: 21, quit: 4, cost: 85, patients: 2400, tier: 2, isStepped: false, tint: 'var(--pill-3)'},
+      {id: 'bempado', name: 'Bempado', isGeneric: false, form: 'capsule', how: 'Daily capsule', effect: 21, low: 17, high: 25, quit: 9, cost: 4600, patients: 310, tier: 3, isStepped: true, tint: 'var(--pill-5)'},
+      {id: 'evolar', name: 'Evolar', isGeneric: false, form: 'pen', how: 'Twice-monthly pen', effect: 59, low: 55, high: 63, quit: 2, cost: 5400, patients: 480, tier: 3, isStepped: true, tint: 'var(--pill-4)'},
+    ],
+  },
+  {
+    id: 'psoriasis',
+    name: 'Psoriasis',
+    measure: 'People with clear skin, of 100',
+    ticks: [0, 20, 40, 60],
+    drugs: [
+      {id: 'metholex', name: 'Metholex', isGeneric: true, form: 'pill', how: 'Weekly pill', effect: 18, low: 13, high: 24, quit: 12, cost: 160, patients: 880, tier: 1, isStepped: false, tint: 'var(--pill-1)'},
+      {id: 'apremor', name: 'Apremor', isGeneric: false, form: 'pill', how: 'Twice-daily pill', effect: 20, low: 15, high: 26, quit: 7, cost: 14200, patients: 260, tier: 2, isStepped: false, tint: 'var(--pill-5)'},
+      {id: 'adalira', name: 'Adalira', isGeneric: true, form: 'pen', how: 'Twice-monthly pen', effect: 37, low: 31, high: 43, quit: 4, cost: 6900, patients: 540, tier: 2, isStepped: true, tint: 'var(--pill-2)'},
+      {id: 'secuvia', name: 'Secuvia', isGeneric: false, form: 'pen', how: 'Monthly pen', effect: 49, low: 43, high: 55, quit: 3, cost: 21800, patients: 330, tier: 3, isStepped: true, tint: 'var(--pill-4)'},
+      {id: 'guselmo', name: 'Guselmo', isGeneric: false, form: 'pen', how: 'Every 2 months', effect: 54, low: 48, high: 60, quit: 2, cost: 19600, patients: 210, tier: 4, isStepped: true, tint: 'var(--pill-6)'},
+    ],
+  },
+];
 
-/* ---- coverage matrix: 36px rows ---- */
-.${SCOPE} .matrixScroll {
-  overflow-x: auto;
-}
-.${SCOPE} .matrix {
-  border-collapse: collapse;
-  min-width: 264px;
-  width: 100%;
-}
-.${SCOPE} .matrix th,
-.${SCOPE} .matrix td {
-  border-bottom: var(--border-width) solid var(--color-border);
-  font-size: 12px;
-  height: 36px;
-  padding: 0 4px;
-}
-.${SCOPE} .matrix thead th {
-  color: var(--color-text-secondary);
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-align: center;
-  text-transform: uppercase;
-}
-.${SCOPE} .matrix thead th.clsHead {
-  text-align: left;
-}
-.${SCOPE} .matrix .clsName {
-  color: var(--color-text-primary);
-  font-weight: 550;
-  max-width: 122px;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .matrix tr.clsActive .clsName {
-  color: var(--pfr-accent);
-}
-.${SCOPE} .matrix tr.clsActive td {
-  background: var(--pfr-accent-tint);
-}
-.${SCOPE} .matrix td.cell {
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-.${SCOPE} .matrix td.cell .cellPill {
-  border: var(--border-width) solid transparent;
-  border-radius: 6px;
-  display: inline-block;
-  line-height: 22px;
-  min-width: 24px;
-  padding: 0 2px;
-}
-/* Selected motion's movement: dashed FROM cell, solid TO cell. */
-.${SCOPE} .matrix td.cellFrom .cellPill {
-  border-color: var(--pfr-accent);
-  border-style: dashed;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .matrix td.cellTo .cellPill {
-  border-color: var(--pfr-accent);
-  color: var(--color-text-primary);
-}
-/* Cells already moved by a ratified motion this session. */
-.${SCOPE} .matrix td.cellChanged .cellPill {
-  background: var(--pfr-accent-tint);
-  color: var(--pfr-accent);
-  font-weight: 650;
-}
-.${SCOPE} .matrix tfoot td,
-.${SCOPE} .matrix tfoot th {
-  border-bottom: none;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  height: 32px;
-  text-align: center;
-}
-.${SCOPE} .matrix tfoot th {
-  text-align: left;
-}
-.${SCOPE} .matrixLegend {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  line-height: 1.5;
-  margin: var(--spacing-2) 0 0;
-}
-.${SCOPE} .matrixLegend b {
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
+const TIERS: {tier: Tier; pays: number; pull: number}[] = [
+  // Pull: how much a tier draws people towards the drugs on it.
+  {tier: 1, pays: 5, pull: 1.35},
+  {tier: 2, pays: 30, pull: 1},
+  {tier: 3, pays: 65, pull: 0.66},
+  {tier: 4, pays: 150, pull: 0.38},
+];
 
-/* ---- session minutes: 40px rows ---- */
-.${SCOPE} .minutes {
-  display: grid;
-  gap: 0;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.${SCOPE} .minuteRow {
-  align-items: baseline;
-  display: grid;
-  gap: var(--spacing-2);
-  grid-template-columns: 40px minmax(0, 1fr);
-  min-height: 40px;
-  padding: var(--spacing-1) 0;
-}
-.${SCOPE} .minuteRow + .minuteRow {
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .minuteClock {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .minuteText {
-  color: var(--color-text-primary);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.${SCOPE} .minuteRow.minuteNew .minuteText {
-  color: var(--pfr-accent);
-}
+const STEP_PULL = 0.7;
 
-/* ---- docket column ---- */
-.${SCOPE} .docketHead {
-  background: var(--color-background);
-  border-bottom: var(--border-width) solid var(--color-border);
-  padding: var(--spacing-3);
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-.${SCOPE} .filterRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-1);
-  margin-top: var(--spacing-2);
-}
-.${SCOPE} .filterChip {
-  align-items: center;
-  background: transparent;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 10px;
-}
-.${SCOPE} .filterChip[aria-pressed="true"] {
-  background: var(--pfr-accent-tint);
-  border-color: var(--pfr-accent);
-  color: var(--pfr-accent);
-  font-weight: 600;
-}
-.${SCOPE} .docketBody {
-  display: grid;
-  gap: var(--spacing-2);
-  padding: var(--spacing-3);
-}
-.${SCOPE} .docketEmpty {
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: 10px;
-  color: var(--color-text-secondary);
-  font-size: 12.5px;
-  line-height: 1.5;
-  padding: var(--spacing-5) var(--spacing-3);
-  text-align: center;
-}
-
-/* ---- motion cards ---- */
-.${SCOPE} .motionCard {
-  background: transparent;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  color: inherit;
-  cursor: pointer;
-  display: grid;
-  gap: var(--spacing-2);
-  padding: var(--spacing-3);
-  text-align: left;
-  width: 100%;
-}
-.${SCOPE} .motionCard[aria-pressed="true"] {
-  border-color: var(--pfr-accent);
-  box-shadow: inset 3px 0 0 var(--pfr-accent);
-}
-.${SCOPE} .motionTop {
-  align-items: center;
-  display: flex;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .motionId {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.${SCOPE} .spring {
-  flex: 1;
-}
-.${SCOPE} .motionTitle {
-  font-size: 13.5px;
-  font-weight: 620;
-  line-height: 1.35;
-  margin: 0;
-}
-.${SCOPE} .motionMetaRow {
-  align-items: center;
-  color: var(--color-text-secondary);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .moveChip {
-  align-items: center;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 6px;
-  display: inline-flex;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  gap: 4px;
-  height: 20px;
-  padding: 0 6px;
-  white-space: nowrap;
-}
-.${SCOPE} .moveChip .moveTo {
-  color: var(--pfr-accent);
-}
-.${SCOPE} .evidenceRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-1);
-}
-.${SCOPE} .evidenceChip {
-  align-items: center;
-  background: var(--color-background-muted);
-  border-radius: 5px;
-  color: var(--color-text-secondary);
-  display: inline-flex;
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  gap: 4px;
-  height: 20px;
-  padding: 0 6px;
-  white-space: nowrap;
-}
-.${SCOPE} .motionFoot {
-  align-items: center;
-  display: flex;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .ballotDots {
-  display: inline-flex;
-  flex: none;
-  gap: 3px;
-}
-.${SCOPE} .ballotDot {
-  background: var(--color-background-muted);
-  border-radius: 999px;
-  height: 6px;
-  width: 6px;
-}
-.${SCOPE} .ballotDot.dotFilled {
-  background: var(--pfr-accent);
-}
-.${SCOPE} .ballotCount {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* ---- tally bar: 10px track ---- */
-.${SCOPE} .tallyBar {
-  background: var(--color-background-muted);
-  border-radius: 999px;
-  display: flex;
-  height: 10px;
-  overflow: hidden;
-  width: 100%;
-}
-.${SCOPE} .tallyBar.tallyCompact {
-  height: 8px;
-}
-.${SCOPE} .tallySeg {
-  height: 100%;
-  transition: width 220ms ease;
-}
-.${SCOPE} .tallySeg.segFor {
-  background: var(--pfr-accent);
-}
-.${SCOPE} .tallySeg.segAgainst {
-  background: var(--pfr-against);
-}
-.${SCOPE} .tallySeg.segAbstain {
-  background: var(--pfr-abstain);
-}
-.${SCOPE} .tallyLegend {
-  color: var(--color-text-secondary);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .tallyLegend .lgFor {
-  color: var(--pfr-accent);
-  font-weight: 600;
-}
-.${SCOPE} .tallyLegend .lgAgainst {
-  color: var(--pfr-against);
-  font-weight: 600;
-}
-.${SCOPE} .tallyLegend .lgAbstain {
-  color: var(--pfr-abstain);
-  font-weight: 600;
-}
-
-/* ---- readiness chips ---- */
-.${SCOPE} .stateChip {
-  align-items: center;
-  border-radius: 999px;
-  display: inline-flex;
-  flex: none;
-  font-size: 10.5px;
-  font-weight: 650;
-  gap: 4px;
-  height: 20px;
-  letter-spacing: 0.02em;
-  padding: 0 8px;
-  white-space: nowrap;
-}
-.${SCOPE} .stateChip.stCollecting {
-  background: var(--color-background-muted);
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .stateChip.stPassing {
-  background: var(--pfr-accent-tint);
-  color: var(--pfr-accent);
-}
-.${SCOPE} .stateChip.stFailing {
-  background: var(--pfr-against-tint);
-  color: var(--pfr-against);
-}
-.${SCOPE} .stateChip.stRatified {
-  background: var(--pfr-accent);
-  /* On-accent text: #FFFFFF on #047857 ≈ 5.5:1 (light); #06251B on
-     #34D399 ≈ 8:1 (dark) — white on #34D399 would fail at ~1.9:1. */
-  color: light-dark(#FFFFFF, #06251B);
-}
-.${SCOPE} .stateChip.stFailed {
-  background: var(--pfr-against);
-  /* #FFFFFF on #B42318 ≈ 6.6:1 (light); #2A0A08 on #F97066 ≈ 5.6:1 (dark). */
-  color: light-dark(#FFFFFF, #2A0A08);
-}
-
-/* ---- vote recorder ---- */
-.${SCOPE} .recorderHead {
-  display: grid;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .recorderTitle {
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.35;
-  margin: 0;
-}
-.${SCOPE} .recorderRationale {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-  margin: 0;
-}
-.${SCOPE} .recorderRationale b {
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-.${SCOPE} .tallyStack {
-  display: grid;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .quorumMeter {
-  display: grid;
-  gap: 6px;
-}
-.${SCOPE} .quorumTrack {
-  display: flex;
-  gap: 4px;
-}
-.${SCOPE} .quorumSeg {
-  background: var(--color-background-muted);
-  border-radius: 3px;
-  flex: 1;
-  height: 12px;
-  transition: background-color 180ms ease;
-}
-.${SCOPE} .quorumSeg.qFilled {
-  background: var(--pfr-accent);
-}
-.${SCOPE} .quorumSeg.qOverflow {
-  background: var(--pfr-accent);
-  flex: none;
-  opacity: 0.45;
-  width: 18px;
-}
-.${SCOPE} .quorumLabel {
-  color: var(--color-text-secondary);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .quorumLabel.qMet {
-  color: var(--pfr-accent);
-  font-weight: 600;
-}
-
-/* ---- roster: 48px rows, 28px ballot buttons ---- */
-.${SCOPE} .roster {
-  display: grid;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.${SCOPE} .rosterRow {
-  align-items: center;
-  display: grid;
-  gap: var(--spacing-2);
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  min-height: 48px;
-  padding: var(--spacing-1) 0;
-}
-.${SCOPE} .rosterRow + .rosterRow {
-  border-top: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .memberAvatar {
-  align-items: center;
-  background: var(--color-background-muted);
-  border-radius: 999px;
-  color: var(--color-text-secondary);
-  display: inline-flex;
-  font-size: 10px;
-  font-weight: 650;
-  height: 28px;
-  justify-content: center;
-  letter-spacing: 0.02em;
-  width: 28px;
-}
-.${SCOPE} .memberMeta {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-.${SCOPE} .memberName {
-  font-size: 12.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .memberRole {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .memberRecused {
-  color: var(--pfr-abstain);
-  font-size: 11px;
-  font-weight: 600;
-}
-.${SCOPE} .ballotGroup {
-  display: inline-flex;
-  gap: 4px;
-}
-.${SCOPE} .ballotBtn {
-  align-items: center;
-  background: transparent;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 7px;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  height: 28px;
-  justify-content: center;
-  padding: 0;
-  width: 32px;
-}
-.${SCOPE} .ballotBtn:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-.${SCOPE} .ballotBtn.bFor[aria-pressed="true"] {
-  background: var(--pfr-accent-tint);
-  border-color: var(--pfr-accent);
-  color: var(--pfr-accent);
-}
-.${SCOPE} .ballotBtn.bAgainst[aria-pressed="true"] {
-  background: var(--pfr-against-tint);
-  border-color: var(--pfr-against);
-  color: var(--pfr-against);
-}
-.${SCOPE} .ballotBtn.bAbstain[aria-pressed="true"] {
-  background: var(--pfr-abstain-tint);
-  border-color: var(--pfr-abstain);
-  color: var(--pfr-abstain);
-}
-
-/* ---- decision gate ---- */
-.${SCOPE} .gate {
-  display: grid;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .gateBtn {
-  align-items: center;
-  border: var(--border-width) solid transparent;
-  border-radius: 8px;
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 12.5px;
-  font-weight: 650;
-  gap: var(--spacing-2);
-  justify-content: center;
-  min-height: 40px;
-  padding: 0 var(--spacing-3);
-  width: 100%;
-}
-.${SCOPE} .gateBtn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.${SCOPE} .gateBtn.gatePrimary {
-  background: var(--pfr-accent);
-  /* On-accent text math is at .stateChip.stRatified above. */
-  color: light-dark(#FFFFFF, #06251B);
-}
-.${SCOPE} .gateBtn.gateDanger {
-  background: transparent;
-  border-color: var(--pfr-against);
-  color: var(--pfr-against);
-}
-.${SCOPE} .gateHint {
-  color: var(--color-text-secondary);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.${SCOPE} .decidedBanner {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  display: grid;
-  gap: 4px;
-  padding: var(--spacing-2) var(--spacing-3);
-}
-.${SCOPE} .decidedBanner.dbRatified {
-  background: var(--pfr-accent-tint);
-  border-color: var(--pfr-accent);
-}
-.${SCOPE} .decidedBanner.dbFailed {
-  background: var(--pfr-against-tint);
-  border-color: var(--pfr-against);
-}
-.${SCOPE} .decidedTitle {
-  font-size: 12.5px;
-  font-weight: 650;
-}
-.${SCOPE} .dbRatified .decidedTitle {
-  color: var(--pfr-accent);
-}
-.${SCOPE} .dbFailed .decidedTitle {
-  color: var(--pfr-against);
-}
-.${SCOPE} .decidedMeta {
-  color: var(--color-text-secondary);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-}
-
-.${SCOPE} .visuallyHidden {
-  clip-path: inset(50%);
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  padding: 0;
-  position: absolute;
-  white-space: nowrap;
-  width: 1px;
-}
-
-/* ---- responsive: restack under 920px (subtraction, not squeeze) ---- */
-@media (max-width: 920px) {
-  .${SCOPE} .frame {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .${SCOPE} .pane {
-    overflow-y: visible;
-  }
-  .${SCOPE} .paneMatrix {
-    border-right: none;
-    border-top: var(--border-width) solid var(--color-border);
-    order: 3;
-  }
-  .${SCOPE} .paneDocket {
-    order: 1;
-  }
-  .${SCOPE} .paneRecorder {
-    border-left: none;
-    border-top: var(--border-width) solid var(--color-border);
-    order: 2;
-  }
-  .${SCOPE} .docketHead {
-    position: static;
-  }
-}
-
-/* ---- 390px embed: 44px hit targets, header sheds the attendance chip ---- */
-@media (max-width: 560px) {
-  .${SCOPE} .attendanceChip {
-    display: none;
-  }
-  .${SCOPE} .ballotBtn {
-    height: 44px;
-    width: 40px;
-  }
-  .${SCOPE} .rosterRow {
-    min-height: 56px;
-  }
-  .${SCOPE} .filterChip {
-    min-height: 40px;
-  }
-  .${SCOPE} .motionCard {
-    padding: var(--spacing-3) var(--spacing-2);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .tallySeg,
-  .${SCOPE} .quorumSeg {
-    transition: none;
-  }
-}
-`;
-
-// ============= DOMAIN MODEL =============
-
-type Ballot = 'for' | 'against' | 'abstain';
-type PlacementId = 't1' | 't2' | 't3' | 'pa' | 'nc';
-type Decision = 'ratified' | 'failed';
+type Vote = 'yes' | 'no';
 
 interface Member {
   id: string;
   name: string;
-  initials: string;
   role: string;
+  /** Sits out this class because of a tie to one of its makers. */
+  isOut?: string;
 }
 
-interface TherapeuticClass {
-  id: string;
-  name: string;
-  /** Agent placements at session open; row sum = agents tracked. */
-  base: Record<PlacementId, number>;
-}
-
-interface Motion {
-  id: string;
-  title: string;
-  classId: string;
-  /** Placement movement applied to the matrix on ratification. */
-  from: PlacementId;
-  to: PlacementId;
-  requestedBy: string;
-  rationale: string;
-  evidence: string[];
-  /** Members barred from this ballot (declared conflicts). */
-  recused: string[];
-}
-
-const QUORUM = 6;
-
-const PLACEMENTS: Array<{id: PlacementId; label: string}> = [
-  {id: 't1', label: 'T1'},
-  {id: 't2', label: 'T2'},
-  {id: 't3', label: 'T3'},
-  {id: 'pa', label: 'PA/ST'},
-  {id: 'nc', label: 'NC'},
-];
-
-const PLACEMENT_LABEL: Record<PlacementId, string> = {
-  t1: 'Tier 1 (generic)',
-  t2: 'Tier 2 (preferred)',
-  t3: 'Tier 3 (non-preferred)',
-  pa: 'PA / step therapy',
-  nc: 'Not covered',
-};
-
-// 9 voting members; the surface persona is the recording secretary.
 const MEMBERS: Member[] = [
-  {id: 'raghavan', name: 'Dr. Priya Raghavan', initials: 'PR', role: 'Chair · Clinical Pharmacy'},
-  {id: 'osei', name: 'Dr. Samuel Osei', initials: 'SO', role: 'Infectious Diseases'},
-  {id: 'vasquez', name: 'Dr. Elena Vasquez', initials: 'EV', role: 'Cardiology'},
-  {id: 'chen', name: 'Dr. Marcus Chen', initials: 'MC', role: 'Endocrinology'},
-  {id: 'weiss', name: 'Dr. Hannah Weiss', initials: 'HW', role: 'Psychiatry'},
-  {id: 'okafor', name: 'Teresa Okafor, RN', initials: 'TO', role: 'Nursing Practice Council'},
-  {id: 'lindqvist', name: 'David Lindqvist, PharmD', initials: 'DL', role: 'Drug Information Service'},
-  {id: 'njoroge', name: 'Grace Njoroge', initials: 'GN', role: 'Pharmacy Benefits & Finance'},
-  {id: 'ellison', name: 'Dr. Robert Ellison', initials: 'RE', role: 'Quality & Patient Safety'},
+  {id: 'm1', name: 'Hana Park', role: 'Family doctor'},
+  {id: 'm2', name: 'Luis Ortega', role: 'Nerve doctor'},
+  {id: 'm3', name: 'Joy Adeyemi', role: 'Pharmacist'},
+  {id: 'm4', name: 'Per Lund', role: 'Pharmacist', isOut: 'migraine'},
+  {id: 'm5', name: 'Rita Bose', role: 'Chair'},
+  {id: 'm6', name: 'Cal Whitman', role: 'Budget'},
+  {id: 'm7', name: 'Nadia Faris', role: 'Nurse'},
+  {id: 'm8', name: 'Ed Molina', role: 'Patient member'},
+  {id: 'm9', name: 'Tove Dahl', role: 'Ethics'},
 ];
 
-// Coverage matrix at session open. Row sums (agents tracked): Statins 10,
-// GLP-1 7, SGLT2 4, DOAC 4, DMARD 7, ICS/LABA 6, SSRI/SNRI 8 = 46 agents.
-const CLASSES: TherapeuticClass[] = [
-  {
-    id: 'cls-statin',
-    name: 'Statins & lipid agents',
-    base: {t1: 5, t2: 2, t3: 1, pa: 1, nc: 1}, // = 10
-  },
-  {
-    id: 'cls-glp1',
-    name: 'GLP-1 receptor agonists',
-    base: {t1: 0, t2: 2, t3: 2, pa: 1, nc: 2}, // = 7
-  },
-  {
-    id: 'cls-sglt2',
-    name: 'SGLT2 inhibitors',
-    base: {t1: 0, t2: 2, t3: 1, pa: 0, nc: 1}, // = 4
-  },
-  {
-    id: 'cls-doac',
-    name: 'Direct oral anticoagulants',
-    base: {t1: 0, t2: 2, t3: 1, pa: 0, nc: 1}, // = 4
-  },
-  {
-    id: 'cls-dmard',
-    name: 'Biologic DMARDs',
-    base: {t1: 0, t2: 1, t3: 2, pa: 3, nc: 1}, // = 7
-  },
-  {
-    id: 'cls-ics',
-    name: 'Inhaled corticosteroids / LABA',
-    base: {t1: 2, t2: 2, t3: 1, pa: 0, nc: 1}, // = 6
-  },
-  {
-    id: 'cls-ssri',
-    name: 'SSRIs & SNRIs',
-    base: {t1: 6, t2: 2, t3: 0, pa: 0, nc: 0}, // = 8
-  },
-];
+const NEEDED = 5;
 
-// The Q3 docket. "Add" motions move an agent out of the NC column, so every
-// class's tracked-agent total is invariant across the session (footer row
-// always sums to 46).
-const MOTIONS: Motion[] = [
-  {
-    id: 'M-2026-038',
-    // Stress fixture: longest title on the docket — exercises two-line
-    // wrapping on the ~400px docket column and the recorder header.
-    title:
-      'Add tirzepatide (Zepbound) 2.5–15 mg pen to Tier 3 with prior authorization and BMI ≥ 30 documentation',
-    classId: 'cls-glp1',
-    from: 'nc',
-    to: 'pa',
-    requestedBy: 'Endocrinology service line',
-    rationale:
-      'SURMOUNT-4 sustained −25.3% mean body weight at 88 weeks. Budget impact is the docket’s largest; PA criteria mirror the semaglutide policy to prevent dual-agent overlap.',
-    evidence: ['Monograph 18 pp', 'Budget impact $1.42M/yr', 'Forecast 640 members'],
-    recused: [],
-  },
-  {
-    id: 'M-2026-039',
-    title: 'Move rosuvastatin 40 mg to Tier 1 at generic parity',
-    classId: 'cls-statin',
-    from: 't2',
-    to: 't1',
-    requestedBy: 'Pharmacy Benefits & Finance',
-    rationale:
-      'Generic price is now within 4% of atorvastatin; parity removes a step-down prior-notification burden on 2,118 current utilizers.',
-    evidence: ['Cost delta −$0.11/day', 'Utilization 2,118 members'],
-    recused: [],
-  },
-  {
-    id: 'M-2026-040',
-    title: 'Add edoxaban (Savaysa) to Tier 3 non-preferred',
-    classId: 'cls-doac',
-    from: 'nc',
-    to: 't3',
-    requestedBy: 'Anticoagulation stewardship',
-    rationale:
-      'Closes the renal-dosing gap for CrCl 15–50 mL/min where apixaban interactions preclude use; expected volume is under 40 members.',
-    evidence: ['Monograph 11 pp', 'Forecast 38 members'],
-    recused: [],
-  },
-  {
-    id: 'M-2026-041',
-    title: 'Require adalimumab-adaz step before ustekinumab in new starts',
-    classId: 'cls-dmard',
-    from: 't3',
-    to: 'pa',
-    requestedBy: 'Specialty pharmacy program',
-    rationale:
-      'The biosimilar step saves $31,800 per naive start, but rheumatology cites a 14-week median delay to effective therapy in the crossover cohort. Committee opinion is split.',
-    evidence: ['Budget impact −$860K/yr', 'Crossover cohort n=212', 'Rheumatology dissent memo'],
-    recused: [],
-  },
-  {
-    id: 'M-2026-042',
-    title: 'Move fluticasone/salmeterol DPI (Wixela) to Tier 1',
-    classId: 'cls-ics',
-    from: 't2',
-    to: 't1',
-    requestedBy: 'Population health — asthma registry',
-    rationale:
-      'Registry adherence rises 9 points when maintenance inhalers carry a $0 generic copay; device technique is interchangeable with the brand DPI.',
-    evidence: ['Adherence +9.2 pts', 'Cost delta −$14.60/mo'],
-    recused: [],
-  },
-  {
-    id: 'M-2026-043',
-    title: 'Move vilazodone (Viibryd) to Tier 3 non-preferred',
-    classId: 'cls-ssri',
-    from: 't2',
-    to: 't3',
-    requestedBy: 'Drug Information Service',
-    rationale:
-      'No comparative-efficacy advantage over six Tier 1 generics in the 2026 class review; 94% of new starts show no prior generic trial.',
-    evidence: ['Class review 22 pp', 'New starts 117/qtr'],
-    recused: [],
-  },
-  {
-    id: 'M-2026-044',
-    title: 'Add bexagliflozin (Brenzavvy) to Tier 2 preferred',
-    classId: 'cls-sglt2',
-    from: 'nc',
-    to: 't2',
-    requestedBy: 'Pharmacy Benefits & Finance',
-    rationale:
-      'Acquisition cost is 71% below the preferred SGLT2 pair. Dr. Ellison is recused: declared advisory-board honoraria from the manufacturer (Feb 2026 COI filing).',
-    evidence: ['Cost delta −71%', 'Monograph 9 pp', 'COI filing on record'],
-    recused: ['ellison'],
-  },
-];
+// ============= WORKING IT OUT =============
 
-// Pre-recorded ballots at session open (see @input cross-check: 13 For,
-// 6 Against, 3 Abstain — 22 recorded across the docket).
-const INITIAL_BALLOTS: Record<string, Record<string, Ballot>> = {
-  'M-2026-038': {
-    raghavan: 'for',
-    osei: 'for',
-    vasquez: 'against',
-    chen: 'for',
-    okafor: 'for',
-    lindqvist: 'abstain',
-  },
-  'M-2026-039': {chen: 'for', njoroge: 'for'},
-  'M-2026-040': {},
-  'M-2026-041': {
-    raghavan: 'against',
-    osei: 'for',
-    vasquez: 'against',
-    weiss: 'against',
-    lindqvist: 'for',
-    ellison: 'abstain',
-  },
-  'M-2026-042': {},
-  'M-2026-043': {weiss: 'for', okafor: 'abstain', njoroge: 'for'},
-  'M-2026-044': {
-    raghavan: 'for',
-    chen: 'for',
-    njoroge: 'for',
-    vasquez: 'against',
-    osei: 'against',
-  },
-};
+interface Pick {
+  tier: Tier;
+  isStepped: boolean;
+}
 
-interface MinuteEntry {
-  clock: string;
+type Picks = Record<string, Pick>;
+
+function picksOf(one: DrugClass): Picks {
+  return Object.fromEntries(one.drugs.map(drug => [drug.id, {tier: drug.tier, isStepped: drug.isStepped}]));
+}
+
+function pull(pick: Pick): number {
+  return TIERS[pick.tier - 1].pull * (pick.isStepped ? STEP_PULL : 1);
+}
+
+/** People on each drug once the new tiers have had a year to act. */
+function peopleOn(group: DrugClass, picks: Picks): Record<string, number> {
+  const raw = group.drugs.map(drug => (drug.patients * pull(picks[drug.id])) / pull(drug));
+  const total = group.drugs.reduce((sum, drug) => sum + drug.patients, 0);
+  const scale = total / raw.reduce((sum, value) => sum + value, 0);
+  return Object.fromEntries(group.drugs.map((drug, i) => [drug.id, Math.round(raw[i] * scale)]));
+}
+
+function spendOf(group: DrugClass, people: Record<string, number>): number {
+  return group.drugs.reduce((sum, drug) => sum + people[drug.id] * drug.cost, 0);
+}
+
+interface Problem {
   text: string;
-  isNew?: boolean;
+  isBlocking: boolean;
+  drugs: string[];
 }
 
-// Fixed pre-session minutes; appended entries advance a frozen counter.
-const SEED_MINUTES: MinuteEntry[] = [
-  {
-    clock: '13:32',
-    text: 'Session opened. 9 of 9 voting members present; quorum threshold set at 6 ballots.',
-  },
-  {
-    clock: '13:38',
-    text: 'Consent agenda ratified — M-2026-037, annual insulin biosimilar interchange list renewal.',
-  },
-  {
-    clock: '13:44',
-    text: 'Dr. Ellison’s conflict declaration on M-2026-044 read into the record; recusal accepted.',
-  },
-];
-
-const MINUTE_START = 13 * 60 + 47; // 13:47 frozen session clock
-const MINUTE_STEP = 3; // minutes advanced per recorded decision
-
-function minuteClock(decisionIndex: number): string {
-  const total = MINUTE_START + decisionIndex * MINUTE_STEP;
-  const hh = String(Math.floor(total / 60)).padStart(2, '0');
-  const mm = String(total % 60).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-// ============= DERIVATION HELPERS =============
-
-interface Tally {
-  forCount: number;
-  againstCount: number;
-  abstainCount: number;
-  recorded: number;
-  eligible: number;
-  quorumMet: boolean;
-  carries: boolean;
-}
-
-function tallyOf(motion: Motion, ballots: Record<string, Ballot>): Tally {
-  let forCount = 0;
-  let againstCount = 0;
-  let abstainCount = 0;
-  for (const member of MEMBERS) {
-    if (motion.recused.includes(member.id)) {
-      continue;
-    }
-    const ballot = ballots[member.id];
-    if (ballot === 'for') {
-      forCount += 1;
-    } else if (ballot === 'against') {
-      againstCount += 1;
-    } else if (ballot === 'abstain') {
-      abstainCount += 1;
-    }
+function problemsOf(group: DrugClass, picks: Picks): Problem[] {
+  const found: Problem[] = [];
+  const hasFirst = group.drugs.some(drug => picks[drug.id].tier === 1);
+  if (!hasFirst && group.drugs.some(drug => picks[drug.id].isStepped)) {
+    found.push({text: 'Some patients must try a tier 1 drug first, but there isn’t one.', isBlocking: true, drugs: []});
   }
-  const recorded = forCount + againstCount + abstainCount;
-  const quorumMet = recorded >= QUORUM;
-  return {
-    forCount,
-    againstCount,
-    abstainCount,
-    recorded,
-    eligible: MEMBERS.length - motion.recused.length,
-    quorumMet,
-    // Carries on a simple majority of For over Against; abstentions fill
-    // quorum but never move the majority needle.
-    carries: quorumMet && forCount > againstCount,
-  };
-}
-
-type Readiness = 'collecting' | 'passing' | 'failing';
-
-function readinessOf(tally: Tally): Readiness {
-  if (!tally.quorumMet) {
-    return 'collecting';
+  for (const drug of group.drugs) {
+    const better = group.drugs.find(other => other.effect >= drug.effect && other.cost < drug.cost * 0.85 && picks[other.id].tier > picks[drug.id].tier);
+    if (better) found.push({text: `${drug.name} costs more than ${better.name} and works no better, yet patients pay less for it.`, isBlocking: false, drugs: [drug.id, better.id]});
   }
-  return tally.carries ? 'passing' : 'failing';
+  return found;
 }
 
-function classOf(classId: string): TherapeuticClass {
-  return CLASSES.find(cls => cls.id === classId) ?? CLASSES[0];
+// ============= WORDS =============
+
+function money(value: number): string {
+  if (value >= 1000000) return `$${(value / 1000000).toFixed(2)}M`;
+  return value >= 100000 ? `$${Math.round(value / 1000)}K` : `$${value.toLocaleString('en-US')}`;
 }
 
-function motionOf(motionId: string): Motion {
-  return MOTIONS.find(motion => motion.id === motionId) ?? MOTIONS[0];
+function signed(value: number): string {
+  return `${value < 0 ? '−' : '+'}${money(Math.abs(value))}`;
 }
 
-function placementShort(id: PlacementId): string {
-  return PLACEMENTS.find(placement => placement.id === id)?.label ?? id;
+function initials(name: string): string {
+  return name
+    .split(' ')
+    .map(part => part[0])
+    .join('');
 }
 
-// ============= BRAND MARK =============
-// Compendia: two offset "monograph pages" with a check — a tiny inline SVG
-// whose strokes follow currentColor, so it themes with the accent pair.
+// ============= STYLES =============
 
-function BrandMark() {
+const PALETTE = {
+  '--color-accent': 'light-dark(#1F6B45, #7FD3A5)',
+  '--color-text-accent': 'light-dark(#1F6B45, #7FD3A5)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #082417)',
+  '--color-accent-muted': 'light-dark(#E8F3EC, #17301F)',
+  '--color-background-body': 'light-dark(#FFFFFF, #101311)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #101311)',
+  '--color-text-secondary': 'light-dark(#59645D, #A3AEA7)',
+  '--rx-grid': 'light-dark(#EAEDEB, #1F2521)',
+  '--rx-cost': 'light-dark(#D9A441, #C9943A)',
+  '--rx-cost-track': 'light-dark(#F5F1E8, #211E16)',
+  '--rx-range': 'light-dark(#C4CEC8, #46524B)',
+  '--rx-red': 'light-dark(#B3322A, #FF9A90)',
+  '--rx-red-soft': 'light-dark(#FCECE9, #3A1F1C)',
+  '--rx-ledge': 'light-dark(#D6DDD8, #333D37)',
+  '--pill-1': 'light-dark(#E9B949, #E0B04A)',
+  '--pill-2': 'light-dark(#8FB7DD, #7FA9D2)',
+  '--pill-3': 'light-dark(#E08A6B, #D98264)',
+  '--pill-4': 'light-dark(#7E9C6B, #8FAE7B)',
+  '--pill-5': 'light-dark(#B08BC9, #B492CC)',
+  '--pill-6': 'light-dark(#4FA3A0, #5FB3B0)',
+  '--pill-shell': 'light-dark(#F4F1EA, #D9D5CB)',
+  '--pill-edge': 'light-dark(rgba(30, 40, 34, 0.28), rgba(0, 0, 0, 0.4))',
+} as CSSProperties;
+
+const NO_END = '@media (max-width: 1139px)';
+const PHONE = '@media (max-width: 759px)';
+const COLUMNS = '172px minmax(0, 1fr) 150px 168px';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap', marginInlineEnd: 'auto'},
+  ink: (color: string) => ({color}),
+  note: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  about: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- comparison ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%', minWidth: 0},
+  head: {
+    display: 'grid',
+    gridTemplateColumns: {default: COLUMNS, [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 24,
+    alignItems: 'end',
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlockStart: 18,
+    paddingBlockEnd: 8,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  headName: {fontSize: 13, lineHeight: '18px', fontWeight: 600},
+  headWide: {display: {default: 'block', [PHONE]: 'none'}},
+  axis: {position: 'relative', height: 18, marginBlockStart: 4},
+  tick: (left: string) => ({position: 'absolute', insetInlineStart: left, transform: 'translateX(-50%)', fontSize: 12, lineHeight: '18px', color: 'var(--color-text-secondary)'}),
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: COLUMNS, [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: 24,
+    rowGap: 10,
+    alignItems: 'center',
+    minHeight: 74,
+    boxSizing: 'border-box',
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlock: {default: 0, [PHONE]: 14},
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    transitionProperty: 'background-color',
+    transitionDuration: {default: '140ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  rowMoved: {backgroundColor: 'var(--color-accent-muted)'},
+  who: {display: 'flex', alignItems: 'center', columnGap: 12, minWidth: 0},
+  name: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  line: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  plot: {position: 'relative', alignSelf: {default: 'stretch', [PHONE]: 'auto'}, height: {default: 'auto', [PHONE]: 34}, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}, gridRow: {default: 'auto', [PHONE]: 2}},
+  grid: (left: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: left, width: 1, backgroundColor: 'var(--rx-grid)'}),
+  range: (left: string, width: string) => ({position: 'absolute', insetBlockStart: 'calc(50% - 4px)', insetInlineStart: left, width, height: 8, borderRadius: 4, backgroundColor: 'var(--rx-range)'}),
+  effect: (left: string) => ({position: 'absolute', insetBlockStart: 'calc(50% - 7px)', insetInlineStart: left, width: 14, height: 14, marginInlineStart: -7, borderRadius: 7, backgroundColor: 'var(--color-text-primary)', boxShadow: '0 0 0 2px var(--color-background-body)'}),
+  effectWord: (left: string) => ({position: 'absolute', insetBlockStart: 'calc(50% - 10px)', insetInlineStart: left, paddingInlineStart: 10, fontSize: 14, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'}),
+  cost: {textAlign: {default: 'start', [PHONE]: 'end'}},
+  costTrack: {position: 'relative', height: 6, marginBlockStart: 6, borderRadius: 3, backgroundColor: 'var(--rx-cost-track)', overflow: 'hidden', minWidth: {default: 0, [PHONE]: 96}},
+  costFill: (width: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: 0, width, minWidth: 3, borderRadius: 3, backgroundColor: 'var(--rx-cost)'}),
+  tiers: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  tier: {
+    position: 'relative',
+    height: 36,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  tierOn: {borderColor: 'transparent', backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, color: 'var(--color-on-accent)'},
+  tierWas: {borderStyle: 'dashed', borderColor: 'var(--color-accent)'},
+  locked: {cursor: 'default', pointerEvents: 'none'},
+
+  // ---- shelves ----
+  shelves: {display: 'flex', flexDirection: 'column', flexGrow: 1, paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 20, paddingBlockEnd: 24},
+  shelfHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, marginBlockEnd: 12},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  shelfGrid: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: 20, rowGap: 20},
+  shelf: {display: 'flex', flexDirection: 'column', minHeight: {default: 178, [PHONE]: 128}},
+  stock: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', alignContent: 'flex-end', justifyContent: 'center', gap: 14, flexGrow: 1, paddingInline: 6, paddingBlockEnd: 6},
+  item: {display: 'flex', flexDirection: 'column', alignItems: 'center', rowGap: 4, fontSize: 13, lineHeight: '16px'},
+  ledge: {height: 5, borderRadius: 2, backgroundColor: 'var(--rx-ledge)', marginBlockEnd: 8},
+  shelfName: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+
+  // ---- decision ----
+  side: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 18, maxWidth: {default: 'none', [NO_END]: 560}},
+  sideWrap: {borderTopWidth: {default: 0, [NO_END]: 1}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  section: {marginBlockStart: 24},
+  big: {margin: 0, marginBlockStart: 2, fontSize: 28, lineHeight: '36px', fontWeight: 600, letterSpacing: '-0.02em'},
+  compare: {display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) auto', columnGap: 10, rowGap: 6, alignItems: 'center', marginBlockStart: 12, fontSize: 13, lineHeight: '18px'},
+  compareTrack: {height: 14, borderRadius: 3, backgroundColor: 'var(--rx-cost-track)', overflow: 'hidden'},
+  compareFill: (width: string, opacity: number) => ({
+    height: '100%',
+    width,
+    opacity,
+    borderRadius: 3,
+    backgroundColor: 'var(--rx-cost)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '220ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  }),
+  problem: {marginBlockStart: 12, paddingBlock: 10, paddingInline: 12, borderRadius: 10, backgroundColor: 'var(--rx-red-soft)', fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+  steps: {display: 'grid', rowGap: 2, marginBlockStart: 6},
+  step: {display: 'flex', alignItems: 'center', minHeight: 36},
+  sectionHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, minHeight: 28, marginInlineEnd: -8},
+
+  // ---- table ----
+  table: {position: 'relative', height: 176, marginBlockStart: 10, maxWidth: 340, marginInline: 'auto'},
+  tableTop: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  seat: (left: string, top: string) => ({
+    position: 'absolute',
+    insetInlineStart: left,
+    insetBlockStart: top,
+    width: 40,
+    height: 40,
+    marginInlineStart: -20,
+    marginBlockStart: -20,
+    padding: 0,
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 20,
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
+    boxShadow: {default: 'none', ':hover': '0 0 0 3px var(--color-overlay-hover)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  }),
+  yes: {backgroundColor: 'var(--color-accent)', borderColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  no: {backgroundColor: 'var(--rx-red)', borderColor: 'var(--rx-red)', color: 'var(--color-background-body)'},
+  out: {borderStyle: 'dashed', color: 'var(--color-text-disabled)', cursor: 'default'},
+  tally: {position: 'absolute', insetInline: 0, insetBlockEnd: 14, textAlign: 'center', pointerEvents: 'none'},
+  tallyBig: {display: 'block', fontSize: 28, lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.02em'},
+  actions: {display: 'grid', gap: 8, marginBlockStart: 14},
+  done: {marginBlockStart: 14, paddingBlock: 12, paddingInline: 14, borderRadius: 10, backgroundColor: 'var(--color-accent-muted)'},
+  reopen: {marginBlockStart: 10},
+});
+
+// ============= DRAWINGS =============
+
+function Mark() {
   return (
-    <svg
-      className="brandMark"
-      width="26"
-      height="26"
-      viewBox="0 0 26 26"
-      fill="none"
-      aria-hidden
-      style={{color: 'var(--pfr-accent)'}}>
-      <rect
-        x="6.5"
-        y="3.5"
-        width="14"
-        height="17"
-        rx="2.5"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      />
-      <path
-        d="M5 7.5v12A3.5 3.5 0 0 0 8.5 23H18"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-      <path
-        d="M10.5 11.5l2.2 2.2 4-4.4"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M6 12h16M6 20.500h16" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+      <rect x="8" y="6.500" width="4" height="4" rx="1" fill="var(--color-on-accent)" />
+      <circle cx="17.500" cy="8.300" r="2.200" fill="var(--color-on-accent)" />
+      <rect x="13.500" y="15" width="7" height="4" rx="2" fill="var(--color-on-accent)" />
     </svg>
   );
 }
 
-// ============= SUBCOMPONENTS =============
-
-function TallyBar({tally, isCompact}: {tally: Tally; isCompact?: boolean}) {
-  const pct = (count: number) => (count / tally.eligible) * 100;
+function DrugShape({drug, size = 36}: {drug: Drug; size?: number}) {
+  const edge = {stroke: 'var(--pill-edge)', strokeWidth: 1};
   return (
-    <div
-      className={`tallyBar${isCompact === true ? ' tallyCompact' : ''}`}
-      role="img"
-      aria-label={`Tally: ${tally.forCount} for, ${tally.againstCount} against, ${tally.abstainCount} abstaining, ${
-        tally.eligible - tally.recorded
-      } not yet recorded of ${tally.eligible} eligible`}>
-      <span className="tallySeg segFor" style={{width: `${pct(tally.forCount)}%`}} />
-      <span className="tallySeg segAgainst" style={{width: `${pct(tally.againstCount)}%`}} />
-      <span className="tallySeg segAbstain" style={{width: `${pct(tally.abstainCount)}%`}} />
-    </div>
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true" style={{flexShrink: 0}}>
+      {drug.form === 'pill' && (
+        <>
+          <circle cx="18" cy="18" r="12.500" fill={drug.tint} {...edge} />
+          <path d="M9 18h18" stroke="var(--pill-edge)" strokeWidth="1.500" />
+          <path d="M10.500 12.500a9.500 9.500 0 0 1 9-4" fill="none" stroke="#FFFFFF" strokeOpacity="0.5" strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
+      {drug.form === 'capsule' && (
+        <g transform="rotate(-35 18 18)">
+          <rect x="4" y="11.500" width="28" height="13" rx="6.500" fill="var(--pill-shell)" {...edge} />
+          <path d="M18 11.500h7.500a6.500 6.500 0 0 1 0 13H18Z" fill={drug.tint} />
+          <path d="M9 14.500h17" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="2" strokeLinecap="round" />
+        </g>
+      )}
+      {drug.form === 'pen' && (
+        <g transform="rotate(40 18 18)">
+          <rect x="13.500" y="2" width="9" height="25" rx="3" fill="var(--pill-shell)" {...edge} />
+          <path d="M13.500 12h9v12a3 3 0 0 1-3 3h-3a3 3 0 0 1-3-3Z" fill={drug.tint} />
+          <path d="M16 27h4v3h-4ZM18 30v4" stroke="var(--pill-edge)" strokeWidth="1.200" fill="var(--pill-shell)" />
+          <rect x="16" y="5" width="4" height="4" rx="1" fill={drug.tint} />
+        </g>
+      )}
+      {drug.form === 'drip' && (
+        <>
+          <path d="M10 4h16v17a5 5 0 0 1-5 5h-6a5 5 0 0 1-5-5Z" fill="var(--pill-shell)" {...edge} />
+          <path d="M10.500 12h15v9a4.500 4.500 0 0 1-4.500 4.500h-6a4.500 4.500 0 0 1-4.500-4.500Z" fill={drug.tint} />
+          <path d="M18 26v7M15 1.500h6" stroke="var(--color-text-secondary)" strokeWidth="1.500" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
   );
 }
 
-function QuorumMeter({tally}: {tally: Tally}) {
-  const segments = [];
-  for (let index = 0; index < QUORUM; index += 1) {
-    segments.push(
-      <span
-        key={index}
-        className={`quorumSeg${index < Math.min(tally.recorded, QUORUM) ? ' qFilled' : ''}`}
-      />,
-    );
-  }
-  const overflow = Math.max(0, tally.recorded - QUORUM);
+// ============= COMPARISON =============
+
+interface RowProps {
+  drug: Drug;
+  pick: Pick;
+  scale: number;
+  ticks: number[];
+  maxCost: number;
+  isLocked: boolean;
+  onTier: (tier: Tier) => void;
+}
+
+function pct(value: number, scale: number): string {
+  return `${(value / scale) * 100}%`;
+}
+
+function DrugRow({drug, pick, scale, ticks, maxCost, isLocked, onTier}: RowProps) {
+  const isMoved = pick.tier !== drug.tier;
   return (
-    <div className="quorumMeter">
-      <div
-        className="quorumTrack"
-        role="img"
-        aria-label={
-          tally.quorumMet
-            ? `Quorum met: ${tally.recorded} ballots recorded, quorum is ${QUORUM}`
-            : `${tally.recorded} of ${QUORUM} ballots toward quorum`
-        }>
-        {segments}
-        {overflow > 0 && <span className="quorumSeg qOverflow" />}
+    <li {...stylex.props(s.row, isMoved && s.rowMoved)}>
+      <div {...stylex.props(s.who)}>
+        <DrugShape drug={drug} />
+        <div>
+          <span {...stylex.props(s.name)}>{drug.name}</span>
+          <span {...stylex.props(s.line)}>{drug.isGeneric ? `Generic, ${drug.how.toLowerCase()}` : drug.how}</span>
+        </div>
       </div>
-      <span className={`quorumLabel${tally.quorumMet ? ' qMet' : ''}`}>
-        {tally.quorumMet
-          ? `Quorum met — ${tally.recorded} of ${tally.eligible} eligible ballots recorded`
-          : `${tally.recorded} of ${QUORUM} ballots toward quorum (${tally.eligible} eligible)`}
-      </span>
-    </div>
+      <div role="img" aria-label={`Trial result ${drug.effect}, likely between ${drug.low} and ${drug.high}`} {...stylex.props(s.plot)}>
+        {ticks.map(tick => (
+          <span key={tick} {...stylex.props(s.grid(pct(tick, scale)))} />
+        ))}
+        <span {...stylex.props(s.range(pct(drug.low, scale), pct(drug.high - drug.low, scale)))} />
+        <span {...stylex.props(s.effect(pct(drug.effect, scale)))} />
+        <span {...stylex.props(s.effectWord(pct(drug.high, scale)))}>{drug.effect}</span>
+      </div>
+      <div {...stylex.props(s.cost)}>
+        <span {...stylex.props(s.name)}>{money(drug.cost)}</span>
+        <div {...stylex.props(s.costTrack)}>
+          <div {...stylex.props(s.costFill(pct(drug.cost, maxCost)))} />
+        </div>
+      </div>
+      <div role="radiogroup" aria-label={`Tier for ${drug.name}`} {...stylex.props(s.tiers)}>
+        {TIERS.map(({tier}) => (
+          <button
+            key={tier}
+            type="button"
+            role="radio"
+            aria-checked={pick.tier === tier}
+            aria-label={`Tier ${tier}${drug.tier === tier ? ', today' : ''}`}
+            onClick={() => onTier(tier)}
+            {...stylex.props(s.tier, pick.tier === tier && s.tierOn, isMoved && drug.tier === tier && s.tierWas, isLocked && s.locked)}
+          >
+            {tier}
+          </button>
+        ))}
+      </div>
+    </li>
   );
 }
 
-function StateChip({readiness, decision}: {readiness: Readiness; decision?: Decision}) {
-  if (decision === 'ratified') {
-    return <span className="stateChip stRatified">Ratified</span>;
-  }
-  if (decision === 'failed') {
-    return <span className="stateChip stFailed">Failed</span>;
-  }
-  if (readiness === 'passing') {
-    return <span className="stateChip stPassing">At quorum · passing</span>;
-  }
-  if (readiness === 'failing') {
-    return <span className="stateChip stFailing">At quorum · failing</span>;
-  }
-  return <span className="stateChip stCollecting">Collecting ballots</span>;
+// ============= COMMITTEE =============
+
+interface CommitteeProps {
+  classId: string;
+  votes: Record<string, Vote>;
+  isLocked: boolean;
+  onVote: (id: string) => void;
+}
+
+/** Seats around half a table, chair in the middle. */
+function Committee({classId, votes, isLocked, onVote}: CommitteeProps) {
+  const yes = Object.values(votes).filter(one => one === 'yes').length;
+  const seats = MEMBERS.map((member, i) => {
+    const angle = Math.PI - (i / (MEMBERS.length - 1)) * Math.PI;
+    return {member, left: `${50 + Math.cos(angle) * 43}%`, top: `${152 - Math.sin(angle) * 128}px`};
+  });
+  return (
+    <div {...stylex.props(s.table)}>
+      <svg viewBox="0 0 312 176" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.tableTop)}>
+        <path d="M58 170V152a98 88 0 0 1 196 0V170Z" fill="var(--color-accent-muted)" />
+      </svg>
+      {seats.map(({member, left, top}) => {
+        const vote = votes[member.id];
+        const isOut = member.isOut === classId;
+        return (
+          <button
+            key={member.id}
+            type="button"
+            title={isOut ? `${member.name} advises one of the makers and sits this out` : `${member.name}, ${member.role.toLowerCase()}`}
+            aria-label={`${member.name}, ${member.role}: ${isOut ? 'sitting out' : vote === 'yes' ? 'for' : vote === 'no' ? 'against' : 'has not voted'}`}
+            disabled={isOut || isLocked}
+            onClick={() => onVote(member.id)}
+            {...stylex.props(s.seat(left, top), vote === 'yes' && s.yes, vote === 'no' && s.no, isOut && s.out)}
+          >
+            {initials(member.name)}
+          </button>
+        );
+      })}
+      <div {...stylex.props(s.tally)}>
+        <span {...stylex.props(s.tallyBig)}>{yes}</span>
+        <span {...stylex.props(s.note)}>for, {NEEDED} needed</span>
+      </div>
+    </div>
+  );
 }
 
 // ============= PAGE =============
 
-type DocketFilter = 'all' | 'open' | 'ready' | 'decided';
+interface Draft {
+  picks: Picks;
+  votes: Record<string, Vote>;
+  isApproved: boolean;
+  isCleared: boolean;
+}
 
-const DOCKET_FILTERS: Array<{id: DocketFilter; label: string}> = [
-  {id: 'all', label: 'All'},
-  {id: 'open', label: 'Open'},
-  {id: 'ready', label: 'Ready to ratify'},
-  {id: 'decided', label: 'Decided'},
-];
+const DRAFTS: Record<string, Draft> = Object.fromEntries(
+  CLASSES.map(one => [
+    one.id,
+    {
+      // The migraine proposal arrives with one move already made and three votes in.
+      picks: one.id === 'migraine' ? {...picksOf(one), avenzo: {tier: 2 as Tier, isStepped: true}} : picksOf(one),
+      votes: one.id === 'migraine' ? ({m1: 'yes', m2: 'yes', m6: 'no'} as Record<string, Vote>) : {},
+      isApproved: false,
+      isCleared: false,
+    },
+  ]),
+);
 
-export default function PharmacyFormularyReviewTemplate() {
-  const toast = useToast();
+export default function PharmacyFormularyReview() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const [classId, setClassId] = useState('migraine');
+  const [drafts, setDrafts] = useState(DRAFTS);
 
-  const [ballots, setBallots] =
-    useState<Record<string, Record<string, Ballot>>>(INITIAL_BALLOTS);
-  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [minutes, setMinutes] = useState<MinuteEntry[]>(SEED_MINUTES);
-  const [selectedMotionId, setSelectedMotionId] = useState<string>(MOTIONS[0].id);
-  const [docketFilter, setDocketFilter] = useState<DocketFilter>('all');
-  const [announcement, setAnnouncement] = useState('');
+  const group = CLASSES.find(one => one.id === classId)!;
+  const draft = drafts[classId];
+  const {picks, votes, isApproved} = draft;
+  const today = picksOf(group);
+  const people = peopleOn(group, picks);
+  const before = spendOf(group, peopleOn(group, today));
+  const after = spendOf(group, people);
+  const problems = problemsOf(group, picks);
+  const moved = group.drugs.filter(drug => picks[drug.id].tier !== drug.tier || picks[drug.id].isStepped !== drug.isStepped);
+  const pays = (tier: Tier) => TIERS[tier - 1].pays;
+  const payMore = group.drugs.filter(drug => pays(picks[drug.id].tier) > pays(drug.tier)).reduce((sum, drug) => sum + drug.patients, 0);
+  const payLess = group.drugs.filter(drug => pays(picks[drug.id].tier) < pays(drug.tier)).reduce((sum, drug) => sum + drug.patients, 0);
+  const yes = Object.values(votes).filter(one => one === 'yes').length;
+  const isBlocked = problems.some(one => one.isBlocking);
+  const scale = group.ticks[group.ticks.length - 1] * 1.06;
+  const maxCost = Math.max(...group.drugs.map(drug => drug.cost));
+  const biggest = Math.max(before, after);
 
-  // ---- derived state (single source of truth: ballots + decisions) ----
-
-  const tallies = useMemo(() => {
-    const map: Record<string, Tally> = {};
-    for (const motion of MOTIONS) {
-      map[motion.id] = tallyOf(motion, ballots[motion.id] ?? {});
-    }
-    return map;
-  }, [ballots]);
-
-  const decidedCount = MOTIONS.filter(motion => decisions[motion.id] !== undefined).length;
-  const ratifiedMotions = useMemo(
-    () => MOTIONS.filter(motion => decisions[motion.id] === 'ratified'),
-    [decisions],
-  );
-
-  // Live coverage matrix = base placements + deltas from ratified motions.
-  const matrix = useMemo(() => {
-    const cells: Record<string, Record<PlacementId, number>> = {};
-    const changed: Record<string, Partial<Record<PlacementId, boolean>>> = {};
-    for (const cls of CLASSES) {
-      cells[cls.id] = {...cls.base};
-      changed[cls.id] = {};
-    }
-    for (const motion of ratifiedMotions) {
-      cells[motion.classId][motion.from] -= 1;
-      cells[motion.classId][motion.to] += 1;
-      changed[motion.classId][motion.from] = true;
-      changed[motion.classId][motion.to] = true;
-    }
-    return {cells, changed};
-  }, [ratifiedMotions]);
-
-  const selectedMotion = motionOf(selectedMotionId);
-  const selectedTally = tallies[selectedMotion.id];
-  const selectedReadiness = readinessOf(selectedTally);
-  const selectedDecision = decisions[selectedMotion.id];
-  const selectedClass = classOf(selectedMotion.classId);
-  const selectedBallots = ballots[selectedMotion.id] ?? {};
-
-  const filterCounts: Record<DocketFilter, number> = {
-    all: MOTIONS.length,
-    open: MOTIONS.filter(motion => decisions[motion.id] === undefined).length,
-    ready: MOTIONS.filter(
-      motion =>
-        decisions[motion.id] === undefined &&
-        readinessOf(tallies[motion.id]) === 'passing',
-    ).length,
-    decided: decidedCount,
+  const change = (patch: Partial<Draft>) => setDrafts(all => ({...all, [classId]: {...all[classId], ...patch}}));
+  const pick = (id: string, patch: Partial<Pick>) => change({picks: {...picks, [id]: {...picks[id], ...patch}}, votes: {}, isCleared: Object.keys(votes).length > 0 || draft.isCleared});
+  const vote = (id: string) => {
+    const next = {...votes};
+    if (!next[id]) next[id] = 'yes';
+    else if (next[id] === 'yes') next[id] = 'no';
+    else delete next[id];
+    change({votes: next, isCleared: false});
   };
 
-  const docketMotions = MOTIONS.filter(motion => {
-    if (docketFilter === 'open') {
-      return decisions[motion.id] === undefined;
-    }
-    if (docketFilter === 'ready') {
-      return (
-        decisions[motion.id] === undefined &&
-        readinessOf(tallies[motion.id]) === 'passing'
-      );
-    }
-    if (docketFilter === 'decided') {
-      return decisions[motion.id] !== undefined;
-    }
-    return true;
-  });
+  const steppable = group.drugs.filter(drug => picks[drug.id].tier !== 1);
+  const firsts = group.drugs.filter(drug => picks[drug.id].tier === 1).map(drug => drug.name);
 
-  // ---- handlers ----
-
-  const recordBallot = (memberId: string, ballot: Ballot) => {
-    if (selectedDecision !== undefined) {
-      return;
-    }
-    const member = MEMBERS.find(entry => entry.id === memberId);
-    const current = selectedBallots[memberId];
-    const next: Record<string, Ballot> = {...selectedBallots};
-    let action: string;
-    if (current === ballot) {
-      delete next[memberId];
-      action = `ballot cleared for ${member?.name ?? memberId}`;
-    } else {
-      next[memberId] = ballot;
-      action = `${member?.name ?? memberId} recorded ${ballot}`;
-    }
-    setBallots(prev => ({...prev, [selectedMotion.id]: next}));
-    const tally = tallyOf(selectedMotion, next);
-    const readiness = readinessOf(tally);
-    setAnnouncement(
-      `${selectedMotion.id}: ${action}. ${tally.forCount} for, ${tally.againstCount} against, ${tally.abstainCount} abstaining — ${
-        readiness === 'collecting'
-          ? `${tally.recorded} of ${QUORUM} toward quorum`
-          : readiness === 'passing'
-            ? 'at quorum and passing'
-            : 'at quorum and failing'
-      }.`,
-    );
-  };
-
-  const decideMotion = (outcome: Decision) => {
-    if (selectedDecision !== undefined) {
-      return;
-    }
-    const tally = selectedTally;
-    const clock = minuteClock(decidedCount);
-    const voteLine = `${tally.forCount}–${tally.againstCount}, ${tally.abstainCount} abstaining`;
-    const entry: MinuteEntry = {
-      clock,
-      text:
-        outcome === 'ratified'
-          ? `${selectedMotion.id} ratified ${voteLine}. ${selectedClass.name}: agent moves ${placementShort(selectedMotion.from)} → ${placementShort(selectedMotion.to)}.`
-          : `${selectedMotion.id} recorded as failed ${voteLine}. Coverage matrix unchanged.`,
-      isNew: true,
-    };
-    setDecisions(prev => ({...prev, [selectedMotion.id]: outcome}));
-    setMinutes(prev => [...prev.map(item => ({...item, isNew: false})), entry]);
-    toast({
-      body:
-        outcome === 'ratified'
-          ? `${selectedMotion.id} ratified ${voteLine} — ${selectedClass.name} matrix updated`
-          : `${selectedMotion.id} failed ${voteLine} — recorded in minutes`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      outcome === 'ratified'
-        ? `${selectedMotion.id} ratified. ${selectedClass.name} coverage moved from ${PLACEMENT_LABEL[selectedMotion.from]} to ${PLACEMENT_LABEL[selectedMotion.to]}.`
-        : `${selectedMotion.id} recorded as failed. Coverage matrix unchanged.`,
-    );
-  };
-
-  // ---- matrix + minutes rail ----
-
-  const matrixPane = (
-    <aside
-      className="pane paneMatrix"
-      aria-label="Therapeutic class coverage matrix and session minutes">
-      <div className="paneSection">
-        <h2 className="sectionLabel">Coverage matrix</h2>
-        <div className="matrixScroll">
-          <table className="matrix">
-            <thead>
-              <tr>
-                <th className="clsHead" scope="col">
-                  Class
-                </th>
-                {PLACEMENTS.map(placement => (
-                  <th key={placement.id} scope="col" title={PLACEMENT_LABEL[placement.id]}>
-                    {placement.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {CLASSES.map(cls => {
-                const isActive = cls.id === selectedMotion.classId;
-                return (
-                  <tr key={cls.id} className={isActive ? 'clsActive' : undefined}>
-                    <th className="clsName" scope="row" title={cls.name}>
-                      {cls.name}
-                    </th>
-                    {PLACEMENTS.map(placement => {
-                      const count = matrix.cells[cls.id][placement.id];
-                      const isChanged = matrix.changed[cls.id][placement.id] === true;
-                      const isFrom =
-                        isActive &&
-                        selectedDecision === undefined &&
-                        placement.id === selectedMotion.from;
-                      const isTo =
-                        isActive &&
-                        selectedDecision === undefined &&
-                        placement.id === selectedMotion.to;
-                      const cellClass = [
-                        'cell',
-                        isFrom ? 'cellFrom' : '',
-                        isTo ? 'cellTo' : '',
-                        isChanged ? 'cellChanged' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ');
-                      return (
-                        <td key={placement.id} className={cellClass}>
-                          <span className="cellPill">{count}</span>
-                          {(isFrom || isTo) && (
-                            <span className="visuallyHidden">
-                              {isFrom
-                                ? 'moves out under the selected motion'
-                                : 'gains under the selected motion'}
-                            </span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">46 agents</th>
-                {PLACEMENTS.map(placement => (
-                  <td key={placement.id}>
-                    {CLASSES.reduce(
-                      (sum, cls) => sum + matrix.cells[cls.id][placement.id],
-                      0,
-                    )}
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        <p className="matrixLegend">
-          <b>T1</b> generic · <b>T2</b> preferred · <b>T3</b> non-preferred · <b>PA/ST</b>{' '}
-          prior auth / step therapy · <b>NC</b> not covered. Dashed cell = moves out under
-          the selected motion; solid outline = gains. Filled cells were changed by a
-          ratification this session.
-        </p>
-      </div>
-      <div className="paneSection">
-        <h2 className="sectionLabel">Session minutes</h2>
-        <ol className="minutes">
-          {minutes.map((entry, index) => (
-            <li
-              key={`${entry.clock}-${index}`}
-              className={`minuteRow${entry.isNew === true ? ' minuteNew' : ''}`}>
-              <span className="minuteClock">{entry.clock}</span>
-              <span className="minuteText">{entry.text}</span>
-            </li>
+  const side = (
+    <div {...stylex.props(s.sideWrap)}>
+      <div {...stylex.props(s.side)}>
+        <section aria-live="polite">
+          <div {...stylex.props(s.sectionHead)}>
+            <Heading level={2} xstyle={s.sectionTitle}>
+              What the plan would spend
+            </Heading>
+            {moved.length > 0 && !isApproved && <Button label="Reset" variant="ghost" size="sm" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={() => change({picks: today, votes: {}, isCleared: false})} />}
+          </div>
+          <p {...stylex.props(s.big, after < before && s.ink('var(--color-text-accent)'))}>{after === before ? 'No change' : `${signed(after - before)} a year`}</p>
+          <div {...stylex.props(s.compare)}>
+            <span>Today</span>
+            <div {...stylex.props(s.compareTrack)}>
+              <div {...stylex.props(s.compareFill(pct(before, biggest), 0.45))} />
+            </div>
+            <span>{money(before)}</span>
+            <span>New</span>
+            <div {...stylex.props(s.compareTrack)}>
+              <div {...stylex.props(s.compareFill(pct(after, biggest), 1))} />
+            </div>
+            <span>{money(after)}</span>
+          </div>
+          {(payMore > 0 || payLess > 0) && (
+            <p {...stylex.props(s.about)} style={{marginBlockStart: 12}}>
+              {[payLess > 0 && `${payLess.toLocaleString('en-US')} people pay less`, payMore > 0 && `${payMore.toLocaleString('en-US')} pay more`].filter(Boolean).join(' and ')} at the counter.
+            </p>
+          )}
+          {problems.map(problem => (
+            <div key={problem.text} {...stylex.props(s.problem)}>
+              {problem.text}
+            </div>
           ))}
-        </ol>
-      </div>
-    </aside>
-  );
+        </section>
 
-  // ---- motion docket ----
-
-  const docketPane = (
-    <section className="pane paneDocket" aria-label="Motion docket">
-      <div className="docketHead">
-        <Heading level={4} accessibilityLevel={2}>
-          Q3 docket
-        </Heading>
-        <div className="filterRow" role="group" aria-label="Docket filters">
-          {DOCKET_FILTERS.map(filter => (
-            <button
-              key={filter.id}
-              type="button"
-              className="filterChip"
-              aria-pressed={docketFilter === filter.id}
-              onClick={() => setDocketFilter(filter.id)}>
-              {filter.label}
-              <span aria-hidden>({filterCounts[filter.id]})</span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="docketBody">
-        {docketMotions.length === 0 ? (
-          <div className="docketEmpty">
-            No motions match this filter yet. Record ballots in the vote recorder — motions
-            land in “Ready to ratify” the moment they reach quorum with a passing majority.
+        <section {...stylex.props(s.section)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            Try {firsts.length === 0 ? 'a tier 1 drug' : firsts.length === 1 ? firsts[0] : `${firsts.slice(0, -1).join(', ')} or ${firsts[firsts.length - 1]}`} before
+          </Heading>
+          <div {...stylex.props(s.steps)}>
+            {steppable.map(drug => (
+              <div key={drug.id} {...stylex.props(s.step)}>
+                <Switch label={drug.name} labelPosition="start" labelSpacing="spread" width="100%" value={picks[drug.id].isStepped} isDisabled={isApproved} onChange={isStepped => pick(drug.id, {isStepped})} />
+              </div>
+            ))}
           </div>
-        ) : (
-          docketMotions.map(motion => {
-            const tally = tallies[motion.id];
-            const readiness = readinessOf(tally);
-            const decision = decisions[motion.id];
-            const cls = classOf(motion.classId);
-            const dots = [];
-            for (let index = 0; index < QUORUM; index += 1) {
-              dots.push(
-                <span
-                  key={index}
-                  className={`ballotDot${
-                    index < Math.min(tally.recorded, QUORUM) ? ' dotFilled' : ''
-                  }`}
-                />,
-              );
-            }
-            return (
-              <button
-                key={motion.id}
-                type="button"
-                className="motionCard"
-                aria-pressed={motion.id === selectedMotionId}
-                onClick={() => setSelectedMotionId(motion.id)}>
-                <span className="motionTop">
-                  <span className="motionId">{motion.id}</span>
-                  <span className="spring" />
-                  <StateChip readiness={readiness} decision={decision} />
-                </span>
-                <span className="motionTitle">{motion.title}</span>
-                <span className="motionMetaRow">
-                  <span>{cls.name}</span>
-                  <span className="moveChip">
-                    {placementShort(motion.from)}
-                    <span aria-hidden>→</span>
-                    <span className="moveTo">{placementShort(motion.to)}</span>
-                    <span className="visuallyHidden">
-                      — moves from {PLACEMENT_LABEL[motion.from]} to {PLACEMENT_LABEL[motion.to]}
-                    </span>
-                  </span>
-                </span>
-                <span className="evidenceRow">
-                  {motion.evidence.map(item => (
-                    <span key={item} className="evidenceChip">
-                      <Icon icon={FileTextIcon} size="sm" color="inherit" />
-                      {item}
-                    </span>
-                  ))}
-                </span>
-                <span className="motionFoot">
-                  <TallyBar tally={tally} isCompact />
-                  <span className="ballotDots" aria-hidden>
-                    {dots}
-                  </span>
-                  <span className="ballotCount">
-                    {tally.recorded}/{QUORUM}
-                  </span>
-                </span>
-              </button>
-            );
-          })
-        )}
+        </section>
+
+        <section {...stylex.props(s.section)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            Vote
+          </Heading>
+          <Committee classId={classId} votes={votes} isLocked={isApproved} onVote={vote} />
+          {isApproved ? (
+            <div {...stylex.props(s.done)} aria-live="polite">
+              <span {...stylex.props(s.name)}>Approved, {yes} for</span>
+              <span {...stylex.props(s.note)}>Patients get a letter 60 days before anything changes.</span>
+              <div {...stylex.props(s.reopen)}>
+                <Button label="Reopen" variant="secondary" size="sm" onClick={() => change({isApproved: false})} />
+              </div>
+            </div>
+          ) : (
+            <div {...stylex.props(s.actions)}>
+              <Button label="Approve this list" variant="primary" size="lg" width="100%" isDisabled={yes < NEEDED || isBlocked} onClick={() => change({isApproved: true})} />
+              <span {...stylex.props(s.note)}>
+                {isBlocked ? 'Fix the problem above first.' : draft.isCleared ? 'The proposal changed, so everyone votes again.' : yes < NEEDED ? 'Press a seat for yes, again for no.' : 'There are enough votes.'}
+              </span>
+            </div>
+          )}
+        </section>
       </div>
-    </section>
+    </div>
   );
-
-  // ---- vote recorder ----
-
-  const remainingToQuorum = QUORUM - selectedTally.recorded;
-
-  const recorderPane = (
-    <aside className="pane paneRecorder" aria-label="Vote recorder">
-      <div className="paneSection recorderHead">
-        <h2 className="sectionLabel">Vote recorder</h2>
-        <div className="motionTop">
-          <span className="motionId">{selectedMotion.id}</span>
-          <span className="spring" />
-          <StateChip readiness={selectedReadiness} decision={selectedDecision} />
-        </div>
-        <p className="recorderTitle">{selectedMotion.title}</p>
-        <div className="motionMetaRow">
-          <span>{selectedClass.name}</span>
-          <span className="moveChip">
-            {placementShort(selectedMotion.from)}
-            <span aria-hidden>→</span>
-            <span className="moveTo">{placementShort(selectedMotion.to)}</span>
-          </span>
-        </div>
-        <p className="recorderRationale">
-          <b>Requested by {selectedMotion.requestedBy}.</b> {selectedMotion.rationale}
-        </p>
-      </div>
-      <div className="paneSection">
-        <h3 className="sectionLabel">Tally</h3>
-        <div className="tallyStack">
-          <TallyBar tally={selectedTally} />
-          <div className="tallyLegend">
-            <span className="lgFor">{selectedTally.forCount} For</span>
-            <span className="lgAgainst">{selectedTally.againstCount} Against</span>
-            <span className="lgAbstain">{selectedTally.abstainCount} Abstain</span>
-            <span>{selectedTally.eligible - selectedTally.recorded} unrecorded</span>
-          </div>
-          <QuorumMeter tally={selectedTally} />
-        </div>
-      </div>
-      <div className="paneSection">
-        <h3 className="sectionLabel">Roster — record ballots</h3>
-        <ul className="roster">
-          {MEMBERS.map(member => {
-            const isRecused = selectedMotion.recused.includes(member.id);
-            const ballot = isRecused ? undefined : selectedBallots[member.id];
-            const locked = isRecused || selectedDecision !== undefined;
-            return (
-              <li key={member.id} className="rosterRow">
-                <span className="memberAvatar" aria-hidden>
-                  {member.initials}
-                </span>
-                <span className="memberMeta">
-                  <span className="memberName">{member.name}</span>
-                  {isRecused ? (
-                    <span className="memberRecused">Recused — conflict declared</span>
-                  ) : (
-                    <span className="memberRole">{member.role}</span>
-                  )}
-                </span>
-                <span className="ballotGroup" role="group" aria-label={`Ballot for ${member.name}`}>
-                  <button
-                    type="button"
-                    className="ballotBtn bFor"
-                    aria-pressed={ballot === 'for'}
-                    aria-label={`${member.name}: vote for`}
-                    disabled={locked}
-                    onClick={() => recordBallot(member.id, 'for')}>
-                    <Icon icon={CheckIcon} size="sm" color="inherit" />
-                  </button>
-                  <button
-                    type="button"
-                    className="ballotBtn bAgainst"
-                    aria-pressed={ballot === 'against'}
-                    aria-label={`${member.name}: vote against`}
-                    disabled={locked}
-                    onClick={() => recordBallot(member.id, 'against')}>
-                    <Icon icon={XIcon} size="sm" color="inherit" />
-                  </button>
-                  <button
-                    type="button"
-                    className="ballotBtn bAbstain"
-                    aria-pressed={ballot === 'abstain'}
-                    aria-label={`${member.name}: abstain`}
-                    disabled={locked}
-                    onClick={() => recordBallot(member.id, 'abstain')}>
-                    <Icon icon={MinusIcon} size="sm" color="inherit" />
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <div className="paneSection gate">
-        <h3 className="sectionLabel">Decision</h3>
-        {selectedDecision !== undefined ? (
-          <div
-            className={`decidedBanner ${
-              selectedDecision === 'ratified' ? 'dbRatified' : 'dbFailed'
-            }`}>
-            <span className="decidedTitle">
-              {selectedDecision === 'ratified' ? 'Motion ratified' : 'Motion failed'}
-            </span>
-            <span className="decidedMeta">
-              {selectedTally.forCount}–{selectedTally.againstCount},{' '}
-              {selectedTally.abstainCount} abstaining ·{' '}
-              {selectedDecision === 'ratified'
-                ? `${selectedClass.name}: ${placementShort(selectedMotion.from)} → ${placementShort(selectedMotion.to)} applied to the matrix`
-                : 'coverage matrix unchanged'}{' '}
-              · entered in minutes
-            </span>
-          </div>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="gateBtn gatePrimary"
-              disabled={selectedReadiness !== 'passing'}
-              onClick={() => decideMotion('ratified')}>
-              <Icon icon={GavelIcon} size="sm" color="inherit" />
-              Ratify motion
-            </button>
-            <button
-              type="button"
-              className="gateBtn gateDanger"
-              disabled={!selectedTally.quorumMet}
-              onClick={() => decideMotion('failed')}>
-              <Icon icon={ShieldAlertIcon} size="sm" color="inherit" />
-              Record as failed
-            </button>
-            <span className="gateHint">
-              {selectedReadiness === 'collecting'
-                ? `Needs ${remainingToQuorum} more ballot${remainingToQuorum === 1 ? '' : 's'} to reach quorum. Abstentions count toward quorum but not toward the majority.`
-                : selectedReadiness === 'passing'
-                  ? 'Quorum met with a passing majority — ratifying moves the agent count in the coverage matrix and enters the result in the minutes.'
-                  : 'Quorum met but the majority opposes. Record as failed, or keep collecting ballots.'}
-            </span>
-          </>
-        )}
-      </div>
-    </aside>
-  );
-
-  // ---- frame ----
 
   return (
-    <div className={SCOPE} style={{height: '100dvh', width: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="headerRow">
-              <div className="brandLockup">
-                <BrandMark />
-                <div className="brandMeta">
-                  <Heading level={5} accessibilityLevel={1} maxLines={1}>
-                    Compendia · P&amp;T Committee
-                  </Heading>
-                  <Text type="supporting" size="sm" color="secondary" maxLines={1}>
-                    Q3 formulary session — Jul 14, 2026
-                  </Text>
-                </div>
-              </div>
-              <span className="spring" />
-              <div className="headerRight">
-                <Badge
-                  label={`${decidedCount} of ${MOTIONS.length} decided`}
-                  variant={decidedCount === MOTIONS.length ? 'success' : 'neutral'}
-                />
-                <span className="attendanceChip">
-                  <Icon icon={ScaleIcon} size="sm" color="inherit" />9 present · quorum{' '}
-                  {QUORUM}
-                </span>
-              </div>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Drug list
+              </Heading>
+              <Selector label="Kind of drug" isLabelHidden value={classId} onChange={setClassId} width={220} options={CLASSES.map(one => ({value: one.id, label: one.name}))} />
             </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div aria-live="polite" className="visuallyHidden">
-              {announcement}
-            </div>
-            <div className="frame">
-              {matrixPane}
-              {docketPane}
-              {recorderPane}
+          <LayoutContent padding={0} role="main" label="Comparison">
+            <div {...stylex.props(s.center)}>
+              <div {...stylex.props(s.head)}>
+                <span {...stylex.props(s.headName, s.headWide)}>Drug</span>
+                <div>
+                  <span {...stylex.props(s.headName)}>{group.measure}</span>
+                  <div {...stylex.props(s.axis)}>
+                    {group.ticks.map(tick => (
+                      <span key={tick} {...stylex.props(s.tick(pct(tick, scale)))}>
+                        {tick}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <span {...stylex.props(s.headName, s.headWide)}>Cost a year</span>
+                <span {...stylex.props(s.headName, s.headWide)}>Tier</span>
+              </div>
+              <ul {...stylex.props(s.list)}>
+                {group.drugs.map(drug => (
+                  <DrugRow key={drug.id} drug={drug} pick={picks[drug.id]} scale={scale} ticks={group.ticks} maxCost={maxCost} isLocked={isApproved} onTier={tier => pick(drug.id, {tier, ...(tier === 1 ? {isStepped: false} : null)})} />
+                ))}
+              </ul>
+              <section {...stylex.props(s.shelves)}>
+                <div {...stylex.props(s.shelfHead)}>
+                  <Heading level={2} xstyle={s.sectionTitle}>
+                    What patients would pay
+                  </Heading>
+                  <span {...stylex.props(s.note)}>People on each tier after a year</span>
+                </div>
+                <div {...stylex.props(s.shelfGrid)}>
+                  {TIERS.map(({tier, pays: price}) => {
+                    const stock = group.drugs.filter(drug => picks[drug.id].tier === tier);
+                    return (
+                      <div key={tier} {...stylex.props(s.shelf)}>
+                        <div {...stylex.props(s.stock)}>
+                          {stock.map(drug => (
+                            <div key={drug.id} {...stylex.props(s.item)}>
+                              <DrugShape drug={drug} size={hasEnd ? 68 : 48} />
+                              {drug.name}
+                            </div>
+                          ))}
+                          {stock.length === 0 && <span {...stylex.props(s.note)}>Empty</span>}
+                        </div>
+                        <div {...stylex.props(s.ledge)} />
+                        <div {...stylex.props(s.shelfName)}>
+                          <span>${price} a month</span>
+                        </div>
+                        <span {...stylex.props(s.note)}>
+                          Tier {tier}, {stock.reduce((sum, drug) => sum + people[drug.id], 0).toLocaleString('en-US')} people
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+              {!hasEnd && side}
             </div>
           </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={360} padding={0} label="Decision">
+              {side}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>
