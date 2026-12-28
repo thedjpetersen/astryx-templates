@@ -4,21 +4,18 @@ const template = {
   type: 'page',
   name: 'Engagement Survey Results',
   description:
-    'Workforce-platform engagement-survey results readout (Kestrel Labs Q2 ’26 pulse, 140-person company): a response-rate header (118 of 140, 84%) with per-department progress rows, an eNPS arc gauge (+31, last-quarter tick at +24, benchmark +18) beside promoter/passive/detractor split bars (55/45/18), a 7-category score board on a labeled 1–5 scale with delta-vs-Q1 chips and tech-benchmark diamond markers, a by-team heat strip grouped by department with an anonymity threshold (teams under 5 respondents render locked "n<5 hidden" cells) and a Score / vs-benchmark view toggle, a driver-analysis callout linking the lowest category (Compensation confidence, 3.1) to a 2.4× regretted-attrition risk cohort, and a 340px top-themes panel (theme, sentiment token, excerpt count, anonymized quote) that scopes to the selected category row. Choose over poll-survey-builder when the job is reading a closed engagement program’s aggregated results — eNPS, benchmarks, anonymity thresholds, driver analysis — not authoring questions or previewing a respondent run; choose over review-cycle-calibration when the signal is company-wide sentiment and attrition risk, not per-employee performance calibration.',
+    'Company survey readout for a people team: a semicircle recommend-score gauge with a marker for similar companies, the promoter split and a six-quarter trend beside a one-sentence finding, then a topics-by-teams heatmap sorted by how strongly each topic moves the score. Teams with too few answers stay locked. Choosing any square opens the exact question, the score against everyone and against similar companies, the answer spread and anonymous quotes in an end panel, with a button to turn it into a plan. Comment themes diverge critical versus happy, plans can be added and checked off, and the previous survey is one switch away. On phones twelve teams roll up into six departments. Choose over poll-survey-builder when reading results rather than writing questions; over hr-performance-review when the signal is how the company feels, not how one person performs.',
   category: 'Workforce HR',
   componentsUsed: [
-    'Badge',
+    'Avatar',
     'Button',
-    'Divider',
-    'Heading',
-    'HStack',
+    'CheckboxInput',
+    'Dialog',
     'Icon',
     'Layout',
     'SegmentedControl',
-    'StackItem',
-    'Text',
-    'Token',
-    'VStack',
+    'Selector',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -3,1403 +3,568 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs FY26 headcount
- *   plan (six departments whose filled seats sum to the canonical 140,
- *   base-plan targets summing to 156 and stretch targets to 164), a
- *   16-requisition pipeline (12 open + 4 at offer) plus 8 stretch-only
- *   draft seats, fixed loaded-cost figures per seat, and fixed target
- *   start quarters. No clocks, no Math.random(), no network media; every
- *   run-rate figure is derived from the same seat fixtures at module
- *   scope so all panels reconcile by construction.
- * @output Headcount Planning — the plan-vs-actuals workforce surface for
- *   Kestrel Labs (140-person platform company). A KPI strip (plan 156 /
- *   filled 140 / open 12 / offers 4 under the base plan), a
- *   per-department table with plan, filled, offers, open and a stacked
- *   utilization bar (filled + offers + open vs plan), a quarterly
- *   hiring-cost impact strip (starts per quarter and cumulative
- *   incremental annualized run-rate), and an open-requisition pipeline
- *   panel (role, level, recruiter, days open, stage dots). A Base plan /
- *   Stretch plan scenario toggle swaps every number on the page; the
- *   stretch scenario surfaces 8 additional draft seats in the pipeline.
- * @position Page template; emitted by `astryx template hr-headcount-planning`
+ * Headcount Planning: who joins when, what it costs by March, and which role
+ * requests still fit.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title, scenario SegmentedControl, export)
- *   | content (KPI strip, department table, hiring-cost quarter strip —
- *     one vertical scroller)
- *   | end panel 360 (requisition pipeline, scrolls independently).
+ * Frame: LayoutHeader 56 (department, new request) | LayoutContent, one column
+ * (money left with its spending curve, hiring timeline by department)
+ * | LayoutPanel end 368 (requests to decide, or the chosen role).
  *
- * Container policy: app-shell archetype — frame rows and panels only; no
- *   Cards. KPI tiles, quarter cells, and requisition entries are styled
- *   bordered divs, and the pipeline lives in a LayoutPanel.
- *
- * Color policy: token-pure everywhere; the only literals are the
- *   repo-standard `light-dark()` fallback pairs on the data-viz
- *   categorical tokens (department dots, stacked-bar segments, stage
- *   dots) plus the pink/slate/amber literal pairs that follow the same pattern —
- *   the demo does not inject `--color-data-categorical-*`.
+ * A role costs money only from its start date to the end of the plan in March,
+ * so dates and dollars are the same lever. Dragging a start date, approving a
+ * request or accepting a later start all recompute the curve, the money left
+ * and every request that no longer fits.
  *
  * Responsive contract:
- * - > 1180px: full frame with the 360px pipeline panel on the end edge.
- * - <= 1180px: the pipeline panel drops and the same pipeline section
- *   renders inline below the cost strip in the main scroller, so every
- *   requisition stays reachable.
- * - <= 860px: the KPI strip and the quarter strip fall from 4-up rows to
- *   2x2 grids; the header row wraps instead of clipping the scenario
- *   toggle or the export button.
- * - <= 768px: the department table drops the Offers column (offer counts
- *   stay reachable in the KPI strip and on the offer-stage pipeline
- *   entries) so the remaining numeric columns never crush.
- * - The content column and the pipeline panel scroll independently
- *   (`minHeight: 0` down each flex chain).
+ * - >=1140px: column with the panel.
+ * - <1140px: requests sit between the money and the timeline; a chosen role
+ *   opens in a bottom sheet.
+ * - <720px: role names move above their bars and months become initials.
+ *
+ * Fixture policy: today is fixed at July 6, 2026. No clocks, randomness or network.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent} from 'react';
 
-import {
-  BriefcaseIcon,
-  CircleDollarSignIcon,
-  ClipboardListIcon,
-  CrosshairIcon,
-  DownloadIcon,
-  HandshakeIcon,
-  InfoIcon,
-  MapPinIcon,
-  RocketIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
-import {Token} from '@astryxdesign/core/Token';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ArrowLeftIcon, ChevronDownIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= THE PLAN =============
+// Time is counted in months from July 1, 2026. The plan ends March 31, 2027.
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // KPI strip ---------------------------------------------------------------
-  kpiGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  kpiGridCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  kpiTile: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    minWidth: 0,
-  },
-  kpiValue: {
-    fontSize: 28,
-    lineHeight: 1.15,
-    fontWeight: 650,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  noteRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Department table ---------------------------------------------------------
-  sectionBlock: {minWidth: 0},
-  tableScrollX: {overflowX: 'auto', minWidth: 0},
-  deptDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  numericHeader: {textAlign: 'end'},
-  numericCell: {
-    textAlign: 'end',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  row: {cursor: 'pointer'},
-  rowSelected: {
-    cursor: 'pointer',
-    // Inset outline so the active row never bleeds onto neighbors.
-    boxShadow: 'inset 2px 0 0 var(--color-accent)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  totalsRow: {backgroundColor: 'var(--color-background-muted)'},
-  // Stacked utilization bar: filled + offers + open segments vs plan.
-  utilTrack: {
-    display: 'flex',
-    height: 8,
-    width: '100%',
-    minWidth: 120,
-    borderRadius: 999,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  utilSegment: {height: '100%'},
-  utilPct: {width: 44, textAlign: 'end', flexShrink: 0},
-  legendRow: {rowGap: 4},
-  legendSwatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
-  // Quarterly hiring-cost strip ----------------------------------------------
-  quarterGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  quarterGridCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  quarterCell: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    minWidth: 0,
-  },
-  quarterBarTrack: {
-    height: 6,
-    borderRadius: 999,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-    marginTop: 'var(--spacing-1)',
-  },
-  quarterBarFill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: 'var(--color-accent)',
-  },
-  // Requisition pipeline -------------------------------------------------
-  panelFill: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  panelHeader: {flexShrink: 0, padding: 'var(--spacing-3)'},
-  panelScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-    paddingTop: 0,
-  },
-  reqCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  reqCode: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  stageDot: {width: 7, height: 7, borderRadius: '50%', flexShrink: 0},
-  stageDotRow: {display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0},
-  daysOpen: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  // Intentional literal (light-dark pair): searches open > 45 days read as
-  // aging in both schemes — an amber that AA-passes on the surface token.
-  daysAging: {color: 'light-dark(#B45309, #FBBF24)', fontWeight: 600},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-};
+const MONTHS = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
+const END = 9;
+const TODAY = 0.17;
+const SNAP = 0.25;
+const BUDGET = 1800;
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const VIZ = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  pink: 'light-dark(#DB2777, #F472B6)',
-} as const;
+type Dept = 'Engineering' | 'Design' | 'Sales' | 'Operations' | 'Finance' | 'People';
+const DEPTS: {name: Dept; now: number}[] = [
+  {name: 'Engineering', now: 52}, {name: 'Sales', now: 34}, {name: 'Design', now: 18}, {name: 'Operations', now: 16}, {name: 'People', now: 12}, {name: 'Finance', now: 8},
+];
+const NOW_TOTAL = DEPTS.reduce((n, d) => n + d.now, 0);
 
-// Stacked utilization-bar segments — one legend for every department row.
-const UTIL_COLOR = {
-  filled: VIZ.blue,
-  offer: VIZ.orange,
-  // Open seats render as a muted slate tail so the bar reads plan-shaped
-  // even where nobody sits yet. Intentional literal (light-dark pair):
-  // `--color-border` was near-invisible against the dark surface, both in
-  // the legend swatch and in the bar itself.
-  open: 'light-dark(#94A3B8, #64748B)',
-} as const;
-
-// ---------------------------------------------------------------------------
-// DATA — one shared fictional company: Kestrel Labs, a 140-person platform
-// company, planning FY26 headcount. Canonical filled seats per department
-// (sum 140): Engineering 52, Design 18, GTM 34, Ops 16, Finance 8, People 12.
-//
-// Base plan 156 = 140 filled + 12 open + 4 at offer. Stretch plan 164 adds
-// 8 draft seats (Eng +3, Design +1, GTM +3, People +1). Open/offer counts
-// in the table and KPIs are DERIVED from the requisition fixtures below, so
-// every panel reconciles by construction.
-// ---------------------------------------------------------------------------
-
-type Scenario = 'base' | 'stretch';
-type DeptId = 'eng' | 'design' | 'gtm' | 'ops' | 'finance' | 'people';
-
-interface DeptMeta {
-  id: DeptId;
-  label: string;
-  lead: string;
-  leadRole: string;
-  color: string;
-  tokenColor: 'blue' | 'purple' | 'orange' | 'teal' | 'green' | 'pink';
-  /** Canonical filled seats — identical in both scenarios. */
-  filled: number;
-  /** Approved seat targets per scenario. */
-  plan: Record<Scenario, number>;
+type State = 'approved' | 'waiting' | 'declined';
+interface Role {
+  id: string; title: string; level: string; dept: Dept; place: string; stage: string; recruiter: string;
+  /** Yearly cost with benefits, in $k. */
+  yearly: number;
+  start: number;
+  state: State;
+  who?: string;
+  why?: string;
 }
 
-const DEPTS: DeptMeta[] = [
-  {
-    id: 'eng',
-    label: 'Engineering',
-    lead: 'Priya Raman',
-    leadRole: 'VP Engineering',
-    color: VIZ.blue,
-    tokenColor: 'blue',
-    filled: 52,
-    plan: {base: 59, stretch: 62},
-  },
-  {
-    id: 'design',
-    label: 'Design',
-    lead: 'Sofia Ortiz',
-    leadRole: 'Design lead',
-    color: VIZ.purple,
-    tokenColor: 'purple',
-    filled: 18,
-    plan: {base: 20, stretch: 21},
-  },
-  {
-    id: 'gtm',
-    label: 'GTM',
-    lead: 'Jonah Fields',
-    leadRole: 'GTM lead',
-    color: VIZ.orange,
-    tokenColor: 'orange',
-    filled: 34,
-    plan: {base: 38, stretch: 41},
-  },
-  {
-    id: 'ops',
-    label: 'Ops',
-    lead: 'Omar Haddad',
-    leadRole: 'Ops lead',
-    color: VIZ.teal,
-    tokenColor: 'teal',
-    filled: 16,
-    plan: {base: 17, stretch: 17},
-  },
-  {
-    id: 'finance',
-    label: 'Finance',
-    lead: 'Elena Voss',
-    leadRole: 'Finance lead',
-    color: VIZ.green,
-    tokenColor: 'green',
-    filled: 8,
-    plan: {base: 9, stretch: 9},
-  },
-  {
-    id: 'people',
-    label: 'People',
-    lead: 'Dana Whitfield',
-    leadRole: 'People Ops',
-    color: VIZ.pink,
-    tokenColor: 'pink',
-    filled: 12,
-    plan: {base: 13, stretch: 14},
-  },
+type Row = [string, string, Dept, string, string, string, number, number];
+// title, level, department, place, stage, recruiter, yearly $k, start month
+const APPROVED: Row[] = [
+  ['Staff Product Engineer', 'L6', 'Engineering', 'San Francisco', 'Offer out', 'Ruth Okafor', 312, 1],
+  ['Reliability Engineer', 'L5', 'Engineering', 'Remote', 'Offer out', 'Maya Chen', 248, 1.5],
+  ['Senior Backend Engineer', 'L5', 'Engineering', 'San Francisco', 'Onsite', 'Maya Chen', 268, 3],
+  ['Engineering Manager', 'M1', 'Engineering', 'San Francisco', 'Screening', 'Ruth Okafor', 275, 3.5],
+  ['Infra Engineer', 'L4', 'Engineering', 'Lisbon', 'Onsite', 'Leo Barros', 226, 4],
+  ['Platform Engineer', 'L4', 'Engineering', 'Remote', 'Screening', 'Maya Chen', 214, 6.25],
+  ['Frontend Engineer', 'L4', 'Engineering', 'Remote', 'Sourcing', 'Maya Chen', 202, 6.5],
+  ['Account Executive, Europe', 'L4', 'Sales', 'Lisbon', 'Offer out', 'Leo Barros', 210, 2.25],
+  ['Enterprise Account Executive', 'L5', 'Sales', 'Remote', 'Onsite', 'Ruth Okafor', 240, 3.25],
+  ['Sales Engineer', 'L4', 'Sales', 'San Francisco', 'Screening', 'Ruth Okafor', 198, 4.25],
+  ['Lifecycle Marketer', 'L4', 'Sales', 'Remote', 'Screening', 'Maya Chen', 186, 6],
+  ['Product Designer', 'L4', 'Design', 'Lisbon', 'Screening', 'Leo Barros', 172, 2.5],
+  ['Brand Designer', 'L3', 'Design', 'San Francisco', 'Sourcing', 'Ruth Okafor', 148, 3],
+  ['Workplace Coordinator', 'L3', 'Operations', 'San Francisco', 'Sourcing', 'Ruth Okafor', 118, 2.75],
+  ['Technical Recruiter', 'L4', 'People', 'Lisbon', 'Screening', 'Leo Barros', 107, 3.75],
+  ['Senior Accountant', 'L4', 'Finance', 'Remote', 'Offer out', 'Maya Chen', 156, 1.25],
 ];
 
-const DEPT_BY_ID = new Map(DEPTS.map(dept => [dept.id, dept]));
-
-/** Canonical company size — the sum of every department's filled seats. */
-const TOTAL_FILLED = DEPTS.reduce((sum, dept) => sum + dept.filled, 0); // 140
-
-/** The two hires currently mid-onboarding; they count as filled seats. */
-const ONBOARDING_NOTE =
-  'Filled includes 2 hires in onboarding — Ava Lindqvist (Engineering) and Ken Tanaka (GTM).';
-
-// ---------------------------------------------------------------------------
-// REQUISITIONS — 16 live seats under the base plan (12 open + 4 at offer)
-// plus 8 stretch-only draft seats. `costK` is the loaded annualized cost in
-// $k; `startQuarter` indexes QUARTERS below. Base-plan loaded costs sum to
-// $3.28M; stretch drafts add $1.57M for $4.85M at the full stretch plan.
-// ---------------------------------------------------------------------------
-
-type Stage = 'draft' | 'sourcing' | 'screening' | 'onsite' | 'offer';
-
-/** Pipeline stages that render as dots (drafts show four empty dots). */
-const STAGES: Exclude<Stage, 'draft'>[] = [
-  'sourcing',
-  'screening',
-  'onsite',
-  'offer',
+type Ask = [string, string, Dept, string, number, number, string, string];
+const ASKS: Ask[] = [
+  ['Security Engineer', 'L5', 'Engineering', 'Remote', 288, 4, 'Tom Okonkwo', 'Two enterprise deals need a security review we can’t staff.'],
+  ['Sales Development Rep', 'L2', 'Sales', 'San Francisco', 132, 2, 'Jonah Fields', 'Inbound leads wait three days for a first reply.'],
+  ['Product Designer, Growth', 'L4', 'Design', 'Lisbon', 178, 3, 'Sofia Ortiz', 'Onboarding has had no designer since April.'],
+  ['Machine Learning Engineer', 'L5', 'Engineering', 'San Francisco', 246, 3, 'Priya Raman', 'Search ranking is one person’s side project.'],
+  ['Field Marketer', 'L4', 'Sales', 'Lisbon', 175, 6, 'Jonah Fields', 'We sponsor six European events next spring.'],
 ];
 
-const STAGE_LABEL: Record<Stage, string> = {
-  draft: 'Draft',
-  sourcing: 'Sourcing',
-  screening: 'Screening',
-  onsite: 'Onsite',
-  offer: 'Offer out',
-};
-
-type Office = 'SF HQ' | 'Lisbon' | 'Remote-US';
-
-interface Req {
-  id: string;
-  role: string;
-  level: string;
-  dept: DeptId;
-  office: Office;
-  /** People-team recruiter who owns the search. */
-  recruiter: string;
-  hiringManager: string;
-  daysOpen: number;
-  stage: Stage;
-  /** Loaded annualized cost, $k. */
-  costK: number;
-  /** Index into QUARTERS — when the seat starts drawing payroll. */
-  startQuarter: 0 | 1 | 2;
-  scenario: Scenario;
-  /** Display string for the target start. */
-  targetStart: string;
-}
-
-// Compact fixture rows: [id, role, level, dept, office, recruiter,
-// hiringManager, daysOpen, stage, costK, startQuarter, targetStart]
-type ReqSpec = [
-  string,
-  string,
-  string,
-  DeptId,
-  Office,
-  string,
-  string,
-  number,
-  Stage,
-  number,
-  0 | 1 | 2,
-  string,
+const ROLES: Role[] = [
+  ...APPROVED.map(([title, level, dept, place, stage, recruiter, yearly, start], i): Role => ({id: `r${i}`, title, level, dept, place, stage, recruiter, yearly, start, state: 'approved'})),
+  ...ASKS.map(([title, level, dept, place, yearly, start, who, why], i): Role => ({id: `a${i}`, title, level, dept, place, stage: 'Not open yet', recruiter: 'Not assigned', yearly, start, state: 'waiting', who, why})),
 ];
 
-const BASE_REQ_SPECS: ReqSpec[] = [
-  // ---- Engineering: 5 open + 2 at offer (plan 59 − filled 52 = 7) ----
-  ['REQ-2026-104', 'Senior Backend Engineer', 'L5', 'eng', 'SF HQ',
-    'Maya Chen', 'Priya Raman', 34, 'onsite', 268, 1, 'Oct 5, 2026'],
-  ['REQ-2026-109', 'Platform Engineer', 'L4', 'eng', 'Remote-US',
-    'Maya Chen', 'Marcus Webb', 21, 'screening', 214, 2, 'Jan 11, 2027'],
-  ['REQ-2026-097', 'Infra Engineer — Observability', 'L4', 'eng', 'Lisbon',
-    'Leo Barros', 'Marcus Webb', 45, 'onsite', 226, 1, 'Nov 2, 2026'],
-  ['REQ-2026-118', 'Frontend Engineer', 'L4', 'eng', 'Remote-US',
-    'Maya Chen', 'Priya Raman', 12, 'sourcing', 202, 2, 'Jan 18, 2027'],
-  ['REQ-2026-092', 'Engineering Manager — Platform', 'M1', 'eng', 'SF HQ',
-    'Ruth Okafor', 'Priya Raman', 52, 'screening', 275, 1, 'Oct 19, 2026'],
-  ['REQ-2026-088', 'Staff Product Engineer', 'L6', 'eng', 'SF HQ',
-    'Ruth Okafor', 'Priya Raman', 61, 'offer', 312, 0, 'Aug 3, 2026'],
-  ['REQ-2026-095', 'Site Reliability Engineer', 'L5', 'eng', 'Remote-US',
-    'Maya Chen', 'Marcus Webb', 40, 'offer', 248, 0, 'Aug 17, 2026'],
-  // ---- Design: 2 open (plan 20 − filled 18 = 2) ----
-  ['REQ-2026-112', 'Product Designer — Core', 'L4', 'design', 'Lisbon',
-    'Leo Barros', 'Sofia Ortiz', 18, 'screening', 172, 0, 'Sep 14, 2026'],
-  ['REQ-2026-121', 'Brand Designer', 'L3', 'design', 'SF HQ',
-    'Ruth Okafor', 'Sofia Ortiz', 9, 'sourcing', 148, 0, 'Sep 28, 2026'],
-  // ---- GTM: 3 open + 1 at offer (plan 38 − filled 34 = 4) ----
-  ['REQ-2026-101', 'Enterprise Account Executive', 'L5', 'gtm', 'Remote-US',
-    'Ruth Okafor', 'Jonah Fields', 27, 'onsite', 240, 1, 'Oct 12, 2026'],
-  ['REQ-2026-115', 'Sales Engineer', 'L4', 'gtm', 'SF HQ',
-    'Ruth Okafor', 'Jonah Fields', 15, 'screening', 198, 1, 'Nov 9, 2026'],
-  ['REQ-2026-111', 'Lifecycle Marketing Manager', 'L4', 'gtm', 'Remote-US',
-    'Maya Chen', 'Jonah Fields', 23, 'screening', 186, 2, 'Jan 4, 2027'],
-  ['REQ-2026-099', 'Account Executive — EMEA', 'L4', 'gtm', 'Lisbon',
-    'Leo Barros', 'Jonah Fields', 38, 'offer', 210, 0, 'Sep 7, 2026'],
-  // ---- Ops: 1 open (plan 17 − filled 16 = 1) ----
-  ['REQ-2026-119', 'Workplace Ops Coordinator', 'L3', 'ops', 'SF HQ',
-    'Ruth Okafor', 'Omar Haddad', 11, 'sourcing', 118, 0, 'Sep 21, 2026'],
-  // ---- Finance: 1 at offer (plan 9 − filled 8 = 1) ----
-  ['REQ-2026-096', 'Senior Accountant', 'L4', 'finance', 'Remote-US',
-    'Maya Chen', 'Elena Voss', 44, 'offer', 156, 0, 'Aug 10, 2026'],
-  // ---- People: 1 open (plan 13 − filled 12 = 1) ----
-  ['REQ-2026-114', 'Technical Recruiter', 'L4', 'people', 'Lisbon',
-    'Leo Barros', 'Dana Whitfield', 16, 'screening', 107, 1, 'Oct 26, 2026'],
-];
+const costBy = (r: Role, month: number) => (r.yearly / 12) * Math.max(0, month - r.start);
+const sumBy = (roles: Role[], month: number) => roles.reduce((n, r) => n + costBy(r, month), 0);
+const cost = (r: Role) => costBy(r, END);
 
-// Stretch drafts open only if the stretch plan is approved — daysOpen 0,
-// stage 'draft'. Deltas per department: Eng +3, Design +1, GTM +3, People +1.
-const STRETCH_REQ_SPECS: ReqSpec[] = [
-  ['REQ-2026-S01', 'Backend Engineer', 'L4', 'eng', 'Remote-US',
-    'Maya Chen', 'Marcus Webb', 0, 'draft', 208, 1, 'Q4 ’26'],
-  ['REQ-2026-S02', 'Machine Learning Engineer', 'L5', 'eng', 'SF HQ',
-    'Ruth Okafor', 'Priya Raman', 0, 'draft', 246, 2, 'Q1 ’27'],
-  ['REQ-2026-S03', 'Security Engineer', 'L5', 'eng', 'Remote-US',
-    'Maya Chen', 'Tom Okonkwo', 0, 'draft', 288, 2, 'Q1 ’27'],
-  ['REQ-2026-S04', 'Product Designer — Growth', 'L4', 'design', 'Lisbon',
-    'Leo Barros', 'Sofia Ortiz', 0, 'draft', 178, 1, 'Q4 ’26'],
-  ['REQ-2026-S05', 'Sales Development Rep', 'L2', 'gtm', 'SF HQ',
-    'Ruth Okafor', 'Jonah Fields', 0, 'draft', 132, 1, 'Q4 ’26'],
-  ['REQ-2026-S06', 'Partner Manager', 'L5', 'gtm', 'Remote-US',
-    'Ruth Okafor', 'Jonah Fields', 0, 'draft', 205, 2, 'Q1 ’27'],
-  ['REQ-2026-S07', 'Field Marketing Manager', 'L4', 'gtm', 'Lisbon',
-    'Leo Barros', 'Jonah Fields', 0, 'draft', 175, 2, 'Q1 ’27'],
-  ['REQ-2026-S08', 'People Ops Generalist', 'L3', 'people', 'SF HQ',
-    'Maya Chen', 'Dana Whitfield', 0, 'draft', 138, 2, 'Q1 ’27'],
-];
-
-function specToReq(spec: ReqSpec, scenario: Scenario): Req {
-  const [id, role, level, dept, office, recruiter, hiringManager, daysOpen,
-    stage, costK, startQuarter, targetStart] = spec;
-  return {id, role, level, dept, office, recruiter, hiringManager, daysOpen,
-    stage, costK, startQuarter, scenario, targetStart};
+function money(k: number): string {
+  const n = Math.abs(k);
+  return n >= 999.5 ? `$${(n / 1000).toFixed(2)}M` : `$${Math.round(n)}k`;
 }
 
-const REQS: Req[] = [
-  ...BASE_REQ_SPECS.map(spec => specToReq(spec, 'base')),
-  ...STRETCH_REQ_SPECS.map(spec => specToReq(spec, 'stretch')),
-];
-
-// ---------------------------------------------------------------------------
-// DERIVED AGGREGATES — computed once at module scope from the fixtures so
-// KPIs, table rows, quarter cells, and pipeline counts always agree.
-// ---------------------------------------------------------------------------
-
-/** Requisitions active under a scenario (stretch includes the drafts). */
-function reqsFor(scenario: Scenario): Req[] {
-  return scenario === 'base'
-    ? REQS.filter(req => req.scenario === 'base')
-    : REQS;
+function dateOf(month: number): string {
+  const m = Math.min(END - 1, Math.floor(month + 0.001));
+  return `${MONTHS[m]} ${Math.min(28, Math.round((month - m) * 28) + 1)}`;
 }
 
-interface DeptCounts {
-  /** Seats being recruited (every stage except offer). */
-  open: number;
-  /** Seats with an offer out. */
-  offer: number;
+/** First month the running total passes the budget, or null. */
+function runsOut(roles: Role[]): number | null {
+  for (let m = 0; m <= END; m += 0.05) if (sumBy(roles, m) > BUDGET) return m;
+  return null;
 }
 
-function countsByDept(scenario: Scenario): Record<DeptId, DeptCounts> {
-  const counts = {} as Record<DeptId, DeptCounts>;
-  for (const dept of DEPTS) {
-    counts[dept.id] = {open: 0, offer: 0};
-  }
-  for (const req of reqsFor(scenario)) {
-    if (req.stage === 'offer') {
-      counts[req.dept].offer += 1;
-    } else {
-      counts[req.dept].open += 1;
-    }
-  }
-  return counts;
+/** Earliest start that still fits the money left. */
+function fitStart(r: Role, left: number): number | null {
+  if (left <= 0) return null;
+  const at = Math.ceil((END - (left * 12) / r.yearly) / SNAP) * SNAP;
+  return at <= END - 1 && at > r.start ? at : null;
 }
 
-const DEPT_COUNTS: Record<Scenario, Record<DeptId, DeptCounts>> = {
-  base: countsByDept('base'),
-  stretch: countsByDept('stretch'),
-};
+// ============= STYLES =============
 
-interface ScenarioTotals {
-  plan: number;
-  open: number;
-  offer: number;
-  /** Loaded annualized cost of every unfilled seat, $k. */
-  runRateK: number;
-}
+const NARROW = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
 
-function totalsFor(scenario: Scenario): ScenarioTotals {
-  const active = reqsFor(scenario);
-  return {
-    plan: DEPTS.reduce((sum, dept) => sum + dept.plan[scenario], 0),
-    open: active.filter(req => req.stage !== 'offer').length,
-    offer: active.filter(req => req.stage === 'offer').length,
-    runRateK: active.reduce((sum, req) => sum + req.costK, 0),
-  };
-}
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 56, paddingInline: {default: 24, [NARROW]: 16}},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap'},
+  mark: {width: 26, height: 26, flexShrink: 0},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  bad: {color: 'var(--color-text-error)'},
 
-// base: plan 156 / open 12 / offer 4 / $3.28M; stretch: 164 / 20 / 4 / $4.85M.
-const TOTALS: Record<Scenario, ScenarioTotals> = {
-  base: totalsFor('base'),
-  stretch: totalsFor('stretch'),
-};
+  page: {
+    display: 'flex', flexDirection: 'column', gap: 32, maxWidth: 1080, marginInline: 'auto', boxSizing: 'border-box',
+    paddingInline: {default: 28, [NARROW]: 16}, paddingBlock: {default: '24px 48px', [NARROW]: '18px 40px'},
+  },
+  h2: {margin: 0, fontSize: 18, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em'},
 
-// Quarterly hiring-cost impact — starts per quarter plus the cumulative
-// incremental annualized run-rate once those seats draw payroll.
-const QUARTER_LABELS = ['Q3 ’26', 'Q4 ’26', 'Q1 ’27', 'Q2 ’27'] as const;
+  // ---- money ----
+  hero: {display: 'grid', gridTemplateColumns: {default: '300px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 18, alignItems: 'center'},
+  left: {margin: 0, fontFamily: 'var(--font-family-heading)', fontWeight: 600, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  leftBig: {display: 'block', fontSize: 56, lineHeight: '60px'},
+  leftText: {display: 'block', fontSize: 20, lineHeight: '26px', letterSpacing: '-0.015em'},
+  heroText: {margin: 0, marginBlockStart: 10, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  curve: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
 
-interface QuarterImpact {
-  label: string;
-  starts: number;
-  /** Cumulative incremental annualized run-rate through this quarter, $k. */
-  cumulativeK: number;
-}
+  // ---- timeline ----
+  sectionTop: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginBlockEnd: 12},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  swatch: {width: 20, height: 10, borderRadius: 3},
+  gantt: {borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)', overflow: 'hidden'},
+  row: {display: 'grid', gridTemplateColumns: {default: '224px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, alignItems: 'center', paddingInline: {default: '0 12px', [NARROW]: '12px'}},
+  months: {borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)', position: 'relative'},
+  monthRow: {display: 'grid', gridTemplateColumns: 'repeat(9, minmax(0, 1fr))'},
+  monthName: {paddingBlock: 8, paddingInlineStart: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'transparent', whiteSpace: 'nowrap'},
+  monthFirst: {color: 'var(--color-text-primary)', fontWeight: 600, borderInlineStartColor: 'var(--color-border)'},
+  group: {
+    display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', paddingInline: {default: 14, [NARROW]: 12}, height: 38, border: 'none', font: 'inherit', fontSize: 14, fontWeight: 600, color: 'inherit', textAlign: 'start', cursor: 'pointer',
+    backgroundColor: {default: 'var(--color-overlay-hover)', [HOVER]: {default: 'var(--color-overlay-hover)', ':hover': 'var(--color-overlay-pressed)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -3,
+  },
+  chevron: {display: 'grid', transition: {default: 'transform .15s', [CALM]: 'none'}},
+  chevronShut: {transform: 'rotate(-90deg)'},
+  role: {position: 'relative', minHeight: 38},
+  roleOn: {backgroundColor: 'var(--hp-tint)'},
+  roleName: {
+    display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0, height: {default: 38, [NARROW]: 28}, boxSizing: 'border-box', paddingInlineStart: {default: 36, [NARROW]: 0}, paddingBlockStart: {default: 9, [NARROW]: 8}, paddingInlineEnd: 8, border: 'none', background: 'none', font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer', whiteSpace: 'nowrap',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -3, borderRadius: 8,
+    textDecoration: {default: 'none', ':hover': 'underline'},
+  },
+  lane: {position: 'relative', height: 38},
+  grid: {position: 'absolute', insetBlock: 0, width: 1, backgroundColor: 'var(--color-border)'},
+  today: {position: 'absolute', insetBlock: 0, width: 2, marginInlineStart: -1, backgroundColor: 'var(--color-text-primary)', pointerEvents: 'none', opacity: 0.55},
+  search: {position: 'absolute', insetBlockStart: 8, height: 22, display: 'flex', alignItems: 'center', paddingInlineStart: 8, boxSizing: 'border-box', borderStartStartRadius: 6, borderEndStartRadius: 6, fontSize: 12, lineHeight: '16px', whiteSpace: 'nowrap', overflow: 'hidden', backgroundColor: 'var(--hp-search)', color: 'var(--color-text-primary)'},
+  paid: {
+    position: 'absolute', insetBlockStart: 8, height: 22, display: 'flex', alignItems: 'center', gap: 7, paddingInlineStart: 9, boxSizing: 'border-box', borderStartEndRadius: 6, borderEndEndRadius: 6, fontSize: 12, lineHeight: '16px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+    backgroundColor: 'var(--hp-paid)', color: 'var(--hp-on)', cursor: {default: 'grab', ':active': 'grabbing'}, touchAction: 'pan-y', userSelect: 'none',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2,
+  },
+  grip: {width: 3, height: 12, borderRadius: 2, backgroundColor: 'currentColor', opacity: 0.55, flexShrink: 0},
+  maybeSearch: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px var(--hp-line)', color: 'var(--color-text-secondary)'},
+  maybePaid: {backgroundColor: 'transparent', color: 'var(--color-text-primary)', boxShadow: 'inset 0 0 0 1.5px var(--hp-line)', backgroundImage: 'repeating-linear-gradient(135deg, var(--hp-search) 0 5px, transparent 5px 10px)'},
 
-function quarterImpacts(scenario: Scenario): QuarterImpact[] {
-  const active = reqsFor(scenario);
-  let running = 0;
-  return QUARTER_LABELS.map((label, index) => {
-    const starting = active.filter(req => req.startQuarter === index);
-    running += starting.reduce((sum, req) => sum + req.costK, 0);
-    return {label, starts: starting.length, cumulativeK: running};
-  });
-}
+  // ---- requests ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 16, padding: 24},
+  panelInline: {padding: 0},
+  asks: {margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10},
+  ask: {padding: 16, borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)', display: 'flex', flexDirection: 'column', gap: 10},
+  askTop: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12},
+  askName: {padding: 0, border: 'none', background: 'none', font: 'inherit', fontSize: 15, lineHeight: '20px', fontWeight: 600, color: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: 4, textDecoration: {default: 'none', ':hover': 'underline'}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2},
+  askCost: {fontSize: 15, lineHeight: '20px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  why: {margin: 0, fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+  acts: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6},
+  settled: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingInline: 16, paddingBlock: 8, borderRadius: 16, backgroundColor: 'var(--color-overlay-hover)', fontSize: 14, lineHeight: '20px'},
 
-const QUARTER_IMPACTS: Record<Scenario, QuarterImpact[]> = {
-  base: quarterImpacts('base'),
-  stretch: quarterImpacts('stretch'),
-};
+  // ---- one role ----
+  roleTitle: {margin: 0, fontSize: 22, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.015em'},
+  shift: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 12, borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  shiftText: {display: 'flex', flexDirection: 'column', alignItems: 'center'},
+  shiftDate: {fontSize: 24, lineHeight: '30px', fontWeight: 600, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  facts: {margin: 0, display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 20, rowGap: 12, fontSize: 14, lineHeight: '20px'},
+  fact: {margin: 0, textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
 
-/** Shared bar ceiling so base and stretch strips stay comparable. */
-const MAX_QUARTER_K = TOTALS.stretch.runRateK;
+  form: {display: 'flex', flexDirection: 'column', gap: 16, padding: 20},
+  two: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
 
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
+const ROOT = {
+  '--hp-brand': 'light-dark(#a35f00, #f3b94d)',
+  '--hp-paid': 'light-dark(#eeb03d, #e0a336)',
+  '--hp-on': 'light-dark(#2a1900, #221500)',
+  '--hp-search': 'light-dark(#fae3b4, #4d3b19)',
+  '--hp-line': 'light-dark(#c98d2a, #a77c2f)',
+  '--hp-tint': 'light-dark(#fdf4df, #2f2819)',
+  '--hp-over': 'light-dark(#d13a2f, #ff867a)',
+  height: '100dvh',
+} as CSSProperties;
 
-/** $k → "$3.28M" (>= $1M) or "$268k". Pure — no locale APIs. */
-function formatK(valueK: number): string {
-  return valueK >= 1000
-    ? `$${(valueK / 1000).toFixed(2)}M`
-    : `$${valueK}k`;
-}
+// ============= PARTS =============
 
-function formatPct(part: number, whole: number): string {
-  return `${((part / whole) * 100).toFixed(1)}%`;
-}
-
-/** Pipeline ordering: offers first, then deepest stage, then oldest. */
-const STAGE_ORDER: Record<Stage, number> = {
-  offer: 0,
-  onsite: 1,
-  screening: 2,
-  sourcing: 3,
-  draft: 4,
-};
-
-function compareReqs(a: Req, b: Req): number {
-  const byStage = STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage];
-  return byStage !== 0 ? byStage : b.daysOpen - a.daysOpen;
-}
-
-const SCENARIO_LABEL: Record<Scenario, string> = {
-  base: 'Base plan',
-  stretch: 'Stretch plan',
-};
-
-// ---------------------------------------------------------------------------
-// KPI STRIP — plan / filled / open / offers summary tiles.
-// ---------------------------------------------------------------------------
-
-function KpiTile({
-  icon,
-  label,
-  value,
-  detail,
-}: {
-  icon: typeof UsersIcon;
-  label: string;
-  value: string;
-  detail: string;
-}) {
+function Mark() {
   return (
-    <div style={styles.kpiTile}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={icon} size="sm" color="secondary" />
-        <Text type="label" size="sm" color="secondary" maxLines={1}>
-          {label}
-        </Text>
-      </HStack>
-      <span style={styles.kpiValue}>{value}</span>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        {detail}
-      </Text>
-    </div>
+    <svg viewBox="0 0 26 26" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="26" height="26" rx="7.5" fill="var(--hp-paid)" />
+      <g fill="var(--hp-on)"><rect x="5" y="6.5" width="9" height="3.5" rx="1.750" /><rect x="8.5" y="11.250" width="11" height="3.5" rx="1.750" /><rect x="13" y="16" width="8" height="3.5" rx="1.750" /></g>
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// UTILIZATION BAR — one stacked track per department: filled + offers +
-// open segments proportioned against the scenario plan.
-// ---------------------------------------------------------------------------
+const WIDE = {w: 640, h: 210, left: 6, right: 58, top: 16, bottom: 26};
+const SMALL = {w: 358, h: 210, left: 1, right: 52, top: 16, bottom: 26};
 
-function UtilizationBar({
-  filled,
-  offer,
-  open,
-  plan,
-  label,
-}: {
-  filled: number;
-  offer: number;
-  open: number;
-  plan: number;
-  label: string;
-}) {
-  const pct = (count: number) => `${(count / plan) * 100}%`;
+function Curve({approved, waiting, isSmall}: {approved: Role[]; waiting: Role[]; isSmall: boolean}) {
+  const CV = isSmall ? SMALL : WIDE;
+  const all = [...approved, ...waiting];
+  const top = Math.max(BUDGET * 1.12, sumBy(all, END) * 1.04);
+  const x = (m: number) => CV.left + (m / END) * (CV.w - CV.left - CV.right);
+  const y = (k: number) => CV.h - CV.bottom - (k / top) * (CV.h - CV.top - CV.bottom);
+  const steps = Array.from({length: END * 4 + 1}, (_, i) => i / 4);
+  const line = (roles: Role[]) => steps.map((m, i) => `${i === 0 ? 'M' : 'L'}${x(m).toFixed(1)} ${y(sumBy(roles, m)).toFixed(1)}`).join('');
+  const floor = `L${x(END)} ${y(0)}L${x(0)} ${y(0)}Z`;
+  const out = runsOut(all);
+  const base = sumBy(approved, END);
+  const full = sumBy(all, END);
+  const isApart = y(base) - y(full) > 16;
   return (
-    <HStack gap={2} vAlign="center">
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <div
-          style={styles.utilTrack}
-          role="img"
-          aria-label={`${label}: ${filled} filled, ${offer} at offer, ${open} open of ${plan} planned`}>
-          <div
-            style={{
-              ...styles.utilSegment,
-              width: pct(filled),
-              backgroundColor: UTIL_COLOR.filled,
-            }}
-          />
-          {offer > 0 ? (
-            <div
-              style={{
-                ...styles.utilSegment,
-                width: pct(offer),
-                backgroundColor: UTIL_COLOR.offer,
-              }}
-            />
-          ) : null}
-          {open > 0 ? (
-            <div
-              style={{
-                ...styles.utilSegment,
-                width: pct(open),
-                backgroundColor: UTIL_COLOR.open,
-              }}
-            />
-          ) : null}
-        </div>
-      </StackItem>
-      <Text
-        type="supporting"
-        color="secondary"
-        hasTabularNumbers
-        style={styles.utilPct}>
-        {formatPct(filled, plan)}
-      </Text>
-    </HStack>
-  );
-}
-
-const UTIL_LEGEND: {key: keyof typeof UTIL_COLOR; label: string}[] = [
-  {key: 'filled', label: 'Filled'},
-  {key: 'offer', label: 'Offer out'},
-  {key: 'open', label: 'Open'},
-];
-
-function UtilizationLegend() {
-  return (
-    <HStack gap={3} vAlign="center" wrap="wrap" style={styles.legendRow}>
-      {UTIL_LEGEND.map(entry => (
-        <HStack key={entry.key} gap={1} vAlign="center">
-          <span
-            style={{
-              ...styles.legendSwatch,
-              backgroundColor: UTIL_COLOR[entry.key],
-            }}
-          />
-          <Text type="supporting" color="secondary">
-            {entry.label}
-          </Text>
-        </HStack>
+    <svg viewBox={`0 0 ${CV.w} ${CV.h}`} role="img" aria-label={`Approved roles cost ${money(base)} by March, ${money(full)} with every request, against a ${money(BUDGET)} budget.`} {...stylex.props(s.curve)}>
+      <defs>
+        <pattern id="hp-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="8" fill="var(--hp-search)" /></pattern>
+        <clipPath id="hp-over"><rect x="0" y="0" width={CV.w} height={y(BUDGET)} /></clipPath>
+      </defs>
+      {MONTHS.map((m, i) => (
+        <g key={m}>
+          <line x1={x(i)} x2={x(i)} y1={CV.top} y2={y(0)} stroke="var(--color-border)" strokeWidth="1" />
+          <text x={x(i) + 4} y={CV.h - 8} fontSize="13" fill="var(--color-text-secondary)" fontFamily="var(--font-family-body)">{isSmall && i % 2 === 1 ? '' : m}</text>
+        </g>
       ))}
-    </HStack>
+      <path d={`${line(all)}${floor}`} fill="url(#hp-hatch)" />
+      <path d={line(all)} fill="none" stroke="var(--hp-line)" strokeWidth="1.5" strokeDasharray="5 4" />
+      <path d={`${line(approved)}${floor}`} fill="var(--hp-paid)" />
+      <g clipPath="url(#hp-over)"><path d={line(all)} fill="none" stroke="var(--hp-over)" strokeWidth="3" /></g>
+      <line x1={CV.left} x2={x(END)} y1={y(BUDGET)} y2={y(BUDGET)} stroke="var(--color-text-primary)" strokeWidth="1.5" />
+      <line x1={CV.left} x2={x(END)} y1={y(0)} y2={y(0)} stroke="var(--color-border-emphasized)" />
+      <g fontSize="13" fontFamily="var(--font-family-body)" fill="var(--color-text-primary)">
+        <text x={CV.left} y={y(BUDGET) - 7} fontWeight="600">Budget {money(BUDGET)}</text>
+        <text x={x(END) + 6} y={y(base) + 5} fontWeight="600">{money(base)}</text>
+        {isApart && <text x={x(END) + 6} y={y(full) + 5} fill="var(--color-text-secondary)">{money(full)}</text>}
+      </g>
+      {out != null && (
+        <g>
+          <circle cx={x(out)} cy={y(BUDGET)} r="5.5" fill="var(--hp-over)" stroke="var(--color-background-body)" strokeWidth="2" />
+          <text x={x(out) - 10} y={y(BUDGET) - 8} textAnchor="end" fontSize="13" fontWeight="600" fill="var(--hp-over)" fontFamily="var(--font-family-body)">Runs out {dateOf(out)}</text>
+        </g>
+      )}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// DEPARTMENT TABLE — plan vs actuals per department. Clicking a row scopes
-// the requisition pipeline to that department; clicking again clears it.
-// Footgun: children-mode Table cells carry max-width: 0, so every fixed
-// column sets BOTH width and minWidth on its header cell.
-// ---------------------------------------------------------------------------
+interface BarProps {role: Role; isPhone: boolean; onMove: (start: number) => void; onPick: () => void}
 
-function DeptTable({
-  scenario,
-  deptFilter,
-  onToggleDept,
-  hidesOffers,
-}: {
-  scenario: Scenario;
-  deptFilter: DeptId | null;
-  onToggleDept: (dept: DeptId) => void;
-  hidesOffers: boolean;
-}) {
-  const totals = TOTALS[scenario];
-  const numericCol: CSSProperties = {
-    ...styles.numericHeader,
-    width: 72,
-    minWidth: 72,
+function RoleBar({role, isPhone, onMove, onPick}: BarProps) {
+  const lane = useRef<HTMLDivElement>(null);
+  const drag = useRef<{x: number; start: number} | null>(null);
+  const isWaiting = role.state === 'waiting';
+  const pct = (m: number) => `${(m / END) * 100}%`;
+  const clamp = (n: number) => Math.min(END - 0.5, Math.max(0.5, Math.round(n / SNAP) * SNAP));
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = {x: e.clientX, start: role.start};
+    onPick();
   };
+  const onDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current == null || lane.current == null) return;
+    const next = clamp(drag.current.start + ((e.clientX - drag.current.x) / lane.current.clientWidth) * END);
+    if (next !== role.start) onMove(next);
+  };
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    onMove(clamp(role.start + (e.key === 'ArrowRight' ? SNAP : -SNAP)));
+  };
+  const months = END - role.start;
+  const room = months * (isPhone ? 38 : 88);
   return (
-    <div style={styles.tableScrollX}>
-      <Table
-        density="balanced"
-        dividers="rows"
-        hasHover
-        aria-label={`Headcount by department — ${SCENARIO_LABEL[scenario]}`}>
-        <TableHeader>
-          <TableRow isHeaderRow>
-            <TableHeaderCell scope="col" style={{minWidth: 190}}>
-              Department
-            </TableHeaderCell>
-            <TableHeaderCell scope="col" style={numericCol}>
-              Plan
-            </TableHeaderCell>
-            <TableHeaderCell scope="col" style={numericCol}>
-              Filled
-            </TableHeaderCell>
-            {!hidesOffers && (
-              <TableHeaderCell scope="col" style={numericCol}>
-                Offers
-              </TableHeaderCell>
-            )}
-            <TableHeaderCell scope="col" style={numericCol}>
-              Open
-            </TableHeaderCell>
-            <TableHeaderCell scope="col" style={{minWidth: 170}}>
-              Utilization vs plan
-            </TableHeaderCell>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {DEPTS.map(dept => {
-            const counts = DEPT_COUNTS[scenario][dept.id];
-            const plan = dept.plan[scenario];
-            const isSelected = deptFilter === dept.id;
-            return (
-              <TableRow
-                key={dept.id}
-                tabIndex={0}
-                aria-selected={isSelected}
-                onClick={() => onToggleDept(dept.id)}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    onToggleDept(dept.id);
-                  }
-                }}
-                style={isSelected ? styles.rowSelected : styles.row}>
-                <TableCell scope="row">
-                  <HStack gap={2} vAlign="center">
-                    <span
-                      style={{...styles.deptDot, backgroundColor: dept.color}}
-                    />
-                    <VStack gap={0} style={{minWidth: 0}}>
-                      <Text type="label" maxLines={1}>
-                        {dept.label}
-                      </Text>
-                      <Text type="supporting" color="secondary" maxLines={1}>
-                        {dept.lead} · {dept.leadRole}
-                      </Text>
-                    </VStack>
-                  </HStack>
-                </TableCell>
-                <TableCell style={styles.numericCell}>
-                  <Text type="body" hasTabularNumbers>
-                    {plan}
-                  </Text>
-                </TableCell>
-                <TableCell style={styles.numericCell}>
-                  <Text type="body" hasTabularNumbers>
-                    {dept.filled}
-                  </Text>
-                </TableCell>
-                {!hidesOffers && (
-                  <TableCell style={styles.numericCell}>
-                    <Text
-                      type="body"
-                      hasTabularNumbers
-                      color={counts.offer > 0 ? 'primary' : 'secondary'}>
-                      {counts.offer > 0 ? counts.offer : '—'}
-                    </Text>
-                  </TableCell>
-                )}
-                <TableCell style={styles.numericCell}>
-                  <Text
-                    type="body"
-                    hasTabularNumbers
-                    color={counts.open > 0 ? 'primary' : 'secondary'}>
-                    {counts.open > 0 ? counts.open : '—'}
-                  </Text>
-                </TableCell>
-                <TableCell>
-                  <UtilizationBar
-                    filled={dept.filled}
-                    offer={counts.offer}
-                    open={counts.open}
-                    plan={plan}
-                    label={dept.label}
-                  />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-          {/* Totals row — every figure is the sum of the rows above. */}
-          <TableRow style={styles.totalsRow}>
-            <TableCell scope="row">
-              <Text type="label">All departments</Text>
-            </TableCell>
-            <TableCell style={styles.numericCell}>
-              <Text type="label" hasTabularNumbers>
-                {totals.plan}
-              </Text>
-            </TableCell>
-            <TableCell style={styles.numericCell}>
-              <Text type="label" hasTabularNumbers>
-                {TOTAL_FILLED}
-              </Text>
-            </TableCell>
-            {!hidesOffers && (
-              <TableCell style={styles.numericCell}>
-                <Text type="label" hasTabularNumbers>
-                  {totals.offer}
-                </Text>
-              </TableCell>
-            )}
-            <TableCell style={styles.numericCell}>
-              <Text type="label" hasTabularNumbers>
-                {totals.open}
-              </Text>
-            </TableCell>
-            <TableCell>
-              <UtilizationBar
-                filled={TOTAL_FILLED}
-                offer={totals.offer}
-                open={totals.open}
-                plan={totals.plan}
-                label="All departments"
-              />
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// QUARTERLY HIRING-COST STRIP — starts per quarter and the cumulative
-// incremental annualized run-rate once those seats draw payroll. Bars share
-// one ceiling (the full stretch run-rate) so scenarios stay comparable.
-// ---------------------------------------------------------------------------
-
-function QuarterStrip({
-  scenario,
-  isCompact,
-}: {
-  scenario: Scenario;
-  isCompact: boolean;
-}) {
-  const impacts = QUARTER_IMPACTS[scenario];
-  const totals = TOTALS[scenario];
-  return (
-    <VStack gap={2} style={styles.sectionBlock}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={CircleDollarSignIcon} size="sm" color="secondary" />
-        <Heading level={2}>
-          Hiring cost impact
-        </Heading>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Full {SCENARIO_LABEL[scenario].toLowerCase()} adds{' '}
-          {formatK(totals.runRateK)} annualized (loaded)
-        </Text>
-      </HStack>
+    <div ref={lane} {...stylex.props(s.lane)}>
+      {MONTHS.map((m, i) => i % 3 === 0 && i > 0 ? <span key={m} {...stylex.props(s.grid)} style={{left: pct(i)}} /> : null)}
+      <div {...stylex.props(s.search, isWaiting && s.maybeSearch)} style={{left: pct(TODAY), width: `calc(${pct(role.start - TODAY)} - 2px)`}}>{(role.start - TODAY) * (isPhone ? 38 : 88) > 66 ? (isWaiting ? 'Requested' : role.stage) : ''}</div>
       <div
-        style={{
-          ...styles.quarterGrid,
-          ...(isCompact ? styles.quarterGridCompact : null),
-        }}>
-        {impacts.map(impact => (
-          <div key={impact.label} style={styles.quarterCell}>
-            <Text type="label" size="sm" color="secondary">
-              {impact.label}
-            </Text>
-            <Text type="label" size="lg" hasTabularNumbers>
-              {formatK(impact.cumulativeK)}
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {impact.starts > 0
-                ? `+${impact.starts} start${impact.starts === 1 ? '' : 's'} this quarter`
-                : 'No new starts'}
-            </Text>
-            <div style={styles.quarterBarTrack}>
-              <div
-                style={{
-                  ...styles.quarterBarFill,
-                  width: `${(impact.cumulativeK / MAX_QUARTER_K) * 100}%`,
-                }}
-              />
-            </div>
-          </div>
-        ))}
+        role="slider"
+        tabIndex={0}
+        aria-label={`Start date for ${role.title}`}
+        aria-valuemin={0.5}
+        aria-valuemax={END - 0.5}
+        aria-valuenow={role.start}
+        aria-valuetext={`${dateOf(role.start)}, costs ${money(cost(role))} by March`}
+        onPointerDown={onDown}
+        onPointerMove={onDrag}
+        onPointerUp={() => { drag.current = null; }}
+        onPointerCancel={() => { drag.current = null; }}
+        onKeyDown={onKey}
+        {...stylex.props(s.paid, isWaiting && s.maybePaid)}
+        style={{left: pct(role.start), width: pct(months)}}>
+        <span {...stylex.props(s.grip)} />
+        {room > 118 ? `${dateOf(role.start)}, ${money(cost(role))}` : room > 58 ? money(cost(role)) : ''}
       </div>
-      <Text type="supporting" color="secondary">
-        Cumulative incremental run-rate by target start quarter · fully loaded
-        cost, USD annualized.
-      </Text>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// REQUISITION PIPELINE — one entry per unfilled seat: role, level, dept
-// token, recruiter, days open, stage dots, loaded cost, target start.
-// ---------------------------------------------------------------------------
-
-function StageDots({stage}: {stage: Stage}) {
-  const reached = STAGES.indexOf(stage as Exclude<Stage, 'draft'>);
-  return (
-    <span
-      style={styles.stageDotRow}
-      role="img"
-      aria-label={`Stage: ${STAGE_LABEL[stage]}`}>
-      {STAGES.map((step, index) => {
-        const isDone = reached >= 0 && index <= reached;
-        return (
-          <span
-            key={step}
-            style={{
-              ...styles.stageDot,
-              backgroundColor: isDone
-                ? step === 'offer'
-                  ? UTIL_COLOR.offer
-                  : 'var(--color-accent)'
-                : 'var(--color-border)',
-            }}
-          />
-        );
-      })}
-    </span>
-  );
-}
-
-function ReqCard({req}: {req: Req}) {
-  const dept = DEPT_BY_ID.get(req.dept);
-  const isDraft = req.stage === 'draft';
-  const isAging = req.daysOpen > 45;
-  return (
-    <div style={styles.reqCard}>
-      <HStack gap={2} vAlign="center">
-        <Text type="supporting" color="secondary" style={styles.reqCode}>
-          {req.id}
-        </Text>
-        <StackItem size="fill" />
-        {isDraft ? (
-          <Badge
-            variant="info"
-            label="Stretch"
-            icon={<Icon icon={RocketIcon} size="xsm" color="inherit" />}
-          />
-        ) : null}
-        {dept ? (
-          <Token size="sm" color={dept.tokenColor} label={dept.label} />
-        ) : null}
-      </HStack>
-      <VStack gap={0}>
-        <Text type="label" maxLines={1}>
-          {req.role}
-        </Text>
-        <HStack gap={1} vAlign="center">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {req.level}
-          </Text>
-          <Text type="supporting" color="secondary">
-            ·
-          </Text>
-          <Icon icon={MapPinIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {req.office}
-          </Text>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatK(req.costK)}/yr loaded
-          </Text>
-        </HStack>
-      </VStack>
-      <HStack gap={2} vAlign="center">
-        <Avatar name={req.recruiter} size="sm" />
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {req.recruiter} · HM {req.hiringManager}
-          </Text>
-        </StackItem>
-        {isDraft ? (
-          <Text type="supporting" color="secondary" style={styles.daysOpen}>
-            Not yet posted
-          </Text>
-        ) : (
-          <Text
-            type="supporting"
-            color="secondary"
-            style={isAging ? {...styles.daysOpen, ...styles.daysAging} : styles.daysOpen}>
-            {req.daysOpen}d open{isAging ? ' · aging' : ''}
-          </Text>
-        )}
-      </HStack>
-      <HStack gap={2} vAlign="center">
-        <StageDots stage={req.stage} />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {STAGE_LABEL[req.stage]}
-        </Text>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-          {isDraft ? `Opens on approval · ${req.targetStart}` : `Target ${req.targetStart}`}
-        </Text>
-      </HStack>
+      <span {...stylex.props(s.today)} style={{left: pct(TODAY)}} />
     </div>
   );
 }
 
-function PipelineSection({
-  scenario,
-  deptFilter,
-  onClearFilter,
-  isInline,
-}: {
-  scenario: Scenario;
-  deptFilter: DeptId | null;
-  onClearFilter: () => void;
-  /** True when the panel is folded into the main scroller (<=1180px). */
-  isInline: boolean;
-}) {
-  const filterDept = deptFilter !== null ? DEPT_BY_ID.get(deptFilter) : null;
-  // filter() already copies, so an in-place sort never mutates fixtures.
-  const reqs = reqsFor(scenario)
-    .filter(req => deptFilter === null || req.dept === deptFilter)
-    .sort(compareReqs);
-  const offerCount = reqs.filter(req => req.stage === 'offer').length;
-  const draftCount = reqs.filter(req => req.stage === 'draft').length;
+interface RequestProps {role: Role; left: number; onState: (state: State) => void; onStart: (n: number) => void; onPick: () => void}
 
-  const headerBlock = (
-    <VStack gap={2} style={isInline ? undefined : styles.panelHeader}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ClipboardListIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <Heading level={2}>
-            Requisition pipeline
-          </Heading>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {reqs.length} req{reqs.length === 1 ? '' : 's'}
-        </Text>
-      </HStack>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        {filterDept ? (
-          <Token
-            size="sm"
-            color={filterDept.tokenColor}
-            label={filterDept.label}
-            onRemove={onClearFilter}
-          />
-        ) : (
-          <Text type="supporting" color="secondary">
-            All departments
-          </Text>
-        )}
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {offerCount} at offer
-          {draftCount > 0 ? ` · ${draftCount} draft` : ''}
-        </Text>
-      </HStack>
-    </VStack>
-  );
-
-  const cards = (
-    <VStack gap={2}>
-      {reqs.map(req => (
-        <ReqCard key={req.id} req={req} />
-      ))}
-      {filterDept ? (
-        <Button
-          label="Show all departments"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={XIcon} size="sm" />}
-          onClick={onClearFilter}
-        />
-      ) : null}
-    </VStack>
-  );
-
-  if (isInline) {
+function Request({role, left, onState, onStart, onPick}: RequestProps) {
+  if (role.state !== 'waiting') {
     return (
-      <VStack gap={3} style={styles.sectionBlock}>
-        {headerBlock}
-        {cards}
-      </VStack>
+      <li {...stylex.props(s.settled)}>
+        <span>{role.title}<br /><span {...stylex.props(s.quiet)}>{role.state === 'approved' ? `Approved, starts ${dateOf(role.start)}` : 'Declined'}</span></span>
+        <Button label="Undo" variant="ghost" onClick={() => onState('waiting')} />
+      </li>
     );
   }
+  const over = cost(role) - left;
+  const isOver = over > 0.5;
+  const fit = isOver ? fitStart(role, left) : null;
   return (
-    <div style={styles.panelFill}>
-      {headerBlock}
-      <Divider />
-      <div style={styles.panelScroll}>
-        <VStack gap={2} style={{paddingTop: 'var(--spacing-3)'}}>
-          {cards}
-        </VStack>
+    <li {...stylex.props(s.ask)}>
+      <div>
+        <div {...stylex.props(s.askTop)}>
+          <button type="button" onClick={onPick} {...stylex.props(s.askName)}>{role.title}</button>
+          <span {...stylex.props(s.askCost)}>{money(cost(role))}</span>
+        </div>
+        <div {...stylex.props(s.askTop, s.quiet)}>
+          <span>{role.who}, for {dateOf(role.start)}</span>
+          <span {...stylex.props(isOver && s.bad)}>{isOver ? `${money(over)} too much` : 'Fits'}</span>
+        </div>
+      </div>
+      <p {...stylex.props(s.why)}>{role.why}</p>
+      <div {...stylex.props(s.acts)}>
+        {fit == null ? (
+          <Button label="Approve" variant={isOver ? 'secondary' : 'primary'} onClick={() => onState('approved')} />
+        ) : (
+          <Button label={`Approve for ${dateOf(fit)}`} variant="primary" onClick={() => { onStart(fit); onState('approved'); }} />
+        )}
+        <Button label="Decline" variant="ghost" onClick={() => onState('declined')} />
+      </div>
+    </li>
+  );
+}
+
+function RoleDetail({role, onBack, onMove}: {role: Role; onBack?: () => void; onMove: (n: number) => void}) {
+  const later = role.start + 1 <= END - 0.5;
+  return (
+    <>
+      {onBack != null && <div><Button label="Requests" variant="ghost" size="sm" icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />} onClick={onBack} style={{marginInlineStart: -8}} /></div>}
+      <div>
+        <h2 {...stylex.props(s.roleTitle)}>{role.title}</h2>
+        <div {...stylex.props(s.quiet)}>{role.level}, {role.dept}, {role.place}</div>
+      </div>
+      <div {...stylex.props(s.shift)}>
+        <IconButton label="A week earlier" variant="secondary" icon={<Icon icon={MinusIcon} size="sm" />} isDisabled={role.start <= 0.5} onClick={() => onMove(role.start - SNAP)} />
+        <span {...stylex.props(s.shiftText)} aria-live="polite"><span {...stylex.props(s.quiet)}>Starts</span><span {...stylex.props(s.shiftDate)}>{dateOf(role.start)}</span></span>
+        <IconButton label="A week later" variant="secondary" icon={<Icon icon={PlusIcon} size="sm" />} isDisabled={role.start >= END - 0.5} onClick={() => onMove(role.start + SNAP)} />
+      </div>
+      <dl {...stylex.props(s.facts)}>
+        <dt>Cost by March</dt><dd {...stylex.props(s.fact)}><strong>{money(cost(role))}</strong></dd>
+        <dt>Cost for a full year</dt><dd {...stylex.props(s.fact)}>{money(role.yearly)}</dd>
+        <dt>Stage</dt><dd {...stylex.props(s.fact)}>{role.stage}</dd>
+        <dt>{role.who == null ? 'Recruiter' : 'Asked by'}</dt><dd {...stylex.props(s.fact)}>{role.who ?? role.recruiter}</dd>
+      </dl>
+      {later && <Button label={`Wait a month, save ${money(role.yearly / 12)}`} variant="secondary" size="lg" width="100%" onClick={() => onMove(role.start + 1)} />}
+    </>
+  );
+}
+
+function RequestForm({onCancel, onSave}: {onCancel: () => void; onSave: (title: string, dept: Dept, yearly: number, start: number, why: string) => void}) {
+  const [title, setTitle] = useState('');
+  const [dept, setDept] = useState<string>('Engineering');
+  const [yearly, setYearly] = useState('180');
+  const [start, setStart] = useState('4');
+  const [why, setWhy] = useState('');
+  const amount = Number(yearly.replace(/[^0-9.]/g, ''));
+  const isBadAmount = !(amount >= 40 && amount <= 900);
+  const isReady = title.trim() !== '' && why.trim() !== '' && !isBadAmount;
+  return (
+    <div {...stylex.props(s.form)}>
+      <TextInput label="Role" value={title} onChange={setTitle} placeholder="Data Analyst" hasAutoFocus />
+      <Selector label="Department" options={DEPTS.map(d => d.name)} value={dept} onChange={setDept} />
+      <div {...stylex.props(s.two)}>
+        <TextInput label="Yearly cost, $k" value={yearly} onChange={setYearly} status={isBadAmount ? {type: 'error', message: 'Between 40 and 900'} : undefined} />
+        <Selector label="Starts" options={MONTHS.slice(1).map((m, i) => ({value: String(i + 1), label: `${m} 1`}))} value={start} onChange={setStart} />
+      </div>
+      <TextInput label="Why now?" value={why} onChange={setWhy} placeholder="What stays undone without them" />
+      <div {...stylex.props(s.formEnd)}>
+        <Button label="Cancel" variant="ghost" onClick={onCancel} />
+        <Button label="Send request" variant="primary" isDisabled={!isReady} onClick={() => onSave(title.trim(), dept as Dept, amount, Number(start), why.trim())} />
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-export default function HrHeadcountPlanningTemplate() {
-  const [scenario, setScenario] = useState<Scenario>('base');
-  const [deptFilter, setDeptFilter] = useState<DeptId | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+export default function HeadcountPlanning() {
+  const hasPanel = useMediaQuery('(min-width: 1140px)');
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const isSmall = useMediaQuery('(max-width: 919px)');
+  const [roles, setRoles] = useState(ROLES);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [filter, setFilter] = useState('all');
+  const [shut, setShut] = useState<string[]>([]);
+  const [isAsking, setIsAsking] = useState(false);
 
-  // Responsive contract: <=1180px folds the pipeline panel inline;
-  // <=860px compacts the KPI/quarter grids; <=768px drops Offers.
-  const isPanelHidden = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-  const hidesOffers = useMediaQuery('(max-width: 768px)');
+  const approved = roles.filter(r => r.state === 'approved');
+  const waiting = roles.filter(r => r.state === 'waiting');
+  const requests = roles.filter(r => r.id.startsWith('a'));
+  const left = BUDGET - sumBy(approved, END);
+  const asked = sumBy(waiting, END);
+  const isOver = left < 0;
+  const picked = roles.find(r => r.id === pickedId);
+  const patch = (id: string, change: Partial<Role>) => setRoles(prev => prev.map(r => (r.id === id ? {...r, ...change} : r)));
 
-  const totals = TOTALS[scenario];
-  const toHire = totals.plan - TOTAL_FILLED;
+  const story = waiting.length === 0
+    ? `Every request is decided.`
+    : asked > left
+      ? `${waiting.length === 1 ? 'The last request asks' : `The ${waiting.length} requests ask`} for ${money(asked)}${left <= 0 ? ' on top' : `, ${money(Math.round(asked) - Math.round(left))} more than there is`}.`
+      : `${waiting.length === 1 ? 'The last request' : `All ${waiting.length} requests`} would fit, using ${money(asked)}.`;
 
-  // KPI sub-lines derived from the same requisition fixtures.
-  const {onsiteCount, draftCount} = useMemo(() => {
-    const active = reqsFor(scenario);
-    return {
-      onsiteCount: active.filter(req => req.stage === 'onsite').length,
-      draftCount: active.filter(req => req.stage === 'draft').length,
-    };
-  }, [scenario]);
-
-  const changeScenario = (next: Scenario) => {
-    setScenario(next);
-    setAnnouncement(
-      `Switched to the ${SCENARIO_LABEL[next].toLowerCase()} — plan ${TOTALS[next].plan}, ${TOTALS[next].open} open requisitions.`,
-    );
-  };
-
-  const toggleDept = (dept: DeptId) => {
-    const next = deptFilter === dept ? null : dept;
-    setDeptFilter(next);
-    setAnnouncement(
-      next === null
-        ? 'Pipeline shows all departments.'
-        : `Pipeline scoped to ${DEPT_BY_ID.get(next)?.label ?? next}.`,
-    );
-  };
-
-  const clearFilter = () => {
-    setDeptFilter(null);
-    setAnnouncement('Pipeline shows all departments.');
-  };
-
-  const exportPlan = () => {
-    setAnnouncement(
-      `Exported the ${SCENARIO_LABEL[scenario].toLowerCase()} headcount plan as CSV.`,
-    );
-  };
-
-  // ----- header: brand, scenario toggle, export -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={UsersIcon} size="md" color="secondary" />
-          <Heading level={1}>Headcount Planning</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · FY26 plan of record
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        {/* Scenario toggle — swaps every number on the page. Labels are
-            short so the control never wraps (footgun #7). */}
-        <SegmentedControl
-          value={scenario}
-          onChange={value => changeScenario(value as Scenario)}
-          label="Headcount scenario"
-          size="sm">
-          <SegmentedControlItem value="base" label="Base plan" />
-          <SegmentedControlItem value="stretch" label="Stretch plan" />
-        </SegmentedControl>
-        <Button
-          label="Export plan"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={DownloadIcon} size="sm" />}
-          onClick={exportPlan}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- KPI strip: plan / filled / open / offers -----
-  const kpiStrip = (
-    <div
-      style={{
-        ...styles.kpiGrid,
-        ...(isCompact ? styles.kpiGridCompact : null),
-      }}>
-      {/* Copy stays short — beside the 360px panel each tile is ~130px of
-          text, so long labels/details ellipsize (footgun: maxLines={1}). */}
-      <KpiTile
-        icon={CrosshairIcon}
-        label={`Plan · ${scenario === 'base' ? 'Base' : 'Stretch'}`}
-        value={String(totals.plan)}
-        detail={`+${toHire} seats to hire`}
-      />
-      <KpiTile
-        icon={UsersIcon}
-        label="Filled"
-        value={String(TOTAL_FILLED)}
-        detail={`${formatPct(TOTAL_FILLED, totals.plan)} of FY26 plan`}
-      />
-      <KpiTile
-        icon={BriefcaseIcon}
-        label="Open reqs"
-        value={String(totals.open)}
-        detail={
-          draftCount > 0
-            ? `+${draftCount} stretch drafts`
-            : `${onsiteCount} at onsite stage`
-        }
-      />
-      <KpiTile
-        icon={HandshakeIcon}
-        label="Offers out"
-        value={String(totals.offer)}
-        detail="All start in Q3 ’26"
-      />
+  const order: Record<State, number> = {waiting: 0, approved: 1, declined: 2};
+  const panel = (
+    <div {...stylex.props(s.panel, !hasPanel && s.panelInline)}>
+      {picked != null && hasPanel ? (
+        <RoleDetail role={picked} onBack={() => setPickedId(null)} onMove={start => patch(picked.id, {start})} />
+      ) : (
+        <>
+          <h2 {...stylex.props(s.h2)}>{waiting.length === 0 ? 'No requests waiting' : `${waiting.length} ${waiting.length === 1 ? 'request' : 'requests'} to decide`}</h2>
+          <ul {...stylex.props(s.asks)}>
+            {[...requests].sort((a, b) => order[a.state] - order[b.state]).map(r => (
+              <Request key={r.id} role={r} left={left} onState={state => patch(r.id, {state})} onStart={start => patch(r.id, {start})} onPick={() => setPickedId(r.id)} />
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 
-  // ----- department section: legend + plan-vs-actuals table -----
-  const deptSection = (
-    <VStack gap={2} style={styles.sectionBlock}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Heading level={2}>Plan vs actuals by department</Heading>
-        <StackItem size="fill" />
-        <UtilizationLegend />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Select a department row to scope the requisition pipeline.
-      </Text>
-      <DeptTable
-        scenario={scenario}
-        deptFilter={deptFilter}
-        onToggleDept={toggleDept}
-        hidesOffers={hidesOffers}
-      />
-    </VStack>
-  );
-
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <span {...stylex.props(s.brand)}><Mark />{isPhone ? 'Headcount' : 'Headcount plan'}</span>
+              <span {...stylex.props(s.gap)} />
+              {!isPhone && <Selector label="Department" isLabelHidden width={180} value={filter} onChange={setFilter} options={[{value: 'all', label: 'All departments'}, ...DEPTS.map(d => ({value: d.name, label: d.name}))]} />}
+              <Button label="Request a role" variant="secondary" icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={() => setIsAsking(true)} />
+            </div>
+          </LayoutHeader>
+        }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentScroll}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              <VStack gap={4}>
-                {kpiStrip}
-                <div style={styles.noteRow}>
-                  <Icon icon={InfoIcon} size="sm" color="secondary" />
-                  <Text type="supporting" color="secondary">
-                    {ONBOARDING_NOTE} Plan figures are approved seats for
-                    FY26; the stretch plan needs sign-off from Elena Voss
-                    (Finance) before its 8 draft seats post.
-                  </Text>
+            <div {...stylex.props(s.page)}>
+              <section {...stylex.props(s.hero)} aria-label="Hiring budget">
+                <div>
+                  <h1 {...stylex.props(s.left)} aria-live="polite">
+                    <span {...stylex.props(s.leftBig, isOver && s.bad)}>{money(left)}</span>
+                    <span {...stylex.props(s.leftText)}>{isOver ? 'over budget by March' : 'left to hire with by March'}</span>
+                  </h1>
+                  <p {...stylex.props(s.heroText)}>{NOW_TOTAL} people today, {NOW_TOTAL + approved.length} by the end of March. {story}</p>
                 </div>
-                {deptSection}
-                <Divider />
-                <QuarterStrip scenario={scenario} isCompact={isCompact} />
-                {isPanelHidden ? (
-                  <>
-                    <Divider />
-                    <PipelineSection
-                      scenario={scenario}
-                      deptFilter={deptFilter}
-                      onClearFilter={clearFilter}
-                      isInline
-                    />
-                  </>
-                ) : null}
-              </VStack>
+                <Curve approved={approved} waiting={waiting} isSmall={isSmall} />
+              </section>
+
+              {!hasPanel && panel}
+
+              <section aria-label="Hiring timeline">
+                <div {...stylex.props(s.sectionTop)}>
+                  <h2 {...stylex.props(s.h2)}>Who starts when</h2>
+                  <span {...stylex.props(s.key)}><span {...stylex.props(s.swatch)} style={{backgroundColor: 'var(--hp-search)'}} />Hiring</span>
+                  <span {...stylex.props(s.key)}><span {...stylex.props(s.swatch)} style={{backgroundColor: 'var(--hp-paid)'}} />On payroll</span>
+                  <span {...stylex.props(s.key)}><span {...stylex.props(s.swatch, s.maybePaid)} />Requested</span>
+                  <span {...stylex.props(s.gap)} />
+                  {!isPhone && <span {...stylex.props(s.quiet)}>Drag a bar to move its start</span>}
+                </div>
+                <div {...stylex.props(s.gantt)}>
+                  <div {...stylex.props(s.row, s.months)}>
+                    {!isPhone && <span />}
+                    <div {...stylex.props(s.monthRow)}>
+                      {MONTHS.map((m, i) => {
+                        const isFirst = i % 3 === 0;
+                        return <span key={m} {...stylex.props(s.monthName, isFirst && s.monthFirst)}>{m}{!isPhone && i === 0 ? ' 2026' : !isPhone && i === 6 ? ' 2027' : ''}</span>;
+                      })}
+                    </div>
+                  </div>
+                  {DEPTS.filter(d => filter === 'all' || filter === d.name).map(d => {
+                    const mine = roles.filter(r => r.dept === d.name && r.state !== 'declined');
+                    const isShut = shut.includes(d.name);
+                    const joining = mine.filter(r => r.state === 'approved').length;
+                    return (
+                      <div key={d.name}>
+                        <button type="button" aria-expanded={!isShut} onClick={() => setShut(prev => (isShut ? prev.filter(x => x !== d.name) : [...prev, d.name]))} {...stylex.props(s.group)}>
+                          <span {...stylex.props(s.chevron, isShut && s.chevronShut)}><Icon icon={ChevronDownIcon} size="sm" color="secondary" /></span>
+                          {d.name}
+                          <span {...stylex.props(s.gap)} />
+                          <span {...stylex.props(s.quiet, s.num)}>{d.now} today, {d.now + joining} by March</span>
+                        </button>
+                        {!isShut && mine.map(r => {
+                          const isOn = r.id === pickedId;
+                          return (
+                            <div key={r.id} {...stylex.props(s.row, s.role, isOn && s.roleOn)}>
+                              <button type="button" aria-pressed={isOn} onClick={() => setPickedId(isOn ? null : r.id)} {...stylex.props(s.roleName)}>{r.title}</button>
+                              <RoleBar role={r} isPhone={isPhone} onMove={start => patch(r.id, {start})} onPick={() => hasPanel && setPickedId(r.id)} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
+            <BottomSheet label="Role" height="hug" isOpen={picked != null && !hasPanel} onOpenChange={() => setPickedId(null)}>
+              {picked != null && <div {...stylex.props(s.panel, s.panelInline)}><RoleDetail role={picked} onMove={start => patch(picked.id, {start})} /></div>}
+            </BottomSheet>
+            <Dialog isOpen={isAsking} onOpenChange={setIsAsking} width={460} purpose="form">
+              <DialogHeader title="Request a role" onOpenChange={setIsAsking} />
+              <RequestForm onCancel={() => setIsAsking(false)} onSave={(title, dept, yearly, start, why) => {
+                setRoles(prev => [...prev, {id: `a${prev.length}`, title, level: 'Level to be set', dept, place: 'Any office', stage: 'Not open yet', recruiter: 'Not assigned', yearly, start, state: 'waiting', who: 'You', why}]);
+                setPickedId(null);
+                setIsAsking(false);
+              }} />
+            </Dialog>
           </LayoutContent>
         }
-        end={
-          isPanelHidden ? undefined : (
-            <LayoutPanel
-              width={360}
-              padding={0}
-              hasDivider
-              label="Requisition pipeline">
-              <PipelineSection
-                scenario={scenario}
-                deptFilter={deptFilter}
-                onClearFilter={clearFilter}
-                isInline={false}
-              />
-            </LayoutPanel>
-          )
-        }
+        end={hasPanel ? <LayoutPanel width={368} padding={0} hasDivider label="Requests">{panel}</LayoutPanel> : undefined}
       />
     </div>
   );

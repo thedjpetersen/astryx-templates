@@ -3,1495 +3,772 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — one Kestrel Labs candidate record
- *   (Kwame Mensah, Onsite stage of REQ-1042 "Senior Platform Engineer",
- *   sourced on LinkedIn, Remote-US), carried over verbatim from the
- *   recruiting-pipeline fixtures: entered Onsite 2026-06-27, 3 submitted
- *   scorecards averaging 3.4 on the 1–4 Kestrel rubric, debrief Jul 9.
- *   A 4-interview onsite loop (2 submitted / 2 scheduled), a static
- *   resume excerpt, a draft offer prep against the L5 · Remote-US band
- *   ($153,000–$191,000 base), and a 10-entry activity timeline. Frozen
- *   "as of" date 2026-07-03; fixed ISO timestamps; no clocks, no
- *   randomness, no network media.
- * @output Candidate Profile & Scorecards — the single-candidate detail
- *   surface of the Kestrel Labs ATS. A breadcrumbed action header
- *   (Advance to Offer / Schedule / MoreMenu); an identity band with a
- *   large Avatar, source and location tokens, recruiter + hiring-manager
- *   chips, a scorecard-average star readout, and an Applied → Hired stage
- *   stepper with per-stage entry dates; a static styled resume-excerpt
- *   Card with skills chips and a page footer; an interview-loop panel
- *   (4 rows: interviewer avatar + role, interview focus, scheduled time,
- *   scorecard status token) with a 2-of-4 progress header and a debrief
- *   footer; a submitted-scorecard detail with a SegmentedControl to flip
- *   between the 3 submitted cards, per-competency rating dots, an overall
- *   recommend pill, and a written excerpt; and an end rail carrying the
- *   offer-prep Card (proposed comp vs the L5 Remote-US band with a marker
- *   bar, cash rows, and a 3-step approval chain) above the entity-anchored
- *   activity timeline.
- * @position Page template; emitted by `astryx template hr-candidate-profile`
+ * Candidate Profile: everything the hiring manager needs the day before a
+ * debrief, with the disagreements in plain sight.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (breadcrumbs + candidate actions) | content (identity band +
- *   stepper, resume Card, loop panel, scorecard detail in one scrolling
- *   column, maxWidth 880) | end panel 340 (offer prep + activity
- *   timeline, sticky and independently scrollable).
- * Container policy: record-detail archetype per hr-employee-profile —
- *   page chrome, the loop panel, and the scorecard detail are frame-first
- *   bordered sections; Cards only for the two genuinely bounded objects
- *   (the resume document preview and the offer-prep summary widget).
- * Color policy: token-pure. The only literals are `light-dark()` pairs:
- *   the gold scorecard stars (matching hr-recruiting-pipeline), the
- *   recommend-pill green tint, and the repo-standard data-viz categorical
- *   fallbacks on the band bar and rating dots (the demo does not inject
- *   `--color-data-categorical-*`).
+ * Frame: LayoutHeader 52 (breadcrumbs, stage actions) | LayoutContent, one
+ * scrolling column (identity, stage track, scorecard matrix, notes)
+ * | LayoutPanel end 440 (resume, work sample, details).
+ *
+ * The matrix is skills by interviewers. Pick a tile to read the evidence
+ * behind it; pick a skill to mark the resume lines that speak to it. The
+ * signed-in user is the hiring manager, who still owes a scorecard: writing it
+ * fills a column, changes the tally and clears one of the two blockers on the
+ * offer.
  *
  * Responsive contract:
- * - > 1100px: content column + 340px end rail; the rail is sticky and
- *   scrolls independently of the content column.
- * - <= 1100px: the end rail drops and the offer-prep Card + activity
- *   timeline render inline after the scorecard detail, so nothing is
- *   lost silently.
- * - <= 760px: the identity band stacks under the Avatar; the stage
- *   stepper keeps one row and scrolls horizontally (deliberate, the only
- *   x-scroller); loop rows wrap their time/status column below the
- *   interviewer; the resume contact line and chip rails wrap.
- * - All header rows wrap (`flexWrap`) instead of clipping; the content
- *   column is the only vertical scroller besides the rail (`minHeight: 0`
- *   down the flex chain).
+ * - >=1180px: matrix column with the document panel.
+ * - <1180px: the document panel moves under the matrix.
+ * - <720px: the matrix becomes one block per interviewer.
+ *
+ * Fixture policy: fixed July 2026 dates, no clocks, no randomness, no network.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {Fragment, useState, type CSSProperties} from 'react';
 
-import {
-  CalendarClockIcon,
-  CheckIcon,
-  ClockIcon,
-  DownloadIcon,
-  FileTextIcon,
-  MapPinIcon,
-  MessageSquareTextIcon,
-  StarIcon,
-  UsersRoundIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {BreadcrumbItem, Breadcrumbs} from '@astryxdesign/core/Breadcrumbs';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token, type TokenColor} from '@astryxdesign/core/Token';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {
+  BellIcon,
+  CheckIcon,
+  FileTextIcon,
+  MailIcon,
+  MapPinIcon,
+  PencilLineIcon,
+  PhoneIcon,
+} from 'lucide-react';
 
-// ============================================================================
-// Styles
-// ============================================================================
+// ============= THE CANDIDATE =============
 
-/** Gold scorecard stars — same pair as hr-recruiting-pipeline. */
-const STAR_GOLD = 'light-dark(#B45309, #FBBF24)';
+type Rate = 1 | 2 | 3 | 4;
+type SkillId = 'design' | 'reliability' | 'automation' | 'debugging' | 'communication' | 'teamwork';
+type StageId = 'applied' | 'screen' | 'onsite' | 'offer' | 'hired';
 
-/** Repo-standard data-viz categorical fallbacks. */
-const CAT = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-};
+const RATE_WORD: Record<Rate, string> = {1: 'Strong no', 2: 'No', 3: 'Yes', 4: 'Strong yes'};
+const RATES: Rate[] = [1, 2, 3, 4];
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  contentColumn: {
-    maxWidth: 880,
-    marginInline: 'auto',
-    padding: 'var(--spacing-4) var(--spacing-5) var(--spacing-8)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  // Sticky end rail (payout-statements idiom): stick to the top of the
-  // panel's scroll context and scroll internally.
-  railSticky: {
-    position: 'sticky',
-    insetBlockStart: 0,
-    maxHeight: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  // --- Identity band --------------------------------------------------------
-  chip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 9px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    whiteSpace: 'nowrap',
-  },
-  ownerChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  starRow: {display: 'inline-flex', alignItems: 'center', gap: 2, color: STAR_GOLD},
-  // --- Stage stepper ---------------------------------------------------------
-  // One row always; scrolls horizontally below 760px (deliberate, the
-  // only x-scroller on the page — documented in the responsive contract).
-  stepper: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    overflowX: 'auto',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  step: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 4,
-    minWidth: 92,
-    flexShrink: 0,
-  },
-  stepDot: {
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxSizing: 'border-box',
-  },
-  stepDotDone: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent, var(--color-text-inverse))',
-  },
-  stepDotCurrent: {
-    border: '2px solid var(--color-accent)',
-    color: 'var(--color-accent)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  stepDotUpcoming: {
-    border: '2px solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Connector line between step dots — aligned to the dot centerline.
-  stepConnector: {
-    flex: '1 1 24px',
-    minWidth: 24,
-    height: 2,
-    marginTop: 11,
-    backgroundColor: 'var(--color-border)',
-  },
-  stepConnectorDone: {
-    backgroundColor: 'var(--color-accent)',
-  },
-  // --- Frame sections (loop panel, scorecard detail) --------------------------
-  section: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    overflow: 'hidden',
-  },
-  sectionHeader: {
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  sectionBody: {
-    padding: 'var(--spacing-3) var(--spacing-4)',
-  },
-  sectionFooter: {
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  loopProgressBar: {
-    minWidth: 0,
-    width: 140,
-  },
-  timeChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // --- Resume preview ---------------------------------------------------------
-  // The "paper" surface inside the resume Card. Static excerpt: no
-  // scrolling, so no mask-fade footgun applies.
-  paper: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    padding: 'var(--spacing-5) var(--spacing-5) var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  resumeRule: {
-    height: 1,
-    backgroundColor: 'var(--color-border)',
-  },
-  resumeSectionTitle: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  resumeBullet: {
-    display: 'flex',
-    gap: 8,
-    alignItems: 'baseline',
-  },
-  resumeBulletDot: {
-    flexShrink: 0,
-    width: 4,
-    height: 4,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-text-secondary)',
-    transform: 'translateY(-2px)',
-  },
-  skillChip: {
-    display: 'inline-flex',
-    padding: '1px 8px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // --- Scorecard detail --------------------------------------------------------
-  ratingDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    boxSizing: 'border-box',
-  },
-  ratingDotOn: {
-    backgroundColor: CAT.blue,
-  },
-  ratingDotOff: {
-    border: '1.5px solid var(--color-border)',
-    backgroundColor: 'transparent',
-  },
-  competencyRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    paddingBlock: 6,
-  },
-  recommendPill: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '3px 12px',
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  recommendHire: {
-    color: 'light-dark(#0B6A1A, #4ADE80)',
-    backgroundColor: 'light-dark(#E7F6EA, rgba(52, 199, 89, 0.16))',
-  },
-  excerpt: {
-    borderInlineStart: '3px solid var(--color-border)',
-    paddingInlineStart: 'var(--spacing-3)',
-    color: 'var(--color-text-secondary)',
-  },
-  // --- Offer prep ---------------------------------------------------------------
-  bandTrack: {
-    position: 'relative',
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  bandFill: {
-    position: 'absolute',
-    insetBlock: 0,
-    borderRadius: 999,
-    backgroundColor: CAT.teal,
-    opacity: 0.45,
-  },
-  bandMidTick: {
-    position: 'absolute',
-    top: -2,
-    width: 2,
-    height: 12,
-    backgroundColor: 'var(--color-text-secondary)',
-    opacity: 0.7,
-  },
-  bandMarker: {
-    position: 'absolute',
-    top: -3,
-    width: 14,
-    height: 14,
-    borderRadius: '50%',
-    backgroundColor: CAT.teal,
-    border: '2px solid var(--color-background-card)',
-    boxShadow: 'var(--shadow-low, 0 1px 2px rgba(0,0,0,0.2))',
-    transform: 'translateX(-50%)',
-  },
-  moneyRow: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 'var(--spacing-2)',
-  },
-  // --- Activity timeline ----------------------------------------------------------
-  timelineItem: {
-    position: 'relative',
-    paddingInlineStart: 22,
-    paddingBlockEnd: 'var(--spacing-3)',
-  },
-  timelineDot: {
-    position: 'absolute',
-    insetInlineStart: 0,
-    top: 5,
-    width: 9,
-    height: 9,
-    borderRadius: '50%',
-    border: '2px solid var(--color-accent)',
-    backgroundColor: 'var(--color-background-surface)',
-    boxSizing: 'border-box',
-  },
-  timelineLine: {
-    position: 'absolute',
-    insetInlineStart: 4,
-    top: 17,
-    bottom: 2,
-    width: 1,
-    backgroundColor: 'var(--color-border)',
-  },
-};
-
-// ============================================================================
-// Fixtures — Kwame Mensah, Onsite stage of REQ-1042, as of 2026-07-03.
-// Continuity: stage-entry date (Jun 27), scorecard average (3.4 across 3
-// cards), source (LinkedIn), location (Remote-US), and the Jul 9 debrief
-// all match this candidate's card on hr-recruiting-pipeline.
-// ============================================================================
-
-const REQ = {
-  id: 'REQ-1042',
-  title: 'Senior Platform Engineer',
-  department: 'Engineering',
-  office: 'SF HQ',
-  level: 'L5',
-  recruiter: 'Dana Whitfield',
-  hiringManager: 'Marcus Webb',
-};
-
-const CANDIDATE = {
-  name: 'Kwame Mensah',
-  headline: 'Staff Infrastructure Engineer at Northwind Grid',
-  location: 'Atlanta, GA (Remote-US)',
-  email: 'kwame@kmensah.dev',
-  source: 'LinkedIn',
-  sourceColor: 'blue' as TokenColor,
-  appliedLabel: 'Jun 9',
-  daysInStage: 6,
-  scorecardAvg: 3.4,
-  scorecardCount: 3,
-};
-
-interface Stage {
-  id: string;
-  title: string;
-  /** Entry date label for reached stages; null for upcoming ones. */
-  entered: string | null;
-  state: 'done' | 'current' | 'upcoming';
-}
-
-const STAGES: ReadonlyArray<Stage> = [
-  {id: 'applied', title: 'Applied', entered: 'Jun 9', state: 'done'},
-  {id: 'screen', title: 'Screen', entered: 'Jun 15', state: 'done'},
-  {id: 'onsite', title: 'Onsite', entered: 'Jun 27', state: 'current'},
-  {id: 'offer', title: 'Offer', entered: null, state: 'upcoming'},
-  {id: 'hired', title: 'Hired', entered: null, state: 'upcoming'},
+const SKILLS: {id: SkillId; label: string}[] = [
+  {id: 'design', label: 'System design'},
+  {id: 'reliability', label: 'Reliability'},
+  {id: 'automation', label: 'Automation'},
+  {id: 'debugging', label: 'Debugging'},
+  {id: 'communication', label: 'Communication'},
+  {id: 'teamwork', label: 'Teamwork'},
 ];
 
-// --- Onsite loop -------------------------------------------------------------
-
-interface LoopInterview {
+interface Card {
   id: string;
-  focus: string;
-  interviewer: string;
-  role: string;
-  /** Fixed schedule label, e.g. "Wed Jul 1 · 10:00–11:15". */
-  when: string;
-  status: 'submitted' | 'pending';
-  /** Overall rating on the 1–4 Kestrel rubric once submitted. */
-  score: number | null;
-}
-
-const LOOP: ReadonlyArray<LoopInterview> = [
-  {
-    id: 'int-1',
-    focus: 'System design',
-    interviewer: 'Priya Raman',
-    role: 'VP Engineering',
-    when: 'Wed Jul 1 · 10:00–11:15',
-    status: 'submitted',
-    score: 3.5,
-  },
-  {
-    id: 'int-2',
-    focus: 'Infrastructure & operations',
-    interviewer: 'Tom Okonkwo',
-    role: 'IT Admin',
-    when: 'Thu Jul 2 · 14:00–15:00',
-    status: 'submitted',
-    score: 3.2,
-  },
-  {
-    id: 'int-3',
-    focus: 'Cross-functional collaboration',
-    interviewer: 'Sofia Ortiz',
-    role: 'Design Lead',
-    when: 'Mon Jul 6 · 09:30–10:15',
-    status: 'pending',
-    score: null,
-  },
-  {
-    id: 'int-4',
-    focus: 'Career & values',
-    interviewer: 'Marcus Webb',
-    role: 'Platform Lead · Hiring manager',
-    when: 'Tue Jul 7 · 15:00–16:00',
-    status: 'pending',
-    score: null,
-  },
-];
-
-const LOOP_SUBMITTED = LOOP.filter(i => i.status === 'submitted').length;
-
-const DEBRIEF = {
-  when: 'Thu Jul 9 · 13:00–13:45',
-  attendees: 'Full panel + Dana Whitfield',
-};
-
-// --- Resume excerpt (static, page 1 of 2) --------------------------------------
-
-interface ResumeRole {
-  company: string;
-  title: string;
-  span: string;
-  bullets: string[];
-}
-
-const RESUME_ROLES: ReadonlyArray<ResumeRole> = [
-  {
-    company: 'Northwind Grid',
-    title: 'Staff Infrastructure Engineer',
-    span: '2022 – present',
-    bullets: [
-      'Led the migration of 900+ services from a hand-rolled service mesh to a multi-region Envoy control plane; cut cross-region p99 latency 34% and removed 11 single-region failure modes.',
-      'Designed the golden-path deploy pipeline (build → canary → progressive rollout) adopted by 40 teams; change-failure rate fell from 8.1% to 2.3% over three quarters.',
-      'On-call lead for the compute platform (600 nodes, 4 regions); authored the incident-review rubric now used org-wide.',
-    ],
-  },
-  {
-    company: 'Datavine',
-    title: 'Senior Platform Engineer',
-    span: '2018 – 2022',
-    bullets: [
-      'Built the internal Kubernetes platform from 3 clusters to 27, with tenant isolation, cost attribution, and self-serve namespaces.',
-      'Wrote the Terraform module library that replaced 12k lines of copy-pasted infra config across product teams.',
-    ],
-  },
-  {
-    company: 'Helios Cloud',
-    title: 'Software Engineer',
-    span: '2015 – 2018',
-    bullets: [
-      'Shipped the metrics-ingestion service (Go, 2M points/sec) and its query cache; on the founding on-call rotation.',
-    ],
-  },
-];
-
-const RESUME_SKILLS = [
-  'Kubernetes',
-  'Terraform',
-  'Go',
-  'Rust',
-  'Envoy',
-  'Postgres',
-  'gRPC',
-  'Observability',
-] as const;
-
-const RESUME_FILE = {
-  name: 'kwame-mensah-resume.pdf',
-  meta: 'PDF · 2 pages · 184 KB',
-  uploaded: 'Uploaded Jun 9, 2026',
-};
-
-// --- Submitted scorecards -------------------------------------------------------
-// Three submitted cards averaging (3.5 + 3.5 + 3.2) / 3 = 3.4 — the same
-// average and count the pipeline board shows for this candidate.
-
-interface Scorecard {
-  id: string;
-  interviewer: string;
+  who: string;
+  first: string;
   role: string;
   interview: string;
-  submitted: string;
-  overall: number;
-  recommend: string;
-  competencies: ReadonlyArray<{label: string; rating: number}>;
-  excerpt: string;
+  when: string;
+  covers: SkillId[];
+  overall: Rate | null;
+  summary: string;
+  ratings: Partial<Record<SkillId, {rate: Rate; note: string}>>;
 }
 
-const SCORECARDS: ReadonlyArray<Scorecard> = [
+const CARDS: Card[] = [
   {
-    id: 'sc-sysdesign',
-    interviewer: 'Priya Raman',
-    role: 'VP Engineering',
-    interview: 'System design · Onsite',
-    submitted: 'Submitted Jul 1 · 11:20',
-    overall: 3.5,
-    recommend: 'Hire',
-    competencies: [
-      {label: 'Distributed systems design', rating: 4},
-      {label: 'Scaling & reliability', rating: 3},
-      {label: 'Trade-off reasoning', rating: 4},
-      {label: 'Kestrel principles', rating: 3},
-    ],
-    excerpt:
-      'Kwame designed a multi-region event backbone that degraded gracefully under every failure I injected — he reached for cell-based isolation unprompted and could price each nine of availability in infra spend. Strongest system-design round I have run this cycle; my only hesitation is he leaned on managed services where I wanted to see first-principles reasoning about the storage layer.',
+    id: 'screen', who: 'Nadia Osei', first: 'Nadia', role: 'Staff engineer', interview: 'Phone screen', when: 'Jun 19',
+    covers: ['design', 'automation', 'communication'], overall: 4,
+    summary: 'He has already run the platform program we want to start, at a company one size up from us.',
+    ratings: {
+      design: {rate: 3, note: 'Described the service mesh migration well. I wanted more on what he would do differently.'},
+      automation: {rate: 4, note: 'Built a deploy pipeline 40 teams chose to use. He had the adoption numbers ready.'},
+      communication: {rate: 4, note: 'Answers the question first, then explains. Rare.'},
+    },
   },
   {
-    id: 'sc-infra',
-    interviewer: 'Tom Okonkwo',
-    role: 'IT Admin',
-    interview: 'Infrastructure & operations · Onsite',
-    submitted: 'Submitted Jul 3 · 09:15',
-    overall: 3.2,
-    recommend: 'Hire',
-    competencies: [
-      {label: 'Incident response', rating: 3},
-      {label: 'Infra automation', rating: 4},
-      {label: 'Security posture', rating: 3},
-      {label: 'Debugging depth', rating: 3},
-    ],
-    excerpt:
-      'Walked my staged outage calmly: bisected the bad rollout in under ten minutes, communicated status at each step, and wrote a crisp follow-up plan. Automation instincts are excellent. Docked on security posture — he treated secrets rotation as a platform-team problem rather than something his pipeline should enforce.',
+    id: 'design', who: 'Priya Raman', first: 'Priya', role: 'VP Engineering', interview: 'System design', when: 'Jul 1',
+    covers: ['design', 'reliability', 'communication'], overall: 4,
+    summary: 'Best design interview we have had this year. He asked for the failure cases before I offered them.',
+    ratings: {
+      design: {rate: 4, note: 'Split the event backbone into cells before I raised blast radius. Every failure I threw at it stayed inside one cell.'},
+      reliability: {rate: 3, note: 'Good instincts on retries and backpressure. Did not bring up cost until I asked.'},
+      communication: {rate: 3, note: 'Clear diagram and clear steps. Moved a little fast through the storage choice.'},
+    },
   },
   {
-    id: 'sc-screen',
-    interviewer: 'Marcus Webb',
-    role: 'Platform Lead · Hiring manager',
-    interview: 'Hiring-manager screen · Screen',
-    submitted: 'Submitted Jun 20 · 09:00',
-    overall: 3.5,
-    recommend: 'Hire',
-    competencies: [
-      {label: 'Platform breadth', rating: 4},
-      {label: 'Motivation & role fit', rating: 3},
-      {label: 'Communication', rating: 4},
-    ],
-    excerpt:
-      'Exactly the shape of platform experience REQ-1042 needs: he has run a golden-path program at a company one size bigger than us and can talk to both the Envoy internals and the developer-experience story. Wants to move closer to product engineering long-term — worth probing in the career round whether a platform seat holds him for 2+ years.',
+    id: 'infra', who: 'Tom Okonkwo', first: 'Tom', role: 'IT and Security', interview: 'Live outage', when: 'Jul 2',
+    covers: ['reliability', 'automation', 'debugging'], overall: 3,
+    summary: 'Calm and organized, though he went for the rollback before he had found the cause.',
+    ratings: {
+      reliability: {rate: 4, note: 'Called out customer impact in the first minute and kept a timeline as he went.'},
+      automation: {rate: 3, note: 'Turned the fix into a pre-deploy check without being asked.'},
+      debugging: {rate: 2, note: 'Rolled back at minute six without reading the connection pool graph. It worked, but he could not say why.'},
+    },
+  },
+  {
+    id: 'collab', who: 'Sofia Ortiz', first: 'Sofia', role: 'Design lead', interview: 'Collaboration', when: 'Jul 6',
+    covers: ['communication', 'teamwork'], overall: null, summary: '', ratings: {},
+  },
+  {
+    id: 'values', who: 'Marcus Webb', first: 'You', role: 'Hiring manager', interview: 'Final chat', when: 'Jul 7',
+    covers: ['debugging', 'teamwork'], overall: null, summary: '', ratings: {},
   },
 ];
 
-// --- Offer prep -----------------------------------------------------------------
-// Band figures are the canonical L5 · Remote-US base band from
-// hr-compensation-bands ($153,000 / $172,000 / $191,000).
+const STAGES: {id: StageId; label: string; note: string}[] = [
+  {id: 'applied', label: 'Applied', note: 'Jun 9'},
+  {id: 'screen', label: 'Screen', note: 'Jun 15'},
+  {id: 'onsite', label: 'Onsite', note: 'Jun 27'},
+  {id: 'offer', label: 'Offer', note: ''},
+  {id: 'hired', label: 'Hired', note: ''},
+];
 
-const OFFER = {
-  status: 'Draft',
-  level: 'L5 · Senior Platform Engineer',
-  band: 'L5 · Remote-US',
-  bandMin: 153_000,
-  bandMid: 172_000,
-  bandMax: 191_000,
-  proposedBase: 182_500,
-  compaRatio: '1.06',
-  targetBonus: 18_250,
-  targetBonusPct: '10%',
-  signOn: 10_000,
-  equity: 76_000,
-  equityNote: 'new-hire grant · 4-yr vest',
-  year1Cash: 210_750, // base + target bonus + sign-on
-  blockedNote: 'Offer can be sent after all 4 loop scorecards are in — debrief Jul 9.',
+const JOBS: {company: string; title: string; span: string; lines: {text: string; skills: SkillId[]}[]}[] = [
+  {
+    company: 'Northwind Grid', title: 'Staff Infrastructure Engineer', span: '2022 to now',
+    lines: [
+      {text: 'Moved 900 services from a homegrown mesh to Envoy across four regions. Cross-region p99 latency fell 34%.', skills: ['design', 'reliability']},
+      {text: 'Built the deploy pipeline 40 teams now use. Failed changes fell from 8.1% to 2.3%.', skills: ['automation']},
+      {text: 'Leads on-call for 600 nodes. Wrote the incident review guide the whole company follows.', skills: ['reliability', 'debugging', 'communication']},
+    ],
+  },
+  {
+    company: 'Datavine', title: 'Senior Platform Engineer', span: '2018 to 2022',
+    lines: [
+      {text: 'Grew the Kubernetes platform from 3 clusters to 27, with tenant isolation and per-team cost reports.', skills: ['design']},
+      {text: 'Replaced 12,000 lines of copied config with one Terraform library.', skills: ['automation']},
+      {text: 'Mentored four engineers, two of whom now lead teams.', skills: ['teamwork']},
+    ],
+  },
+  {
+    company: 'Helios Cloud', title: 'Software Engineer', span: '2015 to 2018',
+    lines: [
+      {text: 'Shipped metrics ingestion in Go at 2 million points a second. Joined the first on-call rotation.', skills: ['reliability', 'debugging']},
+    ],
+  },
+];
+
+const DETAILS: [string, string][] = [
+  ['Role', 'Senior Platform Engineer, L5'],
+  ['Source', 'LinkedIn, found by Dana Whitfield'],
+  ['Wants', '$185,000 base'],
+  ['Our range', '$153,000 to $191,000'],
+  ['Can start', 'August 17, after four weeks’ notice'],
+  ['Other offers', 'One, expires July 15'],
+  ['Work permit', 'US citizen'],
+];
+
+interface Note {id: string; who: string; when: string; text: string}
+
+const NOTES: Note[] = [
+  {id: 'n1', who: 'Dana Whitfield', when: 'Today, 9:10 AM', text: 'Kwame told me his other offer expires July 15. If the debrief goes well I’d like to call him Thursday afternoon.'},
+  {id: 'n2', who: 'Priya Raman', when: 'Jul 1', text: 'If we hire him, I’d put him on the event backbone from day one.'},
+];
+
+// ============= STYLES =============
+
+const NARROW = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 8, height: 52, paddingInline: {default: 20, [NARROW]: 16}},
+  crumbs: {flex: 1, minWidth: 0, overflow: 'hidden'},
+  mark: {width: 24, height: 24, flexShrink: 0, marginInlineEnd: 4},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  h2: {margin: 0, fontSize: 18, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em'},
+
+  page: {
+    display: 'flex', flexDirection: 'column', gap: 28, maxWidth: 1000, marginInline: 'auto', boxSizing: 'border-box',
+    paddingInline: {default: 28, [NARROW]: 16}, paddingBlock: {default: '24px 48px', [NARROW]: '18px 40px'},
+  },
+
+  // ---- identity ----
+  who: {display: 'flex', alignItems: 'center', gap: 16},
+  face: {width: {default: 72, [NARROW]: 56}, height: {default: 72, [NARROW]: 56}, borderRadius: 22, flexShrink: 0, overflow: 'hidden'},
+  name: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 30, [NARROW]: 24}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.025em'},
+  headline: {margin: 0, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  facts: {display: 'flex', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginBlockStart: 14},
+  fact: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+
+  // ---- stage track ----
+  track: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4, margin: 0, padding: 0, listStyle: 'none'},
+  stage: {
+    display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 6, minWidth: 0,
+    paddingInline: {default: 12, [NARROW]: 8}, paddingBlock: 8, fontSize: {default: 13, [NARROW]: 12}, lineHeight: '18px', fontWeight: 500,
+    backgroundColor: 'var(--color-overlay-hover)', color: 'var(--color-text-secondary)',
+    borderStartStartRadius: {default: 6, ':first-child': 12}, borderEndStartRadius: {default: 6, ':first-child': 12},
+    borderStartEndRadius: {default: 6, ':last-child': 12}, borderEndEndRadius: {default: 6, ':last-child': 12},
+  },
+  stagePast: {backgroundColor: 'var(--cp-tint)', color: 'var(--cp-text)'},
+  stageNow: {backgroundColor: 'var(--cp-brand)', color: 'var(--cp-on)', fontWeight: 600},
+  stageOut: {backgroundColor: 'var(--cp-no-tint)', color: 'var(--cp-no-text)'},
+  stageDate: {fontWeight: 400, opacity: 0.85, fontVariantNumeric: 'tabular-nums'},
+
+  // ---- matrix ----
+  matrixHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, rowGap: 2, marginBlockEnd: 12},
+  matrix: {
+    display: 'grid', gridTemplateColumns: '128px repeat(5, minmax(0, 1fr))', gap: 4,
+    padding: 16, borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)',
+  },
+  judge: {display: 'flex', flexDirection: 'column', gap: 2, paddingInline: 4, paddingBlockEnd: 10, minWidth: 0},
+  judgeName: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  skill: {
+    display: 'flex', alignItems: 'center', minHeight: 40, padding: 0, paddingInline: 8, marginInlineStart: -8, border: 'none', borderRadius: 8, font: 'inherit', fontSize: 14, lineHeight: '18px', textAlign: 'start',
+    color: 'var(--color-text-primary)', cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  skillOn: {backgroundColor: 'var(--cp-mark)', color: 'var(--cp-on-mark)', fontWeight: 600},
+  skillAll: {display: 'flex', alignItems: 'center', minHeight: 44, marginBlockEnd: 8, fontSize: 14, fontWeight: 600},
+  tile: {
+    display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 40, minWidth: 0, padding: 4, border: 'none', borderRadius: 8,
+    font: 'inherit', fontSize: 13, lineHeight: '16px', fontWeight: 600, whiteSpace: 'nowrap', cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2,
+    filter: {default: 'none', [HOVER]: {default: 'none', ':hover': 'brightness(0.96)'}},
+  },
+  tileAll: {minHeight: 44, marginBlockEnd: 8, fontSize: 14},
+  tileOn: {boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--color-text-primary)'},
+  tileNone: {cursor: 'default', backgroundColor: 'transparent'},
+  tileWait: {cursor: 'default', backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)', color: 'var(--color-text-secondary)', fontWeight: 400},
+  dash: {width: 10, height: 2, borderRadius: 1, backgroundColor: 'var(--color-border-emphasized)'},
+  proof: {gridColumn: '1 / -1', display: 'flex', gap: 12, marginBlockStart: 12, paddingBlockStart: 16, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  proofText: {margin: 0, fontSize: 16, lineHeight: '24px', textWrap: 'pretty'},
+
+  // ---- matrix on phones ----
+  stack: {borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  block: {padding: 16, display: 'flex', flexDirection: 'column', gap: 10, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  blockTop: {display: 'flex', alignItems: 'center', gap: 10},
+  blockRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 96px', alignItems: 'center', gap: 8, fontSize: 14},
+  pill: {display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 30, paddingInline: 10, borderRadius: 8, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap'},
+
+  // ---- notes ----
+  notes: {display: 'flex', flexDirection: 'column', gap: 18},
+  note: {display: 'flex', gap: 12},
+  noteBody: {margin: 0, fontSize: 15, lineHeight: '22px', textWrap: 'pretty'},
+  noteName: {fontSize: 14, lineHeight: '20px', fontWeight: 600, marginInlineEnd: 8},
+  composer: {display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end'},
+
+  // ---- documents ----
+  docs: {display: 'flex', flexDirection: 'column', gap: 16, padding: {default: 20, [NARROW]: 0}},
+  docsInline: {padding: 0},
+  paper: {
+    paddingInline: {default: 28, [NARROW]: 20}, paddingBlock: 28, borderRadius: 6, backgroundColor: 'var(--color-background-card)', boxShadow: 'var(--shadow-med)',
+    fontSize: 13, lineHeight: '19px', display: 'flex', flexDirection: 'column', gap: 18,
+  },
+  paperName: {margin: 0, fontFamily: 'Georgia, "Times New Roman", serif', fontSize: 26, lineHeight: '30px', fontWeight: 400, letterSpacing: '-0.01em'},
+  job: {display: 'flex', flexDirection: 'column', gap: 6},
+  jobTop: {display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, lineHeight: '20px'},
+  bullets: {margin: 0, paddingInlineStart: 16, listStyleType: 'disc', display: 'flex', flexDirection: 'column', gap: 5},
+  hit: {backgroundColor: 'var(--cp-mark)', color: 'var(--cp-on-mark)', boxDecorationBreak: 'clone', paddingBlock: 2, borderRadius: 3},
+  board: {display: 'block', width: '100%', borderRadius: 12, backgroundColor: 'var(--color-background-card)', boxShadow: '0 0 0 1px var(--color-border)'},
+  list: {margin: 0, display: 'grid', gridTemplateColumns: '104px minmax(0, 1fr)', rowGap: 14, columnGap: 12, fontSize: 14, lineHeight: '20px'},
+  value: {margin: 0},
+
+  // ---- dialogs ----
+  form: {display: 'flex', flexDirection: 'column', gap: 18, padding: 20},
+  field: {display: 'flex', flexDirection: 'column', gap: 6},
+  fieldLabel: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  picker: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4},
+  choice: {backgroundColor: 'var(--color-overlay-hover)', color: 'var(--color-text-primary)', fontWeight: 500},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+  missing: {margin: 0, paddingInlineStart: 18, listStyleType: 'disc', fontSize: 14, lineHeight: '22px'},
+});
+
+const ROOT = {
+  '--cp-brand': 'light-dark(#5a3fd0, #a996ff)',
+  '--cp-on': 'light-dark(#ffffff, #1a1038)',
+  '--cp-text': 'light-dark(#4730ae, #c3b6ff)',
+  '--cp-tint': 'light-dark(#e2dcfb, #2f2850)',
+  '--cp-yes': 'light-dark(#17803d, #45c472)',
+  '--cp-on-yes': 'light-dark(#ffffff, #06230f)',
+  '--cp-yes-tint': 'light-dark(#d3efdb, #1b3a27)',
+  '--cp-yes-text': 'light-dark(#0f5a2a, #92e2ae)',
+  '--cp-no': 'light-dark(#c02a36, #f0727b)',
+  '--cp-on-no': 'light-dark(#ffffff, #2c0508)',
+  '--cp-no-tint': 'light-dark(#fbdcdc, #4a2023)',
+  '--cp-no-text': 'light-dark(#8f1a25, #ffaeb3)',
+  '--cp-mark': 'light-dark(#ffe98a, #5a4a10)',
+  '--cp-on-mark': 'light-dark(#2f2700, #ffeeb0)',
+  height: '100dvh',
+} as CSSProperties;
+
+const TONE: Record<Rate, CSSProperties> = {
+  1: {backgroundColor: 'var(--cp-no)', color: 'var(--cp-on-no)'},
+  2: {backgroundColor: 'var(--cp-no-tint)', color: 'var(--cp-no-text)'},
+  3: {backgroundColor: 'var(--cp-yes-tint)', color: 'var(--cp-yes-text)'},
+  4: {backgroundColor: 'var(--cp-yes)', color: 'var(--cp-on-yes)'},
 };
 
-interface ApprovalStep {
-  id: string;
-  approver: string;
-  role: string;
-  status: 'approved' | 'in-review' | 'not-started';
-  detail: string;
-}
+// ============= PARTS =============
 
-const APPROVAL_CHAIN: ReadonlyArray<ApprovalStep> = [
-  {
-    id: 'appr-1',
-    approver: 'Marcus Webb',
-    role: 'Hiring manager',
-    status: 'approved',
-    detail: 'Approved Jul 2 · 16:30',
-  },
-  {
-    id: 'appr-2',
-    approver: 'Elena Voss',
-    role: 'Finance Lead',
-    status: 'in-review',
-    detail: 'In review since Jul 2',
-  },
-  {
-    id: 'appr-3',
-    approver: 'Priya Raman',
-    role: 'VP Engineering',
-    status: 'not-started',
-    detail: 'Starts after Finance',
-  },
-];
-
-// --- Activity timeline ------------------------------------------------------------
-
-interface ActivityEntry {
-  id: string;
-  when: string;
-  actor: string | null;
-  action: string;
-  detail: string | null;
-}
-
-const ACTIVITY: ReadonlyArray<ActivityEntry> = [
-  {
-    id: 'act-01',
-    when: 'Jul 3 · 09:15',
-    actor: 'Tom Okonkwo',
-    action: 'submitted the Infrastructure & operations scorecard',
-    detail: '3.2 overall · Hire',
-  },
-  {
-    id: 'act-02',
-    when: 'Jul 2 · 16:30',
-    actor: 'Marcus Webb',
-    action: 'approved the offer pre-read',
-    detail: 'Approval step 1 of 3',
-  },
-  {
-    id: 'act-03',
-    when: 'Jul 2 · 11:00',
-    actor: 'Dana Whitfield',
-    action: 'opened offer prep',
-    detail: 'Draft · L5 · Remote-US band',
-  },
-  {
-    id: 'act-04',
-    when: 'Jul 1 · 11:20',
-    actor: 'Priya Raman',
-    action: 'submitted the System design scorecard',
-    detail: '3.5 overall · Hire',
-  },
-  {
-    id: 'act-05',
-    when: 'Jun 29 · 14:05',
-    actor: 'Dana Whitfield',
-    action: 'scheduled the onsite loop',
-    detail: '4 interviews · debrief Jul 9',
-  },
-  {
-    id: 'act-06',
-    when: 'Jun 27 · 10:12',
-    actor: 'Marcus Webb',
-    action: 'advanced Kwame to Onsite',
-    detail: null,
-  },
-  {
-    id: 'act-07',
-    when: 'Jun 20 · 09:00',
-    actor: 'Marcus Webb',
-    action: 'submitted the Hiring-manager screen scorecard',
-    detail: '3.5 overall · Hire',
-  },
-  {
-    id: 'act-08',
-    when: 'Jun 19 · 15:00',
-    actor: null,
-    action: 'Hiring-manager screen completed',
-    detail: '45-min video call · Marcus Webb',
-  },
-  {
-    id: 'act-09',
-    when: 'Jun 15 · 10:30',
-    actor: 'Dana Whitfield',
-    action: 'advanced Kwame to Screen',
-    detail: null,
-  },
-  {
-    id: 'act-10',
-    when: 'Jun 9 · 08:47',
-    actor: null,
-    action: 'Application received via LinkedIn',
-    detail: 'Resume + portfolio link attached',
-  },
-];
-
-function formatUsd(amount: number): string {
-  return `$${amount.toLocaleString('en-US')}`;
-}
-
-// ============================================================================
-// Shared bits — stars, rating dots, section shell, stage stepper
-// ============================================================================
-
-/** Scorecard average on the 1–4 Kestrel rubric (pipeline-board idiom). */
-function ScoreStars({score, count}: {score: number; count: number}) {
+function Mark() {
   return (
-    <HStack gap={1} vAlign="center">
-      <span
-        style={styles.starRow}
-        role="img"
-        aria-label={`Scorecard average ${score.toFixed(1)} of 4`}>
-        {[1, 2, 3, 4].map(step => (
-          <StarIcon
-            key={step}
-            size={13}
-            aria-hidden="true"
-            fill={score >= step - 0.25 ? 'currentColor' : 'none'}
-            strokeWidth={score >= step - 0.25 ? 0 : 1.5}
-          />
-        ))}
-      </span>
-      <Text type="supporting" hasTabularNumbers>
-        {score.toFixed(1)}
-      </Text>
-      <Text type="supporting" color="secondary">
-        · {count} scorecard{count === 1 ? '' : 's'}
-      </Text>
-    </HStack>
+    <svg viewBox="0 0 24 24" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="24" height="24" rx="7" fill="var(--cp-brand)" />
+      <path d="M7 17.5V6.5M17 17.5V6.5M7 13c2-2.6 8 .6 10-2" fill="none" stroke="var(--cp-on)" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-/** Per-competency rating on the 1–4 rubric as filled dots + numeral. */
-function RatingDots({label, rating}: {label: string; rating: number}) {
+function Face() {
   return (
-    <div style={styles.competencyRow}>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <Text type="body" maxLines={1}>
-          {label}
-        </Text>
-      </StackItem>
-      <span
-        style={{display: 'inline-flex', gap: 4}}
-        role="img"
-        aria-label={`${label}: ${rating} of 4`}>
-        {[1, 2, 3, 4].map(step => (
-          <span
-            key={step}
-            style={{
-              ...styles.ratingDot,
-              ...(step <= rating ? styles.ratingDotOn : styles.ratingDotOff),
-            }}
-          />
-        ))}
-      </span>
-      <Text type="supporting" hasTabularNumbers color="secondary">
-        {rating}/4
-      </Text>
+    <svg viewBox="0 0 72 72" role="img" aria-label="Kwame Mensah" {...stylex.props(s.face)}>
+      <rect width="72" height="72" fill="#e9b872" />
+      <circle cx="54" cy="16" r="20" fill="#f3d29a" />
+      <path d="M8 76c1-17 12-24 28-24s27 7 28 24Z" fill="#2f4a6d" />
+      <path d="M28 46h16v10c-3 5-13 5-16 0Z" fill="#5f3a25" />
+      <ellipse cx="36" cy="34" rx="13" ry="16" fill="#74482f" />
+      <path d="M22 32c-2-14 6-19 14-19s16 5 14 19c-2-6-5-9-14-9s-12 3-14 9Z" fill="#1c1512" />
+      <path d="M24 39c2 11 7 13 12 13s10-2 12-13c-3 5-6 5-12 5s-9 0-12-5Z" fill="#241a15" />
+      <path d="M32 44.5c2.5 1.6 5.5 1.6 8 0" stroke="#f4e3d3" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <g fill="none" stroke="#14100d" strokeWidth="1.5"><circle cx="30.5" cy="34" r="4" /><circle cx="41.5" cy="34" r="4" /><path d="M34.5 34h3" /></g>
+    </svg>
+  );
+}
+
+function StageTrack({stage, isOut}: {stage: StageId; isOut: boolean}) {
+  const at = STAGES.findIndex(x => x.id === stage);
+  return (
+    <ol {...stylex.props(s.track)} aria-label="Hiring stage">
+      {STAGES.map((x, i) => {
+        const isPast = i < at;
+        const isNow = i === at;
+        const isEnd = isNow && isOut;
+        return (
+          <li key={x.id} aria-current={isNow ? 'step' : undefined} {...stylex.props(s.stage, isPast && s.stagePast, isNow && s.stageNow, isEnd && s.stageOut)}>
+            <span>{isEnd ? 'Rejected' : x.label}</span>
+            <span {...stylex.props(s.stageDate)}>{isPast || isNow ? x.note || 'Jul 8' : ''}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+interface Picked {card: string; skill: SkillId | 'overall'}
+
+interface MatrixProps {
+  cards: Card[];
+  picked: Picked;
+  skill: SkillId | null;
+  nudged: boolean;
+  onPick: (p: Picked) => void;
+  onSkill: (id: SkillId) => void;
+  onNudge: () => void;
+  onWrite: () => void;
+}
+
+function Proof({cards, picked}: {cards: Card[]; picked: Picked}) {
+  const card = cards.find(c => c.id === picked.card);
+  if (card == null || card.overall == null) return null;
+  const entry = picked.skill === 'overall' ? {rate: card.overall, note: card.summary} : card.ratings[picked.skill];
+  if (entry == null) return null;
+  const about = picked.skill === 'overall' ? 'overall' : `on ${SKILLS.find(k => k.id === picked.skill)?.label.toLowerCase()}`;
+  return (
+    <div {...stylex.props(s.proof)} aria-live="polite">
+      <Avatar name={card.who} size={32} />
+      <div>
+        <p {...stylex.props(s.proofText)}>{entry.note}</p>
+        <div {...stylex.props(s.quiet)}>{card.who}, {RATE_WORD[entry.rate].toLowerCase()} {about}</div>
+      </div>
     </div>
   );
 }
 
-/** Bordered frame section with a pinned header row (not a Card). */
-function SectionShell({
-  title,
-  titleExtras,
-  children,
-  footer,
-  label,
-}: {
-  title: string;
-  titleExtras?: ReactNode;
-  children: ReactNode;
-  footer?: ReactNode;
-  label?: string;
-}) {
+function Matrix(props: MatrixProps) {
+  const {cards, picked, skill, nudged, onPick, onSkill, onNudge, onWrite} = props;
   return (
-    <section style={styles.section} aria-label={label ?? title}>
-      <div style={styles.sectionHeader}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <Heading level={2}>{title}</Heading>
-          {titleExtras}
-        </HStack>
-      </div>
-      <div style={styles.sectionBody}>{children}</div>
-      {footer === undefined ? null : (
-        <div style={styles.sectionFooter}>{footer}</div>
-      )}
-    </section>
+    <div {...stylex.props(s.matrix)}>
+      <span />
+      {cards.map(c => (
+        <div key={c.id} {...stylex.props(s.judge)}>
+          <span {...stylex.props(s.judgeName)}><Avatar name={c.who} size={20} />{c.first}</span>
+          <span {...stylex.props(s.quiet)}>{c.interview}</span>
+          <span {...stylex.props(s.quiet)}>{c.when}</span>
+        </div>
+      ))}
+      <span {...stylex.props(s.skillAll)}>Overall</span>
+      {cards.map(c => {
+        const isOn = picked.card === c.id && picked.skill === 'overall';
+        if (c.overall != null) {
+          return (
+            <button key={c.id} type="button" aria-pressed={isOn} aria-label={`${c.who}, overall: ${RATE_WORD[c.overall]}`} onClick={() => onPick({card: c.id, skill: 'overall'})} style={TONE[c.overall]} {...stylex.props(s.tile, s.tileAll, isOn && s.tileOn)}>
+              {RATE_WORD[c.overall]}
+            </button>
+          );
+        }
+        return c.first === 'You' ? (
+          <Button key={c.id} label="Write yours" variant="primary" width="100%" style={{height: 44, borderRadius: 8, fontSize: 14}} onClick={onWrite} />
+        ) : (
+          <Button key={c.id} label={nudged ? 'Reminded' : 'Remind'} variant="secondary" width="100%" style={{height: 44, borderRadius: 8, fontSize: 14}} isDisabled={nudged} icon={<Icon icon={nudged ? CheckIcon : BellIcon} size="sm" color="inherit" />} onClick={onNudge} />
+        );
+      })}
+      {SKILLS.map(k => {
+        const isSkill = skill === k.id;
+        return (
+          <Fragment key={k.id}>
+            <button type="button" aria-pressed={isSkill} onClick={() => onSkill(k.id)} {...stylex.props(s.skill, isSkill && s.skillOn)}>{k.label}</button>
+            {cards.map(c => {
+              const entry = c.ratings[k.id];
+              const isOn = picked.card === c.id && picked.skill === k.id;
+              if (entry != null) {
+                return (
+                  <button key={c.id} type="button" aria-pressed={isOn} aria-label={`${c.who}, ${k.label}: ${RATE_WORD[entry.rate]}`} onClick={() => onPick({card: c.id, skill: k.id})} style={TONE[entry.rate]} {...stylex.props(s.tile, isOn && s.tileOn)}>
+                    {RATE_WORD[entry.rate]}
+                  </button>
+                );
+              }
+              const isWaiting = c.overall == null && c.covers.includes(k.id);
+              return isWaiting ? (
+                <span key={c.id} {...stylex.props(s.tile, s.tileWait)}>Waiting</span>
+              ) : (
+                <span key={c.id} aria-label="Not covered" {...stylex.props(s.tile, s.tileNone)}><span {...stylex.props(s.dash)} /></span>
+              );
+            })}
+          </Fragment>
+        );
+      })}
+      <Proof cards={cards} picked={picked} />
+    </div>
   );
 }
 
-/** Applied → Hired stage stepper with per-stage entry dates. */
-function StageStepper() {
+function MatrixStack({cards, nudged, onNudge, onWrite}: MatrixProps) {
   return (
-    <div style={styles.stepper} aria-label="Hiring stages">
-      {STAGES.map((stage, index) => (
-        <span key={stage.id} style={{display: 'contents'}}>
-          {index === 0 ? null : (
-            <span
-              style={{
-                ...styles.stepConnector,
-                ...(stage.state === 'done' || stage.state === 'current'
-                  ? styles.stepConnectorDone
-                  : undefined),
-              }}
-              aria-hidden="true"
-            />
-          )}
-          <div style={styles.step}>
-            <span
-              style={{
-                ...styles.stepDot,
-                ...(stage.state === 'done'
-                  ? styles.stepDotDone
-                  : stage.state === 'current'
-                    ? styles.stepDotCurrent
-                    : styles.stepDotUpcoming),
-              }}
-              aria-hidden="true">
-              {stage.state === 'done' ? (
-                <CheckIcon size={13} strokeWidth={3} />
-              ) : stage.state === 'current' ? (
-                <UsersRoundIcon size={12} />
-              ) : (
-                <ClockIcon size={12} />
-              )}
-            </span>
-            <Text
-              type="supporting"
-              color={stage.state === 'upcoming' ? 'secondary' : undefined}>
-              {stage.title}
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {stage.state === 'current'
-                ? `${stage.entered} · ${CANDIDATE.daysInStage}d in stage`
-                : (stage.entered ?? '—')}
-            </Text>
+    <div {...stylex.props(s.stack)}>
+      {cards.map(c => (
+        <div key={c.id} {...stylex.props(s.block)}>
+          <div {...stylex.props(s.blockTop)}>
+            <Avatar name={c.who} size={36} />
+            <div style={{flex: 1, minWidth: 0}}>
+              <div {...stylex.props(s.judgeName)}>{c.first === 'You' ? 'You' : c.who}</div>
+              <div {...stylex.props(s.quiet)}>{c.interview}, {c.when}</div>
+            </div>
+            {c.overall != null ? (
+              <span {...stylex.props(s.pill)} style={TONE[c.overall]}>{RATE_WORD[c.overall]}</span>
+            ) : c.first === 'You' ? (
+              <Button label="Write yours" variant="primary" onClick={onWrite} />
+            ) : (
+              <Button label={nudged ? 'Reminded' : 'Remind'} isDisabled={nudged} onClick={onNudge} />
+            )}
           </div>
-        </span>
+          {c.overall != null && <p {...stylex.props(s.noteBody)}>{c.summary}</p>}
+          {SKILLS.map(k => {
+            const entry = c.ratings[k.id];
+            return entry == null ? null : (
+              <div key={k.id} {...stylex.props(s.blockRow)}>
+                <span>{k.label}</span>
+                <span {...stylex.props(s.pill)} style={TONE[entry.rate]}>{RATE_WORD[entry.rate]}</span>
+              </div>
+            );
+          })}
+        </div>
       ))}
     </div>
   );
 }
 
-// ============================================================================
-// Resume preview — static styled excerpt inside a Card (bounded document)
-// ============================================================================
-
-function ResumeCard() {
+function Resume({skill}: {skill: SkillId | null}) {
   return (
-    <Card padding={4} aria-label="Resume preview">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={FileTextIcon} size="md" color="secondary" />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Text type="label" maxLines={1}>
-                {RESUME_FILE.name}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {RESUME_FILE.meta} · {RESUME_FILE.uploaded}
-              </Text>
-            </VStack>
-          </StackItem>
-          <Button
-            label="Download"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-          />
-        </HStack>
-        <div style={styles.paper}>
-          <VStack gap={1}>
-            <Heading level={3}>{CANDIDATE.name}</Heading>
-            <Text type="supporting" color="secondary">
-              {CANDIDATE.headline.replace(' at ', ' · ')}
-            </Text>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Text type="supporting" color="secondary">
-                {CANDIDATE.location}
-              </Text>
-              <Text type="supporting" color="secondary">
-                · {CANDIDATE.email}
-              </Text>
-              <Text type="supporting" color="secondary">
-                · kmensah.dev
-              </Text>
-            </HStack>
-          </VStack>
-          <div style={styles.resumeRule} aria-hidden="true" />
-          <span style={styles.resumeSectionTitle}>Experience</span>
-          {RESUME_ROLES.map(role => (
-            <VStack key={role.company} gap={1}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <Text type="label">
-                    {role.title} — {role.company}
-                  </Text>
-                </StackItem>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {role.span}
-                </Text>
-              </HStack>
-              <VStack gap={1}>
-                {role.bullets.map(bullet => (
-                  <div key={bullet} style={styles.resumeBullet}>
-                    <span style={styles.resumeBulletDot} aria-hidden="true" />
-                    <Text type="supporting" color="secondary">
-                      {bullet}
-                    </Text>
-                  </div>
-                ))}
-              </VStack>
-            </VStack>
-          ))}
-          <div style={styles.resumeRule} aria-hidden="true" />
-          <span style={styles.resumeSectionTitle}>Skills</span>
-          <HStack gap={1} vAlign="center" wrap="wrap">
-            {RESUME_SKILLS.map(skill => (
-              <span key={skill} style={styles.skillChip}>
-                {skill}
-              </span>
-            ))}
-          </HStack>
-        </div>
-        <Text type="supporting" color="secondary">
-          Showing page 1 of 2 — education and open-source work continue on
-          page 2.
-        </Text>
-      </VStack>
-    </Card>
+    <article {...stylex.props(s.paper)} aria-label="Resume">
+      <header>
+        <h3 {...stylex.props(s.paperName)}>Kwame Mensah</h3>
+        <span {...stylex.props(s.quiet)}>Atlanta, Georgia. Eleven years building platforms other engineers like using.</span>
+      </header>
+      {JOBS.map(j => (
+        <section key={j.company} {...stylex.props(s.job)}>
+          <div {...stylex.props(s.jobTop)}><strong>{j.company}</strong><span {...stylex.props(s.quiet)}>{j.span}</span></div>
+          <span {...stylex.props(s.quiet)}>{j.title}</span>
+          <ul {...stylex.props(s.bullets)}>
+            {j.lines.map(l => {
+              const isHit = skill != null && l.skills.includes(skill);
+              return <li key={l.text}><span {...stylex.props(isHit && s.hit)}>{l.text}</span></li>;
+            })}
+          </ul>
+        </section>
+      ))}
+      <section {...stylex.props(s.job)}>
+        <div {...stylex.props(s.jobTop)}><strong>Georgia Tech</strong><span {...stylex.props(s.quiet)}>2015</span></div>
+        <span {...stylex.props(s.quiet)}>BS, Computer Science</span>
+      </section>
+    </article>
   );
 }
 
-// ============================================================================
-// Interview loop panel — 4 rows + progress header + debrief footer
-// ============================================================================
-
-function LoopRow({interview, isCompact}: {interview: LoopInterview; isCompact: boolean}) {
+function WorkSample() {
+  const line = {fill: 'none', stroke: 'var(--color-text-secondary)', strokeWidth: 1.6, strokeLinecap: 'round'} as const;
+  const cells = [0, 1, 2];
   return (
-    <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : undefined}>
-      <Avatar name={interview.interviewer} size="md" />
-      <StackItem size="fill" style={{minWidth: 180}}>
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {interview.focus}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {interview.interviewer} · {interview.role}
-          </Text>
-        </VStack>
-      </StackItem>
-      <span style={styles.timeChip}>
-        <Icon icon={CalendarClockIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {interview.when}
-        </Text>
-      </span>
-      <div style={{minWidth: 132, display: 'flex', justifyContent: 'flex-end'}}>
-        {interview.status === 'submitted' ? (
-          <Token
-            label={`Submitted · ${interview.score?.toFixed(1)}`}
-            color="green"
-            size="sm"
-          />
-        ) : (
-          <Token label="Scorecard pending" color="yellow" size="sm" />
-        )}
+    <>
+      <svg viewBox="0 0 400 330" role="img" aria-label="Whiteboard sketch of an event backbone split into three cells" {...stylex.props(s.board)}>
+        <g fontFamily="var(--font-family-body)" fontSize="12" fill="var(--color-text-primary)" textAnchor="middle">
+          <path d="M140 22c0-3 2-5 5-5h111c3 0 5 2 5 5v22c0 3-2 5-5 5H145c-3 0-5-2-5-5Z" {...line} />
+          <text x="200" y="37">Producers</text>
+          <path d="M200 50v24M196 69l4 6 4-6" {...line} />
+          <path d="M92 80h217c4 0 6 2 6 6v20c0 4-2 6-6 6H92c-4 0-6-2-6-6V86c0-4 2-6 6-6Z" fill="var(--cp-tint)" stroke="var(--cp-brand)" strokeWidth="1.6" />
+          <text x="200" y="100" fill="var(--cp-text)" fontWeight="600">Router, by customer</text>
+          {cells.map(i => {
+            const x = 18 + i * 126;
+            const isDown = i === 1;
+            const stroke = isDown ? 'var(--cp-no)' : 'var(--color-text-secondary)';
+            return (
+              <g key={i}>
+                <path d={`M${120 + i * 80} 113C${120 + i * 80} 130 ${x + 56} 122 ${x + 56} 142`} {...line} stroke={stroke} strokeDasharray={isDown ? '4 5' : undefined} />
+                <rect x={x} y="146" width="112" height="124" rx="10" fill={isDown ? 'var(--cp-no-tint)' : 'none'} stroke={stroke} strokeWidth="1.6" />
+                <text x={x + 56} y="166" fontWeight="600" fill={isDown ? 'var(--cp-no-text)' : undefined}>Cell {i + 1}</text>
+                <path d={`M${x + 16} 182v24c0 7 80 7 80 0v-24c0-7-80-7-80 0c0 7 80 7 80 0`} fill="none" stroke={stroke} strokeWidth="1.4" />
+                <text x={x + 56} y="205" fontSize="11">Log</text>
+                <rect x={x + 16} y="226" width="80" height="30" rx="6" fill="none" stroke={stroke} strokeWidth="1.4" />
+                <text x={x + 56} y="245" fontSize="11">Consumers</text>
+              </g>
+            );
+          })}
+          <text x="200" y="300" fill="var(--cp-no-text)">Cell 2 fails, a third of customers wait,</text>
+          <text x="200" y="316" fill="var(--cp-no-text)">nobody else notices</text>
+        </g>
+      </svg>
+      <div>
+        <div {...stylex.props(s.fieldLabel)}>Event backbone, drawn with Priya on July 1</div>
+        <p {...stylex.props(s.headline)} style={{marginBlockStart: 4}}>Kwame drew the cells first and the router second. The red cell is the failure Priya picked.</p>
       </div>
-    </HStack>
+    </>
   );
 }
 
-function LoopPanel({isCompact}: {isCompact: boolean}) {
+function Documents({skill, isInline}: {skill: SkillId | null; isInline?: boolean}) {
+  const [tab, setTab] = useState('resume');
   return (
-    <SectionShell
-      title="Onsite interview loop"
-      titleExtras={
-        <>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {LOOP_SUBMITTED} of {LOOP.length} scorecards in
-          </Text>
-          <ProgressBar
-            label={`${LOOP_SUBMITTED} of ${LOOP.length} loop scorecards submitted`}
-            isLabelHidden
-            value={LOOP_SUBMITTED}
-            max={LOOP.length}
-            style={styles.loopProgressBar}
-          />
-        </>
-      }
-      footer={
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={UsersRoundIcon} size="sm" color="secondary" />
-          <Text type="supporting">Debrief · {DEBRIEF.when}</Text>
-          <Text type="supporting" color="secondary">
-            {DEBRIEF.attendees}
-          </Text>
-          <StackItem size="fill" />
-          <Button label="Reschedule loop" variant="ghost" size="sm" />
-        </HStack>
-      }>
-      <VStack gap={2}>
-        {LOOP.map((interview, index) => (
-          <VStack key={interview.id} gap={2}>
-            {index === 0 ? null : <Divider variant="subtle" />}
-            <LoopRow interview={interview} isCompact={isCompact} />
-          </VStack>
-        ))}
-      </VStack>
-    </SectionShell>
+    <div {...stylex.props(s.docs, isInline && s.docsInline)}>
+      <SegmentedControl label="Document" value={tab} onChange={setTab} layout="fill">
+        <SegmentedControlItem value="resume" label="Resume" />
+        <SegmentedControlItem value="sample" label="Work sample" />
+        <SegmentedControlItem value="details" label="Details" />
+      </SegmentedControl>
+      {tab === 'resume' && <Resume skill={skill} />}
+      {tab === 'sample' && <WorkSample />}
+      {tab === 'details' && (
+        <dl {...stylex.props(s.list)}>
+          {DETAILS.map(([k, v]) => <Fragment key={k}><dt style={{color: 'var(--color-text-secondary)'}}>{k}</dt><dd {...stylex.props(s.value)}>{v}</dd></Fragment>)}
+        </dl>
+      )}
+    </div>
   );
 }
 
-// ============================================================================
-// Scorecard detail — flip between the 3 submitted cards
-// ============================================================================
-
-function ScorecardDetail({
-  selectedId,
-  onSelect,
-}: {
-  selectedId: string;
-  onSelect: (id: string) => void;
-}) {
-  const card = SCORECARDS.find(sc => sc.id === selectedId) ?? SCORECARDS[0];
+function RatePicker({label, value, onChange}: {label: string; value: Rate | null; onChange: (r: Rate) => void}) {
   return (
-    <SectionShell
-      title="Submitted scorecards"
-      label="Submitted scorecards"
-      titleExtras={
-        <>
-          <StackItem size="fill" />
-          <SegmentedControl
-            label="Scorecard"
-            value={card.id}
-            onChange={onSelect}
-            size="sm">
-            {SCORECARDS.map(sc => (
-              <SegmentedControlItem
-                key={sc.id}
-                label={`${sc.interviewer.split(' ')[0][0]}. ${sc.interviewer.split(' ')[1]}`}
-                value={sc.id}
-              />
-            ))}
-          </SegmentedControl>
-        </>
-      }>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <Avatar name={card.interviewer} size="md" />
-          <StackItem size="fill" style={{minWidth: 200}}>
-            <VStack gap={0}>
-              <Text type="label" maxLines={1}>
-                {card.interview}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {card.interviewer} · {card.role} · {card.submitted}
-              </Text>
-            </VStack>
-          </StackItem>
-          <span style={{...styles.recommendPill, ...styles.recommendHire}}>
-            <CheckIcon size={13} aria-hidden="true" />
-            {card.recommend}
-          </span>
-          <Text type="body" hasTabularNumbers>
-            {card.overall.toFixed(1)} / 4 overall
-          </Text>
-        </HStack>
-        <Divider variant="subtle" />
-        <VStack gap={0}>
-          {card.competencies.map(competency => (
-            <RatingDots
-              key={competency.label}
-              label={competency.label}
-              rating={competency.rating}
-            />
-          ))}
-        </VStack>
-        <div style={styles.excerpt}>
-          <Text type="supporting" color="inherit">
-            “{card.excerpt}”
-          </Text>
-        </div>
-      </VStack>
-    </SectionShell>
+    <div role="radiogroup" aria-label={label} {...stylex.props(s.field)}>
+      <span {...stylex.props(s.fieldLabel)}>{label}</span>
+      <div {...stylex.props(s.picker)}>
+        {RATES.map(r => {
+          const isOn = value === r;
+          return (
+            <button key={r} type="button" role="radio" aria-checked={isOn} onClick={() => onChange(r)} {...stylex.props(s.tile, s.choice)} style={isOn ? TONE[r] : undefined}>{RATE_WORD[r]}</button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
-// ============================================================================
-// Offer prep — Card widget (level, comp vs band, approval chain)
-// ============================================================================
-
-const APPROVAL_DOT: Record<
-  ApprovalStep['status'],
-  {variant: 'success' | 'warning' | 'neutral'; label: string}
-> = {
-  approved: {variant: 'success', label: 'Approved'},
-  'in-review': {variant: 'warning', label: 'In review'},
-  'not-started': {variant: 'neutral', label: 'Not started'},
-};
-
-function OfferPrepCard() {
-  const span = OFFER.bandMax - OFFER.bandMin;
-  const markerPct = ((OFFER.proposedBase - OFFER.bandMin) / span) * 100;
-  const midPct = ((OFFER.bandMid - OFFER.bandMin) / span) * 100;
+function ScorecardForm({onCancel, onSubmit}: {onCancel: () => void; onSubmit: (overall: Rate, debugging: Rate, teamwork: Rate, note: string) => void}) {
+  const [overall, setOverall] = useState<Rate | null>(null);
+  const [debugging, setDebugging] = useState<Rate | null>(null);
+  const [teamwork, setTeamwork] = useState<Rate | null>(null);
+  const [note, setNote] = useState('');
+  const isReady = overall != null && debugging != null && teamwork != null && note.trim().length > 0;
   return (
-    <Card padding={4} aria-label="Offer prep">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={2}>Offer prep</Heading>
-          </StackItem>
-          <Badge variant="warning" label={OFFER.status} />
-        </HStack>
-        <VStack gap={1}>
-          <Text type="label">{OFFER.level}</Text>
-          <Text type="supporting" color="secondary">
-            Band {OFFER.band} · {formatUsd(OFFER.bandMin)} –{' '}
-            {formatUsd(OFFER.bandMax)}
-          </Text>
-        </VStack>
-        <VStack gap={2}>
-          <div style={styles.moneyRow}>
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Proposed base
-              </Text>
-            </StackItem>
-            <Text type="label" hasTabularNumbers>
-              {formatUsd(OFFER.proposedBase)}
-            </Text>
-          </div>
-          <div
-            style={styles.bandTrack}
-            role="img"
-            aria-label={`Proposed base ${formatUsd(OFFER.proposedBase)} sits at ${Math.round(markerPct)}% of the ${OFFER.band} band (${formatUsd(OFFER.bandMin)} to ${formatUsd(OFFER.bandMax)}, mid ${formatUsd(OFFER.bandMid)})`}>
-            <div style={{...styles.bandFill, insetInline: 0}} />
-            <span style={{...styles.bandMidTick, left: `${midPct}%`}} />
-            <span style={{...styles.bandMarker, left: `${markerPct}%`}} />
-          </div>
-          <HStack gap={2} vAlign="center">
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              min {formatUsd(OFFER.bandMin)}
-            </Text>
-            <StackItem size="fill" style={{textAlign: 'center'}}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                mid {formatUsd(OFFER.bandMid)}
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              max {formatUsd(OFFER.bandMax)}
-            </Text>
-          </HStack>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {Math.round(markerPct)}% through band · compa-ratio{' '}
-            {OFFER.compaRatio} vs mid
-          </Text>
-        </VStack>
-        <Divider variant="subtle" />
-        <VStack gap={1}>
-          {[
-            {
-              label: `Target bonus (${OFFER.targetBonusPct})`,
-              value: formatUsd(OFFER.targetBonus),
-            },
-            {label: 'Sign-on', value: formatUsd(OFFER.signOn)},
-            {
-              label: `Equity (${OFFER.equityNote})`,
-              value: formatUsd(OFFER.equity),
-            },
-          ].map(row => (
-            <div key={row.label} style={styles.moneyRow}>
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {row.label}
-                </Text>
-              </StackItem>
-              <Text type="supporting" hasTabularNumbers>
-                {row.value}
-              </Text>
-            </div>
-          ))}
-          <div style={styles.moneyRow}>
-            <StackItem size="fill">
-              <Text type="label">Year-1 cash</Text>
-            </StackItem>
-            <Text type="label" hasTabularNumbers>
-              {formatUsd(OFFER.year1Cash)}
-            </Text>
-          </div>
-        </VStack>
-        <Divider variant="subtle" />
-        <VStack gap={2}>
-          <Text type="label">Approval chain</Text>
-          {APPROVAL_CHAIN.map(step => (
-            <HStack key={step.id} gap={2} vAlign="center">
-              <Avatar name={step.approver} size="sm" />
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <VStack gap={0}>
-                  <Text type="supporting" maxLines={1}>
-                    {step.approver} · {step.role}
-                  </Text>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {step.detail}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <StatusDot
-                variant={APPROVAL_DOT[step.status].variant}
-                label={APPROVAL_DOT[step.status].label}
-              />
-            </HStack>
-          ))}
-        </VStack>
-        <Text type="supporting" color="secondary">
-          {OFFER.blockedNote}
-        </Text>
-      </VStack>
-    </Card>
+    <div {...stylex.props(s.form)}>
+      <RatePicker label="Debugging" value={debugging} onChange={setDebugging} />
+      <RatePicker label="Teamwork" value={teamwork} onChange={setTeamwork} />
+      <RatePicker label="Would you hire him?" value={overall} onChange={setOverall} />
+      <TextArea label="What did you see?" value={note} onChange={setNote} rows={3} placeholder="One moment from the interview that decided it for you" />
+      <div {...stylex.props(s.formEnd)}>
+        <Button label="Cancel" variant="ghost" onClick={onCancel} />
+        <Button label="Submit scorecard" variant="primary" isDisabled={!isReady} onClick={() => {
+          if (overall != null && debugging != null && teamwork != null) onSubmit(overall, debugging, teamwork, note.trim());
+        }} />
+      </div>
+    </div>
   );
 }
 
-// ============================================================================
-// Activity timeline — entity-anchored, newest first
-// ============================================================================
+// ============= PAGE =============
 
-function ActivityTimeline() {
-  return (
-    <section aria-label="Activity">
-      <VStack gap={3}>
-        <Heading level={2}>Activity</Heading>
-        <div>
-          {ACTIVITY.map((entry, index) => (
-            <div key={entry.id} style={styles.timelineItem}>
-              <span style={styles.timelineDot} aria-hidden="true" />
-              {index === ACTIVITY.length - 1 ? null : (
-                <span style={styles.timelineLine} aria-hidden="true" />
-              )}
-              <VStack gap={0}>
-                <Text type="supporting">
-                  {entry.actor === null ? entry.action : (
-                    <>
-                      <strong>{entry.actor}</strong> {entry.action}
-                    </>
-                  )}
-                </Text>
-                {entry.detail === null ? null : (
-                  <Text type="supporting" color="secondary">
-                    {entry.detail}
-                  </Text>
-                )}
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {entry.when}
-                </Text>
-              </VStack>
-            </div>
-          ))}
-        </div>
-      </VStack>
-    </section>
-  );
+const REASONS = ['Not enough depth for the level', 'Stronger candidate chosen', 'Pay expectations too far apart', 'Candidate withdrew'];
+
+function verdict(cards: Card[]): string {
+  const inCards = cards.filter(c => c.overall != null);
+  const yes = inCards.filter(c => (c.overall ?? 0) >= 3).length;
+  const missing = cards.length - inCards.length;
+  const lead = yes === inCards.length ? `All ${inCards.length} say hire` : `${yes} of ${inCards.length} say hire`;
+  return missing === 0 ? `${lead}. Everyone has answered.` : `${lead}. ${missing} still to come before tomorrow’s 1 PM debrief.`;
 }
 
-// ============================================================================
-// Identity band
-// ============================================================================
+export default function CandidateProfile() {
+  const hasPanel = useMediaQuery('(min-width: 1180px)');
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const [cards, setCards] = useState(CARDS);
+  const [picked, setPicked] = useState<Picked>({card: 'infra', skill: 'debugging'});
+  const [skill, setSkill] = useState<SkillId | null>('debugging');
+  const [stage, setStage] = useState<StageId>('onsite');
+  const [isOut, setIsOut] = useState(false);
+  const [nudged, setNudged] = useState(false);
+  const [dialog, setDialog] = useState<'write' | 'offer' | 'reject' | null>(null);
+  const [reason, setReason] = useState(REASONS[0]);
+  const [notes, setNotes] = useState(NOTES);
+  const [draft, setDraft] = useState('');
 
-function IdentityBand({isCompact}: {isCompact: boolean}) {
-  return (
-    <VStack gap={3}>
-      <HStack gap={3} vAlign={isCompact ? 'start' : 'center'} wrap="wrap">
-        <Avatar name={CANDIDATE.name} size="xl" />
-        <StackItem size="fill" style={{minWidth: 240}}>
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Heading level={1}>{CANDIDATE.name}</Heading>
-              <Token
-                label={CANDIDATE.source}
-                color={CANDIDATE.sourceColor}
-                size="sm"
-              />
-              <Badge variant="info" label="Onsite" />
-            </HStack>
-            <Text type="supporting" color="secondary">
-              {CANDIDATE.headline}
-            </Text>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <span style={styles.chip}>
-                <MapPinIcon size={12} aria-hidden="true" />
-                {CANDIDATE.location}
-              </span>
-              <span style={styles.chip}>
-                {REQ.id} · {REQ.title} · {REQ.level}
-              </span>
-              <span style={styles.chip}>
-                Applied {CANDIDATE.appliedLabel} · {CANDIDATE.source}
-              </span>
-            </HStack>
-            <ScoreStars
-              score={CANDIDATE.scorecardAvg}
-              count={CANDIDATE.scorecardCount}
-            />
-          </VStack>
-        </StackItem>
-        <div style={styles.ownerChip}>
-          <Avatar name={REQ.recruiter} size="sm" />
-          <VStack gap={0}>
-            <Text type="supporting">{REQ.recruiter}</Text>
-            <Text type="supporting" color="secondary">
-              Recruiter
-            </Text>
-          </VStack>
-        </div>
-        <div style={styles.ownerChip}>
-          <Avatar name={REQ.hiringManager} size="sm" />
-          <VStack gap={0}>
-            <Text type="supporting">{REQ.hiringManager}</Text>
-            <Text type="supporting" color="secondary">
-              Hiring manager
-            </Text>
-          </VStack>
-        </div>
-      </HStack>
-      <StageStepper />
-    </VStack>
-  );
-}
+  const waiting = cards.filter(c => c.overall == null);
+  const close = () => setDialog(null);
 
-// ============================================================================
-// Page
-// ============================================================================
+  const moveToOffer = () => {
+    setStage('offer');
+    setDialog(null);
+  };
 
-export default function HrCandidateProfileTemplate() {
-  const [scorecardId, setScorecardId] = useState<string>(SCORECARDS[0].id);
-  const isRailHidden = useMediaQuery('(max-width: 1100px)');
-  const isCompact = useMediaQuery('(max-width: 760px)');
+  const matrix: MatrixProps = {
+    cards, picked, skill, nudged,
+    onPick: p => {
+      setPicked(p);
+      if (p.skill !== 'overall') setSkill(p.skill);
+    },
+    onSkill: id => setSkill(prev => (prev === id ? null : id)),
+    onNudge: () => setNudged(true),
+    onWrite: () => setDialog('write'),
+  };
+
+  const isActive = stage === 'onsite' && !isOut;
 
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill" style={{minWidth: 220}}>
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <div {...stylex.props(s.crumbs)}>
                 <Breadcrumbs>
-                  <BreadcrumbItem onClick={() => {}}>Recruiting</BreadcrumbItem>
-                  <BreadcrumbItem onClick={() => {}}>
-                    {REQ.id} · {REQ.title}
-                  </BreadcrumbItem>
-                  <BreadcrumbItem isCurrent>{CANDIDATE.name}</BreadcrumbItem>
+                  {!isPhone && <BreadcrumbItem href="#hr-candidate-profile">Senior Platform Engineer</BreadcrumbItem>}
+                  <BreadcrumbItem isCurrent>Kwame Mensah</BreadcrumbItem>
                 </Breadcrumbs>
-              </StackItem>
-              <Button
-                label="Message"
-                variant="ghost"
-                size="sm"
-                icon={
-                  <Icon icon={MessageSquareTextIcon} size="sm" color="inherit" />
-                }
-              />
-              <Button
-                label="Schedule"
-                variant="secondary"
-                size="sm"
-                icon={
-                  <Icon icon={CalendarClockIcon} size="sm" color="inherit" />
-                }
-              />
-              <Button label="Advance to Offer" variant="primary" size="sm" />
-              <MoreMenu
-                label={`More actions for ${CANDIDATE.name}`}
-                size="sm"
-                items={[
-                  {label: 'Download resume', onClick: () => {}},
-                  {label: 'Copy profile link', onClick: () => {}},
-                  {label: 'Move to another stage', onClick: () => {}},
-                  {label: 'Reject candidate', onClick: () => {}},
-                ]}
-              />
-            </HStack>
+              </div>
+              {isActive ? (
+                <>
+                  <Button label="Reject" variant="ghost" onClick={() => setDialog('reject')} />
+                  <Button label="Move to offer" variant="primary" onClick={() => (waiting.length > 0 ? setDialog('offer') : moveToOffer())} />
+                </>
+              ) : (
+                <Button label="Back to onsite" variant="secondary" onClick={() => { setStage('onsite'); setIsOut(false); }} />
+              )}
+            </div>
           </LayoutHeader>
         }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div style={styles.contentScroll}>
-                <div style={styles.contentColumn}>
-                  <IdentityBand isCompact={isCompact} />
-                  <ResumeCard />
-                  <LoopPanel isCompact={isCompact} />
-                  <ScorecardDetail
-                    selectedId={scorecardId}
-                    onSelect={setScorecardId}
-                  />
-                  {/* Below 1100px the end rail drops; its offer prep and
-                      activity timeline render inline so nothing is lost. */}
-                  {isRailHidden ? (
-                    <>
-                      <OfferPrepCard />
-                      <ActivityTimeline />
-                    </>
-                  ) : null}
+            <div {...stylex.props(s.page)}>
+              <section>
+                <div {...stylex.props(s.who)}>
+                  <Face />
+                  <div style={{minWidth: 0}}>
+                    <h1 {...stylex.props(s.name)}>Kwame Mensah</h1>
+                    <p {...stylex.props(s.headline)}>Staff Infrastructure Engineer at Northwind Grid</p>
+                  </div>
+                </div>
+                <div {...stylex.props(s.facts)}>
+                  <span {...stylex.props(s.fact)}><Icon icon={MapPinIcon} size="sm" color="inherit" />Atlanta, remote</span>
+                  <span {...stylex.props(s.fact)}><Icon icon={MailIcon} size="sm" color="inherit" />kwame@kmensah.dev</span>
+                  <span {...stylex.props(s.fact)}><Icon icon={PhoneIcon} size="sm" color="inherit" />(404) 555-0162</span>
+                  <span {...stylex.props(s.fact)}><Icon icon={FileTextIcon} size="sm" color="inherit" />Other offer expires July 15</span>
+                </div>
+              </section>
+
+              <StageTrack stage={stage} isOut={isOut} />
+
+              <section aria-label="Scorecards">
+                <div {...stylex.props(s.matrixHead)}>
+                  <h2 {...stylex.props(s.h2)}>Scorecards</h2>
+                  <span {...stylex.props(s.quiet)}>{verdict(cards)}</span>
+                </div>
+                {isPhone ? <MatrixStack {...matrix} /> : <Matrix {...matrix} />}
+              </section>
+
+              {!hasPanel && <Documents skill={skill} isInline />}
+
+              <section {...stylex.props(s.notes)} aria-label="Notes">
+                <h2 {...stylex.props(s.h2)}>Notes</h2>
+                <div {...stylex.props(s.composer)}>
+                  <TextArea label="Add a note" isLabelHidden width="100%" rows={2} value={draft} onChange={setDraft} placeholder="Add a note for the hiring team" />
+                  {draft.trim() !== '' && (
+                    <Button label="Post note" variant="primary" icon={<Icon icon={PencilLineIcon} size="sm" color="inherit" />} onClick={() => {
+                      setNotes(prev => [{id: `n${prev.length + 1}`, who: 'Marcus Webb', when: 'Just now', text: draft.trim()}, ...prev]);
+                      setDraft('');
+                    }} />
+                  )}
+                </div>
+                {notes.map(n => (
+                  <div key={n.id} {...stylex.props(s.note)}>
+                    <Avatar name={n.who} size={32} />
+                    <div>
+                      <span {...stylex.props(s.noteName)}>{n.who}</span>
+                      <span {...stylex.props(s.quiet)}>{n.when}</span>
+                      <p {...stylex.props(s.noteBody)}>{n.text}</p>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            </div>
+
+            <Dialog isOpen={dialog === 'write'} onOpenChange={close} width={480} purpose="form">
+              <DialogHeader title="Your scorecard" subtitle="Final chat with Kwame, July 7" onOpenChange={close} />
+              <ScorecardForm
+                onCancel={close}
+                onSubmit={(overall, debugging, teamwork, note) => {
+                  setCards(prev => prev.map(c => (c.id === 'values' ? {...c, overall, summary: note, ratings: {debugging: {rate: debugging, note}, teamwork: {rate: teamwork, note}}} : c)));
+                  setPicked({card: 'values', skill: 'overall'});
+                  close();
+                }}
+              />
+            </Dialog>
+            <Dialog isOpen={dialog === 'offer'} onOpenChange={close} width={440}>
+              <DialogHeader title="Move before everyone has answered?" onOpenChange={close} />
+              <div {...stylex.props(s.form)}>
+                <div>
+                  <p {...stylex.props(s.noteBody)} style={{marginBlockEnd: 6}}>These scorecards are missing:</p>
+                  <ul {...stylex.props(s.missing)}>{waiting.map(c => <li key={c.id}>{c.first === 'You' ? 'Yours' : c.who}, {c.interview.toLowerCase()}</li>)}</ul>
+                </div>
+                <div {...stylex.props(s.formEnd)}>
+                  <Button label="Wait" variant="ghost" onClick={close} />
+                  <Button label="Move to offer" variant="primary" onClick={moveToOffer} />
                 </div>
               </div>
-            </div>
+            </Dialog>
+            <Dialog isOpen={dialog === 'reject'} onOpenChange={close} width={440} purpose="form">
+              <DialogHeader title="Reject Kwame" subtitle="He won’t hear from us until Dana sends the email" onOpenChange={close} />
+              <div {...stylex.props(s.form)}>
+                <Selector label="Reason" options={REASONS} value={reason} onChange={setReason} />
+                <div {...stylex.props(s.formEnd)}>
+                  <Button label="Cancel" variant="ghost" onClick={close} />
+                  <Button label="Reject" variant="destructive" onClick={() => {
+                    setIsOut(true);
+                    setNotes(prev => [{id: `n${prev.length + 1}`, who: 'Marcus Webb', when: 'Just now', text: `Rejected. ${reason}.`}, ...prev]);
+                    close();
+                  }} />
+                </div>
+              </div>
+            </Dialog>
           </LayoutContent>
         }
-        end={
-          isRailHidden ? undefined : (
-            <LayoutPanel
-              width={340}
-              padding={0}
-              hasDivider
-              isScrollable={false}
-              label="Offer prep and activity">
-              <div style={styles.railSticky}>
-                <OfferPrepCard />
-                <ActivityTimeline />
-              </div>
-            </LayoutPanel>
-          )
-        }
+        end={hasPanel ? (
+          <LayoutPanel width={440} padding={0} hasDivider label="Documents">
+            <Documents skill={skill} />
+          </LayoutPanel>
+        ) : undefined}
       />
     </div>
   );

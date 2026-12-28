@@ -2,27 +2,19 @@ import type {AstryxPageTemplate} from '@astryxdesign/cli/template';
 
 const template = {
   type: 'page',
-  name: 'Benefits Enrollment Admin',
+  name: 'Benefits Enrollment',
   description:
-    'Workforce-platform open-enrollment console (Kestrel Labs, 140-person company, 2026–27 plan year): an enrollment-window banner with a static 12-days-left countdown and a tri-segment completion meter (112 enrolled / 19 started / 9 not started, reconciling to 140); five plan cards (Meridian PPO, Cascade HMO, Brightside Dental, Lumen Vision, Vantage 401k) with carrier monogram tiles, election counts against the 112 completed enrollments, employer/employee monthly cost split bars, and a derived employer monthly spend line; a status-segmented employee table (elections progress dots, deadline tokens, per-row and bulk Nudge reminders); a QLE exceptions row (marriage and birth events with extended windows plus the two new-hire windows for Ava Lindqvist and Ken Tanaka); and a 320px dependent-verification queue panel with 3 pending documents and approve / request-new actions that resolve the linked QLE tiles. Choose over team-scheduler when the calendar element is a benefits election window with a countdown and completion meter, not meeting availability; choose over esignature-envelope-flow when documents are dependent-verification statuses an admin approves, not a signing ceremony; choose over table-bulk-actions when the roster table exists for domain nudge/enrollment actions rather than generic bulk selection.',
+    'Employee open-enrollment wizard beside a live pay stub: a five-step rail (household, medical, dental and vision, savings, review), a subgrid plan comparison that prices the whole year (premiums plus care bills under a light, normal or surgery year), household checkboxes that move every premium between tiers, HSA/FSA and 401(k) sliders with an employer-match strip, and an end panel that recomputes take-home pay, taxes and the change from today on every choice. On small screens the stub folds into the bottom bar and opens as a sheet. Choose over hosted-checkout-flow when the person is comparing plans with recurring payroll cost instead of paying once; over marketing pricing pages when the choice feeds a personal calculation; over hr-onboarding-flow when the job is picking coverage, not finishing a new-hire checklist.',
   category: 'Workforce HR',
   componentsUsed: [
-    'Avatar',
-    'Badge',
+    'BottomSheet',
     'Button',
-    'Divider',
-    'EmptyState',
+    'CheckboxInput',
     'Heading',
-    'HStack',
     'Icon',
     'Layout',
     'SegmentedControl',
-    'StackItem',
-    'Table',
-    'Text',
-    'Timestamp',
-    'Token',
-    'VStack',
+    'Slider',
   ],
 } satisfies AstryxPageTemplate;
 

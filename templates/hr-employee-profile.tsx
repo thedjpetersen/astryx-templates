@@ -3,1540 +3,707 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — one Kestrel Labs employee record
- *   (Marcus Webb, Platform Lead, Engineering) with a 6-entry level/comp
- *   history (2 promotions), a current comp split (base $218,400 + bonus
- *   target $32,760 + equity $95,000 = $346,160), 7 signed/pending HR
- *   documents, 1 assigned laptop + 2 peripherals with MDM posture, 10
- *   provisioned apps (9 via SSO), and 3 time-off balances that reconcile
- *   (vacation 7.5 used + 3 scheduled + 7.5 remaining = 18 annual). Fixed
- *   ISO timestamps in July 2026; no clocks, randomness, or network media.
- * @output Employee Record — the HR-admin profile surface of the Kestrel
- *   Labs workforce platform. A breadcrumbed action header; an identity band
- *   (large Avatar, name + active StatusDot, level/type Tokens, department ·
- *   office · start-date chips, and a manager-chain chip rail Marcus Webb →
- *   Priya Raman → Camille Duarte); an HR-visibility Banner marking comp
- *   data admin-only with a show/hide-amounts toggle; a sticky section
- *   TabList (Job & Comp / Documents / Devices & Apps / Time off) that
- *   scrolls to sections rendered expanded down the page: a level-history
- *   timeline with promotion markers and a comp split bar + band-position
- *   meter; a signed-documents Table with status Tokens; an assigned-laptop
- *   Card with MDM posture chips plus a provisioned-app grid with SSO
- *   badges; and time-off balance meters with an upcoming/recent ledger.
- *   An end rail keeps at-a-glance metadata and the direct-report roster
- *   (including new hire Ken Tanaka mid-onboarding) pinned.
- * @position Page template; emitted by `astryx template hr-employee-profile`
+ * Employee Profile: one person’s record, and a way to walk to everyone around
+ * them.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (breadcrumbs + record actions) | content (identity band,
- *   visibility banner, sticky section tabs, four expanded sections in one
- *   scroll column, maxWidth 880) | end panel 300 (at-a-glance metadata +
- *   direct reports, scrolls independently).
- * Container policy: record-detail archetype — page chrome and sections are
- *   frame-first rows; Cards only for bounded objects (the assigned laptop
- *   and its peripherals). App tiles, timeline entries, chips, and balance
- *   meters are styled divs so the record reads as one document.
- * Color policy: token-pure everywhere except (a) the repo-standard
- *   `light-dark()` fallback pairs on data-viz categorical tokens (comp
- *   split segments, timeline markers, doc glyphs) and (b) the app-tile
- *   brand glyphs — saturated fixed gradients with white monogram text that
- *   deliberately do not flip with the scheme, like real product logos.
+ * Frame: LayoutHeader 52 (breadcrumbs, find someone) | LayoutPanel start 300
+ * (portrait, contact, facts) | LayoutContent with three tabs. Overview holds
+ * the team tree, the staircase of time at the company, time off and equipment.
+ * Pay holds total pay and salary history, hidden until asked for. Documents
+ * holds signed and unsigned papers.
+ *
+ * Fourteen people share one record shape. Choosing anyone in the tree or the
+ * finder loads their whole record. Leave decisions, equipment changes and
+ * document reminders stay with the person as you move around.
  *
  * Responsive contract:
- * - > 1100px: content column + end rail 300; rail scrolls independently.
- * - <= 1100px: the end rail drops; its at-a-glance facts already repeat in
- *   the identity band (department, office, start date, manager) so nothing
- *   is lost silently, and the reports count lives in the Job section.
- * - <= 760px: the identity band stacks under the Avatar; chip rails and
- *   the manager chain wrap; comp legend rows stack; the documents table
- *   drops the Size column; the app grid narrows via auto-fill minmax.
- * - The content column is the only vertical scroller besides the rail;
- *   the section TabList is sticky inside it (`minHeight: 0` on the chain).
+ * - >=1000px: identity panel beside the content.
+ * - <1000px: identity sits on top as a banner.
+ * - <720px: tree nodes drop job titles, two-column sections stack.
+ *
+ * Fixture policy: today is fixed at July 6, 2026. Portraits are drawn from a
+ * few parts. No clocks, randomness or network.
  */
 
-import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {Fragment, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  AppWindowIcon,
-  BriefcaseIcon,
-  Building2Icon,
-  CalendarDaysIcon,
-  ChevronRightIcon,
-  DownloadIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FileTextIcon,
-  HeartHandshakeIcon,
-  KeyRoundIcon,
-  LaptopIcon,
-  LockIcon,
-  MapPinIcon,
-  MonitorIcon,
-  PencilIcon,
-  PlaneIcon,
-  ShieldCheckIcon,
-  StethoscopeIcon,
-  TrendingUpIcon,
-  UsbIcon,
-  UsersIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {BreadcrumbItem, Breadcrumbs} from '@astryxdesign/core/Breadcrumbs';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {Selector} from '@astryxdesign/core/Selector';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CheckIcon, CopyIcon, EyeIcon, EyeOffIcon, PlusIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= PEOPLE =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  contentColumn: {
-    maxWidth: 880,
-    marginInline: 'auto',
-    padding: 'var(--spacing-4) var(--spacing-5) var(--spacing-8)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  // Identity band ----------------------------------------------------------
-  chip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 9px',
-    borderRadius: 999, border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)', fontSize: 12, whiteSpace: 'nowrap',
-  },
-  chainChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px 3px 4px',
-    borderRadius: 999, border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)', whiteSpace: 'nowrap',
-  },
-  chainSelf: {borderColor: 'var(--color-accent)', boxShadow: 'inset 0 0 0 1px var(--color-accent)'},
-  // Sticky section tabs ----------------------------------------------------
-  // Footgun: the content column sits on `background-surface`, not `-body`
-  // (body is the demo's tinted page backdrop) — using body here paints a
-  // visible off-color band behind the tabs in both schemes.
-  tabSticky: {
-    position: 'sticky', insetBlockStart: 0, zIndex: 2,
-    backgroundColor: 'var(--color-background-surface)', paddingBlock: 'var(--spacing-1)',
-  },
-  section: {scrollMarginTop: 56, display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)'},
-  sectionCard: {
-    border: 'var(--border-width) solid var(--color-border)', borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)', padding: 'var(--spacing-4)',
-  },
-  // Level history timeline -------------------------------------------------
-  timelineRow: {display: 'flex', gap: 'var(--spacing-3)', alignItems: 'stretch'},
-  timelineDate: {width: 92, flexShrink: 0, paddingTop: 2, textAlign: 'end'},
-  timelineSpine: {display: 'flex', flexDirection: 'column', alignItems: 'center', width: 16, flexShrink: 0},
-  timelineDot: {
-    width: 10, height: 10, borderRadius: '50%', marginTop: 5, flexShrink: 0,
-    backgroundColor: 'var(--color-border)',
-  },
-  timelineDotPromo: {
-    backgroundColor: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    boxShadow: '0 0 0 3px light-dark(rgba(107,30,253,0.15), rgba(157,107,255,0.22))',
-  },
-  timelineLine: {width: 2, flex: 1, backgroundColor: 'var(--color-border)', marginTop: 4},
-  timelineBody: {flex: 1, minWidth: 0, paddingBottom: 'var(--spacing-4)'},
-  moneyText: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  // Comp split bar ---------------------------------------------------------
-  compBar: {
-    display: 'flex', height: 14, borderRadius: 999, overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  compSwatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
-  bandTrack: {
-    position: 'relative', height: 8, borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  bandMarker: {
-    position: 'absolute', top: -4, width: 2, height: 14, borderRadius: 1,
-    backgroundColor: 'var(--color-text-primary, currentColor)',
-  },
-  // Devices & apps ---------------------------------------------------------
-  postureChipRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)'},
-  appGrid: {
-    display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  appTile: {
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)', minWidth: 0,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  // App brand glyphs: saturated fixed gradients with white monogram text —
-  // intentional literals that do not flip with the scheme (see Color policy).
-  appGlyph: {
-    width: 36, height: 36, borderRadius: 9, display: 'flex', alignItems: 'center',
-    justifyContent: 'center', color: '#FFFFFF', fontSize: 13, fontWeight: 700,
-    letterSpacing: 0.3, flexShrink: 0,
-  },
-  // Time off ----------------------------------------------------------------
-  balanceRow: {
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  // Two-segment balance track — used (solid) then scheduled (faded), so the
-  // caption's "used · scheduled · annual" reads back off the bar itself.
-  balanceTrack: {
-    display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  // End rail ----------------------------------------------------------------
-  railScroll: {height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  docGlyph: {display: 'inline-flex', flexShrink: 0},
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-};
-
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CAT = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
-
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140-person platform company), July 2026.
-// Record subject: Marcus Webb, Platform Lead, Engineering (52 of 140).
-// Viewer: Dana Whitfield (People Ops · HR admin). All money USD; all
-// timestamps fixed ISO strings. Comp reconciles: 218,400 + 32,760 + 95,000
-// = 346,160; vacation reconciles: 7.5 used + 3 scheduled + 7.5 remaining
-// = 18 annual.
-// ---------------------------------------------------------------------------
-
-const VIEWER = {name: 'Dana Whitfield', role: 'People Ops · HR admin'};
-
-const EMPLOYEE = {
-  name: 'Marcus Webb',
-  title: 'Platform Lead',
-  level: 'IC6',
-  department: 'Engineering',
-  departmentHeadcount: 52,
-  office: 'SF HQ',
-  employeeId: 'KL-0034',
-  employmentType: 'Full-time',
-  status: 'Active',
-  startDate: '2021-03-15',
-  tenure: '5 yrs 3 mos',
-  email: 'marcus.webb@kestrellabs.com',
-  phone: '+1 (415) 555-0134',
-  team: 'Platform',
-};
-
-/** Manager chain, subject first. Roles are stable across the suite. */
-const MANAGER_CHAIN = [
-  {name: 'Marcus Webb', role: 'Platform Lead', isSelf: true},
-  {name: 'Priya Raman', role: 'VP Engineering', isSelf: false},
-  {name: 'Camille Duarte', role: 'CEO', isSelf: false},
-];
-
-/** Direct reports — Ken Tanaka is mid-onboarding (starts Jul 13), never an
- * active row; matches his in-flight status across the suite. His start date
- * rides in the onboarding token — folding it into `role` truncated against
- * the token in the 300px rail. */
-const DIRECT_REPORTS = [
-  {name: 'Lena Fischer', role: 'Senior Platform Engineer', onboardingLabel: null},
-  {name: 'Oskar Lindgren', role: 'Senior Platform Engineer', onboardingLabel: null},
-  {name: 'Ravi Menon', role: 'Platform Engineer', onboardingLabel: null},
-  {name: 'June Park', role: 'Platform Engineer', onboardingLabel: null},
-  {name: 'Ken Tanaka', role: 'Platform Engineer', onboardingLabel: 'Starts Jul 13'},
-];
-
-// ----- Job & Comp ----------------------------------------------------------
-
-interface LevelEvent {
-  id: string;
-  date: string; // ISO date
-  kind: 'hire' | 'merit' | 'promotion';
-  title: string;
-  level: string;
-  baseAfter: number;
-  baseBefore: number | null;
-  note: string;
+type Hair = 'short' | 'long' | 'bun' | 'curly' | 'cap';
+interface Look {bg: string; skin: string; hair: string; shirt: string; cut: Hair; beard?: boolean; glasses?: boolean}
+type Kind = 'joined' | 'raise' | 'promoted';
+interface Moment {at: number; date: string; kind: Kind; title: string; level: string; pay: number; note: string}
+type GearKind = 'laptop' | 'monitor' | 'phone' | 'key';
+interface Gear {id: string; kind: GearKind; name: string; tag: string; since: string}
+interface Ask {when: string; days: number; note: string}
+interface Person {
+  id: string; name: string; dept: string; place: string; boss: string | null; look: Look; phone: string;
+  moments: Moment[]; gear: Gear[]; days: number; taken: number; booked: number; ask?: Ask; bonus: number; equity: number;
 }
 
-const LEVEL_HISTORY: LevelEvent[] = [
+const at = (y: number, date: string, kind: Kind, title: string, level: string, pay: number, note: string): Moment => ({at: y, date, kind, title, level, pay: pay * 1000, note});
+const g = (kind: GearKind, name: string, tag: string, since: string): Gear => ({id: tag, kind, name, tag, since});
+const mac = (n: string, since: string) => g('laptop', 'MacBook Pro 16”', `KL-${n}`, since);
+const key = (n: string, since: string) => g('key', 'YubiKey 5C', `KL-${n}`, since);
+
+const PEOPLE: Person[] = [
   {
-    id: 'lv-2026-merit', date: '2026-04-01', kind: 'merit',
-    title: 'Platform Lead', level: 'IC6',
-    baseAfter: 218_400, baseBefore: 214_000,
-    note: 'Annual merit cycle FY26 — +2.1%; comp adjustment letter signed Apr 2.',
+    id: 'camille', name: 'Camille Duarte', dept: 'Leadership', place: 'San Francisco', boss: null, phone: '(415) 555-0100',
+    look: {bg: '#c9d8c5', skin: '#c98d62', hair: '#2a1c17', shirt: '#3d3a4b', cut: 'long'},
+    moments: [at(2018, 'January 8, 2018', 'joined', 'Founder and CEO', 'Founder', 160, 'Started the company with two engineers and one customer.'), at(2023, 'January 1, 2023', 'raise', 'Founder and CEO', 'Founder', 240, 'First raise in five years, set by the board.')],
+    gear: [mac('0002', 'March 2025'), g('phone', 'iPhone 17', 'KL-0311', 'October 2025')], days: 20, taken: 6, booked: 5, bonus: 0, equity: 0,
   },
   {
-    id: 'lv-2025-promo', date: '2025-10-01', kind: 'promotion',
-    title: 'Platform Lead', level: 'IC6',
-    baseAfter: 214_000, baseBefore: 204_000,
-    note: 'Promoted IC5 → IC6; took over the 4-person Platform team from Priya Raman. Equity refresh KL-EQ-2025-118 granted Oct 14.',
+    id: 'priya', name: 'Priya Raman', dept: 'Engineering', place: 'San Francisco', boss: 'camille', phone: '(415) 555-0107',
+    look: {bg: '#f0c9a4', skin: '#a9714a', hair: '#1d1512', shirt: '#7a2f45', cut: 'bun'},
+    moments: [at(2019.5, 'July 1, 2019', 'joined', 'Engineering Manager', 'M1', 190, 'First manager outside the founding team.'), at(2021.75, 'October 1, 2021', 'promoted', 'Director of Engineering', 'M3', 245, 'Took on all of engineering when it reached 25 people.'), at(2024.25, 'April 1, 2024', 'promoted', 'VP Engineering', 'M4', 295, 'Joined the leadership team.')],
+    gear: [mac('0118', 'April 2025'), g('monitor', 'Studio Display 27”', 'KL-0276', 'April 2025'), key('0021', 'May 2022')], days: 20, taken: 9, booked: 0, ask: {when: 'August 3 to 7', days: 5, note: 'Family visit'}, bonus: 25, equity: 210000,
   },
   {
-    id: 'lv-2024-merit', date: '2024-04-01', kind: 'merit',
-    title: 'Staff Engineer', level: 'IC5',
-    baseAfter: 204_000, baseBefore: 196_000,
-    note: 'Annual merit cycle FY24 — +4.1%.',
+    id: 'sofia', name: 'Sofia Ortiz', dept: 'Design', place: 'San Francisco', boss: 'camille', phone: '(415) 555-0112',
+    look: {bg: '#d6cdf0', skin: '#e2ae86', hair: '#5a3220', shirt: '#24506b', cut: 'curly'},
+    moments: [at(2020.75, 'October 5, 2020', 'joined', 'Senior Designer', 'L4', 148, 'First designer. Built the original component library.'), at(2023.25, 'April 1, 2023', 'promoted', 'Design Lead', 'L6', 196, 'Started managing the design team.'), at(2026.25, 'April 1, 2026', 'raise', 'Design Lead', 'L6', 206, 'Yearly review.')],
+    gear: [mac('0131', 'June 2025'), g('monitor', 'Studio Display 27”', 'KL-0280', 'June 2025')], days: 18, taken: 7, booked: 4, bonus: 15, equity: 80000,
   },
   {
-    id: 'lv-2023-promo', date: '2023-09-01', kind: 'promotion',
-    title: 'Staff Engineer', level: 'IC5',
-    baseAfter: 196_000, baseBefore: 176_500,
-    note: 'Promoted IC4 → IC5 after leading the billing-platform rebuild; promo packet approved in the Sep calibration.',
+    id: 'jonah', name: 'Jonah Fields', dept: 'Sales', place: 'San Francisco', boss: 'camille', phone: '(415) 555-0119',
+    look: {bg: '#b9d5e8', skin: '#f0c5a2', hair: '#b06a2c', shirt: '#31465e', cut: 'short', beard: true},
+    moments: [at(2022, 'January 10, 2022', 'joined', 'Head of Sales', 'M2', 185, 'Came from Datavine to build the sales team.'), at(2025.25, 'April 1, 2025', 'raise', 'Head of Sales', 'M2', 205, 'Beat the 2024 target by 18%.')],
+    gear: [mac('0159', 'January 2026'), g('phone', 'iPhone 17', 'KL-0318', 'January 2026')], days: 18, taken: 5, booked: 0, bonus: 40, equity: 70000,
   },
   {
-    id: 'lv-2022-merit', date: '2022-04-01', kind: 'merit',
-    title: 'Senior Platform Engineer', level: 'IC4',
-    baseAfter: 176_500, baseBefore: 168_000,
-    note: 'Annual merit cycle FY22 — +5.1%.',
+    id: 'dana', name: 'Dana Whitfield', dept: 'People', place: 'San Francisco', boss: 'camille', phone: '(415) 555-0103',
+    look: {bg: '#f3d9d2', skin: '#7a4c33', hair: '#17110f', shirt: '#c98a1f', cut: 'curly', glasses: true},
+    moments: [at(2020.25, 'April 6, 2020', 'joined', 'People Partner', 'L5', 138, 'Hired the week the office closed.'), at(2022.75, 'October 1, 2022', 'promoted', 'Head of People', 'M2', 178, 'Took over hiring, pay and benefits.'), at(2025.25, 'April 1, 2025', 'raise', 'Head of People', 'M2', 190, 'Yearly review.')],
+    gear: [mac('0126', 'May 2025')], days: 18, taken: 8, booked: 2, bonus: 15, equity: 60000,
   },
   {
-    id: 'lv-2021-hire', date: '2021-03-15', kind: 'hire',
-    title: 'Senior Platform Engineer', level: 'IC4',
-    baseAfter: 168_000, baseBefore: null,
-    note: 'Hired into Engineering, SF HQ. Offer letter and PIIA signed Feb 18.',
+    id: 'elena', name: 'Elena Voss', dept: 'Finance', place: 'San Francisco', boss: 'camille', phone: '(415) 555-0121',
+    look: {bg: '#cfe3da', skin: '#f3d0b4', hair: '#d8b26a', shirt: '#2f5b4a', cut: 'long', glasses: true},
+    moments: [at(2021, 'January 11, 2021', 'joined', 'Controller', 'L6', 172, 'Closed the books in five days instead of fifteen.'), at(2024, 'January 1, 2024', 'promoted', 'Head of Finance', 'M2', 205, 'Led the Series C.')],
+    gear: [mac('0133', 'June 2025'), key('0044', 'January 2023')], days: 18, taken: 4, booked: 10, bonus: 20, equity: 90000,
+  },
+  {
+    id: 'marcus', name: 'Marcus Webb', dept: 'Engineering', place: 'San Francisco', boss: 'priya', phone: '(415) 555-0134',
+    look: {bg: '#f2b48f', skin: '#8a5a3c', hair: '#1a1310', shirt: '#2d4a7c', cut: 'short', beard: true},
+    moments: [
+      at(2021.2, 'March 15, 2021', 'joined', 'Senior Engineer', 'L4', 168, 'Joined from a payments company. Shipped the first deploy tool in week three.'),
+      at(2022.25, 'April 1, 2022', 'raise', 'Senior Engineer', 'L4', 176.5, 'Yearly review.'),
+      at(2023.67, 'September 1, 2023', 'promoted', 'Staff Engineer', 'L5', 196, 'Led the billing rebuild, which cut failed charges by half.'),
+      at(2024.25, 'April 1, 2024', 'raise', 'Staff Engineer', 'L5', 204, 'Yearly review.'),
+      at(2025.75, 'October 1, 2025', 'promoted', 'Platform Lead', 'L6', 214, 'Took over the platform team from Priya.'),
+      at(2026.25, 'April 1, 2026', 'raise', 'Platform Lead', 'L6', 218.4, 'Yearly review.'),
+    ],
+    gear: [mac('0147', 'October 2025'), g('monitor', 'LG UltraFine 27”', 'KL-0312', 'October 2025'), key('0089', 'February 2024')],
+    days: 18, taken: 7, booked: 3, ask: {when: 'August 17 to 21', days: 5, note: 'Lake trip with the kids. Lena covers on-call.'}, bonus: 15, equity: 95000,
+  },
+  {
+    id: 'nadia', name: 'Nadia Osei', dept: 'Engineering', place: 'Remote, Chicago', boss: 'priya', phone: '(312) 555-0148',
+    look: {bg: '#e6d3a3', skin: '#5f3b28', hair: '#120d0b', shirt: '#a63f55', cut: 'bun'},
+    moments: [at(2022.25, 'April 4, 2022', 'joined', 'Senior Engineer', 'L5', 168, 'Hired to own the data pipeline.'), at(2024.75, 'October 1, 2024', 'promoted', 'Staff Engineer', 'L6', 189, 'Cut nightly processing from six hours to forty minutes.')],
+    gear: [mac('0140', 'August 2025'), g('monitor', 'LG UltraFine 27”', 'KL-0299', 'August 2025')], days: 18, taken: 3, booked: 12, bonus: 15, equity: 87000,
+  },
+  {
+    id: 'grace', name: 'Grace Liu', dept: 'Engineering', place: 'San Francisco', boss: 'priya', phone: '(415) 555-0163',
+    look: {bg: '#c6dcf0', skin: '#f1cda8', hair: '#1e1a1d', shirt: '#5c4a8f', cut: 'long'},
+    moments: [at(2024.25, 'April 8, 2024', 'joined', 'Product Engineer', 'L3', 131, 'Joined after an internship the summer before.'), at(2025.75, 'October 1, 2025', 'raise', 'Product Engineer', 'L3', 139.5, 'Shipped the new onboarding flow.')],
+    gear: [mac('0104', 'April 2024')], days: 15, taken: 6, booked: 0, bonus: 10, equity: 15000,
+  },
+  {
+    id: 'lena', name: 'Lena Fischer', dept: 'Engineering', place: 'San Francisco', boss: 'marcus', phone: '(415) 555-0171',
+    look: {bg: '#d9e2b8', skin: '#f4d3ba', hair: '#8a4b26', shirt: '#2f6b66', cut: 'bun', glasses: true},
+    moments: [at(2021.75, 'October 4, 2021', 'joined', 'Senior Engineer', 'L4', 162, 'Built our first on-call rotation.'), at(2024.25, 'April 1, 2024', 'promoted', 'Staff Engineer', 'L5', 188, 'Owns deploys end to end.'), at(2026.25, 'April 1, 2026', 'raise', 'Staff Engineer', 'L5', 196, 'Yearly review.')],
+    gear: [mac('0151', 'November 2025'), key('0093', 'March 2024')], days: 18, taken: 5, booked: 5, bonus: 15, equity: 65000,
+  },
+  {
+    id: 'oskar', name: 'Oskar Lindgren', dept: 'Engineering', place: 'Lisbon', boss: 'marcus', phone: '+351 21 555 0184',
+    look: {bg: '#bcd9d6', skin: '#f2cfae', hair: '#dcb673', shirt: '#46536b', cut: 'cap', beard: true},
+    moments: [at(2022.5, 'July 4, 2022', 'joined', 'Senior Engineer', 'L4', 92, 'First platform hire in Lisbon.'), at(2025.25, 'April 1, 2025', 'promoted', 'Staff Engineer', 'L5', 105, 'Runs the network layer.')],
+    gear: [mac('0136', 'July 2025')], days: 22, taken: 8, booked: 10, bonus: 10, equity: 40000,
+  },
+  {
+    id: 'ravi', name: 'Ravi Menon', dept: 'Engineering', place: 'San Francisco', boss: 'marcus', phone: '(415) 555-0190',
+    look: {bg: '#e9c6cf', skin: '#9c6643', hair: '#15100e', shirt: '#1f6f8b', cut: 'curly'},
+    moments: [at(2022, 'January 18, 2022', 'joined', 'Engineer', 'L3', 134, 'Joined out of school.'), at(2024, 'January 1, 2024', 'promoted', 'Senior Engineer', 'L4', 160, 'Rewrote the test runner.'), at(2026.25, 'April 1, 2026', 'raise', 'Senior Engineer', 'L4', 170, 'Yearly review.')],
+    gear: [mac('0128', 'May 2025')], days: 18, taken: 11, booked: 0, bonus: 10, equity: 36000,
+  },
+  {
+    id: 'june', name: 'June Park', dept: 'Engineering', place: 'San Francisco', boss: 'marcus', phone: '(415) 555-0195',
+    look: {bg: '#f2dc9b', skin: '#f3cfa9', hair: '#231c1f', shirt: '#b3503a', cut: 'short'},
+    moments: [at(2023.75, 'October 2, 2023', 'joined', 'Senior Engineer', 'L4', 155, 'Hired for observability.'), at(2025.75, 'October 1, 2025', 'raise', 'Senior Engineer', 'L4', 163, 'Cut alert noise by 70%.')],
+    gear: [mac('0099', 'October 2023'), g('monitor', 'LG UltraFine 27”', 'KL-0244', 'October 2023')], days: 18, taken: 4, booked: 0, bonus: 10, equity: 23000,
   },
 ];
 
-/** Current comp — segments sum to the quoted total ($346,160). */
-const COMP = {
-  base: 218_400,
-  bonusTarget: 32_760,
-  bonusPct: 15,
-  equityAnnual: 95_000,
-  total: 346_160,
-  effectiveDate: '2026-04-01',
-  currency: 'USD',
-  paySchedule: 'Semi-monthly',
-  equityGrant: 'KL-EQ-2025-118 · 4-yr vest, 25% cliff',
-  band: {label: 'IC6 · Engineering', min: 195_000, max: 240_000, midpoint: 217_500},
-  compaRatio: '1.00',
-};
+const byId = (id: string | null) => PEOPLE.find(p => p.id === id);
+const NOW = 2026.51;
+const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+const last = (p: Person) => p.moments[p.moments.length - 1];
+const firstName = (p: Person) => p.name.split(' ')[0];
 
-const COMP_SEGMENTS = [
-  {id: 'base', label: 'Base salary', amount: COMP.base, color: CAT.blue, note: 'Semi-monthly payroll'},
-  {id: 'bonus', label: 'Bonus target', amount: COMP.bonusTarget, color: CAT.orange, note: `${COMP.bonusPct}% annual target · paid semi-annually`},
-  {id: 'equity', label: 'Equity (annual vest)', amount: COMP.equityAnnual, color: CAT.purple, note: COMP.equityGrant},
+function timeHere(p: Person): string {
+  const months = Math.floor((NOW - p.moments[0].at) * 12);
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  const years = y === 0 ? '' : `${y} ${y === 1 ? 'year' : 'years'}`;
+  return m === 0 ? years : `${years}${years === '' ? '' : ', '}${m} ${m === 1 ? 'month' : 'months'}`;
+}
+
+interface Stair {from: number; to: number; title: string; level: string}
+function stairsOf(p: Person): Stair[] {
+  const steps = p.moments.filter(m => m.kind !== 'raise');
+  return steps.map((m, i) => ({from: m.at, to: steps[i + 1]?.at ?? NOW, title: m.title, level: m.level}));
+}
+
+const SPARES: Gear[] = [
+  g('laptop', 'MacBook Air 13”', 'KL-0162', 'today'), g('monitor', 'Studio Display 27”', 'KL-0330', 'today'), g('phone', 'iPhone 17', 'KL-0341', 'today'), g('key', 'YubiKey 5C', 'KL-0120', 'today'),
 ];
 
-// ----- Documents -----------------------------------------------------------
-// Signature *status* only — the signing ceremony belongs to
-// esignature-envelope-flow.
+// ============= STYLES =============
 
-interface DocRow extends Record<string, unknown> {
-  id: string;
-  name: string;
-  category: string;
-  status: 'signed' | 'sent';
-  signedAt: string | null;
-  sentAt: string | null;
-  countersigner: string;
-  sizeKb: number;
-}
+const NARROW = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
 
-const DOCUMENTS: DocRow[] = [
-  {id: 'doc-offer', name: 'Offer letter — Senior Platform Engineer', category: 'Hiring',
-    status: 'signed', signedAt: '2021-02-18T17:04:00Z', sentAt: null, countersigner: 'Dana Whitfield', sizeKb: 184},
-  {id: 'doc-piia', name: 'Proprietary information & inventions agreement', category: 'Hiring',
-    status: 'signed', signedAt: '2021-02-18T17:09:00Z', sentAt: null, countersigner: 'Dana Whitfield', sizeKb: 312},
-  {id: 'doc-401k', name: '401(k) beneficiary designation', category: 'Benefits',
-    status: 'signed', signedAt: '2021-04-02T15:30:00Z', sentAt: null, countersigner: 'Elena Voss', sizeKb: 96},
-  {id: 'doc-eq-2025', name: 'Equity refresh grant notice — KL-EQ-2025-118', category: 'Equity',
-    status: 'signed', signedAt: '2025-10-14T18:20:00Z', sentAt: null, countersigner: 'Elena Voss', sizeKb: 148},
-  {id: 'doc-handbook', name: 'Employee handbook v6 acknowledgement', category: 'Policy',
-    status: 'signed', signedAt: '2026-01-12T16:45:00Z', sentAt: null, countersigner: 'Dana Whitfield', sizeKb: 74},
-  {id: 'doc-comp-2026', name: 'FY26 compensation adjustment letter', category: 'Compensation',
-    status: 'signed', signedAt: '2026-04-02T19:12:00Z', sentAt: null, countersigner: 'Priya Raman', sizeKb: 122},
-  {id: 'doc-eq-2026', name: 'FY26 equity refresh grant notice', category: 'Equity',
-    status: 'sent', signedAt: null, sentAt: '2026-06-28T16:00:00Z', countersigner: 'Elena Voss', sizeKb: 151},
-];
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 52, paddingInline: {default: 20, [NARROW]: 16}},
+  mark: {width: 24, height: 24, flexShrink: 0},
+  crumbs: {flex: 1, minWidth: 0},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  nowrap: {whiteSpace: 'nowrap'},
+  h2: {margin: 0, fontSize: 18, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em'},
 
-// ----- Devices & Apps ------------------------------------------------------
-// Asset KL-MBP-0147 is the same row the device-inventory surface tracks.
+  // ---- identity ----
+  side: {display: 'flex', flexDirection: 'column', gap: 20, padding: 20},
+  banner: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'center', columnGap: 16, rowGap: 16, paddingInline: {default: 28, [NARROW]: 16}, paddingBlockStart: 20},
+  portrait: {display: 'block', width: '100%', aspectRatio: '1', borderRadius: 24},
+  portraitSmall: {width: {default: 104, [NARROW]: 84}, borderRadius: 22},
+  name: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: 26, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.025em'},
+  role: {fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  facts: {margin: 0, display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, lineHeight: '20px'},
+  factsWide: {gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [NARROW]: 'repeat(2, minmax(0, 1fr))'}, gap: 12},
+  factFull: {gridColumn: {default: 'auto', [NARROW]: '1 / -1'}},
+  value: {margin: 0, minWidth: 0, overflowWrap: 'anywhere'},
+  mail: {display: 'flex', alignItems: 'center', gap: 2},
 
-const LAPTOP = {
-  model: 'MacBook Pro 16" — M4 Pro, 48 GB / 1 TB',
-  assetTag: 'KL-MBP-0147',
-  serial: 'C02XK9AKMD6R',
-  assignedAt: '2025-10-20',
-  os: 'macOS 15.5',
-  lastCheckIn: '2026-07-03T07:42:00Z',
-  warrantyUntil: '2028-10-20',
-};
+  // ---- page ----
+  tabs: {paddingInline: {default: 28, [NARROW]: 16}, paddingBlockStart: 10, position: 'sticky', insetBlockStart: -2, zIndex: 3, backgroundColor: 'var(--color-background-body)'},
+  page: {
+    display: 'flex', flexDirection: 'column', gap: 36, maxWidth: 1160, boxSizing: 'border-box',
+    paddingInline: {default: 28, [NARROW]: 16}, paddingBlock: {default: '24px 48px', [NARROW]: '20px 40px'},
+  },
+  pair: {display: 'grid', gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [NARROW]: 'minmax(0, 1fr)'}, gap: {default: 32, [NARROW]: 36}},
+  sectionTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32, marginBlockEnd: 12},
 
-const PERIPHERALS = [
-  {id: 'per-mon', icon: MonitorIcon, name: 'LG UltraFine 27" 5K', assetTag: 'KL-MON-0312', assignedAt: '2025-10-20'},
-  {id: 'per-key', icon: UsbIcon, name: 'YubiKey 5C NFC', assetTag: 'KL-KEY-0089', assignedAt: '2024-02-06'},
-];
+  // ---- tree ----
+  tree: {display: 'flex', flexDirection: 'column', borderRadius: 16, paddingBlock: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  rank: {display: 'flex', paddingInline: 8},
+  seat: {flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center'},
+  node: {
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, width: '100%', maxWidth: 150, minWidth: 0, padding: {default: 8, [NARROW]: '6px 2px'}, border: 'none', borderRadius: 14, font: 'inherit', color: 'inherit', textAlign: 'center', cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  nodeOn: {backgroundColor: {default: 'var(--ep-tint)', [HOVER]: {default: 'var(--ep-tint)', ':hover': 'var(--ep-tint)'}}, cursor: 'default'},
+  nodeFace: {width: {default: 44, [NARROW]: 38}, height: {default: 44, [NARROW]: 38}, borderRadius: 14, flexShrink: 0},
+  nodeName: {display: 'block', fontSize: {default: 14, [NARROW]: 13}, lineHeight: '18px', fontWeight: 600},
+  nodeRole: {display: {default: 'block', [NARROW]: 'none'}, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  wires: {display: 'block', width: '100%', height: 26, paddingInline: 8, boxSizing: 'border-box'},
 
-interface AppGrant {
-  id: string;
-  name: string;
-  monogram: string;
-  gradient: string; // fixed brand-ish gradient, scheme-stable (Color policy)
-  role: string;
-  grantSource: string;
-  auth: 'sso' | 'password';
-  hasScim: boolean;
-  grantedAt: string;
-}
+  // ---- staircase ----
+  stairs: {position: 'relative', height: 132, marginInlineEnd: 6},
+  stair: {position: 'absolute', insetBlockEnd: 0, boxSizing: 'border-box', borderStartStartRadius: 10, borderStartEndRadius: 10, paddingInline: 10, paddingBlockStart: 14, overflow: 'hidden', backgroundColor: 'var(--ep-stair)'},
+  stairNow: {backgroundColor: 'var(--ep-brand)', color: 'var(--ep-on)'},
+  stairLevel: {display: 'block', fontSize: 14, lineHeight: '18px', fontWeight: 600, whiteSpace: 'nowrap'},
+  stairTitle: {display: 'block', fontSize: 12, lineHeight: '16px', whiteSpace: 'nowrap', opacity: 0.85},
+  moment: {
+    position: 'absolute', width: 16, height: 16, marginInlineStart: -8, padding: 0, border: 'none', borderRadius: 8, cursor: 'pointer', backgroundColor: 'var(--ep-brand)',
+    boxShadow: '0 0 0 2.5px var(--color-background-body)',
+    transform: {default: 'none', [HOVER]: {default: 'none', ':hover': 'scale(1.2)'}}, transition: {default: 'transform .12s', [CALM]: 'none'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 4,
+  },
+  momentRaise: {width: 12, height: 12, marginInlineStart: -6, borderRadius: 6, backgroundColor: 'var(--ep-mid)'},
+  momentOn: {backgroundColor: 'var(--color-text-primary)'},
+  years: {position: 'relative', height: 22, marginInlineEnd: 6, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border-emphasized)'},
+  year: {position: 'absolute', insetBlockStart: 4, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', transform: 'translateX(-50%)'},
+  story: {marginBlockStart: 14, minHeight: 44},
+  storyLine: {margin: 0, fontSize: 15, lineHeight: '22px', textWrap: 'pretty'},
 
-const APPS: AppGrant[] = [
-  {id: 'app-gws', name: 'Google Workspace', monogram: 'GW', gradient: 'linear-gradient(135deg, #4285F4, #1A73E8)',
-    role: 'Member', grantSource: 'All employees', auth: 'sso', hasScim: true, grantedAt: '2021-03-15'},
-  {id: 'app-slack', name: 'Slack', monogram: 'Sl', gradient: 'linear-gradient(135deg, #611F69, #A0399F)',
-    role: 'Member', grantSource: 'All employees', auth: 'sso', hasScim: true, grantedAt: '2021-03-15'},
-  {id: 'app-1pw', name: '1Password', monogram: '1P', gradient: 'linear-gradient(135deg, #1A8CFF, #0364D3)',
-    role: 'Member', grantSource: 'All employees', auth: 'sso', hasScim: true, grantedAt: '2021-03-15'},
-  {id: 'app-github', name: 'GitHub', monogram: 'GH', gradient: 'linear-gradient(135deg, #24292F, #57606A)',
-    role: 'Org admin', grantSource: 'Engineering group', auth: 'sso', hasScim: false, grantedAt: '2021-03-16'},
-  {id: 'app-linear', name: 'Linear', monogram: 'Ln', gradient: 'linear-gradient(135deg, #5E6AD2, #8B93FF)',
-    role: 'Admin', grantSource: 'Platform team', auth: 'sso', hasScim: true, grantedAt: '2021-03-16'},
-  {id: 'app-figma', name: 'Figma', monogram: 'Fg', gradient: 'linear-gradient(135deg, #A259FF, #F24E1E)',
-    role: 'Editor', grantSource: 'Engineering group', auth: 'sso', hasScim: false, grantedAt: '2022-01-10'},
-  {id: 'app-datadog', name: 'Datadog', monogram: 'Dd', gradient: 'linear-gradient(135deg, #632CA6, #9A6BD6)',
-    role: 'Admin', grantSource: 'Platform team', auth: 'sso', hasScim: false, grantedAt: '2023-09-04'},
-  {id: 'app-pd', name: 'PagerDuty', monogram: 'PD', gradient: 'linear-gradient(135deg, #04AC38, #0B7C2E)',
-    role: 'Responder', grantSource: 'Platform on-call', auth: 'sso', hasScim: false, grantedAt: '2023-09-04'},
-  {id: 'app-aws', name: 'AWS', monogram: 'AW', gradient: 'linear-gradient(135deg, #FF9900, #E37B00)',
-    role: 'PowerUser', grantSource: 'Platform team', auth: 'sso', hasScim: false, grantedAt: '2021-03-18'},
-  {id: 'app-appledev', name: 'Apple Developer', monogram: 'AD', gradient: 'linear-gradient(135deg, #555555, #111111)',
-    role: 'Developer', grantSource: 'Direct grant · Tom Okonkwo', auth: 'password', hasScim: false, grantedAt: '2024-06-11'},
-];
+  // ---- leave ----
+  pips: {display: 'grid', gap: 4, marginBlockEnd: 10},
+  pip: {height: 26, borderRadius: 7, backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)', transition: {default: 'background-color .25s', [CALM]: 'none'}},
+  pipTaken: {backgroundColor: 'var(--ep-brand)', boxShadow: 'none'},
+  pipBooked: {backgroundColor: 'var(--ep-stair)', boxShadow: 'none'},
+  pipAsked: {backgroundImage: 'repeating-linear-gradient(135deg, var(--ep-mid) 0 3px, transparent 3px 7px)', boxShadow: 'inset 0 0 0 1.5px var(--ep-mid)'},
+  legend: {display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 4, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  swatch: {display: 'inline-block', width: 11, height: 11, borderRadius: 3, marginInlineEnd: 6, verticalAlign: -1},
+  ask: {marginBlockStart: 16, padding: 16, borderRadius: 16, backgroundColor: 'var(--ep-tint)', display: 'flex', flexDirection: 'column', gap: 12},
+  askEnd: {display: 'flex', gap: 8},
+  strong: {fontSize: 15, lineHeight: '20px', fontWeight: 600},
 
-const SSO_COUNT = APPS.filter(app => app.auth === 'sso').length; // 9 of 10
+  // ---- equipment ----
+  gear: {display: 'flex', alignItems: 'center', gap: 14, paddingBlock: 8, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  gearArt: {width: 64, height: 52, flexShrink: 0},
+  gearText: {flex: 1, minWidth: 0},
+  none: {margin: 0, padding: 16, borderRadius: 16, backgroundColor: 'var(--color-overlay-hover)', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
 
-// ----- Time off ------------------------------------------------------------
-// Admin-side balance readout (the request composer belongs to
-// time-off-planner). Vacation reconciles: 7.5 used + 3 scheduled + 7.5
-// remaining = 18 annual; the ledger rows below sum to the same figures.
+  // ---- pay ----
+  payBig: {fontFamily: 'var(--font-family-heading)', fontSize: {default: 46, [NARROW]: 38}, lineHeight: 1.15, fontWeight: 600, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  payBar: {display: 'flex', gap: 3, height: 36, marginBlock: '18px 14px'},
+  payPart: {borderRadius: 8},
+  payRow: {display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', alignItems: 'center', gap: 10, minHeight: 38, fontSize: 15, fontVariantNumeric: 'tabular-nums', borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  historyRow: {display: 'grid', gridTemplateColumns: {default: '132px minmax(0, 1fr) 90px', [NARROW]: 'minmax(0, 1fr) 90px'}, alignItems: 'center', columnGap: 16, rowGap: 4, paddingBlock: 9, fontSize: 14, lineHeight: '20px'},
+  historyDate: {gridColumn: {default: 'auto', [NARROW]: '1 / -1'}},
+  historyTrack: {height: 22},
+  historyFill: {display: 'block', height: 22, borderRadius: 6, backgroundColor: 'var(--ep-stair)'},
+  historyNow: {backgroundColor: 'var(--ep-brand)'},
+  end: {textAlign: 'end'},
 
-interface TimeOffBalance {
-  id: string;
-  label: string;
-  icon: typeof PlaneIcon;
-  color: string;
-  annual: number;
-  used: number;
-  scheduled: number;
-  accrualNote: string;
-}
+  // ---- documents ----
+  docs: {margin: 0, padding: 0, listStyle: 'none', borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  doc: {display: 'flex', alignItems: 'center', gap: 14, paddingInline: 16, paddingBlock: 12, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  docArt: {width: 30, height: 38, flexShrink: 0},
 
-const BALANCES: TimeOffBalance[] = [
-  {id: 'to-vac', label: 'Vacation', icon: PlaneIcon, color: CAT.teal,
-    annual: 18, used: 7.5, scheduled: 3,
-    accrualNote: 'Accrues 1.5 days/mo · carryover max 5 days'},
-  {id: 'to-sick', label: 'Sick', icon: StethoscopeIcon, color: CAT.orange,
-    annual: 10, used: 2, scheduled: 0,
-    accrualNote: 'Granted Jan 1 · no carryover'},
-  {id: 'to-vol', label: 'Volunteer', icon: HeartHandshakeIcon, color: CAT.green,
-    annual: 3, used: 1, scheduled: 0,
-    accrualNote: 'Granted Jan 1 · company program'},
-];
+  dialog: {display: 'flex', flexDirection: 'column', gap: 4, padding: 16},
+  spare: {
+    display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: 8, border: 'none', borderRadius: 12, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+});
 
-interface TimeOffEntry {
-  id: string;
-  range: string;
-  days: number;
-  type: string;
-  status: 'approved' | 'taken';
-  approver: string;
-  decidedAt: string;
-}
+const ROOT = {
+  '--ep-brand': 'light-dark(#b4472a, #ff9c7a)',
+  '--ep-on': 'light-dark(#ffffff, #33110a)',
+  '--ep-mid': 'light-dark(#d98468, #c06a4e)',
+  '--ep-stair': 'light-dark(#f4cdbf, #5a2f23)',
+  '--ep-tint': 'light-dark(#fbe6de, #38231c)',
+  height: '100dvh',
+} as CSSProperties;
 
-const UPCOMING_TIME_OFF: TimeOffEntry[] = [
-  {id: 'up-jul', range: 'Jul 20 – Jul 22, 2026', days: 3, type: 'Vacation',
-    status: 'approved', approver: 'Priya Raman', decidedAt: '2026-06-24T20:15:00Z'},
-];
+// ============= PICTURES =============
 
-const RECENT_TIME_OFF: TimeOffEntry[] = [
-  {id: 'led-jun', range: 'Jun 12, 2026 (half day)', days: 0.5, type: 'Vacation',
-    status: 'taken', approver: 'Priya Raman', decidedAt: '2026-06-05T17:40:00Z'},
-  {id: 'led-may', range: 'May 22, 2026', days: 1, type: 'Volunteer',
-    status: 'taken', approver: 'Priya Raman', decidedAt: '2026-05-11T16:02:00Z'},
-  {id: 'led-apr', range: 'Apr 27 – Apr 28, 2026', days: 2, type: 'Vacation',
-    status: 'taken', approver: 'Priya Raman', decidedAt: '2026-04-14T15:20:00Z'},
-  {id: 'led-mar', range: 'Mar 9 – Mar 13, 2026', days: 5, type: 'Vacation',
-    status: 'taken', approver: 'Priya Raman', decidedAt: '2026-02-23T18:30:00Z'},
-  {id: 'led-feb', range: 'Feb 10 – Feb 11, 2026', days: 2, type: 'Sick',
-    status: 'taken', approver: 'Priya Raman', decidedAt: '2026-02-10T15:05:00Z'},
-];
-
-// ----- Sections ------------------------------------------------------------
-
-type SectionId = 'job' | 'documents' | 'devices' | 'timeoff';
-
-const SECTIONS: {id: SectionId; label: string; icon: typeof BriefcaseIcon}[] = [
-  {id: 'job', label: 'Job & Comp', icon: BriefcaseIcon},
-  {id: 'documents', label: 'Documents', icon: FileTextIcon},
-  {id: 'devices', label: 'Devices & Apps', icon: LaptopIcon},
-  {id: 'timeoff', label: 'Time off', icon: CalendarDaysIcon},
-];
-
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
-
-function formatMoney(amount: number, isVisible: boolean): string {
-  if (!isVisible) {
-    return '$•••,•••';
-  }
-  return `$${amount.toLocaleString('en-US')}`;
-}
-
-function formatDays(days: number): string {
-  return days % 1 === 0 ? String(days) : days.toFixed(1);
-}
-
-function pct(part: number, whole: number): string {
-  return `${((part / whole) * 100).toFixed(1)}%`;
-}
-
-/** Fixed month-year label from an ISO date — no Date() locale drift. */
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function monthYear(isoDate: string): string {
-  const [year, month] = isoDate.split('-');
-  return `${MONTHS[Number(month) - 1]} ${year}`;
-}
-
-function monthDayYear(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-');
-  return `${MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;
-}
-
-// ---------------------------------------------------------------------------
-// SHARED PIECES
-// ---------------------------------------------------------------------------
-
-function SectionHeader({
-  icon,
-  title,
-  meta,
-  endContent,
-}: {
-  icon: typeof BriefcaseIcon;
-  title: string;
-  meta: string;
-  endContent?: ReactNode;
-}) {
+function Portrait({look, name, xstyle}: {look: Look; name: string; xstyle: stylex.StyleXStyles}) {
+  const {bg, skin, hair, shirt, cut, beard, glasses} = look;
   return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <Icon icon={icon} size="sm" color="secondary" />
-      <Heading level={2}>{title}</Heading>
-      <StackItem size="fill">
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {meta}
-        </Text>
-      </StackItem>
-      {endContent ?? null}
-    </HStack>
+    <svg viewBox="0 0 100 100" role="img" aria-label={name} {...stylex.props(xstyle)}>
+      <rect width="100" height="100" fill={bg} />
+      <circle cx="78" cy="22" r="26" fill="#ffffff" opacity=".28" />
+      {cut === 'long' && <path d="M27 82c-4-20-5-54 23-56 28 2 27 36 23 56Z" fill={hair} />}
+      {cut === 'curly' && <g fill={hair}><circle cx="33" cy="38" r="12" /><circle cx="67" cy="38" r="12" /><circle cx="30" cy="51" r="9" /><circle cx="70" cy="51" r="9" /><circle cx="42" cy="28" r="12" /><circle cx="58" cy="28" r="12" /></g>}
+      {cut === 'bun' && <circle cx="50" cy="19" r="10" fill={hair} />}
+      <path d="M12 104c1-22 16-31 38-31s37 9 38 31Z" fill={shirt} />
+      <path d="M40 60h20v15c-4 7-16 7-20 0Z" fill={skin} />
+      <path d="M40 66c6 5 14 5 20 0v5c-6 4-14 4-20 0Z" fill="#000000" opacity=".12" />
+      <ellipse cx="50" cy="48" rx="17" ry="20.5" fill={skin} />
+      {(cut === 'short' || cut === 'bun') && <path d="M32.5 48C28 28 38 24 50 24s22 4 17.5 24C66 38 61 34 50 34s-16 4-17.5 14Z" fill={hair} />}
+      {cut === 'long' && <path d="M32.5 50C30 32 38 26 50 26s20 6 17.5 24C64 42 58 38 47 34c-4 6-11 8-14.5 16Z" fill={hair} />}
+      {cut === 'curly' && <path d="M33 45c0-13 8-17 17-17s17 4 17 17c-6-3-7-8-17-8s-11 5-17 8Z" fill={hair} />}
+      {cut === 'cap' && <><path d="M32 44c0-15 8-20 18-20s18 5 18 20Z" fill={shirt} /><path d="M32 43h36c5 0 9 1 11 3-9 1.5-39 1.5-47 0Z" fill={shirt} /></>}
+      {beard && <path d="M33.5 52c1.5 14 8 18 16.5 18s15-4 16.5-18c-3 6-8 7-16.5 7s-13.5-1-16.5-7Z" fill={hair} />}
+      <g fill="#201612"><circle cx="43" cy="49" r="1.9" /><circle cx="57" cy="49" r="1.9" /></g>
+      <path d="M44.5 59.5c3 2.6 8 2.6 11 0" fill="none" stroke={beard ? '#f6e4d4' : '#6b2f22'} strokeWidth="1.9" strokeLinecap="round" />
+      {glasses && <g fill="none" stroke="#2a211d" strokeWidth="1.5"><circle cx="43" cy="49" r="5.6" /><circle cx="57" cy="49" r="5.6" /><path d="M48.6 48.5h2.8" /></g>}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// JOB & COMP — level history timeline with promotion markers, then the
-// current comp split and band-position meter. Every dollar figure routes
-// through formatMoney so the banner's hide-amounts toggle masks all of them.
-// ---------------------------------------------------------------------------
-
-function LevelHistoryTimeline({showComp}: {showComp: boolean}) {
+function GearArt({kind}: {kind: GearKind}) {
+  const line = {fill: 'var(--color-background-surface)', stroke: 'var(--color-text-secondary)', strokeWidth: 1.6, strokeLinejoin: 'round'} as const;
   return (
-    <VStack gap={0}>
-      {LEVEL_HISTORY.map((event, index) => {
-        const isLast = index === LEVEL_HISTORY.length - 1;
-        const isPromo = event.kind === 'promotion';
+    <svg viewBox="0 0 64 52" aria-hidden {...stylex.props(s.gearArt)}>
+      {kind === 'laptop' && <><rect x="12" y="8" width="40" height="27" rx="3" {...line} /><rect x="15.5" y="11.5" width="33" height="20" rx="1" fill="var(--ep-stair)" /><path d="M5 36h54l-2 5.5c-.4 1-1.2 1.5-2.2 1.5H9.2c-1 0-1.8-.5-2.2-1.5Z" {...line} /></>}
+      {kind === 'monitor' && <><path d="M27 34h10l2 10H25Z" {...line} /><rect x="6" y="5" width="52" height="31" rx="3" {...line} /><rect x="9.5" y="8.5" width="45" height="24" rx="1" fill="var(--ep-stair)" /><path d="M20 45h24" stroke="var(--color-text-secondary)" strokeWidth="2.4" strokeLinecap="round" /></>}
+      {kind === 'phone' && <><rect x="20" y="4" width="24" height="44" rx="6" {...line} /><rect x="23" y="7" width="18" height="38" rx="3.5" fill="var(--ep-stair)" /><path d="M29 10h6" stroke="var(--color-text-secondary)" strokeWidth="2.4" strokeLinecap="round" /></>}
+      {kind === 'key' && <><rect x="16" y="15" width="24" height="22" rx="5" {...line} /><circle cx="28" cy="26" r="5.5" fill="var(--ep-stair)" stroke="var(--ep-brand)" strokeWidth="1.6" /><path d="M40 19.5h10v13H40Z" {...line} /><circle cx="19.5" cy="18.5" r="1.2" fill="var(--color-text-secondary)" /></>}
+    </svg>
+  );
+}
+
+function DocArt({isSigned}: {isSigned: boolean}) {
+  return (
+    <svg viewBox="0 0 30 38" aria-hidden {...stylex.props(s.docArt)}>
+      <path d="M3 2h17l8 8v24c0 1-.8 2-2 2H3c-1 0-2-1-2-2V4c0-1 1-2 2-2Z" fill="var(--color-background-surface)" stroke="var(--color-border-emphasized)" strokeWidth="1.5" />
+      <path d="M20 2v8h8" fill="none" stroke="var(--color-border-emphasized)" strokeWidth="1.5" />
+      <path d="M6 15h16M6 20h16" stroke="var(--color-border-emphasized)" strokeWidth="1.6" strokeLinecap="round" />
+      <path d={isSigned ? 'M6 30c3-6 5-5 4-1s4 0 5-2 3 3 8 0' : 'M6 30h16'} fill="none" stroke="var(--ep-brand)" strokeWidth="1.7" strokeLinecap="round" strokeDasharray={isSigned ? undefined : '3 3'} />
+    </svg>
+  );
+}
+
+// ============= OVERVIEW =============
+
+/** Lines from one parent slot to every child slot, both rows evenly spaced. */
+function Wires({parents, from, kids}: {parents: number; from: number; kids: number}) {
+  const px = ((from + 0.5) / parents) * 100;
+  const xs = Array.from({length: kids}, (_, i) => ((i + 0.5) / kids) * 100);
+  return (
+    <svg viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden {...stylex.props(s.wires)}>
+      <path d={`M${px} 0V13M${Math.min(px, xs[0])} 13H${Math.max(px, xs[xs.length - 1])}${xs.map(x => `M${x} 13V26`).join('')}`} fill="none" stroke="var(--color-border-emphasized)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function Tree({person, onPick}: {person: Person; onPick: (id: string) => void}) {
+  const boss = byId(person.boss);
+  const peers = boss == null ? [person] : PEOPLE.filter(p => p.boss === boss.id);
+  const reports = PEOPLE.filter(p => p.boss === person.id);
+  const rank = (people: Person[]) => (
+    <div {...stylex.props(s.rank)}>
+      {people.map(p => {
+        const isOn = p.id === person.id;
         return (
-          <div key={event.id} style={styles.timelineRow}>
-            <div style={styles.timelineDate}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {monthYear(event.date)}
-              </Text>
-            </div>
-            <div style={styles.timelineSpine}>
-              <span
-                style={
-                  isPromo
-                    ? {...styles.timelineDot, ...styles.timelineDotPromo}
-                    : styles.timelineDot
-                }
-              />
-              {isLast ? null : <span style={styles.timelineLine} />}
-            </div>
-            <div
-              style={
-                isLast
-                  ? {...styles.timelineBody, paddingBottom: 0}
-                  : styles.timelineBody
-              }>
-              <VStack gap={1}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Text type="label">
-                    {event.title} · {event.level}
-                  </Text>
-                  {isPromo ? (
-                    <Badge
-                      variant="purple"
-                      label="Promotion"
-                      icon={<Icon icon={TrendingUpIcon} size="xsm" color="inherit" />}
-                    />
-                  ) : null}
-                  {event.kind === 'hire' ? (
-                    <Badge variant="neutral" label="Hired" />
-                  ) : null}
-                </HStack>
-                <Text
-                  type="supporting"
-                  color="secondary"
-                  hasTabularNumbers
-                  style={styles.moneyText}>
-                  {event.baseBefore === null
-                    ? `Starting base ${formatMoney(event.baseAfter, showComp)}`
-                    : `Base ${formatMoney(event.baseBefore, showComp)} → ${formatMoney(event.baseAfter, showComp)}`}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  {event.note}
-                </Text>
-              </VStack>
-            </div>
+          <div key={p.id} {...stylex.props(s.seat)}>
+            <button type="button" aria-current={isOn ? 'true' : undefined} onClick={() => onPick(p.id)} {...stylex.props(s.node, isOn && s.nodeOn)}>
+              <Portrait look={p.look} name="" xstyle={s.nodeFace} />
+              <span>
+                <span {...stylex.props(s.nodeName)}>{firstName(p)}</span>
+                <span {...stylex.props(s.nodeRole)}>{last(p).title}</span>
+              </span>
+            </button>
           </div>
         );
       })}
-    </VStack>
+    </div>
+  );
+  return (
+    <div {...stylex.props(s.tree)}>
+      {boss != null && <>{rank([boss])}<Wires parents={1} from={0} kids={peers.length} /></>}
+      {rank(peers)}
+      {reports.length > 0 && <><Wires parents={peers.length} from={peers.indexOf(person)} kids={reports.length} />{rank(reports)}</>}
+    </div>
   );
 }
 
-function CompSplit({showComp}: {showComp: boolean}) {
-  const bandSpan = COMP.band.max - COMP.band.min;
-  const markerPct = ((COMP.base - COMP.band.min) / bandSpan) * 100; // 52%
+function Staircase({person, isPhone}: {person: Person; isPhone: boolean}) {
+  const stairs = stairsOf(person);
+  const [picked, setPicked] = useState(() => person.moments.map(m => m.kind !== 'raise').lastIndexOf(true));
+  const start = person.moments[0].at;
+  const span = NOW - start;
+  const x = (y: number) => ((y - start) / span) * 100;
+  const heightOf = (i: number) => 58 + (i * 56) / Math.max(1, stairs.length - 1 || 1);
+  const years: number[] = [];
+  for (let y = Math.ceil(start + 0.12); y < NOW - 0.1; y++) years.push(y);
+  const now = person.moments[picked];
+  const verb: Record<Kind, string> = {joined: `Joined as ${now.title}`, raise: 'Raise', promoted: `Promoted to ${now.title}`};
   return (
-    <VStack gap={4}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <Heading level={3}>Current compensation</Heading>
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary">
-            Effective {monthDayYear(COMP.effectiveDate)} · {COMP.currency} ·{' '}
-            {COMP.paySchedule}
-          </Text>
-        </StackItem>
-        <Text type="label" hasTabularNumbers style={styles.moneyText}>
-          {formatMoney(COMP.total, showComp)} total
-        </Text>
-      </HStack>
-      {/* Split bar — segment widths are exact fixture proportions. */}
-      <div
-        style={styles.compBar}
-        role="img"
-        aria-label={`Compensation split: base ${pct(COMP.base, COMP.total)}, bonus ${pct(COMP.bonusTarget, COMP.total)}, equity ${pct(COMP.equityAnnual, COMP.total)}`}>
-        {COMP_SEGMENTS.map(segment => (
-          <span
-            key={segment.id}
-            style={{
-              backgroundColor: segment.color,
-              width: `${(segment.amount / COMP.total) * 100}%`,
-            }}
-          />
-        ))}
+    <section aria-label="Time at Kestrel">
+      <div {...stylex.props(s.sectionTop)}>
+        <h2 {...stylex.props(s.h2)}>{timeHere(person)} at Kestrel</h2>
       </div>
-      <VStack gap={2}>
-        {COMP_SEGMENTS.map(segment => (
-          <HStack key={segment.id} gap={2} vAlign="center" wrap="wrap">
-            <span
-              style={{...styles.compSwatch, backgroundColor: segment.color}}
+      <div {...stylex.props(s.stairs)}>
+        {stairs.map((st, i) => {
+          const isLast = i === stairs.length - 1;
+          const width = x(st.to) - x(st.from);
+          return (
+            <div key={st.from} {...stylex.props(s.stair, isLast && s.stairNow)} style={{left: `calc(${x(st.from)}% + ${i === 0 ? 0 : 1.5}px)`, width: `calc(${width}% - ${isLast ? 0 : 1.5}px)`, height: heightOf(i)}}>
+              <span {...stylex.props(s.stairLevel)}>{st.level}</span>
+              {(width / 100) * (isPhone ? 350 : 900) > st.title.length * 6.4 + 22 && <span {...stylex.props(s.stairTitle)}>{st.title}</span>}
+            </div>
+          );
+        })}
+        {person.moments.map((m, i) => {
+          const on = stairs.reduce((found, st, k) => (m.at >= st.from ? k : found), 0);
+          const isRaise = m.kind === 'raise';
+          const isOn = i === picked;
+          return (
+            <button
+              key={m.at}
+              type="button"
+              aria-pressed={isOn}
+              aria-label={`${m.date}: ${m.kind}`}
+              onClick={() => setPicked(i)}
+              {...stylex.props(s.moment, isRaise && s.momentRaise, isOn && s.momentOn)}
+              style={{left: `max(8px, ${x(m.at)}%)`, bottom: heightOf(on) - (isRaise ? 6 : 8)}}
             />
-            <Text type="label">{segment.label}</Text>
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                {segment.note}
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {pct(segment.amount, COMP.total)}
-            </Text>
-            <Text type="label" hasTabularNumbers style={styles.moneyText}>
-              {formatMoney(segment.amount, showComp)}
-            </Text>
-          </HStack>
-        ))}
-      </VStack>
-      <Divider />
-      {/* Band position — axis labeled with band min/mid/max. */}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="label">Band position</Text>
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary">
-              {COMP.band.label} · compa-ratio {COMP.compaRatio}
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Base at {Math.round(markerPct)}% of band
-          </Text>
-        </HStack>
-        <div style={styles.bandTrack}>
-          <span
-            style={{...styles.bandMarker, left: `${markerPct}%`}}
-            role="img"
-            aria-label={`Base salary sits at ${Math.round(markerPct)}% of the ${COMP.band.label} band`}
-          />
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.years)}>{years.map(y => <span key={y} {...stylex.props(s.year)} style={{left: `${x(y)}%`}}>{y}</span>)}</div>
+      <div {...stylex.props(s.story)} aria-live="polite">
+        <div {...stylex.props(s.strong)}>{verb[now.kind]}</div>
+        <p {...stylex.props(s.storyLine)}>{now.note} <span {...stylex.props(s.quiet, s.nowrap)}>{now.date}</span></p>
+      </div>
+    </section>
+  );
+}
+
+type Decision = 'approved' | 'declined';
+
+function Leave({person, isPhone, decision, onDecide}: {person: Person; isPhone: boolean; decision: Decision | undefined; onDecide: (d: Decision | undefined) => void}) {
+  const ask = person.ask;
+  const booked = person.booked + (ask != null && decision === 'approved' ? ask.days : 0);
+  const asked = ask != null && decision == null ? ask.days : 0;
+  const left = person.days - person.taken - booked;
+  return (
+    <section aria-label="Time off">
+      <div {...stylex.props(s.sectionTop)}><h2 {...stylex.props(s.h2)}>{left} of {person.days} days off left</h2></div>
+      <div {...stylex.props(s.pips)} style={{gridTemplateColumns: `repeat(${isPhone ? Math.ceil(person.days / 2) : person.days}, minmax(0, 1fr))`}} aria-hidden>
+        {Array.from({length: person.days}, (_, i) => {
+          const isTaken = i < person.taken;
+          const isBooked = !isTaken && i < person.taken + booked;
+          const isAsked = !isTaken && !isBooked && i < person.taken + booked + asked;
+          return <span key={i} {...stylex.props(s.pip, isTaken && s.pipTaken, isBooked && s.pipBooked, isAsked && s.pipAsked)} />;
+        })}
+      </div>
+      <div {...stylex.props(s.legend)}>
+        <span><span {...stylex.props(s.swatch, s.pipTaken)} />{person.taken} taken</span>
+        <span><span {...stylex.props(s.swatch, s.pipBooked)} />{booked} booked</span>
+        {asked > 0 && <span><span {...stylex.props(s.swatch, s.pipAsked)} />{asked} asked for</span>}
+      </div>
+      {ask != null && (
+        <div {...stylex.props(s.ask)}>
+          <div>
+            <div {...stylex.props(s.strong)}>{ask.when}, {ask.days} days</div>
+            <div {...stylex.props(s.quiet)}>{decision == null ? ask.note : decision === 'approved' ? `Approved. ${firstName(person)} has been told.` : `Declined. ${firstName(person)} has been told.`}</div>
+          </div>
+          <div {...stylex.props(s.askEnd)}>
+            {decision == null ? (
+              <>
+                <Button label="Approve" variant="primary" icon={<Icon icon={CheckIcon} size="sm" color="inherit" />} onClick={() => onDecide('approved')} />
+                <Button label="Decline" variant="ghost" onClick={() => onDecide('declined')} />
+              </>
+            ) : <Button label="Undo" variant="secondary" onClick={() => onDecide(undefined)} />}
+          </div>
         </div>
-        <HStack gap={2} vAlign="center">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatMoney(COMP.band.min, showComp)}
-          </Text>
-          <StackItem size="fill">
-            <Text
-              type="supporting"
-              color="secondary"
-              hasTabularNumbers
-              style={{textAlign: 'center'}}>
-              mid {formatMoney(COMP.band.midpoint, showComp)}
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatMoney(COMP.band.max, showComp)}
-          </Text>
-        </HStack>
-      </VStack>
-    </VStack>
+      )}
+    </section>
   );
 }
 
-// ---------------------------------------------------------------------------
-// DOCUMENTS — signed docs list. Status Tokens only; signing itself lives in
-// esignature-envelope-flow. Fixed-width columns carry pixel() so the header
-// gets both width and minWidth (Table cells have max-width: 0).
-// ---------------------------------------------------------------------------
-
-function DocNameCell({doc}: {doc: DocRow}) {
+function Equipment({gear, onRemove, onAdd}: {gear: Gear[]; onRemove: (id: string) => void; onAdd: () => void}) {
   return (
-    <HStack gap={2} vAlign="center">
-      <span style={{...styles.docGlyph, color: CAT.blue}}>
-        <Icon icon={FileTextIcon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {doc.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {doc.category}
-          </Text>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
-
-function DocStatusCell({doc}: {doc: DocRow}) {
-  if (doc.status === 'sent') {
-    return <Token size="sm" color="orange" label="Awaiting signature" />;
-  }
-  return <Token size="sm" color="green" label="Signed" />;
-}
-
-function DocSignedCell({doc}: {doc: DocRow}) {
-  if (doc.status === 'sent') {
-    return (
-      <VStack gap={0}>
-        <Text type="supporting" color="secondary">
-          Sent <Timestamp value={doc.sentAt ?? ''} format="date" />
-        </Text>
-        <Text type="supporting" color="secondary" maxLines={1}>
-          countersigner {doc.countersigner}
-        </Text>
-      </VStack>
-    );
-  }
-  return (
-    <VStack gap={0}>
-      <Timestamp value={doc.signedAt ?? ''} format="date" />
-      <Text type="supporting" color="secondary" maxLines={1}>
-        countersigned · {doc.countersigner}
-      </Text>
-    </VStack>
-  );
-}
-
-function buildDocColumns(isCompact: boolean): TableColumn<DocRow>[] {
-  const columns: TableColumn<DocRow>[] = [
-    {
-      key: 'name',
-      header: 'Document',
-      width: proportional(2, {minWidth: 220}),
-      renderCell: (doc: DocRow) => <DocNameCell doc={doc} />,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(150),
-      renderCell: (doc: DocRow) => <DocStatusCell doc={doc} />,
-    },
-    {
-      key: 'signed',
-      header: 'Signed',
-      width: pixel(190),
-      renderCell: (doc: DocRow) => <DocSignedCell doc={doc} />,
-    },
-  ];
-  if (!isCompact) {
-    columns.push({
-      key: 'size',
-      header: 'Size',
-      align: 'end',
-      width: pixel(80),
-      renderCell: (doc: DocRow) => (
-        <Text type="body" color="secondary" hasTabularNumbers style={styles.numericCell}>
-          {doc.sizeKb} KB
-        </Text>
-      ),
-    });
-  }
-  columns.push({
-    key: 'actions',
-    header: '',
-    align: 'end',
-    width: pixel(56),
-    renderCell: (doc: DocRow) => (
-      <IconButton
-        label={`Download ${doc.name}`}
-        tooltip="Download PDF"
-        variant="ghost"
-        size="sm"
-        isDisabled={doc.status === 'sent'}
-        icon={<Icon icon={DownloadIcon} size="sm" />}
-      />
-    ),
-  });
-  return columns;
-}
-
-function DocumentsSection({isCompact}: {isCompact: boolean}) {
-  const signedCount = DOCUMENTS.filter(doc => doc.status === 'signed').length;
-  const pendingCount = DOCUMENTS.length - signedCount;
-  return (
-    <VStack gap={3}>
-      <SectionHeader
-        icon={FileTextIcon}
-        title="Documents"
-        meta={`${DOCUMENTS.length} on file · ${signedCount} signed · ${pendingCount} awaiting signature`}
-      />
-      <div style={{...styles.sectionCard, padding: 0, overflowX: 'auto'}}>
-        <Table<DocRow>
-          data={DOCUMENTS}
-          columns={buildDocColumns(isCompact)}
-          idKey="id"
-          density="balanced"
-          dividers="rows"
-          hasHover
-        />
+    <section aria-label="Equipment">
+      <div {...stylex.props(s.sectionTop)}>
+        <h2 {...stylex.props(s.h2)}>Equipment</h2>
+        <Button label="Assign" variant="secondary" icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={onAdd} />
       </div>
-      <Text type="supporting" color="secondary">
-        The FY26 equity refresh notice was sent for signature on Jun 28 —
-        signature status is tracked here; signing happens in the employee's
-        e-signature inbox.
-      </Text>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DEVICES & APPS — assigned laptop Card with MDM posture, peripherals, and
-// the provisioned-app grid with SSO badges. Asset tags match the device
-// inventory surface (KL-MBP-0147 et al.).
-// ---------------------------------------------------------------------------
-
-function LaptopCard() {
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <Icon icon={LaptopIcon} size="md" color="secondary" />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Text type="label" maxLines={1}>
-                {LAPTOP.model}
-              </Text>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {LAPTOP.assetTag} · SN {LAPTOP.serial} · assigned{' '}
-                {monthDayYear(LAPTOP.assignedAt)}
-              </Text>
-            </VStack>
-          </StackItem>
-          <DropdownMenu
-            button={{
-              label: 'Device actions',
-              variant: 'secondary',
-              size: 'sm',
-            }}
-            menuWidth={220}
-            items={[
-              {label: 'View in device inventory', onClick: () => {}},
-              {label: 'Trigger MDM sync', onClick: () => {}},
-              {type: 'divider' as const},
-              {label: 'Remote lock…', onClick: () => {}},
-            ]}
-          />
-        </HStack>
-        <div style={styles.postureChipRow}>
-          <span style={styles.chip}>
-            <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-            MDM enrolled
-          </span>
-          <span style={styles.chip}>
-            <Icon icon={LockIcon} size="xsm" color="inherit" />
-            FileVault on
-          </span>
-          <span style={styles.chip}>
-            <StatusDot variant="success" label="OS compliant" />
-            {LAPTOP.os} · compliant
-          </span>
-          <span style={styles.chip}>
-            Last check-in{' '}
-            <Timestamp value={LAPTOP.lastCheckIn} format="relative" color="secondary" />
-          </span>
-          <span style={styles.chip}>
-            Warranty until {monthDayYear(LAPTOP.warrantyUntil)}
-          </span>
+      {gear.length === 0 && <p {...stylex.props(s.none)}>Nothing assigned.</p>}
+      {gear.map(x => (
+        <div key={x.id} {...stylex.props(s.gear)}>
+          <GearArt kind={x.kind} />
+          <div {...stylex.props(s.gearText)}>
+            <div {...stylex.props(s.strong)}>{x.name}</div>
+            <div {...stylex.props(s.quiet, s.num)}>{x.tag}, since {x.since}</div>
+          </div>
+          <MoreMenu label={`More for ${x.name}`} items={[{label: 'Mark as returned', onClick: () => onRemove(x.id)}]} />
         </div>
-        <Divider />
-        <VStack gap={2}>
-          {PERIPHERALS.map(item => (
-            <HStack key={item.id} gap={2} vAlign="center">
-              <Icon icon={item.icon} size="sm" color="secondary" />
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <Text type="body" maxLines={1}>
-                  {item.name}
-                </Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {item.assetTag} · assigned {monthDayYear(item.assignedAt)}
-              </Text>
-            </HStack>
-          ))}
-        </VStack>
-      </VStack>
-    </Card>
-  );
-}
-
-function AppTile({app}: {app: AppGrant}) {
-  return (
-    <div style={styles.appTile}>
-      <HStack gap={2} vAlign="center">
-        <span style={{...styles.appGlyph, background: app.gradient}} aria-hidden>
-          {app.monogram}
-        </span>
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <VStack gap={0}>
-            <Text type="label" maxLines={1}>
-              {app.name}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {app.role}
-            </Text>
-          </VStack>
-        </StackItem>
-      </HStack>
-      <HStack gap={1} vAlign="center" wrap="wrap">
-        {app.auth === 'sso' ? (
-          <Token size="sm" color="blue" label="SAML SSO" />
-        ) : (
-          <Token
-            size="sm"
-            color="orange"
-            label="Password + 2FA"
-            icon={<Icon icon={KeyRoundIcon} size="xsm" color="inherit" />}
-          />
-        )}
-        {app.hasScim ? <Token size="sm" color="default" label="SCIM" /> : null}
-      </HStack>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        via {app.grantSource} · since {monthYear(app.grantedAt)}
-      </Text>
-    </div>
-  );
-}
-
-function DevicesSection() {
-  return (
-    <VStack gap={3}>
-      <SectionHeader
-        icon={LaptopIcon}
-        title="Devices & Apps"
-        meta={`${1 + PERIPHERALS.length} assets · ${APPS.length} apps · ${SSO_COUNT} via SSO`}
-      />
-      <LaptopCard />
-      <HStack gap={2} vAlign="center">
-        <Icon icon={AppWindowIcon} size="sm" color="secondary" />
-        <Heading level={3}>Provisioned apps</Heading>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {SSO_COUNT} of {APPS.length} federated · 1 direct password grant
-        </Text>
-      </HStack>
-      <div style={styles.appGrid}>
-        {APPS.map(app => (
-          <AppTile key={app.id} app={app} />
-        ))}
-      </div>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TIME OFF — admin-side balance meters + upcoming/recent ledger. Vacation
-// figures reconcile with the ledger rows (5 + 2 + 0.5 taken, 3 scheduled).
-// ---------------------------------------------------------------------------
-
-function BalanceMeter({balance}: {balance: TimeOffBalance}) {
-  const remaining = balance.annual - balance.used - balance.scheduled;
-  return (
-    <div style={styles.balanceRow}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <span style={{color: balance.color, display: 'inline-flex'}}>
-          <Icon icon={balance.icon} size="sm" color="inherit" />
-        </span>
-        <Text type="label">{balance.label}</Text>
-        <StackItem size="fill" />
-        <Text type="label" hasTabularNumbers>
-          {formatDays(remaining)} days left
-        </Text>
-      </HStack>
-      <div
-        style={styles.balanceTrack}
-        role="img"
-        aria-label={`${balance.label}: ${formatDays(balance.used)} used and ${formatDays(balance.scheduled)} scheduled of ${formatDays(balance.annual)} annual days`}>
-        <span
-          style={{
-            backgroundColor: balance.color,
-            width: `${(balance.used / balance.annual) * 100}%`,
-          }}
-        />
-        {balance.scheduled > 0 ? (
-          <span
-            style={{
-              backgroundColor: balance.color,
-              opacity: 0.4,
-              width: `${(balance.scheduled / balance.annual) * 100}%`,
-            }}
-          />
-        ) : null}
-      </div>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {formatDays(balance.used)} used
-          {balance.scheduled > 0
-            ? ` · ${formatDays(balance.scheduled)} scheduled`
-            : ''}{' '}
-          · {formatDays(balance.annual)} annual
-        </Text>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary">
-          {balance.accrualNote}
-        </Text>
-      </HStack>
-    </div>
-  );
-}
-
-function TimeOffSection() {
-  return (
-    <VStack gap={3}>
-      <SectionHeader
-        icon={CalendarDaysIcon}
-        title="Time off"
-        meta="3 policies · 1 upcoming request · balances as of Jul 3, 2026"
-      />
-      <VStack gap={2}>
-        {BALANCES.map(balance => (
-          <BalanceMeter key={balance.id} balance={balance} />
-        ))}
-      </VStack>
-      <HStack gap={4} wrap="wrap" vAlign="stretch">
-        <StackItem size="fill" style={{minWidth: 260}}>
-          <VStack gap={2}>
-            <Heading level={3}>Upcoming</Heading>
-            <List density="compact" hasDividers>
-              {UPCOMING_TIME_OFF.map(entry => (
-                <ListItem
-                  key={entry.id}
-                  label={`${entry.range} · ${entry.type}`}
-                  description={
-                    <Text type="supporting" color="secondary">
-                      {formatDays(entry.days)} days · approved by{' '}
-                      {entry.approver} ·{' '}
-                      <Timestamp value={entry.decidedAt} format="date" />
-                    </Text>
-                  }
-                  startContent={<Icon icon={PlaneIcon} size="sm" color="secondary" />}
-                  endContent={<Token size="sm" color="green" label="Approved" />}
-                />
-              ))}
-            </List>
-          </VStack>
-        </StackItem>
-        <StackItem size="fill" style={{minWidth: 260}}>
-          <VStack gap={2}>
-            <Heading level={3}>Taken this year</Heading>
-            <List density="compact" hasDividers>
-              {RECENT_TIME_OFF.map(entry => (
-                <ListItem
-                  key={entry.id}
-                  label={`${entry.range} · ${entry.type}`}
-                  description={
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {formatDays(entry.days)}{' '}
-                      {entry.days === 1 ? 'day' : 'days'}
-                    </Text>
-                  }
-                  startContent={
-                    <Icon
-                      icon={
-                        entry.type === 'Sick'
-                          ? StethoscopeIcon
-                          : entry.type === 'Volunteer'
-                            ? HeartHandshakeIcon
-                            : PlaneIcon
-                      }
-                      size="sm"
-                      color="secondary"
-                    />
-                  }
-                />
-              ))}
-            </List>
-          </VStack>
-        </StackItem>
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Balances are the admin-side readout for this record — requests and
-        approvals run through the time-off planner.
-      </Text>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// END RAIL — at-a-glance metadata + direct reports, pinned beside the record.
-// ---------------------------------------------------------------------------
-
-function AtAGlanceRail() {
-  return (
-    <div style={styles.railScroll}>
-      <VStack gap={4}>
-        <Heading level={3}>At a glance</Heading>
-        <MetadataList columns={1} label={{position: 'start', width: 104}}>
-          <MetadataListItem label="Employee ID">
-            <Text type="body" hasTabularNumbers>
-              {EMPLOYEE.employeeId}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Status">
-            <HStack gap={1} vAlign="center">
-              <StatusDot variant="success" label="Active" />
-              <Text type="body">{EMPLOYEE.status}</Text>
-            </HStack>
-          </MetadataListItem>
-          <MetadataListItem label="Type">
-            <Text type="body">{EMPLOYEE.employmentType}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Department">
-            <Text type="body" hasTabularNumbers>
-              {EMPLOYEE.department} · {EMPLOYEE.departmentHeadcount} people
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Office">
-            <Text type="body">{EMPLOYEE.office}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Start date">
-            <Text type="body" hasTabularNumbers>
-              {monthDayYear(EMPLOYEE.startDate)}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Tenure">
-            <Text type="body" hasTabularNumbers>
-              {EMPLOYEE.tenure}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Work email">
-            {/* Long address: wrap (anywhere) instead of clipping at the rail
-                edge — maxLines here overflowed the 300px panel. */}
-            <Text type="body" style={{overflowWrap: 'anywhere'}}>
-              {EMPLOYEE.email}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Phone">
-            <Text type="body" hasTabularNumbers>
-              {EMPLOYEE.phone}
-            </Text>
-          </MetadataListItem>
-        </MetadataList>
-        <Divider />
-        <HStack gap={2} vAlign="center">
-          <Icon icon={UsersIcon} size="sm" color="secondary" />
-          <Heading level={3}>Direct reports</Heading>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {DIRECT_REPORTS.length} · 1 onboarding
-          </Text>
-        </HStack>
-        <List density="compact">
-          {DIRECT_REPORTS.map(report => (
-            <ListItem
-              key={report.name}
-              label={report.name}
-              description={report.role}
-              startContent={<Avatar name={report.name} size="md" />}
-              endContent={
-                report.onboardingLabel ? (
-                  <Token size="sm" color="orange" label={report.onboardingLabel} />
-                ) : null
-              }
-            />
-          ))}
-        </List>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// IDENTITY BAND — avatar, name, level/type tokens, fact chips, and the
-// manager-chain chip rail (subject → manager → CEO).
-// ---------------------------------------------------------------------------
-
-function ManagerChain() {
-  return (
-    <HStack gap={1} vAlign="center" wrap="wrap" aria-label="Manager chain">
-      {MANAGER_CHAIN.map((person, index) => (
-        <HStack key={person.name} gap={1} vAlign="center">
-          {index > 0 ? (
-            <Icon icon={ChevronRightIcon} size="xsm" color="secondary" />
-          ) : null}
-          <span
-            style={
-              person.isSelf
-                ? {...styles.chainChip, ...styles.chainSelf}
-                : styles.chainChip
-            }>
-            <Avatar name={person.name} size="sm" />
-            <Text type="supporting" maxLines={1}>
-              {person.name}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {person.role}
-            </Text>
-          </span>
-        </HStack>
       ))}
-    </HStack>
+    </section>
   );
 }
 
-function IdentityBand({isCompact}: {isCompact: boolean}) {
+// ============= PAY AND DOCUMENTS =============
+
+function Pay({person, isShown, onToggle}: {person: Person; isShown: boolean; onToggle: () => void}) {
+  const now = last(person);
+  const bonus = (now.pay * person.bonus) / 100;
+  const total = now.pay + bonus + person.equity;
+  const money = (n: number) => (isShown ? usd(n) : '$•••,•••');
+  const parts = [
+    {label: 'Salary', amount: now.pay, color: 'var(--ep-brand)'},
+    {label: `Bonus target, ${person.bonus}%`, amount: bonus, color: 'var(--ep-mid)'},
+    {label: 'Equity vesting this year', amount: person.equity, color: 'var(--ep-stair)'},
+  ].filter(p => p.amount > 0);
   return (
-    <HStack
-      gap={4}
-      vAlign="start"
-      wrap={isCompact ? 'wrap' : 'nowrap'}>
-      <Avatar name={EMPLOYEE.name} size="xl" />
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={1}>{EMPLOYEE.name}</Heading>
-            <StatusDot variant="success" label="Active employee" tooltip="Active" />
-            <Token size="sm" color="default" label={EMPLOYEE.level} />
-            <Token size="sm" color="default" label={EMPLOYEE.employmentType} />
-          </HStack>
-          <Text type="body" color="secondary">
-            {EMPLOYEE.title} · {EMPLOYEE.team} team
-          </Text>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <span style={styles.chip}>
-              <Icon icon={Building2Icon} size="xsm" color="inherit" />
-              {EMPLOYEE.department} · {EMPLOYEE.departmentHeadcount}
-            </span>
-            <span style={styles.chip}>
-              <Icon icon={MapPinIcon} size="xsm" color="inherit" />
-              {EMPLOYEE.office}
-            </span>
-            <span style={styles.chip}>
-              <Icon icon={CalendarDaysIcon} size="xsm" color="inherit" />
-              Since {monthDayYear(EMPLOYEE.startDate)}
-            </span>
-            <span style={styles.chip}>
-              <Icon icon={UsersIcon} size="xsm" color="inherit" />
-              {DIRECT_REPORTS.length} reports
-            </span>
-          </HStack>
-          <ManagerChain />
-        </VStack>
-      </StackItem>
-    </HStack>
+    <>
+      <section aria-label="Total pay">
+        <div {...stylex.props(s.sectionTop)} style={{marginBlockEnd: 0}}>
+          <h2 {...stylex.props(s.h2)}>Total pay, 2026</h2>
+          <Button label={isShown ? 'Hide amounts' : 'Show amounts'} variant="secondary" icon={<Icon icon={isShown ? EyeOffIcon : EyeIcon} size="sm" color="inherit" />} onClick={onToggle} />
+        </div>
+        <div {...stylex.props(s.payBig)}>{money(total)}</div>
+        <div {...stylex.props(s.payBar)} aria-hidden>
+          {parts.map(p => <span key={p.label} {...stylex.props(s.payPart)} style={{width: `${isShown ? (p.amount / total) * 100 : 100 / parts.length}%`, backgroundColor: p.color}} />)}
+        </div>
+        {parts.map(p => (
+          <div key={p.label} {...stylex.props(s.payRow)}>
+            <span {...stylex.props(s.swatch)} style={{backgroundColor: p.color, margin: 0}} />
+            <span>{p.label}</span>
+            <span>{money(p.amount)}</span>
+          </div>
+        ))}
+      </section>
+      <section aria-label="Salary history">
+        <div {...stylex.props(s.sectionTop)}><h2 {...stylex.props(s.h2)}>Salary history</h2></div>
+        {[...person.moments].reverse().map((m, i, all) => {
+          const before = all[i + 1];
+          const isNow = i === 0;
+          const pct = before == null ? null : ((m.pay - before.pay) / before.pay) * 100;
+          return (
+            <div key={m.at} {...stylex.props(s.historyRow)}>
+              <span {...stylex.props(s.historyDate)}>{m.date}<br /><span {...stylex.props(s.quiet)}>{m.level} {pct == null ? 'starting pay' : isShown ? `up ${pct.toFixed(1)}%` : m.kind}</span></span>
+              <span {...stylex.props(s.historyTrack)}>{isShown ? <span {...stylex.props(s.historyFill, isNow && s.historyNow)} style={{width: `${(m.pay / now.pay) * 100}%`}} /> : <span {...stylex.props(s.historyFill)} style={{width: '100%', opacity: 0.4}} />}</span>
+              <span {...stylex.props(s.end, s.num)}>{money(m.pay)}</span>
+            </div>
+          );
+        })}
+      </section>
+    </>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+function Documents({person, isReminded, onRemind}: {person: Person; isReminded: boolean; onRemind: () => void}) {
+  const joined = person.moments[0].date;
+  const docs = [
+    {name: '2026 equity grant', note: isReminded ? 'Reminder sent today' : 'Sent June 28, waiting for a signature', isSigned: false},
+    {name: '2026 employee handbook', note: 'Signed January 12, 2026', isSigned: true},
+    {name: `Pay letter, ${last(person).title}`, note: `Signed ${last(person).date}`, isSigned: true},
+    {name: 'Invention agreement', note: `Signed ${joined}`, isSigned: true},
+    {name: `Offer letter, ${person.moments[0].title}`, note: `Signed ${joined}`, isSigned: true},
+  ].filter(d => d.isSigned || person.equity > 0);
+  return (
+    <ul {...stylex.props(s.docs)}>
+      {docs.map(d => (
+        <li key={d.name} {...stylex.props(s.doc)}>
+          <DocArt isSigned={d.isSigned} />
+          <div {...stylex.props(s.gearText)}><div {...stylex.props(s.strong)}>{d.name}</div><div {...stylex.props(s.quiet)}>{d.note}</div></div>
+          {!d.isSigned && <Button label={isReminded ? 'Reminded' : 'Remind'} variant="secondary" isDisabled={isReminded} onClick={onRemind} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
-export default function HrEmployeeProfileTemplate() {
-  // Comp amounts render for HR admins; the banner toggle masks every dollar
-  // figure (split, band, timeline) without collapsing the section.
-  const [showComp, setShowComp] = useState(true);
-  const [activeSection, setActiveSection] = useState<SectionId>('job');
+// ============= PAGE =============
 
-  const sectionRefs = useRef<Record<SectionId, HTMLElement | null>>({
-    job: null,
-    documents: null,
-    devices: null,
-    timeoff: null,
-  });
-  const contentScrollRef = useRef<HTMLDivElement | null>(null);
-  // Scroll-spy suppression window: a tab click smooth-scrolls past the
-  // intermediate sections — without this the underline flickers through them.
-  const spySuppressedUntil = useRef(0);
+function Mark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="24" height="24" rx="7" fill="var(--ep-brand)" />
+      <g fill="var(--ep-on)"><circle cx="12" cy="7.5" r="3" /><circle cx="6.8" cy="16.5" r="2.4" /><circle cx="17.2" cy="16.5" r="2.4" /></g>
+      <path d="M12 10v3M6.8 14.5V13h10.4v1.5" fill="none" stroke="var(--ep-on)" strokeWidth="1.5" />
+    </svg>
+  );
+}
 
-  // Responsive contract: <=1100px drops the end rail; <=760px compacts the
-  // identity band and drops the documents Size column.
-  const isRailHidden = useMediaQuery('(max-width: 1100px)');
-  const isCompact = useMediaQuery('(max-width: 760px)');
+type TabId = 'overview' | 'pay' | 'documents';
 
-  const jumpToSection = (value: string) => {
-    const section = value as SectionId;
-    spySuppressedUntil.current = Date.now() + 1000;
-    setActiveSection(section);
-    sectionRefs.current[section]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
+export default function EmployeeProfile() {
+  const hasPanel = useMediaQuery('(min-width: 1000px)');
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const [id, setId] = useState('marcus');
+  const [tab, setTab] = useState<TabId>('overview');
+  const [isShown, setIsShown] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<Record<string, Decision | undefined>>({});
+  const [gear, setGear] = useState<Record<string, Gear[]>>(() => Object.fromEntries(PEOPLE.map(p => [p.id, p.gear])));
+  const [spares, setSpares] = useState(SPARES);
+  const [reminded, setReminded] = useState<string[]>([]);
+  const [isAssigning, setIsAssigning] = useState(false);
+
+  const person = byId(id) ?? PEOPLE[0];
+  const boss = byId(person.boss);
+  const reports = PEOPLE.filter(p => p.boss === person.id).length;
+  const email = `${person.name.toLowerCase().replace(' ', '.')}@kestrel.co`;
+  const pick = (next: string) => {
+    setId(next);
+    setIsShown(false);
+  };
+  const remove = (gearId: string) => {
+    const item = gear[person.id].find(x => x.id === gearId);
+    setGear(prev => ({...prev, [person.id]: prev[person.id].filter(x => x.id !== gearId)}));
+    if (item != null) setSpares(prev => [...prev, {...item, since: 'today'}]);
+  };
+  const assign = (item: Gear) => {
+    setGear(prev => ({...prev, [person.id]: [...prev[person.id], item]}));
+    setSpares(prev => prev.filter(x => x.id !== item.id));
+    setIsAssigning(false);
   };
 
-  // Keep the sticky tabs honest on manual scroll: the active section is the
-  // last one whose top has passed under the sticky tab bar.
-  const handleContentScroll = () => {
-    if (Date.now() < spySuppressedUntil.current) {
-      return;
-    }
-    const scroller = contentScrollRef.current;
-    if (!scroller) {
-      return;
-    }
-    const scrollerTop = scroller.getBoundingClientRect().top;
-    let next: SectionId = 'job';
-    for (const {id} of SECTIONS) {
-      const node = sectionRefs.current[id];
-      if (node && node.getBoundingClientRect().top - scrollerTop <= 88) {
-        next = id;
-      }
-    }
-    setActiveSection(prev => (prev === next ? prev : next));
-  };
+  const facts: [string, ReactNode][] = [
+    ['Email', <span key="mail" {...stylex.props(s.mail)}><span>{email}</span><IconButton label={copied === id ? 'Copied' : 'Copy email'} size="sm" variant="ghost" icon={<Icon icon={copied === id ? CheckIcon : CopyIcon} size="sm" />} onClick={() => { void navigator.clipboard?.writeText(email).catch(() => undefined); setCopied(id); }} /></span>],
+    ['Phone', person.phone],
+    ['Department', person.dept],
+    ['Works from', person.place],
+    ['Manager', boss?.name ?? 'The board'],
+    ['Reports', reports === 0 ? 'None' : `${reports} people`],
+  ];
 
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill">
-          <Breadcrumbs variant="supporting" label="People navigation">
-            <BreadcrumbItem onClick={() => {}}>People</BreadcrumbItem>
-            <BreadcrumbItem onClick={() => {}}>Employees</BreadcrumbItem>
-            <BreadcrumbItem isCurrent>{EMPLOYEE.name}</BreadcrumbItem>
-          </Breadcrumbs>
-        </StackItem>
-        <Text type="supporting" color="secondary">
-          Viewing as {VIEWER.name} · {VIEWER.role}
-        </Text>
-        <Button
-          label="Edit profile"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={PencilIcon} size="sm" />}
-        />
-        <DropdownMenu
-          button={{label: 'More actions', variant: 'secondary', size: 'sm'}}
-          menuWidth={240}
-          items={[
-            {label: 'Start comp change…', onClick: () => {}},
-            {label: 'Transfer to new manager…', onClick: () => {}},
-            {label: 'Export record (PDF)', onClick: () => {}},
-            {type: 'divider' as const},
-            {label: 'Start offboarding…', onClick: () => {}},
-          ]}
-        />
-      </HStack>
-    </LayoutHeader>
+  const identity = (
+    <div {...stylex.props(hasPanel ? s.side : s.banner)}>
+      <Portrait look={person.look} name={person.name} xstyle={hasPanel ? s.portrait : [s.portrait, s.portraitSmall]} />
+      <div>
+        <h1 {...stylex.props(s.name)}>{person.name}</h1>
+        <div {...stylex.props(s.role)}>{last(person).title}</div>
+      </div>
+      <dl {...stylex.props(s.facts, !hasPanel && s.factsWide)}>
+        {facts.map(([k, v], i) => <div key={k} {...stylex.props(i === 0 && s.factFull)}><dt {...stylex.props(s.quiet)}>{k}</dt><dd {...stylex.props(s.value)}>{v}</dd></div>)}
+      </dl>
+    </div>
   );
 
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <div {...stylex.props(s.crumbs)}>
+                <Breadcrumbs>
+                  {!isPhone && <BreadcrumbItem href="#hr-employee-profile">People</BreadcrumbItem>}
+                  {!isPhone && <BreadcrumbItem href="#hr-employee-profile">{person.dept}</BreadcrumbItem>}
+                  <BreadcrumbItem isCurrent>{person.name}</BreadcrumbItem>
+                </Breadcrumbs>
+              </div>
+              <Selector label="Find someone" isLabelHidden hasSearch searchPlaceholder="Name" width={isPhone ? 156 : 200} value="" placeholder="Find someone" onChange={pick} options={PEOPLE.map(p => ({value: p.id, label: p.name}))} />
+            </div>
+          </LayoutHeader>
+        }
+        start={hasPanel ? <LayoutPanel width={300} padding={0} hasDivider label="Contact">{identity}</LayoutPanel> : undefined}
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div
-                ref={contentScrollRef}
-                style={styles.contentScroll}
-                onScroll={handleContentScroll}>
-                <div style={styles.contentColumn}>
-                  <IdentityBand isCompact={isCompact} />
-
-                  {/* HR visibility notice — comp data is admin-only. */}
-                  <Banner
-                    status="info"
-                    icon={<Icon icon={LockIcon} size="sm" color="inherit" />}
-                    title="Compensation data is restricted"
-                    description={`Base, bonus, and equity figures on this record are visible only to HR admins and ${EMPLOYEE.name}'s management chain. Access is logged.`}
-                    endContent={
-                      <Button
-                        label={showComp ? 'Hide amounts' : 'Show amounts'}
-                        variant="ghost"
-                        size="sm"
-                        icon={
-                          <Icon
-                            icon={showComp ? EyeOffIcon : EyeIcon}
-                            size="sm"
-                          />
-                        }
-                        onClick={() => setShowComp(prev => !prev)}
-                      />
-                    }
-                  />
-
-                  {/* Sticky section tabs — sections stay expanded below;
-                      tabs jump-scroll the column. */}
-                  <div style={styles.tabSticky}>
-                    <TabList
-                      value={activeSection}
-                      onChange={jumpToSection}
-                      size="sm"
-                      hasDivider>
-                      {SECTIONS.map(section => (
-                        <Tab
-                          key={section.id}
-                          value={section.id}
-                          label={section.label}
-                          icon={
-                            <Icon icon={section.icon} size="sm" color="inherit" />
-                          }
-                        />
-                      ))}
-                    </TabList>
-                  </div>
-
-                  <section
-                    ref={node => {
-                      sectionRefs.current.job = node;
-                    }}
-                    style={styles.section}
-                    aria-label="Job and compensation">
-                    <SectionHeader
-                      icon={BriefcaseIcon}
-                      title="Job & Comp"
-                      meta="6 level events · 2 promotions"
-                      endContent={
-                        <Token
-                          size="sm"
-                          color="default"
-                          label={showComp ? 'Amounts visible' : 'Amounts hidden'}
-                        />
-                      }
-                    />
-                    <div style={styles.sectionCard}>
-                      <CompSplit showComp={showComp} />
-                    </div>
-                    <Heading level={3}>Level history</Heading>
-                    <div style={styles.sectionCard}>
-                      <LevelHistoryTimeline showComp={showComp} />
-                    </div>
-                  </section>
-
-                  <Divider />
-
-                  <section
-                    ref={node => {
-                      sectionRefs.current.documents = node;
-                    }}
-                    style={styles.section}
-                    aria-label="Documents">
-                    <DocumentsSection isCompact={isCompact} />
-                  </section>
-
-                  <Divider />
-
-                  <section
-                    ref={node => {
-                      sectionRefs.current.devices = node;
-                    }}
-                    style={styles.section}
-                    aria-label="Devices and apps">
-                    <DevicesSection />
-                  </section>
-
-                  <Divider />
-
-                  <section
-                    ref={node => {
-                      sectionRefs.current.timeoff = node;
-                    }}
-                    style={styles.section}
-                    aria-label="Time off">
-                    <TimeOffSection />
-                  </section>
-                </div>
-              </div>
+            {!hasPanel && identity}
+            <div {...stylex.props(s.tabs)}>
+              <TabList value={tab} onChange={v => setTab(v as TabId)} hasDivider aria-label="Record">
+                <Tab value="overview" label="Overview" />
+                <Tab value="pay" label="Pay" />
+                <Tab value="documents" label="Documents" />
+              </TabList>
             </div>
+            <div {...stylex.props(s.page)}>
+              {tab === 'overview' && (
+                <Fragment key={id}>
+                  <Tree person={person} onPick={pick} />
+                  <Staircase person={person} isPhone={isPhone} />
+                  <div {...stylex.props(s.pair)}>
+                    <Leave person={person} isPhone={isPhone} decision={decisions[id]} onDecide={d => setDecisions(prev => ({...prev, [id]: d}))} />
+                    <Equipment gear={gear[id]} onRemove={remove} onAdd={() => setIsAssigning(true)} />
+                  </div>
+                </Fragment>
+              )}
+              {tab === 'pay' && <Pay person={person} isShown={isShown} onToggle={() => setIsShown(v => !v)} />}
+              {tab === 'documents' && <Documents person={person} isReminded={reminded.includes(id)} onRemind={() => setReminded(prev => [...prev, id])} />}
+            </div>
+            <Dialog isOpen={isAssigning} onOpenChange={setIsAssigning} width={420}>
+              <DialogHeader title={`Assign to ${firstName(person)}`} subtitle="In the storeroom now" onOpenChange={setIsAssigning} />
+              <div {...stylex.props(s.dialog)}>
+                {spares.length === 0 && <p {...stylex.props(s.none)}>The storeroom is empty.</p>}
+                {spares.map(x => (
+                  <button key={x.id} type="button" onClick={() => assign(x)} {...stylex.props(s.spare)}>
+                    <GearArt kind={x.kind} />
+                    <span {...stylex.props(s.gearText)}><span {...stylex.props(s.strong)}>{x.name}</span><br /><span {...stylex.props(s.quiet, s.num)}>{x.tag}</span></span>
+                    <Icon icon={PlusIcon} size="sm" color="secondary" />
+                  </button>
+                ))}
+              </div>
+            </Dialog>
           </LayoutContent>
-        }
-        end={
-          isRailHidden ? undefined : (
-            <LayoutPanel
-              width={300}
-              padding={0}
-              hasDivider
-              label="Employee at a glance">
-              <AtAGlanceRail />
-            </LayoutPanel>
-          )
         }
       />
     </div>
