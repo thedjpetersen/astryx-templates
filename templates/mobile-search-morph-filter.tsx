@@ -3,1364 +3,461 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the "Fernway" neighborhood guide
- *   frozen on a July 2026 evening: 14 venue rows (name, category, price
- *   tier 1-3, walk minutes, openNow flag + hours label, rooftop flag,
- *   id-derived hue for the gradient tile, monogram). Filter cross-checks
- *   (all derived through ONE matchesVenue predicate, never hand-typed):
- *   Open now → 10 of 14 (closed 4: Meridian Oyster Room, The Brass Kite,
- *   Cardamom House, Anemone; 10+4=14 ✓); ≤ $$ → 11 of 14 ($$$ = Juniper
- *   Rooftop, Meridian, Anemone); Rooftop → 3 of 14 (Juniper Rooftop,
- *   Solstice Terrace, Skylark Deck — all open, so Open now ∧ Rooftop
- *   stays 3); Open now ∧ ≤ $$ → 9. Recent-search chips map to real
- *   matches: 'ramen' → 1, 'rooftop' → 3 (name + category substrings),
- *   'espresso' → 1, 'wine bar' → 1. No Date.now(), no Math.random(),
- *   no network media (art = hue-gradient tiles + monograms).
- * @output Fernway — Search Morph & Filter: a 390px MOBILE places list
- *   whose centerpiece is the navBar search MORPH plus ANIMATED LIST
- *   RE-FLOW. Tapping the 44px search icon expands it into the full-width
- *   field (width transition with the overshoot bezier — see the sanctioned
- *   exception note below) while the brand title fades/slides out and a
- *   Cancel button slides in; a recent-chips row staggers up and the list
- *   dims to suggest the keyboard. Typing live-filters the 14 rows: leaving
- *   rows collapse as absolute ghosts (scaleY + opacity, transform-origin
- *   top) while surviving rows glide to their new slots via a FLIP pass
- *   (getBoundingClientRect before, inverse translateY after, transition to
- *   identity); the match substring in each name draws a tinted underline
- *   (scaleX 0→1). Filter chips (Open now / ≤ $$ / Rooftop) toggle with a
- *   fill transition, re-run the same FLIP re-flow, and pop a count badge
- *   on the navBar filter glyph. Cancel reverses the morph and restores
- *   the list with a gentle per-index stagger; a zero-match query fades in
- *   the shrug empty state. Bookmark buttons per row post the single
- *   polite toast; a `9 of 14 places` caption is the aria-live result
- *   announcement. Everything is tap-driven, so every "gesture" IS its own
- *   button path.
- * @position Page template; emitted by `astryx template mobile-search-morph-filter`
+ * Fernway — Search Morph & Filter. A street of shopfronts that rearranges as you narrow it.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the 52px navBar
- *   at y=0 is the first pixel). All overlays (the search takeover row, the
- *   list dim veil, ghost rows) are position:'absolute' INSIDE shell;
- *   position:fixed is banned. No sheets open here, so the shell never
- *   scroll-locks. The single polite toast dock rides a sticky bottom:16
- *   in-flow wrapper (no tabBar on this screen).
- * Motion policy: transform/opacity only, with ONE sanctioned exception —
- *   the navBar search field animates `width` 44px ⇄ calc(100% − 76px)
- *   (the spec's icon-to-field morph; it is a single 40px-tall element
- *   inside the fixed 52px navBar, so no document layout moves with it).
- *   List re-flow is pure FLIP: layout changes apply instantly, then rows
- *   receive inverse translateY transforms that transition to identity on
- *   the decelerate bezier; leaving rows are re-rendered as absolute
- *   ghosts collapsing via scaleY+opacity. prefers-reduced-motion (read
- *   once via matchMedia with a change listener) removes ghosts, FLIP
- *   glides, staggers, and the underline draw entirely — rows swap
- *   instantly and the morph becomes an opacity crossfade.
- * Container policy: inset-grouped mobile listCard (12px radius, 1px
- *   border, hairline dividers via `.smf-row + .smf-row`); no desktop
- *   frames, no side asides, no data tables.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#0F766E, #5EEAD4) — white 13px/600 text on
- *   #0F766E ≈ 5.9:1; near-black #04201C on #5EEAD4 ≈ 12.1:1. As a bare
- *   fill (active chips, underline, count badge): #0F766E on the white
- *   card ≈ 5.9:1 and #5EEAD4 on the ~#1C1C1E dark card ≈ 9.5:1 — both
- *   clear the ≥3:1 bar. Venue tile art is the same id-derived hue
- *   gradient in both schemes (poster art, not chrome) with #FFFFFF
- *   monograms on 45%/26%-lightness stops ≈ 4.6:1+. The list dim veil is
- *   a color-mix over the body token. Never var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px
- *   section gaps · 8px chip gaps; navBar 52px sticky top z20 with
- *   always-on hairline; filterBar 52px sticky top:52 z19 on the same
- *   blur surface; venue rows 72px (48px tile, 12px radius) with hairline
- *   sibling borders (.smf-row + .smf-row); chips 36px visual pill inside a
- *   44px hit button. TYPE (Figtree via --font-family-body): 17/600 nav
- *   title · 16/500 row names · 13/400 meta · 11/500 chip overline;
- *   nothing under 11px; tabular-nums on every count. Touch: every
- *   target ≥44×44 (chip pills ride 44px buttons; bookmark, search,
- *   filter, Cancel, clear-field all ≥44).
- *
- * Responsive contract:
- * - Fluid 320-430: the search field expands to calc(100% − 76px) so the
- *   morph fills any stage (358px at 390); venue names ellipsize, meta
- *   lines ellipsize, the results count never does; recent chips wrap to
- *   a second line below 360. overflowX:'clip' backstop.
- * - Desktop stage (~1045px): useElementWidth on the wrapper (container
- *   width, not viewport — the demo's inline stage never fires viewport
- *   media queries) — >560px renders the standard centered phone column
- *   (maxWidth 430, marginInline auto, borderInline hairline) on a muted
- *   backdrop. No adaptive relayout; the morph is phone geometry.
+ * Frame: title that gives way to a search field · filter row · two shops per street.
+ * Responsive contract: always two shops across; from 480px a centered 430px column.
+ * Container policy: shops stand on a shared sidewalk instead of in cards.
+ * Fixture policy: fourteen places on one Friday at 9:40 PM; art drawn from each record.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import type {CSSProperties, ReactNode, RefObject} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import type {CSSProperties} from 'react';
 
-import {
-  BookmarkIcon,
-  BookmarkCheckIcon,
-  CompassIcon,
-  SearchIcon,
-  SlidersHorizontalIcon,
-  XIcon,
-} from 'lucide-react';
+import * as stylex from '@stylexjs/stylex';
+import {BookmarkIcon, SearchIcon, XIcon} from 'lucide-react';
 
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {ToggleButton} from '@astryxdesign/core/ToggleButton';
+
+const THEME = {
+  '--sky': 'light-dark(#EEF1F8, #161A26)',
+  '--walk': 'light-dark(#C9CEDA, #3A4154)',
+  '--glow': 'light-dark(#FFE7A8, #FFD97A)',
+  '--dark-glass': 'light-dark(#7E8799, #2A3040)',
+  '--shutter': 'light-dark(#A9B1C1, #454D61)',
+  '--shutter-line': 'light-dark(#8C95A8, #363D4F)',
+  '--mark': 'light-dark(#E2572B, #FF9D75)',
+  '--color-accent': 'light-dark(#26345C, #C9D6FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #141C36)',
+} as CSSProperties;
 
 // ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
+// FIXTURES
 // ---------------------------------------------------------------------------
 
-// THE quarantined brand literal (Fernway teal). White 13px/600 text on
-// #0F766E ≈ 5.9:1; #04201C dark text on #5EEAD4 ≈ 12.1:1. As a bare fill
-// vs surfaces: #0F766E on the white card ≈ 5.9:1; #5EEAD4 on the ~#1C1C1E
-// dark card ≈ 9.5:1 — both clear the ≥3:1 bar for meaningful fills
-// (active chips, match underline, badge, open dots).
-const BRAND_ACCENT = 'light-dark(#0F766E, #5EEAD4)';
-// Text over a BRAND_ACCENT fill (math above).
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #04201C)';
-// Brand-tinted wash behind the matched substring (the underline carries
-// the ≥3:1 signal; the wash is decorative reinforcement).
-const BRAND_TINT_14 = `color-mix(in srgb, ${BRAND_ACCENT} 14%, transparent)`;
-// List dim veil while the search takeover awaits typing — token-derived.
-const DIM_VEIL = 'color-mix(in srgb, var(--color-background-body) 62%, transparent)';
+type Dish = 'bowl' | 'cup' | 'wine' | 'taco' | 'cone' | 'fish' | 'book' | 'beer' | 'bread';
 
-// ---------------------------------------------------------------------------
-// MOTION CONSTANTS — one motion voice for the whole surface.
-// ---------------------------------------------------------------------------
-
-/** Overshoot ease for the icon→field morph and the badge pop. */
-const SPRING_EASE = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
-/** Decelerate ease for FLIP glides, chip staggers, and restores. */
-const SETTLE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-/** FLIP glide duration (ms) — cleanup timers ride this + a margin. */
-const FLIP_MS = 300;
-/** Ghost collapse duration (ms). */
-const GHOST_MS = 220;
-/** Per-index stagger step (ms) for the Cancel restore. */
-const RESTORE_STEP_MS = 36;
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, morph transitions,
-// keyframes (transform/opacity only), visually-hidden, reduced-motion
-// guard that removes every animation outright.
-// ---------------------------------------------------------------------------
-
-const SMF_CSS = `
-.smf-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.smf-btn:disabled { cursor: default; }
-.smf-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.smf-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-/* Icon→field morph — width/right on this one 40px navBar element is THE
-   sanctioned exception (header note): closed it sits exactly over the
-   search icon seat; open it expands leftward while ceding 64px to Cancel. */
-.smf-field {
-  transition: width 340ms ${SPRING_EASE}, right 340ms ${SPRING_EASE},
-    opacity 160ms ease;
-}
-.smf-row + .smf-row { border-top: 1px solid var(--color-border); }
-.smf-cancel {
-  transition: transform 260ms ${SETTLE_EASE}, opacity 180ms ease;
-}
-.smf-titleblock {
-  transition: transform 240ms ${SETTLE_EASE}, opacity 160ms ease;
-}
-.smf-dim { transition: opacity 220ms ease; }
-.smf-chipfill {
-  transition: background-color 200ms ease, color 200ms ease,
-    border-color 200ms ease;
-}
-@keyframes smf-chip-up {
-  from { transform: translateY(10px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.smf-chip-up { animation: smf-chip-up 260ms ${SETTLE_EASE} both; }
-@keyframes smf-ghost-collapse {
-  from { transform: scaleY(1); opacity: 1; }
-  to { transform: scaleY(0.5); opacity: 0; }
-}
-.smf-ghost {
-  animation: smf-ghost-collapse ${GHOST_MS}ms ease both;
-  transform-origin: top center;
-  pointer-events: none;
-}
-@keyframes smf-enter {
-  from { transform: translateY(-8px) scaleY(0.94); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.smf-enter {
-  animation: smf-enter 240ms ${SETTLE_EASE} both;
-  transform-origin: top center;
-}
-@keyframes smf-underline-draw {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-.smf-underline {
-  animation: smf-underline-draw 260ms ${SETTLE_EASE} both;
-  transform-origin: left center;
-}
-@keyframes smf-badge-pop {
-  0% { transform: scale(0.4); }
-  60% { transform: scale(1.2); }
-  100% { transform: scale(1); }
-}
-.smf-badge-pop { animation: smf-badge-pop 300ms ${SPRING_EASE} both; }
-@keyframes smf-empty-in {
-  from { transform: translateY(6px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.smf-empty-in { animation: smf-empty-in 240ms ease both; }
-@keyframes smf-toast-in {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.smf-toast-in { animation: smf-toast-in 200ms ${SETTLE_EASE} both; }
-@media (prefers-reduced-motion: reduce) {
-  .smf-field, .smf-cancel, .smf-titleblock, .smf-chipfill {
-    transition: opacity 160ms ease;
-  }
-  .smf-dim { transition: none; }
-  .smf-chip-up, .smf-ghost, .smf-enter, .smf-underline,
-  .smf-badge-pop, .smf-empty-in, .smf-toast-in {
-    animation: none;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  wrapDesktop: {background: 'var(--color-background-muted)'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline; hosts the morph.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    flexShrink: 0,
-    background:
-      'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navInner: {position: 'relative', height: '100%'},
-  navBase: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    gap: 0,
-  },
-  navBaseHidden: {transform: 'translateX(-10px)', opacity: 0, pointerEvents: 'none'},
-  brandSeat: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: BRAND_ACCENT,
-  },
-  navTitle: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  iconBtn: {
-    position: 'relative',
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  filterBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    borderRadius: 999,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // SEARCH TAKEOVER — absolute inside the navBar; field anchored right so
-  // it expands leftward out of the icon's seat.
-  searchLayer: {
-    position: 'absolute',
-    insetInline: 16,
-    top: 6,
-    height: 40,
-    zIndex: 2,
-    pointerEvents: 'none',
-  },
-  searchField: {
-    position: 'absolute',
-    top: 0,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInlineStart: 10,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    overflow: 'hidden',
-  },
-  searchGlyph: {color: 'var(--color-text-secondary)', display: 'inline-flex', flexShrink: 0},
-  searchInput: {
-    flex: 1,
-    minWidth: 0,
-    height: '100%',
-    border: 'none',
-    outline: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    fontSize: 16,
-    color: 'var(--color-text-primary)',
-  },
-  clearBtn: {
-    width: 40,
-    height: 40,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  cancelBtn: {
-    position: 'absolute',
-    right: -8,
-    top: -2,
-    height: 44,
-    paddingInline: 8,
-    display: 'flex',
-    alignItems: 'center',
-    fontSize: 16,
-    fontWeight: 500,
-    color: BRAND_ACCENT,
-    whiteSpace: 'nowrap',
-  },
-  cancelHidden: {transform: 'translateX(16px)', opacity: 0, pointerEvents: 'none'},
-  // FILTER BAR — 52px sticky at top:52 z19, same blur surface.
-  filterBar: {
-    position: 'sticky',
-    top: 52,
-    zIndex: 19,
-    minHeight: 52,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    background:
-      'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  chipBtn: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
-  chipPill: {
-    height: 36,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 12,
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  chipPillActive: {
-    background: BRAND_ACCENT,
-    borderColor: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-  },
-  // The results count NEVER ellipsizes; it is the aria-live announcement.
-  resultsCount: {
-    marginLeft: 'auto',
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  // RECENT CHIPS — appear while the takeover awaits typing; rides ABOVE
-  // the z5 dim veil so the chips stay tappable while the list dims.
-  recentRow: {
-    position: 'relative',
-    zIndex: 6,
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    padding: '12px 16px 4px',
-  },
-  recentLabel: {
-    width: '100%',
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column', position: 'relative'},
-  // LIST — inset-grouped card; position:relative so ghosts anchor to it.
-  listCard: {
-    margin: '12px 16px 24px',
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  row: {
-    height: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-  },
-  tile: {
-    width: 48,
-    height: 48,
-    flexShrink: 0,
-    borderRadius: 12,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-  },
-  rowText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2},
-  rowName: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 5,
-  },
-  openDot: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    background: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  closedDot: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    border: '1px solid var(--color-border-emphasized)',
-    flexShrink: 0,
-  },
-  matchSeg: {
-    position: 'relative',
-    background: BRAND_TINT_14,
-    borderRadius: 3,
-  },
-  matchUnderline: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: -2,
-    height: 2,
-    borderRadius: 1,
-    background: BRAND_ACCENT,
-  },
-  bookmarkBtn: {
-    width: 44,
-    height: 72,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-    marginInlineEnd: 4,
-  },
-  bookmarkOn: {color: BRAND_ACCENT},
-  ghostLayer: {position: 'absolute', insetInline: 0, top: 0},
-  ghostRow: {position: 'absolute', insetInline: 0},
-  // DIM VEIL — absolute inside main, over the list, under the chips row.
-  dimVeil: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 5,
-    background: DIM_VEIL,
-    opacity: 0,
-    pointerEvents: 'none',
-  },
-  dimVeilOn: {opacity: 1, pointerEvents: 'auto'},
-  // EMPTY STATE — shrug glyph + query echo.
-  emptyState: {
-    maxWidth: 280,
-    marginInline: 'auto',
-    paddingBlock: 48,
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 4,
-  },
-  emptyShrug: {
-    fontSize: 22,
-    color: 'var(--color-text-secondary)',
-    marginBottom: 8,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  emptyTitle: {fontSize: 17, fontWeight: 600, margin: 0},
-  emptyBody: {fontSize: 13, color: 'var(--color-text-secondary)', margin: 0},
-  // TOAST — the single polite live region on a sticky in-flow dock.
-  dockWrap: {
-    position: 'sticky',
-    bottom: 16,
-    zIndex: 30,
-    display: 'flex',
-    justifyContent: 'center',
-    paddingInline: 16,
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastDismiss: {
-    width: 44,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// ============= DATA =============
-// 14 venues; every count on screen derives from matchesVenue. Fixture
-// cross-checks live in the header JSDoc.
-// ---------------------------------------------------------------------------
-
-interface Venue {
+interface Place {
   id: string;
   name: string;
-  category: string;
+  kind: string;
+  dish: Dish;
   price: 1 | 2 | 3;
-  walkMin: number;
-  openNow: boolean;
-  hoursLabel: string; // 'Open until 11 PM' / 'Opens 5 PM'
-  rooftop: boolean;
-  hue: number;
-  mono: string;
+  walk: number;
+  hours: string;
+  isOpen: boolean;
+  isRoof?: boolean;
+  wall: string;
+  awning: string;
+  note: string;
 }
 
-const VENUES: Venue[] = [
-  {id: 'copper-fern', name: 'Copper Fern', category: 'Bistro', price: 2, walkMin: 6, openNow: true, hoursLabel: 'Open until 11 PM', rooftop: false, hue: 28, mono: 'CF'},
-  {id: 'tanuki', name: 'Tanuki Ramen Annex', category: 'Ramen bar', price: 1, walkMin: 9, openNow: true, hoursLabel: 'Open until 12 AM', rooftop: false, hue: 4, mono: 'TR'},
-  {id: 'juniper', name: 'Juniper Rooftop', category: 'Rooftop bar', price: 3, walkMin: 12, openNow: true, hoursLabel: 'Open until 1 AM', rooftop: true, hue: 152, mono: 'JR'},
-  {id: 'little-relay', name: 'Little Relay Espresso', category: 'Café', price: 1, walkMin: 3, openNow: true, hoursLabel: 'Open until 9 PM', rooftop: false, hue: 36, mono: 'LR'},
-  {id: 'meridian', name: 'Meridian Oyster Room', category: 'Seafood', price: 3, walkMin: 14, openNow: false, hoursLabel: 'Opens 5 PM', rooftop: false, hue: 208, mono: 'MO'},
-  {id: 'palomita', name: 'Palomita', category: 'Taqueria', price: 1, walkMin: 7, openNow: true, hoursLabel: 'Open until 10 PM', rooftop: false, hue: 330, mono: 'P'},
-  {id: 'brass-kite', name: 'The Brass Kite', category: 'Cocktail lounge', price: 2, walkMin: 10, openNow: false, hoursLabel: 'Opens 6 PM', rooftop: false, hue: 264, mono: 'BK'},
-  {id: 'solstice', name: 'Solstice Terrace', category: 'Rooftop café', price: 2, walkMin: 11, openNow: true, hoursLabel: 'Open until 10 PM', rooftop: true, hue: 88, mono: 'ST'},
-  {id: 'wren-wheel', name: 'Wren & Wheel', category: 'Gastropub', price: 2, walkMin: 8, openNow: true, hoursLabel: 'Open until 11 PM', rooftop: false, hue: 196, mono: 'WW'},
-  {id: 'cardamom', name: 'Cardamom House', category: 'Indian', price: 2, walkMin: 15, openNow: false, hoursLabel: 'Opens 5:30 PM', rooftop: false, hue: 52, mono: 'CH'},
-  {id: 'night-heron', name: 'Night Heron', category: 'Wine bar', price: 2, walkMin: 13, openNow: true, hoursLabel: 'Open until 12 AM', rooftop: false, hue: 288, mono: 'NH'},
-  {id: 'marigold', name: 'Marigold Diner', category: 'Diner', price: 1, walkMin: 4, openNow: true, hoursLabel: 'Open 24 hours', rooftop: false, hue: 44, mono: 'MD'},
-  {id: 'anemone', name: 'Anemone', category: 'Tasting menu', price: 3, walkMin: 16, openNow: false, hoursLabel: 'Opens 6 PM', rooftop: false, hue: 316, mono: 'A'},
-  {id: 'skylark', name: 'Skylark Deck', category: 'Rooftop grill', price: 2, walkMin: 18, openNow: true, hoursLabel: 'Open until 11 PM', rooftop: true, hue: 176, mono: 'SD'},
+const PLACES: Place[] = [
+  {id: 'kaze', name: 'Kaze Ramen', kind: 'Ramen', dish: 'bowl', price: 2, walk: 4, hours: 'Open until 11', isOpen: true, wall: '#B8433A', awning: '#F3EBDD', note: 'Counter seats go quickly. The spicy miso is the one.'},
+  {id: 'loft', name: 'The Glass Loft', kind: 'Rooftop bar', dish: 'wine', price: 3, walk: 7, hours: 'Open until 1', isOpen: true, isRoof: true, wall: '#4B5FA8', awning: '#F0C24B', note: 'Take the lift on the left. Bring a layer.'},
+  {id: 'pico', name: 'Pico Verde', kind: 'Tacos', dish: 'taco', price: 1, walk: 3, hours: 'Open until 12', isOpen: true, wall: '#2F7D5B', awning: '#F6D9C8', note: 'Order at the window, eat at the curb.'},
+  {id: 'fathom', name: 'Fathom', kind: 'Seafood', dish: 'fish', price: 3, walk: 11, hours: 'Open until 10', isOpen: true, wall: '#1F6E8C', awning: '#F3EBDD', note: 'The kitchen closes twenty minutes before the doors do.'},
+  {id: 'noon', name: 'Noon Espresso', kind: 'Espresso', dish: 'cup', price: 1, walk: 2, hours: 'Opens at 7', isOpen: false, wall: '#8A5A3C', awning: '#F3EBDD', note: 'Tiny, loud and very good at one thing.'},
+  {id: 'vesper', name: 'Vesper', kind: 'Wine bar', dish: 'wine', price: 2, walk: 6, hours: 'Open until 12', isOpen: true, wall: '#6E2F4E', awning: '#E9B8A0', note: 'Ask for whatever is open behind the bar.'},
+  {id: 'scoop', name: 'Little Scoop', kind: 'Ice cream', dish: 'cone', price: 1, walk: 5, hours: 'Open until 11', isOpen: true, wall: '#D97A92', awning: '#FFF4EA', note: 'Black sesame is back for the month.'},
+  {id: 'marlow', name: 'Marlow Books', kind: 'Late bookshop', dish: 'book', price: 1, walk: 8, hours: 'Open until 10', isOpen: true, wall: '#3C5A48', awning: '#D8B25A', note: 'There’s a reading chair on the mezzanine.'},
+  {id: 'terra', name: 'Terrace Nine', kind: 'Rooftop grill', dish: 'fish', price: 3, walk: 13, hours: 'Open until 12', isOpen: true, isRoof: true, wall: '#C26A35', awning: '#2F3E63', note: 'Book the west rail for the last of the light.'},
+  {id: 'hopyard', name: 'Hopyard', kind: 'Taproom', dish: 'beer', price: 2, walk: 9, hours: 'Open until 1', isOpen: true, wall: '#50617A', awning: '#E0A63A', note: 'Twelve taps, and a dog most evenings.'},
+  {id: 'orla', name: 'Orla Bakery', kind: 'Bakery', dish: 'bread', price: 1, walk: 6, hours: 'Opens at 6', isOpen: false, wall: '#C79A4B', awning: '#7A3B2A', note: 'Go before nine for the cardamom knots.'},
+  {id: 'ondo', name: 'Ondo', kind: 'Rooftop noodles', dish: 'bowl', price: 2, walk: 10, hours: 'Open until 11', isOpen: true, isRoof: true, wall: '#7750A0', awning: '#F6D9C8', note: 'Heaters on, blankets in the basket.'},
+  {id: 'dockers', name: 'Dockers', kind: 'Oyster bar', dish: 'fish', price: 3, walk: 14, hours: 'Opens at 4', isOpen: false, wall: '#41606B', awning: '#E9E2CF', note: 'Half price before six.'},
+  {id: 'brass', name: 'Brass Owl', kind: 'Listening bar', dish: 'beer', price: 2, walk: 12, hours: 'Open until 2', isOpen: true, wall: '#2E2A4A', awning: '#C9723D', note: 'They play whole records. Keep it to a murmur.'},
 ];
 
-const VENUE_BY_ID: Record<string, Venue> = Object.fromEntries(
-  VENUES.map(venue => [venue.id, venue]),
-);
-const ALL_IDS = VENUES.map(venue => venue.id);
-const TOTAL_VENUES = VENUES.length; // 14
+type FilterId = 'open' | 'cheap' | 'roof' | 'saved';
+const FILTERS: {id: FilterId; label: string}[] = [
+  {id: 'open', label: 'Open now'},
+  {id: 'cheap', label: '$ only'},
+  {id: 'roof', label: 'Rooftops'},
+  {id: 'saved', label: 'Saved'},
+];
+const RECENT = ['ramen', 'rooftop', 'wine', 'espresso'];
 
-const RECENT_SEARCHES = ['ramen', 'rooftop', 'espresso', 'wine bar'];
-
-const PRICE_LABELS: Record<number, string> = {1: '$', 2: '$$', 3: '$$$'};
-
-interface FilterState {
-  openNow: boolean;
-  budget: boolean; // ≤ $$
-  rooftop: boolean;
+function matches(place: Place, query: string, filters: FilterId[], saved: string[]): boolean {
+  const text = query.trim().toLowerCase();
+  if (text !== '' && !`${place.name} ${place.kind}`.toLowerCase().includes(text)) return false;
+  if (filters.includes('open') && !place.isOpen) return false;
+  if (filters.includes('cheap') && place.price > 1) return false;
+  if (filters.includes('roof') && !place.isRoof) return false;
+  return !filters.includes('saved') || saved.includes(place.id);
 }
 
-const NO_FILTERS: FilterState = {openNow: false, budget: false, rooftop: false};
+const focus = {
+  outlineWidth: {default: 0, ':focus-visible': '2px'},
+  outlineStyle: 'solid',
+  outlineColor: 'var(--color-accent)',
+  outlineOffset: '2px',
+} as const;
+const rise = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(12px)'},
+  to: {opacity: 1, transform: 'none'},
+});
 
-/** THE predicate — every visible count and row derives from this. */
-function matchesVenue(venue: Venue, query: string, filters: FilterState): boolean {
-  const q = query.trim().toLowerCase();
-  const textHit =
-    q === '' ||
-    venue.name.toLowerCase().includes(q) ||
-    venue.category.toLowerCase().includes(q);
-  if (!textHit) {
-    return false;
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', WebkitFontSmoothing: 'antialiased'},
+  phone: {position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border), var(--shadow-high)'}},
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', scrollbarWidth: 'none'},
+  list: {margin: 0, padding: 0, listStyleType: 'none'},
+  title: {margin: 0, fontSize: '17px', lineHeight: '23px', fontWeight: 600},
+  sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  press: {appearance: 'none', margin: 0, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', ...focus},
+  sheet: {display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '8px'},
+  sheetHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', minHeight: '44px'},
+  toastDock: {position: 'absolute', insetInline: '12px', bottom: '20px', zIndex: 30, pointerEvents: 'none'},
+  toast: {display: 'flex', alignItems: 'center', minHeight: '52px', paddingInlineStart: '18px', paddingInlineEnd: '4px', borderRadius: '18px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', pointerEvents: 'auto', animationName: {default: rise, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '220ms'},
+  toastText: {flexGrow: 1, minWidth: 0, paddingBlock: '10px', paddingInlineEnd: '10px', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
+  toastButton: {height: '44px', paddingInline: '16px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': '2px'}, outlineStyle: 'solid', outlineColor: 'currentColor', outlineOffset: '-4px'},
+  bar: {position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0, height: '68px', paddingInline: '16px'},
+  brand: {position: 'absolute', insetInlineStart: '16px', transitionProperty: 'opacity, transform', transitionDuration: '180ms'},
+  brandGone: {opacity: 0, transform: 'translateX(-16px)', pointerEvents: 'none'},
+  field: {position: 'relative', marginInlineStart: 'auto', display: 'flex', alignItems: 'center', height: '48px', width: '48px', borderRadius: '24px', overflow: 'hidden', backgroundColor: 'var(--color-background-muted)', transitionProperty: 'width', transitionDuration: {default: '320ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 1.25, 0.5, 1)', outlineWidth: {default: 0, ':focus-within': '2px'}, outlineStyle: 'solid', outlineColor: 'var(--color-accent)'},
+  fieldOpen: {width: '100%'},
+  glass: {display: 'grid', placeItems: 'center', flexShrink: 0, width: '48px', height: '48px', outlineWidth: 0},
+  input: {flexGrow: 1, minWidth: 0, height: '48px', padding: 0, borderWidth: 0, outlineWidth: 0, outlineStyle: 'none', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: '17px'},
+  chips: {display: 'flex', gap: '8px', flexShrink: 0, overflowX: 'auto', paddingInline: '16px', paddingBottom: '14px', scrollbarWidth: 'none'},
+  street: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', rowGap: '22px', paddingBottom: '28px'},
+  shop: {position: 'relative'},
+  open: {display: 'block', width: '100%'},
+  art: {display: 'block', width: '100%', height: 'auto', backgroundColor: 'var(--sky)'},
+  shopText: {display: 'block', paddingInlineStart: '16px', paddingInlineEnd: '10px', paddingTop: '10px'},
+  mark: {backgroundColor: 'transparent', color: 'inherit', textDecorationLine: 'underline', textDecorationColor: 'var(--mark)', textDecorationThickness: '3px', textUnderlineOffset: '4px'},
+  keep: {position: 'absolute', top: '4px', insetInlineEnd: '4px', display: 'grid', placeItems: 'center', width: '44px', height: '44px', borderRadius: '50%', color: 'var(--color-text-primary)'},
+  none: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', paddingInline: '32px', paddingTop: '20px', textAlign: 'center'},
+  detailArt: {display: 'block', width: '100%', height: 'auto', borderRadius: '22px', backgroundColor: 'var(--sky)'},
+  facts: {display: 'flex', gap: '28px'},
+  fact: {fontSize: '20px', lineHeight: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  say: {margin: 0, fontSize: '17px', lineHeight: '25px'},
+});
+
+// ---------------------------------------------------------------------------
+// SHOPFRONT
+// ---------------------------------------------------------------------------
+
+function DishArt({dish}: {dish: Dish}) {
+  const ink = '#3A2618';
+  switch (dish) {
+    case 'bowl':
+      return (
+        <g>
+          <path d="M-17 0h34a17 15 0 0 1-34 0Z" fill="#C8412F" />
+          <path d="M-13 0c3-7 7-7 9 0 3-7 7-7 9 0 2-5 5-6 8 0" fill="none" stroke="#E3A33B" strokeWidth="3.5" />
+          <path d="M4-3 17-18M9-2 21-15" stroke={ink} strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
+    case 'cup':
+      return (
+        <g>
+          <path d="M-13-6h22v9a10 10 0 0 1-10 10h-2A10 10 0 0 1-13 3Z" fill="#FFFFFF" stroke={ink} strokeWidth="2.5" />
+          <path d="M9-3c8-2 8 9 0 7M-6-18c-3 4 3 4 0 8M3-18c-3 4 3 4 0 8" fill="none" stroke={ink} strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
+    case 'wine':
+      return (
+        <g fill="none" stroke={ink} strokeWidth="2.5" strokeLinecap="round">
+          <path d="M-9-5h18c0 8-4 12-9 12s-9-4-9-12Z" fill="#8E1F3D" stroke="none" />
+          <path d="M-8-17h16c4 14 1 24-8 24s-12-10-8-24ZM0 7v10M-7 17H7" />
+        </g>
+      );
+    case 'taco':
+      return (
+        <g>
+          <path d="M-18 8c-1-13 8-20 18-20S19-5 18 8Z" fill="#5FA548" />
+          <circle cx="-6" cy="-9" r="4" fill="#C8412F" />
+          <circle cx="7" cy="-9" r="4" fill="#C8412F" />
+          <path d="M-18 11c0-12 8-17 18-17s18 5 18 17Z" fill="#E9B44C" />
+        </g>
+      );
+    case 'cone':
+      return (
+        <g>
+          <path d="M-9-1H9L0 18Z" fill="#D39A52" />
+          <circle cx="0" cy="-6" r="11" fill="#FFFFFF" />
+          <circle cx="0" cy="-6" r="11" fill="#D97A92" opacity="0.7" />
+          <circle cx="2" cy="-18" r="3.5" fill="#C8412F" />
+        </g>
+      );
+    case 'fish':
+      return (
+        <g>
+          <path d="M-19 0C-10-13 6-13 12-2l8-7V9l-8-7C6 13-10 13-19 0Z" fill="#3E86A8" />
+          <circle cx="-9" cy="-2" r="2.2" fill="#FFFFFF" />
+          <path d="M-2-5c3 3 3 7 0 10M4-4c2 3 2 5 0 8" fill="none" stroke="#FFFFFF" strokeWidth="1.8" />
+        </g>
+      );
+    case 'book':
+      return (
+        <g>
+          <path d="M-16-14h9v28h-9Z" fill="#C8412F" />
+          <path d="M-5-10h8v24h-8Z" fill="#2F6E9E" />
+          <path d="M6-13l9 3-7 25-8-3Z" fill="#E3A33B" />
+        </g>
+      );
+    case 'beer':
+      return (
+        <g>
+          <path d="M-11-8H7v23h-18Z" fill="#E3A33B" />
+          <path d="M7-3c10-2 10 13 0 11" fill="none" stroke={ink} strokeWidth="3" />
+          <path d="M-13-8c-2-7 5-9 8-6 2-5 9-4 9 0 5-1 7 4 4 7Z" fill="#FFFFFF" />
+        </g>
+      );
+    default:
+      return (
+        <g>
+          <path d="M-18 8c-3-14 6-20 18-20S21-6 18 8c-1 4-35 4-36 0Z" fill="#C98341" />
+          <path d="M-8-8l5 8M1-10l5 8M10-8l3 6" stroke="#FFE7B8" strokeWidth="3" strokeLinecap="round" />
+        </g>
+      );
   }
-  if (filters.openNow && !venue.openNow) {
-    return false;
-  }
-  if (filters.budget && venue.price > 2) {
-    return false;
-  }
-  if (filters.rooftop && !venue.rooftop) {
-    return false;
-  }
-  return true;
 }
 
-function targetIdsFor(query: string, filters: FilterState): string[] {
-  return VENUES.filter(venue => matchesVenue(venue, query, filters)).map(
-    venue => venue.id,
+function Shopfront({place}: {place: Place}) {
+  const lights = [32, 50, 68, 87, 105, 124, 141];
+  return (
+    <svg viewBox="0 0 195 158" aria-hidden {...stylex.props(styles.art)}>
+      {place.isRoof ? (
+        <g>
+          <path d="M24 46V16M149 46V16" stroke="var(--color-text-secondary)" strokeWidth="2.5" />
+          <path d="M24 18q31.500 18 63 0q31.500 18 62 0" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.5" />
+          {lights.map((x, i) => (
+            <circle key={x} cx={x} cy={[22, 28, 24, 20, 27, 27, 21][i]} r="3.2" fill="#FFC23D" />
+          ))}
+          <path d="M60 40h30M75 40V28M58 30q17-13 34 0Z" stroke={place.awning} fill={place.awning} strokeWidth="2.5" />
+        </g>
+      ) : null}
+      <path d="M12 44h171v104H12Z" fill={place.wall} />
+      <path d="M8 40h179v8H8Z" fill={place.wall} />
+      <path d="M8 40h179v8H8Z" fill="#000000" opacity="0.22" />
+      <path d="M24 78h96v58H24Z" fill={place.isOpen ? 'var(--glow)' : 'var(--shutter)'} />
+      <path d="M132 78h38v70h-38Z" fill={place.isOpen ? 'var(--glow)' : 'var(--dark-glass)'} />
+      {place.isOpen ? (
+        <g transform="translate(72 112)">
+          <DishArt dish={place.dish} />
+        </g>
+      ) : (
+        <path d="M24 88h96M24 97h96M24 106h96M24 115h96M24 124h96" stroke="var(--shutter-line)" strokeWidth="2.5" />
+      )}
+      <path d="M132 78h38v70h-38Z" fill="none" stroke="#000000" strokeOpacity="0.35" strokeWidth="4" />
+      <circle cx="163" cy="116" r="2.8" fill="#2A2320" />
+      <path d="M24 78h96v58H24Z" fill="none" stroke="#000000" strokeOpacity="0.28" strokeWidth="4" />
+      <g>
+        <path d="M18 60h159l6 20H12Z" fill={place.awning} />
+        {[0, 1, 2, 3].map(i => (
+          <path key={i} d={`M${33.5 + i * 39} 60h15l${3 - i} 20h-19Z`} fill={place.wall} opacity="0.78" />
+        ))}
+        <path d="M12 80a9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0 9.500 8 0 0 0 19 0Z" fill={place.awning} />
+      </g>
+      <path d="M0 148h195v10H0Z" fill="var(--walk)" />
+    </svg>
   );
 }
 
-// Art gradient from the venue's id-derived hue — white monogram on
-// 45%/26%-lightness stops ≈ 4.6:1+ in both schemes (poster art, not chrome).
-function artGradient(hue: number): string {
-  return `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`;
-}
-
-// ---------------------------------------------------------------------------
-// HOOKS
-// ---------------------------------------------------------------------------
-
-/** Container-width measurement (the demo stage never fires viewport MQs). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** prefers-reduced-motion, read once + change listener (contract). */
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(mq.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
-
-// ---------------------------------------------------------------------------
-// NAME HIGHLIGHT — match substring gets a tinted wash + a drawing underline.
-// ---------------------------------------------------------------------------
-
-function highlightName(
-  name: string,
-  query: string,
-  reducedMotion: boolean,
-): ReactNode {
-  const q = query.trim().toLowerCase();
-  if (q === '') {
-    return name;
-  }
-  const index = name.toLowerCase().indexOf(q);
-  if (index < 0) {
-    return name;
-  }
+function Marked({text, query}: {text: string; query: string}) {
+  const needle = query.trim().toLowerCase();
+  const at = needle === '' ? -1 : text.toLowerCase().indexOf(needle);
+  if (at === -1) return <>{text}</>;
   return (
     <>
-      {name.slice(0, index)}
-      <span style={styles.matchSeg}>
-        {name.slice(index, index + q.length)}
-        <span
-          aria-hidden="true"
-          // Keyed by query so the draw-on replays per keystroke.
-          key={q}
-          className={reducedMotion ? undefined : 'smf-underline'}
-          style={styles.matchUnderline}
-        />
-      </span>
-      {name.slice(index + q.length)}
+      {text.slice(0, at)}
+      <mark {...stylex.props(styles.mark)}>{text.slice(at, at + needle.length)}</mark>
+      {text.slice(at + needle.length)}
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
-// TEMPLATE
+// SCREEN
 // ---------------------------------------------------------------------------
-
-interface Ghost {
-  id: string;
-  top: number; // px, relative to the listCard
-}
-
-interface ToastState {
-  seq: number;
-  text: string;
-}
 
 export default function MobileSearchMorphFilterTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isDesktopStage = wrapWidth > 560;
-  const reducedMotion = useReducedMotion();
-  const reducedMotionRef = useRef(false);
-  reducedMotionRef.current = reducedMotion;
-
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [isSearching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
-  const [savedIds, setSavedIds] = useState<Set<string>>(
-    () => new Set(['copper-fern', 'night-heron']),
-  );
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [filters, setFilters] = useState<FilterId[]>([]);
+  const [saved, setSaved] = useState<string[]>(['vesper', 'scoop']);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const shops = useRef(new Map<string, HTMLLIElement>());
+  const spots = useRef(new Map<string, {x: number; y: number}>());
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+  useEffect(() => {
+    if (toast === null) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
-  // Re-flow state: rows currently in the DOM, collapsing ghosts, entering
-  // rows (with optional restore stagger), and a FLIP sequence key.
-  const [displayedIds, setDisplayedIds] = useState<string[]>(ALL_IDS);
-  const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
-  const [staggerEntering, setStaggerEntering] = useState(false);
-  const [flipSeq, setFlipSeq] = useState(0);
+  const shown = PLACES.filter(place => matches(place, query, filters, saved));
+  const order = shown.map(place => place.id).join();
+  const open = PLACES.find(place => place.id === openId);
 
-  const displayedRef = useRef<string[]>(ALL_IDS);
-  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const searchBtnRef = useRef<HTMLButtonElement | null>(null);
-  const prevTopsRef = useRef<Map<string, number>>(new Map());
-  const timersRef = useRef<number[]>([]);
-  const toastTimerRef = useRef<number | null>(null);
-  const toastSeqRef = useRef(0);
+  // Shops glide from where they stood to where they stand now; new arrivals fade up.
+  useLayoutEffect(() => {
+    const isStill = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const before = spots.current;
+    const now = new Map<string, {x: number; y: number}>();
+    shops.current.forEach((node, id) => {
+      const spot = {x: node.offsetLeft, y: node.offsetTop};
+      now.set(id, spot);
+      if (isStill || before.size === 0) return;
+      const last = before.get(id);
+      const timing = {duration: 380, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'};
+      if (!last) node.animate([{opacity: 0, transform: 'translateY(16px)'}, {opacity: 1, transform: 'none'}], timing);
+      else if (last.x !== spot.x || last.y !== spot.y) node.animate([{transform: `translate(${last.x - spot.x}px, ${last.y - spot.y}px)`}, {transform: 'none'}], timing);
+    });
+    spots.current = now;
+  }, [order]);
 
   useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      timers.forEach(id => window.clearTimeout(id));
-      if (toastTimerRef.current != null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-    };
-  }, []);
+    if (isSearching) input.current?.focus();
+  }, [isSearching]);
 
-  const pushTimer = useCallback((fn: () => void, ms: number) => {
-    const id = window.setTimeout(fn, ms);
-    timersRef.current.push(id);
-  }, []);
-
-  // ONE toast at a time; a new toast REPLACES the old (contract).
-  const showToast = useCallback((text: string) => {
-    toastSeqRef.current += 1;
-    setToast({seq: toastSeqRef.current, text});
-    if (toastTimerRef.current != null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 4000);
-  }, []);
-
-  /**
-   * THE RE-FLOW — FIRST: measure visual tops of every rendered row (rects,
-   * so interrupted glides hand off smoothly). LAST+INVERT+PLAY runs in the
-   * layout effect keyed by flipSeq. Leaving rows re-render as absolute
-   * ghosts collapsing in place; entering rows animate in (staggered on
-   * restore). Reduced motion: swap the arrays, no ghosts, no glides.
-   */
-  const applyChange = useCallback(
-    (nextQuery: string, nextFilters: FilterState, staggerRestore: boolean) => {
-      const target = targetIdsFor(nextQuery, nextFilters);
-      const current = displayedRef.current;
-      if (
-        target.length === current.length &&
-        target.every((id, index) => id === current[index])
-      ) {
-        return;
-      }
-      if (reducedMotionRef.current) {
-        displayedRef.current = target;
-        setDisplayedIds(target);
-        setGhosts([]);
-        setEnteringIds(new Set());
-        return;
-      }
-      const listEl = listRef.current;
-      const listTop = listEl?.getBoundingClientRect().top ?? 0;
-      const prevTops = new Map<string, number>();
-      const nextGhosts: Ghost[] = [];
-      const targetSet = new Set(target);
-      current.forEach(id => {
-        const el = rowRefs.current.get(id);
-        if (el == null) {
-          return;
-        }
-        const top = el.getBoundingClientRect().top - listTop;
-        if (targetSet.has(id)) {
-          prevTops.set(id, top);
-        } else {
-          nextGhosts.push({id, top});
-        }
-      });
-      const currentSet = new Set(current);
-      const entering = new Set(target.filter(id => !currentSet.has(id)));
-      prevTopsRef.current = prevTops;
-      displayedRef.current = target;
-      setDisplayedIds(target);
-      setGhosts(nextGhosts);
-      setEnteringIds(entering);
-      setStaggerEntering(staggerRestore);
-      setFlipSeq(seq => seq + 1);
-      pushTimer(() => setGhosts([]), GHOST_MS + 40);
-      pushTimer(() => setEnteringIds(new Set()), FLIP_MS + (staggerRestore ? target.length * RESTORE_STEP_MS : 0) + 80);
-    },
-    [pushTimer],
-  );
-
-  // FLIP: invert survivors from their measured tops, then release to
-  // identity on the settle bezier. Transforms only — layout already moved.
-  useLayoutEffect(() => {
-    if (flipSeq === 0) {
-      return;
-    }
-    const listEl = listRef.current;
-    if (listEl == null) {
-      return;
-    }
-    const listTop = listEl.getBoundingClientRect().top;
-    const moved: HTMLDivElement[] = [];
-    prevTopsRef.current.forEach((prevTop, id) => {
-      const el = rowRefs.current.get(id);
-      if (el == null) {
-        return;
-      }
-      el.style.transition = 'none';
-      el.style.transform = '';
-      const newTop = el.getBoundingClientRect().top - listTop;
-      const delta = prevTop - newTop;
-      if (Math.abs(delta) > 0.5) {
-        el.style.transform = `translateY(${delta}px)`;
-        moved.push(el);
-      }
-    });
-    if (moved.length > 0) {
-      // Force a style flush so the inverse transform paints before playing.
-      void listEl.offsetHeight;
-      moved.forEach(el => {
-        el.style.transition = `transform ${FLIP_MS}ms ${SETTLE_EASE}`;
-        el.style.transform = '';
-      });
-      pushTimer(() => {
-        moved.forEach(el => {
-          el.style.transition = '';
-        });
-      }, FLIP_MS + 40);
-    }
-    prevTopsRef.current = new Map();
-  }, [flipSeq, pushTimer]);
-
-  // --- Handlers -----------------------------------------------------------
-
-  const openSearch = useCallback(() => {
-    setSearchOpen(true);
-    // Focus after the morph starts; instant under reduced motion.
-    pushTimer(() => inputRef.current?.focus(), reducedMotionRef.current ? 0 : 120);
-  }, [pushTimer]);
-
-  const cancelSearch = useCallback(() => {
-    setSearchOpen(false);
-    if (query.trim() !== '') {
-      applyChange('', filters, true);
-    }
+  const toggleFilter = (id: FilterId) => setFilters(filters.includes(id) ? filters.filter(f => f !== id) : [...filters, id]);
+  const toggleSaved = (place: Place) => {
+    const before = saved;
+    const isSaved = saved.includes(place.id);
+    setSaved(isSaved ? saved.filter(id => id !== place.id) : [...saved, place.id]);
+    setToast({text: isSaved ? `${place.name} removed` : `${place.name} saved`, undo: () => setSaved(before)});
+  };
+  const closeSearch = () => {
+    setSearching(false);
     setQuery('');
-    searchBtnRef.current?.focus();
-  }, [applyChange, filters, query]);
-
-  const handleQueryChange = useCallback(
-    (value: string) => {
-      setQuery(value);
-      applyChange(value, filters, false);
-    },
-    [applyChange, filters],
-  );
-
-  const handleRecent = useCallback(
-    (term: string) => {
-      setQuery(term);
-      applyChange(term, filters, false);
-      inputRef.current?.focus();
-    },
-    [applyChange, filters],
-  );
-
-  const toggleFilter = useCallback(
-    (key: keyof FilterState) => {
-      const next = {...filters, [key]: !filters[key]};
-      setFilters(next);
-      applyChange(query, next, false);
-    },
-    [applyChange, filters, query],
-  );
-
-  const toggleSaved = useCallback(
-    (venue: Venue) => {
-      setSavedIds(prev => {
-        const next = new Set(prev);
-        if (next.has(venue.id)) {
-          next.delete(venue.id);
-          showToast(`Removed ${venue.name} from shortlist`);
-        } else {
-          next.add(venue.id);
-          showToast(`Saved ${venue.name} to shortlist`);
-        }
-        return next;
-      });
-    },
-    [showToast],
-  );
-
-  // --- Derived ------------------------------------------------------------
-
-  const activeFilterCount =
-    (filters.openNow ? 1 : 0) + (filters.budget ? 1 : 0) + (filters.rooftop ? 1 : 0);
-  const shownCount = displayedIds.length;
-  const dimActive = searchOpen && query.trim() === '';
-  const trimmedQuery = query.trim();
-
-  const filterChips: Array<{key: keyof FilterState; label: string}> = [
-    {key: 'openNow', label: 'Open now'},
-    {key: 'budget', label: '≤ $$'},
-    {key: 'rooftop', label: 'Rooftop'},
-  ];
-
-  const renderRowContent = (venue: Venue, withHighlight: boolean) => (
-    <>
-      <span aria-hidden="true" style={{...styles.tile, background: artGradient(venue.hue)}}>
-        {venue.mono}
-      </span>
-      <span style={styles.rowText}>
-        <span style={styles.rowName}>
-          {withHighlight
-            ? highlightName(venue.name, trimmedQuery, reducedMotion)
-            : venue.name}
-        </span>
-        <span style={styles.rowMeta}>
-          <span
-            aria-hidden="true"
-            style={venue.openNow ? styles.openDot : styles.closedDot}
-          />
-          {venue.category} · {PRICE_LABELS[venue.price]} · {venue.walkMin} min ·{' '}
-          {venue.hoursLabel}
-        </span>
-      </span>
-    </>
-  );
+  };
 
   return (
-    <div
-      ref={wrapRef}
-      style={isDesktopStage ? {...styles.wrap, ...styles.wrapDesktop} : styles.wrap}>
-      <style>{SMF_CSS}</style>
-      <div
-        style={
-          isDesktopStage ? {...styles.shell, ...styles.shellDesktop} : styles.shell
-        }>
-        <h1 className="smf-vh">Fernway — search morph and filter places list</h1>
-
-        {/* NAV BAR — base row crossfades with the search takeover. */}
-        <header style={styles.navBar}>
-          <div style={styles.navInner}>
-            <div
-              className="smf-titleblock"
-              style={
-                searchOpen
-                  ? {...styles.navBase, ...styles.navBaseHidden}
-                  : styles.navBase
-              }
-              aria-hidden={searchOpen}>
-              <span aria-hidden="true" style={styles.brandSeat}>
-                <Icon icon={CompassIcon} size="md" />
-              </span>
-              <p style={styles.navTitle}>Fernway</p>
-              <button
-                type="button"
-                className="smf-btn smf-focusable"
-                style={styles.iconBtn}
-                aria-label={
-                  activeFilterCount > 0
-                    ? `Filters, ${activeFilterCount} active`
-                    : 'Filters'
-                }
-                onClick={() => {
-                  // Scroll target: the sticky filter bar is always visible;
-                  // announce state instead of navigating.
-                  showToast(
-                    activeFilterCount > 0
-                      ? `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} active · ${shownCount} of ${TOTAL_VENUES} places`
-                      : 'No filters active',
-                  );
-                }}
-                tabIndex={searchOpen ? -1 : 0}>
-                <Icon icon={SlidersHorizontalIcon} size="sm" />
-                {activeFilterCount > 0 ? (
-                  <span
-                    key={activeFilterCount}
-                    className={reducedMotion ? undefined : 'smf-badge-pop'}
-                    style={styles.filterBadge}
-                    aria-hidden="true">
-                    {activeFilterCount}
-                  </span>
-                ) : null}
-              </button>
-              <button
-                ref={searchBtnRef}
-                type="button"
-                className="smf-btn smf-focusable"
-                style={styles.iconBtn}
-                aria-label="Search places"
-                aria-expanded={searchOpen}
-                onClick={openSearch}
-                tabIndex={searchOpen ? -1 : 0}>
-                <Icon icon={SearchIcon} size="sm" />
-              </button>
-            </div>
-
-            {/* SEARCH TAKEOVER — field expands right-anchored out of the
-                icon seat; Cancel slides in. Width is the sanctioned
-                exception (header note). */}
-            <div style={styles.searchLayer}>
-              <div
-                className="smf-field"
-                style={{
-                  ...styles.searchField,
-                  // Closed: a 44px square sitting over the search icon seat.
-                  // Open: expands leftward, ceding 64px to Cancel.
-                  width: searchOpen ? 'calc(100% - 64px)' : 44,
-                  right: searchOpen ? 64 : 0,
-                  opacity: searchOpen ? 1 : 0,
-                  pointerEvents: searchOpen ? 'auto' : 'none',
-                }}>
-                <span style={styles.searchGlyph} aria-hidden="true">
-                  <Icon icon={SearchIcon} size="sm" />
-                </span>
-                <input
-                  ref={inputRef}
-                  className="smf-focusable"
-                  style={styles.searchInput}
-                  type="text"
-                  value={query}
-                  placeholder="Search places"
-                  aria-label="Search places"
-                  onChange={event => handleQueryChange(event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Escape') {
-                      cancelSearch();
-                    }
-                  }}
-                  tabIndex={searchOpen ? 0 : -1}
-                />
-                {query !== '' ? (
-                  <button
-                    type="button"
-                    className="smf-btn smf-focusable"
-                    style={styles.clearBtn}
-                    aria-label="Clear search"
-                    onClick={() => handleQueryChange('')}>
-                    <Icon icon={XIcon} size="sm" />
-                  </button>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className="smf-btn smf-focusable smf-cancel"
-                style={
-                  searchOpen
-                    ? // pointer-events is INHERITED — the layer is none, so
-                      // the visible Cancel must re-opt-in explicitly.
-                      {...styles.cancelBtn, pointerEvents: 'auto'}
-                    : {...styles.cancelBtn, ...styles.cancelHidden}
-                }
-                onClick={cancelSearch}
-                tabIndex={searchOpen ? 0 : -1}
-                aria-hidden={!searchOpen}>
-                Cancel
-              </button>
-            </div>
+    <div {...stylex.props(styles.page)} style={THEME}>
+      <main {...stylex.props(styles.phone)}>
+        <header {...stylex.props(styles.bar)}>
+          <div {...stylex.props(styles.brand, isSearching && styles.brandGone)}>
+            <Heading level={1} style={{fontSize: 28, letterSpacing: '-0.025em'}}>Near you tonight</Heading>
+          </div>
+          <div {...stylex.props(styles.field, isSearching && styles.fieldOpen)}>
+            <button type="button" aria-label="Search places" aria-expanded={isSearching} {...stylex.props(styles.press, styles.glass)} onClick={() => (isSearching ? input.current?.focus() : setSearching(true))}>
+              <Icon icon={SearchIcon} size="md" />
+            </button>
+            {isSearching ? (
+              <>
+                <input ref={input} aria-label="Search by name or kind" placeholder="Ramen, rooftop, wine" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => event.key === 'Escape' && closeSearch()} {...stylex.props(styles.input)} />
+                <button type="button" aria-label="Close search" {...stylex.props(styles.press, styles.glass)} onClick={closeSearch}>
+                  <Icon icon={XIcon} size="md" />
+                </button>
+              </>
+            ) : null}
           </div>
         </header>
 
-        {/* FILTER BAR — chips re-run the same FLIP re-flow. */}
-        <div style={styles.filterBar}>
-          {filterChips.map(chip => {
-            const active = filters[chip.key];
-            return (
-              <button
-                key={chip.key}
-                type="button"
-                className="smf-btn smf-focusable"
-                style={styles.chipBtn}
-                aria-pressed={active}
-                onClick={() => toggleFilter(chip.key)}>
-                <span
-                  className="smf-chipfill"
-                  style={
-                    active
-                      ? {...styles.chipPill, ...styles.chipPillActive}
-                      : styles.chipPill
-                  }>
-                  {chip.label}
-                </span>
-              </button>
-            );
-          })}
-          <span style={styles.resultsCount} aria-live="polite">
-            {shownCount} of {TOTAL_VENUES} places
-          </span>
+        <div {...stylex.props(styles.chips)}>
+          {isSearching && query === ''
+            ? RECENT.map(word => <Button key={word} label={word} variant="secondary" style={{height: 44, flexShrink: 0}} onClick={() => setQuery(word)} />)
+            : FILTERS.map(filter => (
+                <ToggleButton key={filter.id} label={filter.label} isPressed={filters.includes(filter.id)} onPressedChange={() => toggleFilter(filter.id)} style={{height: 44, flexShrink: 0, ...(filters.includes(filter.id) ? {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'} : {backgroundColor: 'var(--color-background-muted)'})}} />
+              ))}
         </div>
 
-        <main style={styles.main}>
-          {/* RECENT CHIPS — stagger up while the takeover awaits typing. */}
-          {dimActive ? (
-            <div style={styles.recentRow}>
-              <span style={styles.recentLabel}>Recent</span>
-              {RECENT_SEARCHES.map((term, index) => (
-                <button
-                  key={term}
-                  type="button"
-                  className={
-                    reducedMotion
-                      ? 'smf-btn smf-focusable'
-                      : 'smf-btn smf-focusable smf-chip-up'
-                  }
-                  style={{
-                    ...styles.chipBtn,
-                    animationDelay: reducedMotion ? undefined : `${index * 50}ms`,
-                  }}
-                  onClick={() => handleRecent(term)}>
-                  <span className="smf-chipfill" style={styles.chipPill}>
-                    {term}
+        <div {...stylex.props(styles.scroll)}>
+          <span role="status" style={{position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)'}}>
+            {shown.length} places
+          </span>
+          {shown.length === 0 ? (
+            <div {...stylex.props(styles.none)}>
+              <span style={{width: 195}}>
+                <Shopfront place={{...PLACES[4], wall: '#6B7488', awning: '#D5DAE4'}} />
+              </span>
+              <Heading level={2}>{query.trim() === '' ? 'Nothing fits all of that' : `Nothing called “${query.trim()}” nearby`}</Heading>
+              <Button
+                label="Show everything"
+                variant="primary"
+                style={{height: 48}}
+                onClick={() => {
+                  setFilters([]);
+                  setQuery('');
+                }}
+              />
+            </div>
+          ) : null}
+          <ul {...stylex.props(styles.list, styles.street)}>
+            {shown.map(place => (
+              <li
+                key={place.id}
+                ref={node => {
+                  if (node) shops.current.set(place.id, node);
+                  else shops.current.delete(place.id);
+                }}
+                {...stylex.props(styles.shop)}>
+                <button type="button" {...stylex.props(styles.press, styles.open)} onClick={() => setOpenId(place.id)}>
+                  <Shopfront place={place} />
+                  <span {...stylex.props(styles.shopText)}>
+                    <span {...stylex.props(styles.title)}>
+                      <Marked text={place.name} query={query} />
+                    </span>
+                    <p {...stylex.props(styles.sub)}>
+                      <Marked text={place.kind} query={query} />, {'$'.repeat(place.price)}
+                    </p>
+                    <p {...stylex.props(styles.sub)}>{place.hours}</p>
                   </span>
                 </button>
-              ))}
-            </div>
-          ) : null}
+                <button type="button" aria-pressed={saved.includes(place.id)} aria-label={`Save ${place.name}`} {...stylex.props(styles.press, styles.keep)} onClick={() => toggleSaved(place)}>
+                  <BookmarkIcon size={22} fill={saved.includes(place.id) ? 'currentColor' : 'none'} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
 
-          {/* LIST — FLIP rows + absolute collapsing ghosts. */}
-          {shownCount > 0 ? (
-            <div ref={listRef} style={styles.listCard}>
-              {displayedIds.map((id, index) => {
-                const venue = VENUE_BY_ID[id];
-                const entering = enteringIds.has(id);
-                const saved = savedIds.has(id);
-                return (
-                  <div
-                    key={id}
-                    ref={el => {
-                      if (el == null) {
-                        rowRefs.current.delete(id);
-                      } else {
-                        rowRefs.current.set(id, el);
-                      }
-                    }}
-                    className={
-                      entering && !reducedMotion ? 'smf-row smf-enter' : 'smf-row'
-                    }
-                    style={{
-                      ...styles.row,
-                      animationDelay:
-                        entering && !reducedMotion && staggerEntering
-                          ? `${index * RESTORE_STEP_MS}ms`
-                          : undefined,
-                    }}>
-                    {renderRowContent(venue, true)}
-                    <button
-                      type="button"
-                      className="smf-btn smf-focusable"
-                      style={
-                        saved
-                          ? {...styles.bookmarkBtn, ...styles.bookmarkOn}
-                          : styles.bookmarkBtn
-                      }
-                      aria-pressed={saved}
-                      aria-label={
-                        saved
-                          ? `Remove ${venue.name} from shortlist`
-                          : `Save ${venue.name} to shortlist`
-                      }
-                      onClick={() => toggleSaved(venue)}>
-                      <Icon icon={saved ? BookmarkCheckIcon : BookmarkIcon} size="sm" />
-                    </button>
-                  </div>
-                );
-              })}
-
-              {/* GHOSTS — leaving rows collapse in place, out of flow. */}
-              {ghosts.length > 0 ? (
-                <div style={styles.ghostLayer} aria-hidden="true">
-                  {ghosts.map(ghost => {
-                    const venue = VENUE_BY_ID[ghost.id];
-                    return (
-                      <div
-                        key={`ghost-${ghost.id}`}
-                        className="smf-ghost"
-                        style={{...styles.ghostRow, top: ghost.top}}>
-                        <div style={styles.row}>{renderRowContent(venue, false)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div key={toast.text} {...stylex.props(styles.toast)}>
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? (
+                <button
+                  type="button"
+                  {...stylex.props(styles.toastButton)}
+                  onClick={() => {
+                    toast.undo?.();
+                    setToast(null);
+                  }}>
+                  Undo
+                </button>
               ) : null}
-            </div>
-          ) : (
-            <div
-              className={reducedMotion ? undefined : 'smf-empty-in'}
-              style={styles.emptyState}>
-              <span aria-hidden="true" style={styles.emptyShrug}>
-                {'¯\\_(ツ)_/¯'}
-              </span>
-              <p style={styles.emptyTitle}>
-                No places for &ldquo;{trimmedQuery === '' ? '—' : trimmedQuery}&rdquo;
-              </p>
-              <p style={styles.emptyBody}>
-                Try a shorter search or clear a filter.
-              </p>
-            </div>
-          )}
-
-          {/* DIM VEIL — suggests the keyboard while awaiting typing; a tap
-              cancels (the Cancel button is the labeled path). */}
-          <div
-            className="smf-dim"
-            style={
-              dimActive ? {...styles.dimVeil, ...styles.dimVeilOn} : styles.dimVeil
-            }
-            onClick={dimActive ? cancelSearch : undefined}
-            aria-hidden="true"
-          />
-        </main>
-
-        {/* TOAST DOCK — the single polite live region. */}
-        <div style={styles.dockWrap} aria-live="polite">
-          {toast != null ? (
-            <div
-              key={toast.seq}
-              className={reducedMotion ? undefined : 'smf-toast-in'}
-              style={styles.toast}>
-              <span style={styles.toastText}>{toast.text}</span>
-              <button
-                type="button"
-                className="smf-btn smf-focusable"
-                style={styles.toastDismiss}
-                aria-label="Dismiss notification"
-                onClick={() => setToast(null)}>
-                <Icon icon={XIcon} size="sm" />
-              </button>
             </div>
           ) : null}
         </div>
-      </div>
+
+        <BottomSheet label={open?.name ?? 'Place'} isOpen={open !== undefined} onOpenChange={() => setOpenId(null)} height="hug" style={{maxWidth: 430}}>
+          {open ? (
+            <div {...stylex.props(styles.sheet)}>
+              <span {...stylex.props(styles.detailArt)} style={{overflow: 'hidden'}}>
+                <Shopfront place={open} />
+              </span>
+              <div {...stylex.props(styles.sheetHead)}>
+                <Heading level={2}>{open.name}</Heading>
+                <IconButton label={saved.includes(open.id) ? 'Saved' : 'Save'} variant="ghost" icon={<BookmarkIcon size={22} fill={saved.includes(open.id) ? 'currentColor' : 'none'} aria-hidden />} style={{width: 44, height: 44}} onClick={() => toggleSaved(open)} />
+              </div>
+              <div {...stylex.props(styles.facts)}>
+                <span {...stylex.props(styles.fact)}>{open.hours}</span>
+                <span {...stylex.props(styles.fact)}>{'$'.repeat(open.price)}</span>
+              </div>
+              <p {...stylex.props(styles.say)}>{open.note}</p>
+              <Button
+                label={`Walk there, ${open.walk} minutes`}
+                variant="primary"
+                style={{height: 50, fontSize: 17}}
+                onClick={() => {
+                  setOpenId(null);
+                  setToast({text: `Walking to ${open.name}`});
+                }}
+              />
+            </div>
+          ) : null}
+        </BottomSheet>
+      </main>
     </div>
   );
 }
