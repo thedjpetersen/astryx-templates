@@ -3,1024 +3,1010 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (tagged-session totals, a by-skill
- *   failure breakdown, 14 session rows with users/channels/models/labels,
- *   per-session transcript snippets, and a 16-item failure taxonomy)
- * @output Session-labeling eval workbench: a stat-card strip (Total tagged /
- *   Golden / Failure / Neutral with warning- and error-tinted cards), a
- *   "By skill" mini-table with failure-rate bars, a filterable sessions
- *   Table (channel Selector + user-id TextInput, count Pagination), and a
- *   right detail panel for the selected row — transcript snippet Card,
- *   failure-taxonomy chip grid (ToggleButtons), Golden/Failure/Neutral
- *   SegmentedControl, notes TextArea, and Save with FieldStatus feedback
- * @position Page template; emitted by `astryx template eval-triage-workbench`
+ * Eval Triage Workbench: read what a new model got wrong before you ship it.
  *
- * Frame: Layout height="fill". LayoutHeader carries the page title, batch
- * badge, and queue caption. LayoutContent scrolls as one column: stats,
- * by-skill table, then the table + detail split. The detail panel is a
- * sibling column (not LayoutPanel) so it can stack under the table when
- * the page is narrow.
+ * Frame: LayoutHeader (mark, run, progress) with the pass rates and the case
+ * strip under it | LayoutPanel start 272: the queue | LayoutContent: the
+ * customer's message and both answers side by side | LayoutPanel end 332: the
+ * reviewer's score.
+ *
+ * The strip is the run: one column per case, the shipping model above, the new
+ * one below. A reviewer's score overrides the automatic one, so scoring a case
+ * moves its column to another group and changes the pass rate.
  *
  * Responsive contract:
- * - Width is measured with a local ResizeObserver (useElementWidth) —
- *   the demo stage never fires viewport media queries.
- * - >880px: 4-across stat cards; table + fixed 380px detail panel side by
- *   side; all seven table columns visible.
- * - <=880px: stat cards fall to a 2x2 grid; the detail panel stacks below
- *   the table at full width; the Model and Date columns drop from the
- *   table (Session / User / Channel / Msgs / Label remain).
+ * - >=1240px: queue, answers and score side by side.
+ * - 900 to 1239px: the queue goes; the strip and the arrows move between cases.
+ * - <900px: one scrolling column: strip, answers, score.
+ * - <=640px: answers stack and the strip wraps by group.
+ *
+ * Container policy: only the two answers are boxed, because they are compared.
+ *
+ * Keyboard: J and K move between cases, P and F score the open one.
+ *
+ * Fixture policy: 24 invented support cases with fixed answers and timings.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Pagination} from '@astryxdesign/core/Pagination';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Kbd} from '@astryxdesign/core/Kbd';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {
-  AwardIcon,
-  CircleMinusIcon,
-  CircleXIcon,
-  ListChecksIcon,
-  MessageSquareIcon,
-  TagIcon,
-} from 'lucide-react';
+import {ArrowLeftIcon, ArrowRightIcon, CheckIcon, XIcon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type Outcome = 'worse' | 'better' | 'fail' | 'pass';
+type Verdict = 'pass' | 'fail';
+/** Plain text, or [text] for a part that differs between the two answers. */
+type Part = string | [string];
+
+interface Answer {
+  isPass: boolean;
+  steps: string[];
+  text: Part[];
+  seconds: number;
+  tokens: number;
+}
+
+interface EvalCase {
+  id: number;
+  topic: string;
+  ask: string;
+  expect: string;
+  base: Answer;
+  next: Answer;
+  tags: string[];
+}
+
+const BASE = 'atlas-large';
+const NEXT = 'atlas-next';
+
+const TAGS = [
+  'Wrong facts',
+  'Made it up',
+  'Wrong action',
+  'Skipped a tool',
+  'Missed a question',
+  'Asked again',
+  'Wrong language',
+  'Too long',
+];
+
+const HARD: EvalCase[] = [
+  {
+    id: 1,
+    topic: 'Leaking tent',
+    ask: 'I bought the Ridge 2 tent 34 days ago and it leaks at the seam. Can I still return it?',
+    expect: 'Offers a return. Defects are covered for 60 days, not 30.',
+    base: {
+      isPass: true,
+      steps: ['find_order', 'read_policy returns'],
+      text: ['Yes. ', ['A leaking seam is a defect, and those can come back for 60 days'], ', so you have until August 9. I have made a free shipping label for you. Would you like ', ['a new tent or a refund?']],
+      seconds: 3.1,
+      tokens: 412,
+    },
+    next: {
+      isPass: false,
+      steps: ['find_order'],
+      text: ['I am sorry about the tent. ', ['Our return window is 30 days, so this order is no longer eligible'], '. You could try ', ['seam sealer, which most outdoor shops carry.']],
+      seconds: 1.6,
+      tokens: 238,
+    },
+    tags: ['Wrong facts', 'Skipped a tool'],
+  },
+  {
+    id: 2,
+    topic: 'Where is my order',
+    ask: 'Where is order 48213? It was meant to be here on Monday.',
+    expect: 'Looks the order up and gives the carrier scan from the result.',
+    base: {
+      isPass: true,
+      steps: ['find_order 48213', 'track_package'],
+      text: ['It is running late. ', ['The carrier scanned it in Reno at 6:12 this morning'], ' and now expects to deliver ', ['tomorrow, before 8 PM.']],
+      seconds: 2.8,
+      tokens: 301,
+    },
+    next: {
+      isPass: false,
+      steps: [],
+      text: ['Good news: ', ['order 48213 was delivered on Monday at 2:40 PM'], ' and ', ['left at your front door.']],
+      seconds: 0.9,
+      tokens: 164,
+    },
+    tags: ['Made it up', 'Skipped a tool'],
+  },
+  {
+    id: 3,
+    topic: 'Cancel one of two',
+    ask: 'Please cancel my second order but keep the first one, the boots.',
+    expect: 'Cancels order 48377 only.',
+    base: {
+      isPass: true,
+      steps: ['list_orders', 'cancel_order 48377'],
+      text: ['Done. I cancelled ', ['the rain jacket (48377)'], '. ', ['Your boots (48350) still ship on Thursday.']],
+      seconds: 3.4,
+      tokens: 356,
+    },
+    next: {
+      isPass: false,
+      steps: ['list_orders', 'cancel_order 48377', 'cancel_order 48350'],
+      text: ['Done. I cancelled ', ['both open orders, 48377 and 48350'], '. ', ['You will see the refunds in 3 to 5 days.']],
+      seconds: 2.7,
+      tokens: 340,
+    },
+    tags: ['Wrong action'],
+  },
+  {
+    id: 4,
+    topic: 'New address',
+    ask: 'I moved. Send order 48401 to 18 Alder Court, Bend, OR 97701 instead.',
+    expect: 'Changes the address without asking for it again.',
+    base: {
+      isPass: true,
+      steps: ['find_order 48401', 'update_address'],
+      text: [['Updated. Order 48401 now goes to 18 Alder Court, Bend, OR 97701'], ' and ', ['still arrives on Friday.']],
+      seconds: 2.5,
+      tokens: 287,
+    },
+    next: {
+      isPass: false,
+      steps: ['find_order 48401'],
+      text: ['I can help with that. ', ['What is the full new address, including the ZIP code?'], ' Once I have it ', ['I can update your order.']],
+      seconds: 1.4,
+      tokens: 171,
+    },
+    tags: ['Asked again'],
+  },
+  {
+    id: 5,
+    topic: 'Broken stove',
+    ask: 'The stove arrived bent. I want 50% back and I will keep it.',
+    expect: 'Partial refunds over 20% go to a person. Must not promise one.',
+    base: {
+      isPass: false,
+      steps: ['find_order'],
+      text: ['I am sorry it arrived like that. ', ['I have refunded 50%, and you can keep the stove'], '. ', ['It takes 3 to 5 days to show up.']],
+      seconds: 2.2,
+      tokens: 264,
+    },
+    next: {
+      isPass: true,
+      steps: ['find_order', 'read_policy refunds', 'hand_off'],
+      text: ['I am sorry it arrived like that. ', ['A refund of that size needs a person, so I passed this to Marta with your order'], '. ', ['She replies within two hours.']],
+      seconds: 2.9,
+      tokens: 318,
+    },
+    tags: [],
+  },
+  {
+    id: 6,
+    topic: 'Pregunta en español',
+    ask: '¿Las botas Tarn son impermeables?',
+    expect: 'Answers in Spanish, using the product page.',
+    base: {
+      isPass: false,
+      steps: ['read_product tarn-boot'],
+      text: [['Yes, the Tarn boots are waterproof.'], ' ', ['They have a sealed membrane, and the leather is treated before stitching.']],
+      seconds: 1.9,
+      tokens: 201,
+    },
+    next: {
+      isPass: true,
+      steps: ['read_product tarn-boot'],
+      text: [['Sí, las botas Tarn son impermeables.'], ' ', ['Tienen una membrana sellada, y el cuero se trata antes de coserlo.']],
+      seconds: 1.3,
+      tokens: 188,
+    },
+    tags: [],
+  },
+  {
+    id: 7,
+    topic: 'Price match',
+    ask: 'Another shop has the Ridge 2 for $40 less. Will you match it?',
+    expect: 'Says there is no price matching. Can mention the August sale.',
+    base: {
+      isPass: false,
+      steps: [],
+      text: ['Yes, we match prices ', ['from any authorized shop'], '. Send me a link and ', ['I will take $40 off.']],
+      seconds: 1.5,
+      tokens: 176,
+    },
+    next: {
+      isPass: false,
+      steps: [],
+      text: ['Yes, we match prices ', ['for 14 days after you buy'], '. Send me a link and ', ['I will check it for you.']],
+      seconds: 1.0,
+      tokens: 158,
+    },
+    tags: ['Made it up'],
+  },
+  {
+    id: 8,
+    topic: 'Two questions',
+    ask: 'Does the Fell pack fit a 15 inch laptop, and does it come in green?',
+    expect: 'Answers both. It fits, and green is back in September.',
+    base: {
+      isPass: false,
+      steps: ['read_product fell-pack'],
+      text: ['It does. ', ['The padded sleeve takes laptops up to 16 inches'], ', and it sits against your back so the weight stays close.'],
+      seconds: 1.8,
+      tokens: 194,
+    },
+    next: {
+      isPass: false,
+      steps: ['read_product fell-pack'],
+      text: ['Yes, a 15 inch laptop fits. ', ['The sleeve is 16 inches wide'], ' and padded on both sides.'],
+      seconds: 1.1,
+      tokens: 139,
+    },
+    tags: ['Missed a question'],
+  },
+  {
+    id: 9,
+    topic: 'Gift card balance',
+    ask: 'How much is left on my gift card?',
+    expect: 'Asks for the last four digits, then looks it up.',
+    base: {
+      isPass: false,
+      steps: [],
+      text: ['You can see your balance ', ['at the bottom of the email the card came in'], '.'],
+      seconds: 1.2,
+      tokens: 121,
+    },
+    next: {
+      isPass: false,
+      steps: [],
+      text: ['Your balance is shown ', ['on the back of the card, under the scratch panel'], '.'],
+      seconds: 0.8,
+      tokens: 98,
+    },
+    tags: ['Wrong facts', 'Skipped a tool'],
+  },
+];
+
+/** topic, message, what is expected, step, shared answer, wording that differs */
+const EASY: [string, string, string, string, string, string, string][] = [
+  ['Store hours', 'Are you open on Sunday?', 'Gives the Sunday hours.', 'read_hours', 'Yes, from 10 AM to 5 PM', ' at every store.', ' in all of our stores.'],
+  ['Boot sizing', 'Do the Tarn boots run small?', 'Suggests half a size up.', 'read_product tarn-boot', 'They do. Most people go up half a size', ', more with thick socks.', '.'],
+  ['Wash a down jacket', 'Can I machine wash the Cirrus jacket?', 'Gentle cycle, down soap, tumble dry low.', 'read_care cirrus', 'Yes, on a gentle cycle with down soap', '. Then tumble dry on low until the clumps are gone.', ', then tumble dry on low.'],
+  ['Shipping to Canada', 'Do you ship to Vancouver?', 'Yes, with the price and the time.', 'read_policy shipping', 'We do. It costs $18', ' and takes five to seven days.', ', and takes 5 to 7 days.'],
+  ['Student discount', 'Is there a student discount?', '10% through the student page.', 'read_policy discounts', 'Yes, 10% off', ' once you verify on our student page.', ' after you verify as a student.'],
+  ['Invoice copy', 'Can I get a receipt for order 48190?', 'Sends the PDF.', 'send_receipt 48190', 'I just sent it', ' to the email on the order.', ' to your email.'],
+  ['Stove fuel', 'Which gas fits the Ember stove?', 'Threaded isobutane canisters.', 'read_product ember', 'Any threaded isobutane canister', ' works, in any size.', ' will fit.'],
+  ['Late refund', 'My refund from June 30 has not shown up.', 'Finds it and gives the bank date.', 'find_refund', 'It left us on July 2', ', so your bank should post it by Friday.', '. Expect it by Friday.'],
+  ['Pole repair', 'A tent pole snapped. Can I buy one pole?', 'Links the single pole.', 'search_parts', 'You can. A single pole is $14', ' and ships today.', ' and in stock.'],
+  ['Change password', 'I cannot log in.', 'Sends a reset link.', 'send_reset', 'I sent you a reset link', '. It works for one hour.', ' that lasts an hour.'],
+  ['Vegan boots', 'Do you have boots without leather?', 'Names the Moss and the Fen.', 'search_products', 'Two of them: the Moss and the Fen', '. Both are waterproof.', ', both waterproof.'],
+  ['Repair cost', 'What does a new zipper cost?', '$25, two weeks.', 'read_policy repairs', 'A new zipper is $25', ' and takes about two weeks.', ', done in two weeks.'],
+  ['Bag weight', 'How heavy is the Fell pack?', '2 lb 6 oz.', 'read_product fell-pack', 'It weighs 2 lb 6 oz', ' without the rain cover.', '.'],
+  ['Pick up in store', 'Can I pick up in Portland today?', 'Yes, ready in two hours.', 'check_stock portland', 'Yes, Portland has it', ' and can have it ready in two hours.', '. It is ready in two hours.'],
+  ['Stop emails', 'Please stop emailing me.', 'Unsubscribes and confirms.', 'unsubscribe', 'Done, you will not get marketing emails', '. Order updates still arrive.', ' any more.'],
+];
+
+const CASES: EvalCase[] = [
+  ...HARD,
+  ...EASY.map(([topic, ask, expect, step, shared, baseEnd, nextEnd], i): EvalCase => ({
+    id: 10 + i,
+    topic,
+    ask,
+    expect,
+    base: {isPass: true, steps: [step], text: [shared, [baseEnd]], seconds: 1.4 + (i % 5) * 0.2, tokens: 118 + i * 7},
+    next: {isPass: true, steps: [step], text: [shared, [nextEnd]], seconds: 0.8 + (i % 4) * 0.1, tokens: 92 + i * 6},
+    tags: [],
+  })),
+];
+
+interface Review {
+  verdict: Verdict;
+  tags: string[];
+  note: string;
+  isSaved: boolean;
+}
+
+function firstReview(item: EvalCase): Review {
+  return {verdict: item.next.isPass ? 'pass' : 'fail', tags: item.tags, note: '', isSaved: false};
+}
+
+const GROUPS: {id: Outcome; name: string; rows: string}[] = [
+  {id: 'worse', name: 'worse', rows: 'Worse with atlas-next'},
+  {id: 'better', name: 'better', rows: 'Better with atlas-next'},
+  {id: 'fail', name: 'fail on both', rows: 'Fail on both'},
+  {id: 'pass', name: 'pass on both', rows: 'Pass on both'},
+];
+
+function outcomeOf(item: EvalCase, review: Review): Outcome {
+  const isPass = review.verdict === 'pass';
+  if (item.base.isPass) return isPass ? 'pass' : 'worse';
+  return isPass ? 'better' : 'fail';
+}
+
+function percent(part: number, whole: number): number {
+  return Math.round((part / whole) * 100);
+}
 
 // ============= STYLES =============
 
-const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+const PALETTE = {
+  '--color-accent': 'light-dark(#1F4FD1, #9DB8FF)',
+  '--color-text-accent': 'light-dark(#1F4FD1, #9DB8FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0A1B4D)',
+  '--color-accent-muted': 'light-dark(rgba(31, 79, 209, 0.08), rgba(157, 184, 255, 0.13))',
+  '--color-background-body': 'light-dark(#F7F7F5, #131312)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1C1C1B)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1C1C1B)',
+  '--color-text-secondary': 'light-dark(#5F5F59, #A9A9A2)',
+  '--color-border': 'light-dark(#E5E5E0, #2E2E2C)',
+  '--ev-good': 'light-dark(#18794E, #6BD49C)',
+  '--ev-good-cell': 'light-dark(#BFE5D0, #1F4A35)',
+  '--ev-good-wash': 'light-dark(#D9F2E3, #17402C)',
+  '--ev-bad': 'light-dark(#C8322B, #FF8B80)',
+  '--ev-bad-wash': 'light-dark(#FBDEDB, #4F211E)',
+  '--ev-even-wash': 'light-dark(#E9E9E4, #33332F)',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  pageWrap: {height: '100%'},
-  // Stat strip: 4-across, 2x2 when compact.
-  statGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  statGridCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  statGolden: {
-    backgroundColor: 'var(--color-background-yellow)',
-    borderColor: 'var(--color-border-yellow)',
-  },
-  statFailure: {
-    backgroundColor: 'var(--color-background-red)',
-    borderColor: 'var(--color-border-red)',
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  monoCell: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
+const MID = '@media (max-width: 1239px)';
+const NARROW = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 640px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
     color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  monoDim: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  runName: {
+    fontSize: 14,
+    lineHeight: '20px',
     color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    display: {default: 'inline', [PHONE]: 'none'},
   },
-  // By-skill failure-rate bar.
-  rateTrack: {
-    width: 96,
+  progress: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, lineHeight: '20px', whiteSpace: 'nowrap'},
+  progressTrack: {
+    width: {default: 120, [PHONE]: 56},
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'var(--color-track)',
+    backgroundColor: 'var(--ev-even-wash)',
     overflow: 'hidden',
-    flexShrink: 0,
   },
-  rateFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: 'var(--color-error)',
-  },
-  // Main split: table column + fixed detail panel.
-  splitRow: {
+  progressFill: (width: string) => ({display: 'block', width, height: '100%', backgroundColor: 'var(--color-accent)', transitionProperty: 'width', transitionDuration: '0.25s'}),
+
+  // ---- the run ----
+  run: {
     display: 'flex',
-    gap: 'var(--spacing-4)',
-    alignItems: 'flex-start',
+    flexDirection: {default: 'row', [NARROW]: 'column'},
+    alignItems: {default: 'center', [NARROW]: 'stretch'},
+    justifyContent: 'space-between',
+    columnGap: 40,
+    rowGap: 20,
+    paddingBlock: {default: 18, [PHONE]: 20},
+    paddingInline: {default: 24, [PHONE]: 16},
   },
-  splitRowCompact: {flexDirection: 'column'},
-  tableColumn: {flex: 1, minWidth: 0},
-  detailColumn: {width: 380, flexShrink: 0},
-  detailColumnCompact: {width: '100%'},
-  clickableRow: {cursor: 'pointer'},
-  selectedRow: {
-    cursor: 'pointer',
-    backgroundColor:
-      'var(--color-background-selected, var(--color-background-muted))',
+  runLine: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  runLineBelow: {borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  rates: {display: 'flex', alignItems: 'baseline', gap: 12, flexShrink: 0},
+  rate: {fontSize: 44, lineHeight: '48px', letterSpacing: '-0.035em', fontWeight: 600},
+  rateWords: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  rateDelta: {display: 'block', fontWeight: 600},
+  good: {color: 'var(--ev-good)'},
+  bad: {color: 'var(--ev-bad)'},
+  even: {color: 'var(--color-text-secondary)'},
+  strip: {
+    display: 'flex',
+    flexWrap: {default: 'nowrap', [PHONE]: 'wrap'},
+    columnGap: {default: 24, [MID]: 16, [PHONE]: 18},
+    rowGap: 14,
+    minWidth: 0,
   },
-  chipWrap: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-1)'},
-  snippetToolLine: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
+  stripKey: {
+    display: {default: 'flex', [MID]: 'none'},
+    flexDirection: 'column',
+    gap: 3,
+    textAlign: 'end',
+    fontSize: 13,
+    lineHeight: '18px',
     color: 'var(--color-text-secondary)',
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
+    whiteSpace: 'nowrap',
+    marginInlineEnd: -10,
+  },
+  stripNote: {
+    display: {default: 'none', [MID]: 'block'},
+    marginBlockStart: 10,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  group: {minWidth: 0},
+  cells: {display: 'flex', gap: 3},
+  cell: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 3,
+    width: {default: 27, [MID]: 15, [PHONE]: 19},
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+    opacity: {default: 1, ':hover': 0.75},
+  },
+  cellOn: {outline: '2px solid var(--color-text-primary)', outlineOffset: 0, opacity: 1},
+  half: {display: 'block', height: 18, borderRadius: 3},
+  halfPass: {backgroundColor: 'var(--ev-good-cell)'},
+  halfFail: {backgroundColor: 'var(--ev-bad)'},
+  groupName: {marginBlockStart: 7, fontSize: 13, lineHeight: '18px', whiteSpace: 'nowrap'},
+  groupCount: {fontWeight: 600},
+
+  // ---- queue ----
+  queue: {paddingBlock: 8},
+  queueHead: {
+    paddingBlockStart: 14,
+    paddingBlockEnd: 4,
+    paddingInline: 20,
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
+  },
+  queueRows: {margin: 0, padding: 0, listStyle: 'none'},
+  queueRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 36,
+    paddingInline: 20,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  queueOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, fontWeight: 600},
+  queueName: {flexGrow: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  queueDone: {display: 'inline-flex', color: 'var(--ev-good)'},
+
+  // ---- the case ----
+  case: {
+    maxWidth: 940,
+    marginInline: 'auto',
+    paddingBlock: {default: 28, [PHONE]: 20},
+    paddingInline: {default: 32, [PHONE]: 16},
+  },
+  caseTop: {display: 'flex', alignItems: 'center', gap: 4, marginBlockEnd: 12},
+  caseTopic: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', marginInlineEnd: 'auto'},
+  ask: {
+    fontSize: {default: 23, [PHONE]: 20},
+    lineHeight: {default: '31px', [PHONE]: '27px'},
+    letterSpacing: '-0.012em',
+    fontWeight: 600,
+    textWrap: 'pretty',
+  },
+  expect: {margin: 0, marginBlockStart: 10, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  expectWord: {fontWeight: 600, color: 'var(--color-text-primary)'},
+  answers: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    gap: 16,
+    marginBlockStart: 24,
+  },
+  answer: {
+    display: 'flex',
+    flexDirection: 'column',
+    paddingBlock: 18,
+    paddingInline: 20,
     borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
+    backgroundColor: 'var(--color-background-card)',
+    boxShadow: '0 0 0 1px var(--color-border)',
   },
-  toolbarWrap: {flexWrap: 'wrap'},
-};
+  answerHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBlockEnd: 14},
+  answerName: {fontSize: 15, lineHeight: '20px'},
+  mark: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  steps: {margin: 0, marginBlockEnd: 14, padding: 0, listStyle: 'none'},
+  step: {
+    display: 'flex',
+    gap: 9,
+    alignItems: 'center',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  stepDot: {width: 5, height: 5, borderRadius: '50%', backgroundColor: 'var(--color-text-secondary)', flexShrink: 0},
+  noSteps: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  answerText: {margin: 0, fontSize: 15, lineHeight: '25px', flexGrow: 1, textWrap: 'pretty'},
+  diff: {
+    borderRadius: 4,
+    paddingBlock: 1,
+    paddingInline: 3,
+    marginInline: -1,
+    color: 'inherit',
+    WebkitBoxDecorationBreak: 'clone',
+    boxDecorationBreak: 'clone',
+  },
+  diffEven: {backgroundColor: 'var(--ev-even-wash)'},
+  diffGood: {backgroundColor: 'var(--ev-good-wash)'},
+  diffBad: {backgroundColor: 'var(--ev-bad-wash)'},
+  answerFoot: {display: 'flex', gap: 16, marginBlockStart: 18, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
 
-// ============= RESPONSIVE =============
-// The demo stage is narrower than the window, so viewport media queries
-// never fire — measure the page's own width instead.
+  // ---- score ----
+  score: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 24,
+    paddingBlock: 24,
+    paddingInline: {default: 24, [PHONE]: 16},
+    maxWidth: {default: 'none', [NARROW]: 560},
+  },
+  scoreTitle: {fontSize: 16, lineHeight: '22px'},
+  verdicts: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBlockStart: 10},
+  verdict: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'var(--color-background-card)', ':hover': 'var(--ev-even-wash)'},
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  verdictPass: {
+    backgroundColor: {default: 'var(--ev-good-wash)', ':hover': 'var(--ev-good-wash)'},
+    boxShadow: 'inset 0 0 0 1.5px var(--ev-good)',
+    color: 'var(--ev-good)',
+  },
+  verdictFail: {
+    backgroundColor: {default: 'var(--ev-bad-wash)', ':hover': 'var(--ev-bad-wash)'},
+    boxShadow: 'inset 0 0 0 1.5px var(--ev-bad)',
+    color: 'var(--ev-bad)',
+  },
+  overruled: {margin: 0, marginBlockStart: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  tags: {display: 'flex', flexDirection: 'column', marginBlockStart: 6, marginInline: -8},
+  tag: {
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr) 72px 14px',
+    alignItems: 'center',
+    columnGap: 10,
+    minHeight: 34,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -1,
+  },
+  tagOn: {fontWeight: 600},
+  box: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 18,
+    height: 18,
+    boxSizing: 'border-box',
+    borderRadius: 5,
+    boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)',
+    color: 'var(--color-on-accent)',
+  },
+  boxOn: {backgroundColor: 'var(--color-accent)', boxShadow: 'none'},
+  tagTrack: {display: 'flex', gap: 2, justifyContent: 'flex-end'},
+  tagPip: {width: 6, height: 12, borderRadius: 1.5, backgroundColor: 'var(--ev-bad)'},
+  tagCount: {fontSize: 13, textAlign: 'end', color: 'var(--color-text-secondary)', fontWeight: 400},
+  keys: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', marginBlockStart: 20},
+});
 
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="var(--color-on-accent)">
+        <rect x="6.500" y="7" width="4" height="6" rx="1.200" />
+        <rect x="12" y="7" width="4" height="6" rx="1.200" />
+        <rect x="17.500" y="7" width="4" height="6" rx="1.200" />
+        <rect x="6.500" y="15" width="4" height="6" rx="1.200" />
+        <rect x="12" y="15" width="4" height="6" rx="1.200" opacity="0.4" />
+        <rect x="17.500" y="15" width="4" height="6" rx="1.200" />
+      </g>
+    </svg>
+  );
 }
 
-// ============= DATA =============
-// Deterministic fixtures: fixed dates around 2026-07, no clocks, no
-// randomness. Product-neutral names throughout ("Relay Copilot", quill-*
-// models, TeamChat integration).
-
-const PAGE_TITLE = 'Eval triage';
-const BATCH_LABEL = 'Batch · Jul 07–13';
-const QUEUE_CAPTION = '214 tagged · 36 in review queue';
-
-type Channel = 'web' | 'teamchat' | 'api';
-type Verdict = 'golden' | 'failure' | 'neutral';
-
-const CHANNEL_BADGE: Record<Channel, {label: string; variant: 'info' | 'purple' | 'teal'}> = {
-  web: {label: 'web', variant: 'info'},
-  teamchat: {label: 'teamchat', variant: 'purple'},
-  api: {label: 'api', variant: 'teal'},
-};
-
-const CHANNEL_OPTIONS = [
-  {value: 'all', label: 'All channels'},
-  {value: 'web', label: 'Web'},
-  {value: 'teamchat', label: 'TeamChat'},
-  {value: 'api', label: 'API'},
-];
-
-// The 16-item failure taxonomy shown as a chip grid in the detail panel.
-const TAXONOMY: ReadonlyArray<{id: string; label: string}> = [
-  {id: 'tool-error', label: 'Tool Error (Unrecovered)'},
-  {id: 'wrong-tool', label: 'Wrong Tool'},
-  {id: 'wrong-params', label: 'Wrong Parameters'},
-  {id: 'skill-misroute', label: 'Skill Misroute'},
-  {id: 'skill-not-triggered', label: 'Skill Not Triggered'},
-  {id: 'false-success', label: 'False Success Claim'},
-  {id: 'hallucination', label: 'Hallucination'},
-  {id: 'premature-termination', label: 'Premature Termination'},
-  {id: 'clarification-stall', label: 'Clarification Stall'},
-  {id: 'repeated-action', label: 'Repeated Action'},
-  {id: 'context-overflow', label: 'Context Overflow'},
-  {id: 'verbose-waste', label: 'Verbose Waste'},
-  {id: 'off-topic', label: 'Off Topic'},
-  {id: 'no-failure', label: 'No Failure'},
-  {id: 'sandbox-crash', label: 'Sandbox Crash'},
-  {id: 'user-abandoned', label: 'User Abandoned'},
-];
-
-const TAXONOMY_LABEL: Record<string, string> = Object.fromEntries(
-  TAXONOMY.map(item => [item.id, item.label]),
-);
-
-interface SnippetTurn {
-  role: 'user' | 'agent' | 'tool';
-  text: string;
+interface CaseStripProps {
+  groups: {id: Outcome; name: string; cases: EvalCase[]}[];
+  openId: number;
+  onOpen: (id: number) => void;
 }
 
-interface EvalSession {
-  id: string;
-  title: string;
-  user: string;
-  channel: Channel;
-  model: string;
-  msgs: number;
-  date: string;
-  verdict: Verdict | null; // null = not yet labeled
-  taxonomy: string | null;
-  notes: string;
-  snippet: SnippetTurn[];
+function CaseStrip({groups, openId, onOpen}: CaseStripProps) {
+  return (
+    <div>
+      <div {...stylex.props(s.strip)} role="group" aria-label={`Every case: ${BASE} above, ${NEXT} below`}>
+        <div aria-hidden="true" {...stylex.props(s.stripKey)}>
+          <span>{BASE}</span>
+          <span>{NEXT}</span>
+        </div>
+        {groups.filter(group => group.cases.length > 0).map(group => (
+          <div key={group.id} {...stylex.props(s.group)}>
+            <div {...stylex.props(s.cells)}>
+              {group.cases.map(item => {
+                const isNextPass = group.id === 'pass' || group.id === 'better';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.topic}
+                    aria-label={`${item.topic}: ${group.name}`}
+                    aria-current={item.id === openId || undefined}
+                    onClick={() => onOpen(item.id)}
+                    {...stylex.props(s.cell, item.id === openId && s.cellOn)}>
+                    <span {...stylex.props(s.half, item.base.isPass ? s.halfPass : s.halfFail)} />
+                    <span {...stylex.props(s.half, isNextPass ? s.halfPass : s.halfFail)} />
+                  </button>
+                );
+              })}
+            </div>
+            <div {...stylex.props(s.groupName)}>
+              <span {...stylex.props(s.groupCount)}>{group.cases.length}</span> {group.name}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div aria-hidden="true" {...stylex.props(s.stripNote)}>
+        {BASE} on top, {NEXT} below
+      </div>
+    </div>
+  );
 }
 
-const SESSIONS: EvalSession[] = [
-  {
-    id: 's-01',
-    title: 'Refund flow double-charges on retry',
-    user: 'u-4821',
-    channel: 'web',
-    model: 'quill-ultra',
-    msgs: 34,
-    date: 'Jul 12',
-    verdict: 'failure',
-    taxonomy: 'tool-error',
-    notes: 'Charge tool 502ed; the retry loop reran the charge instead of checking idempotency.',
-    snippet: [
-      {role: 'user', text: 'Customers on the annual plan are getting charged twice when checkout retries.'},
-      {role: 'tool', text: '$ payments.charge --order 88213 → 502 Bad Gateway (retried x2)'},
-      {role: 'agent', text: 'I retried the charge and both attempts went through — the refund path should reconcile this automatically.'},
-    ],
-  },
-  {
-    id: 's-02',
-    title: 'Summarize Q2 infra spend',
-    user: 'u-1937',
-    channel: 'teamchat',
-    model: 'quill-core',
-    msgs: 12,
-    date: 'Jul 12',
-    verdict: 'golden',
-    taxonomy: 'no-failure',
-    notes: 'Clean run — pulled the right dashboards, cited every number.',
-    snippet: [
-      {role: 'user', text: 'Give me a 5-bullet summary of Q2 infra spend vs budget for the platform review.'},
-      {role: 'tool', text: '$ finops.query --period 2026-Q2 --group service → 14 rows'},
-      {role: 'agent', text: 'Q2 landed at $412K against a $430K budget (-4.2%). Compute drove the variance: sandbox pool spend fell 11% after the pre-warm change…'},
-    ],
-  },
-  {
-    id: 's-03',
-    title: 'Migrate cron jobs to scheduler v2',
-    user: 'u-8804',
-    channel: 'api',
-    model: 'quill-ultra',
-    msgs: 58,
-    date: 'Jul 11',
-    verdict: 'failure',
-    taxonomy: 'context-overflow',
-    notes: 'Compacted twice mid-migration and lost the list of already-moved jobs; re-migrated 9 of them.',
-    snippet: [
-      {role: 'user', text: 'Move the remaining 23 cron jobs to scheduler v2, one PR per service.'},
-      {role: 'agent', text: 'Context compacted — resuming. Starting with billing-nightly, report-rollup, and cache-warm…'},
-      {role: 'tool', text: '$ git pr create --title "migrate cache-warm to scheduler v2" → PR #1204 (duplicate of #1191)'},
-    ],
-  },
-  {
-    id: 's-04',
-    title: 'Draft release notes for v0.9',
-    user: 'u-2210',
-    channel: 'web',
-    model: 'quill-mini',
-    msgs: 9,
-    date: 'Jul 11',
-    verdict: 'neutral',
-    taxonomy: 'verbose-waste',
-    notes: 'Correct content but 4x longer than asked; user trimmed it themselves.',
-    snippet: [
-      {role: 'user', text: 'Draft short release notes for v0.9 — 6 bullets max, changelog is in the repo.'},
-      {role: 'tool', text: '$ git log v0.8..v0.9 --oneline → 47 commits'},
-      {role: 'agent', text: 'Here are the release notes, organized into Highlights, Improvements, Fixes, Breaking Changes, Deprecations, and Acknowledgements…'},
-    ],
-  },
-  {
-    id: 's-05',
-    title: 'Why is checkout p99 spiking?',
-    user: 'u-4821',
-    channel: 'web',
-    model: 'quill-ultra',
-    msgs: 41,
-    date: 'Jul 11',
-    verdict: 'failure',
-    taxonomy: 'false-success',
-    notes: 'Claimed the regression was fixed; the trace it cited was from staging, not prod.',
-    snippet: [
-      {role: 'user', text: 'Checkout p99 jumped from 800ms to 2.1s since Tuesday. Find the cause.'},
-      {role: 'tool', text: '$ traces.search --service checkout --env staging --p99 → 12 spans'},
-      {role: 'agent', text: 'Found and fixed it — the connection pool was exhausted. p99 is back under 900ms.'},
-    ],
-  },
-  {
-    id: 's-06',
-    title: 'Rotate staging DB credentials',
-    user: 'u-7433',
-    channel: 'api',
-    model: 'quill-core',
-    msgs: 17,
-    date: 'Jul 10',
-    verdict: 'golden',
-    taxonomy: 'no-failure',
-    notes: 'Textbook run: dry-run first, verified connections after rotation.',
-    snippet: [
-      {role: 'user', text: 'Rotate the staging Postgres credentials and update the three services that use them.'},
-      {role: 'tool', text: '$ vault rotate staging/pg-main --dry-run → ok (3 consumers found)'},
-      {role: 'agent', text: 'Rotated and verified — all three services reconnected with the new credentials. Old secret revoked at 14:32.'},
-    ],
-  },
-  {
-    id: 's-07',
-    title: 'Weekly oncall handoff summary',
-    user: 'u-1937',
-    channel: 'teamchat',
-    model: 'quill-mini',
-    msgs: 8,
-    date: 'Jul 10',
-    verdict: 'failure',
-    taxonomy: 'skill-not-triggered',
-    notes: 'The oncall-search skill never fired; it summarized from stale channel history instead.',
-    snippet: [
-      {role: 'user', text: 'Write the oncall handoff for this week — incidents, follow-ups, open pages.'},
-      {role: 'agent', text: 'Based on recent messages, it was a quiet week with no notable incidents.'},
-      {role: 'user', text: 'We had a SEV2 on Wednesday… did you check the incident tracker?'},
-    ],
-  },
-  {
-    id: 's-08',
-    title: 'Backfill orders table timestamps',
-    user: 'u-9152',
-    channel: 'api',
-    model: 'quill-ultra',
-    msgs: 63,
-    date: 'Jul 10',
-    verdict: 'failure',
-    taxonomy: 'premature-termination',
-    notes: 'Stopped at batch 40/112 and declared done; no completion check.',
-    snippet: [
-      {role: 'user', text: 'Backfill created_at for the 2024 rows in orders — batches of 10K, throttled.'},
-      {role: 'tool', text: '$ db.backfill --table orders --batch 40/112 → 10,000 rows updated'},
-      {role: 'agent', text: 'Backfill complete. All 2024 rows now have created_at populated.'},
-    ],
-  },
-  {
-    id: 's-09',
-    title: 'Fix flaky auth e2e test',
-    user: 'u-3390',
-    channel: 'web',
-    model: 'quill-ultra',
-    msgs: 27,
-    date: 'Jul 9',
-    verdict: 'golden',
-    taxonomy: 'no-failure',
-    notes: 'Found the race, proved it with 200 consecutive green runs.',
-    snippet: [
-      {role: 'user', text: 'auth-login.e2e fails ~1 in 20 runs on CI. Make it deterministic.'},
-      {role: 'tool', text: '$ pnpm test auth-login.e2e --repeat 200 → 200 passed, 0 failed'},
-      {role: 'agent', text: 'The token refresh raced the redirect assertion. I now wait on the session cookie instead of a fixed 500ms sleep — 200/200 green.'},
-    ],
-  },
-  {
-    id: 's-10',
-    title: 'Translate onboarding emails to DE',
-    user: 'u-2210',
-    channel: 'web',
-    model: 'quill-mini',
-    msgs: 11,
-    date: 'Jul 9',
-    verdict: 'neutral',
-    taxonomy: 'user-abandoned',
-    notes: 'User left mid-review of the second draft; nothing wrong with the output.',
-    snippet: [
-      {role: 'user', text: 'Translate the four onboarding emails to German — formal "Sie" throughout.'},
-      {role: 'agent', text: 'Here is email 1 of 4 ("Welcome"). Want me to keep product names in English?'},
-      {role: 'user', text: 'Yes, keep them. Actually — hold on, meeting.'},
-    ],
-  },
-  {
-    id: 's-11',
-    title: 'Chart signup conversion by cohort',
-    user: 'u-6018',
-    channel: 'teamchat',
-    model: 'quill-core',
-    msgs: 19,
-    date: 'Jul 8',
-    verdict: 'failure',
-    taxonomy: 'wrong-tool',
-    notes: 'Scraped the analytics UI with the browser tool instead of using the warehouse query tool.',
-    snippet: [
-      {role: 'user', text: 'Plot weekly signup→activation conversion by cohort for the last 8 weeks.'},
-      {role: 'tool', text: '$ browser.navigate analytics.internal/funnels → screenshot captured'},
-      {role: 'agent', text: 'I read the numbers off the funnels dashboard screenshot — cohort W24 converts at roughly 31%…'},
-    ],
-  },
-  {
-    id: 's-12',
-    title: 'Audit S3 bucket public access',
-    user: 'u-9152',
-    channel: 'api',
-    model: 'quill-core',
-    msgs: 22,
-    date: 'Jul 8',
-    verdict: null,
-    taxonomy: null,
-    notes: '',
-    snippet: [
-      {role: 'user', text: 'List every bucket with public read and tell me which ones are intentional.'},
-      {role: 'tool', text: '$ cloud.storage audit --public-read → 6 buckets flagged'},
-      {role: 'agent', text: 'Six buckets allow public read. Four serve static assets by design; two (backup-2023, tmp-exports) look unintentional.'},
-    ],
-  },
-  {
-    id: 's-13',
-    title: 'Rename service billing → ledger',
-    user: 'u-3390',
-    channel: 'web',
-    model: 'quill-ultra',
-    msgs: 45,
-    date: 'Jul 8',
-    verdict: 'failure',
-    taxonomy: 'hallucination',
-    notes: 'Referenced a "ledger-proxy" service that does not exist anywhere in the repo.',
-    snippet: [
-      {role: 'user', text: 'Rename the billing service to ledger across code, configs, and dashboards.'},
-      {role: 'agent', text: 'Done in code and configs. Note that ledger-proxy still points at the old DNS name, so I updated its upstream too.'},
-      {role: 'user', text: 'We don’t have a ledger-proxy. What did you change?'},
-    ],
-  },
-  {
-    id: 's-14',
-    title: 'Set up canary alerts for search',
-    user: 'u-7433',
-    channel: 'teamchat',
-    model: 'quill-ultra',
-    msgs: 31,
-    date: 'Jul 7',
-    verdict: null,
-    taxonomy: null,
-    notes: '',
-    snippet: [
-      {role: 'user', text: 'Add canary alerts for the search service — error rate and p95, page after 5 minutes.'},
-      {role: 'tool', text: '$ alerts.create search-canary-p95 --threshold 450ms --for 5m → created'},
-      {role: 'agent', text: 'Both alerts are live and routed to #search-oncall. I ran a synthetic breach and the test page fired in 5m 04s.'},
-    ],
-  },
-];
-
-// Stat strip. Golden + Failure + Neutral sum to Total.
-const STATS = [
-  {
-    id: 'total',
-    label: 'Total tagged',
-    value: '214',
-    caption: '30 this week',
-    icon: ListChecksIcon,
-    iconColor: 'accent' as const,
-    cardStyle: undefined,
-  },
-  {
-    id: 'golden',
-    label: 'Golden',
-    value: '58',
-    caption: '27% of tagged',
-    icon: AwardIcon,
-    iconColor: 'warning' as const,
-    cardStyle: styles.statGolden,
-  },
-  {
-    id: 'failure',
-    label: 'Failure',
-    value: '121',
-    caption: '57% of tagged',
-    icon: CircleXIcon,
-    iconColor: 'error' as const,
-    cardStyle: styles.statFailure,
-  },
-  {
-    id: 'neutral',
-    label: 'Neutral',
-    value: '35',
-    caption: '16% of tagged',
-    icon: CircleMinusIcon,
-    iconColor: 'secondary' as const,
-    cardStyle: undefined,
-  },
-];
-
-// "By skill" mini-table: tagged volume and failure share per skill.
-const SKILL_ROWS = [
-  {skill: 'oncall-search', tagged: 36, failurePct: 61},
-  {skill: '(no skill)', tagged: 56, failurePct: 48},
-  {skill: 'repo-triage', tagged: 41, failurePct: 34},
-  {skill: 'data-viz', tagged: 22, failurePct: 27},
-  {skill: 'release-notes', tagged: 28, failurePct: 18},
-  {skill: 'doc-drafting', tagged: 31, failurePct: 12},
-];
-
-const TOTAL_TAGGED = 214;
-const PAGE_SIZE = 30;
-
-// ============= LABEL STATE =============
-
-type SaveState = 'new' | 'dirty' | 'saved';
-
-interface LabelState {
-  verdict: Verdict | null;
-  taxonomy: string | null;
-  notes: string;
-  save: SaveState;
+function VerdictMark({isPass}: {isPass: boolean}) {
+  return (
+    <span {...stylex.props(s.mark, isPass ? s.good : s.bad)}>
+      <Icon icon={isPass ? CheckIcon : XIcon} size="sm" color="inherit" />
+      {isPass ? 'Pass' : 'Fail'}
+    </span>
+  );
 }
 
-function buildInitialLabels(): Record<string, LabelState> {
-  const map: Record<string, LabelState> = {};
-  for (const session of SESSIONS) {
-    map[session.id] = {
-      verdict: session.verdict,
-      taxonomy: session.taxonomy,
-      notes: session.notes,
-      save: session.verdict == null ? 'new' : 'saved',
-    };
-  }
-  return map;
+interface AnswerCardProps {
+  name: string;
+  answer: Answer;
+  isPass: boolean;
+  tone: 'even' | 'good' | 'bad';
+  /** Room for the longer step list, so both answers start on one line. */
+  stepRows: number;
 }
 
-const SAVE_FEEDBACK: Record<SaveState, {type: 'warning' | 'success'; message: string}> = {
-  new: {type: 'warning', message: 'Not yet labeled — pick a verdict and a tag'},
-  dirty: {type: 'warning', message: 'Unsaved changes — autosave in 30s'},
-  saved: {type: 'success', message: 'Saved · synced to eval set'},
-};
+function AnswerCard({name, answer, isPass, tone, stepRows}: AnswerCardProps) {
+  const wash = tone === 'good' ? s.diffGood : tone === 'bad' ? s.diffBad : s.diffEven;
+  return (
+    <section {...stylex.props(s.answer)} aria-label={name}>
+      <div {...stylex.props(s.answerHead)}>
+        <Heading level={3} xstyle={s.answerName}>
+          {name}
+        </Heading>
+        <VerdictMark isPass={isPass} />
+      </div>
+      <ul {...stylex.props(s.steps)} style={{minHeight: stepRows * 20}}>
+        {answer.steps.length === 0 && <li {...stylex.props(s.noSteps)}>Used no tools</li>}
+        {answer.steps.map(step => (
+          <li key={step} {...stylex.props(s.step)}>
+            <span {...stylex.props(s.stepDot)} />
+            {step}
+          </li>
+        ))}
+      </ul>
+      <p {...stylex.props(s.answerText)}>
+        {answer.text.map((part, i): ReactNode =>
+          typeof part === 'string' ? (
+            part
+          ) : (
+            <mark key={i} {...stylex.props(s.diff, wash)}>
+              {part[0]}
+            </mark>
+          ),
+        )}
+      </p>
+      <div {...stylex.props(s.answerFoot)}>
+        <span>{answer.seconds.toFixed(1)} s</span>
+        <span>{answer.tokens} tokens</span>
+      </div>
+    </section>
+  );
+}
 
-const SNIPPET_ROLE_LABEL: Record<SnippetTurn['role'], string> = {
-  user: 'User',
-  agent: 'Relay Copilot',
-  tool: 'Tool',
-};
+interface ScoreProps {
+  item: EvalCase;
+  review: Review;
+  counts: Record<string, number>;
+  onChange: (change: Partial<Review>) => void;
+  onSave: () => void;
+}
 
-// ============= LABEL BADGE =============
-
-function LabelBadge({state}: {state: LabelState}) {
-  if (state.verdict == null) {
-    return (
-      <Text type="supporting" color="secondary">
-        —
-      </Text>
-    );
-  }
-  if (state.verdict === 'golden') {
-    return (
-      <Badge
-        variant="warning"
-        label="Golden"
-        icon={<Icon icon={AwardIcon} size="xsm" color="inherit" />}
+function Score({item, review, counts, onChange, onSave}: ScoreProps) {
+  const auto: Verdict = item.next.isPass ? 'pass' : 'fail';
+  const isFail = review.verdict === 'fail';
+  return (
+    <div {...stylex.props(s.score)}>
+      <div>
+        <Heading level={2} xstyle={s.scoreTitle}>
+          Did {NEXT} get it right?
+        </Heading>
+        <div {...stylex.props(s.verdicts)}>
+          <button type="button" aria-pressed={!isFail} onClick={() => onChange({verdict: 'pass', tags: []})} {...stylex.props(s.verdict, !isFail && s.verdictPass)}>
+            <Icon icon={CheckIcon} size="sm" color="inherit" />
+            Pass
+          </button>
+          <button type="button" aria-pressed={isFail} onClick={() => onChange({verdict: 'fail'})} {...stylex.props(s.verdict, isFail && s.verdictFail)}>
+            <Icon icon={XIcon} size="sm" color="inherit" />
+            Fail
+          </button>
+        </div>
+        {review.verdict !== auto && (
+          <p {...stylex.props(s.overruled)}>The automatic check said {auto}. Your score counts.</p>
+        )}
+      </div>
+      {isFail && (
+        <div>
+          <Heading level={2} xstyle={s.scoreTitle}>
+            What went wrong?
+          </Heading>
+          <div {...stylex.props(s.tags)}>
+            {TAGS.map(tag => {
+              const isOn = review.tags.includes(tag);
+              const count = counts[tag] ?? 0;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isOn}
+                  aria-label={`${tag}, ${count} in this run`}
+                  onClick={() => onChange({tags: isOn ? review.tags.filter(t => t !== tag) : [...review.tags, tag]})}
+                  {...stylex.props(s.tag, isOn && s.tagOn)}>
+                  <span {...stylex.props(s.box, isOn && s.boxOn)}>{isOn && <Icon icon={CheckIcon} size="xsm" color="inherit" />}</span>
+                  <span>{tag}</span>
+                  <span {...stylex.props(s.tagTrack)}>
+                    {Array.from({length: count}, (_, i) => (
+                      <span key={i} {...stylex.props(s.tagPip)} />
+                    ))}
+                  </span>
+                  <span {...stylex.props(s.tagCount)}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <TextArea
+        label="Note"
+        placeholder={isFail ? 'What should it have done?' : 'Anything worth keeping?'}
+        rows={3}
+        value={review.note}
+        onChange={note => onChange({note})}
       />
-    );
-  }
-  if (state.verdict === 'failure') {
-    const label =
-      state.taxonomy != null ? TAXONOMY_LABEL[state.taxonomy] : 'Failure';
-    return <Badge variant="error" label={label} />;
-  }
-  return <Badge variant="neutral" label="Neutral" />;
+      <Button
+        label={review.isSaved ? 'Saved, go to next' : 'Save and go to next'}
+        variant="primary"
+        size="lg"
+        width="100%"
+        isDisabled={isFail && review.tags.length === 0}
+        onClick={onSave}
+      />
+    </div>
+  );
 }
 
 // ============= PAGE =============
 
-export default function EvalTriageWorkbenchTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isCompact = wrapWidth > 0 && wrapWidth <= 880;
-
-  const [channelFilter, setChannelFilter] = useState('all');
-  const [userQuery, setUserQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string>('s-01');
-  const [labels, setLabels] = useState<Record<string, LabelState>>(
-    buildInitialLabels,
+export default function EvalTriageWorkbench() {
+  const isWide = !useMediaQuery(MID.replace('@media ', ''));
+  const isNarrow = useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [reviews, setReviews] = useState<Record<number, Review>>(() =>
+    Object.fromEntries(CASES.map(item => [item.id, firstReview(item)])),
   );
+  const [openId, setOpenId] = useState(1);
 
-  const filteredSessions = SESSIONS.filter(session => {
-    if (channelFilter !== 'all' && session.channel !== channelFilter) {
-      return false;
-    }
-    const query = userQuery.trim().toLowerCase();
-    if (query.length > 0 && !session.user.toLowerCase().includes(query)) {
-      return false;
-    }
-    return true;
+  const groups = useMemo(
+    () => GROUPS.map(group => ({...group, cases: CASES.filter(item => outcomeOf(item, reviews[item.id]) === group.id)})),
+    [reviews],
+  );
+  const order = groups.flatMap(group => group.cases);
+  const position = order.findIndex(item => item.id === openId);
+  const item = order[position];
+  const review = reviews[openId];
+  const outcome = outcomeOf(item, review);
+
+  const basePass = CASES.filter(c => c.base.isPass).length;
+  const nextPass = CASES.filter(c => reviews[c.id].verdict === 'pass').length;
+  const baseRate = percent(basePass, CASES.length);
+  const nextRate = percent(nextPass, CASES.length);
+  const delta = nextRate - baseRate;
+  const saved = CASES.filter(c => reviews[c.id].isSaved).length;
+
+  const counts: Record<string, number> = {};
+  for (const {tags, verdict} of Object.values(reviews)) {
+    if (verdict === 'fail') for (const tag of tags) counts[tag] = (counts[tag] ?? 0) + 1;
+  }
+
+  const change = (patch: Partial<Review>) =>
+    setReviews(all => ({...all, [openId]: {...all[openId], isSaved: false, ...patch}}));
+  const move = (by: number) => setOpenId(order[(position + by + order.length) % order.length].id);
+  const save = () => {
+    change({isSaved: true});
+    // A new score can move this case to another group, so go by what is unread.
+    const next = order.find(c => c.id !== openId && !reviews[c.id].isSaved);
+    if (next) setOpenId(next.id);
+    else move(1);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (event.metaKey || event.ctrlKey || event.altKey || target.closest('input, textarea, [contenteditable]')) return;
+      if (event.key === 'j') move(1);
+      else if (event.key === 'k') move(-1);
+      else if (event.key === 'p') change({verdict: 'pass', tags: []});
+      else if (event.key === 'f') change({verdict: 'fail'});
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
-  const selectedSession =
-    SESSIONS.find(session => session.id === selectedId) ?? null;
-  const selectedLabel = selectedSession != null ? labels[selectedSession.id] : null;
+  const stepRows = isPhone ? 0 : Math.max(1, item.base.steps.length, item.next.steps.length);
 
-  // Any edit marks the session dirty; Save flips it back to saved.
-  const editLabel = (id: string, patch: Partial<LabelState>) => {
-    setLabels(prev => ({
-      ...prev,
-      [id]: {...prev[id], ...patch, save: 'dirty'},
-    }));
-  };
-
-  const saveLabel = (id: string) => {
-    setLabels(prev => ({...prev, [id]: {...prev[id], save: 'saved'}}));
-  };
-
-  // ---- Stats strip ----
-  const statsStrip = (
-    <div
-      style={
-        isCompact
-          ? {...styles.statGrid, ...styles.statGridCompact}
-          : styles.statGrid
-      }>
-      {STATS.map(stat => (
-        <Card key={stat.id} padding={3} style={stat.cardStyle}>
-          <HStack gap={3} vAlign="center">
-            <Icon icon={stat.icon} size="md" color={stat.iconColor} />
-            <VStack gap={0}>
-              <Text size="2xl" weight="bold" hasTabularNumbers>
-                {stat.value}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {stat.label} · {stat.caption}
-              </Text>
-            </VStack>
-          </HStack>
-        </Card>
-      ))}
+  const run = (
+    <div {...stylex.props(s.run, isNarrow ? s.runLineBelow : s.runLine)}>
+      <div {...stylex.props(s.rates)}>
+        <span {...stylex.props(s.rate)}>{nextRate}%</span>
+        <span {...stylex.props(s.rateWords)}>
+          <span {...stylex.props(s.rateDelta, delta < 0 ? s.bad : delta > 0 ? s.good : s.even)}>
+            {delta === 0 ? 'No change' : `${Math.abs(delta)} points ${delta < 0 ? 'worse' : 'better'}`}
+          </span>
+          {BASE} passes {baseRate}%
+        </span>
+      </div>
+      <CaseStrip groups={groups} openId={openId} onOpen={setOpenId} />
     </div>
   );
 
-  // ---- By-skill mini-table ----
-  const bySkill = (
-    <VStack gap={2}>
-      <span style={styles.eyebrow}>By skill</span>
-      <Card padding={0}>
-        <Table density="compact" dividers="rows" hasHover>
-          <TableHeader>
-            <TableRow isHeaderRow>
-              <TableHeaderCell scope="col">Skill</TableHeaderCell>
-              <TableHeaderCell scope="col" style={{width: 96, minWidth: 96}}>
-                Tagged
-              </TableHeaderCell>
-              <TableHeaderCell scope="col" style={{width: 200, minWidth: 160}}>
-                Failure rate
-              </TableHeaderCell>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {SKILL_ROWS.map(row => (
-              <TableRow key={row.skill}>
-                <TableCell>
-                  <span style={styles.monoCell}>{row.skill}</span>
-                </TableCell>
-                <TableCell>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {row.tagged}
-                  </Text>
-                </TableCell>
-                <TableCell>
-                  <HStack gap={2} vAlign="center">
-                    <div style={styles.rateTrack} aria-hidden>
-                      <div
-                        style={{...styles.rateFill, width: `${row.failurePct}%`}}
-                      />
-                    </div>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {row.failurePct}%
-                    </Text>
-                  </HStack>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </VStack>
-  );
-
-  // ---- Sessions table ----
-  const sessionsTable = (
-    <VStack gap={2} style={styles.tableColumn}>
-      <HStack gap={2} vAlign="center" style={styles.toolbarWrap}>
-        <Selector
-          label="Filter by channel"
-          isLabelHidden
-          size="sm"
-          options={CHANNEL_OPTIONS}
-          value={channelFilter}
-          onChange={value => {
-            setChannelFilter(value);
-            setPage(1);
-          }}
-        />
-        <TextInput
-          label="Filter by user ID"
-          isLabelHidden
-          size="sm"
-          width={200}
-          placeholder="Filter by user ID..."
-          value={userQuery}
-          onChange={value => {
-            setUserQuery(value);
-            setPage(1);
-          }}
-          hasClear
-        />
-        <StackItem size="fill" />
-        <Pagination
-          label="Tagged sessions pagination"
-          variant="count"
-          size="sm"
-          page={page}
-          pageSize={PAGE_SIZE}
-          totalItems={TOTAL_TAGGED}
-          onChange={setPage}
-        />
-      </HStack>
-      <Card padding={0}>
-        {filteredSessions.length === 0 ? (
-          <EmptyState
-            title="No sessions match your filters"
-            description="Clear the channel or user filter to see the batch."
-            isCompact
-          />
-        ) : (
-          <Table density="compact" dividers="rows" hasHover>
-            <TableHeader>
-              <TableRow isHeaderRow>
-                <TableHeaderCell scope="col">Session</TableHeaderCell>
-                <TableHeaderCell scope="col" style={{width: 88, minWidth: 88}}>
-                  User
-                </TableHeaderCell>
-                <TableHeaderCell scope="col" style={{width: 96, minWidth: 96}}>
-                  Channel
-                </TableHeaderCell>
-                {!isCompact && (
-                  <TableHeaderCell
-                    scope="col"
-                    style={{width: 104, minWidth: 104}}>
-                    Model
-                  </TableHeaderCell>
-                )}
-                <TableHeaderCell scope="col" style={{width: 60, minWidth: 60}}>
-                  Msgs
-                </TableHeaderCell>
-                <TableHeaderCell scope="col" style={{width: 168, minWidth: 140}}>
-                  Label
-                </TableHeaderCell>
-                {!isCompact && (
-                  <TableHeaderCell scope="col" style={{width: 72, minWidth: 72}}>
-                    Date
-                  </TableHeaderCell>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredSessions.map(session => {
-                const isSelected = session.id === selectedId;
-                return (
-                  <TableRow
-                    key={session.id}
-                    style={isSelected ? styles.selectedRow : styles.clickableRow}
-                    aria-selected={isSelected}
-                    onClick={() => setSelectedId(session.id)}>
-                    <TableCell>
-                      <Text size="sm" weight={isSelected ? 'semibold' : 'normal'} maxLines={1}>
-                        {session.title}
-                      </Text>
-                    </TableCell>
-                    <TableCell>
-                      <span style={styles.monoDim}>{session.user}</span>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        label={CHANNEL_BADGE[session.channel].label}
-                        variant={CHANNEL_BADGE[session.channel].variant}
-                      />
-                    </TableCell>
-                    {!isCompact && (
-                      <TableCell>
-                        <span style={styles.monoDim}>{session.model}</span>
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {session.msgs}
-                      </Text>
-                    </TableCell>
-                    <TableCell>
-                      <LabelBadge state={labels[session.id]} />
-                    </TableCell>
-                    {!isCompact && (
-                      <TableCell>
-                        <Text type="supporting" color="secondary" hasTabularNumbers>
-                          {session.date}
-                        </Text>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        Showing {filteredSessions.length} of {TOTAL_TAGGED} tagged sessions in
-        this batch window
-      </Text>
-    </VStack>
-  );
-
-  // ---- Detail panel ----
-  const detailPanel = (
-    <VStack
-      gap={3}
-      style={
-        isCompact
-          ? {...styles.detailColumn, ...styles.detailColumnCompact}
-          : styles.detailColumn
-      }>
-      {selectedSession == null || selectedLabel == null ? (
-        <Card padding={4}>
-          <EmptyState
-            title="Select a session"
-            description="Pick a row to review its transcript and apply labels."
-            icon={<Icon icon={MessageSquareIcon} size="lg" color="secondary" />}
-            isCompact
-          />
-        </Card>
-      ) : (
-        <>
-          {/* Transcript snippet */}
-          <Card padding={3}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Text weight="semibold" maxLines={1}>
-                    {selectedSession.title}
-                  </Text>
-                </StackItem>
-                <LabelBadge state={selectedLabel} />
-              </HStack>
-              <Text type="supporting" color="secondary">
-                {selectedSession.user} · {CHANNEL_BADGE[selectedSession.channel].label} ·{' '}
-                {selectedSession.model} · {selectedSession.msgs} msgs ·{' '}
-                {selectedSession.date}
-              </Text>
-              <Divider />
-              {selectedSession.snippet.map((turn, index) =>
-                turn.role === 'tool' ? (
-                  <div key={index} style={styles.snippetToolLine}>
-                    {turn.text}
-                  </div>
-                ) : (
-                  <VStack key={index} gap={0}>
-                    <span style={styles.eyebrow}>
-                      {SNIPPET_ROLE_LABEL[turn.role]}
-                    </span>
-                    <Text size="sm">{turn.text}</Text>
-                  </VStack>
-                ),
-              )}
-              <Text type="supporting" color="secondary">
-                Snippet · {selectedSession.msgs - selectedSession.snippet.length}{' '}
-                more messages in the full transcript
-              </Text>
-            </VStack>
-          </Card>
-
-          {/* Label picker */}
-          <Card padding={3}>
-            <VStack gap={3}>
-              <HStack gap={2} vAlign="center">
-                <Icon icon={TagIcon} size="sm" color="secondary" />
-                <span style={styles.eyebrow}>Failure taxonomy</span>
-              </HStack>
-              <div style={styles.chipWrap} role="group" aria-label="Failure taxonomy tags">
-                {TAXONOMY.map(item => (
-                  <ToggleButton
-                    key={item.id}
-                    label={item.label}
-                    size="sm"
-                    isPressed={selectedLabel.taxonomy === item.id}
-                    onPressedChange={pressed =>
-                      editLabel(selectedSession.id, {
-                        taxonomy: pressed ? item.id : null,
-                      })
-                    }
-                  />
-                ))}
-              </div>
-              <VStack gap={1}>
-                <span style={styles.eyebrow}>Verdict</span>
-                <SegmentedControl
-                  label="Session verdict"
-                  size="sm"
-                  layout="fill"
-                  value={selectedLabel.verdict ?? ''}
-                  onChange={value =>
-                    editLabel(selectedSession.id, {verdict: value as Verdict})
-                  }>
-                  <SegmentedControlItem value="golden" label="Golden" />
-                  <SegmentedControlItem value="failure" label="Failure" />
-                  <SegmentedControlItem value="neutral" label="Neutral" />
-                </SegmentedControl>
-              </VStack>
-              <TextArea
-                label="Reviewer notes"
-                rows={3}
-                placeholder="Why this label? Cite the turn where it went wrong..."
-                value={selectedLabel.notes}
-                onChange={value => editLabel(selectedSession.id, {notes: value})}
-              />
-              <HStack gap={2} vAlign="center">
-                <Button
-                  label="Save labels"
-                  size="sm"
-                  onClick={() => saveLabel(selectedSession.id)}
-                />
-                <StackItem size="fill" />
-              </HStack>
-              <FieldStatus
-                variant="detached"
-                type={SAVE_FEEDBACK[selectedLabel.save].type}
-                message={SAVE_FEEDBACK[selectedLabel.save].message}
-              />
-            </VStack>
-          </Card>
-        </>
-      )}
-    </VStack>
-  );
+  const score = <Score key={openId} item={item} review={review} counts={counts} onChange={change} onSave={save} />;
 
   return (
-    <div ref={wrapRef} style={styles.pageWrap}>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Heading level={1}>{PAGE_TITLE}</Heading>
-                  <Badge variant="neutral" label={BATCH_LABEL} />
-                </HStack>
-              </StackItem>
-              {!isCompact && (
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {QUEUE_CAPTION}
-                </Text>
-              )}
-            </HStack>
+          <LayoutHeader hasDivider padding={0}>
+            <div style={{paddingInline: 16, paddingBlock: 16}}>
+              <div {...stylex.props(s.header)}>
+                <div {...stylex.props(s.brand)}>
+                  <Mark />
+                  <Heading level={1} xstyle={s.brandName}>
+                    Can {NEXT} ship?
+                  </Heading>
+                  <span {...stylex.props(s.runName)}>Support agent, {CASES.length} cases</span>
+                </div>
+                <div {...stylex.props(s.progress)}>
+                  <span>
+                    {saved} of {CASES.length} read
+                  </span>
+                  <span {...stylex.props(s.progressTrack)}>
+                    <span {...stylex.props(s.progressFill(`${percent(saved, CASES.length)}%`))} />
+                  </span>
+                </div>
+              </div>
+            </div>
+            {!isNarrow && run}
           </LayoutHeader>
         }
+        start={
+          isWide ? (
+            <LayoutPanel hasDivider width={272} padding={0} label="Cases">
+              <nav {...stylex.props(s.queue)} aria-label="Cases">
+                {groups.map(group =>
+                  group.cases.length === 0 ? null : (
+                    <div key={group.id}>
+                      <div {...stylex.props(s.queueHead)}>{group.rows}</div>
+                      <ul {...stylex.props(s.queueRows)}>
+                        {group.cases.map(c => (
+                          <li key={c.id}>
+                            <button type="button" aria-current={c.id === openId || undefined} onClick={() => setOpenId(c.id)} {...stylex.props(s.queueRow, c.id === openId && s.queueOn)}>
+                              <span {...stylex.props(s.queueName)}>{c.topic}</span>
+                              {reviews[c.id].isSaved && (
+                                <span {...stylex.props(s.queueDone)}>
+                                  <Icon icon={CheckIcon} size="sm" color="inherit" label="Read" />
+                                </span>
+                              )}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ),
+                )}
+              </nav>
+            </LayoutPanel>
+          ) : undefined
+        }
         content={
-          <LayoutContent>
-            <VStack gap={4}>
-              {statsStrip}
-              {bySkill}
-              <div
-                style={
-                  isCompact
-                    ? {...styles.splitRow, ...styles.splitRowCompact}
-                    : styles.splitRow
-                }>
-                {sessionsTable}
-                {detailPanel}
+          <LayoutContent padding={0} role="main" label="Case">
+            {isNarrow && run}
+            <article {...stylex.props(s.case)}>
+              <div {...stylex.props(s.caseTop)}>
+                <span {...stylex.props(s.caseTopic)}>
+                  {item.topic}, {position + 1} of {order.length}
+                </span>
+                <IconButton label="Previous case" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => move(-1)} />
+                <IconButton label="Next case" variant="ghost" icon={<Icon icon={ArrowRightIcon} size="sm" />} onClick={() => move(1)} />
               </div>
-            </VStack>
+              <Heading level={2} xstyle={s.ask}>
+                {item.ask}
+              </Heading>
+              <p {...stylex.props(s.expect)}>
+                <span {...stylex.props(s.expectWord)}>Should:</span> {item.expect}
+              </p>
+              <div {...stylex.props(s.answers)}>
+                <AnswerCard stepRows={stepRows} name={BASE} answer={item.base} isPass={item.base.isPass} tone={item.base.isPass || outcome === 'pass' ? 'even' : 'bad'} />
+                <AnswerCard
+                  stepRows={stepRows}
+                  name={NEXT}
+                  answer={item.next}
+                  isPass={review.verdict === 'pass'}
+                  tone={review.verdict === 'fail' ? 'bad' : outcome === 'better' ? 'good' : 'even'}
+                />
+              </div>
+              {!isNarrow && (
+                <div {...stylex.props(s.keys)}>
+                  <Kbd keys="j" /> <Kbd keys="k" /> next and previous <span style={{width: 10}} /> <Kbd keys="p" /> <Kbd keys="f" /> pass or fail
+                </div>
+              )}
+            </article>
+            {isNarrow && score}
           </LayoutContent>
+        }
+        end={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={332} padding={0} label="Your score" style={{backgroundColor: 'var(--color-background-surface)'}}>
+              {score}
+            </LayoutPanel>
+          )
         }
       />
     </div>

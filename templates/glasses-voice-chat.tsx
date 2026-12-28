@@ -3,601 +3,567 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a "deploy triage" voice-session
- *   transcript between You and the Relay agent with fixed HH:MM stamps,
- *   one bash tool-result row pinned to node "laptop", a frozen live
- *   transcript string, and mono session metadata `atlas · a1b2c3d4`)
- * @output 600×600 smart-glasses HUD voice chat, scheme-locked black in
- *   both themes: 52px header (session title, mono workspace/session meta,
- *   mic-state chip that tracks the record orb), a scrolling message log
- *   with top/bottom fade gradients, cyan-labeled You cards vs Relay
- *   cards, the latest turn highlighted (cyan border + inset bar + slight
- *   scale), one green-inset bash tool chip row, and an "↑ load older
- *   messages" notice; a 96px glass record bar whose glowing orb cycles
- *   idle → listening (pulse rings + live transcript) → sending on tap,
- *   with a camera attach button and a removable pending-photo thumb;
- *   plus a toggleable full-screen capture overlay (blurred scrim, 154px
- *   orb with expanding rings, tracked LISTENING, live-caption box) and
- *   HUD toast specimens ("Photo attached", "Top of conversation")
- * @position Page template; emitted by `astryx template glasses-voice-chat`
+ * Glasses Voice Chat: talk to an agent on a walk and see only what helps.
  *
- * Frame: Layout height="fill". LayoutContent centers the fixed 600×600
- * HUD stage on the token backdrop (var(--color-background-muted)) under a
- * slim page-chrome row (Heading + capture-overlay toggle Button) with a
- * caption row naming the surface below the stage.
+ * Frame: LayoutHeader (mark, transcript) | LayoutContent: the view through one
+ * lens with a 600 by 600 display over a trail | one talk button with things to
+ * ask on either side.
+ *
+ * A turn has four parts: listening shows your words as they are heard, a moment
+ * of thinking, then the answer with one picture that is worth more than words
+ * (a climb, a message, a photo, a song). The waveform is the state: blue when it hears
+ * you, white when it speaks, a flat line when it rests.
  *
  * Responsive contract:
- * - The stage is a fixed 600×600 artboard (real glasses render at one
- *   size); page chrome and captions reflow normally around it.
- * - Below ~632px of measured page width (useElementWidth — the demo's
- *   inline stage never fires viewport media queries) the whole stage
- *   scales down uniformly via transform so the phone artboard shows the
- *   entire HUD; the wrapper height tracks the scaled height.
- * - Glasses touch targets stay large: 72px record orb, 56px round attach
- *   button, 44px photo thumb.
+ * - The display keeps its 600 by 600 layout and scales as one piece.
+ * - <900px: the things to ask sit in a scrolling row above the talk button.
+ * - Phone: the view crops to the middle of the lens.
  *
- * Color policy: the HUD stage is a scheme-locked black surface (real
- * glasses HUDs are dark in both themes) — every color painted inside it
- * comes from the fixed GLASS palette (raw literals, colorScheme pinned to
- * 'dark'); do NOT convert them to theme tokens. Everything outside the
- * stage (page chrome, captions) uses Astryx tokens.
+ * Color policy: the lens is optics, so it is dark in both schemes and uses the
+ * HUD palette. The page around it uses tokens and flips.
+ *
+ * Fixture policy: four scripted turns; no microphone, clocks or network.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  CameraIcon,
-  ImageIcon,
-  MicIcon,
-  TerminalIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {CaptionsIcon, MicIcon, SquareIcon} from 'lucide-react';
 
-// ============= GLASSES PALETTE =============
-// Scheme-locked HUD surface: fixed dark palette in both themes.
+// ============= FIXTURES =============
 
-const GLASS = {
-  bg: '#000000',
-  base: '#eaf6ff',
-  dim: 'rgba(230, 244, 255, 0.55)',
-  faint: 'rgba(230, 244, 255, 0.32)',
-  accent: '#64dcff',
-  accentStrong: '#00f0ff',
-  success: '#78ff78',
-  warning: '#f5eb78',
-  cardBg: 'rgba(255, 255, 255, 0.05)',
-  cardBorder: 'rgba(100, 220, 255, 0.16)',
-  hairline: 'rgba(100, 220, 255, 0.14)',
-} as const;
+type Phase = 'rest' | 'listening' | 'thinking' | 'speaking';
+type PictureId = 'climb' | 'message' | 'photo' | 'song';
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-const STAGE_SIZE = 600;
-const HEADER_HEIGHT = 52;
-const RECORD_BAR_HEIGHT = 96;
-
-// Subtle, deterministic keyframes for the record orb (breathe glow) and
-// the listening pulse rings; gvc- prefix avoids cross-template collisions.
-const HUD_KEYFRAMES = `
-@keyframes gvc-breathe {
-  0%, 100% { box-shadow: 0 0 16px rgba(0, 240, 255, 0.25); }
-  50% { box-shadow: 0 0 32px rgba(0, 240, 255, 0.5); }
+interface Turn {
+  id: PictureId;
+  ask: string;
+  answer: string;
+  /** What to do next, spoken or pinched. */
+  next: string;
+  done: string;
 }
-@keyframes gvc-pulse-ring {
-  0% { transform: scale(1); opacity: 0.5; }
-  100% { transform: scale(2.1); opacity: 0; }
-}
-@keyframes gvc-soft-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-`;
 
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  chromeRow: {paddingBottom: 'var(--spacing-4)'},
-  stageCenter: {display: 'flex', justifyContent: 'center'},
-  stageScaleBox: {transformOrigin: 'top center'},
-  // The fixed 600×600 scheme-locked HUD artboard.
-  stage: {
-    position: 'relative',
-    width: STAGE_SIZE,
-    height: STAGE_SIZE,
-    colorScheme: 'dark',
-    backgroundColor: GLASS.bg,
-    border: `1px solid ${GLASS.cardBorder}`,
-    borderRadius: 28,
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-    fontFamily: MONO_FONT,
-    color: GLASS.base,
-    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
-  },
-  caption: {paddingTop: 'var(--spacing-3)', textAlign: 'center'},
-  // --- Header (52px) ---
-  header: {
-    height: HEADER_HEIGHT,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    paddingInline: 18,
-    borderBottom: `1px solid ${GLASS.hairline}`,
-  },
-  headerTitle: {fontSize: 15, fontWeight: 600, letterSpacing: 0.2},
-  headerMeta: {fontSize: 11, color: GLASS.dim},
-  micChip: {
-    marginLeft: 'auto',
-    fontSize: 10,
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
-    borderRadius: 999,
-    padding: '4px 12px',
-    border: '1px solid',
-  },
-  // --- Message log ---
-  logWrap: {position: 'relative', flex: 1, minHeight: 0},
-  log: {
-    height: '100%',
-    overflowY: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 12,
-    padding: '18px 18px 26px',
-  },
-  fadeTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 28,
-    background: 'linear-gradient(180deg, #000000, rgba(0, 0, 0, 0))',
-    pointerEvents: 'none',
-    zIndex: 2,
-  },
-  fadeBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 32,
-    background: 'linear-gradient(0deg, #000000, rgba(0, 0, 0, 0))',
-    pointerEvents: 'none',
-    zIndex: 2,
-  },
-  loadOlder: {
-    alignSelf: 'center',
-    background: 'none',
-    border: 'none',
-    color: GLASS.faint,
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    letterSpacing: 0.6,
-    cursor: 'pointer',
-    padding: '6px 12px',
-  },
-  messageCard: {
-    backgroundColor: GLASS.cardBg,
-    border: `1px solid ${GLASS.cardBorder}`,
-    borderRadius: 14,
-    padding: '10px 14px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  // Latest turn: focused-card treatment (cyan border + inset bar + scale).
-  messageCardLatest: {
-    borderColor: GLASS.accent,
-    boxShadow: `inset 3px 0 0 ${GLASS.accent}, 0 0 18px rgba(100, 220, 255, 0.12)`,
-    transform: 'scale(1.01)',
-  },
-  messageLabelRow: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 8,
-  },
-  messageLabel: {
-    fontSize: 10,
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
-    fontWeight: 700,
-  },
-  messageTime: {marginLeft: 'auto', fontSize: 10, color: GLASS.faint},
-  messageText: {fontSize: 14, lineHeight: 1.55},
-  // Tool chip row: green left inset bar; single compact line.
-  toolRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: GLASS.cardBg,
-    border: `1px solid ${GLASS.cardBorder}`,
-    borderRadius: 12,
-    boxShadow: `inset 3px 0 0 ${GLASS.success}`,
-    padding: '8px 12px 8px 14px',
-    fontSize: 12,
-  },
-  toolIconWrap: {display: 'inline-flex', color: GLASS.accent},
-  toolName: {fontWeight: 700},
-  toolCommand: {
-    flex: 1,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    color: GLASS.dim,
-    fontSize: 11,
-  },
-  nodePill: {
-    fontSize: 10,
-    color: GLASS.accent,
-    border: `1px solid ${GLASS.accent}`,
-    borderRadius: 999,
-    padding: '1px 8px',
-    flexShrink: 0,
-  },
-  toolPhase: {
-    fontSize: 10,
-    letterSpacing: 1.4,
-    color: GLASS.dim,
-    flexShrink: 0,
-  },
-  toolCheck: {color: GLASS.success, fontSize: 13, flexShrink: 0},
-  // --- Record bar (96px glass) ---
-  recordBar: {
-    height: RECORD_BAR_HEIGHT,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 14,
-    paddingInline: 16,
-    borderTop: `1px solid ${GLASS.hairline}`,
-    background:
-      'linear-gradient(180deg, rgba(100, 220, 255, 0.06), rgba(100, 220, 255, 0.02))',
-  },
-  orbWrap: {position: 'relative', width: 72, height: 72, flexShrink: 0},
-  orbButton: {
-    position: 'relative',
-    zIndex: 1,
-    width: 72,
-    height: 72,
-    borderRadius: '50%',
-    border: '1px solid rgba(0, 240, 255, 0.45)',
-    background:
-      'radial-gradient(circle at 35% 30%, rgba(100, 220, 255, 0.9), rgba(0, 122, 160, 0.9) 58%, rgba(0, 34, 48, 0.96))',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#02222e',
-    animation: 'gvc-breathe 3.2s ease-in-out infinite',
-    padding: 0,
-  },
-  orbButtonSending: {
-    background:
-      'radial-gradient(circle at 35% 30%, rgba(245, 235, 120, 0.85), rgba(150, 130, 30, 0.85) 58%, rgba(48, 40, 0, 0.96))',
-    borderColor: 'rgba(245, 235, 120, 0.5)',
-    animation: 'gvc-soft-blink 1.4s ease-in-out infinite',
-  },
-  pulseRing: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: '50%',
-    border: `2px solid ${GLASS.accentStrong}`,
-    animation: 'gvc-pulse-ring 2.2s ease-out infinite',
-    pointerEvents: 'none',
-  },
-  pulseRingLate: {animationDelay: '1.1s'},
-  recordLabels: {flex: 1, minWidth: 0},
-  recordTitle: {fontSize: 16, fontWeight: 700, letterSpacing: 0.2},
-  recordSub: {fontSize: 11, color: GLASS.dim},
-  liveTranscript: {
-    fontSize: 12,
-    fontStyle: 'italic',
-    color: GLASS.accent,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  attachButton: {
-    width: 56,
-    height: 56,
-    flexShrink: 0,
-    borderRadius: '50%',
-    border: `1px solid ${GLASS.cardBorder}`,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    color: GLASS.accent,
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-  },
-  photoThumb: {
-    position: 'relative',
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    borderRadius: 10,
-    border: `1px solid ${GLASS.accent}`,
-    backgroundColor: 'rgba(100, 220, 255, 0.08)',
-    color: GLASS.accent,
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-  },
-  photoThumbX: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 16,
-    height: 16,
-    borderRadius: '50%',
-    backgroundColor: GLASS.accent,
-    color: '#02222e',
-    fontSize: 10,
-    lineHeight: '16px',
-    textAlign: 'center',
-    fontWeight: 700,
-  },
-  // --- Toast (HUD specimen) ---
-  toast: {
-    position: 'absolute',
-    bottom: RECORD_BAR_HEIGHT + 16,
-    left: '50%',
-    transform: 'translateX(-50%)',
-    zIndex: 4,
-    backgroundColor: 'rgba(8, 22, 28, 0.92)',
-    border: `1px solid ${GLASS.accent}`,
-    borderRadius: 999,
-    padding: '8px 18px',
-    fontSize: 12,
-    color: GLASS.base,
-    whiteSpace: 'nowrap',
-    boxShadow: '0 0 18px rgba(0, 240, 255, 0.18)',
-  },
-  // --- Full-screen capture overlay ---
-  overlay: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 6,
-    border: 'none',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    backdropFilter: 'blur(14px)',
-    WebkitBackdropFilter: 'blur(14px)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 26,
-    cursor: 'pointer',
-    fontFamily: MONO_FONT,
-    color: GLASS.base,
-    padding: 32,
-  },
-  overlayOrbWrap: {position: 'relative', width: 154, height: 154},
-  overlayOrb: {
-    position: 'relative',
-    zIndex: 1,
-    width: 154,
-    height: 154,
-    borderRadius: '50%',
-    border: '1px solid rgba(0, 240, 255, 0.5)',
-    background:
-      'radial-gradient(circle at 35% 30%, rgba(100, 220, 255, 0.95), rgba(0, 122, 160, 0.92) 58%, rgba(0, 34, 48, 0.96))',
-    boxShadow: '0 0 44px rgba(0, 240, 255, 0.4)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#02222e',
-  },
-  overlayListening: {
-    fontSize: 15,
-    letterSpacing: 6,
-    textTransform: 'uppercase',
-    color: GLASS.accentStrong,
-    fontWeight: 700,
-  },
-  overlayCaptionBox: {
-    maxWidth: 420,
-    backgroundColor: 'rgba(8, 22, 28, 0.85)',
-    border: `1px solid ${GLASS.cardBorder}`,
-    borderRadius: 14,
-    padding: '12px 18px',
-    fontSize: 13,
-    fontStyle: 'italic',
-    lineHeight: 1.6,
-    color: GLASS.base,
-    textAlign: 'center',
-  },
-  overlayHint: {fontSize: 10, letterSpacing: 1.2, color: GLASS.faint},
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed HH:MM stamps, frozen transcript, no clocks.
-
-const SESSION_TITLE = 'deploy triage';
-const SESSION_META = 'atlas · a1b2c3d4';
-
-type LogEntry =
-  | {kind: 'message'; id: string; sender: 'you' | 'relay'; time: string; text: string}
-  | {
-      kind: 'tool';
-      id: string;
-      name: string;
-      command: string;
-      node: string;
-      phase: string;
-    };
-
-const LOG_ENTRIES: LogEntry[] = [
+const TURNS: Turn[] = [
   {
-    kind: 'message',
-    id: 'm1',
-    sender: 'you',
-    time: '14:02',
-    text: "Relay, what's the status of the payments deploy? The pager just went off.",
+    id: 'climb',
+    ask: 'How far is the lookout?',
+    answer: '1.2 miles, and the steep part is behind you.',
+    next: 'Tell Lena I am on my way',
+    done: 'Told Lena',
   },
   {
-    kind: 'message',
-    id: 'm2',
-    sender: 'relay',
-    time: '14:02',
-    text: 'Canary for payments-api v2026.7.11 is at 25 percent. Error rate climbed to 3.1 percent over the last five minutes — above the 2 percent gate.',
+    id: 'message',
+    ask: 'What did Lena say?',
+    answer: 'She is at the lookout and saved you a spot.',
+    next: 'Send a thumbs up',
+    done: 'Sent',
   },
   {
-    kind: 'tool',
-    id: 't1',
-    name: 'bash',
-    command: 'kubectl rollout status deploy/payments-api',
-    node: 'laptop',
-    phase: 'RESULT',
+    id: 'photo',
+    ask: 'What is this mushroom?',
+    answer: 'Fly agaric. Pretty, but do not eat it.',
+    next: 'Keep the photo',
+    done: 'Kept',
   },
   {
-    kind: 'message',
-    id: 'm3',
-    sender: 'relay',
-    time: '14:03',
-    text: 'Rollout is paused at 25 percent — nothing has promoted past the canary pool.',
-  },
-  {
-    kind: 'message',
-    id: 'm4',
-    sender: 'you',
-    time: '14:04',
-    text: 'Hold the rollout and page whoever owns the checkout retries change.',
-  },
-  {
-    kind: 'message',
-    id: 'm5',
-    sender: 'relay',
-    time: '14:05',
-    text: 'Done — rollout held, and I paged mchen for change #4821. Want me to draft the incident note?',
-  },
-  {
-    kind: 'message',
-    id: 'm6',
-    sender: 'you',
-    time: '14:06',
-    text: 'Yes, draft it, and roll back the canary if the error rate stays above two percent.',
+    id: 'song',
+    ask: 'Play something calm',
+    answer: 'Here is Slow River, by Ada Pell.',
+    next: 'Play the next one',
+    done: 'Next: Low Tide',
   },
 ];
 
-// The latest voice turn gets the focused-card treatment; the fixture is
-// constant, so resolve it once at module level.
-const LAST_MESSAGE_ID = [...LOG_ENTRIES]
-  .reverse()
-  .find(entry => entry.kind === 'message')?.id;
+// ============= STYLES =============
 
-const LIVE_TRANSCRIPT =
-  '…and post the incident note to the deploys channel once the rollback finishes';
+const UID = 'gvc';
 
-type RecordState = 'idle' | 'listening' | 'sending';
+const PALETTE = {
+  '--color-accent': 'light-dark(#2F6A4A, #9BDDB6)',
+  '--color-text-accent': 'light-dark(#2F6A4A, #9BDDB6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0C2A1A)',
+  '--color-accent-muted': 'light-dark(rgba(47, 106, 74, 0.09), rgba(155, 221, 182, 0.13))',
+  '--color-background-body': 'light-dark(#F1F1EA, #161815)',
+  '--color-background-surface': 'light-dark(#FCFCF8, #1D201C)',
+  '--color-text-secondary': 'light-dark(#5C6157, #A6ACA0)',
+  '--color-border': 'light-dark(#DDDDD2, #2C302A)',
+  // The frame is an object, so it is one color in both schemes.
+  '--gl-rim-top': '#7D8A79',
+  '--gl-rim': '#56624F',
+  '--gl-rim-low': '#3E4839',
+  '--gl-edge': '#A4B29E',
+  '--gl-key': 'light-dark(#FFFFFF, #262A24)',
+  '--gl-key-hover': 'light-dark(#FAFAF5, #30352E)',
+  '--gl-key-edge': 'light-dark(#D0D1C3, #3C4239)',
+} as CSSProperties;
 
-const RECORD_COPY: Record<RecordState, {title: string; sub: string}> = {
-  idle: {title: 'Record', sub: 'Tap to speak'},
-  listening: {title: 'Listening…', sub: 'tap to stop'},
-  sending: {title: 'Sending…', sub: 'transcribing 6s clip'},
-};
+/** Light on glass. Scheme-locked: a waveguide can only add light. */
+const HUD = {
+  ink: '#F8FBF6',
+  dim: '#C2CFC4',
+  sky: '#9CD4FF',
+  leaf: '#A5F0BE',
+  red: '#FF8A78',
+  hair: 'rgba(228, 240, 230, 0.34)',
+  fill: '#EAF7EC',
+  onFill: '#0E2014',
+} as const;
 
-const NEXT_RECORD_STATE: Record<RecordState, RecordState> = {
-  idle: 'listening',
-  listening: 'sending',
-  sending: 'idle',
-};
+const PHONE = '@media (max-width: 899px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const MIC_CHIP: Record<RecordState, {label: string; color: string}> = {
-  idle: {label: 'standby', color: GLASS.dim},
-  listening: {label: 'listening', color: GLASS.accent},
-  sending: {label: 'sending', color: GLASS.warning},
-};
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateY(14px)'}, to: {opacity: 1, transform: 'none'}});
+const word = stylex.keyframes({from: {opacity: 0}, to: {opacity: 1}});
+const drift = stylex.keyframes({from: {transform: 'translateX(0)'}, to: {transform: 'translateX(-300px)'}});
+const run = stylex.keyframes({from: {transform: 'translateX(0)'}, to: {transform: 'translateX(560px)'}});
+const ring = stylex.keyframes({from: {transform: 'scale(1)', opacity: 0.5}, to: {transform: 'scale(1.45)', opacity: 0}});
 
-// ============= RESPONSIVE HELPER =============
-// The demo's inline stage never fires viewport media queries; measure the
-// page's own width and scale the fixed artboard down when it can't fit.
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  title: {fontSize: 16, lineHeight: '20px', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+  body: {display: 'flex', flexDirection: 'column', height: '100%'},
 
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
+  // ---- glasses ----
+  stage: {position: 'relative', flexGrow: 1, minHeight: 0, overflow: 'hidden', colorScheme: 'dark'},
+  glasses: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  hud: (size: string) => ({width: size, height: size}),
+  hudBase: {position: 'absolute', top: '50%', insetInlineStart: '50%', transform: 'translate(-50%, -50%)'},
+  canvas: (scale: string) => ({transform: `scale(${scale})`}),
+  canvasBase: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    width: 600,
+    height: 600,
+    boxSizing: 'border-box',
+    transformOrigin: 'top left',
+    color: HUD.ink,
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 28,
+    lineHeight: '36px',
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
+    textShadow: '0 0 20px rgba(150, 195, 255, 0.35)',
+  },
+  talk: {display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', flexGrow: 1, minHeight: 0, paddingInline: 12},
+  hint: {fontSize: 32, lineHeight: '44px', color: HUD.dim, marginBlockEnd: 20},
+  asked: {fontSize: 28, lineHeight: '38px', color: HUD.dim, marginBlockEnd: 12},
+  heard: {fontSize: 56, lineHeight: '68px', fontWeight: 600, letterSpacing: '-0.022em', color: HUD.sky, textWrap: 'balance', marginBlockEnd: 26},
+  answer: {fontSize: 44, lineHeight: '55px', fontWeight: 600, letterSpacing: '-0.018em', textWrap: 'pretty', marginBlockEnd: 22, minHeight: 110},
+  word: {
+    animationName: {default: word, [REDUCED]: 'none'},
+    animationDuration: '0.22s',
+  },
+  picture: {
+    display: 'block',
+    marginBlockEnd: 24,
+    animationName: {default: arrive, [REDUCED]: 'none'},
+    animationDuration: '0.35s',
+    animationTimingFunction: 'ease-out',
+  },
+  climb: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
+  message: {
+    display: 'grid',
+    gridTemplateColumns: '84px minmax(0, 1fr)',
+    columnGap: 22,
+    alignItems: 'center',
+    paddingBlock: 20,
+    paddingInline: 22,
+    borderRadius: 38,
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: HUD.hair,
+  },
+  messageFace: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 84,
+    height: 84,
+    borderRadius: '50%',
+    backgroundColor: '#FFC9A3',
+    color: '#4A2208',
+    fontSize: 38,
+    fontWeight: 700,
+    textShadow: 'none',
+  },
+  messageFrom: {fontSize: 25, lineHeight: '34px', color: HUD.dim},
+  messageText: {fontSize: 32, lineHeight: '42px', fontWeight: 600},
+  song: {display: 'grid', gridTemplateColumns: '148px minmax(0, 1fr)', columnGap: 26, alignItems: 'center'},
+  photo: {display: 'block', width: 236, height: 188, borderRadius: 32},
+  next: {
+    alignSelf: 'flex-start',
+    minHeight: 74,
+    marginBlockEnd: 22,
+    marginInlineStart: -4,
+    paddingInline: 32,
+    borderWidth: 0,
+    borderRadius: 37,
+    backgroundColor: HUD.fill,
+    color: HUD.onFill,
+    fontFamily: 'inherit',
+    fontSize: 30,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': `3px solid ${HUD.sky}`},
+    outlineOffset: 4,
+    boxShadow: '0 0 40px rgba(165, 240, 190, 0.28)',
+    animationName: {default: arrive, [REDUCED]: 'none'},
+    animationDuration: '0.3s',
+  },
+  nextDone: {backgroundColor: 'transparent', color: HUD.leaf, boxShadow: 'none', paddingInline: 4, cursor: 'default'},
+  wave: {display: 'block', width: '100%', height: 84, overflow: 'hidden', flexShrink: 0},
+  waveLine: {
+    animationName: {default: drift, [REDUCED]: 'none'},
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'linear',
+  },
+  waveSlow: {animationDuration: '2.6s'},
+  waveMid: {animationDuration: '1.9s'},
+  waveFast: {animationDuration: '1.4s'},
+  thinker: {
+    animationName: {default: run, [REDUCED]: 'none'},
+    animationDuration: '0.9s',
+    animationDirection: 'alternate',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+  },
+
+  // ---- dock ----
+  dock: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) auto minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    alignItems: 'center',
+    justifyItems: 'center',
+    columnGap: 20,
+    rowGap: 14,
+    flexShrink: 0,
+    paddingBlockStart: 10,
+    paddingBlockEnd: 22,
+    paddingInline: {default: 24, [PHONE]: 0},
+  },
+  asks: {
+    display: 'flex',
+    gap: 10,
+    justifySelf: {default: 'end', [PHONE]: 'stretch'},
+    overflowX: {default: 'visible', [PHONE]: 'auto'},
+    paddingInline: {default: 0, [PHONE]: 16},
+    paddingBlock: 2,
+    scrollbarWidth: 'none',
+  },
+  asksAfter: {justifySelf: 'start'},
+  onlyPhone: {display: {default: 'none', [PHONE]: 'flex'}},
+  onlyWide: {display: {default: 'flex', [PHONE]: 'none'}},
+  ask: {
+    height: 44,
+    flexShrink: 0,
+    paddingInline: 18,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: {default: 'var(--gl-key)', ':hover': 'var(--gl-key-hover)'},
+    boxShadow: 'inset 0 0 0 1px var(--gl-key-edge)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 500,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  askOn: {boxShadow: 'inset 0 0 0 1.5px var(--color-accent)', color: 'var(--color-text-accent)'},
+  mic: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 72,
+    height: 72,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: '50%',
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.96)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  micRing: {
+    position: 'absolute',
+    inset: 0,
+    borderRadius: '50%',
+    backgroundColor: 'var(--color-accent)',
+    zIndex: -1,
+    pointerEvents: 'none',
+    animationName: {default: ring, [REDUCED]: 'none'},
+    animationDuration: '1.3s',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-out',
+  },
+  micWrap: {position: 'relative', zIndex: 0},
+
+  // ---- transcript ----
+  logHead: {paddingBlockStart: 16, paddingInlineStart: 20, paddingInlineEnd: 14},
+  log: {margin: 0, paddingBlock: 20, paddingInline: 20, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 22, fontSize: 15, lineHeight: '23px'},
+  logAsk: {margin: 0, color: 'var(--color-text-secondary)'},
+  logAnswer: {margin: 0, marginBlockStart: 2, fontWeight: 600},
+  logDone: {margin: 0, marginBlockStart: 2, color: 'var(--color-text-accent)', fontSize: 14},
+});
+
+// ============= GLASSES =============
+
+const LENS =
+  'M446 92C620 50 980 36 1180 46C1254 52 1276 112 1262 206C1240 380 1180 520 1090 598C1010 664 890 690 770 688C620 686 510 652 450 566C398 490 378 350 376 236C376 150 388 106 446 92Z';
+const BRIDGE = 'M205 112C255 82 345 82 395 112L388 216C356 182 332 170 300 170C268 170 244 182 212 216Z';
+const ARM = 'M1244 50C1330 50 1440 54 1560 62V156C1450 148 1340 148 1240 168Z';
+
+/** Units are the drawing's own; the lens sits in the middle of the view box. */
+const VIEW = {x: 95, width: 1440, height: 740};
+
+/**
+ * One lens of a pair of glasses, seen from the inside. The world is drawn
+ * inside the lens and children are laid out on a 600 by 600 display over it.
+ */
+function Glasses({world, label, children}: {world: ReactNode; label: string; children: ReactNode}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(500);
+  useLayoutEffect(() => {
     const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-// ============= HUD PIECES =============
-
-function MessageCard({
-  entry,
-  isLatest,
-}: {
-  entry: Extract<LogEntry, {kind: 'message'}>;
-  isLatest: boolean;
-}) {
-  const isYou = entry.sender === 'you';
+    if (!element) return undefined;
+    const measure = () => {
+      const zoom = Math.max(element.clientWidth / VIEW.width, element.clientHeight / VIEW.height);
+      setSize(Math.round(Math.min(element.clientWidth - 40, 512 * zoom, element.clientHeight - 90)));
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, []);
+  const mirror = 'translate(600 0) scale(-1 1)';
   return (
-    <div
-      style={{
-        ...styles.messageCard,
-        ...(isLatest ? styles.messageCardLatest : undefined),
-      }}>
-      <div style={styles.messageLabelRow}>
-        <span
-          style={{
-            ...styles.messageLabel,
-            color: isYou ? GLASS.accent : GLASS.dim,
-          }}>
-          {isYou ? 'You' : 'Relay'}
-        </span>
-        <span style={styles.messageTime}>{entry.time}</span>
+    <div ref={ref} {...stylex.props(s.stage)}>
+      <svg viewBox={`${VIEW.x} 0 ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.glasses)}>
+        <defs>
+          <clipPath id={`${UID}-lens`}>
+            <path d={LENS} />
+          </clipPath>
+          <linearGradient id={`${UID}-rim`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--gl-rim-top)" />
+            <stop offset="0.5" stopColor="var(--gl-rim)" />
+            <stop offset="1" stopColor="var(--gl-rim-low)" />
+          </linearGradient>
+          <radialGradient id={`${UID}-calm`}>
+            <stop offset="0" stopColor="#04060C" stopOpacity="0.74" />
+            <stop offset="0.45" stopColor="#04060C" stopOpacity="0.62" />
+            <stop offset="1" stopColor="#04060C" stopOpacity="0.12" />
+          </radialGradient>
+          <linearGradient id={`${UID}-sheen`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.16" />
+            <stop offset="0.28" stopColor="#FFFFFF" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {/* arm and nose bridge, behind the rims */}
+        <path d={ARM} fill={`url(#${UID}-rim)`} />
+        <path d={BRIDGE} fill={`url(#${UID}-rim)`} />
+        <g fill="none" stroke={`url(#${UID}-rim)`} strokeWidth="60" strokeLinejoin="round">
+          <path d={LENS} />
+          <path d={LENS} transform={mirror} />
+        </g>
+        <path d={LENS} transform={mirror} fill="#0B0E15" />
+        <g clipPath={`url(#${UID}-lens)`}>
+          {world}
+          <ellipse cx="815" cy="370" rx="620" ry="540" fill={`url(#${UID}-calm)`} />
+          <path d={LENS} fill={`url(#${UID}-sheen)`} />
+          <path d={LENS} fill="none" stroke="#000000" strokeOpacity="0.55" strokeWidth="16" />
+        </g>
+        <path d={LENS} fill="none" stroke="var(--gl-edge)" strokeWidth="1.500" />
+      </svg>
+      <div role="group" aria-label={label} {...stylex.props(s.hudBase, s.hud(`${size}px`))}>
+        <div {...stylex.props(s.canvasBase, s.canvas(`${size / 600}`))}>{children}</div>
       </div>
-      <span style={styles.messageText}>{entry.text}</span>
     </div>
   );
 }
 
-function ToolChipRow({entry}: {entry: Extract<LogEntry, {kind: 'tool'}>}) {
+/** A trail through pines, just before sunset. It sits past the focus of the display. */
+function Trail() {
+  const pines = [
+    [372, 640, 330], [430, 610, 250], [492, 590, 190], [548, 575, 150], [1240, 660, 380], [1176, 620, 270], [1110, 600, 210], [1056, 584, 160],
+  ];
   return (
-    <div style={styles.toolRow}>
-      <span style={styles.toolIconWrap}>
-        <Icon icon={TerminalIcon} size="sm" color="inherit" />
+    <g>
+      <defs>
+        <linearGradient id={`${UID}-sky`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#2A4A66" />
+          <stop offset="0.45" stopColor="#C98B6E" />
+          <stop offset="0.62" stopColor="#F4C38A" />
+        </linearGradient>
+        <linearGradient id={`${UID}-path`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#B98A5E" />
+          <stop offset="1" stopColor="#3B2B1C" />
+        </linearGradient>
+        <filter id={`${UID}-far`} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="4" />
+        </filter>
+        <filter id={`${UID}-near`} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+      </defs>
+      <rect x="340" y="0" width="960" height="740" fill={`url(#${UID}-sky)`} />
+      <g filter={`url(#${UID}-far)`}>
+        <circle cx="930" cy="318" r="38" fill="#FFF0CC" />
+        <path d="M340 400l110-90 90 50 130-130 120 120 90-60 130 90 110-70 180 110v320H340z" fill="#6E6A7E" />
+        <path d="M340 450l150-60 140 50 150-80 160 80 150-50 210 90v260H340z" fill="#42566A" />
+        <path d="M340 500l180-30 200 40 180-30 200 30 200-20v250H340z" fill="#23423C" />
+        <path d="M340 560c200-40 700-40 960 0v180H340z" fill="#1A3226" />
+        <path d="M800 520c-30 40 60 60 10 110-40 40-130 60-180 110h420c-40-60-140-80-150-130-8-40-60-50-60-90z" fill={`url(#${UID}-path)`} />
+      </g>
+      <g filter={`url(#${UID}-near)`}>
+        {pines.map(([x, base, height]) => (
+          <g key={x} fill="#0E2019">
+            <path d={`M${x} ${base - height}l${height * 0.2} ${height * 0.42}h-${height * 0.08}l${height * 0.12} ${height * 0.5}h-${height * 0.48}l${height * 0.12}-${height * 0.5}h-${height * 0.08}z`} />
+          </g>
+        ))}
+      </g>
+    </g>
+  );
+}
+
+// ============= DISPLAY =============
+
+/** Two periods of a sine per 300 units, so a 300 unit shift loops cleanly. */
+function wavePath(height: number, turns: number): string {
+  let path = 'M0 42';
+  for (let x = 0; x <= 900; x += 10) {
+    const swell = 0.55 + 0.45 * Math.sin((x / 300) * Math.PI * 2);
+    path += `L${x} ${(42 + Math.sin((x / 300) * Math.PI * 2 * turns) * height * swell).toFixed(1)}`;
+  }
+  return path;
+}
+
+const WAVES = {
+  listening: [wavePath(36, 3), wavePath(26, 4), wavePath(16, 5)],
+  speaking: [wavePath(22, 2), wavePath(15, 3), wavePath(9, 4)],
+};
+
+function Wave({phase}: {phase: Phase}) {
+  const ink = phase === 'listening' ? HUD.sky : HUD.ink;
+  const paces = [s.waveSlow, s.waveMid, s.waveFast];
+  return (
+    <svg viewBox="0 0 576 84" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.wave)}>
+      {(phase === 'rest' || phase === 'thinking') && <path d="M2 42H574" stroke={HUD.hair} strokeWidth="5" strokeLinecap="round" />}
+      {phase === 'thinking' && <circle cx="8" cy="42" r="8" fill={HUD.leaf} {...stylex.props(s.thinker)} />}
+      {(phase === 'listening' || phase === 'speaking') &&
+        WAVES[phase].map((path, i) => (
+          <path key={path} d={path} fill="none" stroke={ink} strokeOpacity={[1, 0.55, 0.3][i]} strokeWidth={[5, 4, 3][i]} strokeLinecap="round" {...stylex.props(s.waveLine, paces[i])} />
+        ))}
+    </svg>
+  );
+}
+
+function Climb() {
+  return (
+    <svg viewBox="0 0 576 170" role="img" aria-label="The rest of the climb: 1.2 miles, 340 feet up" {...stylex.props(s.climb)}>
+      <path d="M4 128C70 118 110 34 190 30C230 28 250 60 300 62" fill="none" stroke={HUD.hair} strokeWidth="7" strokeLinecap="round" />
+      <path d="M300 62C360 64 400 50 440 40C490 26 520 20 562 16" fill="none" stroke={HUD.leaf} strokeWidth="9" strokeLinecap="round" />
+      <circle cx="300" cy="62" r="15" fill={HUD.ink} />
+      <path d="M562 14v-52" stroke={HUD.ink} strokeWidth="5" strokeLinecap="round" />
+      <path d="M560-40l-34 13 34 13z" fill={HUD.ink} />
+      <g fontSize="27" fontWeight="500" fill={HUD.dim}>
+        <text x="300" y="112" textAnchor="middle" fill={HUD.ink}>
+          You
+        </text>
+        <text x="572" y="112" textAnchor="end">
+          26 min
+        </text>
+      </g>
+    </svg>
+  );
+}
+
+function Mushroom() {
+  return (
+    <svg viewBox="0 0 236 188" role="img" aria-label="Your photo of a red mushroom with white spots" {...stylex.props(s.photo)}>
+      <defs>
+        <clipPath id={`${UID}-photo`}>
+          <rect width="236" height="188" rx="32" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${UID}-photo)`}>
+        <rect width="236" height="188" fill="#2F4A33" />
+        <circle cx="42" cy="40" r="46" fill="#4B6B45" opacity="0.7" />
+        <circle cx="206" cy="66" r="40" fill="#587A4C" opacity="0.6" />
+        <path d="M0 150c60-20 170-22 236 0v40H0z" fill="#4A3423" />
+        <path d="M100 92h40c-4 30 4 46 10 66H92c8-20 12-38 8-66z" fill="#F3EAD8" />
+        <path d="M94 104c14 10 40 10 52 0l2 12c-16 9-40 9-56 0z" fill="#DDD0B6" />
+        <path d="M34 98C40 44 82 22 120 22s80 22 86 76c-50 14-122 14-172 0z" fill="#D8382B" />
+        <g fill="#FFF4E4">
+          <ellipse cx="80" cy="62" rx="12" ry="9" />
+          <ellipse cx="122" cy="42" rx="11" ry="7" />
+          <ellipse cx="160" cy="66" rx="13" ry="9" />
+          <ellipse cx="118" cy="80" rx="10" ry="7" />
+          <ellipse cx="56" cy="86" rx="7" ry="5" />
+          <ellipse cx="188" cy="88" rx="7" ry="5" />
+        </g>
+      </g>
+      <rect x="1.500" y="1.500" width="233" height="185" rx="31" fill="none" stroke={HUD.hair} strokeWidth="3" />
+    </svg>
+  );
+}
+
+function Song() {
+  return (
+    <div {...stylex.props(s.song)}>
+      <svg width="148" height="148" viewBox="0 0 148 148" aria-hidden="true">
+        <defs>
+          <clipPath id={`${UID}-cover`}>
+            <rect width="148" height="148" rx="30" />
+          </clipPath>
+        </defs>
+        <g clipPath={`url(#${UID}-cover)`}>
+          <rect width="148" height="148" fill="#F2B78A" />
+          <circle cx="104" cy="44" r="22" fill="#FFF1D8" />
+          <path d="M0 74c30-16 52 14 82 0s44-10 66 0v74H0z" fill="#3E7F8C" />
+          <path d="M0 98c30-16 52 14 82 0s44-10 66 0v50H0z" fill="#255A6B" />
+          <path d="M0 122c30-16 52 14 82 0s44-10 66 0v26H0z" fill="#153C4C" />
+        </g>
+      </svg>
+      <span>
+        <div {...stylex.props(s.messageText)}>Slow River</div>
+        <div {...stylex.props(s.messageFrom)}>Ada Pell</div>
+        <svg width="380" height="30" viewBox="0 0 380 30" role="img" aria-label="0:12 of 4:05" style={{display: 'block', marginTop: 16}}>
+          <path d="M4 12H376" stroke={HUD.hair} strokeWidth="7" strokeLinecap="round" />
+          <path d="M4 12H40" stroke={HUD.ink} strokeWidth="7" strokeLinecap="round" />
+        </svg>
       </span>
-      <span style={styles.toolName}>{entry.name}</span>
-      <span style={styles.toolCommand}>{entry.command}</span>
-      <span style={styles.nodePill}>{entry.node}</span>
-      <span style={styles.toolPhase}>{entry.phase}</span>
-      <span style={styles.toolCheck} aria-label="Tool call succeeded">
-        ✓
+    </div>
+  );
+}
+
+function Picture({id}: {id: PictureId}) {
+  if (id === 'climb') return <Climb />;
+  if (id === 'photo') return <Mushroom />;
+  if (id === 'song') return <Song />;
+  return (
+    <div {...stylex.props(s.message)}>
+      <span {...stylex.props(s.messageFace)}>L</span>
+      <span>
+        <div {...stylex.props(s.messageFrom)}>Lena, 5 min ago</div>
+        <div {...stylex.props(s.messageText)}>Saved you a spot, bring the good snacks</div>
       </span>
     </div>
   );
@@ -605,221 +571,161 @@ function ToolChipRow({entry}: {entry: Extract<LogEntry, {kind: 'tool'}>}) {
 
 // ============= PAGE =============
 
-export default function GlassesVoiceChatTemplate() {
-  const [recordState, setRecordState] = useState<RecordState>('idle');
-  const [hasPendingPhoto, setHasPendingPhoto] = useState(false);
-  const [isOverlayOpen, setIsOverlayOpen] = useState(false);
-  const [toast, setToast] = useState<{seq: number; text: string} | null>(null);
-  const [toastSeq, setToastSeq] = useState(0);
+export default function GlassesVoiceChat() {
+  const [turnIndex, setTurnIndex] = useState(0);
+  const [phase, setPhase] = useState<Phase>('rest');
+  /** How many words have been heard or said in this phase. */
+  const [words, setWords] = useState(99);
+  const [isAnswered, setIsAnswered] = useState(true);
+  const [doneIds, setDoneIds] = useState<PictureId[]>([]);
+  const [log, setLog] = useState<number[]>([0]);
+  const [isLogOpen, setIsLogOpen] = useState(false);
 
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const scale =
-    wrapWidth > 0 ? Math.min(1, Math.max(0.5, (wrapWidth - 16) / STAGE_SIZE)) : 1;
+  const turn = TURNS[turnIndex];
+  const askWords = turn.ask.split(' ');
+  const answerWords = turn.answer.split(' ');
 
-  // HUD toasts auto-dismiss; keyed on seq so re-firing restarts the timer.
   useEffect(() => {
-    if (toast == null) {
-      return undefined;
+    if (phase === 'rest') return undefined;
+    const total = phase === 'listening' ? askWords.length : phase === 'speaking' ? answerWords.length : 0;
+    const isOver = words >= total;
+    const pause = phase === 'thinking' ? 1000 : isOver ? 650 : phase === 'listening' ? (words === 0 ? 600 : 260) : 210;
+    const timer = window.setTimeout(() => {
+      if (!isOver) setWords(words + 1);
+      else if (phase === 'listening') {
+        setPhase('thinking');
+        setWords(0);
+      } else if (phase === 'thinking') {
+        setPhase('speaking');
+        setIsAnswered(true);
+        setLog(list => [...list, turnIndex]);
+      } else setPhase('rest');
+    }, pause);
+    return () => window.clearTimeout(timer);
+  }, [phase, words, askWords.length, answerWords.length, turnIndex]);
+
+  const ask = (index: number) => {
+    setTurnIndex(index);
+    setPhase('listening');
+    setWords(0);
+    setIsAnswered(false);
+    setDoneIds(ids => ids.filter(id => id !== TURNS[index].id));
+  };
+  const talk = () => {
+    if (phase === 'rest') ask((turnIndex + 1) % TURNS.length);
+    else {
+      setPhase('rest');
+      setWords(99);
     }
-    const timer = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  const fireToast = (text: string) => {
-    setToast({seq: toastSeq, text});
-    setToastSeq(prev => prev + 1);
   };
 
-  const attachPhoto = () => {
-    setHasPendingPhoto(true);
-    fireToast('Photo attached');
-  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== ' ' || (event.target as HTMLElement).closest('button') || isLogOpen) return;
+      event.preventDefault();
+      talk();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
-  const micChip = MIC_CHIP[recordState];
-  const recordCopy = RECORD_COPY[recordState];
+  const isDone = doneIds.includes(turn.id);
+  const act = () => setDoneIds([...doneIds, turn.id]);
+  const spoken = phase === 'speaking' ? answerWords.slice(0, words) : answerWords;
+  const micLabel = phase === 'rest' ? 'Talk' : 'Stop';
 
-  const orbLabel =
-    recordState === 'idle'
-      ? 'Record — tap to speak'
-      : recordState === 'listening'
-        ? 'Listening — tap to stop'
-        : 'Sending — tap to reset';
+  const askButton = (index: number) => (
+    <button key={TURNS[index].id} type="button" onClick={() => ask(index)} {...stylex.props(s.ask, index === turnIndex && phase !== 'rest' && s.askOn)}>
+      {TURNS[index].ask}
+    </button>
+  );
 
   return (
-    <Layout
-      height="fill"
-      content={
-        <LayoutContent>
-          <div ref={wrapRef}>
-            {/* Page chrome: normal token-based surface around the HUD. */}
-            <HStack gap={3} vAlign="center" style={styles.chromeRow}>
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Heading level={1}>Glasses voice chat</Heading>
-                  <Text type="supporting" color="secondary">
-                    Hands-free agent session rendered on a smart-glasses HUD
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Button
-                label={
-                  isOverlayOpen ? 'Hide capture overlay' : 'Show capture overlay'
-                }
-                variant="secondary"
-                size="sm"
-                onClick={() => setIsOverlayOpen(prev => !prev)}
-              />
-            </HStack>
-
-            <div style={styles.stageCenter}>
-              <div
-                style={{
-                  ...styles.stageScaleBox,
-                  height: STAGE_SIZE * scale,
-                  transform: scale < 1 ? `scale(${scale})` : undefined,
-                }}>
-                <div style={styles.stage}>
-                  <style>{HUD_KEYFRAMES}</style>
-
-                  {/* 52px header */}
-                  <div style={styles.header}>
-                    <span style={styles.headerTitle}>{SESSION_TITLE}</span>
-                    <span style={styles.headerMeta}>{SESSION_META}</span>
-                    <span
-                      style={{
-                        ...styles.micChip,
-                        color: micChip.color,
-                        borderColor: micChip.color,
-                      }}>
-                      {micChip.label}
-                    </span>
-                  </div>
-
-                  {/* Scrolling log with fade gradients */}
-                  <div style={styles.logWrap}>
-                    <div style={styles.fadeTop} aria-hidden />
-                    <div style={styles.fadeBottom} aria-hidden />
-                    <div style={styles.log} aria-label="Voice conversation log">
-                      <button
-                        type="button"
-                        style={styles.loadOlder}
-                        onClick={() => fireToast('Top of conversation')}>
-                        ↑ load older messages
-                      </button>
-                      {LOG_ENTRIES.map(entry =>
-                        entry.kind === 'message' ? (
-                          <MessageCard
-                            key={entry.id}
-                            entry={entry}
-                            isLatest={entry.id === LAST_MESSAGE_ID}
-                          />
-                        ) : (
-                          <ToolChipRow key={entry.id} entry={entry} />
-                        ),
-                      )}
-                    </div>
-                  </div>
-
-                  {/* HUD toast specimen */}
-                  {toast != null && (
-                    <div style={styles.toast} role="status">
-                      {toast.text}
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <Heading level={1} xstyle={s.title}>
+                Walk to the lookout
+              </Heading>
+              <Button label="Transcript" variant="secondary" icon={<Icon icon={CaptionsIcon} size="sm" />} onClick={() => setIsLogOpen(true)} />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} role="main" label="Glasses">
+            <div {...stylex.props(s.body)}>
+              <Glasses world={<Trail />} label="Glasses display">
+                <div {...stylex.props(s.talk)} aria-live="polite">
+                  {!isAnswered && (phase === 'listening' || phase === 'thinking') && (
+                    <div {...stylex.props(s.heard)}>
+                      {phase === 'listening' && words === 0
+                        ? 'Go ahead'
+                        : (phase === 'listening' ? askWords.slice(0, words) : askWords).join(' ')}
                     </div>
                   )}
-
-                  {/* 96px glass record bar */}
-                  <div style={styles.recordBar}>
-                    <div style={styles.orbWrap}>
-                      {recordState === 'listening' && (
-                        <>
-                          <span style={styles.pulseRing} aria-hidden />
-                          <span
-                            style={{...styles.pulseRing, ...styles.pulseRingLate}}
-                            aria-hidden
-                          />
-                        </>
+                  {!isAnswered && phase === 'rest' && <div {...stylex.props(s.hint)}>Stopped. Talk when you are ready.</div>}
+                  {isAnswered && (
+                    <>
+                      <div key={`${turn.id}-picture`} {...stylex.props(s.picture)}>
+                        <Picture id={turn.id} />
+                      </div>
+                      <div {...stylex.props(s.asked)}>{turn.ask}</div>
+                      <div {...stylex.props(s.answer)}>
+                        {spoken.map((text, i) => (
+                          <span key={`${turn.id}${i}`} {...stylex.props(s.word)}>
+                            {text}{' '}
+                          </span>
+                        ))}
+                      </div>
+                      {phase === 'rest' && (
+                        <button type="button" disabled={isDone} onClick={act} {...stylex.props(s.next, isDone && s.nextDone)}>
+                          {isDone ? turn.done : turn.next}
+                        </button>
                       )}
-                      <button
-                        type="button"
-                        aria-label={orbLabel}
-                        style={{
-                          ...styles.orbButton,
-                          ...(recordState === 'sending'
-                            ? styles.orbButtonSending
-                            : undefined),
-                        }}
-                        onClick={() =>
-                          setRecordState(prev => NEXT_RECORD_STATE[prev])
-                        }>
-                        <Icon icon={MicIcon} size="md" color="inherit" />
-                      </button>
-                    </div>
-                    <div style={styles.recordLabels}>
-                      <div style={styles.recordTitle}>{recordCopy.title}</div>
-                      <div style={styles.recordSub}>{recordCopy.sub}</div>
-                      {recordState === 'listening' && (
-                        <div style={styles.liveTranscript}>{LIVE_TRANSCRIPT}</div>
-                      )}
-                    </div>
-                    {hasPendingPhoto && (
-                      <button
-                        type="button"
-                        aria-label="Remove pending photo"
-                        style={styles.photoThumb}
-                        onClick={() => setHasPendingPhoto(false)}>
-                        <Icon icon={ImageIcon} size="sm" color="inherit" />
-                        <span style={styles.photoThumbX} aria-hidden>
-                          ✕
-                        </span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      aria-label="Attach a photo from the glasses camera"
-                      style={styles.attachButton}
-                      onClick={attachPhoto}>
-                      <Icon icon={CameraIcon} size="md" color="inherit" />
-                    </button>
-                  </div>
-
-                  {/* Full-screen capture overlay (toggled from page chrome;
-                      tapping anywhere dismisses it). */}
-                  {isOverlayOpen && (
-                    <button
-                      type="button"
-                      aria-label="Dismiss capture overlay"
-                      style={styles.overlay}
-                      onClick={() => setIsOverlayOpen(false)}>
-                      <span style={styles.overlayOrbWrap}>
-                        <span style={styles.pulseRing} aria-hidden />
-                        <span
-                          style={{...styles.pulseRing, ...styles.pulseRingLate}}
-                          aria-hidden
-                        />
-                        <span style={styles.overlayOrb}>
-                          <Icon icon={MicIcon} size="lg" color="inherit" />
-                        </span>
-                      </span>
-                      <span style={styles.overlayListening}>Listening</span>
-                      <span style={styles.overlayCaptionBox}>
-                        {LIVE_TRANSCRIPT}
-                      </span>
-                      <span style={styles.overlayHint}>TAP ANYWHERE TO CLOSE</span>
-                    </button>
+                    </>
                   )}
+                  {(phase !== 'rest' || !isAnswered) && <Wave phase={phase} />}
+                </div>
+              </Glasses>
+
+              <div {...stylex.props(s.dock)}>
+                <div {...stylex.props(s.asks, s.onlyWide)}>
+                  {askButton(0)}
+                  {askButton(1)}
+                </div>
+                <div {...stylex.props(s.asks, s.onlyPhone)}>{TURNS.map((_, i) => askButton(i))}</div>
+                <div {...stylex.props(s.micWrap)}>
+                  {phase === 'listening' && <span {...stylex.props(s.micRing)} />}
+                  <button type="button" aria-label={micLabel} onClick={talk} {...stylex.props(s.mic)}>
+                    <Icon icon={phase === 'rest' ? MicIcon : SquareIcon} size="lg" color="inherit" />
+                  </button>
+                </div>
+                <div {...stylex.props(s.asks, s.asksAfter, s.onlyWide)}>
+                  {askButton(2)}
+                  {askButton(3)}
                 </div>
               </div>
             </div>
-
-            <div style={styles.caption}>
-              <Text type="supporting" color="secondary">
-                Smart-glasses HUD · Relay voice session · 600×600 stage
-              </Text>
-            </div>
-          </div>
-        </LayoutContent>
-      }
-    />
+          </LayoutContent>
+        }
+      />
+      <Drawer isOpen={isLogOpen} onOpenChange={setIsLogOpen} side="end" width={400} experimental={{isFullWidthOnMobile: true}} padding={0} label="Transcript">
+        <div {...stylex.props(s.logHead)}>
+          <DrawerHeader title="Transcript" onOpenChange={setIsLogOpen} />
+        </div>
+        <ol {...stylex.props(s.log)}>
+          {log.map((index, i) => (
+            <li key={i}>
+              <p {...stylex.props(s.logAsk)}>{TURNS[index].ask}</p>
+              <p {...stylex.props(s.logAnswer)}>{TURNS[index].answer}</p>
+              {i === log.lastIndexOf(index) && doneIds.includes(TURNS[index].id) && <p {...stylex.props(s.logDone)}>{TURNS[index].done}</p>}
+            </li>
+          ))}
+        </ol>
+      </Drawer>
+    </div>
   );
 }

@@ -3,737 +3,770 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three agent triage questions — a
- *   hotfix ship decision, a stale-branch cleanup, a TLS-cert renewal —
- *   each with an effort tier, asked-ago label, recommended answer,
- *   workspace + mono session id, a "You last said" anchor quote, 2-3
- *   AGENT FOUND conclusions, decision options, and a snooze-until label)
- * @output A fixed 600×600 smart-glasses triage HUD centered on a token
- *   backdrop: header with a pulsing attention dot, a ‹ › stepper pill
- *   ("Needs you 1/3") that pages through the queue, and a "· 2 working"
- *   counter; per item an effort pill (QUICK YES/NO green / NEEDS REVIEW
- *   amber), 24px question text, a cyan-bordered Recommended panel,
- *   workspace badge + mono session id, the anchor quote, an AGENT FOUND
- *   bullet list, and a decision-chip row where the recommended chip glows
- *   cyan and selection actually moves; bottom cluster has the
- *   selected-action caption, 3 page dots, and a 5-icon glass toolbar
- *   (56px round buttons) — Snooze and Archive fire a toast ("Snoozed
- *   until Tue 9:30 AM" / "Archived") and advance; the 4th step is the
- *   "✓ All clear" empty state
- * @position Page template; emitted by `astryx template glasses-triage-hud`
+ * Glasses Triage HUD: answer the questions agents are stuck on, one at a time,
+ * without taking out a phone.
  *
- * Frame: no Layout shell — the page is a token-colored backdrop
- * (var(--color-background-muted)) that centers the fixed HUD stage, with
- * a caption row underneath naming the surface so the template still reads
- * inside light demo chrome.
+ * Frame: LayoutHeader (mark, what is left) | LayoutContent: the view through
+ * one lens with a 600 by 600 display over a desk, and the wristband's gestures
+ * under it | LayoutPanel end 344: every question and what came of it.
+ *
+ * A question shows what is asked, why now, and the choices, with the agent's
+ * own pick first. Pinching answers it, the display says what happens next, and
+ * the panel records it, where it can still be undone.
  *
  * Responsive contract:
- * - The HUD stage is intentionally FIXED at 600×600 (it reproduces a
- *   wearable display, not a fluid web layout); the backdrop centers it
- *   and scrolls when the viewport is narrower — no breakpoint reflow.
- * - Glasses-scale touch targets: toolbar buttons are 56px circles,
- *   decision chips and stepper chevrons are >=40px tall.
+ * - The display keeps its 600 by 600 layout and scales as one piece.
+ * - >=1040px: the list of questions sits beside the lens.
+ * - <1040px: the list opens in a Drawer from the header.
+ * - Phone: the view crops to the middle of the lens.
  *
- * Color policy: the stage (styles.stage) is a scheme-locked wearable-HUD
- * surface — real glasses displays are black in both themes, so
- * colorScheme is pinned to 'dark' and every color painted inside it (the
- * HUD palette: accent/success/warning/attention cyans and tints) is an
- * intentional raw literal that must NOT be converted to theme tokens.
- * Everything outside the stage (backdrop, caption) uses Astryx tokens.
+ * Color policy: the lens is optics, so it is dark in both schemes and uses the
+ * HUD palette. Focus is a bright fill, because a display on glass can only add
+ * light. The page around it uses tokens and flips.
+ *
+ * Fixture policy: four fixed questions. No clocks or network assets.
  */
 
-import {useEffect, useState, type CSSProperties} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {VStack} from '@astryxdesign/core/Layout';
-import {Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {
-  AlarmClockIcon,
-  ArchiveIcon,
-  BookOpenIcon,
-  ExternalLinkIcon,
-  Volume2Icon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {ChevronDownIcon, ChevronUpIcon, ClockIcon, ListIcon} from 'lucide-react';
 
-// ============= HUD PALETTE =============
-// Scheme-locked wearable surface: fixed glasses palette, never themed
-// tokens — the stage stays black in both light and dark demo chrome.
+// ============= FIXTURES =============
 
-const HUD = {
-  bg: '#000000',
-  edge: '#1f272c',
-  panel: 'rgba(100, 220, 255, 0.07)',
-  text: '#eef4f6',
-  dim: '#8fa1a8',
-  accent: '#64dcff',
-  accentStrong: '#00f0ff',
-  success: '#78ff78',
-  warning: '#f5eb78',
-  attention: '#ff876e',
-  error: '#ff7878',
-};
-
-const HUD_FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
-
-// Keyframes + hover affordances for the hand-styled HUD controls. Subtle,
-// fixed-duration animations only — no randomness.
-const HUD_CSS = `
-@keyframes gth-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.78); }
-}
-@keyframes gth-glow {
-  0%, 100% { box-shadow: 0 0 8px rgba(0, 240, 255, 0.3); }
-  50% { box-shadow: 0 0 16px rgba(0, 240, 255, 0.55); }
-}
-@keyframes gth-toast-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(10px); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-.gth-tap:hover:not(:disabled) { border-color: #64dcff !important; }
-.gth-tap:disabled { opacity: 0.28; cursor: default; }
-`;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  page: {
-    minHeight: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-6)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'auto',
-    boxSizing: 'border-box',
-  },
-  stage: {
-    position: 'relative',
-    width: 600,
-    height: 600,
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-    padding: 22,
-    boxSizing: 'border-box',
-    backgroundColor: HUD.bg,
-    border: `1px solid ${HUD.edge}`,
-    borderRadius: 28,
-    fontFamily: HUD_FONT,
-    color: HUD.text,
-    colorScheme: 'dark',
-    overflow: 'hidden',
-  },
-  // -------- header --------
-  header: {display: 'flex', alignItems: 'center', gap: 10},
-  headerDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    backgroundColor: HUD.attention,
-    boxShadow: `0 0 10px ${HUD.attention}`,
-    animation: 'gth-pulse 1.8s ease-in-out infinite',
-    flexShrink: 0,
-  },
-  headerDotClear: {
-    backgroundColor: HUD.success,
-    boxShadow: `0 0 10px ${HUD.success}`,
-    animation: 'none',
-  },
-  stepperPill: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    border: `1px solid ${HUD.edge}`,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    paddingInline: 4,
-  },
-  stepperButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'none',
-    border: '1px solid transparent',
-    borderRadius: 999,
-    color: HUD.accent,
-    fontSize: 22,
-    lineHeight: 1,
-    fontFamily: HUD_FONT,
-    cursor: 'pointer',
-    padding: 0,
-  },
-  stepperText: {
-    fontSize: 13,
-    fontWeight: 600,
-    letterSpacing: '0.04em',
-    whiteSpace: 'nowrap',
-    paddingInline: 4,
-  },
-  workingText: {fontSize: 12, color: HUD.dim, whiteSpace: 'nowrap'},
-  // -------- meta row --------
-  metaRow: {display: 'flex', alignItems: 'center', gap: 10},
-  effortPill: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.12em',
-    paddingInline: 8,
-    paddingBlock: 3,
-    borderRadius: 999,
-    whiteSpace: 'nowrap',
-  },
-  effortQuick: {
-    color: HUD.success,
-    border: `1px solid rgba(120, 255, 120, 0.45)`,
-    backgroundColor: 'rgba(120, 255, 120, 0.08)',
-  },
-  effortReview: {
-    color: HUD.warning,
-    border: `1px solid rgba(245, 235, 120, 0.45)`,
-    backgroundColor: 'rgba(245, 235, 120, 0.08)',
-  },
-  askedText: {fontSize: 12, color: HUD.dim},
-  // -------- question + recommended --------
-  question: {fontSize: 24, lineHeight: 1.25, fontWeight: 600, margin: 0},
-  recommendedPanel: {
-    border: `1px solid ${HUD.accent}`,
-    borderRadius: 14,
-    backgroundColor: HUD.panel,
-    boxShadow: `inset 3px 0 0 ${HUD.accentStrong}`,
-    padding: '10px 14px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  eyebrow: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.14em',
-    color: HUD.accent,
-  },
-  recommendedText: {fontSize: 13.5, lineHeight: 1.45, color: HUD.text},
-  // -------- session context --------
-  contextRow: {display: 'flex', alignItems: 'center', gap: 8},
-  workspaceBadge: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.12em',
-    color: HUD.dim,
-    border: `1px solid ${HUD.edge}`,
-    borderRadius: 6,
-    paddingInline: 6,
-    paddingBlock: 2,
-  },
-  sessionId: {fontSize: 12, color: HUD.dim},
-  anchorLine: {
-    fontSize: 12.5,
-    color: HUD.dim,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  anchorQuote: {color: '#c7d3d8', fontStyle: 'italic'},
-  findingsList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 3,
-    margin: 0,
-    padding: 0,
-    listStyle: 'none',
-  },
-  findingRow: {fontSize: 13, lineHeight: 1.45, color: '#d7e2e6'},
-  findingBullet: {color: HUD.accent, marginRight: 6},
-  // -------- decision chips --------
-  chipRow: {display: 'flex', flexWrap: 'wrap', gap: 8},
-  chip: {
-    minHeight: 42,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 16,
-    borderRadius: 999,
-    border: '1px solid #39454c',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    color: '#cfdade',
-    fontSize: 13.5,
-    fontWeight: 600,
-    fontFamily: HUD_FONT,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  },
-  chipRecommended: {
-    border: `1px solid ${HUD.accent}`,
-    color: HUD.accent,
-    animation: 'gth-glow 2.4s ease-in-out infinite',
-  },
-  chipSelected: {
-    border: `1px solid ${HUD.accentStrong}`,
-    backgroundColor: 'rgba(0, 240, 255, 0.14)',
-    color: HUD.accentStrong,
-  },
-  // -------- bottom cluster --------
-  bottomCluster: {
-    marginTop: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 8,
-  },
-  selectedCaption: {fontSize: 12, color: HUD.dim},
-  selectedCaptionValue: {color: HUD.accent},
-  dotsRow: {display: 'flex', gap: 8},
-  pageDot: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    backgroundColor: '#2c363c',
-  },
-  pageDotActive: {
-    backgroundColor: HUD.accentStrong,
-    boxShadow: `0 0 6px ${HUD.accentStrong}`,
-  },
-  toolbar: {display: 'flex', gap: 14},
-  glassButton: {
-    width: 56,
-    height: 56,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: '50%',
-    border: '1px solid rgba(100, 220, 255, 0.35)',
-    backgroundColor: 'rgba(100, 220, 255, 0.08)',
-    color: HUD.accent,
-    cursor: 'pointer',
-    padding: 0,
-  },
-  // -------- empty state --------
-  emptyBody: {
-    flexGrow: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  emptyCheck: {
-    fontSize: 46,
-    lineHeight: 1,
-    color: HUD.success,
-    textShadow: `0 0 18px rgba(120, 255, 120, 0.55)`,
-  },
-  emptyTitle: {fontSize: 26, fontWeight: 700, margin: 0},
-  emptySubtitle: {fontSize: 13.5, color: HUD.dim},
-  // -------- toast --------
-  toast: {
-    position: 'absolute',
-    left: '50%',
-    bottom: 108,
-    transform: 'translateX(-50%)',
-    border: `1px solid ${HUD.accent}`,
-    borderRadius: 999,
-    backgroundColor: 'rgba(6, 20, 24, 0.94)',
-    boxShadow: '0 0 14px rgba(0, 240, 255, 0.25)',
-    paddingInline: 16,
-    paddingBlock: 8,
-    fontSize: 13,
-    color: HUD.text,
-    whiteSpace: 'nowrap',
-    animation: 'gth-toast-in 0.22s ease-out',
-  },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed relative-time strings, fake session ids,
-// no clocks, no randomness.
-
-type EffortTier = 'quick' | 'review';
-
-interface DecisionOption {
-  id: string;
+interface Choice {
   label: string;
+  /** What the display says after it is picked. */
+  then: string;
 }
 
-interface TriageItem {
+interface Question {
   id: string;
-  effort: EffortTier;
-  asked: string;
-  question: string;
-  recommended: string;
-  workspace: string;
-  sessionId: string;
-  lastSaid: string;
-  findings: string[];
-  options: DecisionOption[];
-  recommendedOptionId: string;
-  snoozeUntil: string;
+  agent: string;
+  ago: string;
+  text: string;
+  why: string;
+  found: string[];
+  /** The first one is what the agent would do. */
+  choices: Choice[];
 }
 
-const WORKING_COUNT_LABEL = '· 2 working';
-
-const TRIAGE_ITEMS: TriageItem[] = [
+const QUESTIONS: Question[] = [
   {
-    id: 'item-hotfix',
-    effort: 'quick',
-    asked: 'asked 12m ago',
-    question: 'Ship hotfix 2.14.1 to production ahead of the full CI run?',
-    recommended:
-      'Ship now. Only screenshot-diff is red and it has flaked 3 times ' +
-      'this week — unit and integration suites are green on the rerun.',
-    workspace: 'ATLAS',
-    sessionId: '#a1b2c3d4',
-    lastSaid: 'Hotfixes can skip visual diffs when unit tests pass.',
-    findings: [
-      'Unit + integration suites green on rerun #4129',
-      'screenshot-diff is the only red job — 3 flakes since Mon',
-      'Rollback verified: revert redeploys in under 2 minutes',
+    id: 'ship',
+    agent: 'Checkout fix',
+    ago: '4 min',
+    text: 'Ship the fix to production?',
+    why: '2% of shoppers have had it for 20 minutes with no errors.',
+    found: ['All 212 tests pass', 'No failed payments since 6:20', 'Ravi wrote the code that broke'],
+    choices: [
+      {label: 'Ship it', then: 'Shipping to everyone'},
+      {label: 'Wait for Ravi', then: 'Waiting for Ravi'},
     ],
-    options: [
-      {id: 'ship-now', label: 'Ship now'},
-      {id: 'wait-ci', label: 'Wait for CI'},
-      {id: 'ask-later', label: 'Ask again in 1h'},
-    ],
-    recommendedOptionId: 'ship-now',
-    snoozeUntil: 'Tue 9:30 AM',
   },
   {
-    id: 'item-branches',
-    effort: 'review',
-    asked: 'asked 34m ago',
-    question: 'Delete the 14 stale feature branches older than 90 days?',
-    recommended:
-      'Archive each as a tag first, then delete — none are referenced ' +
-      'by open PRs, deploys, or CI, so nothing breaks.',
-    workspace: 'ATLAS',
-    sessionId: '#f7e2c910',
-    lastSaid: 'Never touch release/* branches — keep those forever.',
-    findings: [
-      '14 branches idle >90 days; newest commit Apr 2',
-      'No open PRs, deploys, or CI refs point at them',
-      'release/* branches excluded per your standing rule',
+    id: 'cert',
+    agent: 'Certificate watch',
+    ago: '18 min',
+    text: 'Renew the certificate for api.acme.dev?',
+    why: 'It runs out on Friday.',
+    found: ['The same key can stay', 'It takes about a minute', 'Lena renewed it last year'],
+    choices: [
+      {label: 'Renew it', then: 'Renewing now'},
+      {label: 'Ask Lena', then: 'Asked Lena'},
     ],
-    options: [
-      {id: 'archive-delete', label: 'Archive + delete'},
-      {id: 'delete-only', label: 'Delete only'},
-      {id: 'keep-all', label: 'Keep all'},
-    ],
-    recommendedOptionId: 'archive-delete',
-    snoozeUntil: 'Wed 8:00 AM',
   },
   {
-    id: 'item-cert',
-    effort: 'quick',
-    asked: 'asked 5m ago',
-    question: 'Renew the staging TLS cert with the same 90-day issuer?',
-    recommended:
-      'Yes — renew with the free issuer and add the auto-renew cron so ' +
-      'this question stops coming up every quarter.',
-    workspace: 'PERSONAL',
-    sessionId: '#0d9b44aa',
-    lastSaid: 'Stop paying for 1-year certs; use the free issuer.',
-    findings: [
-      'staging.helio.dev cert expires Jul 19 — 6 days out',
-      'Free-issuer rate limit is fine: 2 of 50 weekly used',
+    id: 'branches',
+    agent: 'Branch cleanup',
+    ago: '1 hr',
+    text: 'Delete the 14 oldest branches?',
+    why: 'Three of them still have open work.',
+    found: ['11 were merged months ago', 'Priya has two open drafts', 'One belongs to the release'],
+    choices: [
+      {label: 'Delete the 11', then: 'Deleting 11 branches'},
+      {label: 'Delete all 14', then: 'Deleting 14 branches'},
+      {label: 'Keep them', then: 'Keeping all 14'},
     ],
-    options: [
-      {id: 'renew', label: 'Renew now'},
-      {id: 'switch-issuer', label: 'Switch issuer'},
-      {id: 'next-week', label: 'Decide next week'},
+  },
+  {
+    id: 'reply',
+    agent: 'Vendor inbox',
+    ago: '2 hr',
+    text: 'Tell Northwind yes to one more year?',
+    why: 'Same price as now, $4,800.',
+    found: ['They answer the same day', 'The other quote was $6,100', 'You can leave after 6 months'],
+    choices: [
+      {label: 'Say yes', then: 'Reply sent'},
+      {label: 'Let me edit it', then: 'Draft is on your phone'},
     ],
-    recommendedOptionId: 'renew',
-    snoozeUntil: 'Mon 9:00 AM',
   },
 ];
 
-// The recommended answer starts selected on every item; tapping another
-// decision chip moves the selection.
-const INITIAL_SELECTIONS: Record<string, string> = Object.fromEntries(
-  TRIAGE_ITEMS.map(item => [item.id, item.recommendedOptionId]),
-);
+type Outcome = {kind: 'answered'; then: string} | {kind: 'later'};
 
-const EMPTY_STEP_INDEX = TRIAGE_ITEMS.length; // 4th step: all clear
+// ============= STYLES =============
 
-// ============= GLASS TOOLBAR BUTTON =============
+const UID = 'gth';
 
-function GlassButton({
-  label,
-  icon,
-  onClick,
-}: {
-  label: string;
-  icon: typeof BookOpenIcon;
-  onClick: () => void;
-}) {
+const PALETTE = {
+  '--color-accent': 'light-dark(#7A3E12, #F0B483)',
+  '--color-text-accent': 'light-dark(#7A3E12, #F0B483)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A1A05)',
+  '--color-accent-muted': 'light-dark(rgba(122, 62, 18, 0.08), rgba(240, 180, 131, 0.13))',
+  '--color-background-body': 'light-dark(#E9EDEE, #15181A)',
+  '--color-background-surface': 'light-dark(#FBFCFC, #1B1F21)',
+  '--color-text-secondary': 'light-dark(#566166, #A2ABB0)',
+  '--color-border': 'light-dark(#D7DDDF, #2A3033)',
+  // The frame is an object, so it is one color in both schemes.
+  '--gl-rim-top': '#7C4A26',
+  '--gl-rim': '#54301A',
+  '--gl-rim-low': '#3A2010',
+  '--gl-edge': '#A26A3E',
+  '--gl-key': 'light-dark(#FFFFFF, #23282B)',
+  '--gl-key-hover': 'light-dark(#F5F8F8, #2C3235)',
+  '--gl-key-edge': 'light-dark(#CBD3D6, #394146)',
+  '--gl-good': 'light-dark(#18794E, #6BD49C)',
+} as CSSProperties;
+
+/** Light on glass. Scheme-locked: a waveguide can only add light. */
+const HUD = {
+  ink: '#F6F9FF',
+  dim: '#BECBD6',
+  warm: '#FFC48A',
+  good: '#93F0B8',
+  fill: '#FFF1E2',
+  onFill: '#24150A',
+  onFillDim: '#6E563F',
+  hair: 'rgba(226, 236, 244, 0.32)',
+} as const;
+
+const NARROW = '@media (max-width: 1039px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateX(28px)'}, to: {opacity: 1, transform: 'none'}});
+const draw = stylex.keyframes({from: {strokeDashoffset: 1}, to: {strokeDashoffset: 0}});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  title: {fontSize: 16, lineHeight: '20px', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+  body: {display: 'flex', flexDirection: 'column', height: '100%'},
+
+  // ---- glasses ----
+  stage: {position: 'relative', flexGrow: 1, minHeight: 0, overflow: 'hidden', colorScheme: 'dark'},
+  glasses: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  hud: (size: string) => ({width: size, height: size}),
+  hudBase: {position: 'absolute', top: '50%', insetInlineStart: '50%', transform: 'translate(-50%, -50%)'},
+  canvas: (scale: string) => ({transform: `scale(${scale})`}),
+  canvasBase: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    width: 600,
+    height: 600,
+    boxSizing: 'border-box',
+    transformOrigin: 'top left',
+    color: HUD.ink,
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 28,
+    lineHeight: '36px',
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
+    textShadow: '0 0 20px rgba(150, 195, 255, 0.35)',
+  },
+  screen: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    flexGrow: 1,
+    minHeight: 0,
+    paddingInline: 12,
+    animationName: {default: arrive, [REDUCED]: 'none'},
+    animationDuration: '0.28s',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
+  },
+  top: {display: 'flex', alignItems: 'center', gap: 16, fontSize: 27, lineHeight: '36px', color: HUD.warm},
+  ago: {color: HUD.dim, marginInlineEnd: 'auto'},
+  pips: {display: 'flex', gap: 8},
+  pip: {width: 12, height: 12, borderRadius: '50%', boxSizing: 'border-box', borderWidth: 2.5, borderStyle: 'solid', borderColor: HUD.dim},
+  pipDone: {backgroundColor: HUD.dim},
+  pipNow: {width: 34, borderRadius: 6, borderColor: HUD.warm, backgroundColor: HUD.warm},
+  question: {marginBlockStart: 14, fontSize: 48, lineHeight: '56px', fontWeight: 600, letterSpacing: '-0.022em', textWrap: 'balance'},
+  why: {marginBlockStart: 12, fontSize: 28, lineHeight: '38px', color: HUD.dim, textWrap: 'pretty'},
+  choices: {display: 'flex', flexDirection: 'column', gap: 6, marginBlockStart: 28, marginInline: -12},
+  choice: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    minHeight: 80,
+    paddingInline: 30,
+    borderWidth: 0,
+    borderRadius: 40,
+    backgroundColor: 'transparent',
+    color: HUD.ink,
+    fontFamily: 'inherit',
+    fontSize: 34,
+    lineHeight: '44px',
+    fontWeight: 600,
+    textAlign: 'start',
+    textShadow: 'inherit',
+    cursor: 'pointer',
+    outline: 'none',
+    transitionProperty: 'background-color, color',
+    transitionDuration: '0.14s',
+  },
+  choiceOn: {backgroundColor: HUD.fill, color: HUD.onFill, textShadow: 'none', boxShadow: '0 0 44px rgba(255, 196, 138, 0.3)'},
+  choiceTight: {minHeight: 72},
+  pick: {fontSize: 24, lineHeight: '34px', fontWeight: 500, color: HUD.dim, whiteSpace: 'nowrap'},
+  pickOn: {color: HUD.onFillDim},
+  found: {display: 'flex', flexDirection: 'column', gap: 20, margin: 0, marginBlockStart: 30, padding: 0, listStyle: 'none', fontSize: 34, lineHeight: '44px', fontWeight: 600},
+  foundRow: {display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr)', columnGap: 18, alignItems: 'center'},
+  foundDot: {width: 14, height: 14, borderRadius: '50%', backgroundColor: HUD.warm, justifySelf: 'center'},
+  middle: {alignItems: 'center', textAlign: 'center', gap: 10},
+  tick: {
+    strokeDasharray: 1,
+    animationName: {default: draw, [REDUCED]: 'none'},
+    animationDuration: '0.45s',
+    animationTimingFunction: 'ease-out',
+  },
+  big: {marginBlockStart: 14, fontSize: 48, lineHeight: '58px', fontWeight: 600, letterSpacing: '-0.02em', textWrap: 'balance'},
+  soft: {fontSize: 29, lineHeight: '40px', color: HUD.dim},
+
+  // ---- list of questions ----
+  queue: {paddingBlock: 24, paddingInline: 12},
+  queueHead: {paddingBlockStart: 16, paddingInlineStart: 24, paddingInlineEnd: 14},
+  queueTitle: {fontSize: 16, lineHeight: '22px', paddingInline: 12, marginBlockEnd: 10},
+  queueRows: {margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 2},
+  queueItem: {display: 'flex', alignItems: 'center', borderRadius: 'var(--radius-element)', paddingInlineEnd: 6},
+  queueNow: {backgroundColor: 'var(--color-accent-muted)'},
+  queueRow: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr)',
+    columnGap: 12,
+    flexGrow: 1,
+    minWidth: 0,
+    paddingBlock: 12,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover:not(:disabled)': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  queueText: {display: 'block', fontWeight: 600, textWrap: 'pretty'},
+  queueNote: {display: 'block', marginBlockStart: 1, color: 'var(--color-text-secondary)', fontSize: 13, lineHeight: '19px'},
+  queueDone: {color: 'var(--gl-good)', fontWeight: 600},
+
+  // ---- wristband ----
+  keyOn: {boxShadow: 'inset 0 0 0 2px var(--color-accent)', color: 'var(--color-text-accent)'},
+  band: {
+    display: 'flex',
+    justifyContent: 'center',
+    flexShrink: 0,
+    gap: {default: 10, [PHONE]: 8},
+    paddingBlockStart: 14,
+    paddingBlockEnd: 26,
+    paddingInline: 16,
+  },
+  key: {
+    display: 'flex',
+    flexDirection: {default: 'row', [PHONE]: 'column'},
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: {default: 10, [PHONE]: 4},
+    minWidth: {default: 116, [PHONE]: 0},
+    flexGrow: {default: 0, [PHONE]: 1},
+    flexBasis: {default: 'auto', [PHONE]: 0},
+    height: {default: 48, [PHONE]: 64},
+    paddingInline: {default: 18, [PHONE]: 2},
+    borderWidth: 0,
+    borderRadius: {default: 24, [PHONE]: 18},
+    backgroundColor: {default: 'var(--gl-key)', ':hover': 'var(--gl-key-hover)'},
+    boxShadow: 'inset 0 0 0 1px var(--gl-key-edge)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: {default: 15, [PHONE]: 13},
+    fontWeight: 500,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.97)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-text-primary)'},
+    outlineOffset: 2,
+  },
+});
+
+// ============= GLASSES =============
+
+const LENS =
+  'M470 78C620 42 1000 38 1150 72C1236 94 1260 168 1251 268C1238 440 1175 580 1050 642C920 704 720 704 590 650C450 592 386 440 379 280C375 170 396 98 470 78Z';
+const BRIDGE = 'M205 110C255 88 345 88 395 110L390 236C356 196 332 184 300 184C268 184 244 196 210 236Z';
+const ARM = 'M1200 124C1330 114 1440 114 1560 120V216C1450 208 1340 206 1230 224Z';
+
+/** Units are the drawing's own; the lens sits in the middle of the view box. */
+const VIEW = {x: 95, width: 1440, height: 740};
+
+/**
+ * One lens of a pair of glasses, seen from the inside. The world is drawn
+ * inside the lens and children are laid out on a 600 by 600 display over it.
+ */
+function Glasses({world, label, children}: {world: ReactNode; label: string; children: ReactNode}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(500);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    const measure = () => {
+      const zoom = Math.max(element.clientWidth / VIEW.width, element.clientHeight / VIEW.height);
+      setSize(Math.round(Math.min(element.clientWidth - 40, 512 * zoom, element.clientHeight - 90)));
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, []);
+  const mirror = 'translate(600 0) scale(-1 1)';
   return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        aria-label={label}
-        className="gth-tap"
-        style={styles.glassButton}
-        onClick={onClick}>
-        <Icon icon={icon} size="md" color="inherit" />
-      </button>
-    </Tooltip>
+    <div ref={ref} {...stylex.props(s.stage)}>
+      <svg viewBox={`${VIEW.x} 0 ${VIEW.width} ${VIEW.height}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.glasses)}>
+        <defs>
+          <clipPath id={`${UID}-lens`}>
+            <path d={LENS} />
+          </clipPath>
+          <linearGradient id={`${UID}-rim`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--gl-rim-top)" />
+            <stop offset="0.5" stopColor="var(--gl-rim)" />
+            <stop offset="1" stopColor="var(--gl-rim-low)" />
+          </linearGradient>
+          <radialGradient id={`${UID}-calm`}>
+            <stop offset="0" stopColor="#04060C" stopOpacity="0.74" />
+            <stop offset="0.45" stopColor="#04060C" stopOpacity="0.62" />
+            <stop offset="1" stopColor="#04060C" stopOpacity="0.12" />
+          </radialGradient>
+          <linearGradient id={`${UID}-sheen`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.16" />
+            <stop offset="0.28" stopColor="#FFFFFF" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {/* arm and nose bridge, behind the rims */}
+        <path d={ARM} fill={`url(#${UID}-rim)`} />
+        <path d={BRIDGE} fill={`url(#${UID}-rim)`} />
+        <g fill="none" stroke={`url(#${UID}-rim)`} strokeWidth="60" strokeLinejoin="round">
+          <path d={LENS} />
+          <path d={LENS} transform={mirror} />
+        </g>
+        <path d={LENS} transform={mirror} fill="#0B0E15" />
+        <g clipPath={`url(#${UID}-lens)`}>
+          {world}
+          <ellipse cx="815" cy="370" rx="620" ry="540" fill={`url(#${UID}-calm)`} />
+          <path d={LENS} fill={`url(#${UID}-sheen)`} />
+          <path d={LENS} fill="none" stroke="#000000" strokeOpacity="0.55" strokeWidth="16" />
+        </g>
+        <path d={LENS} fill="none" stroke="var(--gl-edge)" strokeWidth="1.500" />
+      </svg>
+      <div role="group" aria-label={label} {...stylex.props(s.hudBase, s.hud(`${size}px`))}>
+        <div {...stylex.props(s.canvasBase, s.canvas(`${size / 600}`))}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** A desk by the window, late in the day. It sits past the focus of the display. */
+function Desk() {
+  const code = [[40, 92], [58, 150], [58, 118], [76, 176], [76, 84], [58, 130], [40, 60]];
+  return (
+    <g>
+      <defs>
+        <linearGradient id={`${UID}-wall`} x1="0" y1="0" x2="1" y2="0.4">
+          <stop offset="0" stopColor="#20343D" />
+          <stop offset="1" stopColor="#0F1B22" />
+        </linearGradient>
+        <linearGradient id={`${UID}-sky`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#6FA7B8" />
+          <stop offset="1" stopColor="#E2BE94" />
+        </linearGradient>
+        <linearGradient id={`${UID}-wood`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8C5A34" />
+          <stop offset="1" stopColor="#2E1A10" />
+        </linearGradient>
+        <radialGradient id={`${UID}-lamp`}>
+          <stop offset="0" stopColor="#FFE0AC" />
+          <stop offset="0.25" stopColor="#FFBE74" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#FFBE74" stopOpacity="0" />
+        </radialGradient>
+        <filter id={`${UID}-far`} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="7" />
+        </filter>
+      </defs>
+      <rect x="340" y="0" width="960" height="740" fill={`url(#${UID}-wall)`} />
+      <g filter={`url(#${UID}-far)`}>
+        {/* window */}
+        <rect x="372" y="0" width="330" height="430" fill={`url(#${UID}-sky)`} />
+        <path d="M372 330l60-40 50 30 70-60 60 50 90-30v150H372z" fill="#44606A" />
+        <path d="M530 0h14v430h-14zM372 196h330v12H372z" fill="#1A2A32" />
+        {/* desk */}
+        <path d="M340 540H1300V740H340z" fill={`url(#${UID}-wood)`} />
+        {/* screens */}
+        <rect x="640" y="250" width="300" height="196" rx="10" fill="#0B1418" />
+        <rect x="652" y="262" width="276" height="172" rx="4" fill="#16323B" />
+        {code.map(([x, width], i) => (
+          <rect key={i} x={652 + x} y={284 + i * 21} width={width} height="8" rx="4" fill={i % 3 === 0 ? '#7FD6C2' : i % 3 === 1 ? '#E7B27C' : '#8FB4C4'} />
+        ))}
+        <path d="M772 446h36l12 96h-60z" fill="#0B1418" />
+        {/* lamp */}
+        <path d="M1130 540V330l-70-64" fill="none" stroke="#0A1216" strokeWidth="14" />
+        <path d="M1010 292l70-62 34 40-58 54z" fill="#0A1216" />
+        <circle cx="1036" cy="326" r="230" fill={`url(#${UID}-lamp)`} />
+        {/* plant and mug */}
+        <path d="M420 560c-10-90-60-120-60-180 50 20 74 70 78 116 6-70 30-120 80-140 4 70-40 110-60 204z" fill="#1E4A3A" />
+        <rect x="396" y="540" width="96" height="86" rx="12" fill="#C9836A" />
+        <rect x="1000" y="556" width="76" height="80" rx="12" fill="#D9D2C6" />
+        <path d="M1076 576c34-4 34 44 0 40" fill="none" stroke="#D9D2C6" strokeWidth="12" />
+      </g>
+    </g>
   );
 }
 
 // ============= PAGE =============
 
-export default function GlassesTriageHudTemplate() {
-  const [stepIndex, setStepIndex] = useState(0);
-  const [selections, setSelections] = useState(INITIAL_SELECTIONS);
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
+function PinchGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 5.500c3 .2 5.200 1.600 7 4.300M3 15c3.200-.300 5.500-1.800 7-5.200" />
+      <circle cx="11.500" cy="9.800" r="1.500" fill="currentColor" />
+      <path d="M15 6.500c1 2 1 4.600 0 6.600" />
+    </svg>
+  );
+}
+
+
+function DetailsGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M16 10H4M8.500 5.500 4 10l4.500 4.500" />
+    </svg>
+  );
+}
+
+function StateGlyph({outcome, isNow}: {outcome: Outcome | undefined; isNow: boolean}) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      {outcome?.kind === 'answered' ? (
+        <>
+          <circle cx="10" cy="10" r="8" fill="var(--gl-good)" />
+          <path d="m6.500 10.300 2.400 2.400 4.700-5" fill="none" stroke="var(--color-background-surface)" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : outcome?.kind === 'later' ? (
+        <path d="M10 2.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15zM10 6v4l2.800 1.800" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.800" strokeLinecap="round" />
+      ) : (
+        <circle cx="10" cy="10" r="7" fill="none" stroke={isNow ? 'var(--color-accent)' : 'var(--color-border-emphasized)'} strokeWidth={isNow ? 5 : 2} />
+      )}
+    </svg>
+  );
+}
+
+interface QueueItemProps {
+  question: Question;
+  outcome: Outcome | undefined;
+  isNow: boolean;
+  onOpen: () => void;
+  onReopen: () => void;
+}
+
+function QueueItem({question, outcome, isNow, onOpen, onReopen}: QueueItemProps) {
+  const undo = outcome?.kind === 'later' ? 'Ask now' : 'Undo';
+  return (
+    <li {...stylex.props(s.queueItem, isNow && s.queueNow)}>
+      <button type="button" disabled={outcome !== undefined} aria-current={isNow || undefined} onClick={onOpen} {...stylex.props(s.queueRow)}>
+        <StateGlyph outcome={outcome} isNow={isNow} />
+        <span>
+          <span {...stylex.props(s.queueText)}>{question.text}</span>
+          {outcome?.kind === 'answered' ? (
+            <span {...stylex.props(s.queueNote, s.queueDone)}>{outcome.then}</span>
+          ) : (
+            <span {...stylex.props(s.queueNote)}>{outcome ? 'After lunch' : `${question.agent}, ${question.ago} ago`}</span>
+          )}
+        </span>
+      </button>
+      {outcome && <Button label={undo} style={{flexShrink: 0}} aria-label={`${undo}: ${question.text}`} size="sm" variant="ghost" onClick={onReopen} />}
+    </li>
+  );
+}
+
+interface ChoiceRowProps {
+  label: string;
+  isPick: boolean;
+  isOn: boolean;
+  isTight: boolean;
+  onFocus: () => void;
+  onPick: () => void;
+}
+
+function ChoiceRow({label, isPick, isOn, isTight, onFocus, onPick}: ChoiceRowProps) {
+  return (
+    <button type="button" aria-current={isOn || undefined} onMouseEnter={onFocus} onFocus={onFocus} onClick={onPick} {...stylex.props(s.choice, isTight && s.choiceTight, isOn && s.choiceOn)}>
+      {label}
+      {isPick && <span {...stylex.props(s.pick, isOn && s.pickOn)}>Relay’s pick</span>}
+    </button>
+  );
+}
+
+function Pip({isPast, isNow}: {isPast: boolean; isNow: boolean}) {
+  return <span {...stylex.props(s.pip, isPast && s.pipDone, isNow && s.pipNow)} />;
+}
+
+export default function GlassesTriageHud() {
+  const isNarrow = useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [openId, setOpenId] = useState<string | null>('ship');
+  const [focus, setFocus] = useState(0);
+  const [isDetail, setIsDetail] = useState(false);
+  /** What was just decided; the display says so before it moves on. */
+  const [said, setSaid] = useState<string | null>(null);
+  const [isListOpen, setIsListOpen] = useState(false);
+
+  const question = QUESTIONS.find(q => q.id === openId);
+  const left = QUESTIONS.filter(q => !outcomes[q.id]).length;
+  const answered = Object.values(outcomes).filter(o => o.kind === 'answered').length;
+  const later = Object.values(outcomes).filter(o => o.kind === 'later').length;
+
+  const open = (id: string | null) => {
+    setOpenId(id);
+    setFocus(0);
+    setIsDetail(false);
+    setSaid(null);
+  };
+
+  useEffect(() => {
+    if (said === null) return undefined;
+    const timer = window.setTimeout(() => open(QUESTIONS.find(q => !outcomes[q.id])?.id ?? null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [said, outcomes]);
+
+  const decide = (outcome: Outcome, words: string) => {
+    if (!question || said !== null) return;
+    setOutcomes({...outcomes, [question.id]: outcome});
+    setSaid(words);
+  };
+  const answer = (at = focus) => {
+    if (!question) return;
+    if (isDetail) setIsDetail(false);
+    else decide({kind: 'answered', then: question.choices[at].then}, question.choices[at].then);
+  };
+  const putOff = () => decide({kind: 'later'}, 'I will ask again after lunch');
+  const swipe = (by: number) => {
+    if (question && !isDetail) setFocus(Math.min(question.choices.length - 1, Math.max(0, focus + by)));
+  };
+  const reopen = (id: string) => {
+    const next = {...outcomes};
+    delete next[id];
+    setOutcomes(next);
+    open(id);
+    setIsListOpen(false);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (isListOpen) return;
+      if (event.key === 'ArrowUp') swipe(-1);
+      else if (event.key === 'ArrowDown') swipe(1);
+      else if (event.key === 'ArrowLeft') setIsDetail(true);
+      else if (event.key === 'ArrowRight' || event.key === 'Escape') setIsDetail(false);
+      else if (event.key === 'Enter' && !target.closest('button')) answer();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const isIdle = !question || said !== null;
+
+  const queue = (
+    <nav {...stylex.props(s.queue)} aria-label="Questions">
+      {!isNarrow && (
+        <Heading level={2} xstyle={s.queueTitle}>
+          {left === 0 ? 'Nothing left to answer' : `${left} left to answer`}
+        </Heading>
+      )}
+      <ul {...stylex.props(s.queueRows)}>
+        {QUESTIONS.map(q => (
+          <QueueItem
+            key={q.id}
+            question={q}
+            outcome={outcomes[q.id]}
+            isNow={q.id === openId && !outcomes[q.id]}
+            onOpen={() => {
+              open(q.id);
+              setIsListOpen(false);
+            }}
+            onReopen={() => reopen(q.id)}
+          />
+        ))}
+      </ul>
+    </nav>
   );
 
-  // Auto-dismiss the toast; re-arms when a new toast replaces it.
-  useEffect(() => {
-    if (toast == null) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  const showToast = (message: string) => {
-    setToast(prev => ({key: prev == null ? 1 : prev.key + 1, message}));
-  };
-
-  const goToPrevious = () => setStepIndex(prev => Math.max(prev - 1, 0));
-  const goToNext = () =>
-    setStepIndex(prev => Math.min(prev + 1, EMPTY_STEP_INDEX));
-
-  const item = stepIndex < EMPTY_STEP_INDEX ? TRIAGE_ITEMS[stepIndex] : null;
-  const selectedOption =
-    item == null
-      ? null
-      : item.options.find(option => option.id === selections[item.id]) ?? null;
-
-  const selectOption = (itemId: string, optionId: string) => {
-    setSelections(prev => ({...prev, [itemId]: optionId}));
-  };
-
-  const snoozeCurrent = () => {
-    if (item == null) {
-      return;
-    }
-    showToast(`Snoozed until ${item.snoozeUntil}`);
-    goToNext();
-  };
-
-  const archiveCurrent = () => {
-    if (item == null) {
-      return;
-    }
-    showToast('Archived');
-    goToNext();
-  };
-
   return (
-    <div style={styles.page}>
-      <style>{HUD_CSS}</style>
-
-      <div style={styles.stage}>
-        {/* Header: attention dot + stepper pill + working counter. */}
-        <div style={styles.header}>
-          <span
-            style={
-              item == null
-                ? {...styles.headerDot, ...styles.headerDotClear}
-                : styles.headerDot
-            }
-            aria-hidden
-          />
-          <div style={styles.stepperPill}>
-            <button
-              type="button"
-              aria-label="Previous item"
-              className="gth-tap"
-              style={styles.stepperButton}
-              disabled={stepIndex === 0}
-              onClick={goToPrevious}>
-              ‹
-            </button>
-            <span style={styles.stepperText}>
-              {item == null
-                ? 'All clear'
-                : `Needs you ${stepIndex + 1}/${TRIAGE_ITEMS.length}`}
-            </span>
-            <button
-              type="button"
-              aria-label="Next item"
-              className="gth-tap"
-              style={styles.stepperButton}
-              disabled={stepIndex === EMPTY_STEP_INDEX}
-              onClick={goToNext}>
-              ›
-            </button>
-          </div>
-          <span style={styles.workingText}>{WORKING_COUNT_LABEL}</span>
-        </div>
-
-        {item != null ? (
-          <>
-            {/* Effort tier + asked-ago. */}
-            <div style={styles.metaRow}>
-              <span
-                style={{
-                  ...styles.effortPill,
-                  ...(item.effort === 'quick'
-                    ? styles.effortQuick
-                    : styles.effortReview),
-                }}>
-                {item.effort === 'quick' ? 'QUICK YES/NO' : 'NEEDS REVIEW'}
-              </span>
-              <span style={styles.askedText}>{item.asked}</span>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <Heading level={1} xstyle={s.title}>
+                Questions for you
+              </Heading>
+              {isNarrow && (
+                <Button label={left === 0 ? 'All answered' : `${left} left`} variant="secondary" icon={<Icon icon={ListIcon} size="sm" />} onClick={() => setIsListOpen(true)} />
+              )}
             </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} role="main" label="Glasses">
+            <div {...stylex.props(s.body)}>
+              <Glasses world={<Desk />} label="Glasses display">
+                {said !== null ? (
+                  <div key="said" {...stylex.props(s.screen, s.middle)} role="status">
+                    <svg width="104" height="104" viewBox="0 0 56 56" aria-hidden="true" fill="none" stroke={HUD.good} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="28" cy="28" r="22" pathLength="1" {...stylex.props(s.tick)} />
+                      <path d="m18 29 7 7 13-15" pathLength="1" {...stylex.props(s.tick)} />
+                    </svg>
+                    <div {...stylex.props(s.big)}>{said}</div>
+                  </div>
+                ) : !question ? (
+                  <div key="clear" {...stylex.props(s.screen, s.middle)}>
+                    <div {...stylex.props(s.big)}>That is everyone</div>
+                    <div {...stylex.props(s.soft)}>
+                      {answered > 0 && `${answered} answered`}
+                      {answered > 0 && later > 0 && ', '}
+                      {later > 0 && `${later} for after lunch`}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={`${question.id}${isDetail}`} {...stylex.props(s.screen)}>
+                    <div {...stylex.props(s.top)}>
+                      <span>{question.agent}</span>
+                      <span {...stylex.props(s.ago)}>{question.ago}</span>
+                      <span {...stylex.props(s.pips)} role="img" aria-label={`${left} left`}>
+                        {QUESTIONS.map(q => (
+                          <Pip key={q.id} isPast={outcomes[q.id] !== undefined} isNow={q.id === openId} />
+                        ))}
+                      </span>
+                    </div>
+                    {isDetail ? (
+                      <>
+                        <div {...stylex.props(s.question)}>What it found</div>
+                        <ul {...stylex.props(s.found)}>
+                          {question.found.map(fact => (
+                            <li key={fact} {...stylex.props(s.foundRow)}>
+                              <span {...stylex.props(s.foundDot)} />
+                              {fact}
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : (
+                      <>
+                        <div {...stylex.props(s.question)}>{question.text}</div>
+                        <div {...stylex.props(s.why)}>{question.why}</div>
+                        <div {...stylex.props(s.choices)}>
+                          {question.choices.map((choice, i) => (
+                            <ChoiceRow
+                              key={choice.label}
+                              label={choice.label}
+                              isPick={i === 0}
+                              isOn={i === focus}
+                              isTight={question.choices.length > 2}
+                              onFocus={() => setFocus(i)}
+                              onPick={() => answer(i)}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </Glasses>
 
-            <p style={styles.question}>{item.question}</p>
-
-            <div style={styles.recommendedPanel}>
-              <span style={styles.eyebrow}>RECOMMENDED</span>
-              <span style={styles.recommendedText}>{item.recommended}</span>
-            </div>
-
-            <div style={styles.contextRow}>
-              <span style={styles.workspaceBadge}>{item.workspace}</span>
-              <span style={styles.sessionId}>{item.sessionId}</span>
-            </div>
-
-            <div style={styles.anchorLine}>
-              You last said{' '}
-              <span style={styles.anchorQuote}>“{item.lastSaid}”</span>
-            </div>
-
-            <div>
-              <span style={styles.eyebrow}>AGENT FOUND</span>
-              <ul style={styles.findingsList}>
-                {item.findings.map(finding => (
-                  <li key={finding} style={styles.findingRow}>
-                    <span style={styles.findingBullet} aria-hidden>
-                      •
-                    </span>
-                    {finding}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Decision chips: recommended glows cyan; selection moves. */}
-            <div style={styles.chipRow}>
-              {item.options.map(option => {
-                const isSelected = option.id === selections[item.id];
-                const isRecommended = option.id === item.recommendedOptionId;
-                return (
+              <div {...stylex.props(s.band)} role="group" aria-label="Wristband gestures">
+                {isIdle && !question ? (
                   <button
-                    key={option.id}
                     type="button"
-                    aria-pressed={isSelected}
-                    className="gth-tap"
-                    style={{
-                      ...styles.chip,
-                      ...(isRecommended ? styles.chipRecommended : null),
-                      ...(isSelected ? styles.chipSelected : null),
-                    }}
-                    onClick={() => selectOption(item.id, option.id)}>
-                    {isSelected ? '✓ ' : ''}
-                    {option.label}
+                    {...stylex.props(s.key)}
+                    onClick={() => {
+                      setOutcomes({});
+                      open('ship');
+                    }}>
+                    Start over
                   </button>
-                );
-              })}
+                ) : (
+                  <>
+                    <button type="button" {...stylex.props(s.key)} onClick={() => swipe(-1)}>
+                      <Icon icon={ChevronUpIcon} size="sm" />
+                      Up
+                    </button>
+                    <button type="button" {...stylex.props(s.key)} onClick={() => swipe(1)}>
+                      <Icon icon={ChevronDownIcon} size="sm" />
+                      Down
+                    </button>
+                    <button type="button" {...stylex.props(s.key)} onClick={() => answer()}>
+                      <PinchGlyph />
+                      Pinch
+                    </button>
+                    <button type="button" aria-pressed={isDetail} {...stylex.props(s.key, isDetail && s.keyOn)} onClick={() => setIsDetail(!isDetail)}>
+                      <DetailsGlyph />
+                      Details
+                    </button>
+                    <button type="button" {...stylex.props(s.key)} onClick={putOff}>
+                      <Icon icon={ClockIcon} size="sm" />
+                      Later
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          </>
-        ) : (
-          <div style={styles.emptyBody}>
-            <span style={styles.emptyCheck} aria-hidden>
-              ✓
-            </span>
-            <p style={styles.emptyTitle}>All clear</p>
-            <span style={styles.emptySubtitle}>
-              Nothing needs your attention
-            </span>
+          </LayoutContent>
+        }
+        end={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={344} padding={0} label="Questions" style={{backgroundColor: 'var(--color-background-surface)'}}>
+              {queue}
+            </LayoutPanel>
+          )
+        }
+      />
+      {isNarrow && (
+        <Drawer isOpen={isListOpen} onOpenChange={setIsListOpen} side="end" width={isPhone ? '100%' : 380} experimental={{isFullWidthOnMobile: true}} padding={0} label="Questions">
+          <div {...stylex.props(s.queueHead)}>
+            <DrawerHeader title={left === 0 ? 'Nothing left to answer' : `${left} left to answer`} onOpenChange={setIsListOpen} />
           </div>
-        )}
-
-        {/* Bottom cluster: caption, page dots, glass toolbar. */}
-        <div style={styles.bottomCluster}>
-          {selectedOption != null && (
-            <span style={styles.selectedCaption}>
-              Selected:{' '}
-              <span style={styles.selectedCaptionValue}>
-                {selectedOption.label}
-              </span>{' '}
-              — Speak to confirm
-            </span>
-          )}
-          <div style={styles.dotsRow} aria-hidden>
-            {TRIAGE_ITEMS.map((dotItem, index) => (
-              <span
-                key={dotItem.id}
-                style={
-                  index === stepIndex
-                    ? {...styles.pageDot, ...styles.pageDotActive}
-                    : styles.pageDot
-                }
-              />
-            ))}
-          </div>
-          {item != null && (
-            <div style={styles.toolbar}>
-              <GlassButton
-                label="Read context"
-                icon={BookOpenIcon}
-                onClick={() => showToast('Reading session context aloud…')}
-              />
-              <GlassButton
-                label="Speak response"
-                icon={Volume2Icon}
-                onClick={() =>
-                  showToast(
-                    selectedOption == null
-                      ? 'Speaking response…'
-                      : `Sending “${selectedOption.label}”…`,
-                  )
-                }
-              />
-              <GlassButton
-                label="Open session"
-                icon={ExternalLinkIcon}
-                onClick={() => {}}
-              />
-              <GlassButton
-                label="Snooze"
-                icon={AlarmClockIcon}
-                onClick={snoozeCurrent}
-              />
-              <GlassButton
-                label="Archive"
-                icon={ArchiveIcon}
-                onClick={archiveCurrent}
-              />
-            </div>
-          )}
-        </div>
-
-        {toast != null && (
-          <div key={toast.key} role="status" style={styles.toast}>
-            {toast.message}
-          </div>
-        )}
-      </div>
-
-      {/* Caption row: keeps the black stage legible in light demo chrome. */}
-      <VStack gap={0} hAlign="center">
-        <Text type="supporting" color="secondary">
-          Smart-glasses triage HUD — fixed 600 × 600 wearable stage
-        </Text>
-      </VStack>
+          {queue}
+        </Drawer>
+      )}
     </div>
   );
 }

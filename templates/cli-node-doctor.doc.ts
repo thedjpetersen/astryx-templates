@@ -4,9 +4,19 @@ const template = {
   type: 'page',
   name: 'CLI Node Doctor',
   description:
-    "A centered scheme-locked dark terminal stage stacking three CLI specimens: the relay-node startup hero (two-tone cyan/magenta ASCII fairy mark, 'relay-node v1.2.3', dim 'mac-studio · ~/dev/atlas' and proxy lines, italic tagline), a six-line live log ('#3 bash ls -la' blue, '#3 ✓ (exit 0)' green, '#4 ✗ patch failed' red, '↑ update available' yellow) above an in-place status line whose Connected/Connecting.../Disconnected state is switched by a header Selector, and a 'relay-node doctor' checklist with ✓/✗/!/- rows, bold labels, dim fix-command panes with working copy buttons, and a colored summary line. Choose over cli-pairing-console when the story is CLI health diagnostics and setup fixes, not pairing a device.",
+    'Health check for one agent machine. A plain verdict, a network route that shows which hop is slow, and a ping history sit above checks grouped by area; every open problem explains itself and carries its command and a one-click repair. A dark terminal panel prints the same run, and repairs change the checks, the route and the verdict. Choose over cli-pairing-console when the machine is already paired and something on it is unwell.',
   category: 'AI Chat - CLI Diagnostics',
-  componentsUsed: ['Layout', 'Selector', 'StatusDot', 'Text', 'Tooltip'],
+  componentsUsed: [
+    'Button',
+    'Heading',
+    'Icon',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'Selector',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;

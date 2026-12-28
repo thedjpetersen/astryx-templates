@@ -4,9 +4,17 @@ const template = {
   type: 'page',
   name: 'Browser Node Popup',
   description:
-    'A 360px browser-extension popup card centered on a token backdrop, recreating dark extension chrome with a fixed palette: gradient logo mark whose status dot glows, pulses, or gains a "controlling" ring as a page-chrome Selector cycles six connection states; body stacks an update banner, a pending page-access panel with Approve/Block and a suggested regex pattern, a node-id copy row, a Relay URL connect form, Stop/Disconnect/Annotate actions, an agent-cursor Switch card, and a permissions row. Choose over browser-permissions-manager when the story is the extension popup itself rather than a full permissions settings page.',
+    'Browser extension popup shown where people meet it: hanging from its toolbar button over a web page an agent is working on. It draws the live bridge from site to browser to machine, sets access per site (Off, Read, Control), asks before risky steps, and offers send page, pick element and screenshot. The page answers with an agent cursor and a frame around the tab. Choose over browser-permissions-manager when the story is the popup rather than a full settings page.',
   category: 'AI Chat - Browser Extension',
-  componentsUsed: ['Selector', 'Switch', 'Text'],
+  componentsUsed: [
+    'Button',
+    'Heading',
+    'Icon',
+    'IconButton',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'Switch',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;

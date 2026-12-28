@@ -4,9 +4,17 @@ const template = {
   type: 'page',
   name: 'Glasses Ambient Home',
   description:
-    "Smart-glasses HUD surface: a fixed 600×600 scheme-locked black stage centered on a token backdrop, with a page-chrome SegmentedControl switching two screens. PAIR shows the brand orb + 'Relay' wordmark, a 'Visit on your phone or laptop:' chip (relaybot.dev/pair), the giant spaced 48px mono code 'A 7 K 2 9 X' on cyan underline cells, a pulsing 'Waiting for authorization…' line, a clickable pairing-state chip row (Waiting / Connecting… / Paired! green / Pairing failed red with a 'Tap to retry' pill), and a corner 'Demo' pill. HOME shows a breathing glowing brand orb, four 88px glasses-scale icon cards (New Conversation, ✨ Attention needed with '2 need attention · updated 3m ago', Sessions, ⌁ Unpair) where the focused card gets a cyan border + inset left bar + slight scale, plus a 'relay-webapp-v97' footer version chip; arrow keys move card focus. Choose over cli-pairing-console when the surface is the wearable's own ambient display rather than a browser/CLI pairing flow.",
+    "Smart-glasses home seen through one lens of a pair of frames, over a dusk street. Three screens: pairing code, resting clock, and a home list that opens questions, walking directions, running agents and a voice note. Swipe, pinch and back gestures sit under the lens as wristband controls and arrow keys. The lens stays dark optics while the page follows the scheme. Choose over cli-pairing-console when the surface is the wearable's own display.",
   category: 'AI Chat - Glasses Ambient Home',
-  componentsUsed: ['Heading', 'Layout', 'SegmentedControl', 'Text'],
+  componentsUsed: [
+    'Heading',
+    'Icon',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'SegmentedControl',
+    'SegmentedControlItem',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;
