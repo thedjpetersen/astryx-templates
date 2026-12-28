@@ -4,9 +4,21 @@ const template = {
   type: 'page',
   name: 'Model Evaluation Scoreboard',
   description:
-    'Benchline, an ML release-review surface for a candidate model vs its production baseline: a benchmark leaderboard with derived composite bars, a slice regression matrix (nine eval slices by four gated metrics), a judge-disagreement dumbbell plot (LLM judge vs human panel per slice), and a 336px release gate rail with enable toggles, threshold steppers, a promote-on-green button, and a decision log. Stepping any gate threshold re-evaluates every slice in the same render — matrix cells flip pass/fail, gap chips re-flag, and the SHIP/HOLD verdict banner re-derives its reasons from one gate store. Deterministic hand-checked fixtures.',
+    'Say what matters and see which AI model to use for a job. A 300px panel sets how much each of six tests counts, with three ready mixes and a limit on price and wait. The middle plots nine models by price against their weighted score, with a stepped line through the ones nobody beats for the money, above a ranking that reorders as the weights move and shows every test score as a dot sized by its weight. A 348px panel puts two models head to head: scores, one plain sentence on the trade, a bar for each test leaning to the winner, and their real answers to the same question with the judge\'s note. Blue is always the first model and orange the second. Choose over prompt-experiment-lab when the model changes and the prompt does not.',
   category: 'AI - Model Evaluation Scoreboard',
-  componentsUsed: ['Layout', 'LayoutHeader', 'LayoutContent', 'Heading', 'Text', 'Button', 'Icon'],
+  componentsUsed: [
+    'Button',
+    'Icon',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'Selector',
+    'Slider',
+  ],
 } satisfies AstryxPageTemplate;
 
 export default template;

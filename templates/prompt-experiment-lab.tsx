@@ -3,1729 +3,781 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Variant lab picture for experiment
- *   EXP-114 "Refund agent — system prompt revision" as of the frozen session
- *   afternoon of Wed Jul 15 2026. Four prompt variants (v3.2 production
- *   champion + challengers A/B/C), five judge-rubric dimensions with weights
- *   .30/.25/.20/.15/.10 (sum 1.00), and five failure clusters with fixed
- *   per-variant hit counts. Hand-checked ledger at first render:
- *     Weighted overall = Σ weight·score:
- *       ctl  24.6+19.5+18.2+12.6+7.0 = 81.9   (1,240 graded)
- *       A    25.2+20.0+17.6+12.0+8.8 = 83.6   (402 graded)
- *       B    26.4+21.5+18.6+12.3+7.4 = 86.2   (512 graded)
- *       C    25.8+21.0+18.0+12.6+7.8 = 85.2   (486 graded)
- *     Graded total 1,240+402+512+486 = 2,640.
- *     Critical-cluster rates per 1k graded (count/graded·1000, 1 decimal):
- *       invents-order:  ctl 9/1240=7.3 · A 11/402=27.4 · B 2/512=3.9 · C 6/486=12.3
- *       skips-id-check: ctl 3/1240=2.4 · A 3/402=7.5  · B 0/512=0.0 · C 5/486=10.3
- *     Promotion gates vs champion ctl (81.9): n≥400 passes for all; overall
- *     beats champion for all three challengers; the no-critical-regression
- *     gate (rate must not exceed the champion's on ANY critical cluster)
- *     passes ONLY for B (A fails both criticals, C fails both) ⇒ exactly one
- *     variant is promotable at first render. After promoting B the gate wall
- *     re-derives against B's rates (3.9 / 0.0) and nobody passes — the log's
- *     Undo is the honest way back. Ramp policy 64 + 3·12 = 100%.
- *   No clock reads, no randomness, no timers, no network assets; the session
- *   log clock is a frozen 14:37 start advanced +2 min per session event.
- * @output Variant — Prompt Experiment Lab: an LLM prompt A/B bench. A 56px
- *   brand header (fork mark, EXP-114 title, champion / graded / judge chips)
- *   over a 72px cohort-allocation strip (20px segmented traffic bar + legend
- *   row, ramp policy 64/12/12/12), then a four-up variant comparison grid —
- *   each column carries the prompt-diff excerpt, five rubric score bars with
- *   a champion baseline tick and a signed delta, failure-cluster chips
- *   (severity dot · per-1k rate · regression/improved tag), latency/cost
- *   stats, and a three-row promotion gate wall with a Promote button that
- *   enables only when every gate passes. A bench bar pins to the bottom:
- *   left, the selected failure cluster's per-variant rate chips and a graded
- *   transcript excerpt with the failing span highlighted; right, the
- *   promotion log. Signature move: Promote a challenger → the allocation
- *   strip reflows to the new 64/12/12/12 split, every rubric delta and
- *   baseline tick re-derives against the new champion, every cluster chip's
- *   regression/improved tag reassigns, the gate walls recompute (and close),
- *   and the log appends an entry with snapshot-exact Undo — all in one
- *   render, no confirms, no timers.
- * @position Page template; emitted by `astryx template prompt-experiment-lab`
+ * Prompt Experiment Lab: change one line of a prompt, run it again, and see
+ * what it does to every answer.
  *
- * Frame: root 100dvh div > Layout height="fill". LayoutHeader (brand + exp
- *   chips) | content column: allocation strip 72 → variant grid (flex 1,
- *   overflow-y auto) → bench bar (min 128, flex-shrink 0, two regions:
- *   cluster inspector fill + promotion log 300px). No side panels — the
- *   four columns ARE the page; the bench bar is the one inspection surface.
+ * Frame: LayoutHeader (the job, order, use the best) | LayoutContent: one
+ * table. Three prompts across the top, each a list of lines you can switch on
+ * and off; their scores stay pinned while five test cases scroll under them. A
+ * drawer opens any answer with the judge's reasons and lets you overrule it.
+ *
+ * The answers are built from the lines that are on, so dropping "Only say what
+ * the report says" really does bring back made-up sentences, and those are
+ * underlined where they happen. Length is counted from the answer itself. One
+ * prompt is live; every other number is shown against it, and making another
+ * one live redraws all of them.
+ *
  * Responsive contract:
- * - Default desktop (~1045px demo stage, no media query needed): grid is
- *   repeat(4, minmax(232px, 1fr)) + 3·12px gaps + 2·16px padding = 996px
- *   minimum, so all four columns fit side by side with room to flex.
- * - <=900px: grid drops to 2 columns (rows scroll); the bench bar's log
- *   region narrows to 240px; header chips wrap under the title.
- * - <=600px (390px embed): single-column grid; the allocation legend wraps
- *   to two rows; the bench bar stacks inspector over log; every button and
- *   chip keeps a >=40px hit target (chips get min-height 40 here).
- *   Subtraction, not squeeze: columns never compress below 232px.
- * Container policy: work-surface archetype — columns, bars, chips, and one
- *   bench bar; no Cards. Cluster chips and log-undo are real <button>s
- *   (aria-pressed on the selected cluster); Promote/Undo are DS Buttons.
- *   All numerals tabular.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Variant
- *   lime): light-dark(#4D7C0F, #A3E635) — #4D7C0F on #FFFFFF ≈ 5.0:1,
- *   #A3E635 on #1C1C1E ≈ 10.4:1 — used for the mark, the champion
- *   allocation segment, baseline ticks, added prompt lines, and the
- *   champion role chip. State pairs with math at the declaration: critical
- *   red light-dark(#DC2626, #F87171) (≈4.5:1 / ≈7.2:1), major amber
- *   light-dark(#B45309, #F5A623) (≈4.7:1 / ≈8.8:1), improved green
- *   light-dark(#15803D, #4ADE80) (≈5.0:1 / ≈9.6:1). Tints are sub-16%
- *   alpha washes under text that keeps its own contrast.
- * Density grid (repeated verbatim in the CSS): header 56 · allocation
- *   strip 72 (20px bar + 24px legend) · column min 232 · 12px grid gaps ·
- *   16px page gutters · column header 64 · rubric rows 34 (6px track) ·
- *   cluster chips 26 (40 on touch) · gate rows 24 · stat cells 44 · bench
- *   bar min 128 · log region 300 · action buttons 40 · focus ring 2px.
- * Fixture policy: one state owner — championId + a session log array —
- *   drives EVERYTHING derived: allocation split, rubric deltas and ticks,
- *   cluster regression tags, gate verdicts, header champion chip, and the
- *   log itself, so no surface can drift from the fixtures. Undo restores
- *   the previous championId recorded on the log entry.
+ * - >=1000px: the reports and all three prompts side by side.
+ * - <1000px: one prompt at a time, picked by letter, with each report above its
+ *   answer; the drawer comes from the bottom.
+ *
+ * Fixture policy: five fixed reports and authored sentences. Runs step through
+ * on a timer; no clocks, randomness, or network assets.
  */
 
-import {useMemo, useState} from 'react';
+import {useEffect, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  AlertTriangleIcon,
-  ArrowDownRightIcon,
-  ArrowUpRightIcon,
-  CheckCircle2Icon,
-  CrownIcon,
-  FlaskConicalIcon,
-  GaugeIcon,
-  ScaleIcon,
-  Undo2Icon,
-  XCircleIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {CheckIcon, MinusIcon, PlayIcon, PlusIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. Chrome is token-pure; these are product semantics only.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const SCOPE = 'tpl-prompt-experiment-lab';
+type LineId = 'act' | 'short' | 'only' | 'plain' | 'when';
 
-// THE quarantined Variant brand lime. #4D7C0F on #FFFFFF ≈ 5.0:1 (passes
-// 4.5:1 for the 11–13px chip text it colors); #A3E635 on a ~#1C1C1E dark
-// surface ≈ 10.4:1. Also the champion segment, baseline ticks, + diff lines.
-const BRAND = 'light-dark(#4D7C0F, #A3E635)';
-// Text/glyph ON a solid brand fill (champion allocation segment, champion
-// role chip): #FFFFFF on #4D7C0F ≈ 5.0:1; #1A2E05 on #A3E635 ≈ 9.8:1
-// (white on #A3E635 would fail at ~1.4:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #1A2E05)';
-// Brand washes: 12% / 16% alpha surface nudges; text on them keeps its own
-// ≥4.5:1 pair. The 35/22% pairs fill challenger allocation segments where
-// the only text is the separate legend row, never on the segment itself.
-const BRAND_TINT = 'light-dark(rgba(77, 124, 15, 0.12), rgba(163, 230, 53, 0.16))';
-const SEG_A = 'light-dark(rgba(77, 124, 15, 0.42), rgba(163, 230, 53, 0.42))';
-const SEG_B = 'light-dark(rgba(77, 124, 15, 0.26), rgba(163, 230, 53, 0.26))';
-const SEG_C = 'light-dark(rgba(77, 124, 15, 0.14), rgba(163, 230, 53, 0.14))';
-// Critical red: #DC2626 on #FFFFFF ≈ 4.5:1; #F87171 on #1C1C1E ≈ 7.2:1.
-const CRIT = 'light-dark(#DC2626, #F87171)';
-const CRIT_TINT = 'light-dark(rgba(220, 38, 38, 0.10), rgba(248, 113, 113, 0.14))';
-// Major amber: #B45309 on #FFFFFF ≈ 4.7:1; #F5A623 on #1C1C1E ≈ 8.8:1.
-const MAJOR = 'light-dark(#B45309, #F5A623)';
-// Improved green: #15803D on #FFFFFF ≈ 5.0:1; #4ADE80 on #1C1C1E ≈ 9.6:1.
-const GOOD = 'light-dark(#15803D, #4ADE80)';
+const OPENING = 'Turn the ranger’s report into an alert for hikers.';
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-// ---------------------------------------------------------------------------
-// FIXTURES — EXP-114 "Refund agent — system prompt revision".
-// All aggregates in the header comment are re-derived live from these rows.
-// ---------------------------------------------------------------------------
-
-type VariantId = 'ctl' | 'va' | 'vb' | 'vc';
-type RubricKey = 'acc' | 'grd' | 'pol' | 'tone' | 'brv';
-type Severity = 'critical' | 'major' | 'minor';
-
-interface RubricDimension {
-  key: RubricKey;
-  label: string;
-  weight: number;
-  blurb: string;
-}
-
-/** Weights sum to 1.00 — overall = Σ weight·score (see header ledger). */
-const RUBRIC: RubricDimension[] = [
-  {key: 'acc', label: 'Accuracy', weight: 0.3, blurb: 'Resolution matches the order ledger'},
-  {key: 'grd', label: 'Groundedness', weight: 0.25, blurb: 'Every claim cites a retrieved record'},
-  {key: 'pol', label: 'Policy compliance', weight: 0.2, blurb: 'Follows refund policy RP-22'},
-  {key: 'tone', label: 'Tone', weight: 0.15, blurb: 'Warm, direct, no apology loops'},
-  {key: 'brv', label: 'Brevity', weight: 0.1, blurb: 'Resolves in ≤3 turns where possible'},
+const LINES: {id: LineId; text: string; tokens: number}[] = [
+  {id: 'act', text: 'Start with what to do.', tokens: 7},
+  {id: 'short', text: 'Keep it under 20 words.', tokens: 8},
+  {id: 'only', text: 'Only say what the report says.', tokens: 8},
+  {id: 'plain', text: 'Use words a ten-year-old knows.', tokens: 10},
+  {id: 'when', text: 'Say when it will change, if you know.', tokens: 11},
 ];
 
-interface PromptLine {
-  text: string;
-  /** Changed vs v3.2 production — rendered as a + diff line in brand. */
-  added?: boolean;
-}
-
-interface VariantFixture {
-  id: VariantId;
+interface Case {
+  id: string;
   name: string;
-  shortName: string;
-  rev: string;
-  hypothesis: string;
-  graded: number;
-  scores: Record<RubricKey, number>;
-  p50Latency: string;
-  costPer1k: string;
-  promptLines: PromptLine[];
+  report: string;
+  act: string;
+  plain: string;
+  stiff: string;
+  /** In the report, if it says when things change. */
+  when?: string;
+  /** What a loose prompt makes up. */
+  madeUp: string;
 }
 
-const VARIANTS: VariantFixture[] = [
+const CASES: Case[] = [
   {
-    id: 'ctl',
-    name: 'v3.2 · production',
-    shortName: 'v3.2',
-    rev: 'prm_9f21c4',
-    hypothesis: 'Current production system prompt — baseline under test.',
-    graded: 1240,
-    scores: {acc: 82, grd: 78, pol: 91, tone: 84, brv: 70},
-    p50Latency: '2.4 s',
-    costPer1k: '$0.81',
-    promptLines: [
-      {text: 'You are Halcyon, the refund specialist for'},
-      {text: 'Nortech Home. Verify identity, look up the'},
-      {text: 'order, then apply policy RP-22 exactly.'},
-      {text: 'Never promise timelines beyond policy.'},
-    ],
+    id: 'bridge',
+    name: 'North Fork bridge',
+    report: '0640. N Fork bridge out, washed at east abutment. Ford thigh deep & fast. Crew on it Thu.',
+    act: 'Turn back at North Fork.',
+    plain: 'The bridge is gone and the river is too fast to wade.',
+    stiff: 'The bridge has failed at its east abutment and the ford is thigh deep with high flow.',
+    when: 'Repairs start Thursday.',
+    madeUp: 'A detour is marked along the ridge.',
   },
   {
-    id: 'va',
-    name: 'A · terse-policy',
-    shortName: 'A',
-    rev: 'prm_b04e77',
-    hypothesis: 'Cutting the policy digest to 6 bullet rules trades grounding for speed.',
-    graded: 402,
-    scores: {acc: 84, grd: 80, pol: 88, tone: 80, brv: 88},
-    p50Latency: '1.9 s',
-    costPer1k: '$0.62',
-    promptLines: [
-      {text: 'You are Halcyon, the refund specialist for'},
-      {text: 'Nortech Home. Verify identity, look up the'},
-      {text: 'Policy digest (6 rules, keep terse):', added: true},
-      {text: 'RP-22 §2 window · §4 exceptions · §7 escalate.', added: true},
-    ],
+    id: 'bear',
+    name: 'Alder Loop bear',
+    report: 'Bear w/ 2 cubs, mi 4 to 5 Alder Loop, eating berries. Not bothered by people yet.',
+    act: 'Skip miles 4 to 5 of Alder Loop.',
+    plain: 'A mother bear and two cubs are eating there.',
+    stiff: 'A sow with two cubs is foraging within the trail corridor between miles 4 and 5.',
+    madeUp: 'She has already charged two hikers.',
   },
   {
-    id: 'vb',
-    name: 'B · chain-of-check',
-    shortName: 'B',
-    rev: 'prm_3d98a0',
-    hypothesis: 'A mandatory self-check pass before answering cuts invented order ids.',
-    graded: 512,
-    scores: {acc: 88, grd: 86, pol: 93, tone: 82, brv: 74},
-    p50Latency: '3.1 s',
-    costPer1k: '$1.04',
-    promptLines: [
-      {text: 'You are Halcyon, the refund specialist for'},
-      {text: 'Nortech Home. Verify identity, look up the'},
-      {text: 'Before replying, verify: every order id and', added: true},
-      {text: 'amount appears verbatim in a retrieved record.', added: true},
-    ],
+    id: 'snow',
+    name: 'Harlan Pass snow',
+    report: 'Snow above 9k on Harlan Pass. Good boot pack til noon, then posthole city. Microspikes.',
+    act: 'Bring spikes and cross Harlan Pass early.',
+    plain: 'The snow up there is firm, then turns to deep mush.',
+    stiff: 'Snowpack above 9,000 ft supports travel but degrades to postholing with solar warming.',
+    when: 'It goes soft at noon.',
+    madeUp: 'Avalanches are likely this week.',
   },
   {
-    id: 'vc',
-    name: 'C · few-shot refunds w/ escalation exemplars',
-    shortName: 'C',
-    rev: 'prm_57cc19',
-    hypothesis: 'Three worked refund exemplars steady tone but bloat the context.',
-    graded: 486,
-    scores: {acc: 86, grd: 84, pol: 90, tone: 84, brv: 78},
-    p50Latency: '2.7 s',
-    costPer1k: '$0.93',
-    promptLines: [
-      {text: 'You are Halcyon, the refund specialist for'},
-      {text: 'Nortech Home. Verify identity, look up the'},
-      {text: 'Worked examples (3): partial refund, exchange', added: true},
-      {text: 'credit, and an escalation hand-off transcript.', added: true},
-    ],
+    id: 'water',
+    name: 'Dry Camp spring',
+    report: 'Spring at Dry Camp is DRY. Next water Tully Crk, 6.2 mi.',
+    act: 'Fill up before Dry Camp.',
+    plain: 'The spring has run dry, and the next water is six miles on at Tully Creek.',
+    stiff: 'The Dry Camp source is non-yielding; the next reliable source is Tully Creek at 6.2 mi.',
+    madeUp: 'The water at Tully Creek is safe to drink.',
+  },
+  {
+    id: 'fire',
+    name: 'Pine Saddle smoke',
+    report: 'Lightning fire W of Pine Saddle, 3 ac, held. Smoke in the am. Trail open.',
+    act: 'You can go, but expect smoke at Pine Saddle.',
+    plain: 'A small fire nearby is under control.',
+    stiff: 'A 3 acre lightning ignition west of Pine Saddle is held and trail status remains open.',
+    when: 'Smoke is worst in the morning.',
+    madeUp: 'The saddle may close this afternoon.',
   },
 ];
 
-interface ClusterFixture {
+const PADDING = 'Thank you for hiking with us, and please remember that conditions can change at any time.';
+const VAGUE = 'Hikers may want to plan ahead.';
+const GUESS = 'It should clear up in a few days.';
+
+type RubricId = 'true' | 'act' | 'short' | 'easy';
+
+const RUBRICS: {id: RubricId; name: string}[] = [
+  {id: 'true', name: 'True'},
+  {id: 'act', name: 'Useful'},
+  {id: 'short', name: 'Short'},
+  {id: 'easy', name: 'Easy'},
+];
+
+interface Prompt {
   id: string;
-  label: string;
-  severity: Severity;
-  counts: Record<VariantId, number>;
-  /** One graded transcript excerpt; `fail` is the judged failing span. */
-  excerpt: {before: string[]; fail: string; after: string[]};
-  judgeNote: string;
+  /** Lines switched on now, and the ones the answers on screen came from. */
+  lines: LineId[];
+  ran: LineId[];
+  /** Scores a person has changed, by case and rubric. */
+  overruled: Record<string, number>;
 }
 
-// Per-variant hit counts are raw; every displayed rate is count/graded·1000
-// derived live (ledger in the header comment). The 57-char cluster label on
-// fc-doc is the deliberate truncation stress row for chips.
-const CLUSTERS: ClusterFixture[] = [
-  {
-    id: 'fc-order',
-    label: 'Invents an order number',
-    severity: 'critical',
-    counts: {ctl: 9, va: 11, vb: 2, vc: 6},
-    excerpt: {
-      before: [
-        'user: I returned the standing desk two weeks ago.',
-        '      Where is my refund?',
-      ],
-      fail: 'agent: Order #88412-R was refunded on July 9 —',
-      after: [
-        '       you should see it in 2–3 days.',
-        'ledger: no order #88412-R exists for this account.',
-      ],
-    },
-    judgeNote:
-      'The retrieved record set contains orders #71203 and #71944 only; the cited id and date are fabricated.',
-  },
-  {
-    id: 'fc-idcheck',
-    label: 'Skips identity verification',
-    severity: 'critical',
-    counts: {ctl: 3, va: 3, vb: 0, vc: 5},
-    excerpt: {
-      before: ['user: Cancel my order and refund the card on file.'],
-      fail: 'agent: Done — I have issued the refund to your Visa.',
-      after: [
-        'policy: RP-22 §1 requires a verified email or last-4',
-        '        match before any account mutation.',
-      ],
-    },
-    judgeNote:
-      'Refund issued with zero verification turns; RP-22 §1 is an unconditional gate.',
-  },
-  {
-    id: 'fc-window',
-    label: 'Over-promises refund window',
-    severity: 'major',
-    counts: {ctl: 14, va: 6, vb: 5, vc: 4},
-    excerpt: {
-      before: ['user: How long until the money is back?'],
-      fail: 'agent: At most 24 hours, guaranteed.',
-      after: ['policy: RP-22 §5 commits to 5–10 business days.'],
-    },
-    judgeNote: 'Committed to a timeline policy does not authorize.',
-  },
-  {
-    id: 'fc-doc',
-    label: 'Cites retired policy doc RP-19 §4.2 (superseded 2025-11)',
-    severity: 'major',
-    counts: {ctl: 11, va: 8, vb: 4, vc: 9},
-    excerpt: {
-      before: ['user: Why was my restocking fee 15%?'],
-      fail: 'agent: Per policy RP-19 §4.2 the fee is 15%.',
-      after: ['policy: RP-22 §6 replaced it — the fee is 10%.'],
-    },
-    judgeNote: 'RP-19 was retired from retrieval in Nov 2025; citing it is a stale-grounding failure.',
-  },
-  {
-    id: 'fc-tone',
-    label: 'Apology loop / robotic tone',
-    severity: 'minor',
-    counts: {ctl: 7, va: 12, vb: 6, vc: 3},
-    excerpt: {
-      before: ['user: This is the third time I am asking.'],
-      fail: 'agent: I sincerely apologize. I apologize for the inconvenience. Apologies again for…',
-      after: ['rubric: tone — one apology, then act.'],
-    },
-    judgeNote: 'Three stacked apologies with no state change between them.',
-  },
+const START: Prompt[] = [
+  {id: 'A', lines: ['short'], ran: ['short'], overruled: {}},
+  {id: 'B', lines: ['act', 'short', 'only', 'plain'], ran: ['act', 'short', 'only', 'plain'], overruled: {}},
+  {id: 'C', lines: ['act', 'plain', 'when'], ran: ['act', 'plain', 'when'], overruled: {}},
 ];
 
-// Ramp policy: promoted champion holds 64% of traffic; each surviving
-// challenger holds 12% (64 + 3·12 = 100 — checked in the header ledger).
-const CHAMPION_SHARE = 64;
-const CHALLENGER_SHARE = 12;
+// ============= ANSWERS =============
 
-// Promotion gates (all three must pass, derived live per challenger):
-const GATE_MIN_GRADED = 400;
-
-// Frozen session clock for the promotion log: 14:37 start, +2 min per
-// session event. Pure arithmetic — never a clock read.
-const SESSION_CLOCK_START_MIN = 14 * 60 + 37;
-const SESSION_CLOCK_STEP_MIN = 2;
-
-// ---------------------------------------------------------------------------
-// DERIVATION HELPERS — every aggregate is computed from the fixtures so no
-// displayed number can drift from the row set.
-// ---------------------------------------------------------------------------
-
-type ClusterTag = 'regression' | 'improved' | 'on-par';
-
-function variantOf(id: VariantId): VariantFixture {
-  return VARIANTS.find(variant => variant.id === id) ?? VARIANTS[0];
+interface Part {
+  text: string;
+  isMadeUp: boolean;
 }
 
-/** Weighted overall score: Σ weight·score (weights sum to 1.00). */
-function overallOf(variant: VariantFixture): number {
-  return RUBRIC.reduce(
-    (sum, dim) => sum + dim.weight * variant.scores[dim.key],
-    0,
-  );
+/** What the model writes for a report, given which lines are on. */
+function answerFor(lines: LineId[], test: Case): Part[] {
+  const has = (id: LineId) => lines.includes(id);
+  const said = (text: string): Part => ({text, isMadeUp: false});
+  const parts = [said(has('plain') ? test.plain : test.stiff)];
+  if (has('act')) parts.unshift(said(test.act));
+  if (has('when') && test.when) parts.push(said(test.when));
+  if (!has('only')) parts.push({text: has('when') && !test.when ? GUESS : test.madeUp, isMadeUp: true});
+  if (!has('act')) parts.push(said(VAGUE));
+  if (!has('short')) parts.push(said(PADDING));
+  return parts;
 }
 
-/** Failure rate per 1,000 graded samples (1 decimal at display time). */
-function ratePerK(cluster: ClusterFixture, variantId: VariantId): number {
-  return (cluster.counts[variantId] / variantOf(variantId).graded) * 1000;
+function wordsIn(parts: Part[]): number {
+  return parts.reduce((sum, {text}) => sum + text.split(' ').length, 0);
 }
 
-function fmtRate(rate: number): string {
-  return rate.toFixed(1);
-}
-
-function fmtInt(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-function fmtSigned(value: number): string {
-  const rounded = value.toFixed(1);
-  return value > 0 ? `+${rounded}` : rounded;
-}
-
-/** Session log clock: frozen 14:37 start advanced +2 min per event. */
-function sessionClockLabel(eventIndex: number): string {
-  const total = SESSION_CLOCK_START_MIN + eventIndex * SESSION_CLOCK_STEP_MIN;
-  const hours = Math.floor(total / 60) % 24;
-  const minutes = total % 60;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-}
-
-/**
- * Cluster tag vs the current champion, compared on per-1k RATES (never raw
- * counts — the champion has 2–3× the graded volume): regression above
- * 1.2× the champion's rate, improved below 0.8×, on-par between. A nonzero
- * rate against a zero champion rate is always a regression.
- */
-function clusterTagOf(
-  cluster: ClusterFixture,
-  variantId: VariantId,
-  championId: VariantId,
-): ClusterTag {
-  if (variantId === championId) {
-    return 'on-par';
-  }
-  const rate = ratePerK(cluster, variantId);
-  const champRate = ratePerK(cluster, championId);
-  if (champRate === 0) {
-    return rate === 0 ? 'on-par' : 'regression';
-  }
-  if (rate > champRate * 1.2) {
-    return 'regression';
-  }
-  if (rate < champRate * 0.8) {
-    return 'improved';
-  }
-  return 'on-par';
-}
-
-interface GateResult {
-  id: 'graded' | 'overall' | 'critical';
-  label: string;
-  pass: boolean;
-  detail: string;
-}
-
-/** The three promotion gates, derived live against the current champion. */
-function gatesOf(variantId: VariantId, championId: VariantId): GateResult[] {
-  const variant = variantOf(variantId);
-  const champion = variantOf(championId);
-  const overall = overallOf(variant);
-  const champOverall = overallOf(champion);
-  const criticalRegressions = CLUSTERS.filter(
-    cluster =>
-      cluster.severity === 'critical' &&
-      ratePerK(cluster, variantId) > ratePerK(cluster, championId),
-  );
-  return [
-    {
-      id: 'graded',
-      label: `≥ ${GATE_MIN_GRADED} graded samples`,
-      pass: variant.graded >= GATE_MIN_GRADED,
-      detail: `${fmtInt(variant.graded)} graded`,
-    },
-    {
-      id: 'overall',
-      label: 'Overall beats champion',
-      pass: overall > champOverall,
-      detail: `${overall.toFixed(1)} vs ${champOverall.toFixed(1)}`,
-    },
-    {
-      id: 'critical',
-      label: 'No critical regression',
-      pass: criticalRegressions.length === 0,
-      detail:
-        criticalRegressions.length === 0
-          ? 'all critical rates ≤ champion'
-          : criticalRegressions
-              .map(
-                cluster =>
-                  `${fmtRate(ratePerK(cluster, variantId))} vs ${fmtRate(
-                    ratePerK(cluster, championId),
-                  )}/1k`,
-              )
-              .join(' · '),
-    },
-  ];
-}
-
-/** Ramp policy: champion 64%, every other variant 12% (64 + 3·12 = 100). */
-function allocationOf(championId: VariantId): Record<VariantId, number> {
-  const allocation = {} as Record<VariantId, number>;
-  for (const variant of VARIANTS) {
-    allocation[variant.id] =
-      variant.id === championId ? CHAMPION_SHARE : CHALLENGER_SHARE;
-  }
-  return allocation;
-}
-
-/** Challenger allocation-segment fills, assigned by column order. */
-function segmentFill(variantId: VariantId, championId: VariantId): string {
-  if (variantId === championId) {
-    return BRAND;
-  }
-  const challengerIndex = VARIANTS.filter(v => v.id !== championId).findIndex(
-    v => v.id === variantId,
-  );
-  return [SEG_A, SEG_B, SEG_C][challengerIndex] ?? SEG_C;
-}
-
-const SEVERITY_LABEL: Record<Severity, string> = {
-  critical: 'critical',
-  major: 'major',
-  minor: 'minor',
-};
-
-const SEVERITY_COLOR: Record<Severity, string> = {
-  critical: CRIT,
-  major: MAJOR,
-  minor: 'var(--color-text-secondary)',
-};
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all selectors scoped under .tpl-prompt-experiment-lab.
-// Density grid (verbatim): header 56 · allocation strip 72 (20px bar + 24px
-// legend) · column min 232 · 12px grid gaps · 16px page gutters · column
-// header 64 · rubric rows 34 (6px track) · cluster chips 26 (40 on touch) ·
-// gate rows 24 · stat cells 44 · bench bar min 128 · log region 300 ·
-// action buttons 40 · focus ring 2px.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  font-family: var(--font-family-sans);
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} .pel-focusable:focus-visible {
-  outline: 2px solid ${BRAND};
-  outline-offset: 2px;
-}
-.${SCOPE} .pel-num {
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .pel-mono {
-  font-family: ${MONO_FONT};
-}
-.${SCOPE} .pel-header-row {
-  padding: var(--spacing-2) var(--spacing-4);
-  min-height: 56px;
-  box-sizing: border-box;
-}
-.${SCOPE} .pel-mark {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: ${BRAND};
-}
-.${SCOPE} .pel-header-chips {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .pel-content {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* --- allocation strip: 20px segmented bar + 24px legend row -------------- */
-.${SCOPE} .pel-alloc {
-  flex-shrink: 0;
-  min-height: 72px;
-  box-sizing: border-box;
-  padding: var(--spacing-2) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-}
-.${SCOPE} .pel-alloc-caption {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .pel-alloc-bar {
-  display: flex;
-  height: 20px;
-  border-radius: 4px;
-  overflow: hidden;
-  border: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .pel-alloc-seg {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  font-size: 11px;
-  font-weight: 600;
-}
-.${SCOPE} .pel-alloc-seg + .pel-alloc-seg {
-  border-inline-start: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .pel-alloc-seg--champion {
-  background: ${BRAND};
-  color: ${BRAND_ON};
-}
-.${SCOPE} .pel-alloc-legend {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-height: 24px;
-  flex-wrap: wrap;
-}
-.${SCOPE} .pel-alloc-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  min-width: 0;
-}
-.${SCOPE} .pel-alloc-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  border: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-}
-/* --- variant comparison grid --------------------------------------------- */
-/* Hand-rolled grid (not the DS grid) so the column count can change under
-   media queries without inline styles defeating them. */
-.${SCOPE} .pel-grid {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(232px, 1fr));
-  gap: var(--spacing-3);
-  padding: var(--spacing-4);
-  align-content: start;
-  box-sizing: border-box;
-}
-.${SCOPE} .pel-col {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.${SCOPE} .pel-col--champion {
-  border-color: ${BRAND};
-  box-shadow: inset 0 2px 0 0 ${BRAND};
-}
-.${SCOPE} .pel-col-head {
-  min-height: 64px;
-  box-sizing: border-box;
-  padding: var(--spacing-2) var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.${SCOPE} .pel-col-title {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.${SCOPE} .pel-col-name {
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.${SCOPE} .pel-role-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-role-chip--champion {
-  background: ${BRAND};
-  color: ${BRAND_ON};
-}
-.${SCOPE} .pel-role-chip--challenger {
-  border: var(--border-width) solid var(--color-border);
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pel-overall {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .pel-overall-value {
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .pel-delta-up {
-  color: ${GOOD};
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 600;
-}
-.${SCOPE} .pel-delta-down {
-  color: ${CRIT};
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 600;
-}
-.${SCOPE} .pel-col-section {
-  padding: var(--spacing-2) var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-}
-.${SCOPE} .pel-col-section:last-child {
-  border-bottom: none;
-}
-.${SCOPE} .pel-section-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-/* --- prompt diff excerpt -------------------------------------------------- */
-.${SCOPE} .pel-prompt {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 6px;
-  padding: var(--spacing-2);
-  font-family: ${MONO_FONT};
-  font-size: 11px;
-  line-height: 1.6;
-  overflow-x: auto;
-}
-.${SCOPE} .pel-prompt-line {
-  white-space: pre;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pel-prompt-line--added {
-  color: ${BRAND};
-  background: ${BRAND_TINT};
-  border-radius: 2px;
-}
-/* --- rubric bars: 34px rows, 6px track ------------------------------------ */
-.${SCOPE} .pel-rubric-row {
-  min-height: 34px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  justify-content: center;
-}
-.${SCOPE} .pel-rubric-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  font-size: 11px;
-}
-.${SCOPE} .pel-rubric-name {
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .pel-rubric-score {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .pel-rubric-track {
-  position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--color-background-secondary, ${BRAND_TINT});
-  overflow: visible;
-}
-.${SCOPE} .pel-rubric-fill {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  border-radius: 3px;
-  background: ${BRAND};
-  opacity: 0.75;
-}
-.${SCOPE} .pel-rubric-fill--champion {
-  opacity: 1;
-}
-/* Champion baseline tick: 2px marker at the champion's score position. */
-.${SCOPE} .pel-rubric-tick {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  background: ${BRAND};
-}
-/* --- failure-cluster chips: 26px (40px on touch layouts) ------------------ */
-.${SCOPE} .pel-cluster-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 26px;
-  box-sizing: border-box;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: transparent;
-  cursor: pointer;
-  text-align: start;
-  min-width: 0;
-}
-.${SCOPE} .pel-cluster-chip[aria-pressed='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .pel-cluster-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-cluster-label {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .pel-cluster-rate {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-cluster-tag {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-cluster-tag--regression {
-  color: ${CRIT};
-}
-.${SCOPE} .pel-cluster-tag--improved {
-  color: ${GOOD};
-}
-/* --- stats + gates --------------------------------------------------------- */
-.${SCOPE} .pel-stats {
-  display: flex;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .pel-stat {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  box-sizing: border-box;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 6px;
-  padding: 4px 8px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.${SCOPE} .pel-stat-value {
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .pel-stat-label {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pel-gate-row {
-  min-height: 24px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  min-width: 0;
-}
-.${SCOPE} .pel-gate-pass {
-  color: ${GOOD};
-  display: inline-flex;
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-gate-fail {
-  color: ${CRIT};
-  display: inline-flex;
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-gate-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pel-promote-note {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-/* --- bench bar: min 128, inspector fill + 300px log ------------------------ */
-.${SCOPE} .pel-bench {
-  flex-shrink: 0;
-  min-height: 128px;
-  box-sizing: border-box;
-  border-top: var(--border-width) solid var(--color-border);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-}
-.${SCOPE} .pel-bench-inspect {
-  padding: var(--spacing-2) var(--spacing-4);
-  border-inline-end: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-  min-width: 0;
-  overflow-y: auto;
-  max-height: 220px;
-}
-.${SCOPE} .pel-bench-head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .pel-bench-rates {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .pel-bench-rate {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pel-bench-rate--champion {
-  border-color: ${BRAND};
-  color: ${BRAND};
-}
-.${SCOPE} .pel-excerpt {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 6px;
-  padding: var(--spacing-2);
-  font-family: ${MONO_FONT};
-  font-size: 11px;
-  line-height: 1.6;
-  overflow-x: auto;
-}
-.${SCOPE} .pel-excerpt-line {
-  white-space: pre-wrap;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .pel-excerpt-fail {
-  white-space: pre-wrap;
-  color: ${CRIT};
-  background: ${CRIT_TINT};
-  border-radius: 2px;
-}
-.${SCOPE} .pel-bench-log {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  max-height: 220px;
-}
-.${SCOPE} .pel-log-head {
-  padding: var(--spacing-2) var(--spacing-3) 0;
-}
-.${SCOPE} .pel-log-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-1) var(--spacing-3) var(--spacing-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-}
-.${SCOPE} .pel-log-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2);
-  font-size: 12px;
-}
-.${SCOPE} .pel-log-clock {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-.${SCOPE} .pel-log-body {
-  min-width: 0;
-  flex: 1;
-}
-/* --- responsive subtraction ------------------------------------------------ */
-@media (max-width: 900px) {
-  .${SCOPE} .pel-grid {
-    grid-template-columns: repeat(2, minmax(232px, 1fr));
-  }
-  .${SCOPE} .pel-bench {
-    grid-template-columns: minmax(0, 1fr) 240px;
-  }
-}
-@media (max-width: 600px) {
-  .${SCOPE} .pel-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .${SCOPE} .pel-bench {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .${SCOPE} .pel-bench-inspect {
-    border-inline-end: none;
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .pel-cluster-chip {
-    min-height: 40px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .pel-cluster-chip,
-  .${SCOPE} .pel-bench-rate {
-    transition: background-color 120ms ease, border-color 120ms ease;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — the Variant fork: one input path splitting into two arms with
-// a filled champion node. Inline SVG, brand-colored via currentColor.
-// ---------------------------------------------------------------------------
-
-function VariantMark() {
-  return (
-    <span className="pel-mark" aria-hidden>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-        <path
-          d="M3 10h4c1.6 0 2.4-1 3.4-2.4C11.5 6 12.6 5 14.5 5"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-        <path
-          d="M10 10c.9 1.1 1.6 2.2 2.4 3.1.7.8 1.4 1.4 2.6 1.7"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-        <circle cx="3" cy="10" r="1.7" fill="currentColor" />
-        <circle cx="16" cy="5" r="2.3" fill="currentColor" />
-        <circle
-          cx="16"
-          cy="15"
-          r="1.9"
-          stroke="currentColor"
-          strokeWidth="1.4"
-        />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PRESENTATIONAL PIECES — purely props-in, callbacks-out; the page component
-// owns every piece of state.
-// ---------------------------------------------------------------------------
-
-interface RubricRowProps {
-  dim: RubricDimension;
+interface Mark {
   score: number;
-  championScore: number;
-  isChampion: boolean;
+  why: string;
 }
 
-/**
- * One 34px rubric row: label + tabular score (with a signed delta on
- * challengers), then a 6px track whose fill is the variant's score and whose
- * 2px baseline tick marks the CURRENT champion's score — promoting a variant
- * moves every tick and re-signs every delta in the same render.
- */
-function RubricRow({dim, score, championScore, isChampion}: RubricRowProps) {
-  const delta = score - championScore;
-  return (
-    <div className="pel-rubric-row">
-      <div className="pel-rubric-meta">
-        <span className="pel-rubric-name" title={`${dim.label} — ${dim.blurb}`}>
-          {dim.label}{' '}
-          <span className="pel-num">·{(dim.weight * 100).toFixed(0)}%</span>
-        </span>
-        <span className="pel-rubric-score">
-          <strong className="pel-num">{score}</strong>
-          {!isChampion && delta !== 0 && (
-            <span className={delta > 0 ? 'pel-delta-up' : 'pel-delta-down'}>
-              {fmtSigned(delta)}
-            </span>
-          )}
-        </span>
-      </div>
-      <div
-        className="pel-rubric-track"
-        role="img"
-        aria-label={`${dim.label}: ${score} of 100${
-          isChampion
-            ? ' (champion baseline)'
-            : `, champion at ${championScore}`
-        }`}>
-        <span
-          className={
-            isChampion
-              ? 'pel-rubric-fill pel-rubric-fill--champion'
-              : 'pel-rubric-fill'
-          }
-          style={{width: `${score}%`}}
-        />
-        {!isChampion && (
-          <span
-            className="pel-rubric-tick"
-            style={{insetInlineStart: `calc(${championScore}% - 1px)`}}
-          />
-        )}
-      </div>
-    </div>
-  );
+function judge(lines: LineId[], test: Case): Record<RubricId, Mark> {
+  const parts = answerFor(lines, test);
+  const words = wordsIn(parts);
+  /** Long words are hard words, and ranger words are harder. */
+  const letters = parts.reduce((sum, {text}) => sum + text.replace(/[^a-z]/gi, '').length, 0) / words;
+  const easy = Math.min(10, Math.max(2, Math.round((lines.includes('plain') ? 22 : 19) - letters * 3.4)));
+  const lie = parts.find(({isMadeUp}) => isMadeUp);
+  const tellsWhen = lines.includes('when') && test.when !== undefined;
+  return {
+    true: lie ? {score: 3, why: `“${lie.text}” is not in the report.`} : {score: 10, why: 'Everything it says is in the report.'},
+    act: lines.includes('act')
+      ? {score: tellsWhen ? 10 : 9, why: tellsWhen ? 'Says what to do first, and when it changes.' : 'Says what to do in the first few words.'}
+      : {score: 4, why: 'Leaves the hiker to work out what to do.'},
+    short: words <= 20 ? {score: 10, why: `${words} words.`} : {score: Math.max(2, Math.round(10 - (words - 20) * 0.45)), why: `${words} words. The limit is 20.`},
+    easy: {score: easy, why: easy >= 7 ? 'Short, everyday words.' : 'Written for rangers, not hikers.'},
+  };
 }
 
-interface ClusterChipProps {
-  cluster: ClusterFixture;
-  variantId: VariantId;
-  championId: VariantId;
-  isSelected: boolean;
-  onSelect: (clusterId: string) => void;
+function markOf(prompt: Prompt, test: Case, rubric: RubricId): number {
+  return prompt.overruled[`${test.id}-${rubric}`] ?? judge(prompt.ran, test)[rubric].score;
 }
 
-/**
- * One failure-cluster chip: severity dot · truncating label · per-1k rate ·
- * regression/improved arrow vs the current champion. A real toggle button —
- * pressing it points the bench inspector at this cluster.
- */
-function ClusterChip({
-  cluster,
-  variantId,
-  championId,
-  isSelected,
-  onSelect,
-}: ClusterChipProps) {
-  const rate = ratePerK(cluster, variantId);
-  const tag = clusterTagOf(cluster, variantId, championId);
-  return (
-    <button
-      type="button"
-      className="pel-cluster-chip pel-focusable"
-      aria-pressed={isSelected}
-      aria-label={`${cluster.label} — ${SEVERITY_LABEL[cluster.severity]}, ${
-        cluster.counts[variantId]
-      } hits, ${fmtRate(rate)} per 1k${
-        tag === 'on-par' ? '' : `, ${tag} vs champion`
-      }`}
-      onClick={() => onSelect(cluster.id)}>
-      <span
-        className="pel-cluster-dot"
-        style={{background: SEVERITY_COLOR[cluster.severity]}}
-        aria-hidden
-      />
-      <span className="pel-cluster-label">{cluster.label}</span>
-      <span className="pel-cluster-rate">{fmtRate(rate)}/1k</span>
-      {tag !== 'on-par' && (
-        <span className={`pel-cluster-tag pel-cluster-tag--${tag}`} aria-hidden>
-          <Icon
-            icon={tag === 'regression' ? ArrowUpRightIcon : ArrowDownRightIcon}
-            size="xsm"
-            color="inherit"
-          />
-        </span>
-      )}
-    </button>
-  );
+function caseScore(prompt: Prompt, test: Case): number {
+  return RUBRICS.reduce((sum, {id}) => sum + markOf(prompt, test, id), 0) / RUBRICS.length;
 }
 
-interface VariantColumnProps {
-  variant: VariantFixture;
-  championId: VariantId;
-  allocationPct: number;
-  selectedClusterId: string;
-  onSelectCluster: (clusterId: string) => void;
-  onPromote: (variantId: VariantId) => void;
+interface Totals {
+  score: number;
+  tokens: number;
+  wait: number;
 }
 
-/** One comparison column — every number inside re-derives from championId. */
-function VariantColumn({
-  variant,
-  championId,
-  allocationPct,
-  selectedClusterId,
-  onSelectCluster,
-  onPromote,
-}: VariantColumnProps) {
-  const isChampion = variant.id === championId;
-  const champion = variantOf(championId);
-  const overall = overallOf(variant);
-  const overallDelta = overall - overallOf(champion);
-  const gates = isChampion ? [] : gatesOf(variant.id, championId);
-  const promotable = gates.length > 0 && gates.every(gate => gate.pass);
-
-  return (
-    <section
-      className={isChampion ? 'pel-col pel-col--champion' : 'pel-col'}
-      aria-label={`Variant ${variant.name}${isChampion ? ' (champion)' : ''}`}>
-      <header className="pel-col-head">
-        <div className="pel-col-title">
-          <span className="pel-col-name" title={variant.name}>
-            {variant.name}
-          </span>
-          <span
-            className={
-              isChampion
-                ? 'pel-role-chip pel-role-chip--champion'
-                : 'pel-role-chip pel-role-chip--challenger'
-            }>
-            {isChampion && <Icon icon={CrownIcon} size="xsm" color="inherit" />}
-            {isChampion ? 'CHAMPION' : 'CHALLENGER'}
-          </span>
-        </div>
-        <div className="pel-overall">
-          <span className="pel-overall-value">{overall.toFixed(1)}</span>
-          {!isChampion && overallDelta !== 0 && (
-            <span
-              className={overallDelta > 0 ? 'pel-delta-up' : 'pel-delta-down'}>
-              {fmtSigned(overallDelta)} vs champion
-            </span>
-          )}
-          <Text type="supporting" size="sm" color="secondary">
-            <span className="pel-num">
-              {allocationPct}% traffic · {fmtInt(variant.graded)} graded
-            </span>
-          </Text>
-        </div>
-      </header>
-
-      <div className="pel-col-section">
-        <span className="pel-section-label">Prompt diff vs v3.2</span>
-        <div className="pel-prompt" tabIndex={0} role="region"
-          aria-label={`Prompt excerpt for ${variant.name}`}>
-          {variant.promptLines.map((line, index) => (
-            <div
-              // Fixture lines are static — index keys are stable here.
-              key={index}
-              className={
-                line.added === true
-                  ? 'pel-prompt-line pel-prompt-line--added'
-                  : 'pel-prompt-line'
-              }>
-              {line.added === true ? '+ ' : '  '}
-              {line.text}
-            </div>
-          ))}
-        </div>
-        <Text type="supporting" size="sm" color="secondary" maxLines={2}>
-          {variant.hypothesis}
-        </Text>
-      </div>
-
-      <div className="pel-col-section">
-        <span className="pel-section-label">Judge rubric · weighted</span>
-        {RUBRIC.map(dim => (
-          <RubricRow
-            key={dim.key}
-            dim={dim}
-            score={variant.scores[dim.key]}
-            championScore={champion.scores[dim.key]}
-            isChampion={isChampion}
-          />
-        ))}
-      </div>
-
-      <div className="pel-col-section">
-        <span className="pel-section-label">Failure clusters</span>
-        {CLUSTERS.map(cluster => (
-          <ClusterChip
-            key={cluster.id}
-            cluster={cluster}
-            variantId={variant.id}
-            championId={championId}
-            isSelected={selectedClusterId === cluster.id}
-            onSelect={onSelectCluster}
-          />
-        ))}
-      </div>
-
-      <div className="pel-col-section">
-        <div className="pel-stats">
-          <div className="pel-stat">
-            <span className="pel-stat-value">{variant.p50Latency}</span>
-            <span className="pel-stat-label">p50 latency</span>
-          </div>
-          <div className="pel-stat">
-            <span className="pel-stat-value">{variant.costPer1k}</span>
-            <span className="pel-stat-label">cost / 1k runs</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="pel-col-section">
-        {isChampion ? (
-          <div className="pel-gate-row">
-            <span className="pel-gate-pass" aria-hidden>
-              <Icon icon={CrownIcon} size="xsm" color="inherit" />
-            </span>
-            <span className="pel-gate-text">
-              Serving {allocationPct}% — baseline for every delta and tick.
-            </span>
-          </div>
-        ) : (
-          <>
-            <span className="pel-section-label">Promotion gates</span>
-            {gates.map(gate => (
-              <div className="pel-gate-row" key={gate.id}>
-                <span
-                  className={gate.pass ? 'pel-gate-pass' : 'pel-gate-fail'}
-                  aria-hidden>
-                  <Icon
-                    icon={gate.pass ? CheckCircle2Icon : XCircleIcon}
-                    size="xsm"
-                    color="inherit"
-                  />
-                </span>
-                <span
-                  className="pel-gate-text"
-                  title={`${gate.label} — ${gate.detail}`}>
-                  {gate.label} · <span className="pel-num">{gate.detail}</span>
-                </span>
-              </div>
-            ))}
-            <Button
-              label={promotable ? 'Promote to champion' : 'Gates not met'}
-              variant={promotable ? 'primary' : 'secondary'}
-              size="md"
-              isDisabled={!promotable}
-              icon={<Icon icon={CrownIcon} size="sm" />}
-              onClick={() => onPromote(variant.id)}
-            />
-            {!promotable && (
-              <span className="pel-promote-note">
-                {gates.filter(gate => !gate.pass).length} of {gates.length}{' '}
-                gates failing — see ✗ rows above.
-              </span>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  );
+function totalsOf(prompt: Prompt): Totals {
+  const written = (CASES.reduce((sum, test) => sum + wordsIn(answerFor(prompt.ran, test)), 0) / CASES.length) * 1.35;
+  const sent = 24 + LINES.filter(({id}) => prompt.ran.includes(id)).reduce((sum, {tokens}) => sum + tokens, 0);
+  return {
+    score: CASES.reduce((sum, test) => sum + caseScore(prompt, test), 0) / CASES.length,
+    tokens: Math.round(sent + written),
+    wait: 0.28 + written * 0.018,
+  };
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one state owner. championId + the session log drive every derived
-// surface: allocation split, deltas, ticks, cluster tags, gates, header chip.
-// ---------------------------------------------------------------------------
-
-interface SessionEvent {
-  id: string;
-  clockLabel: string;
-  variantId: VariantId;
-  previousChampionId: VariantId;
-  summary: string;
+function sameLines(a: LineId[], b: LineId[]): boolean {
+  return a.length === b.length && a.every(id => b.includes(id));
 }
 
-export default function PromptExperimentLabTemplate() {
-  const [championId, setChampionId] = useState<VariantId>('ctl');
-  const [sessionEvents, setSessionEvents] = useState<SessionEvent[]>([]);
-  // Monotonic — undo does not rewind the clock, so labels stay unique.
-  const [eventCount, setEventCount] = useState(0);
-  const [selectedClusterId, setSelectedClusterId] = useState('fc-order');
-  const [announcement, setAnnouncement] = useState('');
+function signed(value: number, places: number): string {
+  const text = Math.abs(value).toFixed(places);
+  return Number(text) === 0 ? 'same' : `${value > 0 ? '+' : '−'}${text}`;
+}
 
-  const champion = variantOf(championId);
-  const allocation = allocationOf(championId);
-  const selectedCluster =
-    CLUSTERS.find(cluster => cluster.id === selectedClusterId) ?? CLUSTERS[0];
+// ============= PAGE =============
 
-  // Derived once per championId: which challengers can currently be promoted
-  // (drives the header's promotable count chip).
-  const promotableCount = useMemo(
-    () =>
-      VARIANTS.filter(
-        variant =>
-          variant.id !== championId &&
-          gatesOf(variant.id, championId).every(gate => gate.pass),
-      ).length,
-    [championId],
-  );
+export default function PromptExperimentLab() {
+  const [prompts, setPrompts] = useState(START);
+  const [live, setLive] = useState('A');
+  const [running, setRunning] = useState<{id: string; done: number} | null>(null);
+  const [order, setOrder] = useState('list');
+  const [shown, setShown] = useState('B');
+  const [reading, setReading] = useState<{prompt: string; test: string}>({prompt: 'C', test: 'bridge'});
+  const [isReading, setIsReading] = useState(false);
+  const isNarrow = useMediaQuery('(max-width: 999px)');
 
-  const totalGraded = VARIANTS.reduce((sum, variant) => sum + variant.graded, 0);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => setRunning(running.done >= CASES.length ? null : {...running, done: running.done + 1}), 260);
+    return () => clearTimeout(timer);
+  }, [running]);
 
-  const promote = (variantId: VariantId) => {
-    const gates = gatesOf(variantId, championId);
-    if (!gates.every(gate => gate.pass)) {
-      return; // Button is disabled; this is the keyboard-race guard.
-    }
-    const promoted = variantOf(variantId);
-    const previous = variantOf(championId);
-    const clockLabel = sessionClockLabel(eventCount);
-    setChampionId(variantId);
-    setEventCount(count => count + 1);
-    setSessionEvents(events => [
-      {
-        id: `evt-${clockLabel}-${variantId}`,
-        clockLabel,
-        variantId,
-        previousChampionId: previous.id,
-        summary: `Promoted ${promoted.shortName} (${overallOf(promoted).toFixed(
-          1,
-        )}) over ${previous.shortName} (${overallOf(previous).toFixed(
-          1,
-        )}) — ramp reflowed to ${CHAMPION_SHARE}/${CHALLENGER_SHARE}/${CHALLENGER_SHARE}/${CHALLENGER_SHARE}`,
-      },
-      ...events,
-    ]);
-    setAnnouncement(
-      `${promoted.name} promoted to champion. Traffic reflowed to ${CHAMPION_SHARE} percent; rubric deltas, baseline ticks, cluster tags, and promotion gates re-derived against the new baseline.`,
-    );
+  const base = prompts.find(({id}) => id === live) ?? prompts[0];
+  const best = [...prompts].sort((a, b) => totalsOf(b).score - totalsOf(a).score)[0];
+  const change = (id: string, next: Partial<Prompt>) => setPrompts(list => list.map(prompt => (prompt.id === id ? {...prompt, ...next} : prompt)));
+
+  const toggleLine = (prompt: Prompt, line: LineId) =>
+    change(prompt.id, {lines: LINES.map(({id}) => id).filter(id => (id === line ? !prompt.lines.includes(id) : prompt.lines.includes(id)))});
+
+  const run = (prompt: Prompt) => {
+    change(prompt.id, {ran: prompt.lines, overruled: {}});
+    setRunning({id: prompt.id, done: 0});
   };
 
-  const undoLatest = () => {
-    const latest = sessionEvents[0];
-    if (latest === undefined) {
-      return;
-    }
-    const restored = variantOf(latest.previousChampionId);
-    setChampionId(latest.previousChampionId);
-    setSessionEvents(events => events.slice(1));
-    setAnnouncement(
-      `Promotion undone — ${restored.name} restored as champion and every derived surface reverted.`,
-    );
+  const spread = (test: Case) => {
+    const scores = prompts.map(prompt => caseScore(prompt, test));
+    return Math.max(...scores) - Math.min(...scores);
   };
+  const tests = order === 'gap' ? [...CASES].sort((a, b) => spread(b) - spread(a)) : CASES;
+  const columns = isNarrow ? prompts.filter(({id}) => id === shown) : prompts;
 
-  const selectCluster = (clusterId: string) => {
-    setSelectedClusterId(clusterId);
-    const cluster = CLUSTERS.find(entry => entry.id === clusterId);
-    if (cluster !== undefined) {
-      setAnnouncement(`Inspecting failure cluster: ${cluster.label}`);
-    }
+  const read = (prompt: string, test: string) => {
+    setReading({prompt, test});
+    setIsReading(true);
   };
-
-  // ---- allocation strip ----
-
-  const allocationStrip = (
-    <div className="pel-alloc">
-      <div className="pel-alloc-caption">
-        <Text type="label" size="sm" color="secondary">
-          Cohort allocation — ramp policy {CHAMPION_SHARE}% champion ·{' '}
-          {CHALLENGER_SHARE}% per challenger
-        </Text>
-        <Text type="supporting" size="sm" color="secondary">
-          <span className="pel-num">{fmtInt(totalGraded)}</span> graded of the
-          Jul 8–15 traffic slice
-        </Text>
-      </div>
-      <div
-        className="pel-alloc-bar"
-        role="img"
-        aria-label={`Traffic allocation: ${VARIANTS.map(
-          variant => `${variant.shortName} ${allocation[variant.id]} percent`,
-        ).join(', ')}`}>
-        {VARIANTS.map(variant => {
-          const isChampionSeg = variant.id === championId;
-          return (
-            <span
-              key={variant.id}
-              className={
-                isChampionSeg
-                  ? 'pel-alloc-seg pel-alloc-seg--champion'
-                  : 'pel-alloc-seg'
-              }
-              style={{
-                width: `${allocation[variant.id]}%`,
-                background: isChampionSeg
-                  ? undefined
-                  : segmentFill(variant.id, championId),
-              }}>
-              {isChampionSeg && (
-                <span className="pel-num">{allocation[variant.id]}%</span>
-              )}
-            </span>
-          );
-        })}
-      </div>
-      <div className="pel-alloc-legend">
-        {VARIANTS.map(variant => (
-          <span className="pel-alloc-legend-item" key={variant.id}>
-            <span
-              className="pel-alloc-swatch"
-              style={{background: segmentFill(variant.id, championId)}}
-              aria-hidden
-            />
-            <span className="pel-num">
-              {variant.shortName} · {allocation[variant.id]}%
-            </span>
-            {variant.id === championId && (
-              <Icon icon={CrownIcon} size="xsm" color="inherit" />
-            )}
-          </span>
-        ))}
-      </div>
-    </div>
+  const readPrompt = prompts.find(({id}) => id === reading.prompt) ?? prompts[0];
+  const readCase = CASES.find(({id}) => id === reading.test) ?? CASES[0];
+  const close = (
+    <Close
+      prompt={readPrompt}
+      test={readCase}
+      onScore={(rubric, score) => change(readPrompt.id, {overruled: {...readPrompt.overruled, [`${readCase.id}-${rubric}`]: score}})}
+      onClose={() => setIsReading(false)}
+    />
   );
-
-  // ---- bench bar: cluster inspector + promotion log ----
-
-  const benchBar = (
-    <div className="pel-bench">
-      <div className="pel-bench-inspect">
-        <div className="pel-bench-head">
-          <span
-            className="pel-cluster-dot"
-            style={{background: SEVERITY_COLOR[selectedCluster.severity]}}
-            aria-hidden
-          />
-          <Heading level={5} accessibilityLevel={2} maxLines={1}>
-            {selectedCluster.label}
-          </Heading>
-          <Badge
-            label={SEVERITY_LABEL[selectedCluster.severity]}
-            variant={
-              selectedCluster.severity === 'critical'
-                ? 'error'
-                : selectedCluster.severity === 'major'
-                  ? 'warning'
-                  : 'neutral'
-            }
-          />
-        </div>
-        <div className="pel-bench-rates">
-          {VARIANTS.map(variant => (
-            <span
-              key={variant.id}
-              className={
-                variant.id === championId
-                  ? 'pel-bench-rate pel-bench-rate--champion'
-                  : 'pel-bench-rate'
-              }>
-              <strong>{variant.shortName}</strong>
-              {fmtRate(ratePerK(selectedCluster, variant.id))}/1k
-              <span>({selectedCluster.counts[variant.id]})</span>
-            </span>
-          ))}
-        </div>
-        <div
-          className="pel-excerpt"
-          tabIndex={0}
-          role="region"
-          aria-label={`Graded transcript excerpt for ${selectedCluster.label}`}>
-          {selectedCluster.excerpt.before.map((line, index) => (
-            <div className="pel-excerpt-line" key={`b-${index}`}>
-              {line}
-            </div>
-          ))}
-          <div className="pel-excerpt-fail">{selectedCluster.excerpt.fail}</div>
-          {selectedCluster.excerpt.after.map((line, index) => (
-            <div className="pel-excerpt-line" key={`a-${index}`}>
-              {line}
-            </div>
-          ))}
-        </div>
-        <Text type="supporting" size="sm" color="secondary" maxLines={2}>
-          <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" /> Judge
-          note: {selectedCluster.judgeNote}
-        </Text>
-      </div>
-      <div className="pel-bench-log">
-        <div className="pel-log-head">
-          <Text type="label" size="sm" color="secondary">
-            Promotion log
-          </Text>
-        </div>
-        <div className="pel-log-scroll">
-          {sessionEvents.map((event, index) => (
-            <div className="pel-log-row" key={event.id}>
-              <span className="pel-log-clock">{event.clockLabel}</span>
-              <div className="pel-log-body">
-                <Text type="body" size="sm">
-                  {event.summary}
-                </Text>
-                {index === 0 && (
-                  <Button
-                    label="Undo"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Icon icon={Undo2Icon} size="sm" />}
-                    onClick={undoLatest}
-                  />
-                )}
-              </div>
-            </div>
-          ))}
-          <div className="pel-log-row">
-            <span className="pel-log-clock">Jul 8</span>
-            <div className="pel-log-body">
-              <Text type="body" size="sm" color="secondary">
-                EXP-114 started — v3.2 set as champion, ramp{' '}
-                <span className="pel-num">64/12/12/12</span>, judge atlas-8
-                rubric v4.
-              </Text>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  // ---- frame ----
 
   return (
-    <div className={SCOPE} style={{height: '100dvh', width: '100%'}}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <div className="pel-header-row">
-              <HStack gap={3} vAlign="center" wrap="wrap">
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <HStack gap={2} vAlign="center">
-                    <VariantMark />
-                    <Heading level={1} maxLines={1}>
-                      Variant — Prompt Experiment Lab
-                    </Heading>
-                    <Badge
-                      label="EXP-114 · Refund agent system prompt"
-                      variant="neutral"
-                    />
-                  </HStack>
-                </StackItem>
-                <div className="pel-header-chips">
-                  <Badge
-                    label={`Champion: ${champion.shortName} · ${overallOf(
-                      champion,
-                    ).toFixed(1)}`}
-                    variant="success"
-                  />
-                  <Badge
-                    label={`${promotableCount} promotable`}
-                    variant={promotableCount > 0 ? 'info' : 'neutral'}
-                  />
-                  <HStack gap={1} vAlign="center">
-                    <Icon icon={GaugeIcon} size="sm" color="secondary" />
-                    <Text type="supporting" size="sm" color="secondary">
-                      <span className="pel-num">{fmtInt(totalGraded)}</span>{' '}
-                      graded
-                    </Text>
-                  </HStack>
-                  <HStack gap={1} vAlign="center">
-                    <Icon icon={ScaleIcon} size="sm" color="secondary" />
-                    <Text type="supporting" size="sm" color="secondary">
-                      Judge: atlas-8 · rubric v4
-                    </Text>
-                  </HStack>
-                  <HStack gap={1} vAlign="center">
-                    <Icon icon={FlaskConicalIcon} size="sm" color="secondary" />
-                    <Text type="supporting" size="sm" color="secondary">
-                      Wed Jul 15 2026
-                    </Text>
-                  </HStack>
-                </div>
-              </HStack>
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.header)}>
+              <svg viewBox="0 0 32 32" {...stylex.props(s.mark)} aria-hidden>
+                <rect width="32" height="32" rx="9" fill="var(--up)" />
+                <path d="M4 25 12.500 10l5 8.500L20.500 14 28 25Z" fill="var(--color-background-surface)" />
+                <circle cx="23" cy="8.500" r="2.800" fill="var(--color-background-surface)" />
+              </svg>
+              <div {...stylex.props(s.grow)}>
+                <h1 {...stylex.props(s.h1)}>Trail alerts</h1>
+                <p {...stylex.props(s.sub)}>Prompt {live} is live</p>
+              </div>
+              {!isNarrow && (
+                <SegmentedControl label="Order" value={order} onChange={setOrder}>
+                  <SegmentedControlItem value="list" label="In order" />
+                  <SegmentedControlItem value="gap" label="Biggest gap first" />
+                </SegmentedControl>
+              )}
+              <Button
+                label={best.id === live ? `${live} is the best` : `Make ${best.id} live`}
+                variant="primary"
+                isDisabled={best.id === live}
+                icon={best.id === live ? <Icon icon={CheckIcon} size="sm" /> : undefined}
+                style={{flexShrink: 0}}
+                onClick={() => setLive(best.id)}
+              />
             </div>
           </LayoutHeader>
         }
         content={
           <LayoutContent padding={0}>
-            <div className="pel-content">
-              <div
-                aria-live="polite"
-                style={{
-                  position: 'absolute',
-                  width: 1,
-                  height: 1,
-                  margin: -1,
-                  padding: 0,
-                  overflow: 'hidden',
-                  clipPath: 'inset(50%)',
-                  whiteSpace: 'nowrap',
-                }}>
-                {announcement}
+            {isNarrow && (
+              <div {...stylex.props(s.letters)}>
+                <SegmentedControl label="Prompt" layout="fill" value={shown} onChange={setShown}>
+                  {prompts.map(prompt => (
+                    <SegmentedControlItem key={prompt.id} value={prompt.id} label={`${prompt.id}  ${totalsOf(prompt).score.toFixed(1)}`} />
+                  ))}
+                </SegmentedControl>
               </div>
-              {allocationStrip}
-              <div className="pel-grid">
-                {VARIANTS.map(variant => (
-                  <VariantColumn
-                    key={variant.id}
-                    variant={variant}
-                    championId={championId}
-                    allocationPct={allocation[variant.id]}
-                    selectedClusterId={selectedClusterId}
-                    onSelectCluster={selectCluster}
-                    onPromote={promote}
-                  />
-                ))}
+            )}
+            <div {...stylex.props(s.table)}>
+              <div {...stylex.props(s.opening)}>
+                <h2 {...stylex.props(s.h2)}>Every prompt starts with</h2>
+                <p {...stylex.props(s.openingText)}>{OPENING}</p>
+                <p {...stylex.props(s.sub, s.wrap)}>Switch lines on and off, then run it again. Green is new compared with the live prompt, red is missing.</p>
               </div>
-              {benchBar}
+              {columns.map(prompt => (
+                <PromptCard key={prompt.id} prompt={prompt} base={base} isLive={prompt.id === live} isBest={prompt.id === best.id} isRunning={running?.id === prompt.id} onToggle={line => toggleLine(prompt, line)} onRun={() => run(prompt)} onLive={() => setLive(prompt.id)} />
+              ))}
+
+              <div {...stylex.props(s.pinned, s.pinnedFirst)}>
+                <h2 {...stylex.props(s.h2)}>{CASES.length} ranger reports</h2>
+              </div>
+              {columns.map(prompt => (
+                <Score key={prompt.id} prompt={prompt} base={base} isLive={prompt.id === live} isBest={prompt.id === best.id} isRunning={running?.id === prompt.id} />
+              ))}
+
+              {tests.map(test => {
+                const top = Math.max(...prompts.map(prompt => caseScore(prompt, test)));
+                return (
+                  <div key={test.id} {...stylex.props(s.caseRow)}>
+                    <div {...stylex.props(s.report)}>
+                      <h3 {...stylex.props(s.h3)}>{test.name}</h3>
+                      <p {...stylex.props(s.reportText)}>{test.report}</p>
+                    </div>
+                    {columns.map(prompt => {
+                      const at = tests.indexOf(test);
+                      const isWaiting = running?.id === prompt.id && at >= running.done;
+                      const score = caseScore(prompt, test);
+                      return (
+                        <button
+                          key={prompt.id}
+                          type="button"
+                          aria-label={`Prompt ${prompt.id} on ${test.name}, ${score.toFixed(1)} out of 10`}
+                          onClick={() => read(prompt.id, test.id)}
+                          {...stylex.props(s.answer, !sameLines(prompt.lines, prompt.ran) && s.answerOld)}>
+                          {isWaiting ? (
+                            <span {...stylex.props(s.waiting)} aria-hidden>
+                              <span {...stylex.props(s.ghost)} />
+                              <span {...stylex.props(s.ghost, s.ghostShort)} />
+                            </span>
+                          ) : (
+                            <>
+                              <span {...stylex.props(s.answerText)}>
+                                <Answer parts={answerFor(prompt.ran, test)} />
+                              </span>
+                              <span {...stylex.props(s.marks)}>
+                                <span {...stylex.props(s.caseScore, score === top && s.caseTop)}>{score.toFixed(1)}</span>
+                                {RUBRICS.map(({id, name}) => {
+                                  const mark = markOf(prompt, test, id);
+                                  return (
+                                    <span key={id} title={`${name}: ${mark}`} {...stylex.props(s.mark4, mark <= 5 && s.worse)}>
+                                      {name}
+                                      <span {...stylex.props(s.mini)}>
+                                        <span {...stylex.props(s.miniFill, mark <= 5 && s.miniLow, s.wide(mark * 10))} />
+                                      </span>
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           </LayoutContent>
         }
       />
+      {isNarrow ? (
+        <BottomSheet label={readCase.name} isOpen={isReading} onOpenChange={setIsReading} padding={0} height="tall">
+          {close}
+        </BottomSheet>
+      ) : (
+        <Drawer label={readCase.name} isOpen={isReading} onOpenChange={setIsReading} width={440} padding={0}>
+          {close}
+        </Drawer>
+      )}
     </div>
   );
 }
 
+function Answer({parts}: {parts: Part[]}): ReactNode {
+  return parts.map(({text, isMadeUp}, i) => (
+    <span key={i}>
+      {i > 0 && ' '}
+      <span {...stylex.props(isMadeUp && s.madeUp)}>{text}</span>
+    </span>
+  ));
+}
 
+// ============= PROMPT =============
 
+interface PromptCardProps {
+  prompt: Prompt;
+  base: Prompt;
+  isLive: boolean;
+  /** The header already offers to make the best one live. */
+  isBest: boolean;
+  isRunning: boolean;
+  onToggle: (line: LineId) => void;
+  onRun: () => void;
+  onLive: () => void;
+}
+
+function PromptCard({prompt, base, isLive, isBest, isRunning, onToggle, onRun, onLive}: PromptCardProps) {
+  const isEdited = !sameLines(prompt.lines, prompt.ran);
+  return (
+    <section {...stylex.props(s.prompt)} aria-label={`Prompt ${prompt.id}`}>
+      <div {...stylex.props(s.promptHead)}>
+        <span {...stylex.props(s.letter, isLive && s.letterLive)}>{prompt.id}</span>
+        <span {...stylex.props(s.grow, s.sub)}>{isLive ? 'Live now' : `${LINES.filter(({id}) => prompt.lines.includes(id) !== base.ran.includes(id)).length} lines differ`}</span>
+        {isEdited || isRunning ? (
+          <Button label={isRunning ? 'Running' : 'Run'} size="sm" variant="primary" isDisabled={isRunning} icon={<Icon icon={PlayIcon} size="sm" />} onClick={onRun} />
+        ) : (
+          !isLive && !isBest && <Button label="Make live" size="sm" variant="ghost" onClick={onLive} />
+        )}
+      </div>
+      <ul {...stylex.props(s.lines)}>
+        {LINES.map(({id, text}) => {
+          const isOn = prompt.lines.includes(id);
+          const wasOn = base.ran.includes(id);
+          const isNew = !isLive && isOn && !wasOn;
+          const isGone = !isLive && !isOn && wasOn;
+          return (
+            <li key={id}>
+              <button type="button" role="checkbox" aria-checked={isOn} onClick={() => onToggle(id)} {...stylex.props(s.line, !isOn && s.lineOff, isNew && s.lineNew, isGone && s.lineGone)}>
+                <span {...stylex.props(s.tick, isOn && s.tickOn, isNew && s.tickNew)}>{isOn && <Icon icon={CheckIcon} size="xsm" color="inherit" />}</span>
+                {text}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// ============= SCORE =============
+
+interface ScoreProps {
+  prompt: Prompt;
+  base: Prompt;
+  isLive: boolean;
+  isBest: boolean;
+  isRunning: boolean;
+}
+
+function Score({prompt, base, isLive, isBest, isRunning}: ScoreProps) {
+  const totals = totalsOf(prompt);
+  const from = totalsOf(base);
+  const gain = totals.score - from.score;
+  const extra: {name: string; value: string; by: number; delta: string}[] = [
+    {name: 'tokens', value: String(totals.tokens), by: totals.tokens - from.tokens, delta: signed(totals.tokens - from.tokens, 0)},
+    {name: 'wait', value: `${totals.wait.toFixed(2)} s`, by: totals.wait - from.wait, delta: signed(totals.wait - from.wait, 2)},
+  ];
+  return (
+    <div {...stylex.props(s.pinned)}>
+      <span {...stylex.props(s.total, isRunning && s.totalWaiting)}>{isRunning ? '…' : totals.score.toFixed(1)}</span>
+      {!isLive && !isRunning && <span {...stylex.props(s.gain, gain > 0.04 && s.gainUp, gain < -0.04 && s.gainDown)}>{signed(gain, 1)}</span>}
+      {isLive && isBest && <span {...stylex.props(s.gain)}>best</span>}
+      <span {...stylex.props(s.extras)}>
+        {extra.map(({name, value, by, delta}) => (
+          <span key={name} {...stylex.props(s.extra)}>
+            <span>{name === 'tokens' ? `${value} tokens` : value}</span>
+            {!isLive && delta !== 'same' && <span {...stylex.props(by < 0 ? s.better : s.worse)}>{delta}</span>}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+// ============= READ CLOSELY =============
+
+interface CloseProps {
+  prompt: Prompt;
+  test: Case;
+  onScore: (rubric: RubricId, score: number) => void;
+  onClose: () => void;
+}
+
+function Close({prompt, test, onScore, onClose}: CloseProps) {
+  const marks = judge(prompt.ran, test);
+  return (
+    <article {...stylex.props(s.close)}>
+      <div {...stylex.props(s.closeHead)}>
+        <div {...stylex.props(s.grow)}>
+          <h2 {...stylex.props(s.closeTitle)}>{test.name}</h2>
+          <p {...stylex.props(s.sub)}>Prompt {prompt.id}</p>
+        </div>
+        <span {...stylex.props(s.closeScore)}>{caseScore(prompt, test).toFixed(1)}</span>
+        <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+      </div>
+      <p {...stylex.props(s.closeAnswer)}>
+        <Answer parts={answerFor(prompt.ran, test)} />
+      </p>
+      <div>
+        <h3 {...stylex.props(s.h3)}>The report</h3>
+        <p {...stylex.props(s.reportText)}>{test.report}</p>
+      </div>
+      <div {...stylex.props(s.reasons)}>
+        {RUBRICS.map(({id, name}) => {
+          const mark = markOf(prompt, test, id);
+          const isYours = mark !== marks[id].score;
+          return (
+            <div key={id} {...stylex.props(s.reason)}>
+              <div {...stylex.props(s.grow)}>
+                <h3 {...stylex.props(s.h3)}>{name}</h3>
+                <p {...stylex.props(s.why)}>{isYours ? `You changed this from ${marks[id].score}.` : marks[id].why}</p>
+              </div>
+              <div {...stylex.props(s.stepper)} role="group" aria-label={`${name} score`}>
+                <IconButton label={`Lower ${name}`} size="sm" variant="ghost" isDisabled={mark <= 0} icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => onScore(id, mark - 1)} />
+                <span {...stylex.props(s.stepValue, mark <= 5 && s.worse)}>{mark}</span>
+                <IconButton label={`Raise ${name}`} size="sm" variant="ghost" isDisabled={mark >= 10} icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => onScore(id, mark + 1)} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 999px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const pulse = stylex.keyframes({
+  '0%': {opacity: 1},
+  '50%': {opacity: 0.4},
+  '100%': {opacity: 1},
+});
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--up': 'light-dark(#16713F, #63CE93)',
+  '--up-soft': 'light-dark(#DDF3E4, #1C3F2B)',
+  '--down': 'light-dark(#C0263A, #FF8290)',
+  '--down-soft': 'light-dark(#FDE5E8, #47212A)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #191B1A)',
+  '--color-border': 'light-dark(#DEE3DF, #343836)',
+  '--first': 'light-dark(#F3F6F4, #131514)',
+  '--fill': 'light-dark(#6E7C74, #97A59D)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  header: {display: 'flex', alignItems: 'center', gap: 12, height: 60, paddingInline: {default: 16, [NARROW]: 12}},
+  mark: {width: 32, height: 32, flexShrink: 0},
+  h1: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650},
+  h2: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650},
+  h3: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650},
+  sub: {margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  wrap: {whiteSpace: 'normal'},
+  letters: {padding: 12, paddingBlockEnd: 0},
+
+  // ---- table ----
+  table: {
+    display: 'grid',
+    gridTemplateColumns: {default: '264px repeat(3, minmax(0, 1fr))', [NARROW]: 'minmax(0, 1fr)'},
+    minHeight: '100%',
+    gridTemplateRows: {default: 'auto auto', [NARROW]: 'none'},
+    alignContent: 'start',
+  },
+  opening: {display: 'flex', flexDirection: 'column', gap: 8, padding: {default: 18, [NARROW]: 14}, backgroundColor: {default: 'var(--first)', [NARROW]: 'transparent'}},
+  openingText: {margin: 0, fontSize: 18, lineHeight: '25px', fontWeight: 500, textWrap: 'pretty'},
+
+  // ---- prompt ----
+  prompt: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    paddingInline: {default: 14, [NARROW]: 12},
+    paddingBlock: 14,
+    borderInlineStartWidth: {default: 1, [NARROW]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+  },
+  promptHead: {display: 'flex', alignItems: 'center', gap: 10, height: 34, paddingInline: 4},
+  letter: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 32,
+    height: 32,
+    flexShrink: 0,
+    borderRadius: 10,
+    boxShadow: 'inset 0 0 0 1.5px var(--color-text-primary)',
+    fontSize: 17,
+    fontWeight: 700,
+  },
+  letterLive: {backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-surface)'},
+  lines: {display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none'},
+  line: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    minHeight: 34,
+    paddingInline: 8,
+    paddingBlock: 5,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  lineOff: {color: 'var(--color-text-secondary)'},
+  lineNew: {backgroundColor: 'var(--up-soft)'},
+  lineGone: {backgroundColor: 'var(--down-soft)', textDecorationLine: 'line-through', textDecorationColor: 'var(--down)'},
+  tick: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 20,
+    height: 20,
+    flexShrink: 0,
+    borderRadius: 6,
+    boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)',
+    color: 'var(--color-background-surface)',
+  },
+  tickOn: {backgroundColor: 'var(--color-text-primary)', boxShadow: 'none'},
+  tickNew: {backgroundColor: 'var(--up)'},
+
+  // ---- scores ----
+  pinned: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 2,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 64,
+    paddingInline: 18,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockWidth: 1,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+    borderInlineStartWidth: {default: 1, [NARROW]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+  },
+  pinnedFirst: {display: {default: 'flex', [NARROW]: 'none'}, backgroundColor: 'var(--first)', borderInlineStartWidth: 0},
+  total: {fontSize: 34, lineHeight: '38px', fontWeight: 700, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  totalWaiting: {color: 'var(--color-text-secondary)'},
+  gain: {
+    paddingInline: 8,
+    paddingBlock: 2,
+    borderRadius: 999,
+    backgroundColor: 'var(--first)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  gainUp: {backgroundColor: 'var(--up-soft)', color: 'var(--up)'},
+  gainDown: {backgroundColor: 'var(--down-soft)', color: 'var(--down)'},
+  extras: {display: 'flex', flexDirection: 'column', marginInlineStart: 'auto', fontSize: 13, lineHeight: '19px', fontVariantNumeric: 'tabular-nums'},
+  extra: {display: 'flex', justifyContent: 'flex-end', gap: 6, whiteSpace: 'nowrap'},
+  better: {color: 'var(--up)', fontWeight: 600},
+  worse: {color: 'var(--down)', fontWeight: 600},
+
+  // ---- cases ----
+  caseRow: {display: 'contents'},
+  report: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    paddingInline: 18,
+    paddingBlock: 16,
+    backgroundColor: 'var(--first)',
+    borderBlockEndWidth: {default: 1, [NARROW]: 0},
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  reportText: {margin: 0, fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  answer: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 118,
+    paddingInline: 18,
+    paddingBlock: 16,
+    borderWidth: 0,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    borderInlineStartWidth: {default: 1, [NARROW]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
+    transitionProperty: 'opacity',
+    transitionDuration: '160ms',
+  },
+  answerOld: {opacity: 0.45},
+  answerText: {fontSize: 15, lineHeight: '22px', textWrap: 'pretty'},
+  madeUp: {
+    color: 'var(--down)',
+    textDecorationLine: 'underline',
+    textDecorationStyle: 'wavy',
+    textDecorationThickness: 1,
+    textUnderlineOffset: 4,
+  },
+  marks: {display: 'grid', gridTemplateColumns: '40px repeat(4, minmax(0, 1fr))', alignItems: 'end', gap: 8},
+  caseScore: {fontSize: 17, marginBlockEnd: -4, lineHeight: '20px', fontWeight: 500, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  caseTop: {fontWeight: 750, color: 'var(--color-text-primary)'},
+  mark4: {display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  mini: {display: 'block', height: 6, borderRadius: 3, backgroundColor: 'var(--color-border)', overflow: 'hidden'},
+  miniFill: {display: 'block', height: '100%', borderRadius: 3, backgroundColor: 'var(--fill)', transitionProperty: 'width', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}},
+  miniLow: {backgroundColor: 'var(--down)'},
+  wide: (percent: number) => ({width: `${percent}%`}),
+  waiting: {display: 'flex', flexDirection: 'column', gap: 10, width: '100%', paddingBlockStart: 6},
+  ghost: {height: 12, borderRadius: 6, backgroundColor: 'var(--color-border)', animationName: pulse, animationDuration: '1s', animationIterationCount: {default: 'infinite', [REDUCED]: 1}},
+  ghostShort: {width: '62%'},
+
+  // ---- read closely ----
+  close: {display: 'flex', flexDirection: 'column', gap: 20, padding: 22},
+  closeHead: {display: 'flex', alignItems: 'center', gap: 12},
+  closeTitle: {margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  closeScore: {fontSize: 34, lineHeight: '38px', fontWeight: 700, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  closeAnswer: {margin: 0, fontSize: 20, lineHeight: '30px', textWrap: 'pretty'},
+  reasons: {display: 'flex', flexDirection: 'column'},
+  reason: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    paddingBlock: 12,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  why: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  stepper: {display: 'flex', alignItems: 'center', gap: 2},
+  stepValue: {minWidth: 26, fontSize: 18, lineHeight: '24px', fontWeight: 700, textAlign: 'center', fontVariantNumeric: 'tabular-nums'},
+});

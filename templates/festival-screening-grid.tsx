@@ -3,2736 +3,1202 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Marquee Row Edition 14 (Jun 11–14):
- *   5 venues with seat counts, an explicit print-courier TRANSIT_MIN
- *   matrix, 13 films with dual runtime fields (127 + '2h 07m'), per-day
- *   guest on-site windows (arriveMin/departMin + label duals), and 27
- *   screenings (24 slotted across 4 days + 3 unslotted in the tray). No
- *   clocks, no randomness, no network media — every relative string is
- *   pre-computed against the festival's fixed dates.
- * @output Festival Screening Grid — a five-venue film-festival programming
- *   board where scheduling constraints ARE geometry: screening blocks
- *   whose width is runtime (1.6px/min), hatched intro/Q&A buffer
- *   extensions, premiere-tier corner flags, an SVG print-traffic thread
- *   layer between duplicate 35mm screenings that flips red (dashed +
- *   label chip) when the print cannot travel in time, per-lane
- *   guest-availability ribbons with red break hatching where a Q&A
- *   overruns the director's departure, a live health checklist in the
- *   film-detail aside, and an unslotted-films tray. Drag / arrow-key
- *   moves re-run the constraint engine: threads re-route, ribbons gain
- *   or lose breaks, day-tab and header conflict chips re-count, the
- *   checklist rewrites, and Publish enables at zero conflicts.
- * @position Page template; emitted by `astryx template festival-screening-grid`
+ * Festival Screening Grid: four days, five screens, twelve films. Star what you
+ * want to see and the page tells you whether you can get to all of it.
  *
- * Frame: root 100dvh div > Layout height="fill" > content-only view root.
- *   46px header bar | 40px day-tab row | main row (board column with 28px
- *   sticky time ruler + five 140px lanes and a 120px sticky lane rail +
- *   380px film-detail aside) | 56px unslotted tray docked bottom.
- * Container policy: app-shell archetype — frame rows, rails, and one
- *   working aside; no Cards. Blocks, ribbons, and threads are custom
- *   geometry on the board surface.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   (#7A2E8F as a light-dark pair) used for the MarqueeMark middle stub
- *   and the header accent underline. Thread/ribbon/conflict colors ride
- *   the data-categorical tokens with repo-standard light-dark fallbacks;
- *   premiere flag fills (gold/teal/slate) are fills only, never text.
+ * Frame: LayoutHeader (festival, days, copy plan) | LayoutContent: the grid of
+ * screens by hour, then the day's plan beside a map of the town | LayoutPanel
+ * end 336: the chosen film with every showing of it.
  *
- * Density grid (FIXED NUMBERS): 46px header bar; 40px day-tab row; 28px
- * time ruler; 140px venue lanes split 8px pad / 104px block track / 8px
- * gap / 14px GuestAvailabilityRibbon / 6px pad; 120px lane-label rail;
- * timeline scale 96px per hour = 24px per 15-min gridline (1.6px/min),
- * board spans 10:00–24:00 = 14h = 1344px scroll width; 380px film-detail
- * aside; 36px aside list rows; 44px heavy rows (aside slot-at-10 venue
- * rows); 56px unslotted-films tray with 36px chips; 12px gutter token
- * everywhere (GUTTER = 12).
+ * Starred films take their poster's color; the rest stay a pale tint of it. A
+ * line runs through the starred films in the order you would see them, and the
+ * map draws the same walk. When two overlap, or the walk is longer than the
+ * gap, both turn red and the page offers another showing that does fit.
  *
- * Responsive contract — CONTAINER width via useElementWidth on the view
- * root (the demo stage is ~1045–1075px inside a 1440px window, so
- * viewport queries are wrong by construction; a viewport query covers
- * only the first pre-observer frame). Subtraction, never reflow:
- * - >= 1000px: full layout (board + 380px aside + tray).
- * - < 1000px: aside removed; selecting a block opens the detail in a DS
- *   Dialog pinned to the right edge instead.
- * - < 880px: lane-label rail narrows 120px→64px using venue code duals
- *   (PAL/ORP/CAS/ANX/ROOF); GuestAvailabilityRibbon hides (its
- *   violations still counted in every conflict chip).
- * - < 720px: tray collapses to a 40px count-only bar ('3 unslotted —
- *   open list' button → DS Popover list).
- * Timeline scale never changes; the board scrolls horizontally at every
- * band.
+ * Responsive contract:
+ * - >=1180px: grid, plan, map, and film side by side.
+ * - <1180px: the film opens in a drawer; the grid scrolls sideways if it must.
+ * - <=720px: the grid becomes a list by time, with Films, My plan, and Map as
+ *   views, and the film opens from the bottom.
  *
- * Corner map — Top-left: MarqueeMark + wordmark + edition caption.
- * Top-right: total-conflicts chip + Publish button (disabled while
- * conflicts > 0, tooltip explains why). Bottom-left: tray label
- * 'Unslotted — 3 films'. Bottom-right: thread legend (green print ok /
- * amber tight <30m margin / red infeasible) pinned at the tray's right
- * edge. Floating chrome never collides.
+ * Fixture policy: a made-up festival with fixed dates. Posters are drawn in
+ * SVG. No clocks, randomness, or network images.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-} from 'react';
+import {useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CalendarCheckIcon,
-  CheckIcon,
-  CircleAlertIcon,
-  ClockIcon,
-  ListIcon,
-  MegaphoneIcon,
-  TriangleAlertIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {HStack, Layout, LayoutContent, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Popover} from '@astryxdesign/core/Popover';
-import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {CheckIcon, CopyIcon, FootprintsIcon, StarIcon, TriangleAlertIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark pair
-// (dark side shifted to the lighter 300–400-weight hue). Data-viz categorical
-// tokens are NOT injected by the demo, so each carries the repo-standard
-// fallback.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-// THE quarantined brand literal — Marquee Row purple. Used as a runtime value
-// for the mark's middle ticket stub and the header accent underline only;
-// it is a FILL in both places, so it carries no text-contrast duty.
-const BRAND = 'light-dark(#7A2E8F, #C77BD9)';
-
-// Thread / conflict traffic. OK_GREEN and RISK_RED as text sit on the page
-// background only in 11px checklist metrics next to an icon shape; both
-// fallbacks pass 4.5:1 (#0B7F1B on #fff = 5.0:1, #F2655A on #101010 = 5.3:1).
-const OK_GREEN = 'var(--color-data-categorical-green, light-dark(#0B7F1B, #34C759))';
-const WARN_AMBER = 'var(--color-data-categorical-orange, light-dark(#B45309, #FB923C))';
-const RISK_RED = 'var(--color-data-categorical-red, light-dark(#D92D20, #F2655A))';
-const RED_SOFT = 'light-dark(rgba(217, 45, 32, 0.10), rgba(242, 101, 90, 0.18))';
-
-// Ribbon washes derive from the same green/red so the ribbon and threads
-// speak one traffic vocabulary. 22% / 10% per spec.
-const RIBBON_FILL = `color-mix(in srgb, ${OK_GREEN} 22%, transparent)`;
-const RIBBON_FAINT = `color-mix(in srgb, ${OK_GREEN} 10%, transparent)`;
-const BREAK_HATCH = `repeating-linear-gradient(45deg, ${RISK_RED} 0 4px, transparent 4px 8px)`;
-
-// Premiere flag fills — fills only (16px triangles), never text.
-const FLAG_GOLD = 'var(--color-data-categorical-yellow, light-dark(#B78103, #EAB308))';
-const FLAG_TEAL = 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))';
-const FLAG_SLATE = 'light-dark(#64748B, #94A3B8)';
-
-// Intro/Q&A buffer hatching — 45deg 4px stripes at 40% strength of the
-// secondary text token (spec: 40% opacity).
-const BUFFER_STRIPE = 'color-mix(in srgb, var(--color-text-secondary) 40%, transparent)';
-
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-
-// ---------------------------------------------------------------------------
-// GEOMETRY CONSTANTS — the density grid, verbatim
-// ---------------------------------------------------------------------------
-
-const GUTTER = 12; // the single gutter token; halves are GUTTER / 2 = 6
-const PX_PER_MIN = 1.6; // 96px/hour, 24px per 15-min gridline
-const BOARD_START_MIN = 600; // 10:00
-const BOARD_END_MIN = 1440; // 24:00
-const BOARD_W = (BOARD_END_MIN - BOARD_START_MIN) * PX_PER_MIN; // 1344
-const LANE_H = 140; // 8 pad / 104 track / 8 gap / 14 ribbon / 6 pad
-const BLOCK_TOP = 8;
-const BLOCK_H = 104;
-const RIBBON_TOP = 8 + 104 + 8; // 120
-const RIBBON_H = 14;
-const RULER_H = 28;
-const RAIL_W = 120;
-const RAIL_W_NARROW = 64;
-const HEADER_H = 46;
-const TABROW_H = 40;
-const TRAY_H = 56;
-const TRAY_H_COLLAPSED = 40;
-const ASIDE_W = 380;
-const GLYPH_ONLY_MAX_W = 72; // blocks <= 72px core width (<= 45min) collapse
-
-const minToX = (min: number): number => (min - BOARD_START_MIN) * PX_PER_MIN;
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — the typed style-object idiom covers everything except
-// :focus-visible rings and the reduced-motion guard. Transitions animate
-// transform/opacity/color only; under prefers-reduced-motion everything is
-// instant (drag ghosts already move via untransitioned transforms).
-// ---------------------------------------------------------------------------
-
-const GRID_CSS = `
-.fsg-focusable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.fsg-block:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
-.fsg-block {
-  transition: box-shadow 150ms ease, opacity 150ms ease;
-}
-.fsg-chipbtn {
-  transition: color 150ms ease, opacity 150ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .fsg-block { transition: none; }
-  .fsg-chipbtn { transition: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  // View root: THE measured element for every responsive band.
-  viewRoot: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-    overflow: 'hidden',
-  },
-  // 46px header bar — corners: mark+wordmark left, conflicts+Publish right.
-  headerBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    height: HEADER_H,
-    flexShrink: 0,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  wordmarkWrap: {display: 'flex', alignItems: 'center', gap: GUTTER / 2, minWidth: 0},
-  // Header accent underline — the second (and last) BRAND usage.
-  wordmark: {
-    borderBottom: `2px solid ${BRAND}`,
-    paddingBottom: 1,
-    whiteSpace: 'nowrap',
-  },
-  srOnly: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    padding: 0,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
-  // 40px day-tab row.
-  tabRow: {
-    display: 'flex',
-    alignItems: 'center',
-    height: TABROW_H,
-    flexShrink: 0,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  dayChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    borderRadius: 8,
-    backgroundColor: RISK_RED,
-    color: '#FFFFFF', // white on the red fill: 4.6:1 light / 3.9:1 on the
-    // lighter dark-fill, paired with the count glyph shape + aria text.
-    fontSize: 10,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    lineHeight: 1,
-  },
-  // Main row: board column + aside.
-  mainRow: {flex: 1, minHeight: 0, display: 'flex'},
-  boardCol: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  boardScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflow: 'auto',
-    position: 'relative',
-  },
-  boardInner: {position: 'relative'},
-  // 28px sticky ruler row; the corner cell is sticky on both axes.
-  rulerRow: {
-    display: 'flex',
-    position: 'sticky',
-    top: 0,
-    zIndex: 5,
-    height: RULER_H,
-    backgroundColor: 'var(--color-background)',
-  },
-  rulerCorner: {
-    position: 'sticky',
-    left: 0,
-    zIndex: 6,
-    flexShrink: 0,
-    height: RULER_H,
-    backgroundColor: 'var(--color-background)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    borderRight: 'var(--border-width) solid var(--color-border)',
-  },
-  ruler: {
-    position: 'relative',
-    width: BOARD_W,
-    height: RULER_H,
-    flexShrink: 0,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  rulerLabel: {
-    position: 'absolute',
-    top: 7,
-    fontFamily: MONO,
-    fontSize: 10,
-    lineHeight: 1.2,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  rulerTick: {
-    position: 'absolute',
-    top: 20,
-    width: 1,
-    height: 8,
-    backgroundColor: 'var(--color-border)',
-  },
-  laneRow: {display: 'flex', height: LANE_H},
-  laneLabel: {
-    position: 'sticky',
-    left: 0,
-    zIndex: 4,
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    paddingInline: GUTTER,
-    backgroundColor: 'var(--color-background)',
-    borderRight: 'var(--border-width) solid var(--color-border)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  // Lane track: 15-min gridlines every 24px, heavier hour line every 96px,
-  // shared by all lanes (the "extended down through all lanes" gradient).
-  laneTrack: {
-    position: 'relative',
-    width: BOARD_W,
-    height: LANE_H,
-    flexShrink: 0,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundImage:
-      'repeating-linear-gradient(to right, color-mix(in srgb, var(--color-border) 55%, transparent) 0 1px, transparent 1px 24px),' +
-      ' repeating-linear-gradient(to right, var(--color-border) 0 1px, transparent 1px 96px)',
-  },
-  emptyLaneHint: {
-    position: 'absolute',
-    top: BLOCK_TOP + 38,
-    left: 24,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    padding: `4px ${GUTTER}px`,
-    borderRadius: 'var(--radius-container)',
-    border: '1px dashed var(--color-border)',
-    color: 'var(--color-text-secondary)',
-  },
-  threadSvg: {
-    position: 'absolute',
-    top: 0,
-    pointerEvents: 'none',
-    zIndex: 3,
-    overflow: 'visible',
-  },
-  // ScreeningBlock ---------------------------------------------------------
-  block: {
-    position: 'absolute',
-    top: BLOCK_TOP,
-    height: BLOCK_H,
-    borderRadius: 8,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'grab',
-    touchAction: 'none',
-    userSelect: 'none',
-    boxSizing: 'border-box',
-  },
-  blockBody: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 3,
-    padding: 8,
-    height: '100%',
-    minWidth: 0,
-    overflow: 'hidden',
-    boxSizing: 'border-box',
-  },
-  blockTitle: {
-    fontSize: 13,
-    fontWeight: 600,
-    lineHeight: '16px',
-    color: 'var(--color-text)',
-    display: '-webkit-box',
-    WebkitLineClamp: 2,
-    WebkitBoxOrient: 'vertical',
-    overflow: 'hidden',
-  },
-  blockMeta: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 11,
-    lineHeight: '14px',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  // Meta text spans are flex items: without their own overflow+ellipsis the
-  // container flat-cuts the last item mid-glyph ("220 seat|") at narrow
-  // block widths.
-  blockMetaText: {
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  blockGlyphOnly: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-  },
-  // Buffer extensions: hatched, dashed border, 40% stripes.
-  bufferZone: {
-    position: 'absolute',
-    top: 0,
-    height: BLOCK_H,
-    border: '1px dashed var(--color-border)',
-    backgroundImage: `repeating-linear-gradient(45deg, ${BUFFER_STRIPE} 0 4px, transparent 4px 8px)`,
-    boxSizing: 'border-box',
-    pointerEvents: 'none',
-  },
-  // DCP format glyph — 9px mono chip, 16px tall.
-  dcpChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 16,
-    paddingInline: 3,
-    borderRadius: 3,
-    border: 'var(--border-width) solid var(--color-border)',
-    fontFamily: MONO,
-    fontSize: 9,
-    lineHeight: 1,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  flagButton: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 16,
-    height: 16,
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    lineHeight: 0,
-    borderTopRightRadius: 8,
-    overflow: 'hidden',
-  },
-  // GuestAvailabilityRibbon --------------------------------------------------
-  ribbon: {
-    position: 'absolute',
-    top: RIBBON_TOP,
-    left: 0,
-    width: BOARD_W,
-    height: RIBBON_H,
-  },
-  ribbonSegment: {
-    position: 'absolute',
-    top: 0,
-    height: RIBBON_H,
-    borderRadius: 3,
-    backgroundColor: RIBBON_FILL,
-    borderLeft: `1px solid ${OK_GREEN}`,
-    borderRight: `1px solid ${OK_GREEN}`,
-    boxSizing: 'border-box',
-  },
-  ribbonBreak: {
-    position: 'absolute',
-    top: 0,
-    height: RIBBON_H,
-    backgroundImage: BREAK_HATCH,
-    borderRadius: 2,
-  },
-  // Aside ------------------------------------------------------------------
-  aside: {
-    width: ASIDE_W,
-    flexShrink: 0,
-    minHeight: 0,
-    overflowY: 'auto',
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  asideBody: {flex: 1, padding: GUTTER, display: 'flex', flexDirection: 'column', gap: GUTTER},
-  asideRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    height: 36, // 36px aside list rows
-    minWidth: 0,
-  },
-  // 44px heavy rows — the per-venue "Slot at 10:00" rows for unslotted films.
-  slotRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    height: 44,
-    minWidth: 0,
-  },
-  checkIcon: {flexShrink: 0, display: 'inline-flex'},
-  checkMetric: {
-    marginLeft: 'auto',
-    fontFamily: MONO,
-    fontSize: 11,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  asideFooter: {
-    padding: GUTTER,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-  // Tray ---------------------------------------------------------------------
-  tray: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    height: TRAY_H,
-    flexShrink: 0,
-    paddingInline: GUTTER,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  trayCollapsed: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    height: TRAY_H_COLLAPSED,
-    flexShrink: 0,
-    paddingInline: GUTTER,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  trayDropActive: {
-    boxShadow: `inset 0 0 0 2px ${OK_GREEN}`,
-  },
-  trayChips: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    overflowX: 'auto',
-  },
-  trayChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    height: 36, // 36px chips in the 56px tray
-    paddingInline: GUTTER - 2,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-    font: 'inherit',
-    color: 'var(--color-text)',
-  },
-  trayChipSelected: {
-    boxShadow: '0 0 0 2px var(--color-accent)',
-  },
-  trayChipTitle: {
-    maxWidth: 220, // long-title tray stress: F_LANTERN must ellipsize here
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontSize: 12,
-    fontWeight: 600,
-  },
-  legend: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    flexShrink: 0,
-    marginLeft: 'auto',
-  },
-  legendChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    height: 18,
-    paddingInline: 6,
-    borderRadius: 9,
-    border: 'var(--border-width) solid var(--color-border)',
-    fontSize: 10,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  legendSwatch: {width: 10, height: 3, borderRadius: 2, flexShrink: 0},
-  popList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: GUTTER / 2,
-    padding: GUTTER / 2,
-    maxWidth: 320,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — Marquee Row, Edition 14, Jun 11–14. Deterministic BY LAW: no
-// Date.now(), no Math.random(), no network assets. Every label is a
-// pre-computed dual of its minute field; fmtClock/fmtDur exist only because
-// drag/arrow moves rewrite startMin at runtime (pure, clock-free math).
-// ---------------------------------------------------------------------------
-
-type VenueId = 'V_PALACE' | 'V_ORPHEUM' | 'V_CASCADE' | 'V_ANNEX' | 'V_ROOFTOP';
-type DayId = 'D1' | 'D2' | 'D3' | 'D4';
-type Format = 'dcp' | '35mm';
-type PremiereTier = 'world' | 'international' | 'regional';
-type ConflictKind = 'print' | 'guest' | 'capacity';
+type VenueId = 'hall' | 'rex' | 'loft' | 'boat' | 'pier';
 
 interface Venue {
   id: VenueId;
   name: string;
-  code: string; // < 880px rail dual: PAL / ORP / CAS / ANX / ROOF
   seats: number;
+  /** Place on the town map. */
+  x: number;
+  y: number;
 }
 
-// 5 lanes, top → bottom.
 const VENUES: Venue[] = [
-  {id: 'V_PALACE', name: 'The Palace', code: 'PAL', seats: 890},
-  {id: 'V_ORPHEUM', name: 'Orpheum', code: 'ORP', seats: 612},
-  {id: 'V_CASCADE', name: 'Cascade Twin A', code: 'CAS', seats: 348},
-  {id: 'V_ANNEX', name: 'Guild Annex', code: 'ANX', seats: 220},
-  {id: 'V_ROOFTOP', name: 'Rooftop Deck', code: 'ROOF', seats: 150},
+  {id: 'hall', name: 'Harbour Hall', seats: 620, x: 226, y: 92},
+  {id: 'rex', name: 'The Rex', seats: 340, x: 122, y: 66},
+  {id: 'loft', name: 'Net Loft', seats: 120, x: 330, y: 74},
+  {id: 'boat', name: 'Boathouse', seats: 90, x: 414, y: 122},
+  {id: 'pier', name: 'Pier Screen', seats: 400, x: 176, y: 214},
 ];
-const VENUE_BY_ID = new Map(VENUES.map(v => [v.id, v]));
-const LANE_INDEX = new Map(VENUES.map((v, i) => [v.id, i]));
 
-// Print-courier transit minutes, dock to dock — symmetric, filled explicitly.
-const TRANSIT_MIN: Record<VenueId, Partial<Record<VenueId, number>>> = {
-  V_PALACE: {V_ORPHEUM: 60, V_CASCADE: 90, V_ANNEX: 120, V_ROOFTOP: 180},
-  V_ORPHEUM: {V_PALACE: 60, V_CASCADE: 60, V_ANNEX: 120, V_ROOFTOP: 150},
-  V_CASCADE: {V_PALACE: 90, V_ORPHEUM: 60, V_ANNEX: 120, V_ROOFTOP: 150},
-  V_ANNEX: {V_PALACE: 120, V_ORPHEUM: 120, V_CASCADE: 120, V_ROOFTOP: 120},
-  V_ROOFTOP: {V_PALACE: 180, V_ORPHEUM: 150, V_CASCADE: 150, V_ANNEX: 120},
-};
-
-const transitBetween = (a: VenueId, b: VenueId): number =>
-  a === b ? 0 : TRANSIT_MIN[a][b] ?? 150;
-
-interface FestivalDay {
-  id: DayId;
-  num: number;
-  label: string;
-}
-
-const DAYS: FestivalDay[] = [
-  {id: 'D1', num: 1, label: 'Thu Jun 11'},
-  {id: 'D2', num: 2, label: 'Fri Jun 12'},
-  {id: 'D3', num: 3, label: 'Sat Jun 13'},
-  {id: 'D4', num: 4, label: 'Sun Jun 14'},
+const DAYS = [
+  {short: 'Thu', date: '10', long: 'Thursday 10 June'},
+  {short: 'Fri', date: '11', long: 'Friday 11 June'},
+  {short: 'Sat', date: '12', long: 'Saturday 12 June'},
+  {short: 'Sun', date: '13', long: 'Sunday 13 June'},
 ];
-const DAY_ORDER: Record<DayId, number> = {D1: 0, D2: 1, D3: 2, D4: 3};
 
 interface Film {
-  id: string;
   title: string;
-  director: string;
-  runtimeMin: number;
-  runtimeLabel: string; // dual of runtimeMin
-  format: Format;
-  printId?: string; // 35mm only
-  country: string;
+  by: string;
+  from: string;
+  minutes: number;
+  /** Poster ground, text on it, and its second color. */
+  ground: string;
+  ink: string;
+  pop: string;
+  about: string;
 }
 
-// F_COASTLINE's 67-char title exercises the block 2-line ellipsis AND the
-// 220px tray-adjacent aside header; F_EMBER at 45min (72px core) is the
-// glyph-only collapse specimen; F_LANTERN's 45-char title is the tray-chip
-// ellipsis specimen.
 const FILMS: Record<string, Film> = {
-  F_SALTWIND: {
-    id: 'F_SALTWIND',
-    title: 'Saltwind Cathedral',
-    director: 'Ilona Vasquez-Brandt',
-    runtimeMin: 127,
-    runtimeLabel: '2h 07m',
-    format: '35mm',
-    printId: 'PT-3517',
-    country: 'Chile',
-  },
-  F_HOLLOW: {
-    id: 'F_HOLLOW',
-    title: 'The Hollow Crown of Prague',
-    director: 'Anton Hallberg',
-    runtimeMin: 112,
-    runtimeLabel: '1h 52m',
-    format: '35mm',
-    printId: 'PT-2091',
-    country: 'Czech Republic',
-  },
-  F_MOTH: {
-    id: 'F_MOTH',
-    title: 'Moth Season',
-    director: 'Suvi Aaltonen',
-    runtimeMin: 94,
-    runtimeLabel: '1h 34m',
-    format: 'dcp',
-    country: 'Finland',
-  },
-  F_COASTLINE: {
-    id: 'F_COASTLINE',
-    title: "The Unbearable Cartography of Vanishing Coastlines (Director's Assembly)",
-    director: 'Tunde Okafor',
-    runtimeMin: 163,
-    runtimeLabel: '2h 43m',
-    format: 'dcp',
-    country: 'Nigeria',
-  },
-  F_EMBER: {
-    id: 'F_EMBER',
-    title: 'Ember Notation',
-    director: 'Q. Reyes',
-    runtimeMin: 45,
-    runtimeLabel: '45m',
-    format: 'dcp',
-    country: 'Mexico',
-  },
-  F_GARNET: {
-    id: 'F_GARNET',
-    title: 'Garnet Static',
-    director: 'Inès Duarte',
-    runtimeMin: 108,
-    runtimeLabel: '1h 48m',
-    format: '35mm',
-    printId: 'PT-4402',
-    country: 'Portugal',
-  },
-  F_LUMEN: {
-    id: 'F_LUMEN',
-    title: 'Lumen Arcade',
-    director: 'Priya Raman',
-    runtimeMin: 121,
-    runtimeLabel: '2h 01m',
-    format: 'dcp',
-    country: 'India',
-  },
-  F_PAPERSKY: {
-    id: 'F_PAPERSKY',
-    title: 'Paper Sky Republic',
-    director: 'Dario Ceresole',
-    runtimeMin: 99,
-    runtimeLabel: '1h 39m',
-    format: 'dcp',
-    country: 'Italy',
-  },
-  F_NIGHTSOIL: {
-    id: 'F_NIGHTSOIL',
-    title: 'The Night Soil Choir',
-    director: 'Wren Achebe',
-    runtimeMin: 87,
-    runtimeLabel: '1h 27m',
-    format: 'dcp',
-    country: 'Ghana',
-  },
-  F_HELIO: {
-    id: 'F_HELIO',
-    title: 'Heliograph',
-    director: 'Maren Strand',
-    runtimeMin: 134,
-    runtimeLabel: '2h 14m',
-    format: 'dcp',
-    country: 'Norway',
-  },
-  F_TIDE: {
-    id: 'F_TIDE',
-    title: 'Tidewrack',
-    director: 'Cass Idowu',
-    runtimeMin: 76,
-    runtimeLabel: '1h 16m',
-    format: 'dcp',
-    country: 'UK',
-  },
-  F_LANTERN: {
-    id: 'F_LANTERN',
-    title: "The Lantern Keeper's Almanac of Slow Weather",
-    director: 'Yuki Onodera',
-    runtimeMin: 141,
-    runtimeLabel: '2h 21m',
-    format: 'dcp',
-    country: 'Japan',
-  },
-  F_VERSO: {
-    id: 'F_VERSO',
-    title: 'Verso',
-    director: 'Elio Marchetti',
-    runtimeMin: 58,
-    runtimeLabel: '58m',
-    format: '35mm',
-    printId: 'PT-1108',
-    country: 'Italy',
-  },
+  salt: {title: 'The Salt Road', by: 'Inês Carvalho', from: 'Portugal', minutes: 112, ground: '#C8411B', ink: '#FFF3E4', pop: '#FFC56B', about: 'Two sisters drive their father’s last truckload of salt over the mountains, and argue the whole way.'},
+  lamp: {title: 'Lamplighter', by: 'Tomasz Wrona', from: 'Poland', minutes: 94, ground: '#1C2A52', ink: '#F7EFD6', pop: '#F6C445', about: 'The man who lights the last gas lamps in Wrocław is told he has one winter left.'},
+  heron: {title: 'Heron Season', by: 'Aiko Mori', from: 'Japan', minutes: 101, ground: '#0F6B62', ink: '#EFFAF3', pop: '#F2A0A6', about: 'A river warden counts birds for forty years. This spring the numbers do not add up.'},
+  ninth: {title: 'The Ninth Floor', by: 'Dele Okafor', from: 'Nigeria', minutes: 118, ground: '#5B1E78', ink: '#FBEFFF', pop: '#FF9A3D', about: 'A lift breaks in a Lagos tower block, and nine families have to share one staircase.'},
+  bread: {title: 'Bread & Thunder', by: 'Lucia Ferri', from: 'Italy', minutes: 88, ground: '#F0B429', ink: '#2B1A05', pop: '#C23B1E', about: 'A village baker enters a race he has no business winning.'},
+  glass: {title: 'Glass Mountain', by: 'Eirik Dahl', from: 'Norway', minutes: 126, ground: '#2F6FB5', ink: '#F3FAFF', pop: '#CFEBFF', about: 'Three climbers wait out a storm in a hut built for two.'},
+  motel: {title: 'Motel Orion', by: 'Carla Reyes', from: 'Mexico', minutes: 97, ground: '#B31857', ink: '#FFF0F5', pop: '#4FE0D2', about: 'Every guest checks in under a false name. So does the owner.'},
+  swim: {title: 'Long Swim', by: 'Maeve Quinn', from: 'Ireland', minutes: 76, ground: '#0A7FA0', ink: '#F0FCFF', pop: '#FFDE59', about: 'At seventy-one, a retired ferry captain decides to cross the water without the ferry.'},
+  moth: {title: 'Moth Hour', by: 'Petra Novák', from: 'Czechia', minutes: 83, ground: '#3A3F47', ink: '#F5F2EA', pop: '#D8C4F0', about: 'A night watchman and an insect scientist fall in love over one bright window.'},
+  radio: {title: 'Radio Silence, Radio Love', by: 'Anand Rao', from: 'India', minutes: 134, ground: '#E0522F', ink: '#FFF6EC', pop: '#26324F', about: 'For ten years a DJ in Kochi plays songs for a listener who never calls. Then the phone rings.'},
+  ten: {title: 'Ten Small Films', by: 'Ten new directors', from: 'Shorts', minutes: 92, ground: '#DDE3EA', ink: '#1B222B', pop: '#2453D6', about: 'Ten first films, none longer than twelve minutes. Stay for the one with the goat.'},
+  tiger: {title: 'Paper Tiger', by: 'Linh Trần', from: 'Vietnam', minutes: 104, ground: '#1E7A3C', ink: '#F2FFF2', pop: '#FFB02E', about: 'A forger of old maps is hired to draw a country that never existed.'},
 };
 
-interface GuestWindow {
-  arriveMin: number;
-  departMin: number;
-  label: string; // dual of the pair
-}
-
-interface Guest {
-  filmId: string;
-  name: string;
-  role: string;
-  windows: Partial<Record<DayId, GuestWindow>>;
-  onSiteLabel: string;
-}
-
-// Guests keyed by film. G_VASQUEZ departs Fri 9:00 PM (1260) — the baked-in
-// ribbon break: SC_SALT_D2's Q&A runs 9:07–9:37 PM, 37m past departure.
-const GUESTS: Record<string, Guest> = {
-  F_SALTWIND: {
-    filmId: 'F_SALTWIND',
-    name: 'Ilona Vasquez-Brandt',
-    role: 'Director',
-    windows: {
-      D1: {arriveMin: 840, departMin: 1440, label: 'Thu 2:00 PM – midnight'},
-      D2: {arriveMin: 600, departMin: 1260, label: 'Fri 10:00 AM – 9:00 PM'},
-    },
-    onSiteLabel: 'on-site Thu 2:00 PM – Fri 9:00 PM',
-  },
-  F_HOLLOW: {
-    filmId: 'F_HOLLOW',
-    name: 'Anton Hallberg',
-    role: 'Director',
-    windows: {D2: {arriveMin: 600, departMin: 1320, label: 'Fri 10:00 AM – 10:00 PM'}},
-    onSiteLabel: 'on-site Fri 10:00 AM – 10:00 PM',
-  },
-  F_COASTLINE: {
-    filmId: 'F_COASTLINE',
-    name: 'Tunde Okafor',
-    role: 'Director',
-    windows: {
-      D2: {arriveMin: 780, departMin: 1440, label: 'Fri 1:00 PM – close'},
-      D4: {arriveMin: 600, departMin: 1200, label: 'Sun 10:00 AM – 8:00 PM'},
-    },
-    onSiteLabel: 'on-site Fri 1:00 PM – Sun 8:00 PM',
-  },
-  F_GARNET: {
-    filmId: 'F_GARNET',
-    name: 'Inès Duarte',
-    role: 'Director',
-    windows: {D3: {arriveMin: 600, departMin: 1440, label: 'Sat 10:00 AM – close'}},
-    onSiteLabel: 'on-site Sat 10:00 AM – close',
-  },
-  F_LUMEN: {
-    filmId: 'F_LUMEN',
-    name: 'Priya Raman',
-    role: 'Director',
-    windows: {
-      D2: {arriveMin: 600, departMin: 1380, label: 'Fri 10:00 AM – 11:00 PM'},
-      D3: {arriveMin: 600, departMin: 1380, label: 'Sat 10:00 AM – 11:00 PM'},
-    },
-    onSiteLabel: 'on-site Fri – Sat, 10:00 AM – 11:00 PM',
-  },
-  F_HELIO: {
-    filmId: 'F_HELIO',
-    name: 'Maren Strand',
-    role: 'Director',
-    windows: {
-      D2: {arriveMin: 600, departMin: 1440, label: 'Fri 10:00 AM – close'},
-      D4: {arriveMin: 600, departMin: 1440, label: 'Sun 10:00 AM – close'},
-    },
-    onSiteLabel: 'on-site Fri + Sun, all day',
-  },
-};
-
-type ScreeningStatus = 'slotted' | 'unslotted';
-
-interface Screening {
-  id: string;
-  filmId: string;
-  venueId?: VenueId;
-  dayId: DayId;
-  startMin: number;
-  startLabel: string; // dual of startMin (load-time value; moves re-derive)
-  introMin: 0 | 10;
-  qaMin: 0 | 20 | 30;
-  status: ScreeningStatus;
-  premiereTier?: PremiereTier;
-  rsvpCount: number; // advance ticket requests for THIS screening
-}
-
-// 24 slotted + 3 unslotted. Aggregate cross-checks at load: D2 = 11
-// screenings · 3 conflicts (1 print, 1 guest, 1 capacity); D3 = 1 print;
-// D1/D4 = 0 → header total chip reads 4 = 2 print + 1 guest + 1 capacity.
-// Cascade Twin A is D2's empty lane (spec named Rooftop, but Rooftop must
-// host SC_HOLLOW_D2B to bake in the red print thread — see stress notes).
-const SCREENINGS: Screening[] = [
-  // --- D1 · Thu Jun 11 ------------------------------------------------------
+/** Each line is one screen on one day: film@start. */
+const PROGRAM: Record<VenueId, string>[] = [
   {
-    id: 'SC_SALT_D1', // opening-night world premiere; selectedId at load
-    filmId: 'F_SALTWIND',
-    venueId: 'V_PALACE',
-    dayId: 'D1',
-    startMin: 1170,
-    startLabel: '7:30 PM',
-    introMin: 10,
-    qaMin: 30,
-    status: 'slotted',
-    premiereTier: 'world',
-    rsvpCount: 840,
+    hall: 'heron@14:00 bread@16:30 salt@19:00 lamp@21:40',
+    rex: 'ten@13:00 tiger@15:15 moth@17:50 ninth@20:00',
+    loft: 'swim@12:30 motel@14:40 glass@17:15 heron@20:10',
+    boat: 'moth@13:45 lamp@16:00 swim@18:30 bread@20:30',
+    pier: 'radio@21:30',
   },
   {
-    id: 'SC_MOTH_D1',
-    filmId: 'F_MOTH',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D1',
-    startMin: 690,
-    startLabel: '11:30 AM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    premiereTier: 'regional',
-    rsvpCount: 300,
+    hall: 'glass@12:00 ninth@15:00 salt@18:00 radio@20:45',
+    rex: 'lamp@11:30 heron@13:50 motel@16:30 tiger@19:15 moth@21:50',
+    loft: 'ten@12:15 swim@14:30 bread@16:40 heron@19:00 lamp@21:30',
+    boat: 'bread@13:00 tiger@15:10 ten@17:50 swim@20:15 motel@22:10',
+    pier: 'motel@21:20',
   },
   {
-    id: 'SC_PAPERSKY_D1',
-    filmId: 'F_PAPERSKY',
-    venueId: 'V_CASCADE',
-    dayId: 'D1',
-    startMin: 900,
-    startLabel: '3:00 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 210,
+    hall: 'bread@11:15 radio@13:30 glass@16:45 ninth@19:45 moth@22:30',
+    rex: 'swim@11:45 salt@13:40 lamp@16:15 ten@18:40 heron@21:00',
+    loft: 'tiger@12:00 moth@14:30 motel@16:40 salt@19:00 bread@21:40',
+    boat: 'heron@12:40 swim@15:00 glass@17:00 tiger@20:00',
+    pier: 'bread@21:30',
   },
   {
-    id: 'SC_NIGHTSOIL_D1',
-    filmId: 'F_NIGHTSOIL',
-    venueId: 'V_ANNEX',
-    dayId: 'D1',
-    startMin: 1020,
-    startLabel: '5:00 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 150,
-  },
-  {
-    id: 'SC_EMBER_D1',
-    filmId: 'F_EMBER',
-    venueId: 'V_ROOFTOP',
-    dayId: 'D1',
-    startMin: 1290,
-    startLabel: '9:30 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 140,
-  },
-  // --- D2 · Fri Jun 12 — 11 screenings, the loaded day ----------------------
-  {
-    id: 'SC_MOTH_D2',
-    filmId: 'F_MOTH',
-    venueId: 'V_PALACE',
-    dayId: 'D2',
-    startMin: 630,
-    startLabel: '10:30 AM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 480,
-  },
-  {
-    // Red print thread source: PT-2091 reels down (incl. Q&A) at 3:22 PM;
-    // 'Print PT-2091 reels down at The Palace 3:22 PM; courier dock-to-dock
-    // to Rooftop Deck is 3h 00m.' Gap to SC_HOLLOW_D2B is 2h 08m → red.
-    id: 'SC_HOLLOW_D2A',
-    filmId: 'F_HOLLOW',
-    venueId: 'V_PALACE',
-    dayId: 'D2',
-    startMin: 780,
-    startLabel: '1:00 PM',
-    introMin: 10,
-    qaMin: 30,
-    status: 'slotted',
-    premiereTier: 'international',
-    rsvpCount: 720,
-  },
-  {
-    id: 'SC_COASTLINE_D2', // longest-title stress on a 261px block
-    filmId: 'F_COASTLINE',
-    venueId: 'V_PALACE',
-    dayId: 'D2',
-    startMin: 990,
-    startLabel: '4:30 PM',
-    introMin: 10,
-    qaMin: 30,
-    status: 'slotted',
-    premiereTier: 'world',
-    rsvpCount: 860,
-  },
-  {
-    id: 'SC_EMBER_D2', // 45min = 72px core → glyph-only collapse stress
-    filmId: 'F_EMBER',
-    venueId: 'V_PALACE',
-    dayId: 'D2',
-    startMin: 1260,
-    startLabel: '9:00 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 320,
-  },
-  {
-    id: 'SC_PAPERSKY_D2',
-    filmId: 'F_PAPERSKY',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D2',
-    startMin: 660,
-    startLabel: '11:00 AM',
-    introMin: 0,
-    qaMin: 20,
-    status: 'slotted',
-    rsvpCount: 340,
-  },
-  {
-    id: 'SC_HELIO_D2',
-    filmId: 'F_HELIO',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D2',
-    startMin: 840,
-    startLabel: '2:00 PM',
-    introMin: 10,
-    qaMin: 20,
-    status: 'slotted',
-    rsvpCount: 410,
-  },
-  {
-    id: 'SC_MOTH_D2B',
-    filmId: 'F_MOTH',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D2',
-    startMin: 1230,
-    startLabel: '8:30 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 290,
-  },
-  {
-    id: 'SC_NIGHTSOIL_D2',
-    filmId: 'F_NIGHTSOIL',
-    venueId: 'V_ANNEX',
-    dayId: 'D2',
-    startMin: 645,
-    startLabel: '10:45 AM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 160,
-  },
-  {
-    // Capacity conflict: 460 advance requests vs Guild Annex's 220 seats.
-    id: 'SC_LUMEN_D2',
-    filmId: 'F_LUMEN',
-    venueId: 'V_ANNEX',
-    dayId: 'D2',
-    startMin: 810,
-    startLabel: '1:30 PM',
-    introMin: 0,
-    qaMin: 20,
-    status: 'slotted',
-    premiereTier: 'regional',
-    rsvpCount: 460,
-  },
-  {
-    // Ribbon-break stress: Q&A 9:07–9:37 PM vs Vasquez-Brandt depart 9:00 PM.
-    id: 'SC_SALT_D2',
-    filmId: 'F_SALTWIND',
-    venueId: 'V_ANNEX',
-    dayId: 'D2',
-    startMin: 1140,
-    startLabel: '7:00 PM',
-    introMin: 10,
-    qaMin: 30,
-    status: 'slotted',
-    rsvpCount: 205,
-  },
-  {
-    // Red print thread target — 5:30 PM Rooftop, 2h 08m after the Palace
-    // reel-down vs a 3h 00m courier leg.
-    id: 'SC_HOLLOW_D2B',
-    filmId: 'F_HOLLOW',
-    venueId: 'V_ROOFTOP',
-    dayId: 'D2',
-    startMin: 1050,
-    startLabel: '5:30 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 145,
-  },
-  // --- D3 · Sat Jun 13 ------------------------------------------------------
-  {
-    id: 'SC_HELIO_D3',
-    filmId: 'F_HELIO',
-    venueId: 'V_PALACE',
-    dayId: 'D3',
-    startMin: 780,
-    startLabel: '1:00 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 520,
-  },
-  {
-    // Second red thread source: PT-4402 reels down at 2:08 PM; Rooftop
-    // encore at 3:30 PM leaves 1h 22m vs a 2h 30m courier leg.
-    id: 'SC_GARNET_D3A',
-    filmId: 'F_GARNET',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D3',
-    startMin: 720,
-    startLabel: '12:00 PM',
-    introMin: 10,
-    qaMin: 20,
-    status: 'slotted',
-    premiereTier: 'international',
-    rsvpCount: 540,
-  },
-  {
-    id: 'SC_LUMEN_D3',
-    filmId: 'F_LUMEN',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D3',
-    startMin: 1080,
-    startLabel: '6:00 PM',
-    introMin: 0,
-    qaMin: 20,
-    status: 'slotted',
-    rsvpCount: 470,
-  },
-  {
-    id: 'SC_MOTH_D3',
-    filmId: 'F_MOTH',
-    venueId: 'V_CASCADE',
-    dayId: 'D3',
-    startMin: 960,
-    startLabel: '4:00 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 260,
-  },
-  {
-    id: 'SC_PAPERSKY_D3',
-    filmId: 'F_PAPERSKY',
-    venueId: 'V_ANNEX',
-    dayId: 'D3',
-    startMin: 870,
-    startLabel: '2:30 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 180,
-  },
-  {
-    id: 'SC_GARNET_D3B',
-    filmId: 'F_GARNET',
-    venueId: 'V_ROOFTOP',
-    dayId: 'D3',
-    startMin: 930,
-    startLabel: '3:30 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 130,
-  },
-  // --- D4 · Sun Jun 14 — zero conflicts: the DayTab chip-omission proof -----
-  {
-    id: 'SC_COASTLINE_D4',
-    filmId: 'F_COASTLINE',
-    venueId: 'V_PALACE',
-    dayId: 'D4',
-    startMin: 840,
-    startLabel: '2:00 PM',
-    introMin: 0,
-    qaMin: 20,
-    status: 'slotted',
-    rsvpCount: 610,
-  },
-  {
-    id: 'SC_NIGHTSOIL_D4',
-    filmId: 'F_NIGHTSOIL',
-    venueId: 'V_ORPHEUM',
-    dayId: 'D4',
-    startMin: 750,
-    startLabel: '12:30 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 240,
-  },
-  {
-    id: 'SC_EMBER_D4',
-    filmId: 'F_EMBER',
-    venueId: 'V_CASCADE',
-    dayId: 'D4',
-    startMin: 660,
-    startLabel: '11:00 AM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 120,
-  },
-  {
-    id: 'SC_HELIO_D4',
-    filmId: 'F_HELIO',
-    venueId: 'V_ANNEX',
-    dayId: 'D4',
-    startMin: 960,
-    startLabel: '4:00 PM',
-    introMin: 0,
-    qaMin: 20,
-    status: 'slotted',
-    rsvpCount: 190,
-  },
-  {
-    id: 'SC_MOTH_D4',
-    filmId: 'F_MOTH',
-    venueId: 'V_ROOFTOP',
-    dayId: 'D4',
-    startMin: 1200,
-    startLabel: '8:00 PM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'slotted',
-    rsvpCount: 135,
-  },
-  // --- Unslotted tray (3 films; tray label count derives from these) --------
-  {
-    id: 'SC_TIDE',
-    filmId: 'F_TIDE',
-    dayId: 'D2',
-    startMin: 600,
-    startLabel: '10:00 AM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'unslotted',
-    rsvpCount: 95,
-  },
-  {
-    id: 'SC_LANTERN', // 45-char title: the 220px tray-chip ellipsis stress
-    filmId: 'F_LANTERN',
-    dayId: 'D2',
-    startMin: 600,
-    startLabel: '10:00 AM',
-    introMin: 0,
-    qaMin: 20,
-    status: 'unslotted',
-    rsvpCount: 175,
-  },
-  {
-    id: 'SC_VERSO', // 35mm + regional mini-flag on the tray chip
-    filmId: 'F_VERSO',
-    dayId: 'D2',
-    startMin: 600,
-    startLabel: '10:00 AM',
-    introMin: 0,
-    qaMin: 0,
-    status: 'unslotted',
-    premiereTier: 'regional',
-    rsvpCount: 110,
+    hall: 'swim@11:00 tiger@13:00 heron@15:30 salt@18:15 glass@21:00',
+    rex: 'motel@12:00 ninth@14:20 radio@17:10 lamp@20:20',
+    loft: 'ten@11:30 glass@13:45 moth@16:40 swim@18:50 motel@20:50',
+    boat: 'lamp@12:15 bread@14:30 ten@16:45 ninth@19:10',
+    pier: 'lamp@21:30',
   },
 ];
 
-const SCREENINGS_BY_ID: Record<string, Screening> = Object.fromEntries(
-  SCREENINGS.map(s => [s.id, s]),
+interface Showing {
+  id: string;
+  day: number;
+  venue: VenueId;
+  film: string;
+  start: number;
+  end: number;
+}
+
+const SHOWINGS: Showing[] = PROGRAM.flatMap((venues, day) =>
+  VENUES.flatMap(({id: venue}) =>
+    venues[venue].split(' ').map(entry => {
+      const [film, clock] = entry.split('@');
+      const [hour, minute] = clock.split(':').map(Number);
+      const start = hour * 60 + minute;
+      return {id: `${day}-${venue}-${film}`, day, venue, film, start, end: start + FILMS[film].minutes};
+    }),
+  ),
 );
 
-// ---------------------------------------------------------------------------
-// PURE TIME MATH — clock-free formatters for runtime-rewritten startMin
-// ---------------------------------------------------------------------------
+const START_STARS = ['1-rex-lamp', '1-loft-swim', '1-hall-salt', '1-rex-tiger', '1-pier-motel', '2-hall-radio', '2-boat-glass', '3-hall-heron', '0-loft-glass'];
 
-function fmtClock(min: number): string {
-  const h24 = Math.floor(min / 60) % 24;
-  const m = min % 60;
-  const suffix = h24 < 12 || min >= 1440 ? 'AM' : 'PM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+const OPEN = 11 * 60;
+const CLOSE = 24 * 60 + 15;
+
+// ============= HELPERS =============
+
+function venueOf(id: VenueId): Venue {
+  return VENUES.find(venue => venue.id === id) ?? VENUES[0];
 }
 
-function fmtHour(min: number): string {
-  const h24 = Math.floor(min / 60) % 24;
-  const suffix = h24 < 12 || min >= 1440 ? 'AM' : 'PM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12} ${suffix}`;
+function clockOf(minutes: number): string {
+  const hour = Math.floor(minutes / 60) % 24;
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
-function fmtDur(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h === 0) return `${m}m`;
-  return `${h}h ${String(m).padStart(2, '0')}m`;
+function clockLong(minutes: number): string {
+  const hour = Math.floor(minutes / 60) % 24;
+  return `${clockOf(minutes)} ${hour < 12 ? 'am' : 'pm'}`;
 }
 
-const qaEndOf = (s: Screening): number =>
-  s.startMin + FILMS[s.filmId].runtimeMin + s.qaMin;
-
-// ---------------------------------------------------------------------------
-// DERIVED SELECTORS — recomputed every render, never stored. Feasibility is
-// derived BY LAW; nothing below writes state.
-// ---------------------------------------------------------------------------
-
-type ThreadStatus = 'ok' | 'tight' | 'infeasible';
-
-interface PrintThread {
-  id: string;
-  filmId: string;
-  fromId: string;
-  toId: string;
-  fromVenueId: VenueId;
-  toVenueId: VenueId;
-  x1: number; // source block right edge (end of Q&A buffer)
-  y1: number;
-  x2: number; // target block left edge (start of intro buffer)
-  y2: number;
-  status: ThreadStatus;
-  gapMin: number;
-  transitMin: number;
-  label: string; // red only: 'needs 3h 00m, has 2h 08m'
+/** Minutes on foot, from the distance on the map. */
+function walkBetween(a: VenueId, b: VenueId): number {
+  const [from, to] = [venueOf(a), venueOf(b)];
+  return Math.round(Math.hypot(from.x - to.x, from.y - to.y) / 17);
 }
 
-const laneMidY = (venueId: VenueId): number =>
-  (LANE_INDEX.get(venueId) ?? 0) * LANE_H + BLOCK_TOP + BLOCK_H / 2;
-
-/** Print-traffic threads: consecutive same-day screenings of each 35mm film. */
-function computeThreads(screenings: Record<string, Screening>, dayId: DayId): PrintThread[] {
-  const byFilm = new Map<string, Screening[]>();
-  for (const s of Object.values(screenings)) {
-    if (s.status !== 'slotted' || s.dayId !== dayId || s.venueId == null) continue;
-    if (FILMS[s.filmId].format !== '35mm') continue;
-    const list = byFilm.get(s.filmId) ?? [];
-    list.push(s);
-    byFilm.set(s.filmId, list);
-  }
-  const threads: PrintThread[] = [];
-  for (const [filmId, list] of byFilm) {
-    const sorted = [...list].sort((a, b) => a.startMin - b.startMin);
-    for (let i = 0; i < sorted.length - 1; i++) {
-      const from = sorted[i];
-      const to = sorted[i + 1];
-      if (from.venueId == null || to.venueId == null) continue;
-      const reelDown = qaEndOf(from);
-      const mustArrive = to.startMin - to.introMin;
-      const gapMin = mustArrive - reelDown;
-      const transitMin = transitBetween(from.venueId, to.venueId);
-      const status: ThreadStatus =
-        gapMin >= transitMin + 30 ? 'ok' : gapMin >= transitMin ? 'tight' : 'infeasible';
-      threads.push({
-        id: `${from.id}->${to.id}`,
-        filmId,
-        fromId: from.id,
-        toId: to.id,
-        fromVenueId: from.venueId,
-        toVenueId: to.venueId,
-        x1: minToX(reelDown),
-        y1: laneMidY(from.venueId),
-        x2: minToX(mustArrive),
-        y2: laneMidY(to.venueId),
-        status,
-        gapMin,
-        transitMin,
-        label: `needs ${fmtDur(transitMin)}, has ${fmtDur(gapMin)}`,
-      });
-    }
-  }
-  return threads;
+interface Hop {
+  from: Showing;
+  to: Showing;
+  gap: number;
+  walk: number;
+  isClash: boolean;
 }
 
-interface GuestBreak {
-  screeningId: string;
-  filmId: string;
-  venueId: VenueId;
-  dayId: DayId;
-  fromMin: number; // the offending Q&A buffer span
-  toMin: number;
-  overMin: number;
-  guestName: string;
-}
-
-/** Q&A buffers that overrun the film director's on-site window. */
-function computeGuestBreaks(
-  screenings: Record<string, Screening>,
-  dayId?: DayId,
-): GuestBreak[] {
-  const breaks: GuestBreak[] = [];
-  for (const s of Object.values(screenings)) {
-    if (s.status !== 'slotted' || s.venueId == null || s.qaMin === 0) continue;
-    if (dayId != null && s.dayId !== dayId) continue;
-    const guest = GUESTS[s.filmId];
-    const win = guest?.windows[s.dayId];
-    if (guest == null || win == null) continue;
-    const qaStart = s.startMin + FILMS[s.filmId].runtimeMin;
-    const qaEnd = qaStart + s.qaMin;
-    if (qaEnd > win.departMin || qaStart < win.arriveMin) {
-      breaks.push({
-        screeningId: s.id,
-        filmId: s.filmId,
-        venueId: s.venueId,
-        dayId: s.dayId,
-        fromMin: qaStart,
-        toMin: qaEnd,
-        overMin: qaEnd > win.departMin ? qaEnd - win.departMin : win.arriveMin - qaStart,
-        guestName: guest.name,
-      });
-    }
-  }
-  return breaks;
-}
-
-interface Conflict {
-  id: string;
-  kind: ConflictKind;
-  screeningId: string;
-  dayId: DayId;
-  text: string;
-}
-
-/** Red threads + guest breaks + capacity flags for one day. */
-function computeConflicts(screenings: Record<string, Screening>, dayId: DayId): Conflict[] {
-  const conflicts: Conflict[] = [];
-  for (const t of computeThreads(screenings, dayId)) {
-    if (t.status !== 'infeasible') continue;
-    const film = FILMS[t.filmId];
-    conflicts.push({
-      id: `print:${t.id}`,
-      kind: 'print',
-      screeningId: t.toId,
-      dayId,
-      text: `Print ${film.printId ?? ''} ${VENUE_BY_ID.get(t.fromVenueId)?.name} → ${
-        VENUE_BY_ID.get(t.toVenueId)?.name
-      } — ${t.label}`,
-    });
-  }
-  for (const b of computeGuestBreaks(screenings, dayId)) {
-    conflicts.push({
-      id: `guest:${b.screeningId}`,
-      kind: 'guest',
-      screeningId: b.screeningId,
-      dayId,
-      text: `${b.guestName}'s Q&A ends ${fmtDur(b.overMin)} after departure`,
-    });
-  }
-  for (const s of Object.values(screenings)) {
-    if (s.status !== 'slotted' || s.dayId !== dayId || s.venueId == null) continue;
-    const venue = VENUE_BY_ID.get(s.venueId);
-    if (venue != null && s.rsvpCount > venue.seats) {
-      conflicts.push({
-        id: `capacity:${s.id}`,
-        kind: 'capacity',
-        screeningId: s.id,
-        dayId,
-        text: `${FILMS[s.filmId].title}: ${s.rsvpCount} requests vs ${venue.seats} seats at ${venue.name}`,
-      });
-    }
-  }
-  return conflicts;
-}
-
-type CheckState = 'ok' | 'warn' | 'fail';
-
-interface HealthRow {
-  id: string;
-  state: CheckState;
-  text: string;
-  metric?: string;
-}
-
-/** The aside checklist — fully derived from the store per selected screening. */
-function healthChecklist(
-  screenings: Record<string, Screening>,
-  selectedId: string,
-): HealthRow[] {
-  const s = screenings[selectedId];
-  if (s == null) return [];
-  const film = FILMS[s.filmId];
-  const rows: HealthRow[] = [];
-  if (s.status === 'unslotted' || s.venueId == null) {
-    rows.push({id: 'slot', state: 'warn', text: 'Not on the schedule — slot from the tray'});
-    return rows;
-  }
-  const venue = VENUE_BY_ID.get(s.venueId);
-
-  // Print-transit rows: every thread touching this film on this day.
-  if (film.format === '35mm') {
-    const threads = computeThreads(screenings, s.dayId).filter(t => t.filmId === film.id);
-    if (threads.length === 0) {
-      rows.push({
-        id: 'print-single',
-        state: 'ok',
-        text: `Print ${film.printId} stays at ${venue?.name} — no same-day hop`,
-      });
-    }
-    for (const t of threads) {
-      rows.push({
-        id: `print:${t.id}`,
-        state: t.status === 'ok' ? 'ok' : t.status === 'tight' ? 'warn' : 'fail',
-        text: `Print ${film.printId} courier ${VENUE_BY_ID.get(t.fromVenueId)?.name} → ${
-          VENUE_BY_ID.get(t.toVenueId)?.name
-        }`,
-        metric: `gap ${fmtDur(t.gapMin)} / needs ${fmtDur(t.transitMin)}`,
-      });
-    }
-  }
-
-  // Guest-window row.
-  const guest = GUESTS[s.filmId];
-  const win = guest?.windows[s.dayId];
-  if (s.qaMin > 0) {
-    if (guest == null || win == null) {
-      rows.push({
-        id: 'guest',
-        state: 'warn',
-        text: 'Q&A scheduled, no guest on file this day — programmer moderates',
-      });
-    } else {
-      const qaStart = s.startMin + film.runtimeMin;
-      const qaEnd = qaStart + s.qaMin;
-      const fits = qaEnd <= win.departMin && qaStart >= win.arriveMin;
-      rows.push({
-        id: 'guest',
-        state: fits ? 'ok' : 'fail',
-        text: fits
-          ? `Q&A inside ${guest.name}'s window`
-          : `Q&A ends ${fmtDur(qaEnd - win.departMin)} after ${guest.name} departs`,
-        metric: fits
-          ? `ok by ${fmtDur(win.departMin - qaEnd)}`
-          : `over by ${fmtDur(qaEnd - win.departMin)}`,
-      });
-    }
-  } else {
-    rows.push({id: 'guest', state: 'ok', text: 'No Q&A buffer on this screening'});
-  }
-
-  // Premiere-sequencing row: the flagged premiere must precede every other
-  // slotted screening of the film (festival-wide, day order then start).
-  const siblings = Object.values(screenings).filter(
-    x => x.filmId === film.id && x.status === 'slotted',
-  );
-  const premiere = siblings.find(x => x.premiereTier != null);
-  if (premiere != null && siblings.length > 1) {
-    const orderKey = (x: Screening) => DAY_ORDER[x.dayId] * 10000 + x.startMin;
-    const precedes = siblings.every(x => x.id === premiere.id || orderKey(premiere) < orderKey(x));
-    rows.push({
-      id: 'premiere',
-      state: precedes ? 'ok' : 'fail',
-      text: precedes
-        ? `${premiere.premiereTier === 'world' ? 'World' : premiere.premiereTier === 'international' ? 'International' : 'Regional'} premiere precedes 2nd screening`
-        : 'Premiere no longer precedes the 2nd screening',
-    });
-  }
-
-  // Venue-capacity row.
-  if (venue != null) {
-    const over = s.rsvpCount > venue.seats;
-    rows.push({
-      id: 'capacity',
-      state: over ? 'fail' : 'ok',
-      text: over
-        ? `${venue.name} oversubscribed`
-        : `Fits ${venue.name}`,
-      metric: `${s.rsvpCount} req / ${venue.seats} seats`,
-    });
-  }
-  return rows;
-}
-
-// ---------------------------------------------------------------------------
-// useElementWidth — CONTAINER-width responsiveness (ResizeObserver on the
-// view root). The demo stage is ~1045–1075px inside a 1440px window, so
-// viewport queries are wrong by construction; they cover only the first
-// pre-observer frame (width 0).
-// ---------------------------------------------------------------------------
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-// ---------------------------------------------------------------------------
-// MARKS & GLYPHS
-// ---------------------------------------------------------------------------
-
-/**
- * MarqueeMark — three vertical ticket stubs with 2px semicircular
- * perforation notches cut from each side edge (fill-rule evenodd carves the
- * notch circles out of the stub rects). Middle stub raised 4px, filled with
- * the quarantined BRAND literal.
- */
-function MarqueeMark() {
-  const stub = (x: number, y: number, h: number): string => {
-    const cy = y + h / 2;
-    const notch = (cx: number) =>
-      `M${cx - 2},${cy} a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 Z`;
-    return `M${x},${y} h6 v${h} h-6 Z ${notch(x)} ${notch(x + 6)}`;
-  };
-  return (
-    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden focusable="false">
-      <path d={stub(1, 6, 16)} fill="var(--color-text-secondary)" fillRule="evenodd" />
-      <path d={stub(9, 2, 16)} fill={BRAND} fillRule="evenodd" />
-      <path d={stub(17, 6, 16)} fill="var(--color-text-secondary)" fillRule="evenodd" />
-    </svg>
-  );
-}
-
-/** 12px film-reel inline SVG — the 35mm format glyph. */
-function ReelGlyph() {
-  return (
-    <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden focusable="false" style={{flexShrink: 0}}>
-      <circle cx={6} cy={6} r={5} fill="none" stroke="currentColor" strokeWidth={1.2} />
-      <circle cx={6} cy={6} r={1} fill="currentColor" />
-      <circle cx={6} cy={3} r={1} fill="currentColor" />
-      <circle cx={3.4} cy={7.5} r={1} fill="currentColor" />
-      <circle cx={8.6} cy={7.5} r={1} fill="currentColor" />
-    </svg>
-  );
-}
-
-function FormatGlyph({format}: {format: Format}) {
-  return format === 'dcp' ? (
-    <span style={styles.dcpChip} aria-label="DCP">
-      DCP
-    </span>
-  ) : (
-    <span style={{display: 'inline-flex', color: 'var(--color-text-secondary)'}} aria-label="35mm print">
-      <ReelGlyph />
-    </span>
-  );
-}
-
-const TIER_FILL: Record<PremiereTier, string> = {
-  world: FLAG_GOLD,
-  international: FLAG_TEAL,
-  regional: FLAG_SLATE,
-};
-const TIER_LABEL: Record<PremiereTier, string> = {
-  world: 'World premiere',
-  international: 'International premiere',
-  regional: 'Regional premiere',
-};
-
-/** 16px right-triangle corner flag; a real <button> that cycles the tier. */
-function PremiereFlag({
-  tier,
-  onCycle,
-}: {
-  tier: PremiereTier;
-  onCycle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="fsg-focusable"
-      style={styles.flagButton}
-      aria-label={`${TIER_LABEL[tier]} — click to cycle tier`}
-      onPointerDown={e => e.stopPropagation()}
-      onClick={e => {
-        e.stopPropagation();
-        onCycle();
-      }}>
-      <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden focusable="false">
-        <polygon points="16,0 16,16 0,0" fill={TIER_FILL[tier]} />
-      </svg>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TIME RULER — 28px sticky bar; hour labels every 96px; the 15-min hairlines
-// live on the lane-track background gradient shared by all lanes.
-// ---------------------------------------------------------------------------
-
-function TimeRuler() {
-  const hours: number[] = [];
-  for (let m = BOARD_START_MIN; m <= BOARD_END_MIN; m += 60) hours.push(m);
-  return (
-    <div style={styles.ruler} aria-hidden>
-      {hours.map(m => {
-        const x = minToX(m);
-        const isLast = m === BOARD_END_MIN;
-        return (
-          <span key={m}>
-            <span
-              style={{
-                ...styles.rulerLabel,
-                left: x,
-                transform: isLast ? 'translateX(calc(-100% - 4px))' : 'translateX(4px)',
-              }}>
-              {fmtHour(m)}
-            </span>
-            <span style={{...styles.rulerTick, left: x}} />
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SCREENING BLOCK — width IS runtime (1.6px/min); hatched intro/Q&A buffer
-// extensions; premiere corner flag; <= 72px core (<= 45min, F_EMBER) drops
-// the title and centers the format glyph (full text via title attr).
-// Zero internal state — pure render of screening + selection + conflict.
-// ---------------------------------------------------------------------------
-
-interface ScreeningBlockProps {
-  screening: Screening;
-  selected: boolean;
-  conflictLevel: 'none' | 'guest' | 'print';
-  conflictCount: number;
-  dragStyle?: CSSProperties;
-  onPointerDown: (e: ReactPointerEvent<HTMLDivElement>, s: Screening) => void;
-  onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, s: Screening) => void;
-  onCycleTier: (s: Screening) => void;
-}
-
-function ScreeningBlock({
-  screening: s,
-  selected,
-  conflictLevel,
-  conflictCount,
-  dragStyle,
-  onPointerDown,
-  onKeyDown,
-  onCycleTier,
-}: ScreeningBlockProps) {
-  const film = FILMS[s.filmId];
-  const coreW = film.runtimeMin * PX_PER_MIN;
-  const glyphOnly = coreW <= GLYPH_ONLY_MAX_W;
-  const venue = s.venueId != null ? VENUE_BY_ID.get(s.venueId) : undefined;
-  const conflictStyle: CSSProperties =
-    conflictLevel === 'print'
-      ? {borderColor: RISK_RED, backgroundColor: RED_SOFT}
-      : conflictLevel === 'guest'
-        ? {borderColor: RISK_RED}
-        : {};
-  const label = `${film.title}, ${venue?.name ?? 'unslotted'}, ${fmtClock(s.startMin)}, ${
-    film.runtimeLabel
-  }${s.premiereTier != null ? `, ${TIER_LABEL[s.premiereTier].toLowerCase()}` : ''}, ${conflictCount} conflict${
-    conflictCount === 1 ? '' : 's'
-  }`;
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      className="fsg-block"
-      aria-pressed={selected}
-      aria-label={label}
-      title={glyphOnly ? `${film.title} · ${film.runtimeLabel}` : undefined}
-      style={{
-        ...styles.block,
-        left: minToX(s.startMin),
-        width: coreW,
-        ...(selected ? {boxShadow: '0 0 0 2px var(--color-accent)'} : {}),
-        ...conflictStyle,
-        ...dragStyle,
-      }}
-      onPointerDown={e => onPointerDown(e, s)}
-      onKeyDown={e => onKeyDown(e, s)}>
-      {s.introMin > 0 ? (
-        <span
-          style={{
-            ...styles.bufferZone,
-            left: -s.introMin * PX_PER_MIN,
-            width: s.introMin * PX_PER_MIN,
-            borderTopLeftRadius: 6,
-            borderBottomLeftRadius: 6,
-          }}
-          aria-hidden
-        />
-      ) : null}
-      {s.qaMin > 0 ? (
-        <span
-          style={{
-            ...styles.bufferZone,
-            right: -s.qaMin * PX_PER_MIN,
-            width: s.qaMin * PX_PER_MIN,
-            borderTopRightRadius: 6,
-            borderBottomRightRadius: 6,
-          }}
-          aria-hidden
-        />
-      ) : null}
-      {glyphOnly ? (
-        <span style={styles.blockGlyphOnly}>
-          <FormatGlyph format={film.format} />
-        </span>
-      ) : (
-        <span style={styles.blockBody}>
-          <span style={styles.blockTitle}>{film.title}</span>
-          <span style={styles.blockMeta}>
-            <span style={{...styles.blockMetaText, fontVariantNumeric: 'tabular-nums'}}>{film.runtimeLabel}</span>
-            <FormatGlyph format={film.format} />
-            {venue != null ? (
-              <span style={{...styles.blockMetaText, fontVariantNumeric: 'tabular-nums'}}>{venue.seats} seats</span>
-            ) : null}
-          </span>
-          <span style={{...styles.blockMeta, fontVariantNumeric: 'tabular-nums'}}>
-            {fmtClock(s.startMin)}
-          </span>
-        </span>
-      )}
-      {s.premiereTier != null ? (
-        <PremiereFlag tier={s.premiereTier} onCycle={() => onCycleTier(s)} />
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// THREAD LAYER — one SVG over the full 1344 x lanes area, pointerEvents
-// none, aria-hidden (thread facts are duplicated as HealthChecklist text).
-// Elbow: 24px stub off the source Q&A edge, vertical run in the inter-lane
-// gap, into the target's intro edge. Red = dashed + midpoint label chip.
-// ---------------------------------------------------------------------------
-
-const THREAD_COLOR: Record<ThreadStatus, string> = {
-  ok: OK_GREEN,
-  tight: WARN_AMBER,
-  infeasible: RISK_RED,
-};
-
-function ThreadLayer({threads, left}: {threads: PrintThread[]; left: number}) {
-  const height = VENUES.length * LANE_H;
-  return (
-    <svg
-      width={BOARD_W}
-      height={height}
-      viewBox={`0 0 ${BOARD_W} ${height}`}
-      style={{...styles.threadSvg, left}}
-      aria-hidden
-      focusable="false">
-      {threads.map(t => {
-        const color = THREAD_COLOR[t.status];
-        const elbowX = t.x1 + 24;
-        const d = `M${t.x1},${t.y1} H${elbowX} V${t.y2} H${t.x2}`;
-        const midY = (t.y1 + t.y2) / 2;
-        const chipW = t.label.length * 5.6 + 12;
-        return (
-          <g key={t.id}>
-            <path
-              d={d}
-              fill="none"
-              stroke={color}
-              strokeWidth={2}
-              strokeDasharray={t.status === 'infeasible' ? '6 3' : undefined}
-            />
-            <circle cx={t.x1} cy={t.y1} r={2.5} fill={color} />
-            <circle cx={t.x2} cy={t.y2} r={2.5} fill={color} />
-            {t.status === 'infeasible' ? (
-              <g transform={`translate(${elbowX + 6}, ${midY - 8})`}>
-                <rect
-                  width={chipW}
-                  height={16}
-                  rx={8}
-                  fill="var(--color-background)"
-                  stroke={color}
-                  strokeWidth={1}
-                />
-                <text
-                  x={chipW / 2}
-                  y={11}
-                  textAnchor="middle"
-                  fontSize={10}
-                  fontFamily={MONO}
-                  fill={color}>
-                  {t.label}
-                </text>
-              </g>
-            ) : null}
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// GUEST AVAILABILITY RIBBON — 14px strip under a lane's block track.
-// Selected film: solid window segment + red hatched breaks under the
-// offending Q&A spans in this lane. No selection: every guest's window at
-// 10% opacity. Hidden < 880px (violations still counted in chips).
-// ---------------------------------------------------------------------------
-
-interface RibbonSegment {
-  fromMin: number;
-  toMin: number;
-  faint: boolean;
-  label: string;
-}
-
-function GuestAvailabilityRibbon({
-  segments,
-  breaks,
-  ariaLabel,
-}: {
-  segments: RibbonSegment[];
-  breaks: GuestBreak[];
-  ariaLabel: string;
-}) {
-  return (
-    <div style={styles.ribbon} role="img" aria-label={ariaLabel}>
-      {segments.map((seg, i) => {
-        const from = Math.max(seg.fromMin, BOARD_START_MIN);
-        const to = Math.min(seg.toMin, BOARD_END_MIN);
-        if (to <= from) return null;
-        return (
-          <span
-            key={i}
-            style={{
-              ...styles.ribbonSegment,
-              left: minToX(from),
-              width: (to - from) * PX_PER_MIN,
-              ...(seg.faint
-                ? {backgroundColor: RIBBON_FAINT, borderLeftColor: 'transparent', borderRightColor: 'transparent'}
-                : {}),
-            }}
-          />
-        );
-      })}
-      {breaks.map(b => (
-        <span
-          key={b.screeningId}
-          style={{
-            ...styles.ribbonBreak,
-            left: minToX(b.fromMin),
-            width: (b.toMin - b.fromMin) * PX_PER_MIN,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// HEALTH CHECKLIST — 36px rows in the aside; fully derived per selection.
-// Icon shape + text pair with the color so color is never the only channel.
-// ---------------------------------------------------------------------------
-
-const CHECK_META: Record<CheckState, {icon: typeof CheckIcon; color: string}> = {
-  ok: {icon: CheckIcon, color: OK_GREEN},
-  warn: {icon: TriangleAlertIcon, color: WARN_AMBER},
-  fail: {icon: XIcon, color: RISK_RED},
-};
-
-function HealthChecklist({rows}: {rows: HealthRow[]}) {
-  return (
-    <VStack gap={0}>
-      {rows.map(row => {
-        const meta = CHECK_META[row.state];
-        return (
-          <div key={row.id} style={styles.asideRow}>
-            <span style={{...styles.checkIcon, color: meta.color}}>
-              <Icon icon={meta.icon} size="sm" color="inherit" />
-            </span>
-            <Text type="supporting" size="xsm" maxLines={1}>
-              {row.text}
-            </Text>
-            {row.metric != null ? (
-              <span style={{...styles.checkMetric, color: meta.color}}>{row.metric}</span>
-            ) : null}
-          </div>
-        );
-      })}
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TRAY FILM CHIP — 36px composite row; segments omitted when undefined.
-// ---------------------------------------------------------------------------
-
-function TrayFilmChip({
-  screening,
-  selected,
-  onSelect,
-}: {
-  screening: Screening;
-  selected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const film = FILMS[screening.filmId];
-  return (
-    <button
-      type="button"
-      className="fsg-focusable fsg-chipbtn"
-      style={{...styles.trayChip, ...(selected ? styles.trayChipSelected : {})}}
-      aria-pressed={selected}
-      onClick={() => onSelect(screening.id)}>
-      <FormatGlyph format={film.format} />
-      <span style={styles.trayChipTitle}>{film.title}</span>
-      <span style={{fontSize: 11, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'}}>
-        {film.runtimeLabel}
-      </span>
-      {screening.premiereTier != null ? (
-        <svg width={10} height={10} viewBox="0 0 16 16" aria-label={TIER_LABEL[screening.premiereTier]} focusable="false">
-          <polygon points="16,0 16,16 0,0" fill={TIER_FILL[screening.premiereTier]} />
-        </svg>
-      ) : null}
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DETAIL PANEL — the 380px aside body (also rendered inside the < 1000px
-// Dialog). Everything on it is an affordance: the Q&A chip toggles the
-// buffer through update(); slot rows schedule unslotted films.
-// ---------------------------------------------------------------------------
-
-interface DetailPanelProps {
-  screening: Screening;
-  screenings: Record<string, Screening>;
-  activeDay: DayId;
-  onToggleQa: (s: Screening) => void;
-  onSlotAtTen: (s: Screening, venueId: VenueId) => void;
-}
-
-function DetailPanel({screening: s, screenings, activeDay, onToggleQa, onSlotAtTen}: DetailPanelProps) {
-  const film = FILMS[s.filmId];
-  const venue = s.venueId != null ? VENUE_BY_ID.get(s.venueId) : undefined;
-  const guest = GUESTS[s.filmId];
-  const rows = healthChecklist(screenings, s.id);
-  const day = DAYS.find(d => d.id === s.dayId);
-  return (
-    <div style={styles.asideBody}>
-      <VStack gap={1}>
-        <Heading level={2}>{film.title}</Heading>
-        <Text type="supporting" size="xsm" color="secondary">
-          {film.director} · {film.country} · {film.runtimeLabel}
-        </Text>
-      </VStack>
-      <HStack gap={1} wrap="wrap" vAlign="center">
-        <Token
-          size="sm"
-          color="default"
-          label={film.format === '35mm' ? `35mm · ${film.printId ?? ''}` : 'DCP'}
-        />
-        {s.premiereTier != null ? (
-          <Token size="sm" color="purple" label={TIER_LABEL[s.premiereTier]} />
-        ) : null}
-        <Token size="sm" color="default" label={`Intro ${s.introMin}m`} />
-        {/* Q&A chip toggles qaMin 0 ↔ 20 (30 → 0) through update(); the
-            hatched extension visibly grows/shrinks on the board. */}
-        <Token
-          size="sm"
-          color={s.qaMin > 0 ? 'blue' : 'gray'}
-          icon={<Icon icon={MegaphoneIcon} size="xsm" color="inherit" />}
-          label={`Q&A ${s.qaMin}m`}
-          onClick={() => onToggleQa(s)}
-        />
-      </HStack>
-      <Divider />
-      {s.status === 'slotted' && venue != null && day != null ? (
-        <VStack gap={0}>
-          <div style={styles.asideRow}>
-            <Icon icon={ClockIcon} size="sm" color="secondary" />
-            <Text type="supporting" size="xsm" hasTabularNumbers>
-              {day.label} · {fmtClock(s.startMin)} – {fmtClock(qaEndOf(s))} (incl. buffers)
-            </Text>
-          </div>
-          <div style={styles.asideRow}>
-            <Icon icon={UsersIcon} size="sm" color="secondary" />
-            <Text type="supporting" size="xsm" hasTabularNumbers>
-              {venue.name} · {s.rsvpCount} requests / {venue.seats} seats
-            </Text>
-          </div>
-          {guest != null ? (
-            <div style={styles.asideRow}>
-              <Icon icon={CalendarCheckIcon} size="sm" color="secondary" />
-              <Text type="supporting" size="xsm" maxLines={1}>
-                {guest.name} {guest.onSiteLabel}
-              </Text>
-            </div>
-          ) : null}
-        </VStack>
-      ) : (
-        <VStack gap={1}>
-          <Text type="supporting" size="xsm" color="secondary">
-            Unslotted — pick a venue to slot at 10:00 on {DAYS.find(d => d.id === activeDay)?.label}:
-          </Text>
-          {/* 44px heavy rows: per-venue slot actions for unslotted films. */}
-          {VENUES.map(v => (
-            <div key={v.id} style={styles.slotRow}>
-              <StackItem size="fill">
-                <Text type="label" size="sm" maxLines={1}>
-                  {v.name}
-                </Text>
-              </StackItem>
-              <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                {v.seats} seats
-              </Text>
-              <Button
-                label={`Slot ${film.title} at ${v.name} 10:00 AM`}
-                variant="secondary"
-                size="sm"
-                onClick={() => onSlotAtTen(s, v.id)}>
-                Slot at 10:00
-              </Button>
-            </div>
-          ))}
-        </VStack>
-      )}
-      <Divider />
-      <VStack gap={1}>
-        <Heading level={3}>Health checklist</Heading>
-        <HealthChecklist rows={rows} />
-        {s.id === 'SC_HOLLOW_D2B' || s.id === 'SC_HOLLOW_D2A' ? (
-          <Text type="supporting" size="xsm" color="secondary">
-            Print PT-2091 reels down at The Palace 3:22 PM; courier dock-to-dock
-            to Rooftop Deck is 3h 00m.
-          </Text>
-        ) : null}
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — the ONE state owner. update(id, patch) shallow-merges one screening
-// and is the ONLY mutation path; selection and active day are companion
-// fields on the same owner. Everything else is derived per render.
-// ---------------------------------------------------------------------------
-
-interface ScheduleState {
-  screenings: Record<string, Screening>;
-  selectedId: string | null;
-  activeDay: DayId;
-}
-
-type ScreeningPatch = Partial<
-  Pick<Screening, 'startMin' | 'venueId' | 'dayId' | 'status' | 'qaMin' | 'premiereTier'>
->;
-
-interface DragState {
-  id: string;
-  originX: number;
-  originY: number;
-  baseStartMin: number;
-  baseLaneIdx: number;
-  dMin: number; // snapped: 24px → 15min
-  dLane: number; // snapped: 140px lane boundaries
-  moved: boolean; // > 4px raw travel = drag, not click
-  overTray: boolean;
-}
-
-const TIER_CYCLE: (PremiereTier | undefined)[] = ['world', 'international', 'regional', undefined];
-
-export default function FestivalScreeningGridTemplate() {
-  const viewRootRef = useRef<HTMLDivElement | null>(null);
-  const trayRef = useRef<HTMLDivElement | null>(null);
-  const containerWidth = useElementWidth(viewRootRef);
-  // Width 0 = first pre-observer frame; viewport queries cover that frame
-  // only so wide hosts don't flash pane removal.
-  const vpNoAside = useMediaQuery('(max-width: 999px)');
-  const vpNarrowRail = useMediaQuery('(max-width: 879px)');
-  const vpCollapsedTray = useMediaQuery('(max-width: 719px)');
-  const isAsideHidden = containerWidth > 0 ? containerWidth < 1000 : vpNoAside;
-  const isRailNarrow = containerWidth > 0 ? containerWidth < 880 : vpNarrowRail;
-  const isTrayCollapsed = containerWidth > 0 ? containerWidth < 720 : vpCollapsedTray;
-  const railW = isRailNarrow ? RAIL_W_NARROW : RAIL_W;
-
-  const [schedule, setSchedule] = useState<ScheduleState>({
-    screenings: SCREENINGS_BY_ID,
-    selectedId: 'SC_SALT_D1',
-    activeDay: 'D2',
+function hopsOf(plan: Showing[]): Hop[] {
+  return plan.slice(1).map((to, i) => {
+    const from = plan[i];
+    const gap = to.start - from.end;
+    const walk = walkBetween(from.venue, to.venue);
+    return {from, to, gap, walk, isClash: gap < walk};
   });
-  const [announcement, setAnnouncement] = useState('');
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  dragRef.current = drag;
+}
 
-  // THE single mutation path.
-  const update = useCallback((id: string, patch: ScreeningPatch) => {
-    setSchedule(prev => {
-      const current = prev.screenings[id];
-      if (current == null) return prev;
-      return {
-        ...prev,
-        screenings: {...prev.screenings, [id]: {...current, ...patch}},
-      };
-    });
-  }, []);
+function planFor(stars: string[], day: number): Showing[] {
+  return SHOWINGS.filter(show => show.day === day && stars.includes(show.id)).sort((a, b) => a.start - b.start);
+}
 
-  const {screenings, selectedId, activeDay} = schedule;
-  const selected = selectedId != null ? screenings[selectedId] : undefined;
+function clashNote({from, to, gap, walk}: Hop): string {
+  if (gap < 0) return `${FILMS[to.film].title} starts ${-gap} min before ${FILMS[from.film].title} ends`;
+  return `${gap} min between them, and the walk takes ${walk}`;
+}
 
-  // Derived, never stored: threads, breaks, conflicts, checklist, counts.
-  const threads = computeThreads(screenings, activeDay);
-  const dayConflicts = new Map<DayId, Conflict[]>(
-    DAYS.map(d => [d.id, computeConflicts(screenings, d.id)]),
-  );
-  const activeConflicts = dayConflicts.get(activeDay) ?? [];
-  const totalConflicts = DAYS.reduce((n, d) => n + (dayConflicts.get(d.id)?.length ?? 0), 0);
-  const unslotted = Object.values(screenings).filter(s => s.status === 'unslotted');
-  const daySlotted = Object.values(screenings).filter(
-    s => s.status === 'slotted' && s.dayId === activeDay && s.venueId != null,
-  );
-  const activeBreaks = computeGuestBreaks(screenings, activeDay);
-
-  // Block conflict levels for the active day (print outranks guest).
-  const conflictLevelById = new Map<string, 'guest' | 'print'>();
-  for (const b of activeBreaks) conflictLevelById.set(b.screeningId, 'guest');
-  for (const t of threads) {
-    if (t.status === 'infeasible') {
-      conflictLevelById.set(t.fromId, 'print');
-      conflictLevelById.set(t.toId, 'print');
+/** The first other showing of either film that fits with everything else. */
+function wayOut(hop: Hop, stars: string[]): {drop: Showing; add: Showing} | null {
+  for (const drop of [hop.to, hop.from]) {
+    const rest = stars.filter(id => id !== drop.id);
+    for (const add of SHOWINGS) {
+      if (add.film !== drop.film || add.id === drop.id || rest.includes(add.id)) continue;
+      const clashes = hopsOf(planFor([...rest, add.id], add.day)).some(other => other.isClash && (other.from.id === add.id || other.to.id === add.id));
+      if (!clashes) return {drop, add};
     }
   }
-  const conflictCountFor = (id: string): number => {
-    let n = 0;
-    for (const c of activeConflicts) if (c.screeningId === id) n++;
-    for (const t of threads) if (t.status === 'infeasible' && t.fromId === id) n++;
-    return n;
-  };
+  return null;
+}
 
-  // Announce with post-mutation conflict math (build the would-be state).
-  const announceAfter = useCallback(
-    (id: string, patch: ScreeningPatch, verb: string) => {
-      const current = schedule.screenings[id];
-      if (current == null) return;
-      const next = {...schedule.screenings, [id]: {...current, ...patch}};
-      const total = DAYS.reduce((n, d) => n + computeConflicts(next, d.id).length, 0);
-      const film = FILMS[current.filmId];
-      const nextScreening = next[id];
-      const place =
-        nextScreening.status === 'unslotted' || nextScreening.venueId == null
-          ? 'the tray'
-          : `${VENUE_BY_ID.get(nextScreening.venueId)?.name} ${fmtClock(nextScreening.startMin)}`;
-      setAnnouncement(`${verb} ${film.title} to ${place} — conflicts: ${total}`);
-    },
-    [schedule.screenings],
-  );
+/** A pale wash of the poster's color, for films that are not starred. */
+function tintOf(ground: string): string {
+  return `light-dark(color-mix(in srgb, ${ground} 14%, #FFFFFF), color-mix(in srgb, ${ground} 42%, #1D1F22))`;
+}
 
-  const select = useCallback(
-    (id: string) => {
-      setSchedule(prev => ({...prev, selectedId: id}));
-      if (isAsideHidden) setIsDetailOpen(true);
-    },
-    [isAsideHidden],
-  );
+function toggled(list: string[], id: string): string[] {
+  return list.includes(id) ? list.filter(other => other !== id) : [...list, id];
+}
 
-  const commitMove = useCallback(
-    (id: string, startMin: number, venueId: VenueId) => {
-      const patch: ScreeningPatch = {startMin, venueId, status: 'slotted'};
-      announceAfter(id, patch, 'Moved');
-      update(id, patch);
-    },
-    [announceAfter, update],
-  );
+// ============= POSTERS =============
 
-  // --- Measured drag ------------------------------------------------------
-  const onBlockPointerDown = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>, s: Screening) => {
-      if (e.button !== 0 || s.venueId == null) return;
-      e.preventDefault();
-      setDrag({
-        id: s.id,
-        originX: e.clientX,
-        originY: e.clientY,
-        baseStartMin: s.startMin,
-        baseLaneIdx: LANE_INDEX.get(s.venueId) ?? 0,
-        dMin: 0,
-        dLane: 0,
-        moved: false,
-        overTray: false,
-      });
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (drag == null) return undefined;
-    const onMove = (e: PointerEvent) => {
-      const d = dragRef.current;
-      if (d == null) return;
-      const dxPx = e.clientX - d.originX;
-      const dyPx = e.clientY - d.originY;
-      const film = FILMS[screenings[d.id].filmId];
-      const rawMin = d.baseStartMin + Math.round(dxPx / 24) * 15;
-      const clamped = Math.min(Math.max(rawMin, BOARD_START_MIN), BOARD_END_MIN - film.runtimeMin);
-      const rawLane = d.baseLaneIdx + Math.round(dyPx / LANE_H);
-      const lane = Math.min(Math.max(rawLane, 0), VENUES.length - 1);
-      const trayRect = trayRef.current?.getBoundingClientRect();
-      const overTray = trayRect != null && e.clientY >= trayRect.top;
-      setDrag({
-        ...d,
-        dMin: clamped - d.baseStartMin,
-        dLane: lane - d.baseLaneIdx,
-        moved: d.moved || Math.abs(dxPx) > 4 || Math.abs(dyPx) > 4,
-        overTray,
-      });
-    };
-    const onUp = () => {
-      const d = dragRef.current;
-      if (d == null) return;
-      setDrag(null);
-      if (!d.moved) {
-        select(d.id);
-        return;
-      }
-      if (d.overTray) {
-        const patch: ScreeningPatch = {status: 'unslotted', venueId: undefined};
-        announceAfter(d.id, patch, 'Unslotted');
-        update(d.id, patch);
-        return;
-      }
-      const venueId = VENUES[d.baseLaneIdx + d.dLane].id;
-      commitMove(d.id, d.baseStartMin + d.dMin, venueId);
-    };
-    const onCancel = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrag(null); // Escape aborts the drag layer
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('keydown', onCancel);
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('keydown', onCancel);
-    };
-  }, [drag != null, screenings, select, update, announceAfter, commitMove]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Arrow keys ride the same constraint engine as drag (same update path).
-  const onBlockKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLDivElement>, s: Screening) => {
-      if (s.venueId == null) return;
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        select(s.id);
-        return;
-      }
-      const film = FILMS[s.filmId];
-      const laneIdx = LANE_INDEX.get(s.venueId) ?? 0;
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        const next = Math.min(
-          Math.max(s.startMin + (e.key === 'ArrowLeft' ? -15 : 15), BOARD_START_MIN),
-          BOARD_END_MIN - film.runtimeMin,
-        );
-        if (next !== s.startMin) commitMove(s.id, next, s.venueId);
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        const nextLane = Math.min(
-          Math.max(laneIdx + (e.key === 'ArrowUp' ? -1 : 1), 0),
-          VENUES.length - 1,
-        );
-        if (nextLane !== laneIdx) commitMove(s.id, s.startMin, VENUES[nextLane].id);
-      }
-    },
-    [commitMove, select],
-  );
-
-  const onCycleTier = useCallback(
-    (s: Screening) => {
-      const idx = TIER_CYCLE.indexOf(s.premiereTier);
-      const next = TIER_CYCLE[(idx + 1) % TIER_CYCLE.length];
-      update(s.id, {premiereTier: next});
-      setAnnouncement(
-        `${FILMS[s.filmId].title}: premiere tier ${next != null ? TIER_LABEL[next].toLowerCase() : 'cleared'}`,
+function posterArt(id: string, pop: string, ink: string): ReactNode {
+  switch (id) {
+    case 'salt':
+      return (
+        <>
+          <circle cx="86" cy="30" r="17" fill={pop} />
+          <path d="M-4 92 34 38 58 66 78 46 126 92Z" fill={ink} />
+          <path d="M52 92 60 72 66 72 86 92Z" fill="#7E2410" />
+        </>
       );
-    },
-    [update],
+    case 'lamp':
+      return (
+        <>
+          <path d="M60 28 -6 100H126Z" fill={pop} opacity="0.28" />
+          <rect x="57" y="34" width="6" height="66" fill={ink} />
+          <path d="M48 34 52 14H68L72 34Z" fill={pop} />
+          <path d="M50 14H70L60 6Z" fill={ink} />
+        </>
+      );
+    case 'heron':
+      return (
+        <>
+          <circle cx="82" cy="34" r="22" fill={pop} />
+          <path d="M20 20 44 24C54 26 48 42 52 50 58 60 82 56 92 66 76 72 52 72 44 58 38 48 46 34 40 30Z" fill={ink} />
+          <path d="M60 66V94M70 67V94" stroke={ink} strokeWidth="2.4" />
+          <path d="M0 84H120" stroke={ink} strokeWidth="1.6" opacity="0.5" />
+        </>
+      );
+    case 'ninth':
+      return (
+        <>
+          <rect x="28" y="8" width="64" height="90" fill={ink} opacity="0.16" />
+          {Array.from({length: 20}, (_, i) => (
+            <rect key={i} x={35 + (i % 4) * 14} y={15 + Math.floor(i / 4) * 16} width="8" height="10" fill={i === 6 ? pop : ink} opacity={i === 6 ? 1 : 0.55} />
+          ))}
+        </>
+      );
+    case 'bread':
+      return (
+        <>
+          <path d="M66 4 42 44H58L46 80 84 34H66L78 4Z" fill={pop} />
+          <ellipse cx="60" cy="76" rx="38" ry="15" fill={ink} />
+          <path d="M40 72 48 82M55 69 63 81M70 70 78 80" stroke="#F0B429" strokeWidth="3" strokeLinecap="round" />
+        </>
+      );
+    case 'glass':
+      return (
+        <>
+          <path d="M60 8 104 92H16Z" fill={pop} />
+          <path d="M60 8 74 92H16Z" fill={ink} />
+          <path d="M60 8 50 60 74 92 104 92Z" fill="#8FC4EE" />
+          <rect x="24" y="78" width="13" height="10" fill="#17395E" />
+        </>
+      );
+    case 'motel':
+      return (
+        <>
+          <path d="M22 26H82L98 42 82 58H22Z" fill={pop} />
+          {[34, 47, 60].map(x => (
+            <circle key={x} cx={x} cy={42 + (x - 47) / 5} r="4" fill="#B31857" />
+          ))}
+          <rect x="48" y="58" width="6" height="40" fill={ink} />
+          <circle cx="102" cy="18" r="3" fill={ink} />
+          <circle cx="14" cy="14" r="2.4" fill={ink} />
+        </>
+      );
+    case 'swim':
+      return (
+        <>
+          <circle cx="60" cy="40" r="15" fill={pop} />
+          <path d="M0 48Q15 40 30 48T60 48 90 48 120 48V92H0Z" fill="#07607B" />
+          <path d="M0 64Q15 56 30 64T60 64 90 64 120 64" stroke={ink} strokeWidth="3" fill="none" />
+          <path d="M0 80Q15 72 30 80T60 80 90 80 120 80" stroke={ink} strokeWidth="3" fill="none" opacity="0.6" />
+        </>
+      );
+    case 'moth':
+      return (
+        <>
+          <circle cx="60" cy="42" r="34" fill={pop} opacity="0.25" />
+          <path d="M60 38C44 10 14 18 20 42 24 56 48 56 60 48 72 56 96 56 100 42 106 18 76 10 60 38Z" fill={pop} />
+          <path d="M60 48C46 56 38 74 50 78 58 80 60 64 60 58 60 64 62 80 70 78 82 74 74 56 60 48Z" fill={ink} />
+          <circle cx="38" cy="36" r="6" fill="#3A3F47" />
+          <circle cx="82" cy="36" r="6" fill="#3A3F47" />
+        </>
+      );
+    case 'radio':
+      return (
+        <>
+          {[14, 26, 38, 50].map(r => (
+            <circle key={r} cx="60" cy="46" r={r} fill="none" stroke={ink} strokeWidth="4" opacity={1.1 - r / 60} />
+          ))}
+          <path d="M60 58C36 42 44 26 53 28 58 29 60 34 60 36 60 34 62 29 67 28 76 26 84 42 60 58Z" fill={pop} />
+        </>
+      );
+    case 'ten':
+      return (
+        <>
+          {Array.from({length: 10}, (_, i) => (
+            <circle key={i} cx={20 + (i % 5) * 20} cy={32 + Math.floor(i / 5) * 26} r={i === 7 ? 11 : 7} fill={i === 7 ? pop : ink} />
+          ))}
+        </>
+      );
+    default:
+      return (
+        <>
+          <path d="M20 18 48 10 76 20 102 12V74L76 82 48 72 20 80Z" fill={ink} />
+          <path d="M48 10V72M76 20V82" stroke="#1E7A3C" strokeWidth="2" />
+          <path d="M28 60C38 34 54 62 62 42S88 30 96 26" fill="none" stroke={pop} strokeWidth="6" strokeDasharray="9 6" />
+        </>
+      );
+  }
+}
+
+function Poster({film}: {film: string}) {
+  const {ground, pop, ink} = FILMS[film];
+  return (
+    <svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice" {...stylex.props(s.art)} aria-hidden>
+      <rect x="-10" y="-10" width="140" height="110" fill={ground} />
+      {posterArt(film, pop, ink)}
+    </svg>
   );
+}
 
-  const onToggleQa = useCallback(
-    (s: Screening) => {
-      const nextQa: 0 | 20 = s.qaMin === 0 ? 20 : 0;
-      const patch: ScreeningPatch = {qaMin: nextQa};
-      announceAfter(s.id, patch, nextQa === 0 ? 'Removed Q&A on' : 'Added 20m Q&A to');
-      update(s.id, patch);
-    },
-    [announceAfter, update],
-  );
+// ============= PAGE =============
 
-  const onSlotAtTen = useCallback(
-    (s: Screening, venueId: VenueId) => {
-      const patch: ScreeningPatch = {
-        status: 'slotted',
-        venueId,
-        dayId: activeDay,
-        startMin: BOARD_START_MIN,
-      };
-      announceAfter(s.id, patch, 'Slotted');
-      update(s.id, patch);
-    },
-    [activeDay, announceAfter, update],
-  );
+export default function FestivalScreeningGrid() {
+  const [day, setDay] = useState(1);
+  const [stars, setStars] = useState(START_STARS);
+  const [film, setFilm] = useState('salt');
+  const [isFilmOpen, setIsFilmOpen] = useState(false);
+  const [venue, setVenue] = useState<VenueId | null>(null);
+  const [view, setView] = useState('films');
+  const [copied, setCopied] = useState('');
 
-  // Ribbon inputs: the selected film's guest window on the active day (all
-  // guests faint when nothing is selected); breaks only for the selected
-  // film, placed in the offending lane.
-  const selectedGuest = selected != null ? GUESTS[selected.filmId] : undefined;
-  const selectedWindow = selectedGuest?.windows[activeDay];
-  const ribbonSegments: RibbonSegment[] =
-    selected != null
-      ? selectedWindow != null && selectedGuest != null
-        ? [
-            {
-              fromMin: selectedWindow.arriveMin,
-              toMin: selectedWindow.departMin,
-              faint: false,
-              label: `${selectedGuest.name} ${selectedWindow.label}`,
-            },
-          ]
-        : []
-      : Object.values(GUESTS)
-          .map(g => {
-            const w = g.windows[activeDay];
-            return w != null
-              ? {fromMin: w.arriveMin, toMin: w.departMin, faint: true, label: `${g.name} ${w.label}`}
-              : null;
-          })
-          .filter((x): x is RibbonSegment => x != null);
-  const ribbonBreaks =
-    selected != null ? activeBreaks.filter(b => b.filmId === selected.filmId) : [];
+  const isNarrow = useMediaQuery('(max-width: 1179px)');
+  const isPhone = useMediaQuery('(max-width: 720px)');
 
-  const dayLabel = DAYS.find(d => d.id === activeDay);
-  const footerLine = `Day ${dayLabel?.num} — ${daySlotted.length} screenings · ${activeConflicts.length} conflict${
-    activeConflicts.length === 1 ? '' : 's'
-  }`;
+  const plan = planFor(stars, day);
+  const hops = hopsOf(plan);
+  const clashing = new Set(hops.filter(hop => hop.isClash).flatMap(hop => [hop.from.id, hop.to.id]));
 
-  const detail =
-    selected != null ? (
-      <DetailPanel
-        screening={selected}
-        screenings={screenings}
-        activeDay={activeDay}
-        onToggleQa={onToggleQa}
-        onSlotAtTen={onSlotAtTen}
-      />
-    ) : (
-      <div style={styles.asideBody}>
-        <Text type="supporting" size="sm" color="secondary">
-          Select a screening block or tray chip to inspect its constraints.
-        </Text>
-      </div>
-    );
+  const star = (id: string) => setStars(list => toggled(list, id));
+  const open = (id: string) => {
+    setFilm(id);
+    setIsFilmOpen(true);
+  };
+  const swap = (drop: string, add: string) => setStars(list => [...list.filter(id => id !== drop), add]);
 
-  const trayChips = unslotted.map(s => (
-    <TrayFilmChip key={s.id} screening={s} selected={s.id === selectedId} onSelect={select} />
-  ));
+  const planText = DAYS.flatMap(({long}, index) => {
+    const list = planFor(stars, index);
+    return list.length ? [long, ...list.map(show => `  ${clockLong(show.start)}  ${FILMS[show.film].title}, ${venueOf(show.venue).name}`)] : [];
+  }).join('\n');
 
-  const legend = (
-    <div style={styles.legend} aria-label="Print-thread legend">
-      <span style={styles.legendChip}>
-        <span style={{...styles.legendSwatch, backgroundColor: OK_GREEN}} />
-        print ok
-      </span>
-      <span style={styles.legendChip}>
-        <span style={{...styles.legendSwatch, backgroundColor: WARN_AMBER}} />
-        tight &lt;30m margin
-      </span>
-      <span style={styles.legendChip}>
-        <span style={{...styles.legendSwatch, backgroundColor: RISK_RED}} />
-        infeasible
-      </span>
-    </div>
-  );
+  const filmPane = <FilmPane film={film} stars={stars} day={day} onStar={star} onDay={setDay} onClose={isNarrow ? () => setIsFilmOpen(false) : undefined} />;
+  const planPane = <PlanPane day={day} plan={plan} hops={hops} stars={stars} onOpen={open} onStar={star} onSwap={swap} />;
+  const mapPane = <TownMap plan={plan} hops={hops} venue={venue} onVenue={id => setVenue(venue === id ? null : id)} />;
 
   return (
-    <div style={styles.root}>
-      <style>{GRID_CSS}</style>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
-        content={
-          <LayoutContent padding={0}>
-            <div ref={viewRootRef} style={styles.viewRoot}>
-              {/* 46px header bar — TL mark/wordmark, TR conflicts + Publish */}
-              <header style={styles.headerBar}>
-                <div style={styles.wordmarkWrap}>
-                  <MarqueeMark />
-                  <span style={styles.wordmark}>
-                    <Text type="label" size="base">
-                      Marquee Row
-                    </Text>
-                  </span>
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                    Edition 14 · Jun 11–14
-                  </Text>
-                </div>
-                <span style={styles.srOnly} aria-live="polite">
-                  {announcement}
-                </span>
-                <StackItem size="fill">
-                  <span />
-                </StackItem>
-                <Token
-                  size="sm"
-                  color={totalConflicts > 0 ? 'red' : 'green'}
-                  icon={<Icon icon={CircleAlertIcon} size="xsm" color="inherit" />}
-                  label={`${totalConflicts} conflict${totalConflicts === 1 ? '' : 's'}`}
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <svg viewBox="0 0 36 36" {...stylex.props(s.mark)} aria-hidden>
+                  <circle cx="18" cy="18" r="18" fill="var(--sea)" />
+                  <path d="M4.5 21q4.5-4 9 0t9 0 9 0" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+                  <path d="M8 27q3.4-3 6.7 0t6.7 0 6.6 0" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" opacity="0.6" />
+                  <circle cx="18" cy="11.5" r="4" fill="#FFC56B" />
+                </svg>
+                <h1 {...stylex.props(s.h1)}>Low Tide Film Festival</h1>
+              </div>
+              <div {...stylex.props(s.days)} role="tablist" aria-label="Day">
+                {DAYS.map(({short, date, long}, index) => {
+                  const count = planFor(stars, index).length;
+                  return (
+                    <button
+                      key={short}
+                      type="button"
+                      role="tab"
+                      aria-selected={index === day}
+                      aria-label={`${long}, ${count} starred`}
+                      onClick={() => setDay(index)}
+                      {...stylex.props(s.day, index === day && s.dayOn)}>
+                      <span {...stylex.props(s.dayName)}>
+                        {short} {date}
+                      </span>
+                      <span {...stylex.props(s.dayStars, index === day && s.dayStarsOn)}>
+                        {count > 0 && <StarGlyph isOn />}
+                        {count > 0 ? count : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {!isPhone && (
+                <Button
+                  label={copied === planText ? 'Copied' : 'Copy my plan'}
+                  variant="primary"
+                  isDisabled={stars.length === 0}
+                  icon={<Icon icon={copied === planText ? CheckIcon : CopyIcon} size="sm" />}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(planText).catch(() => undefined);
+                    setCopied(planText);
+                  }}
                 />
-                <Tooltip
-                  content={
-                    totalConflicts > 0
-                      ? `Resolve ${totalConflicts} conflict${totalConflicts === 1 ? '' : 's'} (print transit, guest windows, capacity) to publish`
-                      : 'Schedule is clean — publish to the box office'
-                  }>
-                  <span>
-                    <Button
-                      label="Publish schedule"
-                      variant="primary"
-                      size="sm"
-                      isDisabled={totalConflicts > 0}
-                      icon={<Icon icon={CalendarCheckIcon} size="sm" />}
-                      onClick={() => setAnnouncement('Schedule published to the box office')}
-                    />
-                  </span>
-                </Tooltip>
-              </header>
-              {/* 40px day-tab row */}
-              <div style={styles.tabRow}>
-                <TabList
-                  value={activeDay}
-                  onChange={value =>
-                    setSchedule(prev => ({...prev, activeDay: value as DayId}))
-                  }
-                  size="sm"
-                  aria-label="Festival days">
-                  {DAYS.map(d => {
-                    const count = dayConflicts.get(d.id)?.length ?? 0;
-                    return (
-                      <Tab
-                        key={d.id}
-                        value={d.id}
-                        label={d.label}
-                        // Chip omitted at 0 — D4 proves the omission path.
-                        endContent={
-                          count > 0 ? (
-                            <span style={styles.dayChip}>
-                              {count}
-                              <span style={styles.srOnly}>{` conflict${count === 1 ? '' : 's'}`}</span>
-                            </span>
-                          ) : undefined
-                        }
-                      />
-                    );
-                  })}
-                </TabList>
-              </div>
-              {/* main row: board + aside */}
-              <div style={styles.mainRow}>
-                <div style={styles.boardCol}>
-                  <div style={styles.boardScroll}>
-                    <div style={{...styles.boardInner, width: railW + BOARD_W}}>
-                      <div style={styles.rulerRow}>
-                        <div style={{...styles.rulerCorner, width: railW}} />
-                        <TimeRuler />
-                      </div>
-                      <div style={{position: 'relative'}}>
-                        {VENUES.map(venue => {
-                          const laneScreenings = daySlotted.filter(s => s.venueId === venue.id);
-                          return (
-                            <div key={venue.id} style={styles.laneRow}>
-                              <div style={{...styles.laneLabel, width: railW}}>
-                                <Text type="label" size="sm" maxLines={1}>
-                                  {isRailNarrow ? venue.code : venue.name}
-                                </Text>
-                                {!isRailNarrow ? (
-                                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                                    {venue.seats} seats
-                                  </Text>
-                                ) : null}
-                              </div>
-                              <div style={styles.laneTrack}>
-                                {laneScreenings.length === 0 ? (
-                                  <span style={styles.emptyLaneHint}>
-                                    <Icon icon={ListIcon} size="xsm" color="inherit" />
-                                    <Text type="supporting" size="xsm" color="inherit">
-                                      No screenings — drag from the tray
-                                    </Text>
-                                  </span>
-                                ) : null}
-                                {laneScreenings.map(s => {
-                                  const isDragging = drag?.id === s.id;
-                                  const dragStyle: CSSProperties | undefined =
-                                    isDragging && drag != null
-                                      ? {
-                                          transform: `translate(${drag.dMin * PX_PER_MIN}px, ${
-                                            drag.dLane * LANE_H
-                                          }px)`,
-                                          zIndex: 7,
-                                          cursor: 'grabbing',
-                                          opacity: drag.overTray ? 0.55 : 0.95,
-                                          boxShadow:
-                                            '0 0 0 2px var(--color-accent), 0 8px 24px rgba(0, 0, 0, 0.28)',
-                                        }
-                                      : undefined;
-                                  return (
-                                    <ScreeningBlock
-                                      key={s.id}
-                                      screening={s}
-                                      selected={s.id === selectedId}
-                                      conflictLevel={conflictLevelById.get(s.id) ?? 'none'}
-                                      conflictCount={conflictCountFor(s.id)}
-                                      dragStyle={dragStyle}
-                                      onPointerDown={onBlockPointerDown}
-                                      onKeyDown={onBlockKeyDown}
-                                      onCycleTier={onCycleTier}
-                                    />
-                                  );
-                                })}
-                                {/* Ribbon hides < 880px; violations still
-                                    counted in every conflict chip. */}
-                                {!isRailNarrow ? (
-                                  <GuestAvailabilityRibbon
-                                    segments={ribbonSegments}
-                                    breaks={ribbonBreaks.filter(b => b.venueId === venue.id)}
-                                    ariaLabel={
-                                      selected != null
-                                        ? selectedWindow != null && selectedGuest != null
-                                          ? `${selectedGuest.name} ${selectedWindow.label}`
-                                          : `No guest window for ${FILMS[selected.filmId].title} on ${dayLabel?.label}`
-                                        : 'All guest on-site windows'
-                                    }
-                                  />
-                                ) : null}
-                              </div>
-                            </div>
-                          );
-                        })}
-                        <ThreadLayer threads={threads} left={railW} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                {!isAsideHidden ? (
-                  <aside style={styles.aside} aria-label="Film detail">
-                    {detail}
-                    <div style={styles.asideFooter}>
-                      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                        {footerLine}
-                      </Text>
-                    </div>
-                  </aside>
-                ) : null}
-              </div>
-              {/* tray — BL count label, BR thread legend */}
-              {isTrayCollapsed ? (
-                <div ref={trayRef} style={styles.trayCollapsed}>
-                  <Popover
-                    content={
-                      <div style={styles.popList}>
-                        {trayChips}
-                      </div>
-                    }
-                    label="Unslotted films">
-                    <Button
-                      label={`${unslotted.length} unslotted — open list`}
-                      variant="ghost"
-                      size="sm"
-                      icon={<Icon icon={ListIcon} size="sm" />}
-                    />
-                  </Popover>
-                  {legend}
-                </div>
-              ) : (
-                <div
-                  ref={trayRef}
-                  style={{
-                    ...styles.tray,
-                    ...(drag?.overTray ? styles.trayDropActive : {}),
-                  }}>
-                  <Text type="label" size="sm" hasTabularNumbers>
-                    Unslotted — {unslotted.length} films
-                  </Text>
-                  <div style={styles.trayChips}>{trayChips}</div>
-                  {legend}
-                </div>
               )}
             </div>
-            {/* < 1000px: detail rides a right-pinned Dialog instead of the
-                aside; DS owns Escape, focus trap, and focus restore. */}
-            {isAsideHidden && selected != null ? (
-              <Dialog
-                isOpen={isDetailOpen}
-                onOpenChange={setIsDetailOpen}
-                purpose="info"
-                width={ASIDE_W}
-                maxHeight="86vh"
-                position={{top: HEADER_H + TABROW_H, end: GUTTER}}>
-                <Layout
-                  header={
-                    <DialogHeader
-                      title={FILMS[selected.filmId].title}
-                      subtitle={footerLine}
-                      onOpenChange={setIsDetailOpen}
-                    />
-                  }
-                  content={<LayoutContent padding={0}>{detail}</LayoutContent>}
-                />
-              </Dialog>
-            ) : null}
+          </LayoutHeader>
+        }
+        end={
+          isNarrow ? undefined : (
+            <LayoutPanel width={336} hasDivider padding={0} label="Film">
+              {filmPane}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0}>
+            {isPhone ? (
+              <div {...stylex.props(s.phone)}>
+                <SegmentedControl label="View" layout="fill" value={view} onChange={setView}>
+                  <SegmentedControlItem value="films" label="Films" />
+                  <SegmentedControlItem value="plan" label="My plan" icon={clashing.size ? <Icon icon={TriangleAlertIcon} size="sm" /> : undefined} />
+                  <SegmentedControlItem value="map" label="Map" />
+                </SegmentedControl>
+                {view === 'films' && <TimeList day={day} stars={stars} clashing={clashing} onOpen={open} onStar={star} />}
+                {view === 'plan' && planPane}
+                {view === 'map' && mapPane}
+              </div>
+            ) : (
+              <div {...stylex.props(s.main)}>
+                <Grid day={day} stars={stars} hops={hops} clashing={clashing} film={film} venue={venue} onOpen={open} onStar={star} />
+                <div {...stylex.props(s.lower)}>
+                  {planPane}
+                  {mapPane}
+                </div>
+              </div>
+            )}
           </LayoutContent>
         }
       />
+      {isPhone ? (
+        <BottomSheet label={FILMS[film].title} isOpen={isFilmOpen} onOpenChange={setIsFilmOpen} padding={0} height="tall">
+          {filmPane}
+        </BottomSheet>
+      ) : (
+        isNarrow && (
+          <Drawer label={FILMS[film].title} isOpen={isFilmOpen} onOpenChange={setIsFilmOpen} width={360} padding={0}>
+            {filmPane}
+          </Drawer>
+        )
+      )}
     </div>
   );
 }
 
+function StarGlyph({isOn}: {isOn: boolean}) {
+  return (
+    <svg viewBox="0 0 20 20" {...stylex.props(s.star, isOn && s.starOn)} aria-hidden>
+      <path d="M10 2.2l2.4 5 5.4.7-4 3.8 1 5.4L10 14.5l-4.8 2.6 1-5.4-4-3.8 5.4-.7z" />
+    </svg>
+  );
+}
 
+// ============= GRID =============
 
+function across(minutes: number): number {
+  return ((minutes - OPEN) / (CLOSE - OPEN)) * 100;
+}
+
+const ROW = 82;
+
+interface GridProps {
+  day: number;
+  stars: string[];
+  hops: Hop[];
+  clashing: Set<string>;
+  film: string;
+  venue: VenueId | null;
+  onOpen: (film: string) => void;
+  onStar: (id: string) => void;
+}
+
+function Grid({day, stars, hops, clashing, film, venue, onOpen, onStar}: GridProps) {
+  const hours = Array.from({length: 14}, (_, i) => 11 + i);
+  const rowOf = (id: VenueId) => VENUES.findIndex(other => other.id === id) * ROW + ROW / 2;
+  return (
+    <section {...stylex.props(s.gridScroll)} aria-label={`Films on ${DAYS[day].long}`}>
+      <div {...stylex.props(s.grid)}>
+        <div {...stylex.props(s.names)}>
+          {VENUES.map(({id, name, seats}, index) => (
+            <div key={id} {...stylex.props(s.name, venue === id && s.nameOn)}>
+              <span {...stylex.props(s.venueNumber, venue === id && s.venueNumberOn)}>{index + 1}</span>
+              <span {...stylex.props(s.nameText)}>
+                <span {...stylex.props(s.strong)}>{name}</span>
+                <span {...stylex.props(s.quiet)}>{seats} seats</span>
+              </span>
+            </div>
+          ))}
+        </div>
+        <div {...stylex.props(s.time)}>
+          <div {...stylex.props(s.ruler)}>
+            {hours.map(hour => (
+              <span key={hour} {...stylex.props(s.hour, s.left(across(hour * 60)))}>
+                {hour === 12 ? 'Noon' : hour === 24 ? '12' : hour % 12}
+              </span>
+            ))}
+          </div>
+          <div {...stylex.props(s.field)}>
+            {hours.map(hour => (
+              <span key={hour} {...stylex.props(s.hourLine, s.left(across(hour * 60)))} />
+            ))}
+            {VENUES.map(({id}, index) => (
+              <span key={id} {...stylex.props(s.lane, venue === id && s.laneOn, s.top(index * ROW))} />
+            ))}
+            <svg viewBox={`0 0 100 ${ROW * VENUES.length}`} preserveAspectRatio="none" {...stylex.props(s.route)} aria-hidden>
+              {hops.filter(hop => hop.gap >= 0).map(({from, to, isClash}) => {
+                const [x1, y1, x2, y2] = [across(from.end) - 0.4, rowOf(from.venue), across(to.start) + 0.4, rowOf(to.venue)];
+                const bend = Math.max(2, Math.abs(x2 - x1) / 2);
+                return (
+                  <path
+                    key={to.id}
+                    d={`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`}
+                    vectorEffect="non-scaling-stroke"
+                    {...stylex.props(s.routeLine, isClash && s.routeClash)}
+                  />
+                );
+              })}
+            </svg>
+            {hops
+              .filter(hop => hop.isClash)
+              .map(({from, to, gap, walk}) => (
+                <span key={to.id} {...stylex.props(s.overlap, s.left(across((from.end + to.start) / 2)), s.top((rowOf(from.venue) + rowOf(to.venue)) / 2))}>
+                  {gap < 0 ? `${-gap} min overlap` : `${walk - gap} min late`}
+                </span>
+              ))}
+            {SHOWINGS.filter(show => show.day === day).map(show => {
+              const {title, ground, ink, pop} = FILMS[show.film];
+              const isStarred = stars.includes(show.id);
+              return (
+                <div
+                  key={show.id}
+                  {...stylex.props(
+                    s.block,
+                    s.place(across(show.start), across(show.end) - across(show.start), VENUES.findIndex(other => other.id === show.venue) * ROW + 5),
+                    isStarred ? s.blockStarred(ground, ink) : s.blockPlain(tintOf(show.film === 'ten' ? pop : ground)),
+                    film === show.film && s.blockChosen,
+                    clashing.has(show.id) && s.blockClash,
+                  )}>
+                  <button type="button" onClick={() => onOpen(show.film)} {...stylex.props(s.blockButton)}>
+                    <span {...stylex.props(s.blockTitle)}>{title}</span>
+                    <span {...stylex.props(s.blockTime)}>{clockOf(show.start)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isStarred}
+                    aria-label={`${isStarred ? 'Unstar' : 'Star'} ${title} at ${clockLong(show.start)}`}
+                    onClick={() => onStar(show.id)}
+                    {...stylex.props(s.blockStar)}>
+                    <StarGlyph isOn={isStarred} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+interface TimeListProps {
+  day: number;
+  stars: string[];
+  clashing: Set<string>;
+  onOpen: (film: string) => void;
+  onStar: (id: string) => void;
+}
+
+function TimeList({day, stars, clashing, onOpen, onStar}: TimeListProps) {
+  const list = SHOWINGS.filter(show => show.day === day).sort((a, b) => a.start - b.start);
+  return (
+    <ul {...stylex.props(s.list)}>
+      {list.map(show => {
+        const isStarred = stars.includes(show.id);
+        return (
+          <li key={show.id} {...stylex.props(s.listRow, isStarred && s.listRowOn, clashing.has(show.id) && s.listRowClash)}>
+            <button type="button" onClick={() => onOpen(show.film)} {...stylex.props(s.listButton)}>
+              <span {...stylex.props(s.listTime)}>{clockLong(show.start)}</span>
+              <span {...stylex.props(s.listArt)}>
+                <Poster film={show.film} />
+              </span>
+              <span {...stylex.props(s.nameText)}>
+                <span {...stylex.props(s.strong)}>{FILMS[show.film].title}</span>
+                <span {...stylex.props(s.quiet)}>
+                  {venueOf(show.venue).name}, {FILMS[show.film].minutes} min
+                </span>
+              </span>
+            </button>
+            <IconButton
+              label={`${isStarred ? 'Unstar' : 'Star'} ${FILMS[show.film].title}`}
+              variant="ghost"
+              icon={<StarGlyph isOn={isStarred} />}
+              onClick={() => onStar(show.id)}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ============= PLAN =============
+
+interface PlanPaneProps {
+  day: number;
+  plan: Showing[];
+  hops: Hop[];
+  stars: string[];
+  onOpen: (film: string) => void;
+  onStar: (id: string) => void;
+  onSwap: (drop: string, add: string) => void;
+}
+
+function PlanPane({day, plan, hops, stars, onOpen, onStar, onSwap}: PlanPaneProps) {
+  const clashes = hops.filter(hop => hop.isClash).length;
+  return (
+    <section {...stylex.props(s.plan)} aria-label="My plan">
+      <h2 {...stylex.props(s.h2)}>
+        My {DAYS[day].long.split(' ')[0]}
+        {plan.length > 0 && (
+          <span {...stylex.props(s.h2Note, clashes > 0 && s.bad)}>
+            {clashes > 0 ? `${clashes} ${clashes === 1 ? 'clash' : 'clashes'}` : 'It all fits'}
+          </span>
+        )}
+      </h2>
+      {plan.length === 0 && <EmptyState title="Nothing starred yet" description="Star a film and it shows up here, with the walk between screens." icon={<Icon icon={StarIcon} size="lg" />} isCompact />}
+      <ol {...stylex.props(s.planList)}>
+        {plan.map((show, index) => {
+          const hop = index > 0 ? hops[index - 1] : null;
+          const way = hop?.isClash ? wayOut(hop, stars) : null;
+          return (
+            <li key={show.id} {...stylex.props(s.planItem)}>
+              {hop && !hop.isClash && (
+                <p {...stylex.props(s.hop)}>
+                  <Icon icon={FootprintsIcon} size="xsm" />
+                  {hop.walk === 0 ? 'Same screen' : `${hop.walk} min walk`}, {hop.gap - hop.walk} min to spare
+                </p>
+              )}
+              {hop?.isClash && (
+                <div {...stylex.props(s.clash)}>
+                  <p {...stylex.props(s.clashText)}>
+                    <Icon icon={TriangleAlertIcon} size="sm" />
+                    {clashNote(hop)}
+                  </p>
+                  {way && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={`See ${FILMS[way.add.film].title} on ${DAYS[way.add.day].short} at ${clockLong(way.add.start)}`}
+                      onClick={() => onSwap(way.drop.id, way.add.id)}
+                    />
+                  )}
+                </div>
+              )}
+              <div {...stylex.props(s.planRow)}>
+                <span {...stylex.props(s.planTime)}>{clockLong(show.start)}</span>
+                <button type="button" onClick={() => onOpen(show.film)} {...stylex.props(s.planFilm)}>
+                  <span {...stylex.props(s.planArt)}>
+                    <Poster film={show.film} />
+                  </span>
+                  <span {...stylex.props(s.nameText)}>
+                    <span {...stylex.props(s.strong)}>{FILMS[show.film].title}</span>
+                    <span {...stylex.props(s.quiet)}>{venueOf(show.venue).name}</span>
+                  </span>
+                </button>
+                <IconButton label={`Take ${FILMS[show.film].title} off my plan`} size="sm" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => onStar(show.id)} />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+// ============= MAP =============
+
+interface TownMapProps {
+  plan: Showing[];
+  hops: Hop[];
+  venue: VenueId | null;
+  onVenue: (id: VenueId) => void;
+}
+
+function TownMap({plan, hops, venue, onVenue}: TownMapProps) {
+  const steps = hops.reduce((sum, hop) => sum + hop.walk, 0);
+  return (
+    <section {...stylex.props(s.map)} aria-label="Map">
+      <svg viewBox="0 -44 500 340" preserveAspectRatio="xMidYMid slice" {...stylex.props(s.mapArt)} role="group" aria-label="Town map">
+        <rect y="-44" width="500" height="340" fill="var(--water)" />
+        <path d="M0-44H500V176C470 186 452 158 424 160 392 162 380 126 346 126 306 126 300 146 262 146 226 146 214 132 180 136 130 142 96 176 58 168 34 164 20 176 0 172Z" fill="var(--sand)" />
+        <path d="M0-44H500V160C470 170 456 142 426 144 394 146 384 110 348 110 304 110 298 130 262 130 224 130 212 116 178 120 128 126 96 160 58 152 34 148 20 160 0 156Z" fill="var(--land)" />
+        <g stroke="var(--street)" strokeWidth="7" fill="none" strokeLinecap="round">
+          <path d="M-10 84C90 92 150 88 226 104S380 92 510 112" />
+          <path d="M122-50V92M226-50V104M330-50V98M414-50V120M60-50 40 88" strokeWidth="4.5" />
+          <path d="M-10 30H510" strokeWidth="4.5" />
+        </g>
+        <path d="M348 30h42v36h-42zM140 4h64v18h-64zM420 40h60v44h-60z" fill="var(--park)" />
+        <path d="M184 128 168 236H182L198 128Z" fill="var(--street)" />
+        <path d="M150 232h52v20h-52z" fill="var(--street)" />
+        <g fill="none" stroke="var(--wave)" strokeWidth="2.4" strokeLinecap="round">
+          <path d="M256 196q8-6 16 0t16 0M340 240q8-6 16 0t16 0M60 226q8-6 16 0t16 0M430 210q8-6 16 0t16 0M262 262q8-6 16 0t16 0" />
+        </g>
+        {hops.map(({from, to, isClash}) => {
+          const [a, b] = [venueOf(from.venue), venueOf(to.venue)];
+          const lift = Math.hypot(a.x - b.x, a.y - b.y) / 5;
+          return <path key={to.id} d={`M${a.x} ${a.y}Q${(a.x + b.x) / 2 + lift / 2} ${(a.y + b.y) / 2 + lift} ${b.x} ${b.y}`} {...stylex.props(s.mapRoute, isClash && s.mapRouteClash)} />;
+        })}
+        {VENUES.map(({id, name, x, y}, index) => {
+          const isUsed = plan.some(show => show.venue === id);
+          return (
+            <g
+              key={id}
+              role="button"
+              tabIndex={0}
+              aria-pressed={venue === id}
+              aria-label={name}
+              onClick={() => onVenue(id)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onVenue(id);
+                }
+              }}
+              {...stylex.props(s.pin)}>
+              <circle cx={x} cy={y} r={venue === id ? 17 : 14} {...stylex.props(s.pinDot, isUsed && s.pinDotOn)} />
+              <text x={x} y={y + 5} textAnchor="middle" {...stylex.props(s.pinNumber, isUsed && s.pinNumberOn)}>
+                {index + 1}
+              </text>
+              <text x={x} y={id === 'pier' ? y + 32 : y - 22} textAnchor="middle" {...stylex.props(s.pinName)}>
+                {name}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <p {...stylex.props(s.mapNote)}>{steps > 0 ? `${steps} min of walking` : 'No walking yet'}</p>
+    </section>
+  );
+}
+
+// ============= FILM =============
+
+interface FilmPaneProps {
+  film: string;
+  stars: string[];
+  day: number;
+  onStar: (id: string) => void;
+  onDay: (day: number) => void;
+  /** Set when the film is in a drawer or sheet. */
+  onClose?: () => void;
+}
+
+function FilmPane({film, stars, day, onStar, onDay, onClose}: FilmPaneProps) {
+  const {title, by, from, minutes, about} = FILMS[film];
+  return (
+    <article {...stylex.props(s.film)}>
+      <div {...stylex.props(s.filmArt)}>
+        <Poster film={film} />
+        {onClose && (
+          <button type="button" aria-label="Close" onClick={onClose} {...stylex.props(s.close)}>
+            <Icon icon={XIcon} size="sm" />
+          </button>
+        )}
+      </div>
+      <div {...stylex.props(s.filmText)}>
+        <h2 {...stylex.props(s.filmTitle)}>{title}</h2>
+        <p {...stylex.props(s.filmBy)}>
+          {by}
+          <br />
+          {from}, {minutes} minutes
+        </p>
+        <p {...stylex.props(s.about)}>{about}</p>
+        <h3 {...stylex.props(s.h2, s.showingsHead)}>Showings</h3>
+        <ul {...stylex.props(s.showings)}>
+          {SHOWINGS.filter(show => show.film === film).map(show => {
+            const isStarred = stars.includes(show.id);
+            const others = isStarred ? stars : [...stars, show.id];
+            const clash = hopsOf(planFor(others, show.day)).find(hop => hop.isClash && (hop.from.id === show.id || hop.to.id === show.id));
+            const other = clash && (clash.from.id === show.id ? clash.to : clash.from);
+            return (
+              <li key={show.id} {...stylex.props(s.showing)}>
+                <button type="button" onClick={() => onDay(show.day)} {...stylex.props(s.showingButton)}>
+                  <span {...stylex.props(s.strong, show.day === day && s.showingToday)}>
+                    {DAYS[show.day].short} {clockLong(show.start)}
+                  </span>
+                  <span {...stylex.props(s.quiet)}>{venueOf(show.venue).name}</span>
+                  {other && <span {...stylex.props(s.quiet, isStarred && s.bad)}>{other.film === film ? 'Overlaps the one you starred' : `Clashes with ${FILMS[other.film].title}`}</span>}
+                </button>
+                <Button
+                  label={isStarred ? 'Starred' : 'Star'}
+                  size="sm"
+                  variant={isStarred ? 'primary' : 'secondary'}
+                  aria-pressed={isStarred}
+                  icon={<StarGlyph isOn={isStarred} />}
+                  onClick={() => onStar(show.id)}
+                  style={{flexShrink: 0}}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </article>
+  );
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 1179px)';
+const PHONE = '@media (max-width: 720px)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--sea': 'light-dark(#0B5F73, #2596AE)',
+  '--water': 'light-dark(#BFE0E6, #123841)',
+  '--wave': 'light-dark(#8CC4CF, #24596A)',
+  '--sand': 'light-dark(#F3E3BF, #4A422F)',
+  '--land': 'light-dark(#F7F4EC, #26282B)',
+  '--street': 'light-dark(#FFFFFF, #3B3E43)',
+  '--park': 'light-dark(#CFE5C4, #28402F)',
+  '--clash': 'light-dark(#D01F3C, #FF6B7E)',
+  '--clash-soft': 'light-dark(#FDE6E9, #48202A)',
+  '--color-background-body': 'light-dark(#FFFFFF, #17181A)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1D1F22)',
+  '--color-border': 'light-dark(#E1E4E8, #33373C)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  strong: {fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  bad: {color: 'var(--clash)'},
+  h2: {display: 'flex', alignItems: 'baseline', gap: 10, margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 650},
+  h2Note: {fontSize: 14, lineHeight: '20px', fontWeight: 500, color: 'var(--color-text-secondary)'},
+  art: {display: 'block', width: '100%', height: '100%'},
+
+  // ---- header ----
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: {default: 'nowrap', [PHONE]: 'wrap'},
+    columnGap: 20,
+    rowGap: 8,
+    minHeight: 64,
+    paddingInline: 16,
+    paddingBlock: {default: 0, [PHONE]: 10},
+  },
+  brand: {display: 'flex', alignItems: 'center', gap: 10, minWidth: 0},
+  mark: {width: 36, height: 36, flexShrink: 0},
+  h1: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 700, letterSpacing: '-0.01em', whiteSpace: 'nowrap'},
+  days: {display: 'flex', flexGrow: 1, justifyContent: 'center', gap: 4, width: {default: 'auto', [PHONE]: '100%'}},
+  day: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    flexGrow: {default: 0, [PHONE]: 1},
+    paddingInline: {default: 16, [PHONE]: 4},
+    borderWidth: 0,
+    borderRadius: 20,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  dayOn: {
+    backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'},
+    color: 'var(--color-on-accent)',
+  },
+  dayName: {fontSize: 16, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  dayStars: {display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 13, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  dayStarsOn: {color: 'inherit'},
+  star: {width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinejoin: 'round', flexShrink: 0},
+  starOn: {fill: 'currentColor'},
+
+  // ---- main ----
+  main: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 790},
+  phone: {display: 'flex', flexDirection: 'column', gap: 12, padding: 12},
+  gridScroll: {overflowX: 'auto', paddingInline: 16, paddingBlockEnd: 14, flexShrink: 0},
+  grid: {display: 'grid', gridTemplateColumns: '156px minmax(860px, 1fr)'},
+  names: {paddingBlockStart: 34, position: 'sticky', insetInlineStart: -16, zIndex: 3, backgroundColor: 'var(--color-background-surface)'},
+  name: {display: 'flex', alignItems: 'center', gap: 10, height: 82, paddingInlineEnd: 8},
+  nameOn: {color: 'var(--sea)'},
+  venueNumber: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 26,
+    height: 26,
+    flexShrink: 0,
+    borderRadius: 13,
+    boxShadow: 'inset 0 0 0 1.5px currentColor',
+    fontSize: 14,
+    fontWeight: 650,
+  },
+  venueNumberOn: {backgroundColor: 'var(--sea)', color: 'var(--color-background-surface)'},
+  nameText: {display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'start'},
+  time: {minWidth: 0},
+  ruler: {position: 'relative', height: 34},
+  hour: {
+    position: 'absolute',
+    insetBlockEnd: 8,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  left: (at: number) => ({insetInlineStart: `${at.toFixed(3)}%`}),
+  top: (at: number) => ({insetBlockStart: at}),
+  field: {position: 'relative', height: 410},
+  hourLine: {position: 'absolute', insetBlock: 0, width: 1, backgroundColor: 'var(--color-border)', opacity: 0.7},
+  lane: {position: 'absolute', insetInline: 0, height: 82, boxShadow: 'inset 0 1px 0 var(--color-border)'},
+  laneOn: {backgroundColor: 'color-mix(in srgb, var(--sea) 14%, transparent)'},
+  route: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible'},
+  routeLine: {fill: 'none', stroke: 'var(--color-text-primary)', strokeWidth: 2.5, strokeLinecap: 'round', strokeDasharray: '1 6'},
+  routeClash: {stroke: 'var(--clash)', strokeWidth: 3, strokeDasharray: 'none'},
+  overlap: {
+    position: 'absolute',
+    zIndex: 2,
+    transform: 'translate(-50%, -50%)',
+    paddingInline: 9,
+    paddingBlock: 2,
+    borderRadius: 999,
+    backgroundColor: 'var(--clash)',
+    color: 'var(--color-background-surface)',
+    fontSize: 12,
+    lineHeight: '16px',
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
+  },
+  place: (at: number, width: number, top: number) => ({
+    insetInlineStart: `calc(${at.toFixed(3)}% + 1px)`,
+    width: `calc(${width.toFixed(3)}% - 2px)`,
+    insetBlockStart: top,
+  }),
+  block: {
+    position: 'absolute',
+    height: 72,
+    borderRadius: 10,
+    overflow: 'hidden',
+    transitionProperty: 'background-color, color',
+    transitionDuration: '160ms',
+  },
+  blockPlain: (tint: string) => ({backgroundColor: tint}),
+  blockStarred: (ground: string, ink: string) => ({backgroundColor: ground, color: ink}),
+  blockChosen: {boxShadow: 'inset 0 0 0 2px var(--color-text-primary)'},
+  blockClash: {boxShadow: 'inset 0 0 0 3px var(--clash), inset 0 0 0 5px var(--color-background-surface)'},
+  blockButton: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '100%',
+    paddingInline: 9,
+    paddingBlock: 8,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  blockTitle: {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    overflow: 'hidden',
+    fontSize: 14,
+    lineHeight: '17px',
+    fontWeight: 650,
+  },
+  blockTime: {fontSize: 14, lineHeight: '18px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  blockStar: {
+    position: 'absolute',
+    insetBlockEnd: 0,
+    insetInlineEnd: 0,
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 32,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    cursor: 'pointer',
+    borderRadius: 8,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
+  },
+
+  // ---- plan and map ----
+  lower: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    flexGrow: 1,
+    minHeight: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  plan: {display: 'flex', flexDirection: 'column', gap: 10, paddingInline: {default: 16, [PHONE]: 4}, paddingBlock: 16, minWidth: 0, overflowY: {default: 'auto', [PHONE]: 'visible'}},
+  planList: {display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none'},
+  planItem: {display: 'flex', flexDirection: 'column'},
+  planRow: {display: 'flex', alignItems: 'center', gap: 10},
+  planTime: {width: 66, flexShrink: 0, fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  planFilm: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    flexGrow: 1,
+    minWidth: 0,
+    padding: 4,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  planArt: {width: 48, height: 40, borderRadius: 7, overflow: 'hidden', flexShrink: 0},
+  hop: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    margin: 0,
+    marginInlineStart: 80,
+    paddingBlock: 2,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  clash: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    rowGap: 8,
+    marginBlock: 4,
+    paddingBlock: 8,
+    paddingInline: 12,
+    borderRadius: 12,
+    backgroundColor: 'var(--clash-soft)',
+  },
+  clashText: {display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 14, lineHeight: '20px', fontWeight: 550, color: 'var(--clash)'},
+
+  map: {position: 'relative', display: 'flex', minHeight: {default: 300, [PHONE]: 0}, aspectRatio: {default: 'auto', [PHONE]: '500 / 340'}, overflow: 'hidden', borderRadius: {default: 0, [PHONE]: 16}},
+  mapArt: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  mapRoute: {fill: 'none', stroke: 'var(--color-text-primary)', strokeWidth: 3, strokeDasharray: '1 7', strokeLinecap: 'round'},
+  mapRouteClash: {stroke: 'var(--clash)', strokeWidth: 4, strokeDasharray: 'none'},
+  mapNote: {
+    position: 'absolute',
+    insetInlineEnd: 12,
+    insetBlockEnd: 12,
+    margin: 0,
+    paddingInline: 12,
+    paddingBlock: 5,
+    borderRadius: 999,
+    backgroundColor: 'var(--color-background-surface)',
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 550,
+  },
+  pin: {cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  pinDot: {fill: 'var(--color-background-surface)', stroke: 'var(--sea)', strokeWidth: 2.5},
+  pinDotOn: {fill: 'var(--sea)'},
+  pinNumber: {fill: 'var(--color-text-primary)', fontSize: 15, fontWeight: 700},
+  pinNumberOn: {fill: 'var(--color-background-surface)'},
+  pinName: {
+    fill: 'var(--color-text-primary)',
+    fontSize: 13.5,
+    fontWeight: 600,
+    paintOrder: 'stroke',
+    stroke: 'var(--land)',
+    strokeWidth: 4,
+    strokeLinejoin: 'round',
+  },
+
+  // ---- film ----
+  film: {display: 'flex', flexDirection: 'column'},
+  filmArt: {position: 'relative', height: {default: 248, [NARROW]: 220}, flexShrink: 0},
+  close: {
+    position: 'absolute',
+    insetBlockStart: 14,
+    insetInlineEnd: 14,
+    display: 'grid',
+    placeItems: 'center',
+    width: 36,
+    height: 36,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  filmText: {display: 'flex', flexDirection: 'column', gap: 8, padding: 20},
+  filmTitle: {margin: 0, fontSize: 28, lineHeight: '32px', fontWeight: 700, letterSpacing: '-0.02em', textWrap: 'balance'},
+  filmBy: {margin: 0, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  about: {margin: 0, fontSize: 16, lineHeight: '24px'},
+  showingsHead: {marginBlockStart: 12},
+  showings: {margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10},
+  showing: {display: 'flex', alignItems: 'flex-start', gap: 8},
+  showingButton: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexGrow: 1,
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  showingToday: {fontWeight: 700},
+
+  // ---- phone list ----
+  list: {display: 'flex', flexDirection: 'column', gap: 4, margin: 0, padding: 0, listStyle: 'none'},
+  listRow: {display: 'flex', alignItems: 'center', gap: 4, padding: 6, borderRadius: 14},
+  listRowOn: {backgroundColor: 'var(--color-accent-muted)'},
+  listRowClash: {backgroundColor: 'var(--clash-soft)'},
+  listButton: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    flexGrow: 1,
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 10,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  listTime: {width: 62, flexShrink: 0, fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  listArt: {width: 56, height: 46, borderRadius: 8, overflow: 'hidden', flexShrink: 0},
+});

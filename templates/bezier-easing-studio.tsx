@@ -3,1737 +3,1014 @@
 'use client';
 
 /**
- * @file bezier-easing-studio.tsx
- * @input Deterministic fixtures only (five named easing presets —
- *   ease-out-quint, anticipate, overshoot, Material standard, Material
- *   emphasized — as literal cubic-bezier control quads; a fixed 60-tick
- *   replay window; spring defaults of stiffness 170 / damping 14 whose
- *   sampled response is a pure fixed-timestep integration of those two
- *   numbers). No Date.now, no Math.random, no network assets — every curve
- *   sample, stage position, and export string is pure math over the fixture
- *   values and the transport tick.
- * @output Easing Curve Studio — a motion-design surface. A large SVG
- *   cubic-bezier graph carries two draggable control handles with 1:1
- *   pointer tracking (pointer capture, deltas mapped through the plot
- *   rect), guide lines back to their (0,0)/(1,1) anchors, and shaded
- *   overshoot bands whenever the curve leaves the 0–1 output range. Beside
- *   it a preview stage replays the live curve through four elements — a
- *   sliding card, a scaling dot, a progress bar, and an opacity chip — each
- *   a pure function of the transport tick fed through the current easing,
- *   so scrubbing is exact and reversible. A preset rail draws the fixture
- *   curves as mini SVG thumbnails and glides the handles into place when
- *   tapped (fixed-frame-count tween, instant under reduced motion). A
- *   Compare toggle snapshots the current curve as a ghost polyline on the
- *   graph and a ghost card racing the primary in the stage. A Spring mode
- *   swaps the handles for stiffness/damping Sliders whose sampled response
- *   draws as a polyline and exports as a CSS linear() easing string. The
- *   export bar always shows the live cubic-bezier() or linear() CSS with a
- *   Copy action and a changed-value highlight after every drag.
- * @position Page template; emitted by `astryx template bezier-easing-studio`
+ * Easing Curve Studio: shape how something moves, race it, and copy the code.
  *
- * Frame: Layout height="fill". LayoutHeader carries the studio chrome
- * (spline icon + title + a "Deterministic replay" Badge). LayoutContent
- * scrolls a column: the export bar strip, then a two-column workbench grid
- * (curve card with graph + mode control + preset rail | stage card with the
- * four preview lanes and readouts). LayoutFooter docks the transport
- * (restart / step / play / step, tick counter, scrub Slider, 0.25x/1x
- * speed, loop checkbox). Choose this over multiplayer-whiteboard-replay
- * when the exhibit is a parametric curve editor driving synthetic previews,
- * not recorded collaborator playback; choose it over wheel-picker-scheduler
- * when the composed value is a continuous easing function rather than a
- * discrete duration triple.
+ * Frame: LayoutHeader (mark, name, undo, copy) | LayoutContent split in two:
+ * the graph with its presets on the left (600), and on the right the race,
+ * the transport, three real interface pieces, and the code.
  *
- * Interaction contract:
- * - One commit path per handle: `commitHandle(index, x, y)` is the only way
- *   control points change. Pointer drags (with capture, coordinates mapped
- *   through the plot's bounding rect so tracking is 1:1 at any rendered
- *   size), arrow-key nudges on the focused handle (±0.02, Shift for ±0.10),
- *   and the preset tween all funnel through it, so gesture and keyboard are
- *   the same state machine. X clamps to 0–1 (CSS requirement); Y roams
- *   -0.6–1.6 so anticipation and overshoot are authorable.
- * - The transport owns the only clock: play advances the tick on a
- *   setInterval cadence (0.25x/1x), step/restart/scrub set it directly, and
- *   every stage element re-derives from (tick, curve) — stepping backward
- *   lands on exactly the frame play produced. Space toggles play, J/K step,
- *   and the scrub Slider is keyboard-operable by nature.
- * - Preset thumbnails restart the tick and tween the handles over a fixed
- *   frame count (no wall clock — progress advances 1/14 per frame); a chip
- *   reads as active whenever the live quad matches its values, however the
- *   user got there. Reduced motion applies presets instantly.
- * - Compare snapshots the current easing (label + css + 61 samples) as a
- *   ghost: dashed polyline on the graph, translucent racer card in the
- *   slide lane. Toggling off clears both; taking a new snapshot replaces
- *   the old one.
- * - Spring mode integrates stiffness/damping with a fixed-timestep
- *   semi-implicit Euler at module-deterministic dt; the response polyline,
- *   settle readout, and linear() export all derive from the same sample
- *   array the stage replays.
- * - Copy writes the live export string via navigator.clipboard when
- *   available and flips to a Copied check either way; the export chip
- *   flashes an accent highlight whenever the string changes (drag, preset,
- *   slider, mode), fading via a CSS transition that reduced motion snaps.
- * - Every commit narrates through a visually hidden aria-live region.
- * - Reduced motion: preset tweens apply instantly, the export flash loses
- *   its fade, and the playhead hairline drops its glow — playback itself is
- *   user-initiated content, always available frame by frame via step.
+ * Two ways to shape a move. A curve has two handles you drag. A spring has one
+ * handle at the top of its first bounce: drag it up for more bounce, sideways
+ * for speed. Both feed one function, so the graph, the race, the interface
+ * pieces, and the code always agree. The dots left on each race track are the
+ * puck at equal steps of time, so wide gaps are where it moves fastest.
  *
  * Responsive contract:
- * - >960px: header | export strip + two-column grid (curve 1.1fr | stage
- *   1fr) | transport footer. The graph keeps its 360x440 aspect.
- * - 641–960px: the grid stacks (curve card, then stage card) inside the
- *   same scrolling column; the transport keeps one row.
- * - <=640px (usable at 375px): single column — the preset rail becomes a
- *   horizontal scroll-snap strip (deliberate overflowX, snap per chip), the
- *   Kbd hint line hides, and the transport wraps to two rows (buttons +
- *   counter, then the full-width scrub with speed control). Handles carry
- *   permanent 44px transparent halos so touch grabs land; all buttons keep
- *   ~40px targets. Nothing is hover-only — drag, tap, and keys carry every
- *   interaction.
+ * - >=1080px: graph beside the race, each side scrolls by itself.
+ * - <1080px: one column; graph, presets, race, pieces, code.
+ * - <=640px: presets become a strip that scrolls sideways.
  *
- * Container policy (workbench archetype): page chrome is frame-first; the
- * curve editor and stage are Astryx Cards; the graph, handles, preset
- * thumbnails, and stage lanes are hand-rolled (SVG + typed style objects)
- * because they need full ownership of geometry and per-tick positioning.
- * The export bar is a plain strip, not a Card — it is chrome, not content.
- *
- * Color policy: token-pure. Every color is a var(--color-*) token or a
- * color-mix() over tokens (curve strokes ride the accent, the second handle
- * and ghost ride categorical tokens with semantic fallbacks, overshoot
- * bands tint the warning token). No raw hex, no rgb() anywhere.
+ * Fixture policy: fixed curves and springs. No clocks (playback uses the frame
+ * timestamp), randomness, or network images.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Slider} from '@astryxdesign/core/Slider';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ActivityIcon,
-  CheckIcon,
-  CopyIcon,
-  GhostIcon,
-  PauseIcon,
-  PlayIcon,
-  RotateCcwIcon,
-  SkipBackIcon,
-  SkipForwardIcon,
-  SplineIcon,
-} from 'lucide-react';
+import {CheckIcon, CopyIcon, FlagIcon, PauseIcon, PlayIcon, Undo2Icon} from 'lucide-react';
 
-// ============= REPLAY GEOMETRY =============
-// The whole exhibit hangs off one number: the transport tick. Progress
-// u = tick / TOTAL_TICKS feeds the live easing; nothing else moves.
+// ============= MOTION MATH =============
 
-/** Replay length in ticks — u sweeps 0 → 1 across these. */
-const TOTAL_TICKS = 60;
-/** 1x cadence: 25ms per tick → a 1.5s sweep. 0.25x divides this. */
-const BASE_TICK_MS = 25;
-/** The two authorable speeds. */
-const SPEEDS = [0.25, 1] as const;
+type Bezier = [number, number, number, number];
 
-// ============= GRAPH GEOMETRY =============
-// The plot maps the unit easing square into a viewBox with headroom above
-// 1 and below 0 so anticipation and overshoot stay on screen.
-
-const VB_W = 360;
-const VB_H = 440;
-/** Output-axis range the plot shows (and the handle Y clamp). */
-const Y_MIN = -0.6;
-const Y_MAX = 1.6;
-const Y_SPAN = Y_MAX - Y_MIN;
-
-/** Curve x → viewBox x. */
-function gx(x: number): number {
-  return x * VB_W;
-}
-/** Curve y → viewBox y (flipped: SVG grows downward). */
-function gy(y: number): number {
-  return ((Y_MAX - y) / Y_SPAN) * VB_H;
+interface Spring {
+  stiffness: number;
+  damping: number;
+  mass: number;
 }
 
-/** Keyboard nudge sizes for a focused handle. */
-const NUDGE = 0.02;
-const NUDGE_LARGE = 0.1;
-
-/** Preset tween length in frames — no wall clock, just a frame counter. */
-const TWEEN_FRAMES = 14;
-
-// ============= SPRING MODEL =============
-// Fixed-timestep semi-implicit Euler over a fixed window: the response is
-// a pure function of (stiffness, damping), sampled once per tick.
-
-/** Simulated window the 60 ticks sweep, in seconds. */
-const SPRING_WINDOW_S = 1.2;
-/** Integrator substeps per tick — fixed, so results never drift. */
-const SPRING_SUBSTEPS = 8;
-/** linear() export resolution (stop count). */
-const LINEAR_STOPS = 21;
-
-const STIFFNESS_MIN = 20;
-const STIFFNESS_MAX = 300;
-const DAMPING_MIN = 4;
-const DAMPING_MAX = 40;
-
-// ============= INJECTED CSS =============
-// The typed style-object idiom covers everything except :focus-visible
-// rings, the preset rail scrollbar hider, and the reduced-motion guard for
-// the export-flash fade.
-
-const STUDIO_CSS = `
-.bes-handle:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  border-radius: 50%;
+interface Move {
+  mode: 'curve' | 'spring';
+  curve: Bezier;
+  /** Length of the curve, in milliseconds. A spring works out its own. */
+  ms: number;
+  spring: Spring;
 }
-.bes-thumb:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
 }
-.bes-rail {
-  scrollbar-width: none;
+
+function round(value: number, places = 2): number {
+  return Number(value.toFixed(places));
 }
-.bes-rail::-webkit-scrollbar {
-  display: none;
+
+function cubic(a: number, b: number, t: number): number {
+  const u = 1 - t;
+  return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
 }
-.bes-export-chip {
-  transition: background-color 700ms ease-out, border-color 700ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .bes-export-chip {
-    transition: none;
+
+/** Progress of a cubic-bezier() at a share of its duration, by bisection. */
+function curveAt([x1, y1, x2, y2]: Bezier, share: number): number {
+  if (share <= 0) return 0;
+  if (share >= 1) return 1;
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (low + high) / 2;
+    if (cubic(x1, x2, mid) < share) low = mid;
+    else high = mid;
   }
-}
-`;
-
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  column: {
-    width: '100%',
-    maxWidth: 1080,
-    marginInline: 'auto',
-    paddingInline: 16,
-    paddingBlock: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  // Workbench grid: curve editor | stage. Stacks below 960px.
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
-  },
-  gridStacked: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  // Export bar: a chrome strip, not a Card. The chip flashes on change.
-  exportBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  exportChip: {
-    flex: '1 1 240px',
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 'var(--spacing-3)',
-    minHeight: 40,
-    borderRadius: 'var(--radius-element)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflowX: 'auto',
-  },
-  exportChipFlash: {
-    borderColor: 'color-mix(in srgb, var(--color-accent) 60%, var(--color-border))',
-    backgroundColor: 'color-mix(in srgb, var(--color-accent) 14%, var(--color-background-muted))',
-  },
-  exportCode: {
-    fontFamily: MONO_FONT,
-    fontSize: 13,
-    whiteSpace: 'nowrap',
-    color: 'var(--color-text-primary)',
-  },
-  // The plot: a responsive box that keeps the viewBox aspect so handle
-  // percentage positions and pointer math share one coordinate space.
-  plotWrap: {
-    position: 'relative',
-    width: '100%',
-    aspectRatio: `${VB_W} / ${VB_H}`,
-    touchAction: 'none',
-  },
-  plotSvg: {
-    position: 'absolute',
-    inset: 0,
-    width: '100%',
-    height: '100%',
-    display: 'block',
-    // Endpoint anchors and the playhead dot sit exactly on the viewBox
-    // edges — let them render whole instead of clipping to half-shapes.
-    overflow: 'visible',
-  },
-  // Handle buttons: 44px transparent halos around a 16px visible dot, so
-  // touch grabs land at every width. Positioned in plot percentages.
-  handle: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-    marginLeft: -22,
-    marginTop: -22,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'grab',
-    zIndex: 3,
-  },
-  handleDragging: {cursor: 'grabbing'},
-  handleDot: {
-    width: 16,
-    height: 16,
-    borderRadius: '50%',
-    border: '2.5px solid var(--color-background-card)',
-    boxShadow: '0 1px 4px color-mix(in srgb, var(--color-text-primary) 30%, transparent)',
-  },
-  // Preset rail: wraps on desktop, scroll-snaps as a strip on phones.
-  presetRail: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  presetRailStrip: {
-    flexWrap: 'nowrap',
-    overflowX: 'auto',
-    scrollSnapType: 'x mandatory',
-    paddingBottom: 4,
-  },
-  // One preset chip: mini curve thumbnail + label, one focusable button.
-  presetChip: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 4,
-    padding: '8px 10px',
-    minWidth: 84,
-    borderRadius: 'var(--radius-element)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    scrollSnapAlign: 'start',
-    flexShrink: 0,
-  },
-  presetChipActive: {
-    borderColor: 'var(--color-accent)',
-    backgroundColor: 'color-mix(in srgb, var(--color-accent) 10%, var(--color-background-card))',
-  },
-  // Stage lanes: each preview element owns one labelled row.
-  lane: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-  },
-  laneTrack: {
-    position: 'relative',
-    height: 56,
-    borderRadius: 'var(--radius-element)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  slideCard: {
-    position: 'absolute',
-    top: 8,
-    width: 64,
-    height: 40,
-    borderRadius: 8,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: '0 2px 6px color-mix(in srgb, var(--color-text-primary) 18%, transparent)',
-  },
-  ghostCard: {
-    position: 'absolute',
-    top: 8,
-    width: 64,
-    height: 40,
-    borderRadius: 8,
-    border: '1.5px dashed color-mix(in srgb, var(--color-text-secondary) 70%, transparent)',
-    backgroundColor: 'color-mix(in srgb, var(--color-text-secondary) 12%, transparent)',
-  },
-  scaleDot: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    width: 36,
-    height: 36,
-    marginLeft: -18,
-    marginTop: -18,
-    borderRadius: '50%',
-  },
-  progressTrack: {
-    position: 'relative',
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-  },
-  opacityChipBox: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 56,
-    borderRadius: 'var(--radius-element)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  opacityChip: {
-    paddingInline: 14,
-    paddingBlock: 6,
-    borderRadius: 999,
-  },
-  laneHead: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 'var(--spacing-2)',
-  },
-  laneValue: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  transportRow: {flexWrap: 'wrap', rowGap: 8},
-  transportTapTarget: {width: 40, height: 40},
-  // The Slider thumb overhangs the track edge at t=0 — reserve room so it
-  // never sits on top of the tick counter to its left.
-  scrubItem: {minWidth: 180, paddingInlineStart: 12},
-  tickCounter: {whiteSpace: 'nowrap'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
-
-// ============= EASING MATH =============
-
-/** [x1, y1, x2, y2] — a CSS cubic-bezier control quad. */
-type CubicQuad = readonly [number, number, number, number];
-
-/** One cubic coordinate at parameter t (endpoints 0 and 1). */
-function bezierAxis(t: number, c1: number, c2: number): number {
-  const inv = 1 - t;
-  return 3 * inv * inv * t * c1 + 3 * inv * t * t * c2 + t * t * t;
+  return cubic(y1, y2, (low + high) / 2);
 }
 
-/**
- * y as a function of progress x for a CSS cubic-bezier: solve the
- * parametric t for the requested x by bisection (x(t) is monotonic because
- * x1 and x2 are clamped to 0–1), then evaluate y(t).
- */
-function easeCubic(quad: CubicQuad, x: number): number {
-  if (x <= 0) {
-    return 0;
+function springShape({stiffness, damping, mass}: Spring) {
+  const omega = Math.sqrt(stiffness / mass);
+  return {omega, zeta: damping / (2 * Math.sqrt(stiffness * mass))};
+}
+
+function springAt(spring: Spring, seconds: number): number {
+  if (seconds <= 0) return 0;
+  const {omega, zeta} = springShape(spring);
+  if (zeta < 1) {
+    const wd = omega * Math.sqrt(1 - zeta * zeta);
+    const fade = Math.exp(-zeta * omega * seconds);
+    return 1 - fade * (Math.cos(wd * seconds) + ((zeta * omega) / wd) * Math.sin(wd * seconds));
   }
-  if (x >= 1) {
-    return 1;
+  return 1 - Math.exp(-omega * seconds) * (1 + omega * seconds);
+}
+
+/** When the spring stays within half a percent of its end. */
+function settleMs(spring: Spring): number {
+  for (let ms = 1600; ms > 40; ms -= 10) {
+    if (Math.abs(1 - springAt(spring, ms / 1000)) > 0.005) return ms + 10;
   }
-  const [x1, y1, x2, y2] = quad;
-  let lo = 0;
-  let hi = 1;
-  let t = x;
-  for (let i = 0; i < 26; i++) {
-    const xt = bezierAxis(t, x1, x2);
-    if (Math.abs(xt - x) < 0.00005) {
-      break;
+  return 50;
+}
+
+function lengthOf(move: Move): number {
+  return move.mode === 'curve' ? move.ms : settleMs(move.spring);
+}
+
+function placeAt(move: Move, ms: number): number {
+  return move.mode === 'curve' ? curveAt(move.curve, ms / move.ms) : springAt(move.spring, Math.min(ms, lengthOf(move)) / 1000);
+}
+
+function overshoot(move: Move): number {
+  const total = lengthOf(move);
+  let top = 1;
+  for (let i = 0; i <= 80; i++) top = Math.max(top, placeAt(move, (total * i) / 80));
+  return Math.round((top - 1) * 100);
+}
+
+/** The spring as a CSS linear() list, keeping only the points that matter. */
+function toLinear(spring: Spring): string {
+  const total = settleMs(spring);
+  const points = Array.from({length: 61}, (_, i) => ({x: i / 60, y: i === 60 ? 1 : springAt(spring, (total * i) / 60000)}));
+  const keep = new Set([0, 60]);
+  const split = (from: number, to: number) => {
+    let worst = 0;
+    let at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const share = (points[i].x - points[from].x) / (points[to].x - points[from].x);
+      const gap = Math.abs(points[i].y - (points[from].y + share * (points[to].y - points[from].y)));
+      if (gap > worst) {
+        worst = gap;
+        at = i;
+      }
     }
-    if (xt < x) {
-      lo = t;
-    } else {
-      hi = t;
+    if (worst > 0.012 && at > 0) {
+      keep.add(at);
+      split(from, at);
+      split(at, to);
     }
-    t = (lo + hi) / 2;
-  }
-  return bezierAxis(t, y1, y2);
-}
-
-/** Sample any easing into n+1 points over u ∈ [0, 1]. */
-function sampleEasing(fn: (u: number) => number, n: number): number[] {
-  const out: number[] = [];
-  for (let i = 0; i <= n; i++) {
-    out.push(fn(i / n));
-  }
-  return out;
-}
-
-/**
- * Deterministic spring response: semi-implicit Euler, mass 1, from 0 to 1,
- * sampled once per tick over the fixed window. Pure in (stiffness,
- * damping) — the same inputs always integrate to the same array.
- */
-function springSamples(stiffness: number, damping: number): number[] {
-  const dt = SPRING_WINDOW_S / TOTAL_TICKS / SPRING_SUBSTEPS;
-  let position = 0;
-  let velocity = 0;
-  const out: number[] = [0];
-  for (let tickIndex = 1; tickIndex <= TOTAL_TICKS; tickIndex++) {
-    for (let sub = 0; sub < SPRING_SUBSTEPS; sub++) {
-      const accel = stiffness * (1 - position) - damping * velocity;
-      velocity += accel * dt;
-      position += velocity * dt;
-    }
-    out.push(position);
-  }
-  return out;
-}
-
-/** Linear interpolation into a per-tick sample array at u ∈ [0, 1]. */
-function sampleAt(samples: readonly number[], u: number): number {
-  const clamped = Math.min(Math.max(u, 0), 1);
-  const scaled = clamped * (samples.length - 1);
-  const lower = Math.floor(scaled);
-  const upper = Math.min(lower + 1, samples.length - 1);
-  const f = scaled - lower;
-  return samples[lower] + (samples[upper] - samples[lower]) * f;
-}
-
-/** First tick after which the spring stays within 1% of rest, or null. */
-function settleTick(samples: readonly number[]): number | null {
-  for (let i = samples.length - 1; i >= 0; i--) {
-    if (Math.abs(samples[i] - 1) > 0.01) {
-      return i + 1 <= TOTAL_TICKS ? i + 1 : null;
-    }
-  }
-  return 0;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function formatQuad(quad: CubicQuad): string {
-  return `cubic-bezier(${quad.map(round2).join(', ')})`;
-}
-
-/** CSS linear() export: evenly spaced stops need no percentages. */
-function formatLinear(samples: readonly number[]): string {
-  const stops: string[] = [];
-  for (let i = 0; i < LINEAR_STOPS; i++) {
-    const u = i / (LINEAR_STOPS - 1);
-    stops.push(String(Math.round(sampleAt(samples, u) * 1000) / 1000));
-  }
-  return `linear(${stops.join(', ')})`;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
+  };
+  split(0, 60);
+  const list = [...keep].sort((a, b) => a - b).map(i => (i === 0 ? '0' : i === 60 ? '1' : `${round(points[i].y, 3)} ${round(points[i].x * 100, 1)}%`));
+  return `linear(${list.join(', ')})`;
 }
 
 // ============= FIXTURES =============
 
-interface CurvePreset {
-  id: string;
-  label: string;
-  quad: CubicQuad;
-  blurb: string;
-}
-
-/** The preset rail — every quad is a literal, nothing derived at runtime. */
-const PRESETS: readonly CurvePreset[] = [
-  {
-    id: 'ease-out-quint',
-    label: 'Ease-out quint',
-    quad: [0.22, 1, 0.36, 1],
-    blurb: 'Fast launch, long soft landing',
-  },
-  {
-    id: 'anticipate',
-    label: 'Anticipate',
-    quad: [0.36, 0, 0.66, -0.56],
-    blurb: 'Pulls back below zero before committing',
-  },
-  {
-    id: 'overshoot',
-    label: 'Overshoot',
-    quad: [0.34, 1.56, 0.64, 1],
-    blurb: 'Blows past the target and settles back',
-  },
-  {
-    id: 'material-standard',
-    label: 'Material standard',
-    quad: [0.2, 0, 0, 1],
-    blurb: 'M3 workhorse for on-screen moves',
-  },
-  {
-    id: 'material-emphasized',
-    label: 'Material emphasized',
-    quad: [0.05, 0.7, 0.1, 1],
-    blurb: 'M3 hero transition — dramatic decel',
-  },
+const CURVES: {name: string; curve: Bezier; ms: number}[] = [
+  {name: 'Arrive', curve: [0.16, 1, 0.3, 1], ms: 520},
+  {name: 'Leave', curve: [0.5, 0, 0.9, 0.3], ms: 240},
+  {name: 'Travel', curve: [0.65, 0, 0.35, 1], ms: 480},
+  {name: 'Pop', curve: [0.34, 1.4, 0.5, 1], ms: 380},
+  {name: 'Wind up', curve: [0.5, -0.32, 0.3, 1.2], ms: 620},
+  {name: 'Even', curve: [0.25, 0.25, 0.75, 0.75], ms: 400},
 ];
 
-/** The studio opens on ease-out-quint so a chip reads active at load. */
-const INITIAL_QUAD: CubicQuad = PRESETS[0].quad;
+const SPRINGS: {name: string; spring: Spring}[] = [
+  {name: 'Gentle', spring: {stiffness: 120, damping: 18, mass: 1}},
+  {name: 'Snappy', spring: {stiffness: 420, damping: 32, mass: 1}},
+  {name: 'Bouncy', spring: {stiffness: 260, damping: 12, mass: 1}},
+  {name: 'Heavy', spring: {stiffness: 180, damping: 26, mass: 2.4}},
+  {name: 'Wobbly', spring: {stiffness: 190, damping: 9, mass: 1}},
+  {name: 'Stiff', spring: {stiffness: 700, damping: 48, mass: 1}},
+];
 
-/** Handle identities: P1 rides the accent, P2 a categorical token. */
-const HANDLE_COLORS = [
-  'var(--color-accent)',
-  'var(--color-data-categorical-purple, var(--color-accent))',
-] as const;
+const START: Move = {mode: 'curve', curve: [0.34, 1.4, 0.5, 1], ms: 640, spring: SPRINGS[2].spring};
+const SHIPPED: Move = {mode: 'curve', curve: [0.42, 0, 0.58, 1], ms: 640, spring: SPRINGS[0].spring};
+const EVEN: Move = {mode: 'curve', curve: [0, 0, 1, 1], ms: 640, spring: SPRINGS[0].spring};
 
-const GHOST_COLOR =
-  'color-mix(in srgb, var(--color-text-secondary) 75%, transparent)';
+/** Rest at both ends of the loop, so the eye can reset. */
+const HOLD = 420;
+/** How much time the spring graph shows. */
+const SPRING_WINDOW = 1200;
 
-/** Stage element tints — categorical tokens with semantic fallbacks. */
-const STAGE_SLIDE_COLOR = 'var(--color-data-categorical-blue, var(--color-accent))';
-const STAGE_SCALE_COLOR = 'var(--color-data-categorical-purple, var(--color-accent))';
-const STAGE_BAR_COLOR = 'var(--color-data-categorical-green, var(--color-success))';
-const STAGE_CHIP_COLOR = 'var(--color-data-categorical-orange, var(--color-warning))';
-
-type Mode = 'cubic' | 'spring';
-
-/** Compare snapshot: label + export string + one sample per tick. */
-interface GhostSnapshot {
-  label: string;
-  css: string;
-  samples: number[];
+function nameOf(move: Move): string {
+  if (move.mode === 'curve') {
+    return CURVES.find(({curve}) => curve.every((value, i) => Math.abs(value - move.curve[i]) < 0.005))?.name ?? 'Your curve';
+  }
+  const {stiffness, damping, mass} = move.spring;
+  return SPRINGS.find(({spring}) => spring.stiffness === stiffness && spring.damping === damping && spring.mass === mass)?.name ?? 'Your spring';
 }
 
-// ============= CURVE THUMBNAIL =============
+function describe(move: Move): string {
+  const past = overshoot(move);
+  const total = (lengthOf(move) / 1000).toFixed(2);
+  if (past >= 1) return `Goes ${past}% past the end, then comes back. ${total} seconds.`;
+  const half = placeAt(move, lengthOf(move) / 2);
+  if (half > 0.62) return `Starts fast and slows to a stop. ${total} seconds.`;
+  if (half < 0.38) return `Starts slow and leaves at speed. ${total} seconds.`;
+  return `Slow at both ends. ${total} seconds.`;
+}
 
-/** Mini curve drawing for the preset rail — same mapping, smaller box. */
-function CurveThumb({quad, isActive}: {quad: CubicQuad; isActive: boolean}) {
-  const w = 56;
-  const h = 40;
-  const yTop = 1.6;
-  const ySpan = 2.2;
-  const tx = (x: number) => x * w;
-  const ty = (y: number) => ((yTop - y) / ySpan) * h;
-  const [x1, y1, x2, y2] = quad;
-  const d =
-    `M ${tx(0)} ${ty(0)} C ${tx(x1)} ${ty(y1)}, ` +
-    `${tx(x2)} ${ty(y2)}, ${tx(1)} ${ty(1)}`;
+// ============= GRAPH =============
+
+const G = {w: 520, h: 536, x0: 52, x1: 432, y0: 392, y1: 122};
+
+function gx(share: number): number {
+  return G.x0 + share * (G.x1 - G.x0);
+}
+
+function gy(place: number): number {
+  return G.y0 - place * (G.y0 - G.y1);
+}
+
+/** Where the spring's first bounce peaks, or where it lands if it has none. */
+function peakOf(spring: Spring): {ms: number; top: number} {
+  const {omega, zeta} = springShape(spring);
+  if (zeta >= 0.98) return {ms: Math.min(settleMs(spring), SPRING_WINDOW), top: 1};
+  const ms = (Math.PI / (omega * Math.sqrt(1 - zeta * zeta))) * 1000;
+  return {ms, top: springAt(spring, ms / 1000)};
+}
+
+/** The spring whose first peak is at this time and height. */
+function springFromPeak(ms: number, top: number, mass: number): Spring {
+  const over = clamp(top - 1, 0.002, 0.42);
+  const log = Math.log(over);
+  const zeta = -log / Math.sqrt(Math.PI * Math.PI + log * log);
+  const omega = Math.PI / (clamp(ms, 70, 700) / 1000) / Math.sqrt(1 - zeta * zeta);
+  const stiffness = clamp(Math.round(omega * omega * mass), 40, 900);
+  return {stiffness, damping: clamp(round(2 * zeta * Math.sqrt(stiffness * mass), 1), 2, 80), mass};
+}
+
+function plot(move: Move, window: number): string {
+  const total = lengthOf(move);
+  return Array.from({length: 121}, (_, i) => {
+    const ms = (window * i) / 120;
+    return `${i === 0 ? 'M' : 'L'}${gx(i / 120).toFixed(1)} ${gy(placeAt(move, Math.min(ms, total))).toFixed(1)}`;
+  }).join(' ');
+}
+
+interface GraphProps {
+  move: Move;
+  held: Move;
+  time: number;
+  onGrab: () => void;
+  onShape: (next: Move) => void;
+  onRelease: () => void;
+}
+
+function Graph({move, held, time, onGrab, onShape, onRelease}: GraphProps) {
+  const svg = useRef<SVGSVGElement>(null);
+  const [grabbed, setGrabbed] = useState<number | null>(null);
+  const isCurve = move.mode === 'curve';
+  const span = isCurve ? move.ms : SPRING_WINDOW;
+  const [x1, y1, x2, y2] = move.curve;
+  const peak = peakOf(move.spring);
+
+  const setHandle = (index: number, x: number, y: number) => {
+    if (isCurve) {
+      const curve: Bezier = [...move.curve];
+      curve[index * 2] = round(clamp(x, 0, 1));
+      curve[index * 2 + 1] = round(clamp(y, -0.4, 1.4));
+      onShape({...move, curve});
+    } else {
+      onShape({...move, spring: springFromPeak(x * SPRING_WINDOW, y, move.spring.mass)});
+    }
+  };
+
+  const drag = (event: PointerEvent<SVGCircleElement>, index: number) => {
+    if (grabbed !== index || !svg.current) return;
+    const box = svg.current.getBoundingClientRect();
+    const px = ((event.clientX - box.left) / box.width) * G.w;
+    const py = ((event.clientY - box.top) / box.height) * G.h;
+    setHandle(index, (px - G.x0) / (G.x1 - G.x0), (G.y0 - py) / (G.y0 - G.y1));
+  };
+
+  const handles = isCurve
+    ? [
+        {x: x1, y: y1, fromX: 0, fromY: 0, label: 'Start handle'},
+        {x: x2, y: y2, fromX: 1, fromY: 1, label: 'End handle'},
+      ]
+    : [{x: peak.ms / SPRING_WINDOW, y: peak.top, fromX: peak.ms / SPRING_WINDOW, fromY: 1, label: 'Bounce handle'}];
+
+  const nudge = (event: KeyboardEvent, index: number) => {
+    const step = event.shiftKey ? 0.1 : 0.02;
+    const move2: Record<string, [number, number]> = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step]};
+    const by = move2[event.key];
+    if (!by) return;
+    event.preventDefault();
+    onGrab();
+    setHandle(index, handles[index].x + by[0], handles[index].y + by[1]);
+    onRelease();
+  };
+
+  const place = placeAt(move, time);
+  const share = clamp(Math.min(time, isCurve ? move.ms : lengthOf(move)) / span, 0, 1);
+
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      <line
-        x1={0}
-        y1={ty(0)}
-        x2={w}
-        y2={ty(0)}
-        stroke="color-mix(in srgb, var(--color-border) 70%, transparent)"
-        strokeWidth={1}
-      />
-      <line
-        x1={0}
-        y1={ty(1)}
-        x2={w}
-        y2={ty(1)}
-        stroke="color-mix(in srgb, var(--color-border) 70%, transparent)"
-        strokeWidth={1}
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke={isActive ? 'var(--color-accent)' : 'var(--color-text-secondary)'}
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
+    <svg ref={svg} viewBox={`0 0 ${G.w} ${G.h}`} {...stylex.props(s.graph)} role="group" aria-label="Graph of place over time">
+      <rect x={gx(0)} y={gy(1)} width={gx(1) - gx(0)} height={gy(0) - gy(1)} rx={3} {...stylex.props(s.field)} />
+      {Array.from({length: 11}, (_, i) => (
+        <g key={i} {...stylex.props(s.rule)}>
+          <line x1={gx(i / 10)} x2={gx(i / 10)} y1={gy(1.4)} y2={gy(-0.4)} />
+          {i < 10 && <line x1={gx(0)} x2={gx(1)} y1={gy(-0.4 + i * 0.2)} y2={gy(-0.4 + i * 0.2)} />}
+        </g>
+      ))}
+      <line x1={gx(0) - 14} x2={gx(1) + 54} y1={gy(1)} y2={gy(1)} {...stylex.props(s.ruleStrong)} />
+      <line x1={gx(0) - 14} x2={gx(1) + 54} y1={gy(0)} y2={gy(0)} {...stylex.props(s.ruleStrong)} />
+      <text x={gx(0) - 20} y={gy(1) + 5} textAnchor="end" {...stylex.props(s.axis)}>
+        End
+      </text>
+      <text x={gx(0) - 20} y={gy(0) + 5} textAnchor="end" {...stylex.props(s.axis)}>
+        Start
+      </text>
+      <text x={gx(0)} y={G.h - 10} {...stylex.props(s.axis)}>
+        0 s
+      </text>
+      <text x={gx(1)} y={G.h - 10} textAnchor="end" {...stylex.props(s.axis)}>
+        {(span / 1000).toFixed(2)} s
+      </text>
+
+      <path d={plot(held, span)} {...stylex.props(s.heldLine)} />
+      {handles.map(({fromX, fromY, x, y, label}) => (
+        <line key={label} x1={gx(fromX)} y1={gy(fromY)} x2={gx(x)} y2={gy(y)} {...stylex.props(s.arm)} />
+      ))}
+      <path d={plot(move, span)} {...stylex.props(s.curve)} />
+
+      <line x1={gx(share)} x2={gx(1) + 40} y1={gy(place)} y2={gy(place)} {...stylex.props(s.reach)} />
+      <rect x={gx(1) + 37} y={gy(1)} width={6} height={gy(0) - gy(1)} rx={3} {...stylex.props(s.lift)} />
+      <circle cx={gx(1) + 40} cy={gy(place)} r={13} {...stylex.props(s.puckSvg)} />
+      <circle cx={gx(share)} cy={gy(place)} r={6} {...stylex.props(s.puckSvg)} />
+
+      {handles.map(({x, y, label}, index) => (
+        <g key={label}>
+          <circle cx={gx(x)} cy={gy(y)} r={grabbed === index ? 13 : 11} {...stylex.props(s.knob)} />
+          <circle
+            cx={gx(x)}
+            cy={gy(y)}
+            r={26}
+            tabIndex={0}
+            role="slider"
+            aria-label={label}
+            aria-valuenow={round(y)}
+            aria-valuetext={isCurve ? `time ${round(x)}, place ${round(y)}` : `peaks at ${Math.round(peak.ms)} milliseconds, ${Math.round((peak.top - 1) * 100)}% past the end`}
+            onPointerDown={event => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setGrabbed(index);
+              onGrab();
+            }}
+            onPointerMove={event => drag(event, index)}
+            onPointerUp={() => {
+              setGrabbed(null);
+              onRelease();
+            }}
+            onPointerCancel={() => setGrabbed(null)}
+            onKeyDown={event => nudge(event, index)}
+            {...stylex.props(s.grip, grabbed === index && s.gripOn)}
+          />
+        </g>
+      ))}
     </svg>
   );
 }
 
-// ============= EASING GRAPH =============
-
-/**
- * The big plot. Cubic mode draws the exact SVG cubic path plus draggable
- * handles; spring mode draws the sampled polyline. Both share the same
- * viewBox mapping, overshoot bands, ghost polyline, and playhead.
- */
-function EasingGraph({
-  mode,
-  quad,
-  springCurve,
-  ghost,
-  progressU,
-  easedValue,
-  draggingHandle,
-  onHandlePointerDown,
-  onHandlePointerMove,
-  onHandlePointerUp,
-  onHandleKeyDown,
-}: {
-  mode: Mode;
-  quad: CubicQuad;
-  springCurve: readonly number[];
-  ghost: GhostSnapshot | null;
-  progressU: number;
-  easedValue: number;
-  draggingHandle: number | null;
-  onHandlePointerDown: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onHandlePointerMove: (index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onHandlePointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onHandleKeyDown: (index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => void;
-}) {
-  const [x1, y1, x2, y2] = quad;
-
-  // Overshoot detection: sample the live easing and find its output range.
-  const liveSamples = useMemo(
-    () =>
-      mode === 'cubic'
-        ? sampleEasing(u => easeCubic(quad, u), 120)
-        : [...springCurve],
-    [mode, quad, springCurve],
-  );
-  const maxY = Math.max(...liveSamples);
-  const minY = Math.min(...liveSamples);
-  const overshootsHigh = maxY > 1.001;
-  const overshootsLow = minY < -0.001;
-
-  const polylinePoints = useMemo(
-    () =>
-      liveSamples
-        .map((y, i) => `${gx(i / (liveSamples.length - 1))},${gy(y)}`)
-        .join(' '),
-    [liveSamples],
-  );
-
-  const ghostPoints = useMemo(() => {
-    if (ghost == null) {
-      return null;
-    }
-    return ghost.samples
-      .map((y, i) => `${gx(i / (ghost.samples.length - 1))},${gy(y)}`)
-      .join(' ');
-  }, [ghost]);
-
-  const cubicPath =
-    `M ${gx(0)} ${gy(0)} C ${gx(x1)} ${gy(y1)}, ` +
-    `${gx(x2)} ${gy(y2)}, ${gx(1)} ${gy(1)}`;
-
-  const gridStroke = 'color-mix(in srgb, var(--color-border) 60%, transparent)';
-  const axisStroke = 'color-mix(in srgb, var(--color-text-secondary) 45%, transparent)';
-
-  const handles: Array<{index: number; x: number; y: number; anchorX: number; anchorY: number}> = [
-    {index: 0, x: x1, y: y1, anchorX: 0, anchorY: 0},
-    {index: 1, x: x2, y: y2, anchorX: 1, anchorY: 1},
-  ];
-
+function Thumb({move}: {move: Move}) {
+  const total = lengthOf(move);
+  const path = Array.from({length: 41}, (_, i) => {
+    const y = 34 - placeAt(move, (total * i) / 40) * 22;
+    return `${i === 0 ? 'M' : 'L'}${(6 + i * 1.3).toFixed(1)} ${y.toFixed(1)}`;
+  }).join(' ');
   return (
-    <div style={styles.plotWrap} data-bes-plot>
-      <svg
-        viewBox={`0 0 ${VB_W} ${VB_H}`}
-        style={styles.plotSvg}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={
-          mode === 'cubic'
-            ? `Cubic bezier curve with control points ${round2(x1)}, ${round2(y1)} and ${round2(x2)}, ${round2(y2)}`
-            : 'Spring response curve'
-        }>
-        {/* Overshoot bands: warning-tinted regions past the unit range. */}
-        {overshootsHigh && (
-          <rect
-            x={0}
-            y={gy(Y_MAX)}
-            width={VB_W}
-            height={gy(1) - gy(Y_MAX)}
-            fill="color-mix(in srgb, var(--color-warning) 10%, transparent)"
-          />
-        )}
-        {overshootsLow && (
-          <rect
-            x={0}
-            y={gy(0)}
-            width={VB_W}
-            height={gy(Y_MIN) - gy(0)}
-            fill="color-mix(in srgb, var(--color-warning) 10%, transparent)"
-          />
-        )}
+    <svg viewBox="0 0 64 44" {...stylex.props(s.thumb)} aria-hidden>
+      <path d={path} />
+    </svg>
+  );
+}
 
-        {/* Grid: quarter lines inside the unit square, axes emphasized. */}
-        {[0.25, 0.5, 0.75].map(v => (
-          <g key={v}>
-            <line x1={gx(v)} y1={gy(Y_MAX)} x2={gx(v)} y2={gy(Y_MIN)} stroke={gridStroke} strokeWidth={1} />
-            <line x1={gx(0)} y1={gy(v)} x2={gx(1)} y2={gy(v)} stroke={gridStroke} strokeWidth={1} />
-          </g>
-        ))}
-        <line x1={gx(0)} y1={gy(0)} x2={gx(1)} y2={gy(0)} stroke={axisStroke} strokeWidth={1.5} />
-        <line x1={gx(0)} y1={gy(1)} x2={gx(1)} y2={gy(1)} stroke={axisStroke} strokeWidth={1.5} />
-        <line x1={gx(0)} y1={gy(Y_MAX)} x2={gx(0)} y2={gy(Y_MIN)} stroke={axisStroke} strokeWidth={1.5} />
-        <line x1={gx(1)} y1={gy(Y_MAX)} x2={gx(1)} y2={gy(Y_MIN)} stroke={axisStroke} strokeWidth={1.5} />
+// ============= RACE =============
 
-        {/* Ghost curve, under the live one. */}
-        {ghostPoints != null && (
-          <polyline
-            points={ghostPoints}
-            fill="none"
-            stroke={GHOST_COLOR}
-            strokeWidth={2}
-            strokeDasharray="6 5"
-          />
-        )}
+const GHOSTS = 14;
 
-        {/* Live curve: exact cubic path, or the spring polyline. */}
-        {mode === 'cubic' ? (
-          <path
-            d={cubicPath}
-            fill="none"
-            stroke="var(--color-accent)"
-            strokeWidth={3}
-            strokeLinecap="round"
-          />
-        ) : (
-          <polyline
-            points={polylinePoints}
-            fill="none"
-            stroke="var(--color-accent)"
-            strokeWidth={3}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
+interface LaneProps {
+  name: string;
+  note: string;
+  move: Move;
+  time: number;
+  isMine?: boolean;
+}
 
-        {/* Guide lines from anchors to handles (cubic mode only). */}
-        {mode === 'cubic' &&
-          handles.map(handle => (
-            <line
-              key={handle.index}
-              x1={gx(handle.anchorX)}
-              y1={gy(handle.anchorY)}
-              x2={gx(handle.x)}
-              y2={gy(handle.y)}
-              stroke={`color-mix(in srgb, ${HANDLE_COLORS[handle.index]} 60%, transparent)`}
-              strokeWidth={1.5}
-              strokeDasharray="4 4"
-            />
+function Lane({name, note, move, time, isMine = false}: LaneProps) {
+  const total = lengthOf(move);
+  return (
+    <div {...stylex.props(s.lane)}>
+      <div {...stylex.props(s.laneText)}>
+        <span {...stylex.props(s.laneName)}>{name}</span>
+        <span {...stylex.props(s.laneNote)}>{note}</span>
+      </div>
+      <div {...stylex.props(s.track)}>
+        <span {...stylex.props(s.finish)} />
+        <div {...stylex.props(s.run)}>
+          {Array.from({length: GHOSTS + 1}, (_, i) => (
+            <span key={i} {...stylex.props(s.ghost, isMine && s.ghostMine, s.at(placeAt(move, (total * i) / GHOSTS)))} />
           ))}
-
-        {/* Anchors. */}
-        <circle cx={gx(0)} cy={gy(0)} r={5} fill="var(--color-text-secondary)" />
-        <circle cx={gx(1)} cy={gy(1)} r={5} fill="var(--color-text-secondary)" />
-
-        {/* Playhead: hairline at u plus a dot riding the live curve. */}
-        <line
-          x1={gx(progressU)}
-          y1={gy(Y_MAX)}
-          x2={gx(progressU)}
-          y2={gy(Y_MIN)}
-          stroke="color-mix(in srgb, var(--color-accent) 40%, transparent)"
-          strokeWidth={1.5}
-        />
-        <circle
-          cx={gx(progressU)}
-          cy={gy(easedValue)}
-          r={6}
-          fill="var(--color-accent)"
-          stroke="var(--color-background-card)"
-          strokeWidth={2}
-        />
-      </svg>
-
-      {/* Draggable handles: 44px halos, arrow-key operable. */}
-      {mode === 'cubic' &&
-        handles.map(handle => (
-          <button
-            key={handle.index}
-            type="button"
-            className="bes-handle"
-            style={{
-              ...styles.handle,
-              ...(draggingHandle === handle.index ? styles.handleDragging : undefined),
-              left: `${(gx(handle.x) / VB_W) * 100}%`,
-              top: `${(gy(handle.y) / VB_H) * 100}%`,
-            }}
-            aria-label={
-              `Control point ${handle.index + 1}: x ${round2(handle.x)}, y ${round2(handle.y)}. ` +
-              'Drag or use arrow keys to move; hold Shift for larger steps.'
-            }
-            onPointerDown={event => onHandlePointerDown(handle.index, event)}
-            onPointerMove={event => onHandlePointerMove(handle.index, event)}
-            onPointerUp={onHandlePointerUp}
-            onPointerCancel={onHandlePointerUp}
-            onKeyDown={event => onHandleKeyDown(handle.index, event)}>
-            <span
-              style={{
-                ...styles.handleDot,
-                backgroundColor: HANDLE_COLORS[handle.index],
-              }}
-            />
-          </button>
-        ))}
+          <span {...stylex.props(s.puck, isMine && s.puckMine, s.at(placeAt(move, time)))} />
+        </div>
+      </div>
     </div>
   );
 }
 
-// ============= PREVIEW STAGE =============
+// ============= INTERFACE PIECES =============
 
-/**
- * Four preview lanes, each a pure function of the eased progress — no
- * transitions, no timers, so the transport's tick is the only motion
- * source and scrubbing is frame-exact.
- */
-function PreviewStage({
-  progressU,
-  easedValue,
-  ghostValue,
-  ghostLabel,
-}: {
-  progressU: number;
-  easedValue: number;
-  ghostValue: number | null;
-  ghostLabel: string | null;
-}) {
-  const slideLeft = `calc(${easedValue} * (100% - 72px) + 4px)`;
-  const scale = 0.3 + 0.7 * easedValue;
-  const barWidth = `${clamp(easedValue, 0, 1) * 100}%`;
-  const opacity = clamp(easedValue, 0.04, 1);
-
+function Pieces({place}: {place: number}) {
   return (
-    <VStack gap={4}>
-      <div style={styles.lane}>
-        <div style={styles.laneHead}>
-          <Text type="label" size="sm" color="secondary">
-            Slide
-            {ghostLabel != null ? ` — racing ${ghostLabel}` : ''}
-          </Text>
-          <span style={styles.laneValue}>x {Math.round(easedValue * 100)}%</span>
-        </div>
-        <div style={styles.laneTrack}>
-          {ghostValue != null && (
-            <div
-              style={{
-                ...styles.ghostCard,
-                left: `calc(${ghostValue} * (100% - 72px) + 4px)`,
-              }}
-              aria-hidden="true"
-            />
-          )}
-          <div
-            style={{
-              ...styles.slideCard,
-              left: slideLeft,
-              backgroundColor: STAGE_SLIDE_COLOR,
-            }}
-          />
-        </div>
-      </div>
-
-      <div style={styles.lane}>
-        <div style={styles.laneHead}>
-          <Text type="label" size="sm" color="secondary">
-            Scale
-          </Text>
-          <span style={styles.laneValue}>×{(0.3 + 0.7 * easedValue).toFixed(2)}</span>
-        </div>
-        <div style={styles.laneTrack}>
-          <div
-            style={{
-              ...styles.scaleDot,
-              backgroundColor: STAGE_SCALE_COLOR,
-              transform: `scale(${Math.max(scale, 0.05)})`,
-            }}
-          />
-        </div>
-      </div>
-
-      <div style={styles.lane}>
-        <div style={styles.laneHead}>
-          <Text type="label" size="sm" color="secondary">
-            Progress
-          </Text>
-          <span style={styles.laneValue}>{Math.round(clamp(easedValue, 0, 1) * 100)}%</span>
-        </div>
-        <div style={styles.progressTrack}>
-          <div
-            style={{
-              ...styles.progressFill,
-              width: barWidth,
-              backgroundColor: STAGE_BAR_COLOR,
-            }}
-          />
-        </div>
-      </div>
-
-      <div style={styles.lane}>
-        <div style={styles.laneHead}>
-          <Text type="label" size="sm" color="secondary">
-            Opacity
-          </Text>
-          <span style={styles.laneValue}>{clamp(easedValue, 0, 1).toFixed(2)}</span>
-        </div>
-        <div style={styles.opacityChipBox}>
-          <div
-            style={{
-              ...styles.opacityChip,
-              backgroundColor: STAGE_CHIP_COLOR,
-              opacity,
-            }}>
-            <Text type="supporting" size="sm" weight="semibold">
-              Fade in
-            </Text>
+    <div {...stylex.props(s.pieces)}>
+      <figure {...stylex.props(s.piece)}>
+        <div {...stylex.props(s.stage)}>
+          <div {...stylex.props(s.phone)}>
+            <span {...stylex.props(s.phoneMap)} />
+            <div {...stylex.props(s.sheet, s.rise(place))}>
+              <span {...stylex.props(s.grab)} />
+              <span {...stylex.props(s.sheetTitle)}>Lisbon to Porto</span>
+              <span {...stylex.props(s.sheetLine)}>Leaves 9:40, 2 h 50 min</span>
+              <span {...stylex.props(s.sheetButton)}>Buy for €31</span>
+            </div>
           </div>
         </div>
-      </div>
-
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-          t {Math.round(progressU * 100)}% → eased {easedValue.toFixed(3)}
-        </Text>
-        {ghostValue != null && (
-          <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-            ghost {ghostValue.toFixed(3)}
-          </Text>
-        )}
-      </HStack>
-    </VStack>
+        <figcaption {...stylex.props(s.caption)}>Drawer</figcaption>
+      </figure>
+      <figure {...stylex.props(s.piece)}>
+        <div {...stylex.props(s.stage, s.stageMenu)}>
+          <span {...stylex.props(s.menuButton)}>Share</span>
+          <div {...stylex.props(s.menu, s.grow(place))}>
+            <span>Copy link</span>
+            <span>Email it</span>
+            <span>Save as PDF</span>
+          </div>
+        </div>
+        <figcaption {...stylex.props(s.caption)}>Menu</figcaption>
+      </figure>
+      <figure {...stylex.props(s.piece)}>
+        <div {...stylex.props(s.stage)}>
+          <svg viewBox="0 0 200 150" {...stylex.props(s.heartArt)} aria-hidden>
+            <g transform={`translate(100 76) scale(${Math.max(0, 0.35 + place * 0.65).toFixed(3)})`}>
+              <path d="M0 42C-62 4-48-44-20-44-8-44 0-34 0-26 0-34 8-44 20-44 48-44 62 4 0 42Z" {...stylex.props(s.heart)} />
+            </g>
+          </svg>
+        </div>
+        <figcaption {...stylex.props(s.caption)}>Like</figcaption>
+      </figure>
+    </div>
   );
 }
 
-// ============= TRANSPORT =============
+// ============= CODE =============
 
-function TransportBar({
-  tick,
-  isPlaying,
-  speed,
-  isLooping,
-  isCompact,
-  onTickChange,
-  onStep,
-  onRestart,
-  onPlayToggle,
-  onSpeedChange,
-  onLoopChange,
-}: {
-  tick: number;
-  isPlaying: boolean;
-  speed: number;
-  isLooping: boolean;
-  isCompact: boolean;
-  onTickChange: (tick: number) => void;
-  onStep: (delta: number) => void;
-  onRestart: () => void;
-  onPlayToggle: () => void;
-  onSpeedChange: (speed: number) => void;
-  onLoopChange: (loop: boolean) => void;
-}) {
-  const atStart = tick <= 0;
-  const atEnd = tick >= TOTAL_TICKS;
-  const tapTarget = isCompact ? styles.transportTapTarget : undefined;
+function codeFor(move: Move, language: string): string {
+  const ms = lengthOf(move);
+  const bezier = `cubic-bezier(${move.curve.join(', ')})`;
+  const {stiffness, damping, mass} = move.spring;
+  if (language === 'css') {
+    const easing = move.mode === 'curve' ? bezier : toLinear(move.spring);
+    return `.drawer {\n  transition-property: transform;\n  transition-duration: ${ms}ms;\n  transition-timing-function: ${easing};\n}`;
+  }
+  if (move.mode === 'curve') {
+    return `drawer.animate(\n  [{transform: 'translateY(100%)'}, {transform: 'none'}],\n  {duration: ${ms}, easing: '${bezier}', fill: 'both'},\n);`;
+  }
+  return `animate(drawer, {y: 0}, {\n  type: 'spring',\n  stiffness: ${stiffness},\n  damping: ${damping},\n  mass: ${mass},\n});`;
+}
 
+/** Numbers are what the person is shaping, so only they get the color. */
+function Code({text}: {text: string}) {
   return (
-    <HStack gap={2} vAlign="center" style={styles.transportRow}>
-      <IconButton
-        label="Restart replay"
-        tooltip="Restart"
-        icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atStart}
-        onClick={onRestart}
-      />
-      <IconButton
-        label="Step back one tick"
-        tooltip="Step back (J)"
-        icon={<Icon icon={SkipBackIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atStart}
-        onClick={() => onStep(-1)}
-      />
-      <IconButton
-        label={isPlaying ? 'Pause replay' : 'Play replay'}
-        tooltip={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-        icon={<Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atEnd && !isPlaying && !isLooping}
-        onClick={onPlayToggle}
-      />
-      <IconButton
-        label="Step forward one tick"
-        tooltip="Step forward (K)"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atEnd}
-        onClick={() => onStep(1)}
-      />
-      <Text type="supporting" color="secondary" hasTabularNumbers style={styles.tickCounter}>
-        t {tick} / {TOTAL_TICKS}
-      </Text>
-      <StackItem size="fill" style={styles.scrubItem}>
-        <Slider
-          label="Scrub replay tick"
-          isLabelHidden
-          min={0}
-          max={TOTAL_TICKS}
-          step={1}
-          value={tick}
-          onChange={onTickChange}
-          valueDisplay="none"
-        />
-      </StackItem>
-      <SegmentedControl
-        label="Playback speed"
-        value={String(speed)}
-        onChange={value => onSpeedChange(Number(value))}>
-        {SPEEDS.map(s => (
-          <SegmentedControlItem key={s} value={String(s)} label={`${s}x`} />
-        ))}
-      </SegmentedControl>
-      <CheckboxInput label="Loop" size="sm" value={isLooping} onChange={onLoopChange} />
-      {!isCompact && (
-        <HStack gap={1} vAlign="center">
-          <Kbd keys="space" />
-          <Kbd keys="j" />
-          <Kbd keys="k" />
-        </HStack>
+    <pre {...stylex.props(s.code)}>
+      {text.split(/(-?\b\d+(?:\.\d+)?(?:ms|%)?)/g).map((part, i) =>
+        i % 2 === 1 ? (
+          <span key={i} {...stylex.props(s.number)}>
+            {part}
+          </span>
+        ) : (
+          part
+        ),
       )}
-    </HStack>
+    </pre>
   );
 }
 
 // ============= PAGE =============
 
-export default function BezierEasingStudioTemplate() {
-  // ---- curve state (the only mutable design surface) ----
-  const [mode, setMode] = useState<Mode>('cubic');
-  const [quad, setQuad] = useState<CubicQuad>(INITIAL_QUAD);
-  const [stiffness, setStiffness] = useState(170);
-  const [damping, setDamping] = useState(14);
-
-  // ---- transport (the only clock is this tick) ----
-  const [tick, setTick] = useState(0);
+export default function BezierEasingStudio() {
+  const [move, setMove] = useState<Move>(START);
+  const [past, setPast] = useState<Move[]>([]);
+  const [held, setHeld] = useState<{move: Move; name: string}>({move: SHIPPED, name: 'Live now'});
+  const [time, setTime] = useState(230);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [speed, setSpeed] = useState<number>(1);
-  const [isLooping, setIsLooping] = useState(false);
+  const [speed, setSpeed] = useState('1');
+  const [language, setLanguage] = useState('css');
+  const [copied, setCopied] = useState('');
+  const isPhone = useMediaQuery('(max-width: 640px)');
 
-  // ---- compare ghost + chrome state ----
-  const [ghost, setGhost] = useState<GhostSnapshot | null>(null);
-  const [draggingHandle, setDraggingHandle] = useState<number | null>(null);
-  const [isExportFlash, setIsExportFlash] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
-
-  const dragRef = useRef<{index: number; pointerId: number} | null>(null);
-  const tweenRef = useRef<number | null>(null);
-  const skipFirstFlashRef = useRef(true);
-
-  const isStacked = useMediaQuery('(max-width: 960px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const isReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  // ---- pure derivations ----
-  const springCurve = useMemo(
-    () => springSamples(stiffness, damping),
-    [stiffness, damping],
-  );
-  const springSettle = useMemo(() => settleTick(springCurve), [springCurve]);
-
-  const progressU = tick / TOTAL_TICKS;
-  const easedValue =
-    mode === 'cubic' ? easeCubic(quad, progressU) : sampleAt(springCurve, progressU);
-  const ghostValue = ghost != null ? sampleAt(ghost.samples, progressU) : null;
-
-  const exportCss = useMemo(
-    () => (mode === 'cubic' ? formatQuad(quad) : formatLinear(springCurve)),
-    [mode, quad, springCurve],
-  );
-
-  // Derived active preset: matches the live quad within epsilon, however
-  // the user got there (tap, drag back, keyboard).
-  const activePresetId = useMemo(() => {
-    if (mode !== 'cubic') {
-      return null;
-    }
-    const match = PRESETS.find(preset =>
-      preset.quad.every((v, i) => Math.abs(v - quad[i]) < 0.005),
-    );
-    return match?.id ?? null;
-  }, [mode, quad]);
-
-  const activePreset = PRESETS.find(preset => preset.id === activePresetId);
-
-  // Overshoot summary for the caption under the graph.
-  const outputRange = useMemo(() => {
-    const samples =
-      mode === 'cubic'
-        ? sampleEasing(u => easeCubic(quad, u), 120)
-        : springCurve;
-    return {min: Math.min(...samples), max: Math.max(...samples)};
-  }, [mode, quad, springCurve]);
-
-  // ---- playback interval: advances the tick, nothing else ----
-  useEffect(() => {
-    if (!isPlaying) {
-      return undefined;
-    }
-    const timer = setInterval(() => {
-      setTick(prev => {
-        if (prev >= TOTAL_TICKS) {
-          return isLooping ? 0 : prev;
-        }
-        return prev + 1;
-      });
-    }, Math.round(BASE_TICK_MS / speed));
-    return () => clearInterval(timer);
-  }, [isPlaying, speed, isLooping]);
+  const end = Math.max(lengthOf(move), lengthOf(held.move), EVEN.ms);
+  const code = codeFor(move, language);
 
   useEffect(() => {
-    if (tick >= TOTAL_TICKS && !isLooping) {
-      setIsPlaying(false);
-    }
-  }, [tick, isLooping]);
-
-  // ---- export flash: highlight the chip whenever the string changes ----
-  useEffect(() => {
-    if (skipFirstFlashRef.current) {
-      skipFirstFlashRef.current = false;
-      return undefined;
-    }
-    setIsExportFlash(true);
-    setIsCopied(false);
-    const timer = setTimeout(() => setIsExportFlash(false), 900);
-    return () => clearTimeout(timer);
-  }, [exportCss]);
-
-  // ---- global transport keys (Space, J, K) ----
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.closest(
-          'input, textarea, select, [role="slider"], [contenteditable="true"]',
-        ) != null
-      ) {
-        return;
-      }
-      if (event.key === ' ') {
-        if (target?.closest('button') != null) {
-          return;
-        }
-        event.preventDefault();
-        setIsPlaying(prev => !prev);
-        setTick(prev => (prev >= TOTAL_TICKS ? 0 : prev));
-      } else if (event.key === 'j' || event.key === 'k') {
-        setIsPlaying(false);
-        setTick(prev =>
-          Math.min(TOTAL_TICKS, Math.max(0, prev + (event.key === 'j' ? -1 : 1))),
-        );
-      }
+    if (!isPlaying) return;
+    let frame = 0;
+    let last: number | null = null;
+    const tick = (now: number) => {
+      const step = last === null ? 0 : (now - last) * Number(speed);
+      last = now;
+      setTime(at => (at + step > end + HOLD ? -HOLD / 2 : at + step));
+      frame = requestAnimationFrame(tick);
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [isPlaying, speed, end]);
 
-  // Cancel a pending preset tween on unmount.
-  useEffect(
-    () => () => {
-      if (tweenRef.current != null) {
-        cancelAnimationFrame(tweenRef.current);
-      }
-    },
-    [],
-  );
+  const remember = useCallback(() => setPast(list => [...list.slice(-30), move]), [move]);
 
-  // ---- the single commit path for control points ----
-  const commitHandle = useCallback((index: number, x: number, y: number) => {
-    const nextX = clamp(x, 0, 1);
-    const nextY = clamp(y, Y_MIN + 0.05, Y_MAX - 0.05);
-    setQuad(prev => {
-      const next = [...prev] as [number, number, number, number];
-      next[index * 2] = nextX;
-      next[index * 2 + 1] = nextY;
-      return next;
-    });
-  }, []);
+  const change = (next: Move) => {
+    remember();
+    setMove(next);
+    setTime(0);
+    setIsPlaying(true);
+  };
 
-  // Pointer path: capture on the handle, map movement through the plot
-  // rect so tracking stays 1:1 at any rendered size.
-  const handleHandlePointerDown = useCallback(
-    (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
-      if (tweenRef.current != null) {
-        cancelAnimationFrame(tweenRef.current);
-        tweenRef.current = null;
-      }
-      dragRef.current = {index, pointerId: event.pointerId};
-      setDraggingHandle(index);
-      event.currentTarget.setPointerCapture(event.pointerId);
-    },
-    [],
-  );
+  const undo = () => {
+    const back = past[past.length - 1];
+    if (!back) return;
+    setMove(back);
+    setPast(past.slice(0, -1));
+  };
 
-  const handleHandlePointerMove = useCallback(
-    (index: number, event: ReactPointerEvent<HTMLButtonElement>) => {
-      const drag = dragRef.current;
-      if (drag == null || drag.index !== index) {
-        return;
-      }
-      const plot = (event.currentTarget as HTMLElement).closest('[data-bes-plot]');
-      if (plot == null) {
-        return;
-      }
-      const rect = plot.getBoundingClientRect();
-      const x = (event.clientX - rect.left) / rect.width;
-      const y = Y_MAX - ((event.clientY - rect.top) / rect.height) * Y_SPAN;
-      commitHandle(index, x, y);
-    },
-    [commitHandle],
-  );
+  const copy = () => {
+    void navigator.clipboard?.writeText(code).catch(() => undefined);
+    setCopied(code);
+  };
 
-  const handleHandlePointerUp = useCallback(() => {
-    if (dragRef.current != null) {
-      const index = dragRef.current.index;
-      dragRef.current = null;
-      setDraggingHandle(null);
-      setAnnouncement(`Control point ${index + 1} placed`);
-    }
-  }, []);
+  const toggle = () => {
+    if (!isPlaying && time >= end) setTime(0);
+    setIsPlaying(!isPlaying);
+  };
 
-  // Keyboard path: identical commit logic on the focused handle.
-  const handleHandleKeyDown = useCallback(
-    (index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-      const step = event.shiftKey ? NUDGE_LARGE : NUDGE;
-      let dx = 0;
-      let dy = 0;
-      switch (event.key) {
-        case 'ArrowLeft':
-          dx = -step;
-          break;
-        case 'ArrowRight':
-          dx = step;
-          break;
-        case 'ArrowUp':
-          dy = step;
-          break;
-        case 'ArrowDown':
-          dy = -step;
-          break;
-        default:
-          return;
-      }
-      event.preventDefault();
-      const x = quad[index * 2] + dx;
-      const y = quad[index * 2 + 1] + dy;
-      commitHandle(index, x, y);
-      setAnnouncement(
-        `Control point ${index + 1}: x ${round2(clamp(x, 0, 1))}, y ${round2(y)}`,
-      );
-    },
-    [quad, commitHandle],
-  );
+  const presets: {name: string; next: Move}[] =
+    move.mode === 'curve'
+      ? CURVES.map(({name, curve, ms}) => ({name, next: {...move, curve, ms}}))
+      : SPRINGS.map(({name, spring}) => ({name, next: {...move, spring}}));
+  const name = nameOf(move);
+  const shown = clamp(time, 0, end);
 
-  // ---- presets: fixed-frame tween through the same commit path ----
-  const applyPreset = useCallback(
-    (preset: CurvePreset) => {
-      if (tweenRef.current != null) {
-        cancelAnimationFrame(tweenRef.current);
-        tweenRef.current = null;
-      }
-      setTick(0);
-      setAnnouncement(`${preset.label} preset applied — ${formatQuad(preset.quad)}`);
-      if (isReducedMotion) {
-        setQuad(preset.quad);
-        return;
-      }
-      const from = quad;
-      const to = preset.quad;
-      let frame = 0;
-      const stepTween = () => {
-        frame += 1;
-        const raw = Math.min(frame / TWEEN_FRAMES, 1);
-        // Ease the glide itself so handles settle rather than stop dead.
-        const f = 1 - (1 - raw) * (1 - raw);
-        setQuad([
-          from[0] + (to[0] - from[0]) * f,
-          from[1] + (to[1] - from[1]) * f,
-          from[2] + (to[2] - from[2]) * f,
-          from[3] + (to[3] - from[3]) * f,
-        ]);
-        if (raw < 1) {
-          tweenRef.current = requestAnimationFrame(stepTween);
-        } else {
-          setQuad(to);
-          tweenRef.current = null;
+  return (
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.header)}>
+              <svg viewBox="0 0 32 32" {...stylex.props(s.mark)} aria-hidden>
+                <rect width="32" height="32" rx="9" fill="var(--hot)" />
+                <path d="M6 24C13 24 13 8 26 8" fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" />
+                <circle cx="26" cy="8" r="3.4" fill="#fff" />
+              </svg>
+              <div {...stylex.props(s.titles)}>
+                <h1 {...stylex.props(s.h1)}>{name}</h1>
+                <p {...stylex.props(s.sub)}>{describe(move)}</p>
+              </div>
+              <IconButton label="Undo" variant="ghost" icon={<Icon icon={Undo2Icon} size="sm" />} isDisabled={past.length === 0} onClick={undo} />
+              <Button
+                label={copied === code ? 'Copied' : isPhone ? 'Copy' : 'Copy code'}
+                variant="primary"
+                icon={<Icon icon={copied === code ? CheckIcon : CopyIcon} size="sm" />}
+                onClick={copy}
+                style={{flexShrink: 0}}
+              />
+            </div>
+          </LayoutHeader>
         }
-      };
-      tweenRef.current = requestAnimationFrame(stepTween);
-    },
-    [quad, isReducedMotion],
-  );
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.split)}>
+              <section {...stylex.props(s.left)} aria-label="Shape">
+                <SegmentedControl
+                  label="Kind of move"
+                  layout="fill"
+                  value={move.mode}
+                  onChange={value => change({...move, mode: value === 'spring' ? 'spring' : 'curve'})}>
+                  <SegmentedControlItem value="curve" label="Curve" />
+                  <SegmentedControlItem value="spring" label="Spring" />
+                </SegmentedControl>
 
-  // ---- compare ghost ----
-  const toggleCompare = useCallback(() => {
-    if (ghost != null) {
-      setGhost(null);
-      setAnnouncement('Compare off — ghost cleared');
-      return;
-    }
-    const label =
-      mode === 'cubic'
-        ? (activePreset?.label ?? 'custom cubic')
-        : `spring ${stiffness}/${damping}`;
-    const samples =
-      mode === 'cubic'
-        ? sampleEasing(u => easeCubic(quad, u), TOTAL_TICKS)
-        : [...springCurve];
-    setGhost({label, css: exportCss, samples});
-    setAnnouncement(`Comparing against ${label} — edit the curve to race it`);
-  }, [ghost, mode, activePreset, quad, springCurve, stiffness, damping, exportCss]);
+                <Graph
+                  move={move}
+                  held={held.move}
+                  time={shown}
+                  onGrab={() => {
+                    remember();
+                    setIsPlaying(false);
+                  }}
+                  onShape={setMove}
+                  onRelease={() => {
+                    setTime(0);
+                    setIsPlaying(true);
+                  }}
+                />
 
-  // ---- copy ----
-  const handleCopy = useCallback(() => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard != null) {
-      void navigator.clipboard.writeText(exportCss);
-    }
-    setIsCopied(true);
-    setAnnouncement('Easing CSS copied to clipboard');
-  }, [exportCss]);
+                <div {...stylex.props(s.presets)}>
+                  {presets.map(preset => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      aria-pressed={preset.name === name}
+                      onClick={() => change(preset.next)}
+                      {...stylex.props(s.preset, preset.name === name && s.presetOn)}>
+                      <Thumb move={preset.next} />
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
 
-  useEffect(() => {
-    if (!isCopied) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setIsCopied(false), 1600);
-    return () => clearTimeout(timer);
-  }, [isCopied]);
+                {move.mode === 'curve' ? (
+                  <Slider label="Length" min={100} max={1200} step={20} value={move.ms} valueDisplay="text" formatValue={value => `${value} ms`} onChange={(ms: number) => setMove({...move, ms})} />
+                ) : (
+                  <div {...stylex.props(s.springs)}>
+                    <Slider label="Stiffness" min={40} max={900} step={10} value={move.spring.stiffness} valueDisplay="text" onChange={(stiffness: number) => setMove({...move, spring: {...move.spring, stiffness}})} />
+                    <Slider label="Damping" min={2} max={80} step={1} value={Math.round(move.spring.damping)} valueDisplay="text" onChange={(damping: number) => setMove({...move, spring: {...move.spring, damping}})} />
+                    <Slider label="Weight" min={0.4} max={4} step={0.2} value={move.spring.mass} valueDisplay="text" onChange={(mass: number) => setMove({...move, spring: {...move.spring, mass: round(mass, 1)}})} />
+                  </div>
+                )}
+              </section>
 
-  // ---- mode switch ----
-  const handleModeChange = useCallback((value: string) => {
-    const next = value === 'spring' ? 'spring' : 'cubic';
-    setMode(next);
-    setTick(0);
-    setAnnouncement(
-      next === 'spring'
-        ? 'Spring mode — tune stiffness and damping, exports as linear()'
-        : 'Cubic bezier mode — drag the handles, exports as cubic-bezier()',
-    );
-  }, []);
+              <section {...stylex.props(s.right)} aria-label="Race">
+                <div {...stylex.props(s.lanes)}>
+                  <Lane name={name} note={`${lengthOf(move)} ms`} move={move} time={time} isMine />
+                  <Lane name={held.name} note={`${lengthOf(held.move)} ms`} move={held.move} time={time} />
+                  <Lane name="No easing" note={`${EVEN.ms} ms`} move={EVEN} time={time} />
+                </div>
 
-  // ---- transport handlers ----
-  const handleJump = useCallback((next: number) => {
-    setIsPlaying(false);
-    setTick(clamp(next, 0, TOTAL_TICKS));
-  }, []);
+                <div {...stylex.props(s.transport)}>
+                  <button type="button" onClick={toggle} aria-label={isPlaying ? 'Pause' : 'Play'} {...stylex.props(s.play)}>
+                    <Icon icon={isPlaying ? PauseIcon : PlayIcon} size="md" />
+                  </button>
+                  <div {...stylex.props(s.scrub)}>
+                    <Slider
+                      label="Time"
+                      isLabelHidden
+                      min={0}
+                      max={end}
+                      step={5}
+                      value={Math.round(shown / 5) * 5}
+                      valueDisplay="none"
+                      onChange={(value: number) => {
+                        setIsPlaying(false);
+                        setTime(value);
+                      }}
+                    />
+                  </div>
+                  <span {...stylex.props(s.clock)}>{(shown / 1000).toFixed(2)} s</span>
+                  <SegmentedControl label="Speed" size="sm" value={speed} onChange={setSpeed}>
+                    <SegmentedControlItem value="1" label="Full" />
+                    <SegmentedControlItem value="0.25" label="Slow" />
+                    <SegmentedControlItem value="0.08" label="Crawl" />
+                  </SegmentedControl>
+                  <Button
+                    label="Race against this"
+                    size="sm"
+                    variant="secondary"
+                    icon={<Icon icon={FlagIcon} size="sm" />}
+                    onClick={() => setHeld({move, name: `${name}, before`})}
+                  />
+                </div>
 
-  const handlePlayToggle = useCallback(() => {
-    setTick(prev => (prev >= TOTAL_TICKS ? 0 : prev));
-    setIsPlaying(prev => !prev);
-  }, []);
+                <Pieces place={placeAt(move, time)} />
 
-  // ---- sections ----
-
-  const exportBar = (
-    <div style={styles.exportBar} role="group" aria-label="Easing CSS export">
-      <div
-        className="bes-export-chip"
-        style={{
-          ...styles.exportChip,
-          ...(isExportFlash ? styles.exportChipFlash : undefined),
-        }}>
-        <code style={styles.exportCode}>{exportCss}</code>
-      </div>
-      <IconButton
-        label={isCopied ? 'Copied easing CSS' : 'Copy easing CSS'}
-        tooltip={isCopied ? 'Copied' : 'Copy'}
-        icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={styles.transportTapTarget}
-        onClick={handleCopy}
-      />
-      <ToggleButton
-        label="Compare"
-        size="md"
-        isPressed={ghost != null}
-        onPressedChange={toggleCompare}
-        icon={<Icon icon={GhostIcon} size="sm" />}
+                <div {...stylex.props(s.codeBox)}>
+                  <div {...stylex.props(s.codeHead)}>
+                    <SegmentedControl label="Language" size="sm" value={language} onChange={setLanguage}>
+                      <SegmentedControlItem value="css" label="CSS" />
+                      <SegmentedControlItem value="js" label="JavaScript" />
+                    </SegmentedControl>
+                  </div>
+                  <Code text={code} />
+                </div>
+              </section>
+            </div>
+          </LayoutContent>
+        }
       />
     </div>
   );
-
-  const curveCard = (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={2}>Curve</Heading>
-          </StackItem>
-          <SegmentedControl label="Easing model" value={mode} onChange={handleModeChange}>
-            <SegmentedControlItem value="cubic" label="Cubic bézier" />
-            <SegmentedControlItem value="spring" label="Spring" />
-          </SegmentedControl>
-        </HStack>
-
-        <EasingGraph
-          mode={mode}
-          quad={quad}
-          springCurve={springCurve}
-          ghost={ghost}
-          progressU={progressU}
-          easedValue={easedValue}
-          draggingHandle={draggingHandle}
-          onHandlePointerDown={handleHandlePointerDown}
-          onHandlePointerMove={handleHandlePointerMove}
-          onHandlePointerUp={handleHandlePointerUp}
-          onHandleKeyDown={handleHandleKeyDown}
-        />
-
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          {outputRange.max > 1.001 && (
-            <Badge
-              variant="warning"
-              label={`Overshoots to ${outputRange.max.toFixed(2)}`}
-            />
-          )}
-          {outputRange.min < -0.001 && (
-            <Badge
-              variant="warning"
-              label={`Anticipates to ${outputRange.min.toFixed(2)}`}
-            />
-          )}
-          {mode === 'spring' && (
-            <Badge
-              variant={springSettle != null ? 'success' : 'neutral'}
-              label={
-                springSettle != null
-                  ? `Settles at ${Math.round((springSettle / TOTAL_TICKS) * 100)}%`
-                  : 'Still moving at the window edge'
-              }
-            />
-          )}
-          {ghost != null && (
-            <Text type="supporting" size="sm" color="secondary">
-              Ghost: {ghost.css.length > 40 ? `${ghost.label} (linear)` : ghost.css}
-            </Text>
-          )}
-        </HStack>
-
-        {mode === 'cubic' ? (
-          <VStack gap={2}>
-            <Text type="label" size="sm" color="secondary">
-              Presets
-            </Text>
-            <div
-              className="bes-rail"
-              role="group"
-              aria-label="Easing presets"
-              style={{
-                ...styles.presetRail,
-                ...(isCompact ? styles.presetRailStrip : undefined),
-              }}>
-              {PRESETS.map(preset => {
-                const isActive = activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="bes-thumb"
-                    style={{
-                      ...styles.presetChip,
-                      ...(isActive ? styles.presetChipActive : undefined),
-                    }}
-                    aria-pressed={isActive}
-                    aria-label={`${preset.label} — ${preset.blurb}`}
-                    onClick={() => applyPreset(preset)}>
-                    <CurveThumb quad={preset.quad} isActive={isActive} />
-                    <Text
-                      type="supporting"
-                      size="sm"
-                      weight={isActive ? 'semibold' : undefined}
-                      maxLines={1}>
-                      {preset.label}
-                    </Text>
-                  </button>
-                );
-              })}
-            </div>
-            {!isCompact && (
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Kbd keys="←" />
-                <Kbd keys="→" />
-                <Kbd keys="↑" />
-                <Kbd keys="↓" />
-                <Text type="supporting" size="sm" color="secondary">
-                  nudge a focused handle — Shift for 5x steps
-                </Text>
-              </HStack>
-            )}
-          </VStack>
-        ) : (
-          <VStack gap={3}>
-            <Slider
-              label="Stiffness"
-              min={STIFFNESS_MIN}
-              max={STIFFNESS_MAX}
-              step={5}
-              value={stiffness}
-              onChange={setStiffness}
-              formatValue={value => String(value)}
-            />
-            <Slider
-              label="Damping"
-              min={DAMPING_MIN}
-              max={DAMPING_MAX}
-              step={1}
-              value={damping}
-              onChange={setDamping}
-              formatValue={value => String(value)}
-            />
-            <Text type="supporting" size="sm" color="secondary">
-              The sampled response exports as a CSS linear() easing — drop it
-              on any transition to ship the spring without JavaScript.
-            </Text>
-          </VStack>
-        )}
-      </VStack>
-    </Card>
-  );
-
-  const stageCard = (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Stage</Heading>
-          </StackItem>
-          <Text type="supporting" size="sm" color="secondary">
-            Every element is the tick fed through the live curve
-          </Text>
-        </HStack>
-        <PreviewStage
-          progressU={progressU}
-          easedValue={easedValue}
-          ghostValue={ghostValue}
-          ghostLabel={ghost?.label ?? null}
-        />
-      </VStack>
-    </Card>
-  );
-
-  return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Icon icon={SplineIcon} size="md" color="secondary" />
-                <Heading level={1}>Easing curve studio</Heading>
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    {mode === 'cubic'
-                      ? (activePreset?.blurb ?? 'Custom cubic — drag the handles')
-                      : `Spring ${stiffness} / ${damping}`}
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Badge
-              variant="info"
-              label="Deterministic replay"
-              icon={<Icon icon={ActivityIcon} size="xsm" />}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={0} role="main" label="Easing workbench">
-          <style>{STUDIO_CSS}</style>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          <div style={styles.column}>
-            {exportBar}
-            <div
-              style={{
-                ...styles.grid,
-                ...(isStacked ? styles.gridStacked : undefined),
-              }}>
-              {curveCard}
-              {stageCard}
-            </div>
-          </div>
-        </LayoutContent>
-      }
-      footer={
-        <LayoutFooter hasDivider>
-          <TransportBar
-            tick={tick}
-            isPlaying={isPlaying}
-            speed={speed}
-            isLooping={isLooping}
-            isCompact={isCompact}
-            onTickChange={handleJump}
-            onStep={delta => {
-              setIsPlaying(false);
-              setTick(prev => clamp(prev + delta, 0, TOTAL_TICKS));
-            }}
-            onRestart={() => handleJump(0)}
-            onPlayToggle={handlePlayToggle}
-            onSpeedChange={setSpeed}
-            onLoopChange={setIsLooping}
-          />
-        </LayoutFooter>
-      }
-    />
-  );
 }
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 640px)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--hot': 'light-dark(#DD3B0A, #FF6B3D)',
+  '--on-hot': 'light-dark(#FFFFFF, #1B0A04)',
+  '--hot-text': 'light-dark(#B8300A, #FF9470)',
+  '--rival': 'light-dark(#8B9099, #7B808A)',
+  '--rival-soft': 'light-dark(#D3D7DD, #3D4046)',
+  '--grid': 'light-dark(#E6E9EE, #2A2C31)',
+  '--grid-strong': 'light-dark(#A9AFB9, #5A5E67)',
+  '--stage': 'light-dark(#EDF0F4, #131416)',
+  '--color-background-body': 'light-dark(#F6F7F9, #17181B)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1E1F23)',
+  '--color-border': 'light-dark(#DFE3E9, #33363C)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    height: 60,
+    paddingInline: {default: 16, [PHONE]: 12},
+  },
+  mark: {width: 30, height: 30, flexShrink: 0},
+  titles: {flexGrow: 1, minWidth: 0},
+  h1: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650},
+  sub: {
+    margin: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+
+  split: {
+    display: {default: 'grid', [NARROW]: 'block'},
+    gridTemplateColumns: 'minmax(420px, 600px) minmax(0, 1fr)',
+    height: '100%',
+    overflowY: {default: 'visible', [NARROW]: 'auto'},
+  },
+  left: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 14,
+    boxSizing: 'border-box',
+    height: {default: '100%', [NARROW]: 'auto'},
+    overflowY: {default: 'auto', [NARROW]: 'visible'},
+    paddingBlock: 18,
+    paddingInline: {default: 24, [PHONE]: 16},
+    borderInlineEndWidth: {default: 1, [NARROW]: 0},
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+  },
+  right: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 22,
+    boxSizing: 'border-box',
+    height: {default: '100%', [NARROW]: 'auto'},
+    overflowY: {default: 'auto', [NARROW]: 'visible'},
+    paddingBlock: 24,
+    paddingInline: {default: 32, [PHONE]: 16},
+    backgroundColor: 'var(--color-background-body)',
+  },
+
+  // ---- graph ----
+  graph: {
+    display: 'block',
+    width: '100%',
+    maxWidth: 552,
+    marginInline: 'auto',
+    flexShrink: 1,
+    minHeight: {default: 300, [NARROW]: 'auto'},
+    overflow: 'visible',
+    userSelect: 'none',
+  },
+  field: {fill: 'var(--stage)'},
+  rule: {stroke: 'var(--grid)', strokeWidth: 1},
+  ruleStrong: {stroke: 'var(--grid-strong)', strokeWidth: 1.25},
+  axis: {fill: 'var(--color-text-secondary)', fontSize: 14, fontVariantNumeric: 'tabular-nums'},
+  heldLine: {fill: 'none', stroke: 'var(--rival)', strokeWidth: 2.5, strokeDasharray: '2 7', strokeLinecap: 'round'},
+  arm: {stroke: 'var(--color-text-primary)', strokeWidth: 2},
+  curve: {fill: 'none', stroke: 'var(--hot)', strokeWidth: 6, strokeLinecap: 'round', strokeLinejoin: 'round'},
+  reach: {stroke: 'var(--hot)', strokeWidth: 1.5, strokeDasharray: '1 6', strokeLinecap: 'round'},
+  lift: {fill: 'var(--rival-soft)'},
+  puckSvg: {fill: 'var(--hot)', stroke: 'var(--color-background-surface)', strokeWidth: 3},
+  knob: {fill: 'var(--color-background-surface)', stroke: 'var(--color-text-primary)', strokeWidth: 4},
+  grip: {
+    fill: 'transparent',
+    cursor: 'grab',
+    touchAction: 'none',
+    stroke: {default: 'transparent', ':focus-visible': 'var(--color-accent)', ':hover': 'var(--color-border-emphasized)'},
+    strokeWidth: 2,
+    outline: 'none',
+  },
+  gripOn: {cursor: 'grabbing'},
+
+  presets: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(6, minmax(0, 1fr))', [PHONE]: 'repeat(6, 76px)'},
+    gap: 8,
+    overflowX: {default: 'visible', [PHONE]: 'auto'},
+    marginInline: {default: 0, [PHONE]: -16},
+    paddingInline: {default: 0, [PHONE]: 16},
+    paddingBlock: 2,
+    scrollbarWidth: 'none',
+    flexShrink: 0,
+  },
+  preset: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 2,
+    padding: 6,
+    paddingBlockEnd: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  presetOn: {boxShadow: 'inset 0 0 0 2px var(--color-text-primary)', fontWeight: 650},
+  thumb: {width: '100%', height: 44, fill: 'none', stroke: 'var(--hot)', strokeWidth: 3, strokeLinecap: 'round'},
+  springs: {display: 'flex', flexDirection: 'column', gap: 8},
+
+  // ---- race ----
+  lanes: {display: 'flex', flexDirection: 'column', gap: 10},
+  lane: {
+    display: 'grid',
+    gridTemplateColumns: {default: '116px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    alignItems: 'center',
+    columnGap: 16,
+    rowGap: 4,
+  },
+  laneText: {
+    display: 'flex',
+    flexDirection: {default: 'column', [PHONE]: 'row'},
+    justifyContent: 'space-between',
+    minWidth: 0,
+  },
+  laneName: {fontSize: 15, lineHeight: '20px', fontWeight: 600, overflowWrap: 'anywhere'},
+  laneNote: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  track: {
+    position: 'relative',
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    overflow: 'hidden',
+  },
+  run: {position: 'absolute', insetBlock: 0, insetInlineStart: 30, insetInlineEnd: '26%'},
+  finish: {position: 'absolute', insetBlock: 0, insetInlineEnd: '26%', width: 2, marginInlineEnd: -1, backgroundColor: 'var(--rival-soft)'},
+  at: (place: number) => ({insetInlineStart: `${(place * 100).toFixed(2)}%`}),
+  ghost: {
+    position: 'absolute',
+    insetBlockStart: 25,
+    width: 6,
+    height: 6,
+    marginInlineStart: -3,
+    borderRadius: 3,
+    backgroundColor: 'var(--rival-soft)',
+  },
+  ghostMine: {backgroundColor: 'var(--hot)', opacity: 0.4},
+  puck: {
+    position: 'absolute',
+    insetBlockStart: 10,
+    width: 36,
+    height: 36,
+    marginInlineStart: -18,
+    borderRadius: 18,
+    backgroundColor: 'var(--rival)',
+  },
+  puckMine: {backgroundColor: 'var(--hot)'},
+
+  transport: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, rowGap: 10},
+  play: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 44,
+    height: 44,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+    flexShrink: 0,
+  },
+  scrub: {flexGrow: 1, flexBasis: 160, minWidth: 0},
+  clock: {width: 52, fontSize: 15, lineHeight: '20px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', textAlign: 'end'},
+
+  // ---- pieces ----
+  pieces: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: {default: 16, [PHONE]: 8}},
+  piece: {margin: 0, minWidth: 0},
+  stage: {
+    position: 'relative',
+    height: {default: 236, [PHONE]: 164},
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--stage)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    overflow: 'hidden',
+    display: 'flex',
+    justifyContent: 'center',
+  },
+  caption: {marginBlockStart: 6, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  phone: {
+    position: 'absolute',
+    insetBlockStart: 20,
+    insetBlockEnd: -24,
+    width: {default: 184, [PHONE]: '94%'},
+    borderRadius: 24,
+    backgroundColor: 'var(--rival-soft)',
+    boxShadow: '0 0 0 5px var(--color-text-primary)',
+    overflow: 'hidden',
+  },
+  phoneMap: {
+    position: 'absolute',
+    inset: 0,
+    backgroundImage:
+      'linear-gradient(58deg, transparent 46%, var(--color-background-surface) 46%, var(--color-background-surface) 52%, transparent 52%), linear-gradient(-24deg, transparent 58%, var(--color-background-surface) 58%, var(--color-background-surface) 62%, transparent 62%)',
+  },
+  sheet: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: -60,
+    height: 214,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    paddingInline: {default: 14, [PHONE]: 8},
+    paddingBlockStart: 8,
+    borderStartStartRadius: 20,
+    borderStartEndRadius: 20,
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  rise: (place: number) => ({transform: `translateY(${((1 - place) * 150).toFixed(1)}px)`}),
+  grab: {alignSelf: 'center', width: 34, height: 4, borderRadius: 2, backgroundColor: 'var(--rival-soft)', marginBlockEnd: 6},
+  sheetTitle: {fontSize: {default: 15, [PHONE]: 12}, lineHeight: '18px', fontWeight: 650, whiteSpace: 'nowrap'},
+  sheetLine: {display: {default: 'block', [PHONE]: 'none'}, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  sheetButton: {
+    marginBlockStart: 8,
+    paddingBlock: 7,
+    borderRadius: 999,
+    backgroundColor: 'var(--hot)',
+    color: 'var(--on-hot)',
+    fontSize: {default: 13, [PHONE]: 12},
+    lineHeight: '18px',
+    fontWeight: 600,
+    textAlign: 'center',
+    whiteSpace: 'nowrap',
+  },
+  stageMenu: {flexDirection: 'column', justifyContent: 'flex-start', alignItems: 'center', paddingBlockStart: 22, boxSizing: 'border-box'},
+  menuButton: {
+    paddingInline: 16,
+    paddingBlock: 6,
+    borderRadius: 999,
+    backgroundColor: 'var(--color-text-primary)',
+    color: 'var(--color-background-surface)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
+  menu: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: {default: 10, [PHONE]: 6},
+    width: 'min(164px, 78%)',
+    boxSizing: 'border-box',
+    marginBlockStart: 8,
+    padding: {default: 14, [PHONE]: 10},
+    borderRadius: 14,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-med)',
+    fontSize: {default: 14, [PHONE]: 12},
+    lineHeight: '20px',
+    whiteSpace: 'nowrap',
+    transformOrigin: 'top center',
+  },
+  grow: (place: number) => ({
+    transform: `scale(${Math.max(0, 0.6 + place * 0.4).toFixed(3)})`,
+    opacity: Math.max(0, Math.min(1, place * 1.6)),
+  }),
+  heartArt: {width: '100%', height: '100%'},
+  heart: {fill: 'var(--hot)'},
+
+  // ---- code ----
+  codeBox: {
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  codeHead: {display: 'flex', paddingInline: 12, paddingBlockStart: 12},
+  code: {
+    margin: 0,
+    padding: 16,
+    paddingBlockStart: 12,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '21px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  number: {color: 'var(--hot-text)', fontWeight: 600},
+});
