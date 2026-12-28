@@ -1,1 +1,0 @@
-import{A as e}from"./index-Y8oyqvuS.js";var t={name:`chevrons-up`,size:24,node:[[`path`,{d:`m17 11-5-5-5 5`,key:`e8nh98`}],[`path`,{d:`m17 18-5-5-5 5`,key:`2avn1x`}]]};t.node;var n=e(t);export{n as t};

@@ -1,0 +1,1 @@
+import{t as e}from"./Button-B_ALR-NE.js";import{t}from"./jsx-runtime-C3cWAN_r.js";var n=t();function r({icon:t,...r}){return(0,n.jsx)(e,{...r,icon:t,isIconOnly:!0})}r.displayName=`IconButton`;export{r as t};

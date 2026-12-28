@@ -1,1 +1,0 @@
-import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t,t as n}from"./jsx-runtime-C3cWAN_r.js";var r=e(t(),1),i=n(),a=[];function o(e){let t=(0,r.createContext)(e);return t.displayName=`LayerScopedContext`,a.push(n=>(0,i.jsx)(t,{value:e,children:n})),t}function s({children:e}){let[t]=(0,r.useState)(()=>a.slice());return t.reduceRight((e,t)=>t(e),e)}export{o as n,s as t};
