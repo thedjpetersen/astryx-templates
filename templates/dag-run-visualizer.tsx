@@ -3,1668 +3,1145 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a 9-task revenue-rollup DAG with
- *   hand-placed column/row geometry, 8 historical runs at fixed 06:00 UTC
- *   dates with per-task states/durations/attempt lists — one run failing at
- *   transform_events with every downstream task upstream_failed — plus
- *   canned log-line templates derived from task id and run date)
- * @output Airflow-style orchestration console: the left rail lists recent
- *   runs with derived StatusDots, total task time, and an All/Failed
- *   SegmentedControl; the center draws the selected run's task DAG as
- *   absolutely-positioned node buttons over one edge SVG, node borders and
- *   edge strokes colored by per-task state; a bottom strip renders the
- *   run-history grid (tasks x runs) of tiny status cells with the selected
- *   run's column tinted. Clicking a task opens the right panel with a
- *   MetadataList, attempt history rows, and a mono log box; Retry and Mark
- *   success mutate the task and cascade queued → running → success down the
- *   DAG on a short interval, live re-deriving the run's rail dot; a
- *   Backfill Dialog picks a DateInput range and appends synthetic queued
- *   runs to the rail and grid; a header Paused Switch gates backfills
- * @position Page template; emitted by `astryx template dag-run-visualizer`
+ * Pipeline DAG Run Visualizer: one nightly pipeline, its runs, and what failed.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (DAG name,
- * cron Code chip, colored run-count summary, Paused Switch, Backfill
- * button). LayoutPanel start 264 is the run rail (filter + run rows).
- * LayoutContent stacks the DAG canvas (its own horizontal scroller at an
- * intrinsic 1048px) over a Divider and the run-history grid strip (second
- * deliberate horizontal scroller). The end LayoutPanel (340, scrollable)
- * opens on task selection with attempts, logs, and actions.
+ * Frame: LayoutHeader (mark, schedule switch, backfill, run now) | LayoutPanel
+ * start 272: runs, each with a strip of task results | LayoutContent: the task
+ * graph over a timing chart | LayoutPanel end 380: the selected task.
+ *
+ * Every region reads one list of runs. Retrying a task queues it and everything
+ * after it, then a small clock walks the graph: a task starts when all of its
+ * parents are done, so the graph, timing chart, run list and log move together.
  *
  * Responsive contract:
- * - > 1024px: run rail 264 | DAG + history grid (fill) | task panel 340
- *   (only while a task is selected; the center reflows when it closes).
- * - <= 1024px: the rail leaves the `start` slot and becomes a horizontal
- *   run-chip strip above the canvas (40px chips, its own overflow-x); the
- *   task panel becomes a Dialog opened by node or grid-cell taps.
- * - <= 640px: the header caption and Switch description drop, chrome
- *   wraps, and the Backfill button keeps a 40px tap height. The DAG canvas
- *   and history grid keep intrinsic width and pan horizontally — the only
- *   two deliberate overflow-x regions; page chrome never pans.
- * - Tap targets: run rows/chips and DAG nodes are >=40px buttons. History
- *   grid cells are intentionally tiny (20px swatches) but every cell
- *   action (select run, open task) is duplicated by the 40px rail/chips
- *   and node buttons, so the grid is a shortcut, never the only path.
- * - No hover-only affordances: nodes and cells are real buttons with
- *   aria-pressed selection state; Tooltips also open on focus.
+ * - >=1200px: runs, graph and task side by side.
+ * - <1200px: the task opens in an end Drawer.
+ * - <900px: the run list becomes a picker above the graph.
+ * - The graph measures its own width, so three nodes fit across a phone.
  *
- * Container policy (orchestration-console archetype): frame-first rows and
- * panels, no Cards. The DAG is one SVG of cubic edges under plain button
- * nodes, all driven by fixture col/row integers — never a chart or graph
- * library. The history grid is styled divs; log lines are canned strings
- * in a mono box. Retry/mark-success cascades run on setInterval ticks over
- * fixture task order (no clocks read, no randomness).
+ * Container policy: hairlines between regions; only graph nodes are boxes.
+ *
+ * Color policy: tokens plus one cobalt, which also means running. Failed,
+ * done and waiting each have one ink, always paired with a glyph.
+ *
+ * Fixture policy: fixed dates and durations. The clock only moves after a
+ * retry, a backfill or a manual run, and it counts pipeline seconds.
  */
 
-import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
+import * as stylex from '@stylexjs/stylex';
 import type {ISODateString} from '@astryxdesign/core/Calendar';
-import {Code} from '@astryxdesign/core/Code';
+import {Button} from '@astryxdesign/core/Button';
 import {DateInput} from '@astryxdesign/core/DateInput';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Switch} from '@astryxdesign/core/Switch';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CalendarPlusIcon,
-  CheckIcon,
-  MousePointerClickIcon,
-  RotateCcwIcon,
-  WorkflowIcon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CalendarRangeIcon, CheckIcon, PlayIcon, RotateCwIcon, XIcon} from 'lucide-react';
 
-// ============= DAG GEOMETRY =============
-// Node positions come from fixture col/row integers; the canvas is a
-// position:relative div sized from the grid, with one SVG of cubic edges
-// underneath and a plain <button> per node on top (buttons keep the nodes
-// focusable and >=40px tall without any SVG hit-testing).
+// ============= PIPELINE =============
 
-// 168 fits the longest task id (transform_orders, ~135px at the 14px mono
-// label size) beside the swatch without ellipsis.
-const NODE_W = 168;
-const NODE_H = 56; // >=40px tap target by construction
-const COL_GAP = 44;
-const ROW_GAP = 18;
-const CANVAS_PAD = 16;
-const DAG_COLS = 5;
-const DAG_ROWS = 3;
+type TaskState = 'done' | 'failed' | 'running' | 'queued' | 'blocked';
 
-const CANVAS_W = CANVAS_PAD * 2 + DAG_COLS * NODE_W + (DAG_COLS - 1) * COL_GAP;
-const CANVAS_H = CANVAS_PAD * 2 + DAG_ROWS * NODE_H + (DAG_ROWS - 1) * ROW_GAP;
-
-function nodeX(col: number): number {
-  return CANVAS_PAD + col * (NODE_W + COL_GAP);
-}
-
-function nodeY(row: number): number {
-  return CANVAS_PAD + row * (NODE_H + ROW_GAP);
-}
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  headerRow: {width: '100%', flexWrap: 'wrap'},
-  backfillButton: {minHeight: 40},
-  contentFill: {height: '100%', minHeight: 0},
-  // Deliberate overflow-x region #1: the DAG canvas pans at narrow widths
-  // (intrinsic 1048px); vertical space above the grid strip is flexible.
-  canvasScroll: {
-    overflow: 'auto',
-    minHeight: 0,
-    flex: 1,
-  },
-  canvas: {
-    position: 'relative',
-    width: CANVAS_W,
-    height: CANVAS_H,
-    flexShrink: 0,
-  },
-  edgeSvg: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-  },
-  // One DAG node: bordered button colored by task state. Selected nodes
-  // pick up the blue selection tint used across sibling templates.
-  node: {
-    position: 'absolute',
-    width: NODE_W,
-    height: NODE_H,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    padding: '0 var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    borderWidth: 2,
-    borderStyle: 'solid',
-    backgroundColor: 'var(--color-background-body)',
-    textAlign: 'left',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  nodeSelected: {
-    backgroundColor: 'var(--color-background-blue)',
-  },
-  nodeTitleRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    minWidth: 0,
-  },
-  nodeSwatch: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  nodeName: {minWidth: 0},
-  // Run rail rows are plain buttons so the whole row is one 44px target.
-  runRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    border: 'none',
-    borderRadius: 'var(--radius-container)',
-    background: 'transparent',
-    textAlign: 'left',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  runRowSelected: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  runRowBody: {minWidth: 0, flex: 1},
-  railScroll: {
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  // <=1024px replacement for the rail: horizontally scrolling chip strip.
-  chipStrip: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    overflowX: 'auto',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  runChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 40,
-    padding: '0 var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: '1px solid var(--color-border)',
-    background: 'transparent',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-    flexShrink: 0,
-  },
-  runChipSelected: {
-    backgroundColor: 'var(--color-background-blue)',
-    borderColor: 'var(--color-icon-blue)',
-  },
-  // Deliberate overflow-x region #2: the run-history grid strip.
-  gridStrip: {
-    padding: 'var(--spacing-2) var(--spacing-3) var(--spacing-3)',
-  },
-  gridScroll: {
-    display: 'flex',
-    overflowX: 'auto',
-    gap: 2,
-  },
-  gridLabelCol: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    flexShrink: 0,
-    // Wide enough for the longest task id at the 14px mono label size.
-    width: 160,
-    position: 'sticky',
-    left: 0,
-    backgroundColor: 'var(--color-background-body)',
-    paddingRight: 'var(--spacing-2)',
-  },
-  gridLabelCell: {
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    minWidth: 0,
-  },
-  gridRunCol: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    flexShrink: 0,
-    borderRadius: 4,
-    padding: 1,
-  },
-  gridRunColSelected: {
-    backgroundColor: 'var(--color-background-blue)',
-  },
-  gridHeadCell: {
-    width: 20,
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  // Tiny status cell: 20px button around a 12px swatch. The grid is a
-  // shortcut — the same actions live on 40px rail rows and node buttons.
-  gridCell: {
-    width: 20,
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    cursor: 'pointer',
-  },
-  gridSwatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 3,
-  },
-  gridSwatchSelected: {
-    outline: '2px solid var(--color-icon-blue)',
-    outlineOffset: 1,
-  },
-  // Task panel bits.
-  panelScroll: {minHeight: 0},
-  attemptRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 40,
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    border: 'none',
-    borderRadius: 'var(--radius-container)',
-    background: 'transparent',
-    textAlign: 'left',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  attemptRowSelected: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  logBox: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    maxHeight: 220,
-    overflowY: 'auto',
-  },
-  logLine: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    lineHeight: '18px',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-    margin: 0,
-  },
-  logError: {color: 'var(--color-text-red)'},
-  countSuccess: {color: 'var(--color-text-green)'},
-  countFailed: {color: 'var(--color-text-red)'},
-  countRunning: {color: 'var(--color-text-blue)'},
-  dialogBody: {paddingBottom: 'var(--spacing-2)'},
-  truncateCell: {minWidth: 0},
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed run dates at 06:00 UTC, hand-authored task
-// states and durations. No Date.now, no randomness; retry cascades advance
-// on setInterval ticks over fixture task order.
-
-type TaskState =
-  | 'success'
-  | 'failed'
-  | 'running'
-  | 'queued'
-  | 'skipped'
-  | 'upstream_failed';
-
-interface DagTask {
+interface TaskDef {
   id: string;
-  operator: string;
-  col: number;
+  /** Row in the graph, top to bottom. */
   row: number;
-  deps: string[];
+  /** Position across a three column grid; halves sit between columns. */
+  col: number;
+  parents: string[];
+  usual: number;
+  rows: string;
+  about: string;
 }
 
-interface Attempt {
-  n: number;
-  state: 'success' | 'failed' | 'running' | 'queued';
-  durationSec: number | null;
-}
-
-interface TaskInstance {
-  state: TaskState;
-  durationSec: number | null;
-  attempts: Attempt[];
-}
-
-interface DagRun {
-  id: string;
-  /** YYYY-MM-DD logical date; also seeds the canned log timestamps. */
-  isoDate: string;
-  dateLabel: string;
-  timeLabel: string;
-  kind: 'scheduled' | 'backfill';
-  tasks: Record<string, TaskInstance>;
-}
-
-// Topological fixture order: every task appears after all of its deps, so
-// downstream cascades can just filter this list.
-const TASKS: DagTask[] = [
-  {id: 'extract_orders', operator: 'PythonOperator', col: 0, row: 0, deps: []},
-  {id: 'extract_events', operator: 'PythonOperator', col: 0, row: 2, deps: []},
-  {
-    id: 'validate_schema',
-    operator: 'SQLCheckOperator',
-    col: 1,
-    row: 1,
-    deps: ['extract_orders', 'extract_events'],
-  },
-  {
-    id: 'transform_orders',
-    operator: 'DbtRunOperator',
-    col: 2,
-    row: 0,
-    deps: ['validate_schema'],
-  },
-  {
-    id: 'transform_events',
-    operator: 'DbtRunOperator',
-    col: 2,
-    row: 1,
-    deps: ['validate_schema'],
-  },
-  {
-    id: 'enrich_geo',
-    operator: 'PythonOperator',
-    col: 2,
-    row: 2,
-    deps: ['validate_schema'],
-  },
-  {
-    id: 'aggregate_daily',
-    operator: 'SQLOperator',
-    col: 3,
-    row: 1,
-    deps: ['transform_orders', 'transform_events', 'enrich_geo'],
-  },
-  {
-    id: 'publish_metrics',
-    operator: 'PythonOperator',
-    col: 4,
-    row: 0,
-    deps: ['aggregate_daily'],
-  },
-  {
-    id: 'notify_slack',
-    operator: 'SlackOperator',
-    col: 4,
-    row: 2,
-    deps: ['aggregate_daily'],
-  },
+const TASKS: TaskDef[] = [
+  {id: 'raw_orders', row: 0, col: 0, parents: [], usual: 95, rows: '184,220', about: 'Copies yesterday’s orders out of the store database.'},
+  {id: 'raw_payments', row: 0, col: 1, parents: [], usual: 140, rows: '191,806', about: 'Pages through the payment provider’s API for yesterday’s charges and refunds.'},
+  {id: 'fx_rates', row: 0, col: 2, parents: [], usual: 16, rows: '34', about: 'Fetches the closing exchange rate for each currency we sell in.'},
+  {id: 'stg_orders', row: 1, col: 0, parents: ['raw_orders'], usual: 60, rows: '183,977', about: 'Drops test orders and gives every order one row.'},
+  {id: 'stg_payments', row: 1, col: 1.5, parents: ['raw_payments', 'fx_rates'], usual: 75, rows: '191,806', about: 'Converts each charge to US dollars and pairs refunds with their charge.'},
+  {id: 'fct_revenue', row: 2, col: 1, parents: ['stg_orders', 'stg_payments'], usual: 210, rows: '183,977', about: 'Joins orders to payments. Every revenue number in the company reads this table.'},
+  {id: 'row_checks', row: 3, col: 0, parents: ['fct_revenue'], usual: 28, rows: '12', about: 'Compares row counts and totals with the payment provider’s own report.'},
+  {id: 'by_region', row: 3, col: 1, parents: ['fct_revenue'], usual: 64, rows: '1,140', about: 'Daily revenue for each sales region.'},
+  {id: 'by_plan', row: 3, col: 2, parents: ['fct_revenue'], usual: 52, rows: '312', about: 'Daily revenue for each subscription plan.'},
+  {id: 'finance_sheet', row: 4, col: 0.5, parents: ['row_checks', 'by_region'], usual: 34, rows: '1,140', about: 'Writes the regional totals to the sheet Finance opens at 8 AM.'},
+  {id: 'exec_tiles', row: 4, col: 1.5, parents: ['by_region', 'by_plan'], usual: 46, rows: '1,452', about: 'Refreshes the cached tiles behind the company dashboard.'},
 ];
 
 const TASK_BY_ID = new Map(TASKS.map(task => [task.id, task]));
 
-/** Baseline per-task durations (seconds); retried runs reuse these. */
-const BASE_DURATION: Record<string, number> = {
-  extract_orders: 142,
-  extract_events: 218,
-  validate_schema: 37,
-  transform_orders: 304,
-  transform_events: 351,
-  enrich_geo: 129,
-  aggregate_daily: 468,
-  publish_metrics: 55,
-  notify_slack: 8,
-};
-
-const STATE_META: Record<
-  TaskState,
-  {label: string; color: string; badge: BadgeVariant}
-> = {
-  success: {label: 'success', color: 'var(--color-icon-green)', badge: 'success'},
-  failed: {label: 'failed', color: 'var(--color-icon-red)', badge: 'error'},
-  running: {label: 'running', color: 'var(--color-icon-blue)', badge: 'info'},
-  queued: {
-    label: 'queued',
-    color: 'var(--color-border-emphasized)',
-    badge: 'neutral',
-  },
-  skipped: {label: 'skipped', color: 'var(--color-icon-purple)', badge: 'neutral'},
-  upstream_failed: {
-    label: 'upstream failed',
-    color: 'var(--color-icon-orange)',
-    badge: 'warning',
-  },
-};
-
-const MONTH_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-function dateLabelOf(isoDate: string): string {
-  const month = MONTH_NAMES[Number(isoDate.slice(5, 7)) - 1];
-  return `${month} ${Number(isoDate.slice(8, 10))}`;
-}
-
-function okInstance(taskId: string, factor: number): TaskInstance {
-  const duration = Math.round(BASE_DURATION[taskId] * factor);
-  return {
-    state: 'success',
-    durationSec: duration,
-    attempts: [{n: 1, state: 'success', durationSec: duration}],
-  };
-}
-
-/** All-green scheduled run; `factor` nudges durations per run. */
-function successRun(isoDate: string, factor: number): DagRun {
-  const tasks: Record<string, TaskInstance> = {};
+function downstreamOf(id: string): string[] {
+  const found = new Set<string>([id]);
+  // TASKS is in dependency order, so one pass reaches everything.
   for (const task of TASKS) {
-    tasks[task.id] = okInstance(task.id, factor);
+    if (task.parents.some(parent => found.has(parent))) found.add(task.id);
   }
+  found.delete(id);
+  return [...found];
+}
+
+// ============= RUNS =============
+
+interface Attempt {
+  start: number;
+  length: number;
+  state: 'done' | 'failed' | 'running';
+}
+
+interface TaskRun {
+  state: TaskState;
+  attempts: Attempt[];
+  isMarked?: boolean;
+}
+
+interface Run {
+  id: string;
+  /** Business day the run covers, November 2026. */
+  day: number;
+  trigger: 'schedule' | 'manual' | 'backfill';
+  /** Seconds since the run started. */
+  clock: number;
+  tasks: Record<string, TaskRun>;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** November 1, 2026 is a Sunday. */
+function dayLabel(day: number): string {
+  const inOctober = day < 1;
+  const weekday = WEEKDAYS[(((day - 1) % 7) + 7) % 7];
+  return `${weekday}, ${inOctober ? `Oct ${31 + day}` : `Nov ${day}`}`;
+}
+
+function lengthOf(task: TaskDef, day: number): number {
+  const wobble = ((day * 17 + task.id.length * 29 + task.usual) % 23) - 9;
+  return Math.max(8, Math.round(task.usual * (1 + wobble / 100)));
+}
+
+interface RunPlan {
+  day: number;
+  fails?: string;
+  /** Extra time a task took that day, as a multiplier. */
+  slow?: [string, number];
+  /** A task that failed once and then passed. */
+  flaky?: string;
+}
+
+function buildRun({day, fails, slow, flaky}: RunPlan): Run {
+  const tasks: Record<string, TaskRun> = {};
+  const ends: Record<string, number> = {};
+  let clock = 0;
+  for (const task of TASKS) {
+    if (task.parents.some(parent => tasks[parent].state !== 'done')) {
+      tasks[task.id] = {state: 'blocked', attempts: []};
+      continue;
+    }
+    let start = 4 + Math.max(0, ...task.parents.map(parent => ends[parent]));
+    const length = Math.round(lengthOf(task, day) * (slow?.[0] === task.id ? slow[1] : 1));
+    const attempts: Attempt[] = [];
+    const misses = fails === task.id ? 3 : flaky === task.id ? 1 : 0;
+    for (let i = 0; i < misses; i++) {
+      const cut = Math.round(length * [0.62, 0.48, 0.71][i]);
+      attempts.push({start, length: cut, state: 'failed'});
+      start += cut + 45;
+    }
+    if (fails !== task.id) attempts.push({start, length, state: 'done'});
+    const last = attempts[attempts.length - 1];
+    ends[task.id] = last.start + last.length;
+    clock = Math.max(clock, ends[task.id]);
+    tasks[task.id] = {state: fails === task.id ? 'failed' : 'done', attempts};
+  }
+  return {id: `nov-${day}`, day, trigger: 'schedule', clock, tasks};
+}
+
+function queuedRun(id: string, day: number, trigger: Run['trigger']): Run {
   return {
-    id: `run-${isoDate}`,
-    isoDate,
-    dateLabel: dateLabelOf(isoDate),
-    timeLabel: '06:00',
-    kind: 'scheduled',
-    tasks,
+    id,
+    day,
+    trigger,
+    clock: 0,
+    tasks: Object.fromEntries(TASKS.map(task => [task.id, {state: 'queued' as const, attempts: []}])),
   };
 }
 
-function queuedInstance(): TaskInstance {
-  return {state: 'queued', durationSec: null, attempts: []};
+const RUNS: Run[] = [
+  {day: 12, fails: 'raw_payments'},
+  {day: 11},
+  {day: 10},
+  {day: 9, flaky: 'raw_payments'},
+  {day: 8, slow: ['fct_revenue', 2.3] as [string, number]},
+  {day: 7},
+  {day: 6},
+  {day: 5, fails: 'row_checks'},
+  {day: 4},
+  {day: 3},
+  {day: 2, flaky: 'stg_payments'},
+  {day: 1},
+].map(buildRun);
+
+function statesOf(run: Run): TaskState[] {
+  return TASKS.map(task => run.tasks[task.id].state);
 }
 
-function buildInitialRuns(): DagRun[] {
-  // Jul 2: mid-flight — extracts and validation landed, transform_orders
-  // is running, everything after is queued. Frozen fixture, not a clock.
-  const running = successRun('2026-07-02', 1.02);
-  running.tasks.transform_orders = {
-    state: 'running',
-    durationSec: null,
-    attempts: [{n: 1, state: 'running', durationSec: null}],
-  };
-  for (const id of [
-    'transform_events',
-    'enrich_geo',
-    'aggregate_daily',
-    'publish_metrics',
-    'notify_slack',
-  ]) {
-    running.tasks[id] = queuedInstance();
+function runState(run: Run): TaskState {
+  const states = statesOf(run);
+  if (states.includes('running')) return 'running';
+  if (states.includes('queued')) return run.clock === 0 ? 'queued' : 'running';
+  if (states.includes('failed')) return 'failed';
+  return states.includes('blocked') ? 'blocked' : 'done';
+}
+
+/** Queue a task and everything after it. */
+function retryFrom(run: Run, id: string): Run {
+  const tasks = {...run.tasks};
+  for (const next of [id, ...downstreamOf(id)]) tasks[next] = {state: 'queued', attempts: tasks[next].attempts};
+  return {...run, clock: run.clock + 30, tasks};
+}
+
+function markDone(run: Run, id: string): Run {
+  const tasks = {...run.tasks, [id]: {...run.tasks[id], state: 'done' as const, isMarked: true}};
+  for (const next of downstreamOf(id)) {
+    if (tasks[next].state === 'blocked') tasks[next] = {...tasks[next], state: 'queued'};
   }
+  return {...run, clock: run.clock + 5, tasks};
+}
 
-  // Jun 29: the failure fixture — transform_events failed twice, so every
-  // task downstream of it is upstream_failed (never attempted).
-  const failed = successRun('2026-06-29', 0.97);
-  failed.tasks.transform_events = {
-    state: 'failed',
-    durationSec: 91,
-    attempts: [
-      {n: 1, state: 'failed', durationSec: 84},
-      {n: 2, state: 'failed', durationSec: 91},
-    ],
-  };
-  for (const id of ['aggregate_daily', 'publish_metrics', 'notify_slack']) {
-    failed.tasks[id] = {state: 'upstream_failed', durationSec: null, attempts: []};
+const STEP = 9;
+
+/** Move the oldest active run forward by one step. Only one run goes at a time. */
+function advance(runs: Run[]): Run[] {
+  const active = [...runs].reverse().find(run => runState(run) === 'running') ?? [...runs].reverse().find(run => runState(run) === 'queued');
+  if (!active) return runs;
+  const clock = active.clock + STEP;
+  const tasks = {...active.tasks};
+  for (const task of TASKS) {
+    const now = tasks[task.id];
+    const last = now.attempts[now.attempts.length - 1];
+    if (now.state === 'running') {
+      const length = lengthOf(task, active.day);
+      const isOver = clock - last.start >= length;
+      const updated: Attempt = {start: last.start, length: isOver ? length : clock - last.start, state: isOver ? 'done' : 'running'};
+      tasks[task.id] = {state: isOver ? 'done' : 'running', attempts: [...now.attempts.slice(0, -1), updated]};
+    } else if (now.state === 'queued' && task.parents.every(parent => tasks[parent].state === 'done')) {
+      tasks[task.id] = {state: 'running', attempts: [...now.attempts, {start: clock, length: 0, state: 'running'}]};
+    } else if (now.state === 'queued' && task.parents.some(parent => tasks[parent].state === 'failed' || tasks[parent].state === 'blocked')) {
+      tasks[task.id] = {...now, state: 'blocked'};
+    }
   }
+  const next = {...active, clock, tasks};
+  return runs.map(run => (run.id === active.id ? next : run));
+}
 
-  // Jun 27: flaky-but-recovered flavor — transform_events needed 2 tries.
-  const flaky = successRun('2026-06-27', 1.06);
-  flaky.tasks.transform_events = {
-    state: 'success',
-    durationSec: 356,
-    attempts: [
-      {n: 1, state: 'failed', durationSec: 87},
-      {n: 2, state: 'success', durationSec: 356},
-    ],
-  };
+// ============= WORDS =============
 
-  // Newest first, matching the rail order.
-  return [
-    running,
-    successRun('2026-07-01', 0.94),
-    successRun('2026-06-30', 1.11),
-    failed,
-    successRun('2026-06-28', 1.0),
-    flaky,
-    successRun('2026-06-26', 0.9),
-    successRun('2026-06-25', 1.04),
+function took(seconds: number): string {
+  const total = Math.round(seconds);
+  if (total < 60) return `${total}s`;
+  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`;
+}
+
+/** Every run starts at 2:00 AM; `offset` is seconds after that. */
+function clockTime(offset: number, withSeconds = false): string {
+  const total = Math.round(offset);
+  const minutes = Math.floor(total / 60);
+  const hour = 2 + Math.floor(minutes / 60);
+  const seconds = withSeconds ? `:${String(total % 60).padStart(2, '0')}` : '';
+  return `${hour}:${String(minutes % 60).padStart(2, '0')}${seconds}${withSeconds ? '' : ' AM'}`;
+}
+
+const STATE_WORD: Record<TaskState, string> = {
+  done: 'Done',
+  failed: 'Failed',
+  running: 'Running',
+  queued: 'Queued',
+  blocked: 'Didn’t run',
+};
+
+function runSentence(run: Run): string {
+  const state = runState(run);
+  const states = statesOf(run);
+  if (state === 'queued') return 'Waiting for the run before it to finish.';
+  if (state === 'running') {
+    const left = states.filter(one => one !== 'done').length;
+    return `${TASKS.length - left} of ${TASKS.length} tasks done.`;
+  }
+  if (state === 'failed') {
+    const failed = TASKS.filter(task => run.tasks[task.id].state === 'failed');
+    const held = states.filter(one => one === 'blocked').length;
+    return `${failed.map(task => task.id).join(' and ')} failed, so ${held} ${held === 1 ? 'task' : 'tasks'} after it didn’t run.`;
+  }
+  return `All ${TASKS.length} tasks done in ${took(run.clock)}.`;
+}
+
+function taskNote(task: TaskDef, now: TaskRun): string {
+  const last = now.attempts[now.attempts.length - 1];
+  if (now.isMarked) return 'Marked done';
+  if (now.state === 'done' || now.state === 'running') return took(last.length);
+  if (now.state === 'failed') return `Failed ${now.attempts.length}×`;
+  return STATE_WORD[now.state];
+}
+
+interface LogLine {
+  at: number;
+  text: string;
+  isError?: boolean;
+}
+
+const FAILURES: Record<string, string> = {
+  raw_payments: 'HTTP 503 from api.payments.example/v2/charges, page 41 of 60',
+  stg_payments: 'could not serialize access to stg_payments, will retry',
+  row_checks: 'order total is $18,204.10 above the provider’s report, limit is $500',
+};
+
+function logFor(task: TaskDef, attempt: Attempt, number: number): LogLine[] {
+  const total = attempt.state === 'running' ? task.usual : attempt.length;
+  const reads = task.parents.length > 0 ? `read ${task.parents.join(', ')}` : 'connected to source';
+  const lines: LogLine[] = [
+    {at: 0, text: `start ${task.id}, attempt ${number}`},
+    {at: total * 0.06, text: reads},
+    {at: total * 0.34, text: 'wrote 1 of 3 partitions'},
+    {at: total * 0.58, text: 'wrote 2 of 3 partitions'},
   ];
-}
-
-// ============= DERIVATIONS =============
-
-type RunStatus = 'success' | 'failed' | 'running' | 'queued';
-
-function runStatusOf(run: DagRun): RunStatus {
-  const states = TASKS.map(task => run.tasks[task.id].state);
-  if (states.some(state => state === 'running')) {
-    return 'running';
-  }
-  if (states.some(state => state === 'failed' || state === 'upstream_failed')) {
-    return 'failed';
-  }
-  if (states.every(state => state === 'queued')) {
-    return 'queued';
-  }
-  if (states.some(state => state === 'queued')) {
-    return 'running';
-  }
-  return 'success';
-}
-
-const RUN_STATUS_META: Record<
-  RunStatus,
-  {dot: 'success' | 'error' | 'accent' | 'neutral'; label: string}
-> = {
-  success: {dot: 'success', label: 'success'},
-  failed: {dot: 'error', label: 'failed'},
-  running: {dot: 'accent', label: 'running'},
-  queued: {dot: 'neutral', label: 'queued'},
-};
-
-function formatDuration(seconds: number | null): string {
-  if (seconds == null) {
-    return '—';
-  }
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  if (mins === 0) {
-    return `${secs}s`;
-  }
-  return `${mins}m ${String(secs).padStart(2, '0')}s`;
-}
-
-/** Total task time across the run (the rail's duration readout). */
-function runDurationSec(run: DagRun): number | null {
-  let total = 0;
-  let hasAny = false;
-  for (const task of TASKS) {
-    const duration = run.tasks[task.id].durationSec;
-    if (duration != null) {
-      total += duration;
-      hasAny = true;
-    }
-  }
-  return hasAny ? total : null;
-}
-
-/** Direct children per task, derived once from the deps fixture. */
-const CHILDREN: Record<string, string[]> = (() => {
-  const map: Record<string, string[]> = {};
-  for (const task of TASKS) {
-    map[task.id] = [];
-  }
-  for (const task of TASKS) {
-    for (const dep of task.deps) {
-      map[dep].push(task.id);
-    }
-  }
-  return map;
-})();
-
-/** Every task reachable below `taskId`, in fixture (topological) order. */
-function downstreamOf(taskId: string): string[] {
-  const reached = new Set<string>();
-  const walk = (id: string) => {
-    for (const child of CHILDREN[id]) {
-      if (!reached.has(child)) {
-        reached.add(child);
-        walk(child);
-      }
-    }
-  };
-  walk(taskId);
-  return TASKS.filter(task => reached.has(task.id)).map(task => task.id);
-}
-
-// Canned log lines, derived from fixture values only (task id + run date +
-// attempt state), so the same selection always prints the same log.
-function attemptLogs(task: DagTask, run: DagRun, attempt: Attempt): string[] {
-  const stamp = (secs: number) =>
-    `[${run.isoDate} 06:0${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}]`;
-  if (attempt.state === 'queued') {
+  if (attempt.state === 'failed') {
     return [
-      `${stamp(1)} INFO - Task ${task.id} queued by scheduler`,
-      `${stamp(2)} INFO - Waiting for an executor slot in pool default_pool`,
+      ...lines.slice(0, 3),
+      {at: total - 1, text: FAILURES[task.id] ?? 'worker stopped answering', isError: true},
+      {at: total, text: 'exit 1, partitions rolled back', isError: true},
     ];
   }
-  const lines = [
-    `${stamp(4)} INFO - Dependencies all met for ${task.id}`,
-    `${stamp(5)} INFO - Starting attempt ${attempt.n} of ${attempt.n + 1}`,
-    `${stamp(5)} INFO - Executing ${task.operator} on host worker-2`,
-  ];
-  if (attempt.state === 'running') {
-    lines.push(`${stamp(8)} INFO - ${task.id} in progress…`);
-    return lines;
-  }
-  if (attempt.state === 'failed') {
-    lines.push(
-      `${stamp(9)} ERROR - ValueError: events batch ${run.isoDate} contains 47 rows with null event_ts`,
-      `${stamp(9)} ERROR - Task failed after ${formatDuration(attempt.durationSec)}; downstream set to upstream_failed`,
-    );
-    return lines;
-  }
-  lines.push(
-    `${stamp(9)} INFO - ${task.id} completed in ${formatDuration(attempt.durationSec)}`,
-    `${stamp(9)} INFO - Marking task as SUCCESS`,
-  );
-  return lines;
+  lines.push({at: total * 0.9, text: 'wrote 3 of 3 partitions'}, {at: total, text: `done, ${task.rows} rows`});
+  return lines.filter(line => line.at <= attempt.length);
 }
 
-// ============= DAG CANVAS =============
+// ============= STYLES =============
 
-/**
- * One SVG of cubic edges under the node buttons. Each edge runs from the
- * source's right edge to the target's left edge and takes the *target*
- * task's state color, so a failed task's feed-in edges stay green while
- * everything below it reads orange at a glance. Edges touching the
- * selected task render thicker.
- */
-function EdgeLayer({
-  run,
-  selectedTaskId,
-}: {
-  run: DagRun;
-  selectedTaskId: string | null;
-}) {
+const PALETTE = {
+  '--color-accent': 'light-dark(#1F4FD8, #8FB0FF)',
+  '--color-text-accent': 'light-dark(#1F4FD8, #8FB0FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #071A4A)',
+  '--color-accent-muted': 'light-dark(rgba(31, 79, 216, 0.08), rgba(143, 176, 255, 0.14))',
+  '--color-background-body': 'light-dark(#FFFFFF, #101318)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #101318)',
+  '--color-text-secondary': 'light-dark(#59616E, #A1A9B6)',
+  '--dag-stage': 'light-dark(#F5F7FA, #0B0D11)',
+  '--dag-node': 'light-dark(#FFFFFF, #181C23)',
+  '--dag-line': 'light-dark(#B4BCC9, #4A5361)',
+  '--dag-done': 'light-dark(#1A7F52, #5FD39A)',
+  '--dag-failed': 'light-dark(#C9252D, #FF8A85)',
+  '--dag-failed-wash': 'light-dark(#FFF1F0, #331A1C)',
+  '--dag-idle': 'light-dark(#8A93A1, #7C8695)',
+  '--dag-done-soft': 'light-dark(#8CCBAE, #2F6B50)',
+} as CSSProperties;
+
+const STATE_INK: Record<TaskState, string> = {
+  done: 'var(--dag-done)',
+  failed: 'var(--dag-failed)',
+  running: 'var(--color-accent)',
+  queued: 'var(--dag-idle)',
+  blocked: 'var(--dag-idle)',
+};
+
+const NO_PANEL = '@media (max-width: 1199px)';
+const NO_RAIL = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 640px)';
+const STILL = '@media (prefers-reduced-motion: reduce)';
+
+const march = stylex.keyframes({to: {strokeDashoffset: -20}});
+const spin = stylex.keyframes({to: {transform: 'rotate(360deg)'}});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 10, minHeight: 36},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  schedule: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    marginInlineEnd: 'auto',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  scheduleWords: {display: {default: 'inline', [PHONE]: 'none'}},
+  headerActions: {display: 'flex', gap: 8},
+
+  // ---- runs ----
+  railHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingInline: 20, paddingBlockStart: 18, paddingBlockEnd: 8},
+  railTitle: {fontSize: 15, lineHeight: '20px'},
+  railNote: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  runList: {margin: 0, padding: 0, paddingInline: 8, paddingBlockEnd: 16, listStyle: 'none'},
+  run: {
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr) auto',
+    columnGap: 8,
+    rowGap: 7,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 9,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  runOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  runDay: {fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  runKind: {fontWeight: 400, color: 'var(--color-text-secondary)', marginInlineStart: 6},
+  runTook: {color: 'var(--color-text-secondary)', fontSize: 13},
+  strip: {gridColumn: '2 / -1', display: 'flex', gap: 2, height: 6},
+  cell: (ink: string) => ({flexGrow: 1, flexBasis: 0, borderRadius: 1.5, backgroundColor: ink}),
+  cellHollow: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1px var(--dag-line)'},
+
+  // ---- run summary ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%', minWidth: 0},
+  picker: {paddingInline: 16, paddingBlockStart: 14, display: {default: 'none', [NO_RAIL]: 'block'}},
+  summary: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 12,
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlock: 14,
+  },
+  summaryWords: {flexGrow: 1, flexBasis: 220, minWidth: 0},
+  summaryTitle: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  summaryNote: {margin: 0, marginBlockStart: 2, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- graph ----
+  stage: {
+    backgroundColor: 'var(--dag-stage)',
+    borderBlockWidth: 1,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+    paddingBlock: 22,
+    paddingInline: {default: 24, [PHONE]: 12},
+  },
+  graph: (height: number) => ({position: 'relative', height}),
+  edges: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none'},
+  edgeLive: {
+    strokeDasharray: '6 4',
+    animationName: {default: march, [STILL]: 'none'},
+    animationDuration: '0.7s',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+  },
+  place: (left: number, top: number, width: number, height: number) => ({left, top, width, height}),
+  node: {
+    position: 'absolute',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    alignContent: 'center',
+    rowGap: 1,
+    boxSizing: 'border-box',
+    paddingInline: {default: 14, [PHONE]: 10},
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 10,
+    backgroundColor: 'var(--dag-node)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    boxShadow: {default: 'none', ':hover': 'var(--shadow-low)'},
+    transitionProperty: 'box-shadow, border-color',
+    transitionDuration: '0.15s',
+  },
+  nodeIdle: {borderStyle: 'dashed', backgroundColor: 'var(--dag-stage)'},
+  nodeFailed: {borderColor: 'var(--dag-failed)', backgroundColor: 'var(--dag-failed-wash)'},
+  nodeRunning: {borderColor: 'var(--color-accent)'},
+  nodeOn: {boxShadow: {default: '0 0 0 2px var(--color-accent)', ':hover': '0 0 0 2px var(--color-accent)'}, borderColor: 'transparent', borderStyle: 'solid'},
+  nodeName: {
+    fontSize: {default: 14, [PHONE]: 12.5},
+    lineHeight: '19px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  nodeNote: {display: 'flex', alignItems: 'center', gap: 5, fontSize: {default: 13, [PHONE]: 12}, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  ink: (color: string) => ({color}),
+  spin: {
+    transformOrigin: 'center',
+    animationName: {default: spin, [STILL]: 'none'},
+    animationDuration: '0.9s',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+  },
+
+  // ---- timing ----
+  timing: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 14, paddingBlockEnd: 14, flexGrow: 1},
+  timingTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 6},
+  lanes: {position: 'relative'},
+  lane: {
+    display: 'grid',
+    gridTemplateColumns: {default: '132px minmax(0, 1fr)', [PHONE]: '106px minmax(0, 1fr)'},
+    alignItems: 'center',
+    width: '100%',
+    height: 22,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  laneOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  laneTrack: {position: 'relative', height: '100%'},
+  bar: (left: string, width: string, ink: string) => ({insetInlineStart: left, width, backgroundColor: ink}),
+  barBase: {position: 'absolute', top: 5, height: 12, minWidth: 3, borderRadius: 3},
+  barWord: (left: string) => ({insetInlineStart: left}),
+  barWordBase: {position: 'absolute', top: 2, marginInlineStart: 3, paddingInlineEnd: 4, backgroundColor: 'var(--color-background-body)', fontSize: 12, lineHeight: '18px', fontWeight: 400, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', paddingInlineStart: 3},
+  scale: {display: 'grid', gridTemplateColumns: {default: '132px minmax(0, 1fr)', [PHONE]: '106px minmax(0, 1fr)'}, marginBlockStart: 6},
+  scaleTrack: {position: 'relative', height: 16, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  tick: (left: string) => ({position: 'absolute', insetInlineStart: left, whiteSpace: 'nowrap'}),
+  gridLines: {position: 'absolute', insetBlock: 0, insetInlineEnd: 0, insetInlineStart: {default: 132, [PHONE]: 106}, pointerEvents: 'none'},
+  gridLine: (left: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: left, width: 1, backgroundColor: 'var(--color-border)'}),
+
+  // ---- task ----
+  task: {paddingBlock: 20, paddingInline: {default: 24, [PHONE]: 16}},
+  taskTop: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 32},
+  taskName: {fontSize: 20, lineHeight: '28px', letterSpacing: '-0.01em', marginInlineEnd: 'auto', overflowWrap: 'anywhere'},
+  taskAbout: {margin: 0, marginBlockStart: 6, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  actions: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 16},
+  actionNote: {margin: 0, marginBlockStart: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  facts: {display: 'grid', gridTemplateColumns: 'repeat(4, auto)', justifyContent: 'space-between', gap: 12, margin: 0, marginBlockStart: 22},
+  fact: {display: 'flex', flexDirection: 'column-reverse'},
+  factValue: {margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600, whiteSpace: 'nowrap'},
+  factName: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  section: {marginBlockStart: 26},
+  sectionTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 10},
+  history: {display: 'flex', alignItems: 'flex-end', gap: 4, height: 64, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  historyBar: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    flexGrow: 1,
+    flexBasis: 0,
+    height: '100%',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 3,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  historyFill: (height: string, ink: string) => ({width: '100%', height, backgroundColor: ink, borderRadius: '3px 3px 0 0'}),
+  historyEnds: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 5, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  attempts: {display: 'flex', flexWrap: 'wrap', gap: 6, marginBlockEnd: 10},
+  attempt: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 28,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 7,
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  attemptOn: {boxShadow: 'inset 0 0 0 1.5px var(--color-accent)', backgroundColor: 'var(--color-accent-muted)', fontWeight: 600},
+  log: {
+    margin: 0,
+    paddingBlock: 12,
+    paddingInline: 14,
+    listStyle: 'none',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--dag-stage)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    lineHeight: '20px',
+  },
+  logLine: {display: 'grid', gridTemplateColumns: '58px minmax(0, 1fr)', columnGap: 8},
+  logTime: {color: 'var(--color-text-secondary)'},
+  logText: {overflowWrap: 'anywhere'},
+  logError: {color: 'var(--dag-failed)'},
+  quiet: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)'},
+
+  // ---- backfill ----
+  dialogBody: {display: 'flex', flexDirection: 'column', gap: 16, paddingBlock: 16},
+  dates: {display: 'grid', gridTemplateColumns: {default: '1fr 1fr', [PHONE]: '1fr'}, gap: 12},
+  dialogActions: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <svg
-      width={CANVAS_W}
-      height={CANVAS_H}
-      viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
-      style={styles.edgeSvg}
-      aria-hidden
-      focusable={false}>
-      {TASKS.flatMap(task =>
-        task.deps.map(dep => {
-          const source = TASK_BY_ID.get(dep);
-          if (source == null) {
-            return null;
-          }
-          const x1 = nodeX(source.col) + NODE_W;
-          const y1 = nodeY(source.row) + NODE_H / 2;
-          const x2 = nodeX(task.col);
-          const y2 = nodeY(task.row) + NODE_H / 2;
-          const midX = (x1 + x2) / 2;
-          const isOnSelection =
-            selectedTaskId === task.id || selectedTaskId === dep;
-          return (
-            <path
-              key={`${dep}->${task.id}`}
-              d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-              fill="none"
-              stroke={STATE_META[run.tasks[task.id].state].color}
-              strokeWidth={isOnSelection ? 3 : 2}
-            />
-          );
-        }),
-      )}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="none" stroke="var(--color-on-accent)" strokeWidth="2">
+        <path d="M14 9.500v2.500c0 3-5.500 2-5.500 5.500M14 12c0 3 5.500 2 5.500 5.500" />
+      </g>
+      <g fill="var(--color-on-accent)">
+        <circle cx="14" cy="8" r="2.600" />
+        <circle cx="8.500" cy="19.500" r="2.600" />
+        <circle cx="19.500" cy="19.500" r="2.600" />
+      </g>
     </svg>
   );
 }
 
-function DagNode({
-  task,
-  instance,
-  isSelected,
-  onSelect,
-}: {
-  task: DagTask;
-  instance: TaskInstance;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const meta = STATE_META[instance.state];
+function StateGlyph({state, size = 14}: {state: TaskState; size?: number}) {
+  const ink = STATE_INK[state];
+  const paper = 'var(--dag-node)';
   return (
-    <button
-      type="button"
-      style={{
-        ...styles.node,
-        left: nodeX(task.col),
-        top: nodeY(task.row),
-        borderColor: meta.color,
-        ...(isSelected ? styles.nodeSelected : undefined),
-      }}
-      aria-pressed={isSelected}
-      aria-label={`${task.id}, ${meta.label}, ${formatDuration(instance.durationSec)}`}
-      onClick={() => onSelect(task.id)}>
-      <span style={styles.nodeTitleRow}>
-        <span
-          style={{...styles.nodeSwatch, backgroundColor: meta.color}}
-          aria-hidden
-        />
-        <span style={styles.nodeName}>
-          <Text type="code" size="sm" maxLines={1}>
-            {task.id}
-          </Text>
-        </span>
-      </span>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        {meta.label} · {formatDuration(instance.durationSec)}
-      </Text>
-    </button>
+    <svg width={size} height={size} viewBox="0 0 14 14" role="img" aria-label={STATE_WORD[state]} style={{flexShrink: 0}}>
+      {state === 'done' && (
+        <>
+          <circle cx="7" cy="7" r="6.500" fill={ink} />
+          <path d="m4.200 7.200 1.900 1.900 3.600-4" fill="none" stroke={paper} strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+      {state === 'failed' && (
+        <>
+          <circle cx="7" cy="7" r="6.500" fill={ink} />
+          <path d="m4.800 4.800 4.400 4.400m0-4.400-4.400 4.400" stroke={paper} strokeWidth="1.600" strokeLinecap="round" />
+        </>
+      )}
+      {state === 'running' && (
+        <g {...stylex.props(s.spin)}>
+          <circle cx="7" cy="7" r="5.600" fill="none" stroke={ink} strokeWidth="1.800" opacity="0.25" />
+          <path d="M7 1.400A5.600 5.600 0 0 1 12.600 7" fill="none" stroke={ink} strokeWidth="1.800" strokeLinecap="round" />
+        </g>
+      )}
+      {state === 'queued' && (
+        <>
+          <circle cx="7" cy="7" r="5.700" fill="none" stroke={ink} strokeWidth="1.500" />
+          <path d="M7 4.200V7l1.900 1.200" fill="none" stroke={ink} strokeWidth="1.400" strokeLinecap="round" />
+        </>
+      )}
+      {state === 'blocked' && <circle cx="7" cy="7" r="5.700" fill="none" stroke={ink} strokeWidth="1.500" strokeDasharray="2.600 2.370" />}
+    </svg>
   );
 }
 
-// ============= RUN RAIL =============
-
-function RunRow({
-  run,
-  isSelected,
-  onSelect,
-}: {
-  run: DagRun;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const status = runStatusOf(run);
-  const failedCount = TASKS.filter(task => {
-    const state = run.tasks[task.id].state;
-    return state === 'failed' || state === 'upstream_failed';
-  }).length;
+function ResultStrip({run}: {run: Run}) {
   return (
-    <button
-      type="button"
-      style={{
-        ...styles.runRow,
-        ...(isSelected ? styles.runRowSelected : undefined),
-      }}
-      aria-pressed={isSelected}
-      aria-label={`Run ${run.dateLabel} ${run.timeLabel}, ${RUN_STATUS_META[status].label}`}
-      onClick={() => onSelect(run.id)}>
-      <StatusDot
-        variant={RUN_STATUS_META[status].dot}
-        label={RUN_STATUS_META[status].label}
-        isPulsing={status === 'running'}
-      />
-      <span style={styles.runRowBody}>
-        <VStack gap={0}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill" style={styles.truncateCell}>
-              <Text type="label" maxLines={1}>
-                {run.dateLabel} · {run.timeLabel}
-              </Text>
-            </StackItem>
-            {failedCount > 0 && status === 'failed' && (
-              <Badge variant="error" label={`${failedCount} failed`} />
-            )}
-            {run.kind === 'backfill' && (
-              <Badge variant="neutral" label="backfill" />
-            )}
-          </HStack>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {formatDuration(runDurationSec(run))} task time
-          </Text>
-        </VStack>
-      </span>
-    </button>
-  );
-}
-
-// ============= HISTORY GRID =============
-
-function HistoryGrid({
-  runs,
-  selectedRunId,
-  selectedTaskId,
-  onPickCell,
-  onPickRun,
-}: {
-  /** Chronological (oldest first) — the rail is newest first. */
-  runs: DagRun[];
-  selectedRunId: string;
-  selectedTaskId: string | null;
-  onPickCell: (runId: string, taskId: string) => void;
-  onPickRun: (runId: string) => void;
-}) {
-  return (
-    <div style={styles.gridScroll}>
-      <div style={styles.gridLabelCol}>
-        <div style={styles.gridLabelCell} aria-hidden />
-        {TASKS.map(task => (
-          <div key={task.id} style={styles.gridLabelCell}>
-            <Text type="code" size="sm" color="secondary" maxLines={1}>
-              {task.id}
-            </Text>
-          </div>
-        ))}
-      </div>
-      {runs.map(run => {
-        const isSelectedRun = run.id === selectedRunId;
-        return (
-          <div
-            key={run.id}
-            style={{
-              ...styles.gridRunCol,
-              ...(isSelectedRun ? styles.gridRunColSelected : undefined),
-            }}>
-            <Tooltip
-              content={`${run.dateLabel} · ${run.timeLabel}${run.kind === 'backfill' ? ' · backfill' : ''}`}>
-              <button
-                type="button"
-                style={styles.gridHeadCell}
-                aria-pressed={isSelectedRun}
-                aria-label={`Select run ${run.dateLabel} ${run.timeLabel}`}
-                onClick={() => onPickRun(run.id)}>
-                <Text
-                  type="supporting"
-                  color={isSelectedRun ? 'primary' : 'secondary'}
-                  hasTabularNumbers>
-                  {run.isoDate.slice(8, 10)}
-                </Text>
-              </button>
-            </Tooltip>
-            {TASKS.map(task => {
-              const instance = run.tasks[task.id];
-              const meta = STATE_META[instance.state];
-              const isSelectedCell =
-                isSelectedRun && task.id === selectedTaskId;
-              return (
-                <button
-                  key={task.id}
-                  type="button"
-                  style={styles.gridCell}
-                  aria-pressed={isSelectedCell}
-                  aria-label={`${task.id} · ${run.dateLabel} · ${meta.label}`}
-                  onClick={() => onPickCell(run.id, task.id)}>
-                  <span
-                    style={{
-                      ...styles.gridSwatch,
-                      backgroundColor: meta.color,
-                      ...(isSelectedCell
-                        ? styles.gridSwatchSelected
-                        : undefined),
-                    }}
-                    aria-hidden
-                  />
-                </button>
-              );
-            })}
-          </div>
-        );
+    <span {...stylex.props(s.strip)} aria-hidden="true">
+      {TASKS.map(task => {
+        const state = run.tasks[task.id].state;
+        const isHollow = state === 'queued' || state === 'blocked';
+        return <span key={task.id} {...stylex.props(s.cell(state === 'done' ? 'var(--dag-done-soft)' : STATE_INK[state]), isHollow && s.cellHollow)} />;
       })}
+    </span>
+  );
+}
+
+const TRIGGER_WORD: Record<Run['trigger'], string> = {schedule: '', manual: 'by hand', backfill: 'backfill'};
+
+interface RunListProps {
+  runs: Run[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+function RunList({runs, selectedId, onSelect}: RunListProps) {
+  const failed = runs.filter(run => runState(run) === 'failed').length;
+  return (
+    <>
+      <div {...stylex.props(s.railHead)}>
+        <Heading level={2} xstyle={s.railTitle}>
+          Runs
+        </Heading>
+        <span {...stylex.props(s.railNote)}>{failed === 0 ? 'None failed' : `${failed} of ${runs.length} failed`}</span>
+      </div>
+      <ul {...stylex.props(s.runList)}>
+        {runs.map(run => {
+          const state = runState(run);
+          return (
+            <li key={run.id}>
+              <button type="button" aria-current={run.id === selectedId || undefined} onClick={() => onSelect(run.id)} {...stylex.props(s.run, run.id === selectedId && s.runOn)}>
+                <StateGlyph state={state} size={16} />
+                <span {...stylex.props(s.runDay)}>
+                  {dayLabel(run.day)}
+                  {run.trigger !== 'schedule' && <span {...stylex.props(s.runKind)}>{TRIGGER_WORD[run.trigger]}</span>}
+                </span>
+                <span {...stylex.props(s.runTook)}>{state === 'queued' ? 'Queued' : took(run.clock)}</span>
+                <ResultStrip run={run} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, width];
+}
+
+interface GraphProps {
+  run: Run;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+function Graph({run, selectedId, onSelect}: GraphProps) {
+  const [attach, width] = useWidth();
+  const isTight = width < 560;
+  const gap = isTight ? 8 : 36;
+  const nodeWidth = Math.min(212, Math.floor((width - gap * 2) / 3));
+  const nodeHeight = isTight ? 52 : 50;
+  const rowGap = isTight ? 34 : 32;
+  const left0 = Math.floor((width - (nodeWidth * 3 + gap * 2)) / 2);
+  const x = (task: TaskDef) => left0 + task.col * (nodeWidth + gap);
+  const y = (task: TaskDef) => task.row * (nodeHeight + rowGap);
+  const height = 5 * nodeHeight + 4 * rowGap;
+  const related = new Set([selectedId, ...downstreamOf(selectedId)]);
+
+  const edges = TASKS.flatMap(task =>
+    task.parents.map((parentId, index) => {
+      const parent = TASK_BY_ID.get(parentId)!;
+      const children = TASKS.filter(other => other.parents.includes(parentId));
+      const out = (children.indexOf(task) - (children.length - 1) / 2) * Math.min(18, nodeWidth / 5);
+      const into = (index - (task.parents.length - 1) / 2) * Math.min(22, nodeWidth / 5);
+      const x1 = x(parent) + nodeWidth / 2 + out;
+      const y1 = y(parent) + nodeHeight;
+      const x2 = x(task) + nodeWidth / 2 + into;
+      const y2 = y(task) - 2;
+      const bend = rowGap * 0.62;
+      const state = run.tasks[task.id].state;
+      return {
+        id: `${parentId}-${task.id}`,
+        d: `M${x1} ${y1}C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`,
+        tip: `M${x2 - 4} ${y2 - 5}L${x2} ${y2}L${x2 + 4} ${y2 - 5}`,
+        state,
+        isRelated: related.has(parentId) && related.has(task.id),
+      };
+    }),
+  );
+
+  return (
+    <div ref={attach} {...stylex.props(s.graph(height))} role="group" aria-label="Task graph">
+      {width > 0 && (
+        <>
+          <svg {...stylex.props(s.edges)} aria-hidden="true">
+            {[...edges]
+              .sort((a, b) => Number(a.isRelated) - Number(b.isRelated))
+              .map(edge => {
+                const stroke = edge.isRelated || edge.state === 'running' ? 'var(--color-accent)' : 'var(--dag-line)';
+                const isWaiting = edge.state === 'blocked' || edge.state === 'queued';
+                return (
+                  <g key={edge.id} fill="none" stroke={stroke} strokeWidth={edge.isRelated ? 2 : 1.5} strokeLinecap="round">
+                    <path d={edge.d} strokeDasharray={isWaiting ? '3 5' : undefined} {...stylex.props(edge.state === 'running' && s.edgeLive)} />
+                    <path d={edge.tip} strokeLinejoin="round" />
+                  </g>
+                );
+              })}
+          </svg>
+          {TASKS.map(task => {
+            const now = run.tasks[task.id];
+            const isIdle = now.state === 'blocked' || now.state === 'queued';
+            return (
+              <button
+                key={task.id}
+                type="button"
+                aria-pressed={task.id === selectedId}
+                onClick={() => onSelect(task.id)}
+                {...stylex.props(
+                  s.node,
+                  s.place(x(task), y(task), nodeWidth, nodeHeight),
+                  isIdle && s.nodeIdle,
+                  now.state === 'failed' && s.nodeFailed,
+                  now.state === 'running' && s.nodeRunning,
+                  task.id === selectedId && s.nodeOn,
+                )}>
+                <span {...stylex.props(s.nodeName)}>{task.id}</span>
+                <span {...stylex.props(s.nodeNote, now.state === 'failed' && s.ink('var(--dag-failed)'))}>
+                  <StateGlyph state={now.state} size={13} />
+                  {taskNote(task, now)}
+                </span>
+              </button>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
 
-// ============= TASK DETAIL =============
+function Timing({run, selectedId, onSelect}: GraphProps) {
+  // Leave room at the end for the duration that follows the last bar.
+  const span = Math.max(300, run.clock) * 1.18;
+  const step = [120, 240, 300, 600, 1200, 1800].find(size => span / size <= 5) ?? 3600;
+  const ticks = Array.from({length: Math.floor((span * 0.94) / step) + 1}, (_, i) => i * step);
+  const at = (seconds: number) => `${(seconds / span) * 100}%`;
+  return (
+    <section {...stylex.props(s.timing)}>
+      <Heading level={3} xstyle={s.timingTitle}>
+        Timing
+      </Heading>
+      <div {...stylex.props(s.lanes)}>
+        <div {...stylex.props(s.gridLines)} aria-hidden="true">
+          {ticks.map(tick => (
+            <span key={tick} {...stylex.props(s.gridLine(at(tick)))} />
+          ))}
+        </div>
+        {TASKS.map(task => {
+          const now = run.tasks[task.id];
+          const last = now.attempts[now.attempts.length - 1];
+          const isOn = task.id === selectedId;
+          return (
+            <button key={task.id} type="button" aria-label={`${task.id}, ${taskNote(task, now)}`} onClick={() => onSelect(task.id)} {...stylex.props(s.lane, isOn && s.laneOn)}>
+              <span>{task.id}</span>
+              <span {...stylex.props(s.laneTrack)}>
+                {now.attempts.map((attempt, i) => (
+                  <span key={i} {...stylex.props(s.barBase, s.bar(at(attempt.start), at(attempt.length), attempt.state === 'done' && !isOn ? 'var(--dag-done-soft)' : STATE_INK[attempt.state]))} />
+                ))}
+                <span {...stylex.props(s.barWordBase, s.barWord(last ? at(last.start + last.length) : '0%'))}>
+                  {last && (now.state === 'done' || now.state === 'running') ? took(last.length) : now.state === 'failed' ? 'failed' : STATE_WORD[now.state].toLowerCase()}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.scale)} aria-hidden="true">
+        <span />
+        <div {...stylex.props(s.scaleTrack)}>
+          {ticks.map(tick => (
+            <span key={tick} {...stylex.props(s.tick(at(tick)))}>
+              {clockTime(tick)}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
-function TaskDetail({
-  task,
-  run,
-  instance,
-  selectedAttempt,
-  onSelectAttempt,
-  onRetry,
-  onMarkSuccess,
-}: {
-  task: DagTask;
-  run: DagRun;
-  instance: TaskInstance;
-  /** null = latest attempt. */
-  selectedAttempt: number | null;
-  onSelectAttempt: (n: number | null) => void;
+interface TaskPanelProps {
+  task: TaskDef;
+  run: Run;
+  runs: Run[];
   onRetry: () => void;
-  onMarkSuccess: () => void;
-}) {
-  const meta = STATE_META[instance.state];
-  const shownAttempt =
-    instance.attempts.find(attempt => attempt.n === selectedAttempt) ??
-    instance.attempts[instance.attempts.length - 1] ??
-    null;
-  const canRetry =
-    instance.state === 'failed' ||
-    instance.state === 'upstream_failed' ||
-    instance.state === 'skipped';
-  const canMarkSuccess =
-    instance.state !== 'success' && instance.state !== 'running';
+  onMark: () => void;
+  onSelectRun: (id: string) => void;
+  onClose?: () => void;
+}
+
+function TaskPanel({task, run, runs, onRetry, onMark, onSelectRun, onClose}: TaskPanelProps) {
+  const now = run.tasks[task.id];
+  const [picked, setPicked] = useState<number | null>(null);
+  const shown = picked !== null && picked < now.attempts.length ? picked : now.attempts.length - 1;
+  const attempt = now.attempts[shown];
+  const last = now.attempts[now.attempts.length - 1];
+  const after = downstreamOf(task.id).length;
+  const isBusy = now.state === 'running' || now.state === 'queued';
+  const blocker = TASKS.find(other => run.tasks[other.id].state === 'failed' && downstreamOf(other.id).includes(task.id));
+
+  const oldestFirst = [...runs].reverse().sort((a, b) => a.day - b.day);
+  const history = oldestFirst.map(other => {
+    const theirs = other.tasks[task.id];
+    const final = theirs.attempts[theirs.attempts.length - 1];
+    return {id: other.id, day: other.day, state: theirs.state, length: final?.length ?? 0};
+  });
+  const longest = Math.max(task.usual, ...history.map(one => one.length));
 
   return (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <span
-            style={{...styles.nodeSwatch, backgroundColor: meta.color}}
-            aria-hidden
-          />
-          <Heading level={2}>{task.id}</Heading>
-        </HStack>
-        <HStack gap={2} vAlign="center" style={{flexWrap: 'wrap'}}>
-          <Badge variant={meta.badge} label={meta.label} />
-          <Badge variant="neutral" label={task.operator} />
-          <Text type="supporting" color="secondary">
-            {run.dateLabel} · {run.timeLabel} run
-          </Text>
-        </HStack>
-      </VStack>
-
-      <HStack gap={2}>
-        <Button
-          label="Retry"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={RotateCcwIcon} size="sm" />}
-          isDisabled={!canRetry}
-          onClick={onRetry}
-        />
-        <Button
-          label="Mark success"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={CheckIcon} size="sm" />}
-          isDisabled={!canMarkSuccess}
-          onClick={onMarkSuccess}
-        />
-      </HStack>
-
-      <Divider />
-
-      <MetadataList columns={2} label={{position: 'top'}}>
-        <MetadataListItem label="State">
-          <Badge variant={meta.badge} label={meta.label} />
-        </MetadataListItem>
-        <MetadataListItem label="Duration">
-          <Text type="body" hasTabularNumbers>
-            {formatDuration(instance.durationSec)}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Tries">
-          <Text type="body" hasTabularNumbers>
-            {instance.attempts.length}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Operator">
-          <Code>{task.operator}</Code>
-        </MetadataListItem>
-        <MetadataListItem label="Upstream">
-          <Text type="body">
-            {task.deps.length === 0 ? 'none (root)' : task.deps.join(', ')}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Downstream">
-          <Text type="body" hasTabularNumbers>
-            {downstreamOf(task.id).length} tasks
-          </Text>
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Heading level={3}>Attempts</Heading>
-        {instance.attempts.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            {instance.state === 'upstream_failed'
-              ? 'Never attempted — an upstream task failed first.'
-              : 'No attempts yet — waiting on the scheduler.'}
-          </Text>
-        ) : (
-          <VStack gap={1}>
-            {instance.attempts.map(attempt => {
-              const isShown = shownAttempt?.n === attempt.n;
-              return (
-                <button
-                  key={attempt.n}
-                  type="button"
-                  style={{
-                    ...styles.attemptRow,
-                    ...(isShown ? styles.attemptRowSelected : undefined),
-                  }}
-                  aria-pressed={isShown}
-                  aria-label={`Attempt ${attempt.n}, ${attempt.state}`}
-                  onClick={() => onSelectAttempt(attempt.n)}>
-                  <StackItem size="fill">
-                    <Text type="label">Attempt {attempt.n}</Text>
-                  </StackItem>
-                  <Badge
-                    variant={STATE_META[attempt.state].badge}
-                    label={attempt.state}
-                  />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {formatDuration(attempt.durationSec)}
-                  </Text>
-                </button>
-              );
-            })}
-          </VStack>
-        )}
-      </VStack>
-
-      <VStack gap={2}>
-        <Heading level={3}>Logs</Heading>
-        {shownAttempt == null ? (
-          <Text type="supporting" color="secondary">
-            No log output for this task instance.
-          </Text>
-        ) : (
-          <div style={styles.logBox}>
-            {attemptLogs(task, run, shownAttempt).map((line, index) => (
-              <p
-                key={index}
-                style={{
-                  ...styles.logLine,
-                  ...(line.includes('ERROR') ? styles.logError : undefined),
-                }}>
-                {line}
-              </p>
-            ))}
+    <article {...stylex.props(s.task)}>
+      <div {...stylex.props(s.taskTop)}>
+        <StateGlyph state={now.state} size={18} />
+        <Heading level={2} xstyle={s.taskName}>
+          {task.id}
+        </Heading>
+        {onClose && <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />}
+      </div>
+      <p {...stylex.props(s.taskAbout)}>{task.about}</p>
+      {now.state === 'blocked' && blocker ? (
+        <p {...stylex.props(s.taskAbout)}>It didn’t run because {blocker.id} failed.</p>
+      ) : (
+        <>
+          <div {...stylex.props(s.actions)}>
+            <Button label={now.state === 'failed' ? 'Retry from here' : 'Run again from here'} variant={now.state === 'failed' ? 'primary' : 'secondary'} icon={<Icon icon={RotateCwIcon} size="sm" />} isDisabled={isBusy} onClick={onRetry} />
+            {now.state === 'failed' && <Button label="Mark as done" variant="secondary" icon={<Icon icon={CheckIcon} size="sm" />} onClick={onMark} />}
           </div>
+          <p {...stylex.props(s.actionNote)}>{after === 0 ? 'Nothing runs after this task.' : `Also runs the ${after} ${after === 1 ? 'task' : 'tasks'} after it.`}</p>
+        </>
+      )}
+
+      <dl {...stylex.props(s.facts)}>
+        {[
+          ['Started', last ? clockTime(last.start) : 'Not yet'],
+          ['Took', last ? took(last.length) : 'None'],
+          ['Usually', took(task.usual)],
+          ['Rows', now.state === 'done' && !now.isMarked ? task.rows : '0'],
+        ].map(([name, value]) => (
+          <div key={name} {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factName)}>{name}</dt>
+            <dd {...stylex.props(s.factValue)}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section {...stylex.props(s.section)}>
+        <Heading level={3} xstyle={s.sectionTitle}>
+          Attempts
+        </Heading>
+        {attempt ? (
+          <>
+            <div {...stylex.props(s.attempts)}>
+              {now.attempts.map((one, i) => (
+                <button key={i} type="button" aria-pressed={i === shown} onClick={() => setPicked(i)} {...stylex.props(s.attempt, i === shown && s.attemptOn)}>
+                  <StateGlyph state={one.state} size={13} />
+                  {clockTime(one.start)}
+                </button>
+              ))}
+            </div>
+            <ol {...stylex.props(s.log)} aria-label="Log">
+              {logFor(task, attempt, shown + 1).map((line, i) => (
+                <li key={i} {...stylex.props(s.logLine, line.isError && s.logError)}>
+                  <span {...stylex.props(!line.isError && s.logTime)}>{clockTime(attempt.start + line.at, true)}</span>
+                  <span {...stylex.props(s.logText)}>{line.text}</span>
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <p {...stylex.props(s.quiet)}>{isBusy ? 'The log starts when the tasks before it are done.' : 'There is no log for this run.'}</p>
         )}
-      </VStack>
-    </VStack>
+      </section>
+
+      <section {...stylex.props(s.section)}>
+        <Heading level={3} xstyle={s.sectionTitle}>
+          Last {history.length} runs
+        </Heading>
+        <div {...stylex.props(s.history)}>
+          {history.map(one => {
+            const ink = one.state === 'failed' ? 'var(--dag-failed)' : one.id === run.id ? 'var(--color-accent)' : 'var(--dag-done-soft)';
+            return (
+              <button key={one.id} type="button" title={`${dayLabel(one.day)}: ${one.length ? took(one.length) : 'didn’t run'}`} aria-label={`${dayLabel(one.day)}, ${one.length ? took(one.length) : 'didn’t run'}`} aria-pressed={one.id === run.id} onClick={() => onSelectRun(one.id)} {...stylex.props(s.historyBar)}>
+                <span {...stylex.props(s.historyFill(`${Math.max(3, (one.length / longest) * 100)}%`, one.length ? ink : 'var(--color-border-emphasized)'))} />
+              </button>
+            );
+          })}
+        </div>
+        <div {...stylex.props(s.historyEnds)} aria-hidden="true">
+          <span>{dayLabel(history[0].day)}</span>
+          <span>{dayLabel(history[history.length - 1].day)}</span>
+        </div>
+      </section>
+    </article>
   );
 }
 
 // ============= PAGE =============
 
-export default function DagRunVisualizerPage() {
-  const [runs, setRuns] = useState<DagRun[]>(buildInitialRuns);
-  const [selectedRunId, setSelectedRunId] = useState('run-2026-06-29');
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
-    'transform_events',
-  );
-  const [selectedAttempt, setSelectedAttempt] = useState<number | null>(null);
-  const [railFilter, setRailFilter] = useState('all');
-  const [isPaused, setIsPaused] = useState(false);
-  const [isBackfillOpen, setIsBackfillOpen] = useState(false);
-  const [backfillStart, setBackfillStart] =
-    useState<ISODateString>('2026-06-20');
-  const [backfillEnd, setBackfillEnd] = useState<ISODateString>('2026-06-22');
+function dayOf(value: ISODateString | undefined): number | null {
+  if (!value) return null;
+  const [, month, day] = value.split('-').map(Number);
+  return month === 10 ? day - 31 : month === 11 ? day : null;
+}
 
-  // Responsive contract: <=1024px the run rail becomes a chip strip and
-  // the task panel becomes a Dialog; <=640px header chrome tightens.
-  const isNarrow = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+export default function DagRunVisualizer() {
+  const hasPanel = !useMediaQuery(NO_PANEL.replace('@media ', ''));
+  const hasRail = !useMediaQuery(NO_RAIL.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [runs, setRuns] = useState(RUNS);
+  const [runId, setRunId] = useState('nov-12');
+  const [taskId, setTaskId] = useState('raw_payments');
+  const [isTaskOpen, setIsTaskOpen] = useState(false);
+  const [isOnSchedule, setIsOnSchedule] = useState(true);
+  const [isBackfilling, setIsBackfilling] = useState(false);
+  const [from, setFrom] = useState<ISODateString | undefined>('2026-10-29');
+  const [to, setTo] = useState<ISODateString | undefined>('2026-10-31');
+  const [serial, setSerial] = useState(1);
 
-  // ----- cascade engine -----
-  // Retry / mark-success push [task, ...downstream] through queued →
-  // running → success one step per tick. State lives in a ref so ticks
-  // stay a pure walk over fixture task order (no clocks read).
-  const cascadeRef = useRef<{
-    runId: string;
-    pending: string[];
-    phase: 'queued' | 'running';
-    timer: ReturnType<typeof setInterval>;
-  } | null>(null);
+  const run = runs.find(one => one.id === runId) ?? runs[0];
+  const task = TASK_BY_ID.get(taskId)!;
+  const isAnyActive = runs.some(one => runState(one) === 'running' || runState(one) === 'queued');
 
-  const stopCascade = () => {
-    if (cascadeRef.current != null) {
-      clearInterval(cascadeRef.current.timer);
-      cascadeRef.current = null;
-    }
-  };
-
-  const patchTask = (
-    runId: string,
-    taskId: string,
-    patch: (instance: TaskInstance) => TaskInstance,
-  ) => {
-    setRuns(prev =>
-      prev.map(run =>
-        run.id === runId
-          ? {...run, tasks: {...run.tasks, [taskId]: patch(run.tasks[taskId])}}
-          : run,
-      ),
-    );
-  };
-
-  const patchLastAttempt = (
-    attempts: Attempt[],
-    patch: (attempt: Attempt) => Attempt,
-  ): Attempt[] =>
-    attempts.map((attempt, index) =>
-      index === attempts.length - 1 ? patch(attempt) : attempt,
-    );
-
-  const tickCascade = () => {
-    const cascade = cascadeRef.current;
-    if (cascade == null || cascade.pending.length === 0) {
-      stopCascade();
-      return;
-    }
-    const head = cascade.pending[0];
-    if (cascade.phase === 'queued') {
-      patchTask(cascade.runId, head, instance => ({
-        ...instance,
-        state: 'running',
-        attempts: patchLastAttempt(instance.attempts, attempt => ({
-          ...attempt,
-          state: 'running',
-        })),
-      }));
-      cascade.phase = 'running';
-      return;
-    }
-    const duration = BASE_DURATION[head];
-    patchTask(cascade.runId, head, instance => ({
-      ...instance,
-      state: 'success',
-      durationSec: duration,
-      attempts: patchLastAttempt(instance.attempts, attempt => ({
-        ...attempt,
-        state: 'success',
-        durationSec: duration,
-      })),
-    }));
-    cascade.pending.shift();
-    cascade.phase = 'queued';
-    if (cascade.pending.length === 0) {
-      stopCascade();
-    }
-  };
-
-  /** Set every id to queued with a fresh attempt, then start ticking. */
-  const startCascade = (runId: string, taskIds: string[]) => {
-    stopCascade();
-    if (taskIds.length === 0) {
-      return;
-    }
-    setRuns(prev =>
-      prev.map(run => {
-        if (run.id !== runId) {
-          return run;
-        }
-        const tasks = {...run.tasks};
-        for (const id of taskIds) {
-          const instance = tasks[id];
-          tasks[id] = {
-            state: 'queued',
-            durationSec: null,
-            attempts: [
-              ...instance.attempts,
-              {
-                n: instance.attempts.length + 1,
-                state: 'queued',
-                durationSec: null,
-              },
-            ],
-          };
-        }
-        return {...run, tasks};
-      }),
-    );
-    cascadeRef.current = {
-      runId,
-      pending: [...taskIds],
-      phase: 'queued',
-      timer: setInterval(tickCascade, 650),
-    };
-  };
-
-  const retryTask = (runId: string, taskId: string) => {
-    setSelectedAttempt(null);
-    startCascade(runId, [taskId, ...downstreamOf(taskId)]);
-  };
-
-  const markTaskSuccess = (runId: string, taskId: string) => {
-    setSelectedAttempt(null);
-    patchTask(runId, taskId, instance => ({
-      ...instance,
-      state: 'success',
-      // Marked, not executed — Airflow leaves the duration empty too.
-      durationSec: instance.durationSec,
-    }));
-    startCascade(runId, downstreamOf(taskId));
-  };
-
-  // ----- selection -----
-
-  const selectedRun =
-    runs.find(run => run.id === selectedRunId) ?? runs[0];
-  const selectedTask =
-    selectedTaskId != null ? (TASK_BY_ID.get(selectedTaskId) ?? null) : null;
-
-  // Keep the selected node fully in view: opening the task panel narrows
-  // the canvas scrollport, so pan the deliberate overflow-x region instead
-  // of letting the panel sit beside a mid-label clip of its own subject.
-  const canvasScrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const scroller = canvasScrollRef.current;
-    if (scroller == null || selectedTaskId == null) {
-      return;
-    }
-    const task = TASK_BY_ID.get(selectedTaskId);
-    if (task == null) {
-      return;
-    }
-    const left = nodeX(task.col) - CANVAS_PAD;
-    const right = nodeX(task.col) + NODE_W + CANVAS_PAD;
-    if (right > scroller.scrollLeft + scroller.clientWidth) {
-      scroller.scrollLeft = right - scroller.clientWidth;
-    } else if (left < scroller.scrollLeft) {
-      scroller.scrollLeft = left;
-    }
-  }, [selectedTaskId]);
+    if (!isAnyActive) return;
+    const timer = setInterval(() => setRuns(advance), 160);
+    return () => clearInterval(timer);
+  }, [isAnyActive]);
 
-  const selectRun = (id: string) => {
-    setSelectedRunId(id);
-    setSelectedAttempt(null);
-    // Selecting a run repaints the DAG; keep the task focus if any, but on
-    // narrow screens do not throw the task dialog open on a run tap.
-    if (isNarrow) {
-      setSelectedTaskId(null);
-    }
+  const change = (next: Run) => setRuns(list => list.map(one => (one.id === next.id ? next : one)));
+  const firstFailed = TASKS.find(one => run.tasks[one.id].state === 'failed');
+
+  const fromDay = dayOf(from);
+  const toDay = dayOf(to);
+  const count = fromDay !== null && toDay !== null && toDay >= fromDay ? toDay - fromDay + 1 : 0;
+
+  const runNow = () => {
+    const id = `manual-${serial}`;
+    setRuns(list => [queuedRun(id, 12, 'manual'), ...list]);
+    setSerial(serial + 1);
+    setRunId(id);
   };
-
+  const backfill = () => {
+    if (count === 0 || fromDay === null) return;
+    // Newest first, like the rest of the list; the oldest day runs first.
+    const added = Array.from({length: count}, (_, i) => queuedRun(`backfill-${serial}-${i}`, fromDay + i, 'backfill')).reverse();
+    setRuns(list => [...added, ...list]);
+    setSerial(serial + 1);
+    setRunId(added[added.length - 1].id);
+    setIsBackfilling(false);
+  };
   const selectTask = (id: string) => {
-    setSelectedAttempt(null);
-    setSelectedTaskId(prev => (prev === id && !isNarrow ? null : id));
+    setTaskId(id);
+    setIsTaskOpen(true);
   };
 
-  const pickGridCell = (runId: string, taskId: string) => {
-    setSelectedRunId(runId);
-    setSelectedAttempt(null);
-    setSelectedTaskId(taskId);
-  };
-
-  // ----- rail + counts -----
-
-  const railRuns =
-    railFilter === 'failed'
-      ? runs.filter(run => runStatusOf(run) === 'failed')
-      : runs;
-  const successCount = runs.filter(run => runStatusOf(run) === 'success').length;
-  const failedCount = runs.filter(run => runStatusOf(run) === 'failed').length;
-  const activeCount = runs.filter(run => {
-    const status = runStatusOf(run);
-    return status === 'running' || status === 'queued';
-  }).length;
-
-  // Grid columns run oldest → newest; backfills (appended with older
-  // dates) sort into place by logical date.
-  const gridRuns = [...runs].sort((a, b) => a.isoDate.localeCompare(b.isoDate));
-
-  // ----- backfill -----
-
-  const backfillDates = (() => {
-    const out: string[] = [];
-    const cursor = new Date(`${backfillStart}T00:00:00Z`);
-    const end = new Date(`${backfillEnd}T00:00:00Z`);
-    if (Number.isNaN(cursor.getTime()) || Number.isNaN(end.getTime())) {
-      return out;
-    }
-    while (cursor.getTime() <= end.getTime() && out.length <= 10) {
-      out.push(cursor.toISOString().slice(0, 10));
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
-    }
-    return out;
-  })();
-  const backfillFresh = backfillDates.filter(
-    date => !runs.some(run => run.isoDate === date),
-  );
-  const backfillError =
-    backfillDates.length === 0
-      ? 'End date must be on or after the start date.'
-      : backfillDates.length > 10
-        ? 'Backfills are capped at 10 runs per request.'
-        : backfillFresh.length === 0
-          ? 'Every date in this range already has a run.'
-          : null;
-
-  const confirmBackfill = () => {
-    if (backfillError != null) {
-      return;
-    }
-    const created: DagRun[] = backfillFresh.map(isoDate => ({
-      id: `run-${isoDate}`,
-      isoDate,
-      dateLabel: dateLabelOf(isoDate),
-      timeLabel: '06:00',
-      kind: 'backfill',
-      tasks: Object.fromEntries(
-        TASKS.map(task => [task.id, queuedInstance()]),
-      ),
-    }));
-    setRuns(prev => [...prev, ...created]);
-    setSelectedRunId(created[0].id);
-    setSelectedTaskId(null);
-    setSelectedAttempt(null);
-    setIsBackfillOpen(false);
-  };
-
-  // ----- pieces -----
-
-  const runRail = (
-    <VStack gap={2} style={styles.contentFill}>
-      <SegmentedControl
-        label="Run filter"
-        value={railFilter}
-        onChange={setRailFilter}
-        size="sm">
-        <SegmentedControlItem label="All runs" value="all" />
-        <SegmentedControlItem label="Failed" value="failed" />
-      </SegmentedControl>
-      <StackItem size="fill" style={styles.railScroll}>
-        {railRuns.length === 0 ? (
-          <EmptyState
-            title="No failed runs"
-            description="Every recent run finished green. Switch back to All runs."
-            icon={<Icon icon={CheckIcon} size="lg" />}
-            isCompact
-          />
-        ) : (
-          <VStack gap={1}>
-            {railRuns.map(run => (
-              <RunRow
-                key={run.id}
-                run={run}
-                isSelected={run.id === selectedRunId}
-                onSelect={selectRun}
-              />
-            ))}
-          </VStack>
-        )}
-      </StackItem>
-    </VStack>
-  );
-
-  // <=1024px: the rail collapses to this horizontally scrolling strip.
-  const runChipStrip = (
-    <div style={styles.chipStrip} role="group" aria-label="Recent runs">
-      {railRuns.map(run => {
-        const status = runStatusOf(run);
-        const isSelected = run.id === selectedRunId;
-        return (
-          <button
-            key={run.id}
-            type="button"
-            style={{
-              ...styles.runChip,
-              ...(isSelected ? styles.runChipSelected : undefined),
-            }}
-            aria-pressed={isSelected}
-            aria-label={`Run ${run.dateLabel}, ${RUN_STATUS_META[status].label}`}
-            onClick={() => selectRun(run.id)}>
-            <StatusDot
-              variant={RUN_STATUS_META[status].dot}
-              label={RUN_STATUS_META[status].label}
-              isPulsing={status === 'running'}
-            />
-            <Text type="label" maxLines={1}>
-              {run.dateLabel}
-            </Text>
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  const canvas = (
-    <div ref={canvasScrollRef} style={styles.canvasScroll}>
-      <div style={styles.canvas} role="group" aria-label="Task DAG">
-        <EdgeLayer run={selectedRun} selectedTaskId={selectedTaskId} />
-        {TASKS.map(task => (
-          <DagNode
-            key={task.id}
-            task={task}
-            instance={selectedRun.tasks[task.id]}
-            isSelected={task.id === selectedTaskId}
-            onSelect={selectTask}
-          />
-        ))}
-      </div>
-    </div>
-  );
-
-  const gridStrip = (
-    <VStack gap={2} style={styles.gridStrip}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Heading level={3}>Run history</Heading>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {TASKS.length} tasks × {runs.length} runs
-        </Text>
-      </HStack>
-      <HistoryGrid
-        runs={gridRuns}
-        selectedRunId={selectedRunId}
-        selectedTaskId={selectedTaskId}
-        onPickCell={pickGridCell}
-        onPickRun={selectRun}
-      />
-    </VStack>
-  );
-
-  const taskDetail =
-    selectedTask != null ? (
-      <TaskDetail
-        task={selectedTask}
-        run={selectedRun}
-        instance={selectedRun.tasks[selectedTask.id]}
-        selectedAttempt={selectedAttempt}
-        onSelectAttempt={setSelectedAttempt}
-        onRetry={() => retryTask(selectedRun.id, selectedTask.id)}
-        onMarkSuccess={() => markTaskSuccess(selectedRun.id, selectedTask.id)}
-      />
-    ) : (
-      <EmptyState
-        title="No task selected"
-        description="Click a node in the DAG or a cell in the run history to inspect attempts and logs."
-        icon={<Icon icon={MousePointerClickIcon} size="lg" />}
-        isCompact
-      />
-    );
-
-  // <=1024px the end panel is gone; node/cell taps open this Dialog.
-  const taskDialog = isNarrow && (
-    <Dialog
-      isOpen={selectedTask != null}
-      onOpenChange={isOpen => {
-        if (!isOpen) {
-          setSelectedTaskId(null);
-        }
-      }}
-      purpose="info"
-      width="min(520px, 92vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title="Task instance"
-          subtitle={`${selectedRun.dateLabel} · ${selectedRun.timeLabel}`}
-          onOpenChange={isOpen => {
-            if (!isOpen) {
-              setSelectedTaskId(null);
-            }
-          }}
-        />
-        {taskDetail}
-      </VStack>
-    </Dialog>
-  );
-
-  const backfillDialog = (
-    <Dialog
-      isOpen={isBackfillOpen}
-      onOpenChange={setIsBackfillOpen}
-      purpose="info"
-      width="min(440px, 92vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title="Backfill daily_revenue_rollup"
-          subtitle="One synthetic queued run per day at 06:00 UTC"
-          onOpenChange={setIsBackfillOpen}
-        />
-        <DateInput
-          label="Start date"
-          value={backfillStart}
-          onChange={value => setBackfillStart(prev => value ?? prev)}
-        />
-        <DateInput
-          label="End date"
-          value={backfillEnd}
-          onChange={value => setBackfillEnd(prev => value ?? prev)}
-        />
-        {backfillError != null ? (
-          <FieldStatus type="error" variant="detached" message={backfillError} />
-        ) : (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Will append {backfillFresh.length}{' '}
-            {backfillFresh.length === 1 ? 'run' : 'runs'} to the rail and
-            history grid.
-          </Text>
-        )}
-        <HStack gap={2}>
-          <Button
-            label={`Create ${backfillFresh.length} ${backfillFresh.length === 1 ? 'run' : 'runs'}`}
-            variant="primary"
-            size="sm"
-            isDisabled={backfillError != null}
-            onClick={confirmBackfill}
-          />
-          <Button
-            label="Cancel"
-            variant="secondary"
-            size="sm"
-            onClick={() => setIsBackfillOpen(false)}
-          />
-        </HStack>
-      </VStack>
-    </Dialog>
+  const panel = (
+    <TaskPanel
+      key={`${run.id}-${task.id}`}
+      task={task}
+      run={run}
+      runs={runs}
+      onRetry={() => change(retryFrom(run, task.id))}
+      onMark={() => change(markDone(run, task.id))}
+      onSelectRun={setRunId}
+      onClose={hasPanel ? undefined : () => setIsTaskOpen(false)}
+    />
   );
 
   return (
-    <>
-      {taskDialog}
-      {backfillDialog}
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" style={styles.headerRow}>
-              <StackItem size="fill" style={styles.truncateCell}>
-                <VStack gap={1}>
-                  <HStack gap={2} vAlign="center">
-                    <Icon icon={WorkflowIcon} size="sm" color="secondary" />
-                    <Heading level={1}>daily_revenue_rollup</Heading>
-                    {isPaused && <Badge variant="warning" label="paused" />}
-                    {/* <=640px: the cron chip cedes width to the controls. */}
-                    {!isCompact && <Code>0 6 * * *</Code>}
-                  </HStack>
-                  {!isCompact && (
-                    <Text type="supporting" color="secondary">
-                      {runs.length} runs ·{' '}
-                      <span style={styles.countSuccess}>
-                        {successCount} success
-                      </span>{' '}
-                      ·{' '}
-                      <span style={styles.countFailed}>
-                        {failedCount} failed
-                      </span>
-                      {activeCount > 0 && (
-                        <>
-                          {' '}
-                          ·{' '}
-                          <span style={styles.countRunning}>
-                            {activeCount} active
-                          </span>
-                        </>
-                      )}
-                    </Text>
-                  )}
-                </VStack>
-              </StackItem>
-              <Switch
-                label="Paused"
-                value={isPaused}
-                onChange={setIsPaused}
-              />
-              <Button
-                label="Backfill"
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={CalendarPlusIcon} size="sm" />}
-                isDisabled={isPaused}
-                onClick={() => setIsBackfillOpen(true)}
-                style={styles.backfillButton}
-              />
-            </HStack>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.title}>
+                  Daily revenue
+                </Heading>
+              </div>
+              <div {...stylex.props(s.schedule)}>
+                <Switch label="Run on schedule" isLabelHidden value={isOnSchedule} onChange={setIsOnSchedule} />
+                <span {...stylex.props(s.scheduleWords)}>{isOnSchedule ? 'Next run tonight at 2:00 AM' : 'Paused, runs only by hand'}</span>
+              </div>
+              <div {...stylex.props(s.headerActions)}>
+                {isPhone ? (
+                  <>
+                    <IconButton label="Backfill" variant="ghost" icon={<Icon icon={CalendarRangeIcon} size="sm" />} onClick={() => setIsBackfilling(true)} />
+                    <IconButton label="Run now" variant="secondary" icon={<Icon icon={PlayIcon} size="sm" />} onClick={runNow} />
+                  </>
+                ) : (
+                  <>
+                    <Button label="Backfill" variant="secondary" icon={<Icon icon={CalendarRangeIcon} size="sm" />} onClick={() => setIsBackfilling(true)} />
+                    <Button label="Run now" variant={firstFailed ? 'secondary' : 'primary'} icon={<Icon icon={PlayIcon} size="sm" />} onClick={runNow} />
+                  </>
+                )}
+              </div>
+            </div>
           </LayoutHeader>
         }
         start={
-          isNarrow ? undefined : (
-            <LayoutPanel width={264} hasDivider label="Recent runs">
-              {runRail}
+          hasRail ? (
+            <LayoutPanel hasDivider width={272} padding={0} label="Runs">
+              <RunList runs={runs} selectedId={run.id} onSelect={setRunId} />
             </LayoutPanel>
-          )
+          ) : undefined
         }
         content={
-          <LayoutContent padding={0} label="Run detail">
-            <VStack gap={0} style={styles.contentFill}>
-              {isNarrow && (
-                <>
-                  {runChipStrip}
-                  <Divider />
-                </>
-              )}
-              {canvas}
-              <Divider />
-              {gridStrip}
-            </VStack>
+          <LayoutContent padding={0} role="main" label="Run">
+            <div {...stylex.props(s.center)}>
+              <div {...stylex.props(s.picker)}>
+                <Selector
+                  label="Run"
+                  isLabelHidden
+                  width="100%"
+                  value={run.id}
+                  onChange={setRunId}
+                  options={runs.map(one => ({
+                    value: one.id,
+                    label: [dayLabel(one.day), TRIGGER_WORD[one.trigger], STATE_WORD[runState(one)].toLowerCase()].filter(Boolean).join(', '),
+                  }))}
+                />
+              </div>
+              <div {...stylex.props(s.summary)}>
+                <div {...stylex.props(s.summaryWords)} aria-live="polite">
+                  <Heading level={2} xstyle={s.summaryTitle}>
+                    {dayLabel(run.day)}
+                  </Heading>
+                  <p {...stylex.props(s.summaryNote)}>{runSentence(run)}</p>
+                </div>
+                {firstFailed && !hasPanel && <Button label={`Retry ${firstFailed.id}`} variant="primary" icon={<Icon icon={RotateCwIcon} size="sm" />} onClick={() => change(retryFrom(run, firstFailed.id))} />}
+              </div>
+              <div {...stylex.props(s.stage)}>
+                <Graph run={run} selectedId={task.id} onSelect={selectTask} />
+              </div>
+              <Timing run={run} selectedId={task.id} onSelect={selectTask} />
+            </div>
           </LayoutContent>
         }
         end={
-          !isNarrow && selectedTask != null ? (
-            // hasDivider keeps the panel from collapsing its start margin
-            // over the full-bleed canvas — the content column genuinely
-            // reserves this width while the panel is open.
-            <LayoutPanel
-              width={340}
-              hasDivider
-              label="Task instance"
-              style={styles.panelScroll}>
-              {taskDetail}
+          hasPanel ? (
+            <LayoutPanel hasDivider width={380} padding={0} label="Task">
+              {panel}
             </LayoutPanel>
           ) : undefined
         }
       />
-    </>
+      {!hasPanel && (
+        <Drawer isOpen={isTaskOpen} onOpenChange={setIsTaskOpen} side="end" width={isPhone ? '100%' : 400} experimental={{isFullWidthOnMobile: true}} padding={0} label="Task">
+          {panel}
+        </Drawer>
+      )}
+      <Dialog isOpen={isBackfilling} onOpenChange={setIsBackfilling} width={440} purpose="form">
+        <DialogHeader title="Backfill" subtitle="Run the pipeline again for past days, oldest first." onOpenChange={setIsBackfilling} />
+        <div {...stylex.props(s.dialogBody)}>
+          <div {...stylex.props(s.dates)}>
+            <DateInput label="From" value={from} onChange={setFrom} min="2026-10-15" max="2026-11-12" />
+            <DateInput label="To" value={to} onChange={setTo} min="2026-10-15" max="2026-11-12" />
+          </div>
+          <p {...stylex.props(s.quiet)}>
+            {count === 0 ? 'Pick an end date on or after the start date.' : `${count === 1 ? '1 run' : `${count} runs`}, about ${took(count * 690)} in total.`}
+          </p>
+        </div>
+        <div {...stylex.props(s.dialogActions)}>
+          <Button label="Cancel" variant="ghost" onClick={() => setIsBackfilling(false)} />
+          <Button label={count > 1 ? `Start ${count} runs` : 'Start run'} variant="primary" isDisabled={count === 0} onClick={backfill} />
+        </div>
+      </Dialog>
+    </div>
   );
 }

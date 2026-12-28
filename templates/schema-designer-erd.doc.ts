@@ -4,25 +4,18 @@ const template = {
   type: 'page',
   name: 'Schema Designer (ERD)',
   description:
-    'Visual schema editor for a relational database: a pannable dot-grid canvas of five draggable entity cards (users, orders, order_items, products, addresses) with table-name drag handles, PK key / FK link icons, and `type?` nullable shorthand on 40px column rows, connected by SVG bezier relationship lines that re-anchor per column as cards move; tapping a column opens an in-card editor (rename TextInput with duplicate/empty validation, type Selector, nullable and primary-key Switches, two-step delete with an Undo chip) and every edit re-derives the docked 360px right panel — CREATE TABLE DDL in a copyable CodeBlock, column/PK/FK stats line, and a clickable relationship List — plus a validation strip of warning chips (missing primary key, FK type mismatch, duplicate or unnamed column) that select and pulse the offending card. Choose over table-index-detail when the domain is spatial entity-relationship modeling with live derived output, and over form pages when edits must reflect into generated code and cross-entity validation rather than saved fields.',
+    'Visual schema editor with live SQL. A canvas that pans and zooms holds draggable table boxes joined by right-angled lines with crow’s foot ends (fork for many, two bars for exactly one, a ring when there may be none); dragging the dot beside a column onto another table creates the reference and matches its type. The 392px end panel edits the selected table, with one column open at a time for name, type, what it points to, primary key and optional, above the SQL for the whole schema in Postgres, MySQL or SQLite with the selected table marked. Checks for missing keys, repeated names and mismatched types run on every edit, and a mismatch offers its fix; undo, redo, tidy up and fit are built in, and arrow keys move a table. Below 1000px the panel opens in a Drawer. Choose over table-index-detail when the work is spatial modeling with derived output rather than browsing.',
   category: 'Data - Schema Designer (ERD)',
   componentsUsed: [
-    'Badge',
     'Button',
-    'CodeBlock',
-    'Dialog',
-    'Divider',
+    'Drawer',
     'Heading',
     'Icon',
     'IconButton',
     'Layout',
-    'List',
     'Selector',
-    'StatusDot',
     'Switch',
-    'Text',
     'TextInput',
-    'Tooltip',
   ],
 } satisfies AstryxPageTemplate;
 

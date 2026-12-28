@@ -4,23 +4,21 @@ const template = {
   type: 'page',
   name: 'SQL Query Workbench',
   description:
-    'Database IDE surface: a sidebar with a connection picker and an expandable schema tree (tables and typed columns) above a saved-queries rail, tabbed SQL editors over a dark textarea, and a result grid with sortable headers, a per-column filter row, and a status bar — Run swaps in the canned fixture result behind an animated elapsed-time readout, saving prompts for a name, saved queries open in new tabs, and schema columns insert at the editor cursor.',
+    'SQL workbench whose queries run. A small engine inside the template parses the text and reads three bike share tables, so any edit returns its own rows: joins, where, group by, having, order by, limit, case, casts and common functions, with mistakes underlined in place and the closest name suggested. The 268px start panel expands tables into typed columns that insert at the cursor and lists saved queries with delete and undo; query tabs sit above a syntax-colored editor that grows with the text; results show as a sortable, filterable table, a chart whose axes can be changed, or both side by side, and copy as CSV. Run also answers to Ctrl+Enter, and a new query is named in a Dialog when saved. Below 1200px the result is one view at a time, below 900px the panel becomes a Drawer. Choose over a code editor template when the object is a query and its result.',
   category: 'Data - SQL Query Workbench',
   componentsUsed: [
-    'Badge',
     'Button',
     'Dialog',
-    'Divider',
+    'Drawer',
     'EmptyState',
+    'Heading',
     'Icon',
     'IconButton',
     'Layout',
     'LayoutPanel',
     'SegmentedControl',
     'Selector',
-    'Table',
     'TextInput',
-    'Tooltip',
   ],
 } satisfies AstryxPageTemplate;
 

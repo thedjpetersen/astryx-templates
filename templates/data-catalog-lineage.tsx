@@ -3,1991 +3,1209 @@
 'use client';
 
 /**
- * @file data-catalog-lineage.tsx
- * @input Deterministic fixtures only (12 datasets across warehouse, dbt, and
- *   BI layers with owners, tags, glossary terms, quality scores, column
- *   profiles with null rates, 30-day usage stats, and 12 lineage edges —
- *   several carrying column-level mappings)
- * @output Data catalog and lineage explorer: a docked 320px left rail with a
- *   dataset search box, tag filter pills whose counts recompute live as tags
- *   are edited, and a layer-grouped dataset list with freshness StatusDots
- *   and owner captions; a center detail pane whose header supports inline
- *   description editing and tag add/remove (with undo of the last removal),
- *   above a Columns | Lineage | Usage TabList. Columns sorts by null rate
- *   and pins key columns to the top; Lineage renders an upstream/downstream
- *   SVG node graph where clicking any node moves the catalog selection and a
- *   Switch expands column-level edge strands between a chosen pair; Usage
- *   shows query stats, a weekly query bar strip, and top queriers
- * @position Page template; emitted by `astryx template data-catalog-lineage`
+ * Data Catalog & Lineage Explorer: what a table is, and where each column came from.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title,
- * "12 datasets · 12 lineage edges" caption, rail toggle when collapsed).
- * LayoutPanel start 320 hosts the search + tag rail. LayoutContent hosts the
- * dataset detail header and the Columns/Lineage/Usage tabs in one scroll
- * region.
+ * Frame: LayoutPanel start 288 (brand, search, tag filter, datasets by layer) |
+ * LayoutContent: the dataset’s facts, then Lineage, Columns or Usage. No header
+ * bar on wide screens, so the graph gets the height.
+ *
+ * Lineage is drawn column to column. Pointing at a column previews its path and
+ * pressing it keeps the path, and the notes below the graph list each step with
+ * the expression that made it. Pressing a table name moves the page to it.
  *
  * Responsive contract:
- * - >1024px: header | rail 320 | detail (fill). The detail pane is the only
- *   flexible region; the rail keeps its fixed width and scrolls on its own.
- * - <=1024px: the rail collapses behind a filters IconButton in the header;
- *   toggling it docks the rail back in (same pattern at phone width).
- * - <=640px: the header caption hides so the title and rail toggle fit; the
- *   lineage canvas keeps its fixed 672px drawing width inside a horizontal
- *   scroller (deliberate overflowX, never squashed nodes); the Columns table
- *   drops the Type column; primary buttons grow to ~40px tap targets.
+ * - >=1000px: dataset list beside the page. Under 960px of canvas the graph
+ *   scrolls sideways inside its own area.
+ * - <1000px: a header bar appears and the list opens in a start Drawer.
+ * - <=640px: the graph becomes a single column of tables, top to bottom.
  *
- * Container policy (catalog-browser archetype): dense data renders as rows —
- * an edge-to-edge rail list grouped by layer, a data-driven Columns table,
- * and MetadataList blocks in Usage. Layer color is carried by StatusDot +
- * tinted Badge (warehouse=blue, dbt=orange, BI=purple); freshness by
- * success/warning/error StatusDots. The lineage canvas is plain SVG paths
- * under absolutely-positioned node buttons — no chart library.
+ * Container policy: only the tables in the graph are boxes.
+ *
+ * Color policy: tokens plus one forest green, used for the traced path.
+ * Lateness has an amber ink and always says how late.
+ *
+ * Fixture policy: fixed schema; edges come from each column’s `from` list.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Switch} from '@astryxdesign/core/Switch';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowRightIcon,
-  ArrowUpDownIcon,
-  ChartColumnIcon,
-  DatabaseIcon,
-  FilterIcon,
-  KeyRoundIcon,
-  LayersIcon,
-  PencilIcon,
-  PinIcon,
-  PlusIcon,
-  SearchIcon,
-  SearchXIcon,
-  Undo2Icon,
-  WaypointsIcon,
-} from 'lucide-react';
+import {ArrowRightIcon, ListIcon, PencilIcon, PlusIcon, SearchIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= CATALOG =============
 
-const styles: Record<string, CSSProperties> = {
-  contentFill: {
-    height: '100%',
-    minHeight: 0,
-  },
-  // Rail: search + pills pinned, dataset list scrolls.
-  railTop: {
-    padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)',
-  },
-  railList: {
-    overflowY: 'auto',
-    minHeight: 0,
-  },
-  railGroupHeader: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  pillWrap: {flexWrap: 'wrap'},
-  tokenWrap: {flexWrap: 'wrap'},
-  // Detail pane is one scroll region: header block + tabs + tab body.
-  detailScroll: {
-    overflowY: 'auto',
-    minHeight: 0,
-  },
-  detailHeader: {
-    padding: 'var(--spacing-4) var(--spacing-4) var(--spacing-3)',
-  },
-  detailTabs: {
-    paddingInline: 'var(--spacing-4)',
-  },
-  detailBody: {
-    padding: 'var(--spacing-4)',
-  },
-  qualityBar: {width: 72},
-  nullRateBar: {width: 56},
-  // Lineage canvas: fixed drawing size; the wrapper scrolls horizontally on
-  // phones instead of squashing nodes.
-  canvasScroller: {
-    overflowX: 'auto',
-    paddingBottom: 'var(--spacing-2)',
-  },
-  canvasStage: {
-    position: 'relative',
-  },
-  edgeSvg: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-  },
-  node: {
-    position: 'absolute',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    padding: '6px 10px',
-    textAlign: 'start',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'var(--color-text-primary)',
-  },
-  nodeSelected: {
-    borderColor: 'var(--color-accent)',
-    boxShadow: '0 0 0 1px var(--color-accent)',
-    cursor: 'default',
-  },
-  nodeTitleRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-  },
-  nodeSwatch: {
-    width: 8,
-    height: 8,
-    borderRadius: 'var(--radius-full)',
-    flexShrink: 0,
-  },
-  nodeName: {
-    minWidth: 0,
-    overflow: 'hidden',
-  },
-  // Weekly usage strip: eight deterministic CSS bars, no chart library.
-  usageBars: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 4,
-    height: 48,
-  },
-  usageBar: {
-    flex: 1,
-    backgroundColor: 'var(--color-accent)',
-    borderRadius: 2,
-    minHeight: 3,
-  },
-  addTagInput: {width: 150},
-  // ~40px touch targets on phones (size="sm" renders shorter).
-  buttonTapTarget: {height: 40},
-};
+type Layer = 'source' | 'staging' | 'mart' | 'dashboard';
 
-// ============= DATA =============
-// Deterministic fixtures: fixed freshness labels, no clocks, no randomness.
-
-type Layer = 'warehouse' | 'dbt' | 'bi';
-type Freshness = 'fresh' | 'stale' | 'late';
-
-interface DatasetColumn {
+interface Column {
   name: string;
   type: string;
-  nullRate: number; // 0..1
-  isKey: boolean;
-  note: string;
+  about: string;
+  /** Share of empty values, in percent. */
+  empty: number;
+  /** Columns this one is made from, as `dataset.column`. */
+  from?: string[];
+  /** The expression that makes it. Missing means it is copied. */
+  how?: string;
+  check?: string;
 }
 
 interface Dataset {
   id: string;
   name: string;
   layer: Layer;
+  /** Position in the graph, left to right. */
+  stage: number;
+  about: string;
   owner: string;
-  description: string;
+  updated: string;
+  isLate?: boolean;
+  size: string;
+  checks: string;
   tags: string[];
-  glossaryTerms: string[];
-  qualityScore: number; // 0..100
-  freshness: Freshness;
-  freshnessLabel: string; // pre-formatted, deterministic
-  rowCount: string;
-  columns: DatasetColumn[];
-  usage: {
-    queries30d: number;
-    users30d: number;
-    weekly: number[]; // 8 fixed weekly query counts
-    topUsers: Array<{name: string; team: string; queries: number}>;
-  };
+  weekly: number[];
+  readers: [string, number][];
+  columns: Column[];
 }
-
-interface LineageEdge {
-  id: string;
-  from: string;
-  to: string;
-  /** Column-level mappings; empty for BI consumption edges. */
-  columnEdges: Array<{from: string; to: string}>;
-}
-
-// Layer vocabulary: warehouse=blue, dbt=orange, BI=purple.
-const LAYER_META: Record<
-  Layer,
-  {label: string; badge: BadgeVariant; dot: string}
-> = {
-  warehouse: {
-    label: 'Warehouse',
-    badge: 'blue',
-    dot: 'var(--color-icon-blue)',
-  },
-  dbt: {label: 'dbt', badge: 'orange', dot: 'var(--color-icon-orange)'},
-  bi: {label: 'BI', badge: 'purple', dot: 'var(--color-icon-purple)'},
-};
-
-const LAYERS: Layer[] = ['warehouse', 'dbt', 'bi'];
-
-const FRESHNESS_META: Record<
-  Freshness,
-  {label: string; dot: 'success' | 'warning' | 'error'}
-> = {
-  fresh: {label: 'Fresh', dot: 'success'},
-  stale: {label: 'Stale', dot: 'warning'},
-  late: {label: 'Late', dot: 'error'},
-};
 
 const DATASETS: Dataset[] = [
   {
-    id: 'ds_raw_orders',
-    name: 'raw.orders',
-    layer: 'warehouse',
-    owner: 'Ingest Platform',
-    description:
-      'Order headers landed hourly from the commerce API. One row per ' +
-      'checkout attempt; superseded attempts are soft-deleted upstream.',
-    tags: ['core', 'finance'],
-    glossaryTerms: ['Order'],
-    qualityScore: 88,
-    freshness: 'fresh',
-    freshnessLabel: '12m ago',
-    rowCount: '48.2M rows',
+    id: 'plays',
+    name: 'app.plays',
+    layer: 'source',
+    stage: 0,
+    about: 'One row each time somebody presses play, written by the apps as the video stops.',
+    owner: 'Playback',
+    updated: '4 min ago',
+    size: '2.1B rows',
+    checks: '6 of 6 pass',
+    tags: ['viewing', 'raw'],
+    weekly: [31, 28, 35, 30, 33, 29, 36, 34],
+    readers: [['dbt build', 21], ['Priya Nair', 8], ['Tom Adeyemi', 5]],
     columns: [
-      {name: 'order_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Primary key'},
-      {name: 'customer_id', type: 'uuid', nullRate: 0.002, isKey: false, note: 'FK to raw.customers'},
-      {name: 'amount_cents', type: 'bigint', nullRate: 0.004, isKey: false, note: 'Pre-discount total'},
-      {name: 'currency', type: 'varchar(3)', nullRate: 0.001, isKey: false, note: 'ISO 4217'},
-      {name: 'status', type: 'varchar', nullRate: 0.012, isKey: false, note: 'API state machine value'},
-      {name: 'ordered_at', type: 'timestamp', nullRate: 0, isKey: false, note: 'Checkout time, UTC'},
-      {name: 'coupon_code', type: 'varchar', nullRate: 0.412, isKey: false, note: 'Null when no coupon applied'},
+      {name: 'play_id', type: 'uuid', about: 'Made on the device.', empty: 0, check: 'Unique'},
+      {name: 'profile_id', type: 'uuid', about: 'Who was watching.', empty: 0, check: 'In app.profiles'},
+      {name: 'title_id', type: 'uuid', about: 'What they watched.', empty: 0, check: 'In studio.titles'},
+      {name: 'started_at', type: 'timestamp', about: 'Device clock, in UTC.', empty: 0},
+      {name: 'seconds', type: 'integer', about: 'Time actually played, without pauses.', empty: 1.2, check: 'Zero or more'},
     ],
-    usage: {
-      queries30d: 1284,
-      users30d: 37,
-      weekly: [260, 291, 318, 344, 302, 336, 371, 358],
-      topUsers: [
-        {name: 'Priya Raman', team: 'Analytics Eng', queries: 212},
-        {name: 'dbt Cloud (prod)', team: 'Service account', queries: 168},
-        {name: 'Tomás Rivera', team: 'Finance BI', queries: 94},
-      ],
-    },
   },
   {
-    id: 'ds_raw_customers',
-    name: 'raw.customers',
-    layer: 'warehouse',
-    owner: 'Ingest Platform',
-    description:
-      'Customer master records synced from the accounts service every 15 ' +
-      'minutes. Contains contact PII; access is row-policy gated.',
-    tags: ['core', 'pii'],
-    glossaryTerms: ['Active Customer'],
-    qualityScore: 91,
-    freshness: 'fresh',
-    freshnessLabel: '9m ago',
-    rowCount: '6.4M rows',
+    id: 'titles',
+    name: 'studio.titles',
+    layer: 'source',
+    stage: 0,
+    about: 'Every film and episode, kept by the editorial team.',
+    owner: 'Editorial',
+    updated: '2 hr ago',
+    size: '48,310 rows',
+    checks: '4 of 4 pass',
+    tags: ['titles', 'raw'],
+    weekly: [9, 11, 8, 10, 12, 9, 10, 11],
+    readers: [['dbt build', 7], ['Mina Castellanos', 4]],
     columns: [
-      {name: 'id', type: 'uuid', nullRate: 0, isKey: true, note: 'Primary key'},
-      {name: 'email', type: 'varchar', nullRate: 0.008, isKey: false, note: 'PII — masked outside finance'},
-      {name: 'full_name', type: 'varchar', nullRate: 0.031, isKey: false, note: 'PII'},
-      {name: 'country', type: 'varchar(2)', nullRate: 0.056, isKey: false, note: 'ISO 3166-1 alpha-2'},
-      {name: 'created_at', type: 'timestamp', nullRate: 0, isKey: false, note: 'Account creation, UTC'},
-      {name: 'marketing_opt_in', type: 'boolean', nullRate: 0.114, isKey: false, note: 'Null before the 2024 consent form'},
+      {name: 'title_id', type: 'uuid', about: 'Stays the same when a title is renamed.', empty: 0, check: 'Unique'},
+      {name: 'name', type: 'text', about: 'English display name.', empty: 0},
+      {name: 'genre', type: 'text', about: 'Main genre only.', empty: 3.4},
+      {name: 'runtime_min', type: 'integer', about: 'Length without credits.', empty: 0.6, check: 'Above zero'},
     ],
-    usage: {
-      queries30d: 742,
-      users30d: 21,
-      weekly: [148, 156, 171, 189, 164, 182, 190, 178],
-      topUsers: [
-        {name: 'dbt Cloud (prod)', team: 'Service account', queries: 154},
-        {name: 'Mei-Ling Chao', team: 'Growth Analytics', queries: 88},
-        {name: 'Priya Raman', team: 'Analytics Eng', queries: 71},
-      ],
-    },
   },
   {
-    id: 'ds_raw_events',
-    name: 'raw.events',
-    layer: 'warehouse',
-    owner: 'Ingest Platform',
-    description:
-      'Product event firehose from the client SDKs. Append-only; late ' +
-      'events land up to 48h behind their occurred_at.',
-    tags: ['events'],
-    glossaryTerms: [],
-    qualityScore: 74,
-    freshness: 'stale',
-    freshnessLabel: '3h ago',
-    rowCount: '2.1B rows',
+    id: 'profiles',
+    name: 'app.profiles',
+    layer: 'source',
+    stage: 0,
+    about: 'People inside an account. A household usually has two or three.',
+    owner: 'Accounts',
+    updated: '9 min ago',
+    size: '61M rows',
+    checks: '5 of 5 pass',
+    tags: ['members', 'raw'],
+    weekly: [14, 15, 13, 16, 14, 17, 15, 16],
+    readers: [['dbt build', 7], ['Tom Adeyemi', 6], ['Support tools', 3]],
     columns: [
-      {name: 'event_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Primary key'},
-      {name: 'user_id', type: 'uuid', nullRate: 0.087, isKey: false, note: 'Null for anonymous sessions'},
-      {name: 'event_name', type: 'varchar', nullRate: 0.001, isKey: false, note: 'Tracking-plan enum'},
-      {name: 'occurred_at', type: 'timestamp', nullRate: 0, isKey: false, note: 'Client clock, UTC'},
-      {name: 'properties', type: 'json', nullRate: 0.264, isKey: false, note: 'Free-form SDK payload'},
-      {name: 'session_id', type: 'uuid', nullRate: 0.142, isKey: false, note: 'Null when the SDK predates sessions'},
+      {name: 'profile_id', type: 'uuid', about: 'One per person.', empty: 0, check: 'Unique'},
+      {name: 'account_id', type: 'uuid', about: 'The paying account.', empty: 0},
+      {name: 'country', type: 'text', about: 'Two letter code from sign-up.', empty: 0.2},
     ],
-    usage: {
-      queries30d: 968,
-      users30d: 44,
-      weekly: [201, 214, 232, 260, 244, 238, 271, 265],
-      topUsers: [
-        {name: 'Mei-Ling Chao', team: 'Growth Analytics', queries: 176},
-        {name: 'Jordan Blake', team: 'Product Data', queries: 132},
-        {name: 'dbt Cloud (prod)', team: 'Service account', queries: 97},
-      ],
-    },
   },
   {
-    id: 'ds_raw_payments',
-    name: 'raw.payments',
-    layer: 'warehouse',
-    owner: 'Ingest Platform',
-    description:
-      'Payment captures and fees from the PSP webhook. The nightly backfill ' +
-      'job has been failing SLA since the provider API change.',
-    tags: ['finance', 'pii'],
-    glossaryTerms: [],
-    qualityScore: 79,
-    freshness: 'late',
-    freshnessLabel: '26h ago',
-    rowCount: '44.7M rows',
+    id: 'subscriptions',
+    name: 'billing.subscriptions',
+    layer: 'source',
+    stage: 0,
+    about: 'Current plan for each account, copied from the billing provider every hour.',
+    owner: 'Billing',
+    updated: '26 hr ago',
+    isLate: true,
+    size: '24M rows',
+    checks: '3 of 4 pass',
+    tags: ['members', 'finance', 'raw'],
+    weekly: [22, 20, 24, 23, 21, 25, 26, 24],
+    readers: [['dbt build', 7], ['Finance close', 12], ['Ana Ruiz', 5]],
     columns: [
-      {name: 'payment_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Primary key'},
-      {name: 'order_id', type: 'uuid', nullRate: 0.003, isKey: false, note: 'FK to raw.orders'},
-      {name: 'provider', type: 'varchar', nullRate: 0.001, isKey: false, note: 'PSP identifier'},
-      {name: 'fee_cents', type: 'bigint', nullRate: 0.019, isKey: false, note: 'Provider fee at capture'},
-      {name: 'captured_at', type: 'timestamp', nullRate: 0.044, isKey: false, note: 'Null while authorization pending'},
-      {name: 'risk_score', type: 'numeric', nullRate: 0.238, isKey: false, note: 'Only scored above $100'},
+      {name: 'account_id', type: 'uuid', about: 'One row per account.', empty: 0, check: 'Unique'},
+      {name: 'plan', type: 'text', about: 'basic, standard or premium.', empty: 0, check: 'Known values'},
+      {name: 'canceled_at', type: 'timestamp', about: 'Empty while the plan is active.', empty: 81.5},
     ],
-    usage: {
-      queries30d: 411,
-      users30d: 12,
-      weekly: [92, 88, 104, 96, 110, 84, 101, 89],
-      topUsers: [
-        {name: 'dbt Cloud (prod)', team: 'Service account', queries: 121},
-        {name: 'Tomás Rivera', team: 'Finance BI', queries: 84},
-        {name: 'Aisha Bello', team: 'Risk', queries: 52},
-      ],
-    },
   },
   {
-    id: 'ds_stg_orders',
-    name: 'stg_orders',
-    layer: 'dbt',
-    owner: 'Analytics Eng',
-    description:
-      'Staging view over raw.orders: renames, cents-to-dollars cast, and ' +
-      'deduplication on order_id keeping the latest attempt.',
-    tags: ['core'],
-    glossaryTerms: ['Order'],
-    qualityScore: 93,
-    freshness: 'fresh',
-    freshnessLabel: '18m ago',
-    rowCount: '46.9M rows',
+    id: 'stg_plays',
+    name: 'stg_plays',
+    layer: 'staging',
+    stage: 1,
+    about: 'Plays without the ones shorter than five seconds, in minutes and local days.',
+    owner: 'Analytics',
+    updated: '38 min ago',
+    size: '1.9B rows',
+    checks: '5 of 5 pass',
+    tags: ['viewing'],
+    weekly: [12, 14, 11, 13, 15, 12, 14, 13],
+    readers: [['dbt build', 7], ['Priya Nair', 6]],
     columns: [
-      {name: 'order_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Deduplicated key'},
-      {name: 'customer_id', type: 'uuid', nullRate: 0.002, isKey: false, note: 'FK to stg_customers'},
-      {name: 'amount', type: 'numeric(12,2)', nullRate: 0.004, isKey: false, note: 'Dollars, pre-discount'},
-      {name: 'currency', type: 'varchar(3)', nullRate: 0, isKey: false, note: 'Defaulted to USD when missing'},
-      {name: 'status', type: 'varchar', nullRate: 0.012, isKey: false, note: 'Lowercased API state'},
-      {name: 'ordered_at', type: 'timestamp', nullRate: 0, isKey: false, note: 'UTC'},
+      {name: 'profile_id', type: 'uuid', about: 'Who was watching.', empty: 0, from: ['plays.profile_id']},
+      {name: 'title_id', type: 'uuid', about: 'What they watched.', empty: 0, from: ['plays.title_id']},
+      {name: 'played_on', type: 'date', about: 'Day the play started.', empty: 0, from: ['plays.started_at'], how: 'started_at::date'},
+      {name: 'minutes', type: 'numeric', about: 'Time played, in minutes.', empty: 0, from: ['plays.seconds'], how: 'coalesce(seconds, 0) / 60.0', check: 'Zero or more'},
     ],
-    usage: {
-      queries30d: 655,
-      users30d: 18,
-      weekly: [140, 132, 158, 149, 166, 151, 172, 160],
-      topUsers: [
-        {name: 'dbt Cloud (prod)', team: 'Service account', queries: 168},
-        {name: 'Priya Raman', team: 'Analytics Eng', queries: 122},
-        {name: 'Jordan Blake', team: 'Product Data', queries: 58},
-      ],
-    },
   },
   {
-    id: 'ds_stg_customers',
-    name: 'stg_customers',
-    layer: 'dbt',
-    owner: 'Analytics Eng',
-    description:
-      'Staging view over raw.customers with PII hashing applied to email ' +
-      'and name for downstream marts.',
-    tags: ['core', 'pii'],
-    glossaryTerms: ['Active Customer'],
-    qualityScore: 95,
-    freshness: 'fresh',
-    freshnessLabel: '18m ago',
-    rowCount: '6.4M rows',
+    id: 'stg_titles',
+    name: 'stg_titles',
+    layer: 'staging',
+    stage: 1,
+    about: 'Titles that are, or once were, available to watch.',
+    owner: 'Analytics',
+    updated: '38 min ago',
+    size: '31,904 rows',
+    checks: '3 of 3 pass',
+    tags: ['titles'],
+    weekly: [6, 7, 5, 8, 6, 7, 7, 6],
+    readers: [['dbt build', 7], ['Mina Castellanos', 2]],
     columns: [
-      {name: 'customer_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Renamed from id'},
-      {name: 'email', type: 'varchar', nullRate: 0.008, isKey: false, note: 'SHA-256 hashed'},
-      {name: 'full_name', type: 'varchar', nullRate: 0.031, isKey: false, note: 'SHA-256 hashed'},
-      {name: 'country', type: 'varchar(2)', nullRate: 0.021, isKey: false, note: 'Backfilled from billing address'},
-      {name: 'signed_up_at', type: 'timestamp', nullRate: 0, isKey: false, note: 'Renamed from created_at'},
+      {name: 'title_id', type: 'uuid', about: 'Same as in the studio.', empty: 0, from: ['titles.title_id'], check: 'Unique'},
+      {name: 'title', type: 'text', about: 'English display name.', empty: 0, from: ['titles.name']},
+      {name: 'genre', type: 'text', about: 'Main genre, or “other”.', empty: 0, from: ['titles.genre'], how: "coalesce(genre, 'other')"},
+      {name: 'runtime_min', type: 'integer', about: 'Length without credits.', empty: 0.6, from: ['titles.runtime_min']},
     ],
-    usage: {
-      queries30d: 489,
-      users30d: 14,
-      weekly: [101, 96, 112, 108, 118, 104, 126, 115],
-      topUsers: [
-        {name: 'dbt Cloud (prod)', team: 'Service account', queries: 141},
-        {name: 'Mei-Ling Chao', team: 'Growth Analytics', queries: 76},
-        {name: 'Priya Raman', team: 'Analytics Eng', queries: 63},
-      ],
-    },
   },
   {
-    id: 'ds_fct_orders',
-    name: 'fct_orders',
-    layer: 'dbt',
-    owner: 'Analytics Eng',
-    description:
-      'Order fact table: one row per completed order joined to payment ' +
-      'fees, with net amount derived. The contract-tested spine for revenue.',
-    tags: ['core', 'finance', 'verified'],
-    glossaryTerms: ['Order', 'Gross Revenue'],
-    qualityScore: 97,
-    freshness: 'fresh',
-    freshnessLabel: '18m ago',
-    rowCount: '41.3M rows',
+    id: 'stg_members',
+    name: 'stg_members',
+    layer: 'staging',
+    stage: 1,
+    about: 'Each person with the plan their account pays for.',
+    owner: 'Analytics',
+    updated: '38 min ago',
+    size: '61M rows',
+    checks: '4 of 4 pass',
+    tags: ['members'],
+    weekly: [8, 9, 9, 10, 8, 11, 10, 9],
+    readers: [['dbt build', 7], ['Ana Ruiz', 3]],
     columns: [
-      {name: 'order_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Grain: one row per order'},
-      {name: 'customer_id', type: 'uuid', nullRate: 0, isKey: false, note: 'Never null after staging filter'},
-      {name: 'order_date', type: 'date', nullRate: 0, isKey: false, note: 'Truncated from ordered_at'},
-      {name: 'gross_amount', type: 'numeric(12,2)', nullRate: 0, isKey: false, note: 'Glossary: Gross Revenue'},
-      {name: 'payment_fee', type: 'numeric(12,2)', nullRate: 0.019, isKey: false, note: 'From raw.payments'},
-      {name: 'net_amount', type: 'numeric(12,2)', nullRate: 0, isKey: false, note: 'gross_amount - coalesce(fee, 0)'},
-      {name: 'is_repeat', type: 'boolean', nullRate: 0, isKey: false, note: 'Second-or-later order flag'},
+      {name: 'profile_id', type: 'uuid', about: 'One per person.', empty: 0, from: ['profiles.profile_id'], check: 'Unique'},
+      {name: 'country', type: 'text', about: 'Two letter code.', empty: 0.2, from: ['profiles.country'], how: 'upper(country)'},
+      {name: 'plan', type: 'text', about: 'Plan of the account.', empty: 0, from: ['subscriptions.plan', 'subscriptions.account_id', 'profiles.account_id'], how: 'plan, joined on account_id'},
+      {name: 'canceled_at', type: 'timestamp', about: 'When the account canceled.', empty: 81.5, from: ['subscriptions.canceled_at']},
     ],
-    usage: {
-      queries30d: 2210,
-      users30d: 63,
-      weekly: [468, 481, 512, 540, 505, 552, 588, 571],
-      topUsers: [
-        {name: 'Tomás Rivera', team: 'Finance BI', queries: 402},
-        {name: 'Looker (system)', team: 'Service account', queries: 371},
-        {name: 'Mei-Ling Chao', team: 'Growth Analytics', queries: 218},
-      ],
-    },
   },
   {
-    id: 'ds_dim_customers',
-    name: 'dim_customers',
-    layer: 'dbt',
-    owner: 'Analytics Eng',
-    description:
-      'Customer dimension with lifetime-value bucket and last activity, ' +
-      'blended from staging customers and the event stream.',
-    tags: ['core', 'pii', 'verified'],
-    glossaryTerms: ['Active Customer'],
-    qualityScore: 96,
-    freshness: 'fresh',
-    freshnessLabel: '18m ago',
-    rowCount: '6.4M rows',
+    id: 'fct_watch_time',
+    name: 'fct_watch_time',
+    layer: 'mart',
+    stage: 2,
+    about: 'Minutes watched for each person, title and day. Start here for any question about viewing.',
+    owner: 'Analytics',
+    updated: '31 min ago',
+    size: '1.4B rows',
+    checks: '14 of 14 pass',
+    tags: ['viewing', 'titles'],
+    weekly: [64, 71, 68, 83, 79, 92, 88, 104],
+    readers: [['Weekly viewing', 38], ['Priya Nair', 27], ['Mina Castellanos', 19], ['Tom Adeyemi', 12], ['Ana Ruiz', 8]],
     columns: [
-      {name: 'customer_id', type: 'uuid', nullRate: 0, isKey: true, note: 'Conformed key'},
-      {name: 'email', type: 'varchar', nullRate: 0.008, isKey: false, note: 'Hashed passthrough'},
-      {name: 'signup_date', type: 'date', nullRate: 0, isKey: false, note: 'From signed_up_at'},
-      {name: 'country', type: 'varchar(2)', nullRate: 0.021, isKey: false, note: 'Staging passthrough'},
-      {name: 'ltv_bucket', type: 'varchar', nullRate: 0.047, isKey: false, note: 'Null until first order'},
-      {name: 'last_seen_at', type: 'timestamp', nullRate: 0.087, isKey: false, note: 'Max occurred_at from events'},
+      {name: 'watched_on', type: 'date', about: 'Day of the play.', empty: 0, from: ['stg_plays.played_on']},
+      {name: 'profile_id', type: 'uuid', about: 'Who was watching.', empty: 0, from: ['stg_plays.profile_id'], check: 'In dim_members'},
+      {name: 'title', type: 'text', about: 'What they watched.', empty: 0, from: ['stg_titles.title', 'stg_titles.title_id', 'stg_plays.title_id'], how: 'title, joined on title_id'},
+      {name: 'genre', type: 'text', about: 'Main genre, or “other”.', empty: 0, from: ['stg_titles.genre']},
+      {name: 'minutes', type: 'numeric', about: 'All plays that day, added up.', empty: 0, from: ['stg_plays.minutes'], how: 'sum(minutes)', check: 'Under 1,440'},
+      {name: 'finished', type: 'boolean', about: 'True once 90% of the title was watched.', empty: 0.6, from: ['stg_plays.minutes', 'stg_titles.runtime_min'], how: 'sum(minutes) >= 0.9 * runtime_min'},
     ],
-    usage: {
-      queries30d: 1130,
-      users30d: 41,
-      weekly: [228, 241, 259, 246, 270, 262, 288, 275],
-      topUsers: [
-        {name: 'Looker (system)', team: 'Service account', queries: 244},
-        {name: 'Mei-Ling Chao', team: 'Growth Analytics', queries: 187},
-        {name: 'Jordan Blake', team: 'Product Data', queries: 121},
-      ],
-    },
   },
   {
-    id: 'ds_mart_revenue',
-    name: 'mart_revenue_daily',
-    layer: 'dbt',
-    owner: 'Analytics Eng',
-    description:
-      'Daily revenue rollup: gross, fees, net, order count, and new ' +
-      'customers per day. The certified source for company revenue metrics.',
-    tags: ['finance', 'verified', 'gold'],
-    glossaryTerms: ['Gross Revenue'],
-    qualityScore: 99,
-    freshness: 'fresh',
-    freshnessLabel: '18m ago',
-    rowCount: '1,462 rows',
+    id: 'dim_members',
+    name: 'dim_members',
+    layer: 'mart',
+    stage: 3,
+    about: 'One row per person, with their plan and when they last watched something.',
+    owner: 'Analytics',
+    updated: '31 min ago',
+    size: '61M rows',
+    checks: '9 of 9 pass',
+    tags: ['members'],
+    weekly: [41, 39, 45, 44, 48, 46, 51, 50],
+    readers: [['Churn risk', 21], ['Ana Ruiz', 16], ['Priya Nair', 13]],
     columns: [
-      {name: 'date', type: 'date', nullRate: 0, isKey: true, note: 'Grain: one row per day'},
-      {name: 'revenue', type: 'numeric(14,2)', nullRate: 0, isKey: false, note: 'Sum of gross_amount'},
-      {name: 'fees', type: 'numeric(14,2)', nullRate: 0, isKey: false, note: 'Sum of payment_fee'},
-      {name: 'net_revenue', type: 'numeric(14,2)', nullRate: 0, isKey: false, note: 'revenue - fees'},
-      {name: 'orders', type: 'bigint', nullRate: 0, isKey: false, note: 'Distinct order count'},
-      {name: 'new_customers', type: 'bigint', nullRate: 0, isKey: false, note: 'First-order customers that day'},
+      {name: 'profile_id', type: 'uuid', about: 'One per person.', empty: 0, from: ['stg_members.profile_id'], check: 'Unique'},
+      {name: 'country', type: 'text', about: 'Two letter code.', empty: 0.2, from: ['stg_members.country']},
+      {name: 'plan', type: 'text', about: 'Plan of the account.', empty: 0, from: ['stg_members.plan']},
+      {name: 'is_active', type: 'boolean', about: 'False from the day they cancel.', empty: 0, from: ['stg_members.canceled_at'], how: 'canceled_at is null'},
+      {name: 'last_watched_on', type: 'date', about: 'Empty if they never pressed play.', empty: 7.1, from: ['fct_watch_time.watched_on', 'fct_watch_time.profile_id'], how: 'max(watched_on) for each profile_id'},
     ],
-    usage: {
-      queries30d: 1875,
-      users30d: 58,
-      weekly: [391, 404, 428, 415, 447, 439, 470, 462],
-      topUsers: [
-        {name: 'Looker (system)', team: 'Service account', queries: 512},
-        {name: 'Tomás Rivera', team: 'Finance BI', queries: 306},
-        {name: 'CFO dashboard refresh', team: 'Service account', queries: 187},
-      ],
-    },
   },
   {
-    id: 'ds_bi_rev_overview',
-    name: 'Revenue Overview',
-    layer: 'bi',
-    owner: 'Finance BI',
-    description:
-      'Executive revenue dashboard: trend, month-to-date, fee percentage, ' +
-      'and orders per day, all read from mart_revenue_daily.',
-    tags: ['gold', 'finance'],
-    glossaryTerms: ['Gross Revenue'],
-    qualityScore: 94,
-    freshness: 'fresh',
-    freshnessLabel: '31m ago',
-    rowCount: '4 tiles',
+    id: 'weekly_viewing',
+    name: 'Weekly viewing',
+    layer: 'dashboard',
+    stage: 4,
+    about: 'The Monday report on how much people watched and what.',
+    owner: 'Mina Castellanos',
+    updated: '25 min ago',
+    size: '3 charts',
+    checks: 'None yet',
+    tags: ['viewing'],
+    weekly: [52, 58, 55, 61, 60, 66, 64, 71],
+    readers: [['Leadership', 34], ['Editorial', 22], ['Playback', 15]],
     columns: [
-      {name: 'revenue_trend', type: 'measure', nullRate: 0, isKey: false, note: '90-day line tile'},
-      {name: 'mtd_revenue', type: 'measure', nullRate: 0, isKey: false, note: 'Single-value tile'},
-      {name: 'fees_pct', type: 'measure', nullRate: 0, isKey: false, note: 'fees / revenue'},
-      {name: 'orders_per_day', type: 'measure', nullRate: 0, isKey: false, note: '30-day bar tile'},
+      {name: 'Minutes watched', type: 'number', about: 'Total for the week.', empty: 0, from: ['fct_watch_time.minutes'], how: 'sum(minutes)'},
+      {name: 'People watching', type: 'number', about: 'At least one play.', empty: 0, from: ['fct_watch_time.profile_id'], how: 'count(distinct profile_id)'},
+      {name: 'Top genres', type: 'list', about: 'By minutes.', empty: 0, from: ['fct_watch_time.genre', 'fct_watch_time.minutes'], how: 'sum(minutes) by genre'},
     ],
-    usage: {
-      queries30d: 3320,
-      users30d: 148,
-      weekly: [704, 688, 741, 725, 768, 749, 802, 786],
-      topUsers: [
-        {name: 'Exec weekly review', team: 'Scheduled delivery', queries: 620},
-        {name: 'Tomás Rivera', team: 'Finance BI', queries: 288},
-        {name: 'Aisha Bello', team: 'Risk', queries: 141},
-      ],
-    },
   },
   {
-    id: 'ds_bi_customer_360',
-    name: 'Customer 360',
-    layer: 'bi',
-    owner: 'Growth Analytics',
-    description:
-      'Looker explore over dim_customers for segment drill-downs: LTV ' +
-      'bucket, country, and recency filters with saved cohort looks.',
-    tags: ['customer', 'pii'],
-    glossaryTerms: ['Active Customer'],
-    qualityScore: 90,
-    freshness: 'fresh',
-    freshnessLabel: '44m ago',
-    rowCount: '12 looks',
+    id: 'title_report',
+    name: 'Title report',
+    layer: 'dashboard',
+    stage: 4,
+    about: 'One page per title: who watched it and who finished.',
+    owner: 'Mina Castellanos',
+    updated: '25 min ago',
+    size: '2 charts',
+    checks: 'None yet',
+    tags: ['titles'],
+    weekly: [18, 21, 19, 24, 22, 28, 27, 30],
+    readers: [['Editorial', 25], ['Studio partners', 5]],
     columns: [
-      {name: 'customer_id', type: 'dimension', nullRate: 0, isKey: true, note: 'Drill anchor'},
-      {name: 'ltv_bucket', type: 'dimension', nullRate: 0.047, isKey: false, note: 'From dim_customers'},
-      {name: 'country', type: 'dimension', nullRate: 0.021, isKey: false, note: 'Map tile filter'},
-      {name: 'last_seen_at', type: 'dimension', nullRate: 0.087, isKey: false, note: 'Recency filter'},
+      {name: 'Finish rate', type: 'number', about: 'Share of viewers who finished.', empty: 0, from: ['fct_watch_time.finished'], how: 'avg(finished::int)'},
+      {name: 'Minutes by title', type: 'chart', about: 'Last 28 days.', empty: 0, from: ['fct_watch_time.title', 'fct_watch_time.minutes'], how: 'sum(minutes) by title'},
     ],
-    usage: {
-      queries30d: 1490,
-      users30d: 86,
-      weekly: [301, 315, 338, 322, 346, 334, 361, 353],
-      topUsers: [
-        {name: 'Mei-Ling Chao', team: 'Growth Analytics', queries: 342},
-        {name: 'Lifecycle campaign sync', team: 'Scheduled delivery', queries: 240},
-        {name: 'Jordan Blake', team: 'Product Data', queries: 154},
-      ],
-    },
   },
   {
-    id: 'ds_bi_churn_risk',
-    name: 'Churn Risk Explorer',
-    layer: 'bi',
-    owner: 'Growth Analytics',
-    description:
-      'Legacy churn report reading fct_orders and raw.events directly. ' +
-      'Slated for migration onto the customer mart; do not build on it.',
-    tags: ['customer', 'deprecated'],
-    glossaryTerms: ['Churn'],
-    qualityScore: 61,
-    freshness: 'late',
-    freshnessLabel: '2d ago',
-    rowCount: '6 looks',
+    id: 'churn_risk',
+    name: 'Churn risk',
+    layer: 'dashboard',
+    stage: 4,
+    about: 'Active members who haven’t watched anything for two weeks.',
+    owner: 'Ana Ruiz',
+    updated: '25 min ago',
+    size: '2 charts',
+    checks: 'None yet',
+    tags: ['members', 'finance'],
+    weekly: [11, 12, 10, 15, 14, 19, 18, 23],
+    readers: [['Growth', 14], ['Leadership', 9]],
     columns: [
-      {name: 'customer_id', type: 'dimension', nullRate: 0, isKey: true, note: 'Drill anchor'},
-      {name: 'churn_score', type: 'measure', nullRate: 0.052, isKey: false, note: 'Legacy heuristic, unowned'},
-      {name: 'days_inactive', type: 'measure', nullRate: 0.087, isKey: false, note: 'From raw event scan'},
-      {name: 'segment', type: 'dimension', nullRate: 0.19, isKey: false, note: 'Hand-maintained CASE mapping'},
+      {name: 'Idle members', type: 'number', about: 'Active, but nothing in 14 days.', empty: 0, from: ['dim_members.last_watched_on', 'dim_members.is_active'], how: 'is_active and last_watched_on < today - 14'},
+      {name: 'Idle by plan', type: 'chart', about: 'Same, split by plan.', empty: 0, from: ['dim_members.plan', 'dim_members.last_watched_on'], how: 'count(*) by plan'},
     ],
-    usage: {
-      queries30d: 205,
-      users30d: 9,
-      weekly: [61, 48, 39, 27, 22, 18, 12, 8],
-      topUsers: [
-        {name: 'Retention weekly email', team: 'Scheduled delivery', queries: 88},
-        {name: 'Aisha Bello', team: 'Risk', queries: 41},
-        {name: 'Jordan Blake', team: 'Product Data', queries: 24},
-      ],
-    },
   },
 ];
 
-const LINEAGE_EDGES: LineageEdge[] = [
-  {
-    id: 'le_01',
-    from: 'ds_raw_orders',
-    to: 'ds_stg_orders',
-    columnEdges: [
-      {from: 'order_id', to: 'order_id'},
-      {from: 'customer_id', to: 'customer_id'},
-      {from: 'amount_cents', to: 'amount'},
-      {from: 'ordered_at', to: 'ordered_at'},
-    ],
-  },
-  {
-    id: 'le_02',
-    from: 'ds_raw_customers',
-    to: 'ds_stg_customers',
-    columnEdges: [
-      {from: 'id', to: 'customer_id'},
-      {from: 'email', to: 'email'},
-      {from: 'created_at', to: 'signed_up_at'},
-    ],
-  },
-  {
-    id: 'le_03',
-    from: 'ds_stg_orders',
-    to: 'ds_fct_orders',
-    columnEdges: [
-      {from: 'order_id', to: 'order_id'},
-      {from: 'customer_id', to: 'customer_id'},
-      {from: 'amount', to: 'gross_amount'},
-      {from: 'ordered_at', to: 'order_date'},
-    ],
-  },
-  {
-    id: 'le_04',
-    from: 'ds_raw_payments',
-    to: 'ds_fct_orders',
-    columnEdges: [
-      {from: 'order_id', to: 'order_id'},
-      {from: 'fee_cents', to: 'payment_fee'},
-    ],
-  },
-  {
-    id: 'le_05',
-    from: 'ds_stg_customers',
-    to: 'ds_dim_customers',
-    columnEdges: [
-      {from: 'customer_id', to: 'customer_id'},
-      {from: 'email', to: 'email'},
-      {from: 'signed_up_at', to: 'signup_date'},
-    ],
-  },
-  {
-    id: 'le_06',
-    from: 'ds_raw_events',
-    to: 'ds_dim_customers',
-    columnEdges: [
-      {from: 'user_id', to: 'customer_id'},
-      {from: 'occurred_at', to: 'last_seen_at'},
-    ],
-  },
-  {
-    id: 'le_07',
-    from: 'ds_fct_orders',
-    to: 'ds_mart_revenue',
-    columnEdges: [
-      {from: 'order_date', to: 'date'},
-      {from: 'gross_amount', to: 'revenue'},
-      {from: 'payment_fee', to: 'fees'},
-      {from: 'net_amount', to: 'net_revenue'},
-    ],
-  },
-  {
-    id: 'le_08',
-    from: 'ds_dim_customers',
-    to: 'ds_mart_revenue',
-    columnEdges: [{from: 'signup_date', to: 'new_customers'}],
-  },
-  {id: 'le_09', from: 'ds_mart_revenue', to: 'ds_bi_rev_overview', columnEdges: []},
-  {id: 'le_10', from: 'ds_dim_customers', to: 'ds_bi_customer_360', columnEdges: []},
-  {id: 'le_11', from: 'ds_fct_orders', to: 'ds_bi_churn_risk', columnEdges: []},
-  {id: 'le_12', from: 'ds_raw_events', to: 'ds_bi_churn_risk', columnEdges: []},
+const BY_ID = new Map(DATASETS.map(dataset => [dataset.id, dataset]));
+const LAYERS: {id: Layer; name: string}[] = [
+  {id: 'mart', name: 'Marts'},
+  {id: 'dashboard', name: 'Dashboards'},
+  {id: 'staging', name: 'Staging'},
+  {id: 'source', name: 'Sources'},
 ];
 
-// ============= LINEAGE GEOMETRY =============
-// Three fixed columns (upstream | selected | downstream) at a fixed drawing
-// width; phones scroll the canvas horizontally instead of squashing it.
-
-const NODE_W = 176;
-const NODE_H = 52;
-const COL_GAP = 64;
-const ROW_GAP = 12;
-const CANVAS_PAD = 8;
-const CANVAS_W = CANVAS_PAD * 2 + NODE_W * 3 + COL_GAP * 2;
-
-function colX(col: 0 | 1 | 2): number {
-  return CANVAS_PAD + col * (NODE_W + COL_GAP);
+interface Edge {
+  from: string;
+  to: string;
 }
 
-function rowY(index: number, count: number, totalRows: number): number {
-  const centerOffset = ((totalRows - count) * (NODE_H + ROW_GAP)) / 2;
-  return CANVAS_PAD + centerOffset + index * (NODE_H + ROW_GAP);
+const EDGES: Edge[] = DATASETS.flatMap(dataset =>
+  dataset.columns.flatMap(column => (column.from ?? []).map(from => ({from, to: `${dataset.id}.${column.name}`}))),
+);
+
+function splitKey(key: string): {dataset: Dataset; column: Column} {
+  const dot = key.indexOf('.');
+  const dataset = BY_ID.get(key.slice(0, dot))!;
+  return {dataset, column: dataset.columns.find(column => column.name === key.slice(dot + 1))!};
 }
 
-function edgePath(x1: number, y1: number, x2: number, y2: number): string {
-  const midX = (x1 + x2) / 2;
-  return `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
-}
-
-// ============= SHARED BITS =============
-
-/**
- * 8px layer-colored dot; StatusDot with the catalog color vocabulary. Pass
- * an empty label when adjacent text already names the layer.
- */
-function LayerDot({layer, label}: {layer: Layer; label: string}) {
-  return (
-    <StatusDot
-      variant="neutral"
-      label={label}
-      aria-hidden={label.length === 0 || undefined}
-      style={{backgroundColor: LAYER_META[layer].dot}}
-    />
-  );
-}
-
-function formatNullRate(rate: number): string {
-  return `${(rate * 100).toFixed(1)}%`;
-}
-
-// ============= RAIL =============
-
-function DatasetRail({
-  datasets,
-  visibleDatasets,
-  tagCounts,
-  activeTags,
-  query,
-  selectedId,
-  onQueryChange,
-  onToggleTag,
-  onClearFilters,
-  onSelect,
-}: {
-  datasets: Dataset[];
-  visibleDatasets: Dataset[];
-  tagCounts: Array<{tag: string; count: number}>;
-  activeTags: string[];
-  query: string;
-  selectedId: string;
-  onQueryChange: (value: string) => void;
-  onToggleTag: (tag: string, isOn: boolean) => void;
-  onClearFilters: () => void;
-  onSelect: (id: string) => void;
-}) {
-  const hasActiveFilters = query.trim().length > 0 || activeTags.length > 0;
-  const groups = LAYERS.map(layer => ({
-    layer,
-    items: visibleDatasets.filter(dataset => dataset.layer === layer),
-  })).filter(group => group.items.length > 0);
-
-  return (
-    <VStack gap={0} style={styles.contentFill}>
-      <VStack gap={3} style={styles.railTop}>
-        <TextInput
-          label="Search datasets"
-          isLabelHidden
-          size="sm"
-          startIcon={SearchIcon}
-          placeholder="Search datasets..."
-          value={query}
-          onChange={onQueryChange}
-          hasClear
-        />
-        <VStack gap={2}>
-          <Text type="label" color="secondary">
-            Tags
-          </Text>
-          <HStack gap={1} style={styles.pillWrap}>
-            {tagCounts.map(entry => (
-              <ToggleButton
-                key={entry.tag}
-                label={`${entry.tag} (${entry.count})`}
-                size="sm"
-                isPressed={activeTags.includes(entry.tag)}
-                onPressedChange={isOn => onToggleTag(entry.tag, isOn)}
-              />
-            ))}
-          </HStack>
-        </VStack>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {visibleDatasets.length} of {datasets.length} datasets
-            </Text>
-          </StackItem>
-          {hasActiveFilters && (
-            <Button
-              label="Clear"
-              variant="ghost"
-              size="sm"
-              onClick={onClearFilters}
-            />
-          )}
-        </HStack>
-      </VStack>
-      <Divider />
-      <StackItem size="fill" style={styles.railList}>
-        {groups.length === 0 ? (
-          <EmptyState
-            title="No datasets match"
-            description="Loosen the tag filters or clear the search."
-            icon={<Icon icon={SearchXIcon} size="lg" />}
-            actions={
-              <Button label="Clear filters" size="sm" onClick={onClearFilters} />
-            }
-          />
-        ) : (
-          groups.map(group => (
-            <VStack gap={0} key={group.layer}>
-              <HStack gap={2} vAlign="center" style={styles.railGroupHeader}>
-                <LayerDot
-                  layer={group.layer}
-                  label={`${LAYER_META[group.layer].label} layer`}
-                />
-                <Text type="label" color="secondary">
-                  {LAYER_META[group.layer].label}
-                </Text>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {group.items.length}
-                </Text>
-              </HStack>
-              <List density="compact" hasDividers>
-                {group.items.map(dataset => (
-                  <ListItem
-                    key={dataset.id}
-                    label={dataset.name}
-                    description={dataset.owner}
-                    startContent={
-                      <StatusDot
-                        variant={FRESHNESS_META[dataset.freshness].dot}
-                        label={`${FRESHNESS_META[dataset.freshness].label}, updated ${dataset.freshnessLabel}`}
-                        isPulsing={dataset.freshness === 'late'}
-                      />
-                    }
-                    endContent={
-                      <Text type="supporting" color="secondary">
-                        {dataset.freshnessLabel}
-                      </Text>
-                    }
-                    onClick={() => onSelect(dataset.id)}
-                    isSelected={dataset.id === selectedId}
-                  />
-                ))}
-              </List>
-            </VStack>
-          ))
-        )}
-      </StackItem>
-    </VStack>
-  );
-}
-
-// ============= DETAIL HEADER =============
-
-function DatasetHeader({
-  dataset,
-  isEditingDescription,
-  descriptionDraft,
-  tagDraft,
-  lastRemovedTag,
-  tapTargetStyle,
-  onStartEdit,
-  onDraftChange,
-  onSaveDescription,
-  onCancelEdit,
-  onTagDraftChange,
-  onAddTag,
-  onRemoveTag,
-  onUndoRemoveTag,
-}: {
-  dataset: Dataset;
-  isEditingDescription: boolean;
-  descriptionDraft: string;
-  tagDraft: string;
-  lastRemovedTag: string | null;
-  tapTargetStyle?: CSSProperties;
-  onStartEdit: () => void;
-  onDraftChange: (value: string) => void;
-  onSaveDescription: () => void;
-  onCancelEdit: () => void;
-  onTagDraftChange: (value: string) => void;
-  onAddTag: () => void;
-  onRemoveTag: (tag: string) => void;
-  onUndoRemoveTag: () => void;
-}) {
-  const layer = LAYER_META[dataset.layer];
-  const freshness = FRESHNESS_META[dataset.freshness];
-
-  return (
-    <VStack gap={3} style={styles.detailHeader}>
-      <HStack gap={2} vAlign="center" style={styles.pillWrap}>
-        <Badge variant={layer.badge} label={layer.label} />
-        <StatusDot
-          variant={freshness.dot}
-          label={`${freshness.label}, updated ${dataset.freshnessLabel}`}
-          isPulsing={dataset.freshness === 'late'}
-        />
-        <Text type="supporting" color="secondary">
-          {freshness.label} · {dataset.freshnessLabel} · {dataset.rowCount}
-        </Text>
-      </HStack>
-
-      <HStack gap={3} vAlign="center" style={styles.pillWrap}>
-        <Heading level={2}>{dataset.name}</Heading>
-        <Token label={dataset.owner} size="sm" />
-        <Tooltip content={`Quality score ${dataset.qualityScore} of 100`}>
-          <HStack gap={2} vAlign="center">
-            <div style={styles.qualityBar}>
-              <ProgressBar
-                value={dataset.qualityScore}
-                max={100}
-                label={`Quality score ${dataset.qualityScore} of 100`}
-                isLabelHidden
-                variant={dataset.qualityScore >= 90 ? 'success' : 'accent'}
-              />
-            </div>
-            <Text type="supporting" hasTabularNumbers>
-              {dataset.qualityScore}
-            </Text>
-          </HStack>
-        </Tooltip>
-      </HStack>
-
-      {isEditingDescription ? (
-        <VStack gap={2}>
-          <TextArea
-            label="Dataset description"
-            isLabelHidden
-            rows={3}
-            value={descriptionDraft}
-            onChange={onDraftChange}
-          />
-          <HStack gap={2}>
-            <Button
-              label="Save description"
-              size="sm"
-              style={tapTargetStyle}
-              onClick={onSaveDescription}
-            />
-            <Button
-              label="Cancel"
-              variant="secondary"
-              size="sm"
-              style={tapTargetStyle}
-              onClick={onCancelEdit}
-            />
-          </HStack>
-        </VStack>
-      ) : (
-        <HStack gap={2} vAlign="start">
-          <StackItem size="fill">
-            <Text color="secondary">{dataset.description}</Text>
-          </StackItem>
-          <IconButton
-            label="Edit description"
-            tooltip="Edit description"
-            icon={<Icon icon={PencilIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            onClick={onStartEdit}
-          />
-        </HStack>
-      )}
-
-      <HStack gap={2} vAlign="center" style={styles.tokenWrap}>
-        {dataset.tags.map(tag => (
-          <Token
-            key={tag}
-            label={tag}
-            size="sm"
-            onRemove={() => onRemoveTag(tag)}
-          />
-        ))}
-        {dataset.glossaryTerms.map(term => (
-          <Tooltip key={term} content={`Glossary term: ${term}`}>
-            <Token label={term} size="sm" color="purple" />
-          </Tooltip>
-        ))}
-        <div style={styles.addTagInput}>
-          <TextInput
-            label="Add tag"
-            isLabelHidden
-            size="sm"
-            placeholder="Add tag..."
-            value={tagDraft}
-            onChange={onTagDraftChange}
-            onKeyDown={event => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                onAddTag();
-              }
-            }}
-          />
-        </div>
-        <IconButton
-          label="Add tag"
-          tooltip="Add tag"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          variant="secondary"
-          size="sm"
-          isDisabled={tagDraft.trim().length === 0}
-          onClick={onAddTag}
-        />
-      </HStack>
-
-      {lastRemovedTag != null && (
-        <HStack gap={2} vAlign="center">
-          <Text type="supporting" color="secondary">
-            Removed tag “{lastRemovedTag}”.
-          </Text>
-          <Button
-            label="Undo"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={Undo2Icon} size="sm" />}
-            onClick={onUndoRemoveTag}
-          />
-        </HStack>
-      )}
-    </VStack>
-  );
-}
-
-// ============= COLUMNS TAB =============
-
-type ColumnSort = 'schema' | 'nulls_desc' | 'nulls_asc';
-
-const COLUMN_SORT_LABEL: Record<ColumnSort, string> = {
-  schema: 'schema order',
-  nulls_desc: 'null rate, high first',
-  nulls_asc: 'null rate, low first',
-};
-
-const NEXT_COLUMN_SORT: Record<ColumnSort, ColumnSort> = {
-  schema: 'nulls_desc',
-  nulls_desc: 'nulls_asc',
-  nulls_asc: 'schema',
-};
-
-interface ColumnRow extends Record<string, unknown> {
-  id: string;
-  column: DatasetColumn;
-  isPinned: boolean;
-}
-
-function ColumnsTab({
-  dataset,
-  sort,
-  pinnedColumns,
-  isCompact,
-  onCycleSort,
-  onTogglePin,
-}: {
-  dataset: Dataset;
-  sort: ColumnSort;
-  pinnedColumns: string[];
-  isCompact: boolean;
-  onCycleSort: () => void;
-  onTogglePin: (name: string) => void;
-}) {
-  const rows = useMemo<ColumnRow[]>(() => {
-    const sorted = [...dataset.columns];
-    if (sort === 'nulls_desc') {
-      sorted.sort((a, b) => b.nullRate - a.nullRate);
-    } else if (sort === 'nulls_asc') {
-      sorted.sort((a, b) => a.nullRate - b.nullRate);
-    }
-    const pinned = sorted.filter(col => pinnedColumns.includes(col.name));
-    const unpinned = sorted.filter(col => !pinnedColumns.includes(col.name));
-    return [...pinned, ...unpinned].map(column => ({
-      id: column.name,
-      column,
-      isPinned: pinnedColumns.includes(column.name),
-    }));
-  }, [dataset, sort, pinnedColumns]);
-
-  return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center" style={styles.pillWrap}>
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {dataset.columns.length} columns · {pinnedColumns.length} pinned
-          </Text>
-        </StackItem>
-        <Button
-          label={`Sort: ${COLUMN_SORT_LABEL[sort]}`}
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={ArrowUpDownIcon} size="sm" />}
-          onClick={onCycleSort}
-        />
-      </HStack>
-      <Table
-        data={rows}
-        idKey="id"
-        density="compact"
-        hasHover
-        textOverflow="truncate"
-        columns={[
-          {
-            key: 'pin',
-            header: 'Pin',
-            width: pixel(56),
-            renderCell: row => (
-              <IconButton
-                label={
-                  row.isPinned
-                    ? `Unpin ${row.column.name}`
-                    : `Pin ${row.column.name} to top`
-                }
-                tooltip={row.isPinned ? 'Unpin' : 'Pin to top'}
-                icon={
-                  <Icon
-                    icon={PinIcon}
-                    size="sm"
-                    color={row.isPinned ? 'accent' : 'inherit'}
-                  />
-                }
-                variant={row.isPinned ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => onTogglePin(row.column.name)}
-              />
-            ),
-          },
-          {
-            key: 'name',
-            header: 'Column',
-            width: proportional(1.2),
-            renderCell: row => (
-              <VStack gap={0}>
-                <HStack gap={1} vAlign="center">
-                  <Text type="code" size="sm" maxLines={1}>
-                    {row.column.name}
-                  </Text>
-                  {row.column.isKey && (
-                    <Tooltip content="Key column">
-                      <Icon icon={KeyRoundIcon} size="sm" color="secondary" />
-                    </Tooltip>
-                  )}
-                </HStack>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {row.column.note}
-                </Text>
-              </VStack>
-            ),
-          },
-          // <=640px the Type column is dropped so name + null rate keep
-          // readable widths; the type stays reachable via the note text.
-          ...(isCompact
-            ? []
-            : [
-                {
-                  key: 'type',
-                  header: 'Type',
-                  width: pixel(120),
-                  renderCell: (row: ColumnRow) => (
-                    <Text type="code" size="sm" maxLines={1}>
-                      {row.column.type}
-                    </Text>
-                  ),
-                },
-              ]),
-          {
-            key: 'nullRate',
-            header: 'Null rate',
-            width: pixel(140),
-            align: 'end',
-            renderCell: row => (
-              <HStack gap={2} vAlign="center" hAlign="end">
-                <div style={styles.nullRateBar}>
-                  <ProgressBar
-                    value={row.column.nullRate}
-                    max={1}
-                    label={`Null rate ${formatNullRate(row.column.nullRate)}`}
-                    isLabelHidden
-                    variant={row.column.nullRate > 0.2 ? 'warning' : 'accent'}
-                  />
-                </div>
-                <Text type="supporting" hasTabularNumbers>
-                  {formatNullRate(row.column.nullRate)}
-                </Text>
-              </HStack>
-            ),
-          },
-        ]}
-      />
-    </VStack>
-  );
-}
-
-// ============= LINEAGE TAB =============
-
-interface LineageNeighbor {
-  dataset: Dataset;
-  edge: LineageEdge;
-  direction: 'upstream' | 'downstream';
-}
-
-function LineageNode({
-  dataset,
-  x,
-  y,
-  isSelected,
-  onSelect,
-}: {
-  dataset: Dataset;
-  x: number;
-  y: number;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const layer = LAYER_META[dataset.layer];
-  return (
-    <button
-      type="button"
-      style={{
-        ...styles.node,
-        left: x,
-        top: y,
-        width: NODE_W,
-        height: NODE_H,
-        ...(isSelected ? styles.nodeSelected : undefined),
-      }}
-      aria-pressed={isSelected}
-      aria-label={
-        isSelected
-          ? `${dataset.name}, selected dataset`
-          : `Open ${dataset.name} in the catalog`
+function reach(start: string, direction: 'up' | 'down'): string[] {
+  const seen = new Set<string>();
+  const queue = [start];
+  while (queue.length > 0) {
+    const key = queue.shift()!;
+    for (const edge of EDGES) {
+      const next = direction === 'up' ? (edge.to === key ? edge.from : null) : edge.from === key ? edge.to : null;
+      if (next && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
       }
-      onClick={() => onSelect(dataset.id)}>
-      <span style={styles.nodeTitleRow}>
-        <span
-          style={{...styles.nodeSwatch, backgroundColor: layer.dot}}
-          aria-hidden
-        />
-        <span style={styles.nodeName}>
-          <Text type="code" size="sm" maxLines={1}>
-            {dataset.name}
-          </Text>
-        </span>
-      </span>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        {layer.label} · quality {dataset.qualityScore}
-      </Text>
-    </button>
+    }
+  }
+  return [...seen];
+}
+
+/** Datasets joined to this one by any column, in either direction. */
+function relatedTo(id: string): Dataset[] {
+  const ids = new Set([id]);
+  for (const direction of ['up', 'down'] as const) {
+    const queue = [id];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const edge of EDGES) {
+        const from = edge.from.split('.')[0];
+        const to = edge.to.split('.')[0];
+        const next = direction === 'up' ? (to === current ? from : null) : from === current ? to : null;
+        if (next && !ids.has(next)) {
+          ids.add(next);
+          queue.push(next);
+        }
+      }
+    }
+  }
+  return DATASETS.filter(dataset => ids.has(dataset.id));
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#14693F, #7CD3A2)',
+  '--color-text-accent': 'light-dark(#14693F, #7CD3A2)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06281A)',
+  '--color-accent-muted': 'light-dark(rgba(20, 105, 63, 0.09), rgba(124, 211, 162, 0.14))',
+  '--color-background-body': 'light-dark(#FFFFFF, #121513)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #121513)',
+  '--color-text-secondary': 'light-dark(#5A635D, #A3ACA6)',
+  '--dc-rail': 'light-dark(#F6F8F6, #0E110F)',
+  '--dc-stage': 'light-dark(#F6F8F6, #0C0E0D)',
+  '--dc-table': 'light-dark(#FFFFFF, #1A1E1B)',
+  '--dc-line': 'light-dark(#CBD3CD, #3B443E)',
+  '--dc-late': 'light-dark(#A65A00, #F2B45C)',
+  '--dc-bar': 'light-dark(#C3D6CB, #33513F)',
+} as CSSProperties;
+
+const NO_RAIL = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 640px)';
+const HEAD = 34;
+const ROW = 24;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  bar: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+
+  // ---- dataset list ----
+  rail: {backgroundColor: 'var(--dc-rail)', minHeight: '100%', boxSizing: 'border-box', paddingBlockEnd: 24},
+  railTop: {display: 'flex', flexDirection: 'column', gap: 14, paddingInline: 16, paddingBlock: 16},
+  tags: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  tag: {
+    height: 26,
+    paddingInline: 9,
+    borderWidth: 0,
+    borderRadius: 7,
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  tagOn: {backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, color: 'var(--color-on-accent)', boxShadow: 'none'},
+  tagCount: {opacity: 0.72, marginInlineStart: 5},
+  layerName: {fontSize: 13, lineHeight: '18px', fontWeight: 400, color: 'var(--color-text-secondary)', paddingInline: 20, paddingBlockStart: 12, paddingBlockEnd: 4},
+  list: {margin: 0, padding: 0, paddingInline: 8, listStyle: 'none'},
+  entry: {
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr) auto',
+    columnGap: 9,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 34,
+    paddingInline: 12,
+    paddingBlock: 6,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  entryOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, fontWeight: 600},
+  entryName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  entryHit: {gridColumn: '2 / -1', fontSize: 13, lineHeight: '18px', fontWeight: 400, color: 'var(--color-text-secondary)'},
+  late: {fontSize: 13, fontWeight: 400, color: 'var(--dc-late)', whiteSpace: 'nowrap'},
+
+  // ---- facts ----
+  intro: {paddingInline: {default: 28, [PHONE]: 16}, paddingBlockStart: {default: 22, [PHONE]: 18}, paddingBlockEnd: 6},
+  name: {fontSize: {default: 26, [PHONE]: 22}, lineHeight: '32px', letterSpacing: '-0.02em', overflowWrap: 'anywhere'},
+  aboutRow: {display: 'flex', alignItems: 'flex-start', gap: 4, marginBlockStart: 4},
+  about: {margin: 0, maxWidth: 680, fontSize: 15, lineHeight: '22px', textWrap: 'pretty'},
+  aboutEdit: {marginBlockStart: -5, flexShrink: 0},
+  form: {display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 620, marginBlockStart: 8},
+  formActions: {display: 'flex', gap: 8},
+  facts: {display: 'flex', flexWrap: 'wrap', columnGap: 30, rowGap: 10, margin: 0, marginBlockStart: 16},
+  fact: {display: 'flex', flexDirection: 'column'},
+  factValue: {margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600, whiteSpace: 'nowrap'},
+  factLate: {color: 'var(--dc-late)'},
+  factName: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  tagEdit: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minHeight: 28, marginBlockStart: 2},
+  tabs: {paddingInline: {default: 16, [PHONE]: 4}, marginBlockStart: 8, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+
+  // ---- graph ----
+  stage: {backgroundColor: 'var(--dc-stage)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', overflowX: 'auto'},
+  stagePad: {paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: {default: 24, [PHONE]: 18}, minWidth: {default: 960, [PHONE]: 0}, boxSizing: 'border-box'},
+  canvas: (height: number) => ({position: 'relative', height}),
+  wires: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none'},
+  place: (left: number, top: number, width: number) => ({position: 'absolute', left, top, width}),
+  table: {borderRadius: 9, backgroundColor: 'var(--dc-table)', boxShadow: '0 0 0 1px var(--dc-line)', overflow: 'hidden'},
+  tableOn: {boxShadow: '0 0 0 2px var(--color-accent)'},
+  tableHead: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 7,
+    width: '100%',
+    height: HEAD,
+    boxSizing: 'border-box',
+    paddingInline: 10,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover:not(:disabled)': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13.5,
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  tableName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexGrow: 1},
+  lateDot: {width: 7, height: 7, borderRadius: '50%', backgroundColor: 'var(--dc-late)', flexShrink: 0},
+  field: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    width: '100%',
+    height: ROW,
+    boxSizing: 'border-box',
+    paddingInline: 10,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  fieldTraced: {backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-text-primary)'},
+  fieldOn: {backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, color: 'var(--color-on-accent)', fontWeight: 600},
+  fieldName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  chain: {display: 'flex', flexDirection: 'column'},
+  sibling: {display: 'block', height: 10},
+  link: {display: 'block', width: 2, height: 16, marginInlineStart: 18, backgroundColor: 'var(--color-accent)'},
+
+  // ---- steps ----
+  steps: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.35fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 24, paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: 20},
+  stepsTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 6, overflowWrap: 'anywhere'},
+  stepList: {margin: 0, padding: 0, listStyle: 'none'},
+  step: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 210px) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 16,
+    alignItems: 'baseline',
+    paddingBlock: 7,
+    borderTopWidth: {default: 1, ':first-child': 0},
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  stepWhere: {color: 'var(--color-text-secondary)'},
+  stepColumn: {fontWeight: 600, color: 'var(--color-text-primary)', overflowWrap: 'anywhere'},
+  code: {fontFamily: 'var(--font-family-code)', fontSize: 13, overflowWrap: 'anywhere'},
+  soft: {color: 'var(--color-text-secondary)'},
+  note: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- columns tab ----
+  grid: {display: 'grid', gridTemplateColumns: {default: 'minmax(150px, 1.1fr) 100px minmax(0, 2fr) 150px 140px 24px', [PHONE]: 'minmax(0, 1fr) 72px'}, columnGap: 20, alignItems: 'center', paddingInline: {default: 28, [PHONE]: 16}},
+  gridHead: {paddingBlock: 9, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  gridRow: {
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 46,
+    paddingBlock: 9,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  strong: {fontWeight: 600, overflowWrap: 'anywhere'},
+  desk: {display: {default: 'block', [PHONE]: 'none'}},
+  phone: {display: {default: 'none', [PHONE]: 'block'}, fontSize: 13, lineHeight: '18px', fontWeight: 400, color: 'var(--color-text-secondary)'},
+  sort: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'inherit', ':hover': 'var(--color-text-primary)'},
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 3,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  meter: {display: 'flex', alignItems: 'center', gap: 10},
+  meterTrack: {flexGrow: 1, height: 6, borderRadius: 3, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden', display: {default: 'block', [PHONE]: 'none'}},
+  meterFill: (width: string) => ({display: 'block', height: '100%', width, backgroundColor: 'var(--color-accent)'}),
+  meterWord: {width: 42, textAlign: 'end', flexGrow: {default: 0, [PHONE]: 1}},
+
+  // ---- usage tab ----
+  usage: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.4fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, gap: {default: 56, [PHONE]: 32}, paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: 24},
+  bars: {display: 'flex', alignItems: 'flex-end', gap: 8, height: 180, marginBlockStart: 12},
+  barCell: {display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', flexGrow: 1, flexBasis: 0, height: '100%', gap: 4, textAlign: 'center', fontSize: 13, lineHeight: '18px'},
+  barFill: (height: string, ink: string) => ({height, backgroundColor: ink, borderRadius: '4px 4px 0 0'}),
+  barAxis: {display: 'flex', gap: 8, marginBlockStart: 6, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', textAlign: 'center'},
+  barTick: {flexGrow: 1, flexBasis: 0},
+  reader: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 32px', rowGap: 5, paddingBlock: 9, fontSize: 14, lineHeight: '20px'},
+  readerCount: {textAlign: 'end', color: 'var(--color-text-secondary)'},
+  readerTrack: {gridColumn: '1 / -1', height: 6, borderRadius: 3, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden'},
+});
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="none" stroke="var(--color-on-accent)" strokeWidth="2.200" strokeLinecap="round">
+        <path d="M7.500 8.500h3c4 0 3 11 7 11h3" />
+        <path d="M7.500 19.500h3c4 0 3-11 7-11h3" opacity="0.5" />
+      </g>
+    </svg>
   );
 }
 
-function LineageTab({
-  dataset,
-  upstream,
-  downstream,
-  showColumnLineage,
-  pairEdgeId,
-  onSelect,
-  onToggleColumnLineage,
-  onPickPair,
-}: {
-  dataset: Dataset;
-  upstream: LineageNeighbor[];
-  downstream: LineageNeighbor[];
-  showColumnLineage: boolean;
-  pairEdgeId: string | null;
-  onSelect: (id: string) => void;
-  onToggleColumnLineage: (isOn: boolean) => void;
-  onPickPair: (edgeId: string) => void;
-}) {
-  const totalRows = Math.max(1, upstream.length, downstream.length);
-  const canvasH =
-    CANVAS_PAD * 2 + totalRows * NODE_H + (totalRows - 1) * ROW_GAP;
-  const selectedY = rowY(0, 1, totalRows);
-  const neighbors = [...upstream, ...downstream];
-  const pairEdge = neighbors.find(n => n.edge.id === pairEdgeId);
+function LayerGlyph({layer}: {layer: Layer}) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.400" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" style={{flexShrink: 0, opacity: 0.8}}>
+      {layer === 'source' && (
+        <>
+          <ellipse cx="8" cy="4" rx="5" ry="2" />
+          <path d="M3 4v8c0 1.100 2.200 2 5 2s5-.9 5-2V4M3 8c0 1.100 2.200 2 5 2s5-.9 5-2" />
+        </>
+      )}
+      {layer === 'staging' && <path d="M2.500 3h11L9.500 8.200V13l-3-1.500V8.200z" />}
+      {layer === 'mart' && (
+        <>
+          <rect x="2.500" y="2.500" width="11" height="11" rx="1.500" />
+          <path d="M2.500 6.200h11M6.500 6.200v7.300" />
+        </>
+      )}
+      {layer === 'dashboard' && <path d="M2.500 13.500h11M4.500 11V8M8 11V3.500M11.500 11V6" strokeWidth="1.800" />}
+    </svg>
+  );
+}
 
-  const edgeFor = (
-    neighbor: LineageNeighbor,
-    index: number,
-  ): {x1: number; y1: number; x2: number; y2: number} => {
-    const count =
-      neighbor.direction === 'upstream' ? upstream.length : downstream.length;
-    const y = rowY(index, count, totalRows) + NODE_H / 2;
-    if (neighbor.direction === 'upstream') {
-      return {
-        x1: colX(0) + NODE_W,
-        y1: y,
-        x2: colX(1),
-        y2: selectedY + NODE_H / 2,
-      };
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, width];
+}
+
+interface TableBoxProps {
+  dataset: Dataset;
+  isFocus: boolean;
+  traced: Set<string>;
+  activeKey: string;
+  /** Leave out columns that are not on the path. */
+  isBrief?: boolean;
+  onOpen: () => void;
+  onPick: (key: string) => void;
+  onHover?: (key: string | null) => void;
+}
+
+function TableBox({dataset, isFocus, traced, activeKey, isBrief, onOpen, onPick, onHover}: TableBoxProps) {
+  const columns = isBrief ? dataset.columns.filter(column => traced.has(`${dataset.id}.${column.name}`)) : dataset.columns;
+  return (
+    <div {...stylex.props(s.table, isFocus && s.tableOn)}>
+      <button type="button" disabled={isFocus} onClick={onOpen} {...stylex.props(s.tableHead)}>
+        <LayerGlyph layer={dataset.layer} />
+        <span {...stylex.props(s.tableName)}>{dataset.name}</span>
+        {dataset.isLate && <span {...stylex.props(s.lateDot)} role="img" aria-label={`Late, updated ${dataset.updated}`} title={`Late, updated ${dataset.updated}`} />}
+      </button>
+      {columns.map(column => {
+        const key = `${dataset.id}.${column.name}`;
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={key === activeKey}
+            onClick={() => onPick(key)}
+            onPointerEnter={event => event.pointerType === 'mouse' && onHover?.(key)}
+            onPointerLeave={() => onHover?.(null)}
+            {...stylex.props(s.field, traced.has(key) && s.fieldTraced, key === activeKey && s.fieldOn)}>
+            <span {...stylex.props(s.fieldName)}>{column.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface LineageProps {
+  focus: Dataset;
+  picked: string;
+  onPick: (key: string) => void;
+  onOpen: (id: string) => void;
+}
+
+function LineageGraph({focus, picked, onPick, onOpen}: LineageProps) {
+  const [attach, width] = useWidth();
+  const [hovered, setHovered] = useState<string | null>(null);
+  const activeKey = hovered ?? picked;
+  const shown = relatedTo(focus.id);
+  const traced = new Set([activeKey, ...reach(activeKey, 'up'), ...reach(activeKey, 'down')]);
+
+  const stages = [...new Set(shown.map(dataset => dataset.stage))].sort((a, b) => a - b);
+  const gapY = 20;
+  const heightOf = (dataset: Dataset) => HEAD + dataset.columns.length * ROW;
+  const stacks = stages.map(stage => shown.filter(dataset => dataset.stage === stage));
+  const stackHeight = (stack: Dataset[]) => stack.reduce((total, dataset) => total + heightOf(dataset), 0) + gapY * (stack.length - 1);
+  // Wires that skip the members stage pass above it, so it sits below them.
+  const lane = 228;
+  const hasSkips = [2, 3, 4].every(stage => stages.includes(stage));
+  const memberStack = stacks[stages.indexOf(3)];
+  const height = Math.max(300, ...stacks.map(stackHeight), hasSkips ? lane + stackHeight(memberStack) : 0);
+  const boxWidth = Math.min(196, Math.floor((width - 44 * (stages.length - 1)) / stages.length));
+  const gapX = stages.length > 1 ? Math.min(150, (width - boxWidth * stages.length) / (stages.length - 1)) : 0;
+  const left0 = (width - boxWidth * stages.length - gapX * (stages.length - 1)) / 2;
+
+  const spots = new Map<string, {x: number; y: number}>();
+  stacks.forEach((stack, i) => {
+    const x = left0 + i * (boxWidth + gapX);
+    const stage = stages[i];
+    const free = height - stackHeight(stack);
+    const isPacked = hasSkips && (stage === 2 || stage === 4);
+    let y = isPacked ? 0 : stage === 3 ? free : stack.length > 1 ? 0 : free / 2;
+    const spread = !isPacked && stack.length > 1 ? Math.min(16, free / (stack.length - 1)) : 0;
+    for (const dataset of stack) {
+      // A dashboard fed by the members table sits level with it.
+      const isLow = isPacked && dataset.columns.some(column => column.from?.some(from => splitKey(from).dataset.stage === 3));
+      spots.set(dataset.id, {x, y: isLow ? height - heightOf(dataset) : y});
+      y += heightOf(dataset) + gapY + spread;
     }
-    return {
-      x1: colX(1) + NODE_W,
-      y1: selectedY + NODE_H / 2,
-      x2: colX(2),
-      y2: y,
-    };
+  });
+
+  const portOf = (key: string, side: 'in' | 'out') => {
+    const {dataset, column} = splitKey(key);
+    const spot = spots.get(dataset.id)!;
+    return {x: spot.x + (side === 'out' ? boxWidth : 0), y: spot.y + HEAD + dataset.columns.indexOf(column) * ROW + ROW / 2};
   };
+  const wires = EDGES.filter(edge => spots.has(edge.from.split('.')[0]) && spots.has(edge.to.split('.')[0]))
+    .map(edge => {
+      const a = portOf(edge.from, 'out');
+      const b = portOf(edge.to, 'in');
+      const bend = Math.max(26, (b.x - a.x) * 0.5);
+      return {id: `${edge.from}>${edge.to}`, a, b, d: `M${a.x} ${a.y}C${a.x + bend} ${a.y} ${b.x - bend} ${b.y} ${b.x} ${b.y}`, isTraced: traced.has(edge.from) && traced.has(edge.to)};
+    })
+    .sort((one, two) => Number(one.isTraced) - Number(two.isTraced));
 
   return (
-    <VStack gap={4}>
-      <HStack gap={2} vAlign="center" style={styles.pillWrap}>
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {upstream.length} upstream · {downstream.length} downstream ·
-            direct lineage (1 hop)
-          </Text>
-        </StackItem>
-        <Switch
-          label="Column-level lineage"
-          value={showColumnLineage}
-          onChange={onToggleColumnLineage}
-        />
-      </HStack>
-
-      {neighbors.length === 0 ? (
-        <EmptyState
-          title="No lineage recorded"
-          description="This dataset has no registered upstream or downstream edges."
-          icon={<Icon icon={WaypointsIcon} size="lg" />}
-          isCompact
-        />
-      ) : (
-        <div style={styles.canvasScroller}>
-          <div style={{...styles.canvasStage, width: CANVAS_W, height: canvasH}}>
-            <svg
-              width={CANVAS_W}
-              height={canvasH}
-              viewBox={`0 0 ${CANVAS_W} ${canvasH}`}
-              style={styles.edgeSvg}
-              aria-hidden
-              focusable={false}>
-              {upstream.map((neighbor, index) => {
-                const {x1, y1, x2, y2} = edgeFor(neighbor, index);
-                const isPair =
-                  showColumnLineage && neighbor.edge.id === pairEdgeId;
-                if (isPair && neighbor.edge.columnEdges.length > 0) {
-                  // Column-level expansion: one strand per column mapping,
-                  // fanned across the node heights.
-                  const strands = neighbor.edge.columnEdges.length;
-                  return neighbor.edge.columnEdges.map((_, strand) => {
-                    const spread = (strand - (strands - 1) / 2) * 8;
-                    return (
-                      <path
-                        key={`${neighbor.edge.id}-${strand}`}
-                        d={edgePath(x1, y1 + spread, x2, y2 + spread)}
-                        fill="none"
-                        stroke="var(--color-accent)"
-                        strokeWidth={1.5}
-                      />
-                    );
-                  });
-                }
+    <div {...stylex.props(s.stage)} tabIndex={0} role="group" aria-label={`Lineage of ${focus.name}`}>
+      <div {...stylex.props(s.stagePad)}>
+        <div ref={attach} {...stylex.props(s.canvas(height))}>
+          {width > 0 && (
+            <>
+              <svg {...stylex.props(s.wires)} aria-hidden="true">
+                {wires.map(wire => (
+                  <path key={wire.id} d={wire.d} fill="none" stroke={wire.isTraced ? 'var(--color-accent)' : 'var(--dc-line)'} strokeWidth={wire.isTraced ? 2 : 1.25} />
+                ))}
+              </svg>
+              {shown.map(dataset => {
+                const spot = spots.get(dataset.id)!;
                 return (
-                  <path
-                    key={neighbor.edge.id}
-                    d={edgePath(x1, y1, x2, y2)}
-                    fill="none"
-                    stroke={
-                      isPair
-                        ? 'var(--color-accent)'
-                        : LAYER_META[neighbor.dataset.layer].dot
-                    }
-                    strokeWidth={isPair ? 3 : 2}
-                    opacity={isPair ? 1 : 0.6}
-                  />
+                  <div key={dataset.id} {...stylex.props(s.place(spot.x, spot.y, boxWidth))}>
+                    <TableBox dataset={dataset} isFocus={dataset.id === focus.id} traced={traced} activeKey={activeKey} onOpen={() => onOpen(dataset.id)} onPick={onPick} onHover={setHovered} />
+                  </div>
                 );
               })}
-              {downstream.map((neighbor, index) => {
-                const {x1, y1, x2, y2} = edgeFor(neighbor, index);
-                const isPair =
-                  showColumnLineage && neighbor.edge.id === pairEdgeId;
-                if (isPair && neighbor.edge.columnEdges.length > 0) {
-                  const strands = neighbor.edge.columnEdges.length;
-                  return neighbor.edge.columnEdges.map((_, strand) => {
-                    const spread = (strand - (strands - 1) / 2) * 8;
-                    return (
-                      <path
-                        key={`${neighbor.edge.id}-${strand}`}
-                        d={edgePath(x1, y1 + spread, x2, y2 + spread)}
-                        fill="none"
-                        stroke="var(--color-accent)"
-                        strokeWidth={1.5}
-                      />
-                    );
-                  });
-                }
-                return (
-                  <path
-                    key={neighbor.edge.id}
-                    d={edgePath(x1, y1, x2, y2)}
-                    fill="none"
-                    stroke={
-                      isPair
-                        ? 'var(--color-accent)'
-                        : LAYER_META[neighbor.dataset.layer].dot
-                    }
-                    strokeWidth={isPair ? 3 : 2}
-                    opacity={isPair ? 1 : 0.6}
-                  />
-                );
-              })}
-            </svg>
-
-            {upstream.map((neighbor, index) => (
-              <LineageNode
-                key={neighbor.edge.id}
-                dataset={neighbor.dataset}
-                x={colX(0)}
-                y={rowY(index, upstream.length, totalRows)}
-                isSelected={false}
-                onSelect={onSelect}
-              />
-            ))}
-            <LineageNode
-              dataset={dataset}
-              x={colX(1)}
-              y={selectedY}
-              isSelected
-              onSelect={onSelect}
-            />
-            {downstream.map((neighbor, index) => (
-              <LineageNode
-                key={neighbor.edge.id}
-                dataset={neighbor.dataset}
-                x={colX(2)}
-                y={rowY(index, downstream.length, totalRows)}
-                isSelected={false}
-                onSelect={onSelect}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {showColumnLineage && neighbors.length > 0 && (
-        <VStack gap={3}>
-          <Divider />
-          <VStack gap={2}>
-            <Text type="label" color="secondary">
-              Column lineage pair
-            </Text>
-            <HStack gap={2} style={styles.pillWrap}>
-              {neighbors.map(neighbor => (
-                <ToggleButton
-                  key={neighbor.edge.id}
-                  label={
-                    neighbor.direction === 'upstream'
-                      ? `${neighbor.dataset.name} → ${dataset.name}`
-                      : `${dataset.name} → ${neighbor.dataset.name}`
-                  }
-                  size="sm"
-                  isPressed={neighbor.edge.id === pairEdgeId}
-                  onPressedChange={isOn => {
-                    if (isOn) {
-                      onPickPair(neighbor.edge.id);
-                    }
-                  }}
-                />
-              ))}
-            </HStack>
-          </VStack>
-
-          {pairEdge == null ? (
-            <Text type="supporting" color="secondary">
-              Pick a pair above to expand its column-level edges.
-            </Text>
-          ) : pairEdge.edge.columnEdges.length === 0 ? (
-            <Text type="supporting" color="secondary">
-              No column-level mappings recorded for this pair — BI consumption
-              edges are tracked at dataset grain only.
-            </Text>
-          ) : (
-            <List density="compact" hasDividers>
-              {pairEdge.edge.columnEdges.map(mapping => {
-                const fromName =
-                  pairEdge.direction === 'upstream'
-                    ? pairEdge.dataset.name
-                    : dataset.name;
-                const toName =
-                  pairEdge.direction === 'upstream'
-                    ? dataset.name
-                    : pairEdge.dataset.name;
-                return (
-                  <ListItem
-                    key={`${mapping.from}-${mapping.to}`}
-                    label={`${mapping.from} → ${mapping.to}`}
-                    description={`${fromName}.${mapping.from} feeds ${toName}.${mapping.to}`}
-                    startContent={
-                      <Icon icon={ArrowRightIcon} size="sm" color="secondary" />
-                    }
-                  />
-                );
-              })}
-            </List>
+            </>
           )}
-        </VStack>
-      )}
-
-      {neighbors.length > 0 && (
-        <Text type="supporting" color="secondary">
-          Click any node to move the catalog selection to that dataset.
-        </Text>
-      )}
-    </VStack>
+        </div>
+      </div>
+    </div>
   );
 }
 
-// ============= USAGE TAB =============
+function LineageChain({focus, picked, onPick, onOpen}: LineageProps) {
+  const traced = new Set([picked, ...reach(picked, 'up'), ...reach(picked, 'down')]);
+  const shown = relatedTo(focus.id).filter(dataset => dataset.id === focus.id || dataset.columns.some(column => traced.has(`${dataset.id}.${column.name}`)));
+  return (
+    <div {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.stagePad, s.chain)}>
+        {shown.map((dataset, i) => (
+          <div key={dataset.id}>
+            {i > 0 && <span {...stylex.props(shown[i - 1].stage === dataset.stage ? s.sibling : s.link)} aria-hidden="true" />}
+            <TableBox dataset={dataset} isFocus={dataset.id === focus.id} isBrief={dataset.id !== focus.id} traced={traced} activeKey={picked} onOpen={() => onOpen(dataset.id)} onPick={onPick} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Step({columnKey}: {columnKey: string}) {
+  const {dataset, column} = splitKey(columnKey);
+  return (
+    <li {...stylex.props(s.step)}>
+      <span>
+        <span {...stylex.props(s.stepColumn)}>{column.name}</span> <span {...stylex.props(s.stepWhere)}>in {dataset.name}</span>
+      </span>
+      {column.how ? <span {...stylex.props(s.code)}>{column.how}</span> : <span {...stylex.props(s.soft)}>{column.from ? 'Copied as is' : column.about}</span>}
+    </li>
+  );
+}
+
+function PathNotes({picked}: {picked: string}) {
+  const {dataset, column} = splitKey(picked);
+  const byStage = (a: string, b: string) => splitKey(a).dataset.stage - splitKey(b).dataset.stage;
+  const up = reach(picked, 'up').sort(byStage);
+  const down = reach(picked, 'down').sort(byStage);
+  const readers = new Set(down.map(key => splitKey(key).dataset.id)).size;
+  return (
+    <div {...stylex.props(s.steps)} aria-live="polite">
+      <section>
+        <Heading level={3} xstyle={s.stepsTitle}>
+          {up.length > 0 ? `How ${column.name} is made` : `${column.name} starts here`}
+        </Heading>
+        <ol {...stylex.props(s.stepList)}>
+          {[...up, picked].map(key => (
+            <Step key={key} columnKey={key} />
+          ))}
+        </ol>
+      </section>
+      <section>
+        <Heading level={3} xstyle={s.stepsTitle}>
+          If you change it
+        </Heading>
+        {down.length === 0 ? (
+          <p {...stylex.props(s.note)}>Nothing in the catalog reads {column.name} from {dataset.name}.</p>
+        ) : (
+          <>
+            <p {...stylex.props(s.note)}>
+              {down.length} {down.length === 1 ? 'column' : 'columns'} in {readers} {readers === 1 ? 'place' : 'places'} would change too.
+            </p>
+            <ul {...stylex.props(s.stepList)}>
+              {down.map(key => {
+                const other = splitKey(key);
+                return (
+                  <li key={key} {...stylex.props(s.step)}>
+                    <span {...stylex.props(s.stepColumn)}>{other.column.name}</span>
+                    <span {...stylex.props(s.stepWhere)}>{other.dataset.name}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ColumnsTab({dataset, onTrace}: {dataset: Dataset; onTrace: (key: string) => void}) {
+  const [isByEmpty, setIsByEmpty] = useState(false);
+  const columns = isByEmpty ? [...dataset.columns].sort((a, b) => b.empty - a.empty) : dataset.columns;
+  return (
+    <div>
+      <div {...stylex.props(s.grid, s.gridHead)}>
+        <span>Column</span>
+        <span {...stylex.props(s.desk)}>Type</span>
+        <span {...stylex.props(s.desk)}>What it means</span>
+        <button type="button" aria-pressed={isByEmpty} onClick={() => setIsByEmpty(!isByEmpty)} {...stylex.props(s.sort)}>
+          Empty {isByEmpty ? '↓' : '↕'}
+        </button>
+        <span {...stylex.props(s.desk)}>Check</span>
+        <span {...stylex.props(s.desk)} />
+      </div>
+      {columns.map(column => (
+        <button key={column.name} type="button" aria-label={`Trace ${column.name}`} onClick={() => onTrace(`${dataset.id}.${column.name}`)} {...stylex.props(s.grid, s.gridRow)}>
+          <span {...stylex.props(s.strong)}>
+            {column.name}
+            <span {...stylex.props(s.phone)}>
+              {column.type}. {column.about}
+            </span>
+          </span>
+          <span {...stylex.props(s.desk, s.soft)}>{column.type}</span>
+          <span {...stylex.props(s.desk)}>{column.about}</span>
+          <span {...stylex.props(s.meter)}>
+            <span {...stylex.props(s.meterTrack)}>
+              <span {...stylex.props(s.meterFill(`${column.empty}%`))} />
+            </span>
+            <span {...stylex.props(s.meterWord)}>{column.empty}%</span>
+          </span>
+          <span {...stylex.props(s.desk, !column.check && s.soft)}>{column.check ?? 'None'}</span>
+          <span {...stylex.props(s.desk)}>
+            <Icon icon={ArrowRightIcon} size="sm" color="secondary" />
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const WEEK_LABELS = ['Sep 21', 'Sep 28', 'Oct 5', 'Oct 12', 'Oct 19', 'Oct 26', 'Nov 2', 'Nov 9'];
 
 function UsageTab({dataset}: {dataset: Dataset}) {
-  const maxWeekly = Math.max(...dataset.usage.weekly);
-  const totalWeekly = dataset.usage.weekly.reduce((sum, n) => sum + n, 0);
-  const trend =
-    dataset.usage.weekly[dataset.usage.weekly.length - 1] >=
-    dataset.usage.weekly[0]
-      ? 'rising'
-      : 'falling';
-
+  const top = Math.max(...dataset.weekly);
+  const last = dataset.weekly[dataset.weekly.length - 1];
+  const most = Math.max(...dataset.readers.map(([, count]) => count));
   return (
-    <VStack gap={4}>
-      <MetadataList columns="single" label={{position: 'start', width: 140}}>
-        <MetadataListItem label="Queries (30d)">
-          <Text hasTabularNumbers>
-            {dataset.usage.queries30d.toLocaleString('en-US')}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Distinct users (30d)">
-          <Text hasTabularNumbers>{dataset.usage.users30d}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Owner">
-          <Text>{dataset.owner}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Size">
-          <Text>{dataset.rowCount}</Text>
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          Queries per week (last 8 weeks)
-        </Text>
-        <div
-          style={styles.usageBars}
-          role="img"
-          aria-label={`Weekly query counts, ${trend} over eight weeks, ${totalWeekly} total`}>
-          {dataset.usage.weekly.map((count, index) => (
-            <div
-              key={index}
-              style={{
-                ...styles.usageBar,
-                height: Math.max(3, Math.round((count / maxWeekly) * 48)),
-              }}
-              aria-hidden
-            />
+    <div {...stylex.props(s.usage)}>
+      <section>
+        <Heading level={3} xstyle={s.stepsTitle}>
+          {last} {dataset.layer === 'dashboard' ? 'views' : 'queries'} a day this week
+        </Heading>
+        <div {...stylex.props(s.bars)} role="img" aria-label={`Daily average for eight weeks: ${dataset.weekly.join(', ')}`}>
+          {dataset.weekly.map((count, i) => (
+            <div key={WEEK_LABELS[i]} {...stylex.props(s.barCell)}>
+              <span>{count}</span>
+              <span {...stylex.props(s.barFill(`${(count / top) * 86}%`, i === dataset.weekly.length - 1 ? 'var(--color-accent)' : 'var(--dc-bar)'))} />
+            </div>
           ))}
         </div>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {totalWeekly.toLocaleString('en-US')} queries over 8 weeks · trend{' '}
-          {trend}
-        </Text>
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          Top queriers (30d)
-        </Text>
-        <List density="compact" hasDividers>
-          {dataset.usage.topUsers.map(user => (
-            <ListItem
-              key={user.name}
-              label={user.name}
-              description={user.team}
-              endContent={
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {user.queries} queries
-                </Text>
-              }
-            />
+        <div {...stylex.props(s.barAxis)} aria-hidden="true">
+          {WEEK_LABELS.map((label, i) => (
+            <span key={label} {...stylex.props(s.barTick)}>
+              {i % 2 === 1 ? label : ''}
+            </span>
           ))}
-        </List>
-      </VStack>
-    </VStack>
+        </div>
+      </section>
+      <section>
+        <Heading level={3} xstyle={s.stepsTitle}>
+          Who reads it
+        </Heading>
+        <ul {...stylex.props(s.stepList)}>
+          {[...dataset.readers].sort((a, b) => b[1] - a[1]).map(([name, count]) => (
+            <li key={name} {...stylex.props(s.reader)}>
+              <span>{name}</span>
+              <span {...stylex.props(s.readerCount)}>{count}</span>
+              <span {...stylex.props(s.readerTrack)} aria-hidden="true">
+                <span {...stylex.props(s.meterFill(`${(count / most) * 100}%`))} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+interface DatasetListProps {
+  tagsOf: Record<string, string[]>;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+function DatasetList({tagsOf, selectedId, onSelect}: DatasetListProps) {
+  const [query, setQuery] = useState('');
+  const [tag, setTag] = useState<string | null>(null);
+  const needle = query.trim().toLowerCase();
+  const allTags = [...new Set(DATASETS.flatMap(dataset => tagsOf[dataset.id]))].sort();
+  const hitOf = (dataset: Dataset) => (needle === '' || dataset.name.toLowerCase().includes(needle) ? undefined : dataset.columns.find(column => column.name.toLowerCase().includes(needle)));
+  const matching = DATASETS.filter(dataset => needle === '' || dataset.name.toLowerCase().includes(needle) || hitOf(dataset));
+  const activeTag = tag !== null && allTags.includes(tag) ? tag : null;
+  const visible = matching.filter(dataset => activeTag === null || tagsOf[dataset.id].includes(activeTag));
+  return (
+    <nav aria-label="Datasets">
+      <div {...stylex.props(s.railTop)}>
+        <TextInput label="Search tables and columns" isLabelHidden placeholder="Tables and columns" startIcon={SearchIcon} value={query} onChange={setQuery} hasClear />
+        <div {...stylex.props(s.tags)} role="group" aria-label="Tags">
+          {allTags.map(name => (
+            <button key={name} type="button" aria-pressed={activeTag === name} onClick={() => setTag(activeTag === name ? null : name)} {...stylex.props(s.tag, activeTag === name && s.tagOn)}>
+              {name}
+              <span {...stylex.props(s.tagCount)}>{matching.filter(dataset => tagsOf[dataset.id].includes(name)).length}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {visible.length === 0 && (
+        <EmptyState
+          isCompact
+          title="No tables match"
+          description="Search looks at table and column names."
+          actions={
+            <Button
+              label="Clear"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setQuery('');
+                setTag(null);
+              }}
+            />
+          }
+        />
+      )}
+      {LAYERS.map(layer => {
+        const inLayer = visible.filter(dataset => dataset.layer === layer.id);
+        if (inLayer.length === 0) return null;
+        return (
+          <div key={layer.id}>
+            <Heading level={2} xstyle={s.layerName}>
+              {layer.name}
+            </Heading>
+            <ul {...stylex.props(s.list)}>
+              {inLayer.map(dataset => {
+                const hit = hitOf(dataset);
+                return (
+                  <li key={dataset.id}>
+                    <button type="button" aria-current={dataset.id === selectedId ? 'page' : undefined} onClick={() => onSelect(dataset.id)} {...stylex.props(s.entry, dataset.id === selectedId && s.entryOn)}>
+                      <LayerGlyph layer={dataset.layer} />
+                      <span {...stylex.props(s.entryName)}>{dataset.name}</span>
+                      {dataset.isLate ? <span {...stylex.props(s.late)}>Late</span> : <span />}
+                      {hit && <span {...stylex.props(s.entryHit)}>has {hit.name}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+interface TagEditorProps {
+  tags: string[];
+  onChange: (tags: string[]) => void;
+}
+
+function TagEditor({tags, onChange}: TagEditorProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const add = () => {
+    const name = (draft ?? '').trim().toLowerCase();
+    if (name !== '' && !tags.includes(name)) onChange([...tags, name]);
+    setDraft(null);
+  };
+  return (
+    <div {...stylex.props(s.tagEdit)}>
+      {tags.map(tag => (
+        <Token key={tag} label={tag} size="md" onRemove={() => onChange(tags.filter(other => other !== tag))} />
+      ))}
+      {draft === null ? (
+        <IconButton label="Add tag" size="sm" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setDraft('')} />
+      ) : (
+        <TextInput label="New tag" isLabelHidden size="sm" width={120} hasAutoFocus placeholder="New tag" value={draft} onChange={setDraft} onEnter={add} onBlur={add} onKeyDown={event => event.key === 'Escape' && setDraft(null)} />
+      )}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function DataCatalogLineageTemplate() {
-  // Datasets live in state: description edits and tag add/remove persist
-  // here, and the rail tag counts derive from this state so they update
-  // the moment a tag changes.
-  const [datasets, setDatasets] = useState<Dataset[]>(DATASETS);
-  const [selectedId, setSelectedId] = useState('ds_fct_orders');
-  const [query, setQuery] = useState('');
-  const [activeTags, setActiveTags] = useState<string[]>([]);
-  const [detailTab, setDetailTab] = useState('columns');
-  const [columnSort, setColumnSort] = useState<ColumnSort>('schema');
-  // Pinned columns persist per dataset across the surface.
-  const [pinnedByDataset, setPinnedByDataset] = useState<
-    Record<string, string[]>
-  >({ds_fct_orders: ['gross_amount']});
-  const [showColumnLineage, setShowColumnLineage] = useState(false);
-  const [pairEdgeId, setPairEdgeId] = useState<string | null>(null);
-  const [isEditingDescription, setIsEditingDescription] = useState(false);
-  const [descriptionDraft, setDescriptionDraft] = useState('');
-  const [tagDraft, setTagDraft] = useState('');
-  const [lastRemovedTag, setLastRemovedTag] = useState<string | null>(null);
-  const [isRailOpen, setIsRailOpen] = useState(false);
+type TabId = 'lineage' | 'columns' | 'usage';
 
-  // Responsive contract: the rail collapses behind a header toggle <=1024px;
-  // <=640px the header caption drops and buttons grow to ~40px tap targets.
-  const isRailCollapsed = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const tapTargetStyle = isCompact ? styles.buttonTapTarget : undefined;
+/** The column worth tracing first: the last one that is worked out, not copied. */
+function firstPick(dataset: Dataset): string {
+  const made = dataset.columns.filter(column => column.how);
+  return `${dataset.id}.${(made[made.length - 1] ?? dataset.columns[0]).name}`;
+}
 
-  const datasetById = useMemo(
-    () => new Map(datasets.map(dataset => [dataset.id, dataset])),
-    [datasets],
-  );
-  const selected = datasetById.get(selectedId) ?? datasets[0];
+export default function DataCatalogLineage() {
+  const hasRail = !useMediaQuery(NO_RAIL.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [focusId, setFocusId] = useState('fct_watch_time');
+  const [picked, setPicked] = useState('fct_watch_time.finished');
+  const [tab, setTab] = useState<TabId>('lineage');
+  const [isListOpen, setIsListOpen] = useState(false);
+  const [abouts, setAbouts] = useState<Record<string, string>>(() => Object.fromEntries(DATASETS.map(dataset => [dataset.id, dataset.about])));
+  const [tagsOf, setTagsOf] = useState<Record<string, string[]>>(() => Object.fromEntries(DATASETS.map(dataset => [dataset.id, dataset.tags])));
+  const [draft, setDraft] = useState<string | null>(null);
 
-  // Tag vocabulary + counts derive from live dataset state, so adding or
-  // removing a tag in the detail header immediately moves the rail counts.
-  const tagCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const dataset of datasets) {
-      for (const tag of dataset.tags) {
-        counts.set(tag, (counts.get(tag) ?? 0) + 1);
-      }
-    }
-    return [...counts.entries()]
-      .map(([tag, count]) => ({tag, count}))
-      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-  }, [datasets]);
-
-  // Search and tag filters combine (AND) to narrow the rail list.
-  const visibleDatasets = useMemo(() => {
-    const lowered = query.trim().toLowerCase();
-    return datasets.filter(dataset => {
-      if (activeTags.some(tag => !dataset.tags.includes(tag))) {
-        return false;
-      }
-      if (lowered.length === 0) {
-        return true;
-      }
-      return (
-        dataset.name.toLowerCase().includes(lowered) ||
-        dataset.owner.toLowerCase().includes(lowered) ||
-        dataset.tags.some(tag => tag.includes(lowered)) ||
-        dataset.glossaryTerms.some(term =>
-          term.toLowerCase().includes(lowered),
-        ) ||
-        dataset.columns.some(column =>
-          column.name.toLowerCase().includes(lowered),
-        )
-      );
-    });
-  }, [datasets, query, activeTags]);
-
-  const upstream = useMemo<LineageNeighbor[]>(
-    () =>
-      LINEAGE_EDGES.filter(edge => edge.to === selected.id).flatMap(edge => {
-        const dataset = datasetById.get(edge.from);
-        return dataset != null
-          ? [{dataset, edge, direction: 'upstream' as const}]
-          : [];
-      }),
-    [selected.id, datasetById],
-  );
-  const downstream = useMemo<LineageNeighbor[]>(
-    () =>
-      LINEAGE_EDGES.filter(edge => edge.from === selected.id).flatMap(edge => {
-        const dataset = datasetById.get(edge.to);
-        return dataset != null
-          ? [{dataset, edge, direction: 'downstream' as const}]
-          : [];
-      }),
-    [selected.id, datasetById],
-  );
-
-  const selectDataset = (id: string) => {
-    if (id === selectedId) {
-      return;
-    }
-    setSelectedId(id);
-    setPairEdgeId(null);
-    setIsEditingDescription(false);
-    setTagDraft('');
-    setLastRemovedTag(null);
+  const focus = BY_ID.get(focusId)!;
+  const open = (id: string) => {
+    setFocusId(id);
+    // Keep the path when it already runs through the table.
+    const path = new Set([picked, ...reach(picked, 'up'), ...reach(picked, 'down')]);
+    const kept = BY_ID.get(id)!.columns.find(column => path.has(`${id}.${column.name}`));
+    setPicked(kept ? `${id}.${kept.name}` : firstPick(BY_ID.get(id)!));
+    setDraft(null);
+    setIsListOpen(false);
+  };
+  const saveAbout = () => {
+    const text = (draft ?? '').trim();
+    if (text !== '') setAbouts({...abouts, [focusId]: text});
+    setDraft(null);
   };
 
-  const toggleColumnLineage = (isOn: boolean) => {
-    setShowColumnLineage(isOn);
-    if (isOn && pairEdgeId == null) {
-      // Default the pair to the first neighbor that has column mappings.
-      const neighbors = [...upstream, ...downstream];
-      const withMappings = neighbors.find(n => n.edge.columnEdges.length > 0);
-      setPairEdgeId((withMappings ?? neighbors[0])?.edge.id ?? null);
-    }
-  };
-
-  const saveDescription = () => {
-    const next = descriptionDraft.trim();
-    if (next.length > 0) {
-      setDatasets(prev =>
-        prev.map(dataset =>
-          dataset.id === selected.id
-            ? {...dataset, description: next}
-            : dataset,
-        ),
-      );
-    }
-    setIsEditingDescription(false);
-  };
-
-  const addTag = () => {
-    const tag = tagDraft.trim().toLowerCase();
-    if (tag.length === 0 || selected.tags.includes(tag)) {
-      setTagDraft('');
-      return;
-    }
-    setDatasets(prev =>
-      prev.map(dataset =>
-        dataset.id === selected.id
-          ? {...dataset, tags: [...dataset.tags, tag]}
-          : dataset,
-      ),
-    );
-    setTagDraft('');
-  };
-
-  const removeTag = (tag: string) => {
-    setDatasets(prev =>
-      prev.map(dataset =>
-        dataset.id === selected.id
-          ? {...dataset, tags: dataset.tags.filter(t => t !== tag)}
-          : dataset,
-      ),
-    );
-    setLastRemovedTag(tag);
-  };
-
-  const undoRemoveTag = () => {
-    if (lastRemovedTag == null) {
-      return;
-    }
-    const tag = lastRemovedTag;
-    setDatasets(prev =>
-      prev.map(dataset =>
-        dataset.id === selected.id && !dataset.tags.includes(tag)
-          ? {...dataset, tags: [...dataset.tags, tag]}
-          : dataset,
-      ),
-    );
-    setLastRemovedTag(null);
-  };
-
-  const togglePin = (columnName: string) => {
-    setPinnedByDataset(prev => {
-      const current = prev[selected.id] ?? [];
-      return {
-        ...prev,
-        [selected.id]: current.includes(columnName)
-          ? current.filter(name => name !== columnName)
-          : [...current, columnName],
-      };
-    });
-  };
-
-  const rail = (
-    <DatasetRail
-      datasets={datasets}
-      visibleDatasets={visibleDatasets}
-      tagCounts={tagCounts}
-      activeTags={activeTags}
-      query={query}
-      selectedId={selected.id}
-      onQueryChange={setQuery}
-      onToggleTag={(tag, isOn) =>
-        setActiveTags(prev =>
-          isOn ? [...prev, tag] : prev.filter(t => t !== tag),
-        )
-      }
-      onClearFilters={() => {
-        setQuery('');
-        setActiveTags([]);
-      }}
-      onSelect={selectDataset}
-    />
-  );
+  const list = <DatasetList tagsOf={tagsOf} selectedId={focusId} onSelect={open} />;
+  const lineageProps: LineageProps = {focus, picked, onPick: setPicked, onOpen: open};
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            {isRailCollapsed && (
-              <IconButton
-                label={isRailOpen ? 'Hide catalog rail' : 'Show catalog rail'}
-                tooltip={isRailOpen ? 'Hide catalog rail' : 'Show catalog rail'}
-                icon={<Icon icon={FilterIcon} size="sm" color="inherit" />}
-                variant={isRailOpen ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => setIsRailOpen(prev => !prev)}
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          hasRail ? undefined : (
+            <LayoutHeader hasDivider>
+              <div {...stylex.props(s.bar)}>
+                <div {...stylex.props(s.brand)}>
+                  <Mark />
+                  <Heading level={1} xstyle={s.brandName}>
+                    Data catalog
+                  </Heading>
+                </div>
+                <Button label="All tables" variant="secondary" icon={<Icon icon={ListIcon} size="sm" />} onClick={() => setIsListOpen(true)} />
+              </div>
+            </LayoutHeader>
+          )
+        }
+        start={
+          hasRail ? (
+            <LayoutPanel hasDivider width={288} padding={0} label="Catalog" style={{backgroundColor: 'var(--dc-rail)'}}>
+              <div {...stylex.props(s.rail)}>
+                <div {...stylex.props(s.brand)} style={{paddingInline: 18, paddingBlockStart: 20}}>
+                  <Mark />
+                  <Heading level={1} xstyle={s.brandName}>
+                    Data catalog
+                  </Heading>
+                </div>
+                {list}
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label={focus.name}>
+            <div {...stylex.props(s.intro)}>
+              <Heading level={2} xstyle={s.name}>
+                {focus.name}
+              </Heading>
+              {draft === null ? (
+                <div {...stylex.props(s.aboutRow)}>
+                  <p {...stylex.props(s.about)}>{abouts[focusId]}</p>
+                  <span {...stylex.props(s.aboutEdit)}>
+                    <IconButton label="Edit description" size="sm" variant="ghost" icon={<Icon icon={PencilIcon} size="sm" color="secondary" />} onClick={() => setDraft(abouts[focusId])} />
+                  </span>
+                </div>
+              ) : (
+                <div {...stylex.props(s.form)}>
+                  <TextArea label="Description" isLabelHidden rows={2} hasAutoFocus value={draft} onChange={setDraft} />
+                  <div {...stylex.props(s.formActions)}>
+                    <Button label="Save" size="sm" variant="primary" isDisabled={draft.trim() === ''} onClick={saveAbout} />
+                    <Button label="Cancel" size="sm" variant="ghost" onClick={() => setDraft(null)} />
+                  </div>
+                </div>
+              )}
+              <dl {...stylex.props(s.facts)}>
+                {[
+                  ['Owner', focus.owner],
+                  ['Updated', focus.updated],
+                  ['Size', focus.size],
+                  ['Checks', focus.checks],
+                ].map(([name, value]) => (
+                  <div key={name} {...stylex.props(s.fact)}>
+                    <dt {...stylex.props(s.factName)}>{name}</dt>
+                    <dd {...stylex.props(s.factValue, name === 'Updated' && focus.isLate && s.factLate)}>{value}</dd>
+                  </div>
+                ))}
+                <div>
+                  <dt {...stylex.props(s.factName)}>Tags</dt>
+                  <dd style={{margin: 0}}>
+                    <TagEditor key={focusId} tags={tagsOf[focusId]} onChange={tags => setTagsOf({...tagsOf, [focusId]: tags})} />
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div {...stylex.props(s.tabs)}>
+              <TabList value={tab} onChange={value => setTab(value as TabId)} aria-label="Dataset">
+                <Tab value="lineage" label="Lineage" />
+                <Tab value="columns" label="Columns" />
+                <Tab value="usage" label="Usage" />
+              </TabList>
+            </div>
+            {tab === 'lineage' && (
+              <>
+                {isPhone ? <LineageChain {...lineageProps} /> : <LineageGraph {...lineageProps} />}
+                <PathNotes picked={picked} />
+              </>
+            )}
+            {tab === 'columns' && (
+              <ColumnsTab
+                key={focusId}
+                dataset={focus}
+                onTrace={key => {
+                  setPicked(key);
+                  setTab('lineage');
+                }}
               />
             )}
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Heading level={1}>Data catalog</Heading>
-                {/* <=640px: the caption cedes its width to the title row. */}
-                {!isCompact && (
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {datasets.length} datasets · {LINEAGE_EDGES.length} lineage
-                    edges
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Badge
-              variant={selected.qualityScore >= 90 ? 'success' : 'warning'}
-              label={`quality ${selected.qualityScore}`}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isRailCollapsed && !isRailOpen ? undefined : (
-          <LayoutPanel width={320} padding={0} label="Dataset catalog">
-            {rail}
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          <VStack gap={0} style={styles.contentFill}>
-            <StackItem size="fill" style={styles.detailScroll}>
-              <DatasetHeader
-                dataset={selected}
-                isEditingDescription={isEditingDescription}
-                descriptionDraft={descriptionDraft}
-                tagDraft={tagDraft}
-                lastRemovedTag={lastRemovedTag}
-                tapTargetStyle={tapTargetStyle}
-                onStartEdit={() => {
-                  setDescriptionDraft(selected.description);
-                  setIsEditingDescription(true);
-                }}
-                onDraftChange={setDescriptionDraft}
-                onSaveDescription={saveDescription}
-                onCancelEdit={() => setIsEditingDescription(false)}
-                onTagDraftChange={setTagDraft}
-                onAddTag={addTag}
-                onRemoveTag={removeTag}
-                onUndoRemoveTag={undoRemoveTag}
-              />
-              <div style={styles.detailTabs}>
-                <TabList
-                  value={detailTab}
-                  onChange={setDetailTab}
-                  size="sm"
-                  hasDivider>
-                  <Tab
-                    value="columns"
-                    label="Columns"
-                    endContent={
-                      <Badge
-                        variant="neutral"
-                        label={String(selected.columns.length)}
-                      />
-                    }
-                  />
-                  <Tab
-                    value="lineage"
-                    label="Lineage"
-                    endContent={
-                      <Badge
-                        variant="neutral"
-                        label={String(upstream.length + downstream.length)}
-                      />
-                    }
-                  />
-                  <Tab value="usage" label="Usage" />
-                </TabList>
-              </div>
-              <div style={styles.detailBody}>
-                {detailTab === 'columns' && (
-                  <ColumnsTab
-                    dataset={selected}
-                    sort={columnSort}
-                    pinnedColumns={pinnedByDataset[selected.id] ?? []}
-                    isCompact={isCompact}
-                    onCycleSort={() =>
-                      setColumnSort(prev => NEXT_COLUMN_SORT[prev])
-                    }
-                    onTogglePin={togglePin}
-                  />
-                )}
-                {detailTab === 'lineage' && (
-                  <LineageTab
-                    dataset={selected}
-                    upstream={upstream}
-                    downstream={downstream}
-                    showColumnLineage={showColumnLineage}
-                    pairEdgeId={pairEdgeId}
-                    onSelect={selectDataset}
-                    onToggleColumnLineage={toggleColumnLineage}
-                    onPickPair={setPairEdgeId}
-                  />
-                )}
-                {detailTab === 'usage' && <UsageTab dataset={selected} />}
-              </div>
-            </StackItem>
-          </VStack>
-        </LayoutContent>
-      }
-    />
+            {tab === 'usage' && <UsageTab dataset={focus} />}
+          </LayoutContent>
+        }
+      />
+      {!hasRail && (
+        <Drawer isOpen={isListOpen} onOpenChange={setIsListOpen} side="start" width={320} padding={0} label="All tables">
+          {list}
+        </Drawer>
+      )}
+    </div>
   );
 }

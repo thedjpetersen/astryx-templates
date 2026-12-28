@@ -4,21 +4,17 @@ const template = {
   type: 'page',
   name: 'Query Performance Profiler',
   description:
-    'Slow-query analysis tool for a Postgres-style database: a query-list rail ranked by total cost with mono cost / p95 / calls columns and a sort Selector; a detail region with the SQL text, a stacked cost-breakdown bar whose segments highlight in sync with node hover/focus/tap, and a collapsible EXPLAIN plan tree where every node carries an operator Badge (Seq Scan / Hash Join / Sort), a row estimate, and a CSS cost bar; an index-suggestion panel whose Apply button swaps in a pre-built optimized plan with a before/after total-cost delta badge (and Revert undo), re-ranking the query list live; and a compare Switch that renders original and optimized trees side by side with removed / added / cost-changed nodes tinted. Choose over table-tree when rows are PLAN OPERATORS with costs and row estimates, not files; over test-runner-console when the subject is query cost, not test verdicts.',
+    'Slow query profiler for a Postgres database. The 304px start panel ranks queries by time per day; the page shows one query’s time, the changes worth trying, and its execution plan as a custom StyleX and SVG tree where each step has its own time against the whole query and a log-scale line from rows expected to rows returned, so wrong guesses stand out. Turning a change on (an index, statistics, or sort memory) swaps in the plan it would produce, outlines the old times, re-ranks the list and totals the time saved in the header, where Copy SQL collects every planned statement. The 408px end panel holds the SQL with the part behind the selected step marked, plus that step’s reads, conditions and an explanation. Below 1200px a step opens in a Drawer, below 900px the list becomes a Selector. Choose over table-tree when rows are plan steps with costs and row estimates, not files.',
   category: 'Data - Query Performance Profiler',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Code',
-    'Divider',
-    'EmptyState',
+    'Drawer',
+    'Heading',
     'Icon',
+    'IconButton',
     'Layout',
     'Selector',
-    'StatusDot',
     'Switch',
-    'Text',
-    'Tooltip',
   ],
 } satisfies AstryxPageTemplate;
 

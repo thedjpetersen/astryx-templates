@@ -3,1612 +3,1113 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (5 related tables — users, orders,
- *   order_items, products, addresses — with fixed canvas positions, typed
- *   column lists with PK/nullable flags, and 5 FK edges keyed by column id;
- *   two seeded schema problems: order_items ships without a primary key and
- *   orders.shipping_address_id is integer against addresses.id uuid)
- * @output Visual schema designer (ERD): a pannable dot-grid canvas of
- *   draggable entity cards (table-name drag handle, 40px column rows with
- *   PK key / FK link icons and a `type?` nullable shorthand) connected by
- *   SVG bezier relationship lines that re-anchor per column as cards move;
- *   tapping a column opens an in-card editor (rename TextInput with
- *   duplicate/empty validation, type Selector, nullable + primary-key
- *   Switches, two-step delete with an Undo chip) and every edit re-derives
- *   the right panel's CREATE TABLE DDL CodeBlock plus a validation strip of
- *   clickable warnings (missing PK, FK type mismatch, duplicate/unnamed
- *   column) that select and pulse the offending card
- * @position Page template; emitted by `astryx template schema-designer-erd`
+ * Schema Designer (ERD): draw the tables, get the SQL.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title,
- * live "5 tables · 5 relationships" caption, issues Badge, conditional
- * Reset view button, and a SQL button when the panel is hidden).
- * LayoutContent stacks the validation strip over the canvas viewport; the
- * canvas is the only pannable region. LayoutPanel end 360 is the live DDL
- * inspector for the selected table (stats line, CREATE TABLE CodeBlock,
- * relationship list).
+ * Frame: LayoutHeader (mark, undo, tidy, add table) | LayoutContent: a canvas
+ * that pans, zooms and holds the tables | LayoutPanel end 392: the selected
+ * table’s columns over the SQL for the whole schema.
+ *
+ * One list of tables drives everything. Dragging a table re-routes its lines;
+ * dragging from the dot beside a column to another table makes a reference and
+ * matches the type; each edit rewrites the SQL, re-runs the checks and can be
+ * undone. Line ends follow crow’s foot rules: a fork is many, two bars are
+ * exactly one, a ring means there may be none.
  *
  * Responsive contract:
- * - >1100px: header | canvas (fill) | DDL panel 360. The canvas is the
- *   flexible region; the panel keeps its fixed width and scrolls.
- * - <=1100px: the DDL panel hides; a SQL button appears in the header and
- *   opens the same panel content in a Dialog, so the canvas gets the full
- *   width (single-pane fallback).
- * - <=640px: the header caption hides so the title, issues badge, and SQL
- *   button fit a phone width; the validation strip trades wrapping for a
- *   single overflowX-auto row of chips. Cards keep their 248px width —
- *   the canvas pans, so nothing is clipped off-reach at 375px.
- * - Touch: the canvas and card headers set touchAction: 'none' and use
- *   pointer capture, so drag/pan work with a finger; column rows are 40px
- *   tap targets and every affordance is click-based (no hover-only UI).
- *   Card headers are focusable — arrow keys nudge the card 16px per press
- *   as the keyboard path for dragging.
+ * - >=1000px: canvas and panel side by side.
+ * - <1000px: the panel opens in an end Drawer from a bar under the canvas.
+ * - On a canvas under 640px tables get narrower and start in two columns.
  *
- * Container policy (canvas-tool archetype): entity cards are hand-rolled
- * absolutely-positioned surfaces (not Card) because the SVG edge layer
- * anchors to exact row offsets; everything docked around the canvas uses
- * frame parts — the validation strip is a chip row, the inspector is a
- * LayoutPanel with a CodeBlock and a List. Geometry is simple arithmetic
- * over fixture arrays: row anchor = y + header + index * rowHeight.
+ * Container policy: tables are boxes because the canvas is spatial. Nothing
+ * else is.
+ *
+ * Color policy: tokens plus one berry for the selected table and its lines.
+ * Problems use amber and name the fix.
+ *
+ * Fixture policy: a small film festival; ids for new items come from a counter.
  */
 
-import {useMemo, useRef, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {CodeBlock} from '@astryxdesign/core/CodeBlock';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
 import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CodeIcon,
-  CrosshairIcon,
-  DatabaseIcon,
-  KeyRoundIcon,
-  LinkIcon,
-  PlusIcon,
-  Table2Icon,
-  Trash2Icon,
-  TriangleAlertIcon,
-  Undo2Icon,
-  XIcon,
-} from 'lucide-react';
+import {CheckIcon, CopyIcon, LayoutGridIcon, MaximizeIcon, MinusIcon, PlusIcon, RedoIcon, Trash2Icon, UndoIcon, XIcon} from 'lucide-react';
 
-// ============= GEOMETRY CONSTANTS =============
-// The SVG edge layer anchors to exact pixel offsets inside each card, so
-// the card header and every column row have fixed heights. The column
-// editor and add-column footer render BELOW the rows, which keeps row
-// anchors stable while a column is being edited.
+// ============= SCHEMA =============
 
-const CARD_WIDTH = 248;
-const CARD_HEADER_HEIGHT = 44;
-const COLUMN_ROW_HEIGHT = 40; // 40px tap target per column row
-const CANVAS_EXTENT_X = 1400; // drag clamp so cards stay reachable
-const CANVAS_EXTENT_Y = 1000;
-const NUDGE_STEP = 16; // arrow-key move distance for card headers
+type ColumnType = 'uuid' | 'text' | 'integer' | 'numeric' | 'boolean' | 'date' | 'timestamp';
 
-// One-shot warning pulse for "click a warning → flash the offending card".
-// The .erd-ddl rule tunes CodeBlock's isWrapped mode: keep the soft wrap
-// (pre-wrap) but break at spaces instead of break-all, so DDL never splits
-// mid-token ('NOT N/ULL'); !important outranks the library's atomic CSS.
-const PULSE_KEYFRAMES = `
-@keyframes erd-card-pulse {
-  0% { outline: 3px solid var(--color-warning); outline-offset: 2px; }
-  100% { outline: 3px solid transparent; outline-offset: 12px; }
-}
-.erd-ddl code {
-  word-break: normal !important;
-  overflow-wrap: anywhere !important;
-}`;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  contentFill: {
-    height: '100%',
-    minHeight: 0,
-  },
-  // Validation strip: wraps on desktop, single scrolling row on phones.
-  warningStrip: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  warningStripCompact: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    flexWrap: 'nowrap',
-    overflowX: 'auto',
-  },
-  // Canvas viewport: clips the panned surface; dot grid scrolls with pan.
-  canvasViewport: {
-    position: 'relative',
-    overflow: 'hidden',
-    height: '100%',
-    minHeight: 0,
-    cursor: 'grab',
-    touchAction: 'none',
-    backgroundColor: 'var(--color-background-body)',
-    backgroundImage:
-      'radial-gradient(circle, var(--color-border) 1px, transparent 1px)',
-    backgroundSize: '24px 24px',
-  },
-  edgeLayer: {
-    position: 'absolute',
-    inset: 0,
-    width: '100%',
-    height: '100%',
-    pointerEvents: 'none',
-  },
-  // Zero-size translated origin; cards absolutely position from it.
-  cardLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 0,
-    height: 0,
-    overflow: 'visible',
-  },
-  card: {
-    position: 'absolute',
-    width: CARD_WIDTH,
-    backgroundColor: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: '0 1px 3px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.35))',
-  },
-  cardSelected: {
-    boxShadow: '0 0 0 2px var(--color-accent)',
-    zIndex: 2,
-  },
-  cardHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    height: CARD_HEADER_HEIGHT,
-    padding: '0 var(--spacing-3)',
-    boxSizing: 'border-box',
-    borderBottom: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container) var(--radius-container) 0 0',
-    cursor: 'grab',
-    touchAction: 'none',
-    userSelect: 'none',
-  },
-  headerName: {
-    minWidth: 0,
-    flex: 1,
-  },
-  // Column rows are real buttons: tap to open the in-card editor.
-  columnRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    height: COLUMN_ROW_HEIGHT,
-    padding: '0 var(--spacing-3)',
-    boxSizing: 'border-box',
-    border: 'none',
-    background: 'transparent',
-    textAlign: 'left',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  columnRowActive: {
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  columnIconSlot: {
-    display: 'inline-flex',
-    width: 16,
-    flexShrink: 0,
-  },
-  columnName: {
-    minWidth: 0,
-    flex: 1,
-  },
-  pkIcon: {color: 'var(--color-warning)', display: 'inline-flex'},
-  fkIcon: {color: 'var(--color-accent)', display: 'inline-flex'},
-  editorBody: {
-    padding: 'var(--spacing-3)',
-    borderTop: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  cardFooter: {
-    padding: 'var(--spacing-2)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  panelCode: {
-    minWidth: 0,
-  },
-  // Panel hint text (relationship direction, footnote): secondary reads too
-  // dim on the dark panel, so dark steps up to the primary token — the
-  // supporting size still carries the hierarchy.
-  panelHint: {
-    color:
-      'light-dark(var(--color-text-secondary), var(--color-text-primary))',
-  },
-  dialogBody: {paddingBottom: 'var(--spacing-2)'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed positions and ids, no clocks, no randomness.
-// Column types are plain SQL strings so the type Selector, the mismatch
-// check, and the DDL printer all share one vocabulary.
-
-const COLUMN_TYPES = [
-  'uuid',
-  'text',
-  'varchar(255)',
-  'integer',
-  'bigint',
-  'numeric(10,2)',
-  'boolean',
-  'timestamptz',
-  'date',
-] as const;
-
-const COLUMN_TYPE_OPTIONS = COLUMN_TYPES.map(type => ({
-  value: type,
-  label: type,
-}));
-
-interface SchemaColumn {
+interface Column {
   id: string;
   name: string;
-  type: string;
-  isNullable: boolean;
-  isPrimaryKey: boolean;
+  type: ColumnType;
+  isKey?: boolean;
+  isOptional?: boolean;
+  /** Id of the column this one points to. */
+  ref?: string;
 }
 
-interface SchemaTable {
+interface Table {
   id: string;
   name: string;
   x: number;
   y: number;
-  columns: SchemaColumn[];
+  columns: Column[];
 }
 
-/** FK edge keyed by column ids so renames never orphan a relationship. */
-interface FkEdge {
-  id: string;
-  fromTable: string;
-  fromColumnId: string;
-  toTable: string;
-  toColumnId: string;
-}
-
-// Seeded scenario: order_items ships without a primary key (classic
-// junction-table omission) and orders.shipping_address_id is integer
-// against addresses.id uuid — so the validation strip has two live
-// warnings on load, both fixable in the column editor.
-const INITIAL_TABLES: SchemaTable[] = [
+const START: Table[] = [
   {
-    id: 'users',
-    name: 'users',
-    x: 48,
-    y: 40,
+    id: 'films',
+    name: 'films',
+    x: 0,
+    y: 0,
     columns: [
-      {id: 'users_id', name: 'id', type: 'uuid', isNullable: false, isPrimaryKey: true},
-      {id: 'users_email', name: 'email', type: 'text', isNullable: false, isPrimaryKey: false},
-      {id: 'users_full_name', name: 'full_name', type: 'text', isNullable: false, isPrimaryKey: false},
-      {id: 'users_created_at', name: 'created_at', type: 'timestamptz', isNullable: false, isPrimaryKey: false},
+      {id: 'films.id', name: 'id', type: 'uuid', isKey: true},
+      {id: 'films.title', name: 'title', type: 'text'},
+      {id: 'films.director', name: 'director', type: 'text'},
+      {id: 'films.runtime', name: 'runtime_min', type: 'integer'},
+      {id: 'films.released', name: 'released_on', type: 'date', isOptional: true},
     ],
   },
   {
-    id: 'addresses',
-    name: 'addresses',
-    x: 48,
-    y: 340,
+    id: 'screenings',
+    name: 'screenings',
+    x: 0,
+    y: 0,
     columns: [
-      {id: 'addresses_id', name: 'id', type: 'uuid', isNullable: false, isPrimaryKey: true},
-      {id: 'addresses_user_id', name: 'user_id', type: 'uuid', isNullable: false, isPrimaryKey: false},
-      {id: 'addresses_street', name: 'street', type: 'text', isNullable: false, isPrimaryKey: false},
-      {id: 'addresses_city', name: 'city', type: 'text', isNullable: false, isPrimaryKey: false},
-      {id: 'addresses_country', name: 'country', type: 'text', isNullable: true, isPrimaryKey: false},
+      {id: 'screenings.id', name: 'id', type: 'uuid', isKey: true},
+      {id: 'screenings.film', name: 'film_id', type: 'uuid', ref: 'films.id'},
+      {id: 'screenings.venue', name: 'venue_id', type: 'uuid', ref: 'venues.id'},
+      {id: 'screenings.starts', name: 'starts_at', type: 'timestamp'},
+      {id: 'screenings.price', name: 'price', type: 'numeric'},
     ],
   },
   {
-    id: 'orders',
-    name: 'orders',
-    x: 420,
-    y: 140,
+    id: 'venues',
+    name: 'venues',
+    x: 0,
+    y: 0,
     columns: [
-      {id: 'orders_id', name: 'id', type: 'uuid', isNullable: false, isPrimaryKey: true},
-      {id: 'orders_user_id', name: 'user_id', type: 'uuid', isNullable: false, isPrimaryKey: false},
-      // Seeded FK type mismatch: integer against addresses.id uuid.
-      {id: 'orders_shipping_address_id', name: 'shipping_address_id', type: 'integer', isNullable: true, isPrimaryKey: false},
-      {id: 'orders_status', name: 'status', type: 'text', isNullable: false, isPrimaryKey: false},
-      {id: 'orders_total', name: 'total', type: 'numeric(10,2)', isNullable: false, isPrimaryKey: false},
-      {id: 'orders_placed_at', name: 'placed_at', type: 'timestamptz', isNullable: false, isPrimaryKey: false},
+      {id: 'venues.id', name: 'id', type: 'uuid', isKey: true},
+      {id: 'venues.name', name: 'name', type: 'text'},
+      {id: 'venues.seats', name: 'seats', type: 'integer'},
+      {id: 'venues.ramp', name: 'has_ramp', type: 'boolean'},
     ],
   },
   {
-    id: 'order_items',
-    name: 'order_items',
-    x: 792,
-    y: 60,
-    // Seeded missing primary key: toggling PK on order_id fixes it.
+    id: 'reviews',
+    name: 'reviews',
+    x: 0,
+    y: 0,
     columns: [
-      {id: 'order_items_order_id', name: 'order_id', type: 'uuid', isNullable: false, isPrimaryKey: false},
-      {id: 'order_items_product_id', name: 'product_id', type: 'uuid', isNullable: false, isPrimaryKey: false},
-      {id: 'order_items_quantity', name: 'quantity', type: 'integer', isNullable: false, isPrimaryKey: false},
-      {id: 'order_items_unit_price', name: 'unit_price', type: 'numeric(10,2)', isNullable: false, isPrimaryKey: false},
+      {id: 'reviews.id', name: 'id', type: 'uuid', isKey: true},
+      {id: 'reviews.film', name: 'film_id', type: 'uuid', ref: 'films.id'},
+      {id: 'reviews.guest', name: 'guest_id', type: 'uuid', isOptional: true, ref: 'guests.id'},
+      {id: 'reviews.stars', name: 'stars', type: 'integer'},
+      {id: 'reviews.body', name: 'body', type: 'text', isOptional: true},
     ],
   },
   {
-    id: 'products',
-    name: 'products',
-    x: 792,
-    y: 360,
+    id: 'guests',
+    name: 'guests',
+    x: 0,
+    y: 0,
     columns: [
-      {id: 'products_id', name: 'id', type: 'uuid', isNullable: false, isPrimaryKey: true},
-      {id: 'products_sku', name: 'sku', type: 'varchar(255)', isNullable: false, isPrimaryKey: false},
-      {id: 'products_name', name: 'name', type: 'text', isNullable: false, isPrimaryKey: false},
-      {id: 'products_price', name: 'price', type: 'numeric(10,2)', isNullable: false, isPrimaryKey: false},
-      {id: 'products_is_active', name: 'is_active', type: 'boolean', isNullable: false, isPrimaryKey: false},
+      {id: 'guests.id', name: 'id', type: 'uuid', isKey: true},
+      {id: 'guests.email', name: 'email', type: 'text'},
+      {id: 'guests.name', name: 'full_name', type: 'text', isOptional: true},
+    ],
+  },
+  {
+    id: 'tickets',
+    name: 'tickets',
+    x: 0,
+    y: 0,
+    columns: [
+      {id: 'tickets.id', name: 'id', type: 'uuid', isKey: true},
+      {id: 'tickets.screening', name: 'screening_id', type: 'uuid', ref: 'screenings.id'},
+      {id: 'tickets.guest', name: 'guest_id', type: 'text', ref: 'guests.id'},
+      {id: 'tickets.seat', name: 'seat', type: 'text', isOptional: true},
+      {id: 'tickets.bought', name: 'bought_at', type: 'timestamp'},
     ],
   },
 ];
 
-const INITIAL_EDGES: FkEdge[] = [
-  {id: 'fk_orders_user', fromTable: 'orders', fromColumnId: 'orders_user_id', toTable: 'users', toColumnId: 'users_id'},
-  {id: 'fk_addresses_user', fromTable: 'addresses', fromColumnId: 'addresses_user_id', toTable: 'users', toColumnId: 'users_id'},
-  {id: 'fk_orders_address', fromTable: 'orders', fromColumnId: 'orders_shipping_address_id', toTable: 'addresses', toColumnId: 'addresses_id'},
-  {id: 'fk_items_order', fromTable: 'order_items', fromColumnId: 'order_items_order_id', toTable: 'orders', toColumnId: 'orders_id'},
-  {id: 'fk_items_product', fromTable: 'order_items', fromColumnId: 'order_items_product_id', toTable: 'products', toColumnId: 'products_id'},
-];
+const WIDE: Record<string, [number, number]> = {films: [0, 0], screenings: [360, 44], venues: [720, 0], reviews: [0, 330], guests: [360, 396], tickets: [720, 306]};
+const NARROW: Record<string, [number, number]> = {films: [0, 0], screenings: [220, 26], reviews: [0, 214], venues: [220, 240], guests: [0, 428], tickets: [220, 420]};
 
-// ============= DERIVATIONS =============
-
-/** Pretty name for DDL and messages; blank names print as "unnamed". */
-function printedName(column: SchemaColumn): string {
-  const trimmed = column.name.trim();
-  return trimmed === '' ? '"unnamed"' : trimmed;
+function tidy(tables: Table[], isTight: boolean): Table[] {
+  const spots = isTight ? NARROW : WIDE;
+  let extra = 0;
+  return tables.map(table => {
+    const spot = spots[table.id];
+    if (spot) return {...table, x: spot[0], y: spot[1]};
+    const place = extra++;
+    const across = isTight ? 2 : 3;
+    return {...table, x: (place % across) * (isTight ? 220 : 360), y: (isTight ? 640 : 560) + Math.floor(place / across) * 210};
+  });
 }
 
-function findColumn(
-  tables: SchemaTable[],
-  tableId: string,
-  columnId: string,
-): {table: SchemaTable; column: SchemaColumn} | null {
-  const table = tables.find(entry => entry.id === tableId);
-  const column = table?.columns.find(entry => entry.id === columnId);
-  return table && column ? {table, column} : null;
+const HEAD = 36;
+const ROW = 28;
+const heightOf = (table: Table) => HEAD + table.columns.length * ROW + 5;
+
+interface Found {
+  table: Table;
+  column: Column;
+  index: number;
 }
 
-type WarningKind =
-  | 'missing_pk'
-  | 'fk_mismatch'
-  | 'duplicate_column'
-  | 'unnamed_column';
-
-interface SchemaWarning {
-  id: string;
-  kind: WarningKind;
-  /** Card to select + pulse when the warning chip is clicked. */
-  tableId: string;
-  message: string;
-}
-
-/**
- * Pure derivation over the live tables/edges state. Re-runs on every edit,
- * so fixing a type in the editor removes its chip immediately — and
- * deleting a PK column or typing a duplicate name introduces one.
- */
-function deriveWarnings(
-  tables: SchemaTable[],
-  edges: FkEdge[],
-): SchemaWarning[] {
-  const warnings: SchemaWarning[] = [];
-
+function findColumn(tables: Table[], id: string | undefined): Found | null {
+  if (!id) return null;
   for (const table of tables) {
-    if (!table.columns.some(column => column.isPrimaryKey)) {
-      warnings.push({
-        id: `missing_pk:${table.id}`,
-        kind: 'missing_pk',
-        tableId: table.id,
-        message: `${table.name} has no primary key`,
-      });
+    const index = table.columns.findIndex(column => column.id === id);
+    if (index >= 0) return {table, column: table.columns[index], index};
+  }
+  return null;
+}
+
+// ============= CHECKS =============
+
+interface Problem {
+  id: string;
+  tableId: string;
+  columnId?: string;
+  text: string;
+  fix?: {label: string; apply: (tables: Table[]) => Table[]};
+}
+
+function patchColumn(tables: Table[], id: string, change: Partial<Column>): Table[] {
+  return tables.map(table => ({...table, columns: table.columns.map(column => (column.id === id ? {...column, ...change} : column))}));
+}
+
+function problemsOf(tables: Table[]): Problem[] {
+  const found: Problem[] = [];
+  const names = new Set<string>();
+  for (const table of tables) {
+    const title = table.name || 'A table';
+    if (table.name.trim() === '') found.push({id: `${table.id}-name`, tableId: table.id, text: 'A table has no name.'});
+    else if (names.has(table.name)) found.push({id: `${table.id}-twice`, tableId: table.id, text: `Two tables are called ${table.name}.`});
+    names.add(table.name);
+    if (!table.columns.some(column => column.isKey)) {
+      found.push({id: `${table.id}-key`, tableId: table.id, text: `${title} has no primary key.`});
     }
     const seen = new Set<string>();
-    const reported = new Set<string>();
     for (const column of table.columns) {
-      const trimmed = column.name.trim();
-      if (trimmed === '') {
-        if (!reported.has('')) {
-          reported.add('');
-          warnings.push({
-            id: `unnamed_column:${table.id}`,
-            kind: 'unnamed_column',
-            tableId: table.id,
-            message: `${table.name} has an unnamed column`,
-          });
-        }
-        continue;
-      }
-      if (seen.has(trimmed) && !reported.has(trimmed)) {
-        reported.add(trimmed);
-        warnings.push({
-          id: `duplicate_column:${table.id}:${trimmed}`,
-          kind: 'duplicate_column',
+      if (column.name.trim() === '') found.push({id: `${column.id}-name`, tableId: table.id, columnId: column.id, text: `A column in ${title} has no name.`});
+      else if (seen.has(column.name)) found.push({id: `${column.id}-twice`, tableId: table.id, columnId: column.id, text: `${title} has two columns called ${column.name}.`});
+      seen.add(column.name);
+      const target = findColumn(tables, column.ref);
+      if (target && target.column.type !== column.type) {
+        found.push({
+          id: `${column.id}-type`,
           tableId: table.id,
-          message: `${table.name} has two "${trimmed}" columns`,
+          columnId: column.id,
+          text: `${title}.${column.name} is ${column.type}, but ${target.table.name}.${target.column.name} is ${target.column.type}.`,
+          fix: {label: `Make it ${target.column.type}`, apply: list => patchColumn(list, column.id, {type: target.column.type})},
         });
       }
-      seen.add(trimmed);
     }
   }
+  return found;
+}
 
-  for (const edge of edges) {
-    const from = findColumn(tables, edge.fromTable, edge.fromColumnId);
-    const to = findColumn(tables, edge.toTable, edge.toColumnId);
-    if (!from || !to) {
-      continue;
+// ============= SQL =============
+
+type Dialect = 'postgres' | 'mysql' | 'sqlite';
+
+const TYPE_SQL: Record<Dialect, Record<ColumnType, string>> = {
+  postgres: {uuid: 'uuid', text: 'text', integer: 'integer', numeric: 'numeric(10, 2)', boolean: 'boolean', date: 'date', timestamp: 'timestamptz'},
+  mysql: {uuid: 'char(36)', text: 'varchar(255)', integer: 'int', numeric: 'decimal(10, 2)', boolean: 'boolean', date: 'date', timestamp: 'datetime'},
+  sqlite: {uuid: 'text', text: 'text', integer: 'integer', numeric: 'numeric', boolean: 'integer', date: 'text', timestamp: 'text'},
+};
+
+interface SqlLine {
+  tableId: string;
+  text: string;
+}
+
+/** Tables that others point to come first; a loop is closed with alter table. */
+function sqlOf(tables: Table[], dialect: Dialect): SqlLine[] {
+  const ordered: Table[] = [];
+  const visit = (table: Table, trail: string[]) => {
+    if (ordered.includes(table) || trail.includes(table.id)) return;
+    for (const column of table.columns) {
+      const target = findColumn(tables, column.ref);
+      if (target) visit(target.table, [...trail, table.id]);
     }
-    if (from.column.type !== to.column.type) {
-      warnings.push({
-        id: `fk_mismatch:${edge.id}`,
-        kind: 'fk_mismatch',
-        tableId: edge.fromTable,
-        message:
-          `${from.table.name}.${printedName(from.column)} (${from.column.type}) → ` +
-          `${to.table.name}.${printedName(to.column)} (${to.column.type}) type mismatch`,
-      });
-    }
-  }
-
-  return warnings;
-}
-
-/** CREATE TABLE printer; re-derives from live state on every edit. */
-function buildDdl(
-  table: SchemaTable,
-  tables: SchemaTable[],
-  edges: FkEdge[],
-  warnings: SchemaWarning[],
-): string {
-  const lines: string[] = [];
-  for (const warning of warnings) {
-    if (warning.tableId === table.id) {
-      lines.push(`-- WARNING: ${warning.message}`);
-    }
-  }
-  lines.push(`CREATE TABLE ${table.name} (`);
-
-  const pad =
-    Math.max(4, ...table.columns.map(column => printedName(column).length)) +
-    2;
-  const body: string[] = table.columns.map(
-    column =>
-      `  ${printedName(column).padEnd(pad)}${column.type}` +
-      `${column.isNullable ? '' : ' NOT NULL'}`,
-  );
-
-  const pkColumns = table.columns.filter(column => column.isPrimaryKey);
-  if (pkColumns.length > 0) {
-    body.push(
-      `  CONSTRAINT ${table.name}_pkey PRIMARY KEY ` +
-        `(${pkColumns.map(printedName).join(', ')})`,
-    );
-  }
-  for (const edge of edges) {
-    if (edge.fromTable !== table.id) {
-      continue;
-    }
-    const from = findColumn(tables, edge.fromTable, edge.fromColumnId);
-    const to = findColumn(tables, edge.toTable, edge.toColumnId);
-    if (!from || !to) {
-      continue;
-    }
-    body.push(
-      `  CONSTRAINT ${table.name}_${from.column.name.trim() || 'unnamed'}_fkey` +
-        `\n    FOREIGN KEY (${printedName(from.column)})` +
-        `\n    REFERENCES ${to.table.name} (${printedName(to.column)})`,
-    );
-  }
-
-  lines.push(body.join(',\n'));
-  lines.push(');');
-  return lines.join('\n');
-}
-
-/**
- * Edge anchor: card side at the vertical center of the column's row.
- * Rows have fixed heights and the editor renders below them, so anchors
- * stay exact while cards drag or a column is being edited.
- */
-function columnAnchorY(table: SchemaTable, columnId: string): number {
-  const index = table.columns.findIndex(column => column.id === columnId);
-  if (index < 0) {
-    return table.y + CARD_HEADER_HEIGHT / 2;
-  }
-  return (
-    table.y +
-    CARD_HEADER_HEIGHT +
-    index * COLUMN_ROW_HEIGHT +
-    COLUMN_ROW_HEIGHT / 2
-  );
-}
-
-/** Horizontal bezier between two card sides, exits toward the target. */
-function edgePath(from: SchemaTable, fromColumnId: string, to: SchemaTable, toColumnId: string): {d: string; x1: number; y1: number; x2: number; y2: number} {
-  const exitRight = to.x + CARD_WIDTH / 2 >= from.x + CARD_WIDTH / 2;
-  const x1 = exitRight ? from.x + CARD_WIDTH : from.x;
-  const x2 = exitRight ? to.x : to.x + CARD_WIDTH;
-  const y1 = columnAnchorY(from, fromColumnId);
-  const y2 = columnAnchorY(to, toColumnId);
-  const reach = Math.max(40, Math.abs(x2 - x1) / 2);
-  const c1 = exitRight ? x1 + reach : x1 - reach;
-  const c2 = exitRight ? x2 - reach : x2 + reach;
-  return {d: `M ${x1} ${y1} C ${c1} ${y1}, ${c2} ${y2}, ${x2} ${y2}`, x1, y1, x2, y2};
-}
-
-/** Unique snake_case name for Add column: new_column, new_column_2, ... */
-function nextColumnName(table: SchemaTable): string {
-  const taken = new Set(table.columns.map(column => column.name.trim()));
-  if (!taken.has('new_column')) {
-    return 'new_column';
-  }
-  let suffix = 2;
-  while (taken.has(`new_column_${suffix}`)) {
-    suffix += 1;
-  }
-  return `new_column_${suffix}`;
-}
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.min(max, Math.max(min, value));
-
-// ============= COLUMN ROW =============
-
-function ColumnRow({
-  column,
-  isForeignKey,
-  isEditing,
-  onOpen,
-}: {
-  column: SchemaColumn;
-  isForeignKey: boolean;
-  isEditing: boolean;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      style={
-        isEditing
-          ? {...styles.columnRow, ...styles.columnRowActive}
-          : styles.columnRow
-      }
-      aria-label={`Edit column ${printedName(column)}, ${column.type}${
-        column.isNullable ? ', nullable' : ', not null'
-      }${column.isPrimaryKey ? ', primary key' : ''}${
-        isForeignKey ? ', foreign key' : ''
-      }`}
-      onClick={onOpen}>
-      <span style={styles.columnIconSlot} aria-hidden>
-        {column.isPrimaryKey ? (
-          <span style={styles.pkIcon}>
-            <Icon icon={KeyRoundIcon} size="sm" color="inherit" />
-          </span>
-        ) : isForeignKey ? (
-          <span style={styles.fkIcon}>
-            <Icon icon={LinkIcon} size="sm" color="inherit" />
-          </span>
-        ) : null}
-      </span>
-      <span style={styles.columnName}>
-        <Text size="sm" maxLines={1}>
-          {column.name.trim() === '' ? '(unnamed)' : column.name}
-        </Text>
-      </span>
-      {/* ERD shorthand: `type?` marks a nullable column. */}
-      <Text type="supporting" color="secondary">
-        {column.type}
-        {column.isNullable ? '?' : ''}
-      </Text>
-    </button>
-  );
-}
-
-// ============= COLUMN EDITOR =============
-// Renders in the card footer (below the rows) so row anchors never move.
-// Every control commits immediately — the DDL panel and warning strip
-// re-derive on each keystroke/toggle.
-
-function ColumnEditor({
-  column,
-  nameError,
-  isConfirmingDelete,
-  onRename,
-  onTypeChange,
-  onNullableChange,
-  onPrimaryKeyChange,
-  onDelete,
-  onClose,
-}: {
-  column: SchemaColumn;
-  nameError: string | null;
-  isConfirmingDelete: boolean;
-  onRename: (name: string) => void;
-  onTypeChange: (type: string) => void;
-  onNullableChange: (isNullable: boolean) => void;
-  onPrimaryKeyChange: (isPrimaryKey: boolean) => void;
-  onDelete: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div style={styles.editorBody}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" color="secondary">
-              Edit column
-            </Text>
-          </StackItem>
-          <IconButton
-            label="Close column editor"
-            tooltip="Close"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-          />
-        </HStack>
-        <TextInput
-          label="Column name"
-          size="sm"
-          value={column.name}
-          onChange={onRename}
-          hasAutoFocus
-          onKeyDown={event => {
-            if (event.key === 'Escape' || event.key === 'Enter') {
-              onClose();
-            }
-          }}
-          status={
-            nameError ? {type: 'error', message: nameError} : undefined
-          }
-          width="100%"
-        />
-        <Selector
-          label="Type"
-          size="sm"
-          options={COLUMN_TYPE_OPTIONS}
-          value={column.type}
-          onChange={onTypeChange}
-          width="100%"
-        />
-        <Switch
-          label="Nullable"
-          value={column.isNullable}
-          onChange={onNullableChange}
-        />
-        <Switch
-          label="Primary key"
-          value={column.isPrimaryKey}
-          onChange={onPrimaryKeyChange}
-        />
-        <Button
-          label={isConfirmingDelete ? 'Confirm delete' : 'Delete column'}
-          variant={isConfirmingDelete ? 'destructive' : 'secondary'}
-          size="sm"
-          icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-          onClick={onDelete}
-        />
-      </VStack>
-    </div>
-  );
-}
-
-// ============= ENTITY CARD =============
-
-function EntityCard({
-  table,
-  isSelected,
-  isPulsing,
-  foreignKeyColumnIds,
-  editingColumnId,
-  nameError,
-  isConfirmingDelete,
-  onSelect,
-  onDragStart,
-  onNudge,
-  onOpenColumn,
-  onRename,
-  onTypeChange,
-  onNullableChange,
-  onPrimaryKeyChange,
-  onDelete,
-  onCloseEditor,
-  onAddColumn,
-}: {
-  table: SchemaTable;
-  isSelected: boolean;
-  isPulsing: boolean;
-  foreignKeyColumnIds: Set<string>;
-  editingColumnId: string | null;
-  nameError: string | null;
-  isConfirmingDelete: boolean;
-  onSelect: () => void;
-  onDragStart: (event: React.PointerEvent<HTMLDivElement>) => void;
-  onNudge: (dx: number, dy: number) => void;
-  onOpenColumn: (columnId: string) => void;
-  onRename: (columnId: string, name: string) => void;
-  onTypeChange: (columnId: string, type: string) => void;
-  onNullableChange: (columnId: string, isNullable: boolean) => void;
-  onPrimaryKeyChange: (columnId: string, isPrimaryKey: boolean) => void;
-  onDelete: (columnId: string) => void;
-  onCloseEditor: () => void;
-  onAddColumn: () => void;
-}) {
-  const editingColumn =
-    editingColumnId != null
-      ? table.columns.find(column => column.id === editingColumnId) ?? null
-      : null;
-
-  const cardStyle: CSSProperties = {
-    ...styles.card,
-    left: table.x,
-    top: table.y,
-    ...(isSelected ? styles.cardSelected : null),
-    ...(isPulsing
-      ? {animation: 'erd-card-pulse 700ms ease-out 2'}
-      : null),
+    ordered.push(table);
   };
+  tables.forEach(table => visit(table, []));
 
-  return (
-    <div style={cardStyle}>
-      {/* Drag handle: pointer drag or arrow-key nudge; Enter selects. */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label={`${table.name} table. Drag to move, arrow keys nudge ${NUDGE_STEP}px, Enter selects.`}
-        style={styles.cardHeader}
-        onPointerDown={onDragStart}
-        onClick={onSelect}
-        onKeyDown={event => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onSelect();
-          } else if (event.key === 'ArrowLeft') {
-            event.preventDefault();
-            onNudge(-NUDGE_STEP, 0);
-          } else if (event.key === 'ArrowRight') {
-            event.preventDefault();
-            onNudge(NUDGE_STEP, 0);
-          } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            onNudge(0, -NUDGE_STEP);
-          } else if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            onNudge(0, NUDGE_STEP);
-          }
-        }}>
-        <Icon icon={Table2Icon} size="sm" />
-        <span style={styles.headerName}>
-          <Text type="label" maxLines={1}>
-            {table.name}
-          </Text>
-        </span>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {table.columns.length}
-        </Text>
-      </div>
-
-      <VStack gap={0}>
-        {table.columns.map(column => (
-          <ColumnRow
-            key={column.id}
-            column={column}
-            isForeignKey={foreignKeyColumnIds.has(column.id)}
-            isEditing={column.id === editingColumnId}
-            onOpen={() => onOpenColumn(column.id)}
-          />
-        ))}
-      </VStack>
-
-      {editingColumn != null && (
-        <ColumnEditor
-          column={editingColumn}
-          nameError={nameError}
-          isConfirmingDelete={isConfirmingDelete}
-          onRename={name => onRename(editingColumn.id, name)}
-          onTypeChange={type => onTypeChange(editingColumn.id, type)}
-          onNullableChange={isNullable =>
-            onNullableChange(editingColumn.id, isNullable)
-          }
-          onPrimaryKeyChange={isPrimaryKey =>
-            onPrimaryKeyChange(editingColumn.id, isPrimaryKey)
-          }
-          onDelete={() => onDelete(editingColumn.id)}
-          onClose={onCloseEditor}
-        />
-      )}
-
-      <div style={styles.cardFooter}>
-        <Button
-          label="Add column"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          onClick={onAddColumn}
-        />
-      </div>
-    </div>
-  );
+  const lines: SqlLine[] = [];
+  const later: SqlLine[] = [];
+  const made = new Set<string>();
+  for (const table of ordered) {
+    const name = table.name || 'unnamed';
+    made.add(table.id);
+    const keys = table.columns.filter(column => column.isKey);
+    const parts = table.columns.map(column => {
+      const words = [column.name || 'unnamed', TYPE_SQL[dialect][column.type]];
+      if (column.isKey && keys.length === 1) words.push('primary key');
+      else if (!column.isOptional) words.push('not null');
+      const target = findColumn(tables, column.ref);
+      if (target) {
+        const tail = `references ${target.table.name} (${target.column.name})`;
+        if (made.has(target.table.id) && dialect !== 'mysql') words.push(`\n    ${tail}`);
+        else later.push({tableId: table.id, text: `alter table ${name}`}, {tableId: table.id, text: `  add foreign key (${column.name})`}, {tableId: table.id, text: `  ${tail};`});
+      }
+      return words.join(' ').replace(' \n', '\n');
+    });
+    if (keys.length > 1) parts.push(`primary key (${keys.map(key => key.name).join(', ')})`);
+    if (lines.length > 0) lines.push({tableId: '', text: ''});
+    lines.push({tableId: table.id, text: `create table ${name} (`});
+    parts.forEach((part, i) => `  ${part}${i < parts.length - 1 ? ',' : ''}`.split('\n').forEach(text => lines.push({tableId: table.id, text})));
+    lines.push({tableId: table.id, text: ');'});
+  }
+  return later.length > 0 ? [...lines, {tableId: '', text: ''}, ...later] : lines;
 }
 
-// ============= EDGE LAYER =============
+// ============= STYLES =============
 
-function RelationshipLines({
-  tables,
-  edges,
-  warnings,
-  selectedTableId,
-  pan,
-}: {
-  tables: SchemaTable[];
-  edges: FkEdge[];
-  warnings: SchemaWarning[];
-  selectedTableId: string;
-  pan: {x: number; y: number};
-}) {
-  const tableById = new Map(tables.map(table => [table.id, table]));
-  const mismatchEdgeIds = new Set(
-    warnings
-      .filter(warning => warning.kind === 'fk_mismatch')
-      .map(warning => warning.id.slice('fk_mismatch:'.length)),
-  );
+const PALETTE = {
+  '--color-accent': 'light-dark(#A61F62, #FF9DC7)',
+  '--color-text-accent': 'light-dark(#A61F62, #FF9DC7)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3D0720)',
+  '--color-accent-muted': 'light-dark(rgba(166, 31, 98, 0.08), rgba(255, 157, 199, 0.13))',
+  '--color-background-body': 'light-dark(#FFFFFF, #151214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #151214)',
+  '--color-text-secondary': 'light-dark(#655B61, #ADA3A9)',
+  '--sd-canvas': 'light-dark(#F7F4F6, #0D0B0C)',
+  '--sd-dot': 'light-dark(#DDD5DA, #2C2629)',
+  '--sd-table': 'light-dark(#FFFFFF, #1D191B)',
+  '--sd-edge': 'light-dark(#D3C9CF, #453C41)',
+  '--sd-line': 'light-dark(#97898F, #7C7076)',
+  '--sd-key': 'light-dark(#9A6A00, #EDC253)',
+  '--sd-warn': 'light-dark(#96590A, #F0B55F)',
+  '--sd-warn-wash': 'light-dark(#FFF6E6, #2E2415)',
+  '--sd-code': 'light-dark(#FAF8F9, #100E0F)',
+} as CSSProperties;
 
+const NARROW_PAGE = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 640px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 6, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+
+  // ---- canvas ----
+  work: {display: 'flex', flexDirection: 'column', height: '100%'},
+  stage: {position: 'relative', flexGrow: 1, minHeight: 0, overflow: 'hidden', backgroundColor: 'var(--sd-canvas)', cursor: 'grab', touchAction: 'none', userSelect: 'none'},
+  stageBusy: {cursor: 'grabbing'},
+  dots: (size: string, position: string) => ({
+    position: 'absolute',
+    inset: 0,
+    backgroundImage: 'radial-gradient(circle, var(--sd-dot) 1px, transparent 1.2px)',
+    backgroundSize: size,
+    backgroundPosition: position,
+    pointerEvents: 'none',
+  }),
+  world: (transform: string) => ({position: 'absolute', top: 0, left: 0, width: 0, height: 0, transform, transformOrigin: '0 0'}),
+  lines: {position: 'absolute', top: 0, left: 0, width: 1, height: 1, overflow: 'visible', pointerEvents: 'none'},
+  place: (left: number, top: number, width: number) => ({position: 'absolute', left, top, width}),
+  table: {borderRadius: 10, backgroundColor: 'var(--sd-table)', boxShadow: '0 0 0 1px var(--sd-edge), 0 2px 6px rgba(0, 0, 0, 0.05)'},
+  tableOn: {boxShadow: '0 0 0 2px var(--color-accent), 0 6px 20px rgba(0, 0, 0, 0.12)', zIndex: 2},
+  tableHead: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 7,
+    width: '100%',
+    height: HEAD,
+    boxSizing: 'border-box',
+    paddingInline: 12,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    borderStartStartRadius: 10,
+    borderStartEndRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'grab',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  grow: {flexGrow: 1},
+  rowWrap: {position: 'relative'},
+  row: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 7,
+    width: '100%',
+    height: ROW,
+    boxSizing: 'border-box',
+    paddingInlineStart: 10,
+    paddingInlineEnd: 12,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, fontWeight: 600},
+  rowBad: {color: 'var(--sd-warn)'},
+  rowType: {marginInlineStart: 'auto', fontSize: 12, fontWeight: 400, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  dot: {
+    position: 'absolute',
+    insetInlineEnd: -9,
+    top: 5,
+    width: 18,
+    height: 18,
+    borderRadius: '50%',
+    cursor: 'crosshair',
+    touchAction: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: {default: 0, ':hover': 1},
+    zIndex: 3,
+  },
+  dotOn: {opacity: 1},
+  dotInk: {width: 9, height: 9, borderRadius: '50%', boxSizing: 'border-box', borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--color-accent)', backgroundColor: 'var(--sd-table)'},
+  zoom: {
+    position: 'absolute',
+    insetInlineStart: 16,
+    bottom: 16,
+    display: 'flex',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: 11,
+    backgroundColor: 'var(--sd-table)',
+    boxShadow: '0 0 0 1px var(--sd-edge)',
+    cursor: 'default',
+  },
+  zoomWord: {width: 46, textAlign: 'center', fontSize: 13, lineHeight: '18px'},
+  notice: {position: 'absolute', insetInlineEnd: 16, bottom: 16, maxWidth: 'calc(100% - 220px)', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', textAlign: 'end', pointerEvents: 'none', display: {default: 'block', [PHONE]: 'none'}},
+  dock: {display: 'flex', alignItems: 'center', gap: 8, paddingInline: 16, paddingBlock: 10, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  dockWord: {flexGrow: 1, minWidth: 0, fontSize: 14, lineHeight: '20px', color: 'var(--sd-warn)'},
+
+  // ---- panel ----
+  panel: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  editor: {flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0, overflowY: 'auto', paddingBlock: 16},
+  pad: {paddingInline: {default: 20, [PHONE]: 16}},
+  problems: {margin: 0, padding: 0, marginBlockEnd: 16, listStyle: 'none', marginInline: {default: 20, [PHONE]: 16}, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--sd-warn-wash)'},
+  problem: {display: 'flex', alignItems: 'center', gap: 10, paddingInlineStart: 14, paddingInlineEnd: 8, paddingBlock: 8},
+  fixed: {flexShrink: 0},
+  problemText: {
+    flexGrow: 1,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--sd-warn)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    textWrap: 'pretty',
+    cursor: 'pointer',
+    borderRadius: 3,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  panelTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBlockEnd: 12},
+  panelTitle: {fontSize: 18, lineHeight: '26px', letterSpacing: '-0.01em'},
+  nameRow: {display: 'flex', alignItems: 'flex-end', gap: 4, marginBlockEnd: 12},
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  field: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  fieldOpen: {backgroundColor: 'var(--color-accent-muted)'},
+  fieldHead: {
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr) auto',
+    columnGap: 10,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 36,
+    paddingInline: {default: 20, [PHONE]: 16},
+    paddingBlock: 6,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  soft: {color: 'var(--color-text-secondary)'},
+  strong: {fontWeight: 600},
+  form: {display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)', gap: 12, paddingInline: {default: 20, [PHONE]: 16}, paddingBlockStart: 4, paddingBlockEnd: 14},
+  full: {gridColumn: '1 / -1'},
+  switches: {gridColumn: '1 / -1', display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 18, rowGap: 8},
+  push: {marginInlineStart: 'auto'},
+  add: {paddingBlockStart: 8, paddingInline: {default: 10, [PHONE]: 6}, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  sql: {flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0, display: 'flex', flexDirection: 'column', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', backgroundColor: 'var(--sd-code)'},
+  sqlBar: {display: 'flex', alignItems: 'center', gap: 4, paddingInlineStart: {default: 20, [PHONE]: 16}, paddingInlineEnd: 12, paddingBlock: 8},
+  sqlTitle: {fontSize: 15, lineHeight: '20px', marginInlineEnd: 'auto'},
+  code: {flexGrow: 1, minHeight: 0, overflow: 'auto', margin: 0, paddingBlockEnd: 16, fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '20px'},
+  codeInner: {width: 'max-content', minWidth: '100%'},
+  codeLine: {display: 'block', minHeight: 20, paddingInline: {default: 20, [PHONE]: 16}, whiteSpace: 'pre'},
+  codeOn: {backgroundColor: 'var(--color-accent-muted)'},
+  keyword: {color: 'var(--color-text-accent)'},
+  hint: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+});
+
+// ============= GLYPHS =============
+
+function Mark() {
   return (
-    <svg style={styles.edgeLayer} aria-hidden>
-      <defs>
-        <marker
-          id="erd-arrow"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
-        </marker>
-      </defs>
-      <g transform={`translate(${pan.x} ${pan.y})`}>
-        {edges.map(edge => {
-          const from = tableById.get(edge.fromTable);
-          const to = tableById.get(edge.toTable);
-          if (!from || !to) {
-            return null;
-          }
-          const geometry = edgePath(
-            from,
-            edge.fromColumnId,
-            to,
-            edge.toColumnId,
-          );
-          const isMismatch = mismatchEdgeIds.has(edge.id);
-          const touchesSelection =
-            edge.fromTable === selectedTableId ||
-            edge.toTable === selectedTableId;
-          const stroke = isMismatch
-            ? 'var(--color-error)'
-            : touchesSelection
-              ? 'var(--color-accent)'
-              : 'var(--color-border-emphasized)';
-          return (
-            <g key={edge.id}>
-              <path
-                d={geometry.d}
-                fill="none"
-                stroke={stroke}
-                strokeWidth={touchesSelection || isMismatch ? 2 : 1.5}
-                strokeDasharray={isMismatch ? '6 4' : undefined}
-                markerEnd="url(#erd-arrow)"
-              />
-              <circle
-                cx={geometry.x1}
-                cy={geometry.y1}
-                r={3.5}
-                fill={stroke}
-              />
-            </g>
-          );
-        })}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="6" y="7" width="7" height="7" rx="1.800" />
+        <path d="M13 10.500h2.500a2 2 0 0 1 2 2V15M17.500 15v6M17.500 16.500 14 21M17.500 16.500 21 21" />
       </g>
     </svg>
   );
 }
 
-// ============= DDL PANEL =============
+function ColumnGlyph({column}: {column: Column}) {
+  if (column.isKey) {
+    return (
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--sd-key)" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Primary key" style={{flexShrink: 0}}>
+        <circle cx="4.500" cy="9.500" r="2.800" />
+        <path d="M6.600 7.400 12 2M9.800 4.200l1.900 1.900" />
+      </svg>
+    );
+  }
+  if (column.ref) {
+    return (
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.500" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Reference" style={{flexShrink: 0}}>
+        <path d="M2.500 3v4.500a2 2 0 0 0 2 2h7M8.800 6.500l3 3-3 3" />
+      </svg>
+    );
+  }
+  return <span style={{width: 14, flexShrink: 0}} />;
+}
 
-function DdlInspector({
-  table,
-  tables,
-  edges,
-  warnings,
-  onSelectTable,
-}: {
-  table: SchemaTable;
-  tables: SchemaTable[];
-  edges: FkEdge[];
-  warnings: SchemaWarning[];
-  onSelectTable: (tableId: string) => void;
-}) {
-  const ddl = buildDdl(table, tables, edges, warnings);
-  const pkCount = table.columns.filter(column => column.isPrimaryKey).length;
-  const outgoing = edges.filter(edge => edge.fromTable === table.id);
-  const incoming = edges.filter(edge => edge.toTable === table.id);
-  const related = [...outgoing, ...incoming];
-  const mismatchEdgeIds = new Set(
-    warnings
-      .filter(warning => warning.kind === 'fk_mismatch')
-      .map(warning => warning.id.slice('fk_mismatch:'.length)),
-  );
+// ============= LINES =============
 
-  const describeEdge = (edge: FkEdge): string => {
-    const from = findColumn(tables, edge.fromTable, edge.fromColumnId);
-    const to = findColumn(tables, edge.toTable, edge.toColumnId);
-    if (!from || !to) {
-      return edge.id;
-    }
-    return `${from.table.name}.${printedName(from.column)} → ${to.table.name}.${printedName(to.column)}`;
-  };
+interface Wire {
+  id: string;
+  d: string;
+  many: string;
+  one: string;
+  ring: [number, number] | null;
+  isOn: boolean;
+}
+
+/** A path of right angles with rounded corners. */
+function elbow(points: [number, number][]): string {
+  const radius = 9;
+  let d = `M${points[0][0]} ${points[0][1]}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const [x0, y0] = points[i - 1];
+    const [x, y] = points[i];
+    const [x1, y1] = points[i + 1];
+    const before = Math.min(radius, Math.hypot(x - x0, y - y0) / 2);
+    const after = Math.min(radius, Math.hypot(x1 - x, y1 - y) / 2);
+    d += `L${x - Math.sign(x - x0) * before} ${y - Math.sign(y - y0) * before}Q${x} ${y} ${x + Math.sign(x1 - x) * after} ${y + Math.sign(y1 - y) * after}`;
+  }
+  const last = points[points.length - 1];
+  return `${d}L${last[0]} ${last[1]}`;
+}
+
+function wiresOf(tables: Table[], width: number, selectedId: string | null): Wire[] {
+  const middle = tables.reduce((sum, table) => sum + table.x + width / 2, 0) / Math.max(1, tables.length);
+  const wires: Wire[] = [];
+  // Lines that turn in the same corridor each get their own lane.
+  const lanes = new Map<number, number>();
+  for (const table of tables) {
+    table.columns.forEach((column, index) => {
+      const target = findColumn(tables, column.ref);
+      if (!target) return;
+      const y1 = table.y + HEAD + index * ROW + ROW / 2;
+      const y2 = target.table.y + HEAD + target.index * ROW + ROW / 2;
+      const gap = 26;
+      const isLeftOf = table.x + width + 34 <= target.table.x;
+      const isRightOf = target.table.x + width + 34 <= table.x;
+      // Side of each table the line leaves from: 1 is right, -1 is left.
+      const out = isLeftOf ? 1 : isRightOf ? -1 : table.x + width / 2 < middle ? -1 : 1;
+      const into = isLeftOf || isRightOf ? -out : out;
+      const x1 = table.x + (out === 1 ? width : 0);
+      const x2 = target.table.x + (into === 1 ? width : 0);
+      const isAcross = isLeftOf || isRightOf;
+      const base = isAcross ? (x1 + x2) / 2 : out === 1 ? Math.max(x1, x2) + gap : Math.min(x1, x2) - gap;
+      const corridor = Math.round(base / 60);
+      const lane = lanes.get(corridor) ?? 0;
+      lanes.set(corridor, lane + 1);
+      const room = isAcross ? Math.max(0, Math.abs(x2 - x1) / 2 - 16) : 30;
+      const shift = isAcross ? [0, 1, -1, 2, -2][lane % 5] * 12 : out * (lane % 3) * 11;
+      const turn = base + Math.sign(shift) * Math.min(room, Math.abs(shift));
+      const points: [number, number][] = [[x1, y1], [turn, y1], [turn, y2], [x2, y2]];
+      wires.push({
+        id: column.id,
+        d: elbow(points),
+        many: `M${x1} ${y1 - 6}L${x1 + out * 11} ${y1}L${x1} ${y1 + 6}`,
+        one: column.isOptional ? `M${x2 + into * 7} ${y2 - 6}v12` : `M${x2 + into * 7} ${y2 - 6}v12M${x2 + into * 11} ${y2 - 6}v12`,
+        ring: column.isOptional ? [x2 + into * 14, y2] : null,
+        isOn: selectedId !== null && (table.id === selectedId || target.table.id === selectedId),
+      });
+    });
+  }
+  return wires.sort((a, b) => Number(a.isOn) - Number(b.isOn));
+}
+
+// ============= PANEL =============
+
+const TYPES: ColumnType[] = ['uuid', 'text', 'integer', 'numeric', 'boolean', 'date', 'timestamp'];
+const DIALECTS: {value: Dialect; label: string}[] = [
+  {value: 'postgres', label: 'Postgres'},
+  {value: 'mysql', label: 'MySQL'},
+  {value: 'sqlite', label: 'SQLite'},
+];
+const SQL_WORDS = /\b(create table|alter table|add foreign key|primary key|not null|references)\b/;
+
+function SqlView({tables, selectedId, isShown}: {tables: Table[]; selectedId: string | null; isShown: boolean}) {
+  const [dialect, setDialect] = useState<Dialect>('postgres');
+  const [copied, setCopied] = useState('');
+  const scroller = useRef<HTMLPreElement>(null);
+  const lines = sqlOf(tables, dialect);
+  const text = lines.map(line => line.text).join('\n');
+  const firstLine = lines.findIndex(line => line.tableId === selectedId);
+
+  useEffect(() => {
+    if (firstLine >= 0 && scroller.current) scroller.current.scrollTop = Math.max(0, firstLine * 20 - 8);
+  }, [firstLine, selectedId, isShown]);
 
   return (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={Table2Icon} size="sm" />
-          <Heading level={2}>{table.name}</Heading>
-        </HStack>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {table.columns.length} columns ·{' '}
-          {pkCount > 0 ? `${pkCount} in PK` : 'no PK'} · {outgoing.length} FK
-          out · {incoming.length} FK in
-        </Text>
-      </VStack>
-
-      <Divider />
-
-      <div className="erd-ddl" style={styles.panelCode}>
-        {/* isWrapped + the .erd-ddl word-break override (see PULSE_KEYFRAMES)
-            soft-wraps long DDL at spaces — no mid-token clipping and no
-            hidden horizontal overflow at the 360px panel width. Title-cased
-            "SQL" header matches the "Relationships" heading below. */}
-        <CodeBlock
-          code={ddl}
-          language="sql"
-          title="SQL"
-          hasLanguageLabel={false}
+    <section {...stylex.props(s.sql)}>
+      <div {...stylex.props(s.sqlBar)}>
+        <Heading level={3} xstyle={s.sqlTitle}>
+          SQL
+        </Heading>
+        <Selector label="Database" isLabelHidden variant="ghost" size="sm" options={DIALECTS} value={dialect} onChange={value => setDialect(value as Dialect)} />
+        <IconButton
+          label={copied === text ? 'Copied' : 'Copy SQL'}
           size="sm"
-          width="100%"
-          isWrapped
-          hasCopyButton
+          variant="ghost"
+          icon={<Icon icon={copied === text ? CheckIcon : CopyIcon} size="sm" />}
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).catch(() => undefined);
+            setCopied(text);
+          }}
         />
       </div>
+      <pre ref={scroller} tabIndex={0} aria-label="SQL for the schema" {...stylex.props(s.code)}>
+        <code {...stylex.props(s.codeInner)} style={{display: 'block'}}>
+          {lines.map((line, i) => (
+            <span key={i} {...stylex.props(s.codeLine, line.tableId !== '' && line.tableId === selectedId && s.codeOn)}>
+              {line.text.split(SQL_WORDS).map((part, n) => (
+                <span key={n} {...stylex.props(n % 2 === 1 && s.keyword)}>
+                  {part}
+                </span>
+              ))}
+            </span>
+          ))}
+        </code>
+      </pre>
+    </section>
+  );
+}
 
-      <Divider />
+interface TableEditorProps {
+  tables: Table[];
+  table: Table;
+  columnId: string | null;
+  onColumn: (id: string | null) => void;
+  onTables: (tables: Table[]) => void;
+  onAddColumn: () => void;
+  onRemoveTable: () => void;
+}
 
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          Relationships
-        </Text>
-        {related.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            No foreign keys touch this table yet.
-          </Text>
-        ) : (
-          <List density="compact" hasDividers>
-            {related.map(edge => {
-              const isOutgoing = edge.fromTable === table.id;
-              const otherTableId = isOutgoing ? edge.toTable : edge.fromTable;
-              return (
-                <ListItem
-                  key={edge.id}
-                  // Non-string label opts out of single-line truncation so
-                  // the target column ("→ addresses.id") is never ellipsized.
-                  label={<>{describeEdge(edge)}</>}
-                  // The mismatch badge rides the description line (not
-                  // endContent), so a long label wrapping can never shove
-                  // the badge around and break the rows' vertical rhythm.
-                  description={
-                    <HStack gap={2} vAlign="center">
-                      <span style={styles.panelHint}>
-                        <Text type="supporting" color="inherit">
-                          {isOutgoing ? 'outgoing' : 'incoming'}
-                        </Text>
-                      </span>
-                      {mismatchEdgeIds.has(edge.id) && (
-                        <Badge variant="error" label="type mismatch" />
-                      )}
-                    </HStack>
-                  }
-                  startContent={
-                    <span style={styles.fkIcon}>
-                      <Icon icon={LinkIcon} size="sm" color="inherit" />
+function TableEditor({tables, table, columnId, onColumn, onTables, onAddColumn, onRemoveTable}: TableEditorProps) {
+  const patch = (id: string, change: Partial<Column>) => onTables(patchColumn(tables, id, change));
+  const keys = tables.flatMap(other => (other.id === table.id ? [] : other.columns.filter(column => column.isKey).map(column => ({value: column.id, label: `${other.name}.${column.name}`}))));
+  return (
+    <>
+      <div {...stylex.props(s.nameRow, s.pad)}>
+        <TextInput label="Table name" width="100%" value={table.name} onChange={name => onTables(tables.map(other => (other.id === table.id ? {...other, name} : other)))} />
+        <IconButton label={`Delete ${table.name}`} variant="ghost" icon={<Icon icon={Trash2Icon} size="sm" color="secondary" />} onClick={onRemoveTable} />
+      </div>
+      <ul {...stylex.props(s.list)}>
+        {table.columns.map(column => {
+          const isOpen = column.id === columnId;
+          const target = findColumn(tables, column.ref);
+          return (
+            <li key={column.id} {...stylex.props(s.field, isOpen && s.fieldOpen)}>
+              <button type="button" aria-expanded={isOpen} onClick={() => onColumn(isOpen ? null : column.id)} {...stylex.props(s.fieldHead)}>
+                <ColumnGlyph column={column} />
+                <span {...stylex.props(s.clip)}>
+                  <span {...stylex.props(isOpen && s.strong)}>{column.name || 'unnamed'}</span>
+                  {target && <span {...stylex.props(s.soft)}> to {target.table.name}</span>}
+                </span>
+                <span {...stylex.props(s.soft)}>
+                  {column.type}
+                  {column.isOptional && ', optional'}
+                </span>
+              </button>
+              {isOpen && (
+                <div {...stylex.props(s.form)}>
+                  <TextInput label="Name" size="sm" value={column.name} onChange={name => patch(column.id, {name: name.toLowerCase().replace(/[^a-z0-9_]+/g, '_')})} />
+                  <Selector label="Type" size="sm" value={column.type} options={TYPES} onChange={type => patch(column.id, {type: type as ColumnType})} />
+                  <div {...stylex.props(s.full)}>
+                    <Selector
+                      label="Points to"
+                      size="sm"
+                      value={column.ref ?? 'none'}
+                      options={[{value: 'none', label: 'Nothing'}, ...keys]}
+                      onChange={value => {
+                        const next = findColumn(tables, value);
+                        patch(column.id, next ? {ref: next.column.id, type: next.column.type} : {ref: undefined});
+                      }}
+                    />
+                  </div>
+                  <div {...stylex.props(s.switches)}>
+                    <Switch label="Primary key" size="sm" value={column.isKey === true} onChange={isKey => patch(column.id, {isKey, isOptional: isKey ? false : column.isOptional})} />
+                    <Switch label="Optional" size="sm" value={column.isOptional === true} isDisabled={column.isKey === true} onChange={isOptional => patch(column.id, {isOptional})} />
+                    <span {...stylex.props(s.push)}>
+                      <IconButton
+                        label={`Delete ${column.name}`}
+                        size="sm"
+                        variant="ghost"
+                        icon={<Icon icon={Trash2Icon} size="sm" color="secondary" />}
+                        onClick={() => {
+                          onColumn(null);
+                          onTables(
+                            tables.map(other => ({
+                              ...other,
+                              columns: other.columns.filter(one => one.id !== column.id).map(one => (one.ref === column.id ? {...one, ref: undefined} : one)),
+                            })),
+                          );
+                        }}
+                      />
                     </span>
-                  }
-                  onClick={() => onSelectTable(otherTableId)}
-                />
-              );
-            })}
-          </List>
-        )}
-        <span style={styles.panelHint}>
-          <Text type="supporting" color="inherit">
-            Click a relationship to jump to the other table.
-          </Text>
-        </span>
-      </VStack>
-    </VStack>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div {...stylex.props(s.add)}>
+        <Button label="Add column" size="sm" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={onAddColumn} />
+      </div>
+    </>
   );
 }
 
 // ============= PAGE =============
 
-interface DeletedColumnSnapshot {
-  tableId: string;
-  tableName: string;
-  column: SchemaColumn;
-  index: number;
-  edges: FkEdge[];
+interface View {
+  x: number;
+  y: number;
+  zoom: number;
 }
 
-type DragState =
-  | {kind: 'card'; tableId: string; startX: number; startY: number; originX: number; originY: number}
-  | {kind: 'pan'; startX: number; startY: number; originX: number; originY: number};
+type Drag =
+  | {kind: 'pan'; startX: number; startY: number; view: View}
+  | {kind: 'table'; id: string; startX: number; startY: number; x: number; y: number; before: Table[]; hasMoved: boolean}
+  | {kind: 'link'; from: string};
 
-export default function SchemaDesignerErdTemplate() {
-  const [tables, setTables] = useState<SchemaTable[]>(INITIAL_TABLES);
-  const [edges, setEdges] = useState<FkEdge[]>(INITIAL_EDGES);
-  const [selectedTableId, setSelectedTableId] = useState('orders');
-  const [editing, setEditing] = useState<{
-    tableId: string;
-    columnId: string;
-  } | null>(null);
-  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const [lastDeleted, setLastDeleted] =
-    useState<DeletedColumnSnapshot | null>(null);
-  const [pan, setPan] = useState({x: 0, y: 0});
-  const [pulse, setPulse] = useState<{tableId: string; key: number} | null>(
-    null,
-  );
-  const [isDdlDialogOpen, setIsDdlDialogOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
+function fitView(tables: Table[], cardWidth: number, width: number, height: number): View {
+  if (tables.length === 0) return {x: width / 2, y: height / 2, zoom: 1};
+  // Lines that loop beside a table need the extra room.
+  const side = cardWidth < 200 ? 46 : 62;
+  const left = Math.min(...tables.map(table => table.x)) - side;
+  const right = Math.max(...tables.map(table => table.x + cardWidth)) + side;
+  const top = Math.min(...tables.map(table => table.y));
+  const bottom = Math.max(...tables.map(table => table.y + heightOf(table)));
+  const zoom = Math.min(1.1, Math.max(0.4, Math.min(width / (right - left), (height - 116) / (bottom - top))));
+  return {zoom, x: (width - (left + right) * zoom) / 2, y: (height - 44 - (top + bottom) * zoom) / 2};
+}
 
-  // Live pointer drags don't need re-renders per handler swap: capture the
-  // press origin in a ref, move via pointer capture on the pressed element.
-  const dragRef = useRef<DragState | null>(null);
-  const columnCounter = useRef(100); // deterministic id source for new columns
+const START_TABLES = tidy(START, false);
 
-  // Responsive contract: DDL panel docks >1100px; below that a SQL button
-  // opens the same inspector in a Dialog. <=640px the header caption hides
-  // and the warning strip becomes one horizontally scrolling row.
-  const hasDdlPanel = !useMediaQuery('(max-width: 1100px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+export default function SchemaDesignerErd() {
+  const isWide = !useMediaQuery(NARROW_PAGE.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [tables, setTables] = useState(START_TABLES);
+  const [past, setPast] = useState<Table[][]>([]);
+  const [future, setFuture] = useState<Table[][]>([]);
+  const [tableId, setTableId] = useState<string | null>('tickets');
+  const [columnId, setColumnId] = useState<string | null>(null);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [serial, setSerial] = useState(1);
+  const [view, setView] = useState<View>({x: 0, y: 0, zoom: 1});
+  const [size, setSize] = useState<{width: number; height: number} | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [linkEnd, setLinkEnd] = useState<{x: number; y: number} | null>(null);
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const hasFitted = useRef(false);
+  const attachStage = useCallback((element: HTMLDivElement | null) => setStage(element), []);
 
-  const warnings = useMemo(() => deriveWarnings(tables, edges), [tables, edges]);
+  const isTight = size !== null && size.width < 640;
+  const cardWidth = isTight ? 180 : 216;
+  const selected = tables.find(table => table.id === tableId) ?? null;
+  const problems = problemsOf(tables);
 
-  const foreignKeyColumnIds = useMemo(
-    () => new Set(edges.map(edge => edge.fromColumnId)),
-    [edges],
-  );
-
-  const selectedTable =
-    tables.find(table => table.id === selectedTableId) ?? tables[0];
-
-  // ----- selection + warning pulse -----
-
-  const selectTable = (tableId: string) => {
-    setSelectedTableId(tableId);
-    if (editing != null && editing.tableId !== tableId) {
-      setEditing(null);
-      setIsConfirmingDelete(false);
-    }
-  };
-
-  const pulseTable = (tableId: string) => {
-    setPulse(prev => ({tableId, key: (prev?.key ?? 0) + 1}));
-  };
-
-  const handleWarningClick = (warning: SchemaWarning) => {
-    selectTable(warning.tableId);
-    pulseTable(warning.tableId);
-    const table = tables.find(entry => entry.id === warning.tableId);
-    setAnnouncement(`Selected ${table?.name ?? warning.tableId}: ${warning.message}.`);
-  };
-
-  // ----- drag: cards + canvas pan -----
-
-  const startCardDrag = (
-    tableId: string,
-    event: React.PointerEvent<HTMLDivElement>,
-  ) => {
-    const table = tables.find(entry => entry.id === tableId);
-    if (!table) {
-      return;
-    }
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      kind: 'card',
-      tableId,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: table.x,
-      originY: table.y,
-    };
-    selectTable(tableId);
-  };
-
-  const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
-    // Only empty canvas pans; presses on cards are handled upstream.
-    if (event.target !== event.currentTarget) {
-      return;
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      kind: 'pan',
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: pan.x,
-      originY: pan.y,
-    };
-  };
-
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag) {
-      return;
-    }
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (drag.kind === 'pan') {
-      setPan({x: drag.originX + dx, y: drag.originY + dy});
-      return;
-    }
-    const x = clamp(drag.originX + dx, 0, CANVAS_EXTENT_X);
-    const y = clamp(drag.originY + dy, 0, CANVAS_EXTENT_Y);
-    setTables(prev =>
-      prev.map(table =>
-        table.id === drag.tableId ? {...table, x, y} : table,
-      ),
-    );
-  };
-
-  const endDrag = () => {
-    dragRef.current = null;
-  };
-
-  const nudgeTable = (tableId: string, dx: number, dy: number) => {
-    setTables(prev =>
-      prev.map(table =>
-        table.id === tableId
-          ? {
-              ...table,
-              x: clamp(table.x + dx, 0, CANVAS_EXTENT_X),
-              y: clamp(table.y + dy, 0, CANVAS_EXTENT_Y),
-            }
-          : table,
-      ),
-    );
-  };
-
-  // ----- column edits (all commit immediately; DDL re-derives) -----
-
-  const openColumnEditor = (tableId: string, columnId: string) => {
-    selectTable(tableId);
-    setEditing(prev =>
-      prev?.tableId === tableId && prev.columnId === columnId
-        ? null
-        : {tableId, columnId},
-    );
-    setIsConfirmingDelete(false);
-  };
-
-  const patchColumn = (
-    tableId: string,
-    columnId: string,
-    patch: Partial<SchemaColumn>,
-  ) => {
-    setTables(prev =>
-      prev.map(table =>
-        table.id === tableId
-          ? {
-              ...table,
-              columns: table.columns.map(column =>
-                column.id === columnId ? {...column, ...patch} : column,
-              ),
-            }
-          : table,
-      ),
-    );
-  };
-
-  const editingNameError = useMemo(() => {
-    if (editing == null) {
-      return null;
-    }
-    const found = findColumn(tables, editing.tableId, editing.columnId);
-    if (!found) {
-      return null;
-    }
-    const trimmed = found.column.name.trim();
-    if (trimmed === '') {
-      return 'Column name is required.';
-    }
-    const duplicate = found.table.columns.some(
-      column => column.id !== found.column.id && column.name.trim() === trimmed,
-    );
-    return duplicate ? `"${trimmed}" is already used in this table.` : null;
-  }, [editing, tables]);
-
-  const addColumn = (tableId: string) => {
-    const table = tables.find(entry => entry.id === tableId);
-    if (!table) {
-      return;
-    }
-    columnCounter.current += 1;
-    const column: SchemaColumn = {
-      id: `col_${columnCounter.current}`,
-      name: nextColumnName(table),
-      type: 'text',
-      isNullable: true,
-      isPrimaryKey: false,
-    };
-    setTables(prev =>
-      prev.map(entry =>
-        entry.id === tableId
-          ? {...entry, columns: [...entry.columns, column]}
-          : entry,
-      ),
-    );
-    selectTable(tableId);
-    setEditing({tableId, columnId: column.id});
-    setIsConfirmingDelete(false);
-    setAnnouncement(`Added ${column.name} to ${table.name}.`);
-  };
-
-  // Two-step destructive action: first press arms Confirm delete, second
-  // press removes the column plus any FK edges through it and offers Undo.
-  const deleteColumn = (tableId: string, columnId: string) => {
-    if (!isConfirmingDelete) {
-      setIsConfirmingDelete(true);
-      return;
-    }
-    const found = findColumn(tables, tableId, columnId);
-    if (!found) {
-      return;
-    }
-    const index = found.table.columns.findIndex(
-      column => column.id === columnId,
-    );
-    const droppedEdges = edges.filter(
-      edge => edge.fromColumnId === columnId || edge.toColumnId === columnId,
-    );
-    setTables(prev =>
-      prev.map(table =>
-        table.id === tableId
-          ? {
-              ...table,
-              columns: table.columns.filter(column => column.id !== columnId),
-            }
-          : table,
-      ),
-    );
-    setEdges(prev =>
-      prev.filter(
-        edge =>
-          edge.fromColumnId !== columnId && edge.toColumnId !== columnId,
-      ),
-    );
-    setLastDeleted({
-      tableId,
-      tableName: found.table.name,
-      column: found.column,
-      index,
-      edges: droppedEdges,
+  // The first measurement picks the starting layout and frames it.
+  useEffect(() => {
+    if (!stage) return;
+    const observer = new ResizeObserver(entries => {
+      const {width, height} = entries[0].contentRect;
+      setSize({width, height});
+      if (!hasFitted.current && width > 0) {
+        hasFitted.current = true;
+        const isSmall = width < 640;
+        const next = tidy(START, isSmall);
+        setTables(next);
+        setView(fitView(next, isSmall ? 180 : 216, width, height));
+      }
     });
-    setEditing(null);
-    setIsConfirmingDelete(false);
-    setAnnouncement(
-      `Deleted ${printedName(found.column)} from ${found.table.name}. Undo available.`,
-    );
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [stage]);
+
+  // React listens to wheel passively, and this one has to stop the page zooming.
+  useEffect(() => {
+    if (!stage) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const box = stage.getBoundingClientRect();
+      const px = event.clientX - box.left;
+      const py = event.clientY - box.top;
+      setView(now => {
+        if (!event.ctrlKey && !event.metaKey) return {...now, x: now.x - event.deltaX, y: now.y - event.deltaY};
+        const zoom = Math.min(2, Math.max(0.3, now.zoom * Math.exp(-event.deltaY * 0.004)));
+        return {zoom, x: px - ((px - now.x) * zoom) / now.zoom, y: py - ((py - now.y) * zoom) / now.zoom};
+      });
+    };
+    stage.addEventListener('wheel', onWheel, {passive: false});
+    return () => stage.removeEventListener('wheel', onWheel);
+  }, [stage]);
+
+  const commit = (next: Table[], before: Table[] = tables) => {
+    setPast(list => [...list.slice(-39), before]);
+    setFuture([]);
+    setTables(next);
+  };
+  const undo = () => {
+    if (past.length === 0) return;
+    setFuture([tables, ...future]);
+    setTables(past[past.length - 1]);
+    setPast(past.slice(0, -1));
+  };
+  const redo = () => {
+    if (future.length === 0) return;
+    setPast([...past, tables]);
+    setTables(future[0]);
+    setFuture(future.slice(1));
   };
 
-  const undoDelete = () => {
-    const snapshot = lastDeleted;
-    if (!snapshot) {
-      return;
+  const pick = (id: string | null, column: string | null = null) => {
+    setTableId(id);
+    setColumnId(column);
+  };
+  const zoomBy = (factor: number) => {
+    if (!size) return;
+    setView(now => {
+      const zoom = Math.min(2, Math.max(0.3, now.zoom * factor));
+      const cx = size.width / 2;
+      const cy = size.height / 2;
+      return {zoom, x: cx - ((cx - now.x) * zoom) / now.zoom, y: cy - ((cy - now.y) * zoom) / now.zoom};
+    });
+  };
+  const toWorld = (event: PointerEvent) => {
+    const box = stage!.getBoundingClientRect();
+    return {x: (event.clientX - box.left - view.x) / view.zoom, y: (event.clientY - box.top - view.y) / view.zoom};
+  };
+
+  const beginDrag = (event: PointerEvent, next: Drag) => {
+    if (event.button !== 0 || !stage) return;
+    event.stopPropagation();
+    stage.setPointerCapture(event.pointerId);
+    setDrag(next);
+  };
+  const moveDrag = (event: PointerEvent) => {
+    if (!drag) return;
+    if (drag.kind === 'pan') setView({...drag.view, x: drag.view.x + event.clientX - drag.startX, y: drag.view.y + event.clientY - drag.startY});
+    if (drag.kind === 'link') setLinkEnd(toWorld(event));
+    if (drag.kind === 'table') {
+      const dx = (event.clientX - drag.startX) / view.zoom;
+      const dy = (event.clientY - drag.startY) / view.zoom;
+      if (!drag.hasMoved && Math.hypot(dx, dy) < 3) return;
+      if (!drag.hasMoved) setDrag({...drag, hasMoved: true});
+      setTables(list => list.map(table => (table.id === drag.id ? {...table, x: Math.round((drag.x + dx) / 4) * 4, y: Math.round((drag.y + dy) / 4) * 4} : table)));
     }
-    setTables(prev =>
-      prev.map(table => {
-        if (table.id !== snapshot.tableId) {
-          return table;
-        }
-        const columns = [...table.columns];
-        columns.splice(
-          clamp(snapshot.index, 0, columns.length),
-          0,
-          snapshot.column,
-        );
-        return {...table, columns};
-      }),
-    );
-    setEdges(prev => [...prev, ...snapshot.edges]);
-    setLastDeleted(null);
-    setAnnouncement(
-      `Restored ${printedName(snapshot.column)} to ${snapshot.tableName}.`,
-    );
+  };
+  const endDrag = (event: PointerEvent) => {
+    if (!drag) return;
+    if (drag.kind === 'pan' && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 3) pick(null);
+    if (drag.kind === 'table' && drag.hasMoved) {
+      setPast(list => [...list.slice(-39), drag.before]);
+      setFuture([]);
+    }
+    if (drag.kind === 'link') {
+      const point = toWorld(event);
+      const over = tables.find(table => point.x >= table.x && point.x <= table.x + cardWidth && point.y >= table.y && point.y <= table.y + heightOf(table));
+      const from = findColumn(tables, drag.from);
+      const key = over?.columns.find(column => column.isKey);
+      if (over && key && from && over.id !== from.table.id) {
+        commit(patchColumn(tables, drag.from, {ref: key.id, type: key.type}));
+        pick(from.table.id, drag.from);
+      }
+      setLinkEnd(null);
+    }
+    setDrag(null);
   };
 
-  // ----- render -----
+  const addTable = () => {
+    const id = `table-${serial}`;
+    const center = size ? {x: (size.width / 2 - view.x) / view.zoom, y: (size.height / 2 - view.y) / view.zoom} : {x: 0, y: 0};
+    const names = new Set(tables.map(table => table.name));
+    let name = 'new_table';
+    for (let n = 2; names.has(name); n++) name = `new_table_${n}`;
+    commit([...tables, {id, name, x: Math.round(center.x - cardWidth / 2), y: Math.round(center.y - 50), columns: [{id: `${id}.id`, name: 'id', type: 'uuid', isKey: true}]}]);
+    setSerial(serial + 1);
+    pick(id);
+  };
+  const addColumn = () => {
+    if (!selected) return;
+    const id = `column-${serial}`;
+    const names = new Set(selected.columns.map(column => column.name));
+    let name = 'new_column';
+    for (let n = 2; names.has(name); n++) name = `new_column_${n}`;
+    commit(tables.map(table => (table.id === selected.id ? {...table, columns: [...table.columns, {id, name, type: 'text' as const}]} : table)));
+    setSerial(serial + 1);
+    setColumnId(id);
+  };
+  const removeTable = () => {
+    if (!selected) return;
+    const gone = new Set(selected.columns.map(column => column.id));
+    commit(tables.filter(table => table.id !== selected.id).map(table => ({...table, columns: table.columns.map(column => (column.ref && gone.has(column.ref) ? {...column, ref: undefined} : column))})));
+    pick(null);
+    setIsPanelOpen(false);
+  };
+  const nudgeTable = (event: KeyboardEvent, table: Table) => {
+    const step = event.shiftKey ? 40 : 8;
+    const move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[event.key];
+    if (!move) return;
+    event.preventDefault();
+    commit(tables.map(other => (other.id === table.id ? {...other, x: other.x + move[0], y: other.y + move[1]} : other)));
+  };
 
-  const isPanned = pan.x !== 0 || pan.y !== 0;
+  const wires = wiresOf(tables, cardWidth, tableId);
+  const linkFrom = drag?.kind === 'link' ? findColumn(tables, drag.from) : null;
+  const badColumns = new Set(problems.map(problem => problem.columnId));
+  const badTables = new Set(problems.map(problem => problem.tableId));
 
-  const inspector = (
-    <DdlInspector
-      table={selectedTable}
-      tables={tables}
-      edges={edges}
-      warnings={warnings}
-      onSelectTable={tableId => {
-        selectTable(tableId);
-        pulseTable(tableId);
-      }}
-    />
-  );
-
-  // <=1100px the end panel is hidden; the SQL button opens the same
-  // inspector content in a Dialog.
-  const ddlDialog = !hasDdlPanel && (
-    <Dialog
-      isOpen={isDdlDialogOpen}
-      onOpenChange={setIsDdlDialogOpen}
-      purpose="info"
-      width="min(560px, 92vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title="Generated DDL"
-          subtitle={selectedTable.name}
-          onOpenChange={setIsDdlDialogOpen}
-        />
-        {inspector}
-      </VStack>
-    </Dialog>
+  const panel = (
+    <div {...stylex.props(s.panel)}>
+      <div {...stylex.props(s.editor)}>
+        {!isWide && (
+          <div {...stylex.props(s.panelTop, s.pad)}>
+            <Heading level={2} xstyle={s.panelTitle}>
+              {selected ? 'Edit table' : 'Schema'}
+            </Heading>
+            <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setIsPanelOpen(false)} />
+          </div>
+        )}
+        {problems.length > 0 && (
+          <ul {...stylex.props(s.problems)} aria-label="Problems">
+            {problems.map(problem => (
+              <li key={problem.id} {...stylex.props(s.problem)}>
+                <button type="button" onClick={() => pick(problem.tableId, problem.columnId ?? null)} {...stylex.props(s.problemText)}>
+                  {problem.text}
+                </button>
+                {problem.fix && (
+                  <span {...stylex.props(s.fixed)}>
+                    <Button label={problem.fix.label} size="sm" variant="secondary" onClick={() => commit(problem.fix!.apply(tables))} />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {selected ? (
+          <TableEditor tables={tables} table={selected} columnId={columnId} onColumn={setColumnId} onTables={next => commit(next)} onAddColumn={addColumn} onRemoveTable={removeTable} />
+        ) : (
+          <p {...stylex.props(s.hint, s.pad)}>Pick a table to edit its columns. To point one table at another, drag the dot beside a column onto the table it belongs to.</p>
+        )}
+      </div>
+      <SqlView tables={tables} selectedId={tableId} isShown={isWide || isPanelOpen} />
+    </div>
   );
 
   return (
-    <>
-      <style>{PULSE_KEYFRAMES}</style>
-      {ddlDialog}
-      <div aria-live="polite" style={styles.visuallyHidden}>
-        {announcement}
-      </div>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <Icon icon={DatabaseIcon} size="sm" />
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Heading level={1}>Schema Designer</Heading>
-                  {/* <=640px: the caption cedes its width to the actions. */}
-                  {!isCompact && (
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {tables.length} tables · {edges.length} relationships
-                    </Text>
-                  )}
-                </HStack>
-              </StackItem>
-              <Tooltip
-                content={
-                  warnings.length > 0
-                    ? warnings.map(warning => warning.message).join(' · ')
-                    : 'No schema issues detected'
-                }>
-                <Badge
-                  variant={warnings.length > 0 ? 'error' : 'success'}
-                  label={
-                    warnings.length > 0
-                      ? `${warnings.length} ${
-                          warnings.length === 1 ? 'issue' : 'issues'
-                        }`
-                      : 'valid'
-                  }
-                />
-              </Tooltip>
-              {isPanned && (
-                <IconButton
-                  label="Reset view"
-                  tooltip="Reset view"
-                  icon={<Icon icon={CrosshairIcon} size="sm" color="inherit" />}
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setPan({x: 0, y: 0})}
-                />
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  Film festival
+                </Heading>
+              </div>
+              <IconButton label="Undo" variant="ghost" isDisabled={past.length === 0} icon={<Icon icon={UndoIcon} size="sm" />} onClick={undo} />
+              <IconButton label="Redo" variant="ghost" isDisabled={future.length === 0} icon={<Icon icon={RedoIcon} size="sm" />} onClick={redo} />
+              <IconButton
+                label="Tidy up"
+                variant="ghost"
+                icon={<Icon icon={LayoutGridIcon} size="sm" />}
+                onClick={() => {
+                  const next = tidy(tables, isTight);
+                  commit(next);
+                  if (size) setView(fitView(next, cardWidth, size.width, size.height));
+                }}
+              />
+              {isPhone ? (
+                <IconButton label="Add table" variant="primary" icon={<Icon icon={PlusIcon} size="sm" />} onClick={addTable} />
+              ) : (
+                <Button label="Add table" variant="primary" icon={<Icon icon={PlusIcon} size="sm" />} onClick={addTable} />
               )}
-              {!hasDdlPanel && (
-                <Button
-                  label="SQL"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={CodeIcon} size="sm" color="inherit" />}
-                  onClick={() => setIsDdlDialogOpen(true)}
-                />
-              )}
-            </HStack>
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <VStack gap={0} style={styles.contentFill}>
-              {/* Validation strip: chips select + pulse the offending card. */}
-              <HStack
-                gap={2}
-                vAlign="center"
-                style={
-                  isCompact ? styles.warningStripCompact : styles.warningStrip
-                }>
-                {warnings.length === 0 ? (
-                  <HStack gap={2} vAlign="center">
-                    <StatusDot variant="success" label="Schema valid" />
-                    <Text type="supporting" color="secondary">
-                      No schema issues — every FK matches and each table has
-                      a primary key.
-                    </Text>
-                  </HStack>
-                ) : (
-                  warnings.map(warning => (
-                    <Button
-                      key={warning.id}
-                      label={warning.message}
-                      variant="ghost"
-                      size="sm"
-                      icon={
-                        <span style={{color: 'var(--color-warning)', display: 'inline-flex'}}>
-                          <Icon
-                            icon={TriangleAlertIcon}
-                            size="sm"
-                            color="inherit"
-                          />
-                        </span>
-                      }
-                      onClick={() => handleWarningClick(warning)}
-                    />
-                  ))
-                )}
-                {lastDeleted != null && (
-                  <Button
-                    label={`Undo delete ${printedName(lastDeleted.column)}`}
-                    variant="secondary"
-                    size="sm"
-                    icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-                    onClick={undoDelete}
-                  />
-                )}
-              </HStack>
-              <Divider />
-              <StackItem size="fill">
-                <div
-                  style={{
-                    ...styles.canvasViewport,
-                    backgroundPosition: `${pan.x}px ${pan.y}px`,
-                  }}
-                  onPointerDown={startPan}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}>
-                  <RelationshipLines
-                    tables={tables}
-                    edges={edges}
-                    warnings={warnings}
-                    selectedTableId={selectedTableId}
-                    pan={pan}
-                  />
-                  <div
-                    style={{
-                      ...styles.cardLayer,
-                      transform: `translate(${pan.x}px, ${pan.y}px)`,
-                    }}>
-                    {tables.map(table => (
-                      <EntityCard
-                        // pulse.key in the key restarts the CSS animation.
-                        key={
-                          pulse?.tableId === table.id
-                            ? `${table.id}:${pulse.key}`
-                            : table.id
-                        }
-                        table={table}
-                        isSelected={table.id === selectedTableId}
-                        isPulsing={pulse?.tableId === table.id}
-                        foreignKeyColumnIds={foreignKeyColumnIds}
-                        editingColumnId={
-                          editing?.tableId === table.id
-                            ? editing.columnId
-                            : null
-                        }
-                        nameError={
-                          editing?.tableId === table.id
-                            ? editingNameError
-                            : null
-                        }
-                        isConfirmingDelete={
-                          editing?.tableId === table.id && isConfirmingDelete
-                        }
-                        onSelect={() => selectTable(table.id)}
-                        onDragStart={event => startCardDrag(table.id, event)}
-                        onNudge={(dx, dy) => nudgeTable(table.id, dx, dy)}
-                        onOpenColumn={columnId =>
-                          openColumnEditor(table.id, columnId)
-                        }
-                        onRename={(columnId, name) =>
-                          patchColumn(table.id, columnId, {name})
-                        }
-                        onTypeChange={(columnId, type) =>
-                          patchColumn(table.id, columnId, {type})
-                        }
-                        onNullableChange={(columnId, isNullable) =>
-                          patchColumn(table.id, columnId, {isNullable})
-                        }
-                        onPrimaryKeyChange={(columnId, isPrimaryKey) =>
-                          patchColumn(table.id, columnId, {isPrimaryKey})
-                        }
-                        onDelete={columnId =>
-                          deleteColumn(table.id, columnId)
-                        }
-                        onCloseEditor={() => {
-                          setEditing(null);
-                          setIsConfirmingDelete(false);
-                        }}
-                        onAddColumn={() => addColumn(table.id)}
-                      />
-                    ))}
+          <LayoutContent padding={0} isScrollable={false} role="main" label="Diagram">
+            <div {...stylex.props(s.work)}>
+              <div
+                ref={attachStage}
+                {...stylex.props(s.stage, drag !== null && drag.kind !== 'link' && s.stageBusy)}
+                onPointerDown={event => beginDrag(event, {kind: 'pan', startX: event.clientX, startY: event.clientY, view})}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={() => {
+                  setDrag(null);
+                  setLinkEnd(null);
+                }}>
+                <div {...stylex.props(s.dots(`${24 * view.zoom}px ${24 * view.zoom}px`, `${view.x}px ${view.y}px`))} />
+                {size && (
+                  <div {...stylex.props(s.world(`translate(${view.x}px, ${view.y}px) scale(${view.zoom})`))}>
+                    <svg {...stylex.props(s.lines)} aria-hidden="true">
+                      {wires.map(wire => (
+                        <g key={wire.id} fill="none" stroke={wire.isOn ? 'var(--color-accent)' : 'var(--sd-line)'} strokeWidth={wire.isOn ? 1.9 : 1.4} strokeLinejoin="round" strokeLinecap="round">
+                          <path d={wire.d} />
+                          <path d={wire.many} />
+                          <path d={wire.one} />
+                          {wire.ring && <circle cx={wire.ring[0]} cy={wire.ring[1]} r="4" fill="var(--sd-canvas)" />}
+                        </g>
+                      ))}
+                    </svg>
+                    {tables.map(table => {
+                      const isOn = table.id === tableId;
+                      return (
+                        <div key={table.id} role="group" aria-label={table.name} {...stylex.props(s.table, s.place(table.x, table.y, cardWidth), isOn && s.tableOn)} onPointerDown={event => event.stopPropagation()}>
+                          <button
+                            type="button"
+                            aria-pressed={isOn}
+                            onClick={() => pick(table.id)}
+                            onKeyDown={event => nudgeTable(event, table)}
+                            onPointerDown={event => {
+                              if (!isOn) pick(table.id);
+                              beginDrag(event, {kind: 'table', id: table.id, startX: event.clientX, startY: event.clientY, x: table.x, y: table.y, before: tables, hasMoved: false});
+                            }}
+                            {...stylex.props(s.tableHead)}>
+                            <span {...stylex.props(s.clip, s.grow)}>{table.name || 'unnamed'}</span>
+                            {badTables.has(table.id) && (
+                              <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Has a problem" style={{flexShrink: 0}}>
+                                <path d="M7 1.500 13 12H1z" fill="none" stroke="var(--sd-warn)" strokeWidth="1.500" strokeLinejoin="round" />
+                                <path d="M7 5.500v2.800M7 10.200v.1" stroke="var(--sd-warn)" strokeWidth="1.500" strokeLinecap="round" />
+                              </svg>
+                            )}
+                          </button>
+                          {table.columns.map(column => (
+                            <div key={column.id} {...stylex.props(s.rowWrap)}>
+                              <button type="button" onClick={() => pick(table.id, column.id)} {...stylex.props(s.row, column.id === columnId && s.rowOn)}>
+                                <ColumnGlyph column={column} />
+                                <span {...stylex.props(s.clip)}>{column.name || 'unnamed'}</span>
+                                <span {...stylex.props(s.rowType, badColumns.has(column.id) && s.rowBad)}>
+                                  {column.type}
+                                  {column.isOptional && '?'}
+                                </span>
+                              </button>
+                              {!column.isKey && (
+                                <span
+                                  title="Drag to a table to point at it"
+                                  onPointerDown={event => {
+                                    pick(table.id, column.id);
+                                    beginDrag(event, {kind: 'link', from: column.id});
+                                  }}
+                                  {...stylex.props(s.dot, column.id === columnId && s.dotOn)}>
+                                  <span {...stylex.props(s.dotInk)} />
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })}
+                    {linkFrom && linkEnd && (
+                      <svg {...stylex.props(s.lines)} style={{zIndex: 4}} aria-hidden="true">
+                        <path d={`M${linkFrom.table.x + cardWidth} ${linkFrom.table.y + HEAD + linkFrom.index * ROW + ROW / 2}L${linkEnd.x} ${linkEnd.y}`} fill="none" stroke="var(--color-accent)" strokeWidth="2" strokeDasharray="5 5" strokeLinecap="round" />
+                        <circle cx={linkEnd.x} cy={linkEnd.y} r="4.500" fill="var(--color-accent)" />
+                      </svg>
+                    )}
                   </div>
+                )}
+                <div {...stylex.props(s.zoom)} onPointerDown={event => event.stopPropagation()}>
+                  <IconButton label="Zoom out" size="sm" variant="ghost" icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => zoomBy(1 / 1.2)} />
+                  <span {...stylex.props(s.zoomWord)}>{Math.round(view.zoom * 100)}%</span>
+                  <IconButton label="Zoom in" size="sm" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => zoomBy(1.2)} />
+                  <IconButton label="Fit on screen" size="sm" variant="ghost" icon={<Icon icon={MaximizeIcon} size="sm" />} onClick={() => size && setView(fitView(tables, cardWidth, size.width, size.height))} />
                 </div>
-              </StackItem>
-            </VStack>
+              </div>
+              {!isWide && (
+                <div {...stylex.props(s.dock)}>
+                  <span {...stylex.props(s.dockWord)}>{problems.length > 0 && `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}`}</span>
+                  <Button label={selected ? `Edit ${selected.name}` : 'Show SQL'} variant="secondary" onClick={() => setIsPanelOpen(true)} />
+                </div>
+              )}
+            </div>
           </LayoutContent>
         }
         end={
-          hasDdlPanel ? (
-            <LayoutPanel width={360} label="Generated DDL">
-              {inspector}
+          isWide ? (
+            <LayoutPanel hasDivider width={392} padding={0} isScrollable={false} label="Table and SQL">
+              {panel}
             </LayoutPanel>
           ) : undefined
         }
       />
-    </>
+      {!isWide && (
+        <Drawer isOpen={isPanelOpen} onOpenChange={setIsPanelOpen} side="end" width={isPhone ? '100%' : 420} experimental={{isFullWidthOnMobile: true}} padding={0} label="Table and SQL">
+          {panel}
+        </Drawer>
+      )}
+    </div>
   );
 }

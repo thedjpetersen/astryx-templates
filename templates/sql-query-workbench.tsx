@@ -3,1693 +3,1668 @@
 'use client';
 
 /**
- * @file sql-query-workbench.tsx
- * @input Deterministic fixtures only (one retail Postgres schema — orders,
- *   users, events — with typed columns and row estimates; four canned
- *   result sets keyed to recognizable queries with per-connection elapsed
- *   times; three seeded saved queries; two fake connections)
- * @output Interactive SQL workbench: left, a sidebar with a connection
- *   Selector and an expandable schema tree (database > tables > columns
- *   with type badges) above a saved-queries rail; center, a tab strip of
- *   independent SQL editors over a dark textarea; below, a result grid
- *   with sortable headers and a per-column filter row, plus a status bar
- *   showing row count, elapsed time, and the active connection. Run
- *   matches the SQL to a fixture result set behind a brief running state
- *   with an animated elapsed-time readout (unknown tables produce a
- *   relation-does-not-exist error). Saving prompts for a name in a
- *   Dialog and adds to the saved rail; a saved query opens in a new tab;
- *   clicking a schema column inserts its name at the editor cursor;
- *   deleting a saved query confirms inline and can be undone.
- * @position Page template; emitted by `astryx template sql-query-workbench`
+ * SQL Query Workbench: write a query, run it for real, see the rows.
  *
- * Frame: Layout height="fill". LayoutHeader carries the workbench title,
- * the connection badge, and the primary Run button (plus the
- * Browser/Editor SegmentedControl in single-pane mode). LayoutPanel on
- * the start side owns the connection picker, schema tree, and saved
- * rail as one scrolling column. LayoutContent owns the editor column:
- * tab strip, dark SQL textarea, editor footer (Save + counts), the
- * result grid region, and the pinned status bar.
+ * Frame: LayoutHeader (mark, database, save, run) | LayoutPanel start 268:
+ * tables with their columns, then saved queries | LayoutContent: query tabs,
+ * an editor that grows with the query, and the result as a table, a chart or
+ * both.
+ *
+ * Queries run. A small SQL engine in this file parses the text and reads the
+ * fixture tables, so any edit gives its own answer: joins, where, group by,
+ * having, order by, limit, case, casts and the usual functions. Mistakes point
+ * at the word that caused them and suggest the closest name.
  *
  * Responsive contract:
- * - >1100px: sidebar panel is 300px; the editor column fills the rest.
- * - <=1100px: sidebar narrows to 260px; the editor column keeps fill.
- * - <=640px: single-pane mode — the start panel unmounts and a
- *   Browser/Editor SegmentedControl in the header swaps the sidebar and
- *   editor columns; inserting a schema column or pressing Run jumps to
- *   the Editor view so the change is never off-screen. The header sheds
- *   the connection badge and the title truncates. Tree rows, saved-query
- *   rows, tab buttons, filter inputs, and toolbar buttons all grow to
- *   ~40px tap targets; nothing is hover-only (sorting, filtering,
- *   expanding, and deleting are all click/tap driven with visible
- *   controls).
- * - Usable at 375px: the tab strip scrolls horizontally instead of
- *   wrapping, the result grid scrolls horizontally inside its own
- *   region (minWidth table + overflowX auto) rather than widening the
- *   page, SQL lines scroll inside the dark textarea (wrap="off"), and
- *   the status bar drops its connection segment before clipping counts.
- * - The schema/saved sidebar, the SQL textarea, and the result grid
- *   scroll independently; header, tab strip, editor footer, and status
- *   bar stay pinned.
+ * - >=1200px: table and chart side by side.
+ * - <1200px: one at a time.
+ * - <900px: tables and saved queries open in a start Drawer.
+ * - <=640px: the page scrolls as one column instead of splitting the height.
  *
- * Container policy (database IDE archetype): one dark container only —
- * the SQL textarea keeps a fixed terminal palette in either theme (it
- * reproduces a code surface, so it never uses themed Text colors). All
- * other regions (tree, saved rail, result grid, status bar) are plain
- * frame rows on the themed background; no Cards.
+ * Container policy: hairlines only; editor and results share one surface.
  *
- * Color policy: token-driven except one scheme-locked surface — the SQL
- * editor (editorWrap/editorArea) reproduces a terminal code surface and
- * keeps its fixed dark CODE palette in both themes, with
- * colorScheme: 'dark' locked in the style; text on that surface uses the
- * CODE literals (never themed tokens) so it stays readable. Everything
- * else uses var(--color-*) tokens or light-dark() pairs.
+ * Color policy: tokens plus one yellow for Run and the chart. Text that needs
+ * the hue uses a darker ochre in light mode.
  *
- * Fixture policy: fixed data only — no Date.now, no Math.random, no
- * network assets. Result rows, elapsed milliseconds (per connection),
- * row estimates, and timestamps are frozen constants; the running-state
- * readout animates in fixed steps toward the fixture's constant elapsed
- * time; saved-query and tab ids advance from seeded counters.
+ * Fixture policy: October 2026 at a bike share, made by a seeded generator.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  Stack,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ArrowUpDownIcon,
-  BookmarkIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  DatabaseIcon,
-  PlayIcon,
-  PlusIcon,
-  SaveIcon,
-  Table2Icon,
-  Trash2Icon,
-  Undo2Icon,
-  XIcon,
-} from 'lucide-react';
+import {BookmarkIcon, CheckIcon, ChevronRightIcon, CopyIcon, DatabaseIcon, PlayIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon} from 'lucide-react';
 
-// ============= CODE PALETTE =============
-// Scheme-locked surface: the SQL editor reproduces a code surface, so it
-// keeps a fixed dark palette instead of themed Text colors (dark in both
-// themes; colorScheme is locked to 'dark' on editorWrap/editorArea).
-// Text on this surface deliberately uses these literals, not tokens.
+// ============= DATA =============
 
-const CODE = {
-  bg: '#0d1117',
-  border: '#22272e',
-  base: '#c9d1d9',
-  dim: '#768390',
-  caret: '#79c0ff',
-} as const;
+type Value = string | number | boolean | null;
+type ValueType = 'number' | 'text' | 'date' | 'time' | 'boolean';
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
+interface DataTable {
+  name: string;
+  columns: {name: string; type: ValueType}[];
+  rows: Value[][];
+}
 
-// Column-type accents lean on chart tokens (light-dark aware).
-const TYPE_COLORS: Record<string, string> = {
-  bigint: 'var(--color-data-categorical-blue)',
-  numeric: 'var(--color-data-categorical-blue)',
-  text: 'var(--color-data-categorical-green)',
-  timestamptz: 'var(--color-data-categorical-purple)',
-};
+const STATIONS: [string, string, number, number][] = [
+  ['Ferry Terminal', 'Harbor', 34, 10],
+  ['Union Square', 'Center', 40, 12],
+  ['Botanic Garden', 'Hillside', 22, 6],
+  ['Mill Street', 'Center', 26, 7],
+  ['Fish Market', 'Harbor', 28, 8],
+  ['Library Steps', 'University', 30, 8],
+  ['Science Quad', 'University', 36, 9],
+  ['Lighthouse Point', 'Harbor', 18, 3],
+  ['Cedar Park', 'Hillside', 20, 4],
+  ['Stadium North', 'Center', 32, 4],
+  ['Bakery Row', 'Hillside', 16, 5],
+  ['Canal Bridge', 'University', 24, 5],
+];
+const RAIN = [0, 0, 0.12, 0.4, 0, 0, 0, 0.05, 0.71, 0.33, 0, 0, 0, 0, 0.18, 0, 0, 0.92, 1.34, 0.26, 0, 0, 0, 0.08, 0, 0, 0.55, 0.61, 0, 0, 0.04];
+const HOURLY = [1, 0, 0, 0, 0, 1, 4, 10, 15, 9, 6, 7, 9, 8, 7, 9, 13, 18, 14, 9, 6, 4, 3, 2];
+
+function two(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** Same rides every time: a small linear congruential generator. */
+function makeRides(): Value[][] {
+  let state = 20261001;
+  const next = () => {
+    state = (state * 48271) % 2147483647;
+    return state / 2147483647;
+  };
+  const pick = (weights: number[]) => {
+    let left = next() * weights.reduce((sum, weight) => sum + weight, 0);
+    for (let i = 0; i < weights.length; i++) {
+      left -= weights[i];
+      if (left <= 0) return i;
+    }
+    return weights.length - 1;
+  };
+  const popularity = STATIONS.map(station => station[3]);
+  const rows: Value[][] = [];
+  for (let day = 1; day <= 31; day++) {
+    // October 1, 2026 is a Thursday.
+    const isWeekend = [0, 6].includes((day + 3) % 7);
+    const count = Math.round((isWeekend ? 52 : 44) * (1 - Math.min(0.7, RAIN[day - 1] * 0.75)) * (0.88 + next() * 0.24));
+    const times = Array.from({length: count}, () => pick(isWeekend ? HOURLY.map((weight, hour) => (hour < 9 ? weight * 0.3 : hour < 16 ? weight * 1.7 : weight)) : HOURLY) * 60 + Math.floor(next() * 60)).sort((a, b) => a - b);
+    for (const time of times) {
+      const isMember = next() < (isWeekend ? 0.45 : 0.74);
+      const isElectric = next() < 0.38;
+      const minutes = Math.round((4 + next() * (isMember ? 13 : 30)) * (isElectric ? 0.8 : 1) * 10) / 10;
+      rows.push([rows.length + 1, `2026-10-${two(day)} ${two(Math.floor(time / 60))}:${two(time % 60)}`, minutes, pick(popularity) + 1, pick(popularity) + 1, isMember ? 'member' : 'visitor', isElectric]);
+    }
+  }
+  return rows;
+}
+
+const DATABASE: DataTable[] = [
+  {
+    name: 'rides',
+    columns: [
+      {name: 'id', type: 'number'},
+      {name: 'started_at', type: 'time'},
+      {name: 'minutes', type: 'number'},
+      {name: 'from_station', type: 'number'},
+      {name: 'to_station', type: 'number'},
+      {name: 'rider', type: 'text'},
+      {name: 'is_electric', type: 'boolean'},
+    ],
+    rows: makeRides(),
+  },
+  {
+    name: 'stations',
+    columns: [
+      {name: 'id', type: 'number'},
+      {name: 'name', type: 'text'},
+      {name: 'district', type: 'text'},
+      {name: 'docks', type: 'number'},
+    ],
+    rows: STATIONS.map(([name, district, docks], i) => [i + 1, name, district, docks]),
+  },
+  {
+    name: 'weather',
+    columns: [
+      {name: 'day', type: 'date'},
+      {name: 'high_f', type: 'number'},
+      {name: 'rain_in', type: 'number'},
+    ],
+    rows: RAIN.map((rain, i) => [`2026-10-${two(i + 1)}`, Math.round(69 - i * 0.4 - rain * 5 + ((i * 7) % 5)), rain]),
+  },
+];
+
+// ============= SQL: READING =============
+
+class SqlError extends Error {
+  /** Where in the text the problem starts, and how long it is. */
+  constructor(
+    message: string,
+    readonly at: number,
+    readonly size: number,
+  ) {
+    super(message);
+  }
+}
+
+interface Word {
+  kind: 'word' | 'number' | 'string' | 'sign' | 'end';
+  text: string;
+  at: number;
+}
+
+type Expr =
+  | {kind: 'value'; value: Value; at: number}
+  | {kind: 'column'; table: string | null; name: string; at: number; size: number}
+  | {kind: 'call'; name: string; args: Expr[]; isDistinct: boolean; isStar: boolean; at: number}
+  | {kind: 'binary'; op: string; left: Expr; right: Expr; at: number}
+  | {kind: 'not'; arg: Expr; at: number}
+  | {kind: 'negative'; arg: Expr; at: number}
+  | {kind: 'in'; arg: Expr; list: Expr[]; at: number}
+  | {kind: 'null'; arg: Expr; isNot: boolean; at: number}
+  | {kind: 'cast'; arg: Expr; to: string; at: number}
+  | {kind: 'case'; arms: {when: Expr; then: Expr}[]; otherwise: Expr | null; at: number};
+
+interface Item {
+  expr: Expr | null;
+  /** Table alias for `t.*`, or null for a plain `*`. */
+  starOf?: string | null;
+  alias: string | null;
+}
+
+interface Source {
+  table: DataTable;
+  alias: string;
+  on: Expr | null;
+  isLeft: boolean;
+}
+
+interface Statement {
+  items: Item[];
+  sources: Source[];
+  where: Expr | null;
+  groups: Expr[];
+  having: Expr | null;
+  orders: {expr: Expr; isDown: boolean}[];
+  limit: number | null;
+  isDistinct: boolean;
+}
+
+const RESERVED = new Set(['select', 'from', 'where', 'group', 'having', 'order', 'limit', 'join', 'left', 'inner', 'on', 'as', 'and', 'or', 'not', 'asc', 'desc', 'by', 'case', 'when', 'then', 'else', 'end', 'in', 'is', 'like', 'ilike', 'between', 'distinct']);
+const TOKEN = /\s+|--[^\n]*|('(?:[^']|'')*')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(::|<=|>=|<>|!=|\|\||[-+*/%(),.<>=;])/y;
+
+function readWords(sql: string): Word[] {
+  const words: Word[] = [];
+  let at = 0;
+  while (at < sql.length) {
+    TOKEN.lastIndex = at;
+    const match = TOKEN.exec(sql);
+    if (!match) throw new SqlError(sql[at] === "'" ? 'This text is missing its closing quote.' : `SQL can’t start a word with ${sql[at]}.`, at, sql[at] === "'" ? sql.length - at : 1);
+    if (match[1]) words.push({kind: 'string', text: match[1].slice(1, -1).replaceAll("''", "'"), at});
+    else if (match[2]) words.push({kind: 'number', text: match[2], at});
+    else if (match[3]) words.push({kind: 'word', text: match[3], at});
+    else if (match[4]) words.push({kind: 'sign', text: match[4], at});
+    at += match[0].length;
+  }
+  return [...words, {kind: 'end', text: '', at: sql.length}];
+}
+
+function closest(name: string, names: string[]): string | null {
+  const distance = (a: string, b: string) => {
+    let row = Array.from({length: b.length + 1}, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+      row = next;
+    }
+    return row[b.length];
+  };
+  const best = [...names].sort((a, b) => distance(name, a) - distance(name, b))[0];
+  return best && distance(name, best) <= Math.max(2, Math.floor(name.length / 3)) ? best : null;
+}
+
+const FUNCTIONS = ['count', 'sum', 'avg', 'min', 'max', 'median', 'round', 'abs', 'upper', 'lower', 'length', 'coalesce', 'date_trunc', 'hour', 'dayname'];
+const TOTALS = new Set(['count', 'sum', 'avg', 'min', 'max', 'median']);
+
+class Parser {
+  private index = 0;
+  private readonly words: Word[];
+
+  constructor(sql: string) {
+    this.words = readWords(sql);
+  }
+
+  private get now(): Word {
+    return this.words[this.index];
+  }
+  private is(text: string): boolean {
+    return (this.now.kind === 'word' || this.now.kind === 'sign') && this.now.text.toLowerCase() === text;
+  }
+  private take(text: string): boolean {
+    if (!this.is(text)) return false;
+    this.index++;
+    return true;
+  }
+  private expect(text: string, after: string): void {
+    if (!this.take(text)) this.fail(`Expected ${text} ${after}`);
+  }
+  private fail(message: string): never {
+    const {text, at, kind} = this.now;
+    throw new SqlError(kind === 'end' ? `${message}, but the query ends here.` : `${message}, not ${text}.`, at, Math.max(1, text.length));
+  }
+  private name(what: string): Word {
+    if (this.now.kind !== 'word' || RESERVED.has(this.now.text.toLowerCase())) this.fail(`Expected ${what}`);
+    return this.words[this.index++];
+  }
+
+  statement(): Statement {
+    if (!this.take('select')) this.fail('A query starts with select');
+    const isDistinct = this.take('distinct');
+    const items: Item[] = [];
+    do items.push(this.item());
+    while (this.take(','));
+    this.expect('from', 'after the columns');
+    const sources = [this.source(null, false)];
+    for (;;) {
+      const isLeft = this.take('left');
+      if (!isLeft) this.take('inner');
+      if (!this.take('join')) {
+        if (isLeft) this.fail('Expected join after left');
+        break;
+      }
+      const joined = this.source(null, isLeft);
+      this.expect('on', 'after the joined table');
+      sources.push({...joined, on: this.expr()});
+    }
+    const where = this.take('where') ? this.expr() : null;
+    const groups: Expr[] = [];
+    if (this.take('group')) {
+      this.expect('by', 'after group');
+      do groups.push(this.expr());
+      while (this.take(','));
+    }
+    const having = this.take('having') ? this.expr() : null;
+    const orders: Statement['orders'] = [];
+    if (this.take('order')) {
+      this.expect('by', 'after order');
+      do {
+        const expr = this.expr();
+        const isDown = this.take('desc');
+        if (!isDown) this.take('asc');
+        orders.push({expr, isDown});
+      } while (this.take(','));
+    }
+    let limit: number | null = null;
+    if (this.take('limit')) {
+      if (this.now.kind !== 'number') this.fail('Expected a number after limit');
+      limit = Number(this.words[this.index++].text);
+    }
+    this.take(';');
+    if (this.now.kind !== 'end') this.fail('Expected the query to end');
+    return {items, sources, where, groups, having, orders, limit, isDistinct};
+  }
+
+  private item(): Item {
+    if (this.take('*')) return {expr: null, starOf: null, alias: null};
+    const ahead = this.words[this.index + 1];
+    if (this.now.kind === 'word' && ahead.text === '.' && this.words[this.index + 2]?.text === '*') {
+      const starOf = this.now.text;
+      this.index += 3;
+      return {expr: null, starOf, alias: null};
+    }
+    const expr = this.expr();
+    if (this.take('as')) return {expr, alias: this.name('a name after as').text};
+    const isAlias = this.now.kind === 'word' && !RESERVED.has(this.now.text.toLowerCase());
+    return {expr, alias: isAlias ? this.words[this.index++].text : null};
+  }
+
+  private source(on: Expr | null, isLeft: boolean): Source {
+    const word = this.name('a table name');
+    const table = DATABASE.find(one => one.name === word.text.toLowerCase());
+    if (!table) {
+      const names = DATABASE.map(one => one.name);
+      const near = closest(word.text.toLowerCase(), names);
+      throw new SqlError(`There is no table called ${word.text}. ${near ? `Did you mean ${near}?` : `There are ${names.join(', ')}.`}`, word.at, word.text.length);
+    }
+    this.take('as');
+    const hasAlias = this.now.kind === 'word' && !RESERVED.has(this.now.text.toLowerCase());
+    return {table, alias: hasAlias ? this.words[this.index++].text.toLowerCase() : table.name, on, isLeft};
+  }
+
+  private expr(): Expr {
+    let left = this.both();
+    while (this.is('or')) {
+      const {at} = this.words[this.index++];
+      left = {kind: 'binary', op: 'or', left, right: this.both(), at};
+    }
+    return left;
+  }
+  private both(): Expr {
+    let left = this.negated();
+    while (this.is('and')) {
+      const {at} = this.words[this.index++];
+      left = {kind: 'binary', op: 'and', left, right: this.negated(), at};
+    }
+    return left;
+  }
+  private negated(): Expr {
+    const {at} = this.now;
+    return this.take('not') ? {kind: 'not', arg: this.negated(), at} : this.compared();
+  }
+  private compared(): Expr {
+    const left = this.added();
+    const {at, text} = this.now;
+    if (['=', '<', '>', '<=', '>=', '<>', '!='].includes(text) && this.now.kind === 'sign') {
+      this.index++;
+      return {kind: 'binary', op: text === '!=' ? '<>' : text, left, right: this.added(), at};
+    }
+    if (this.take('is')) {
+      const isNot = this.take('not');
+      this.expect('null', 'after is');
+      return {kind: 'null', arg: left, isNot, at};
+    }
+    const isNot = this.take('not');
+    const wrap = (expr: Expr): Expr => (isNot ? {kind: 'not', arg: expr, at} : expr);
+    if (this.is('like') || this.is('ilike')) {
+      const op = this.words[this.index++].text.toLowerCase();
+      return wrap({kind: 'binary', op, left, right: this.added(), at});
+    }
+    if (this.take('between')) {
+      const low = this.added();
+      this.expect('and', 'between the two ends');
+      const high = this.added();
+      return wrap({kind: 'binary', op: 'and', at, left: {kind: 'binary', op: '>=', left, right: low, at}, right: {kind: 'binary', op: '<=', left, right: high, at}});
+    }
+    if (this.take('in')) {
+      this.expect('(', 'after in');
+      const list: Expr[] = [];
+      do list.push(this.expr());
+      while (this.take(','));
+      this.expect(')', 'after the list');
+      return wrap({kind: 'in', arg: left, list, at});
+    }
+    if (isNot) this.fail('Expected in, like or between after not');
+    return left;
+  }
+  private added(): Expr {
+    let left = this.multiplied();
+    while (this.is('+') || this.is('-') || this.is('||')) {
+      const {at, text} = this.words[this.index++];
+      left = {kind: 'binary', op: text, left, right: this.multiplied(), at};
+    }
+    return left;
+  }
+  private multiplied(): Expr {
+    let left = this.single();
+    while (this.is('*') || this.is('/') || this.is('%')) {
+      const {at, text} = this.words[this.index++];
+      left = {kind: 'binary', op: text, left, right: this.single(), at};
+    }
+    return left;
+  }
+  private single(): Expr {
+    const {at} = this.now;
+    if (this.take('-')) return {kind: 'negative', arg: this.single(), at};
+    let expr = this.primary();
+    while (this.take('::')) expr = {kind: 'cast', arg: expr, to: this.name('a type after ::').text.toLowerCase(), at};
+    return expr;
+  }
+  private primary(): Expr {
+    const word = this.now;
+    const {at} = word;
+    if (word.kind === 'number' || word.kind === 'string') {
+      this.index++;
+      return {kind: 'value', value: word.kind === 'number' ? Number(word.text) : word.text, at};
+    }
+    if (this.take('(')) {
+      const inner = this.expr();
+      this.expect(')', 'to close the bracket');
+      return inner;
+    }
+    if (this.take('case')) {
+      const arms: {when: Expr; then: Expr}[] = [];
+      while (this.take('when')) {
+        const when = this.expr();
+        this.expect('then', 'after when');
+        arms.push({when, then: this.expr()});
+      }
+      if (arms.length === 0) this.fail('Expected when after case');
+      const otherwise = this.take('else') ? this.expr() : null;
+      this.expect('end', 'to finish the case');
+      return {kind: 'case', arms, otherwise, at};
+    }
+    const first = this.name('a column or value');
+    const lower = first.text.toLowerCase();
+    if (lower === 'null' || lower === 'true' || lower === 'false') return {kind: 'value', value: lower === 'null' ? null : lower === 'true', at};
+    if (this.take('(')) {
+      if (!FUNCTIONS.includes(lower)) {
+        const near = closest(lower, FUNCTIONS);
+        throw new SqlError(`There is no function called ${first.text}.${near ? ` Did you mean ${near}?` : ''}`, at, first.text.length);
+      }
+      const isStar = this.take('*');
+      const isDistinct = this.take('distinct');
+      const args: Expr[] = [];
+      if (!isStar && !this.is(')')) {
+        do args.push(this.expr());
+        while (this.take(','));
+      }
+      this.expect(')', `to close ${lower}`);
+      if (args.length === 0 && !isStar) throw new SqlError(`${lower} needs something inside its brackets.`, at, first.text.length);
+      return {kind: 'call', name: lower, args, isDistinct, isStar, at};
+    }
+    if (this.take('.')) {
+      const second = this.name('a column name after the dot');
+      return {kind: 'column', table: lower, name: second.text.toLowerCase(), at, size: second.at + second.text.length - at};
+    }
+    return {kind: 'column', table: null, name: lower, at, size: first.text.length};
+  }
+}
+
+// ============= SQL: RUNNING =============
+
+/** One joined row: a slice per source, or null where a left join found nothing. */
+type Joined = (Value[] | null)[];
+
+interface ResultColumn {
+  name: string;
+  type: ValueType;
+  /** Decimal places that every number in the column shows. */
+  digits: number;
+}
+
+interface Result {
+  columns: ResultColumn[];
+  rows: Value[][];
+  /** Rows read from the tables. */
+  read: number;
+}
+
+function same(a: Expr, b: Expr): boolean {
+  const strip = (expr: Expr) => JSON.stringify(expr, (key, value: unknown) => (key === 'at' || key === 'size' ? undefined : value));
+  return strip(a) === strip(b);
+}
+
+function childrenOf(expr: Expr): Expr[] {
+  if (expr.kind === 'call') return expr.args;
+  if (expr.kind === 'binary') return [expr.left, expr.right];
+  if (expr.kind === 'in') return [expr.arg, ...expr.list];
+  if (expr.kind === 'case') return [...expr.arms.flatMap(arm => [arm.when, arm.then]), ...(expr.otherwise ? [expr.otherwise] : [])];
+  if (expr.kind === 'value' || expr.kind === 'column') return [];
+  return [expr.arg];
+}
+
+function hasTotal(expr: Expr): boolean {
+  return (expr.kind === 'call' && TOTALS.has(expr.name)) || childrenOf(expr).some(hasTotal);
+}
+
+function compare(a: Value, b: Value): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+}
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function utcOf(text: string): Date {
+  const [year, month, day] = text.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function truncate(unit: string, text: string, at: number): string {
+  if (unit === 'hour') return `${text.slice(0, 13)}:00`;
+  if (unit === 'day') return text.slice(0, 10);
+  if (unit === 'month') return `${text.slice(0, 7)}-01`;
+  if (unit === 'week') {
+    const date = utcOf(text);
+    date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+    return date.toISOString().slice(0, 10);
+  }
+  throw new SqlError(`date_trunc takes 'hour', 'day', 'week' or 'month'.`, at, 10);
+}
+
+class Runner {
+  constructor(private readonly sources: Source[]) {}
+
+  /** Finds which source and position a column name means. */
+  locate(expr: Extract<Expr, {kind: 'column'}>): [number, number] {
+    const found: [number, number][] = [];
+    this.sources.forEach((source, i) => {
+      if (expr.table !== null && source.alias !== expr.table) return;
+      const position = source.table.columns.findIndex(column => column.name === expr.name);
+      if (position >= 0) found.push([i, position]);
+    });
+    if (found.length === 1) return found[0];
+    if (found.length > 1) throw new SqlError(`${expr.name} is in more than one table. Write ${this.sources[found[0][0]].alias}.${expr.name} or ${this.sources[found[1][0]].alias}.${expr.name}.`, expr.at, expr.size);
+    if (expr.table !== null && !this.sources.some(source => source.alias === expr.table)) {
+      throw new SqlError(`The query has no table called ${expr.table}. It has ${this.sources.map(source => source.alias).join(' and ')}.`, expr.at, expr.table.length);
+    }
+    const names = this.sources.filter(source => expr.table === null || source.alias === expr.table).flatMap(source => source.table.columns.map(column => column.name));
+    const near = closest(expr.name, names);
+    throw new SqlError(`There is no column called ${expr.name}.${near ? ` Did you mean ${near}?` : ''}`, expr.at, expr.size);
+  }
+
+  /** Walks an expression once so mistakes show up even when there are no rows. */
+  check(expr: Expr): void {
+    if (expr.kind === 'column') this.locate(expr);
+    childrenOf(expr).forEach(child => this.check(child));
+  }
+
+  value(expr: Expr, group: Joined[]): Value {
+    switch (expr.kind) {
+      case 'value':
+        return expr.value;
+      case 'column': {
+        const [source, position] = this.locate(expr);
+        return group[0]?.[source]?.[position] ?? null;
+      }
+      case 'negative': {
+        const value = this.value(expr.arg, group);
+        return value === null ? null : -Number(value);
+      }
+      case 'not': {
+        const value = this.value(expr.arg, group);
+        return value === null ? null : !value;
+      }
+      case 'null':
+        return (this.value(expr.arg, group) === null) !== expr.isNot;
+      case 'in': {
+        const value = this.value(expr.arg, group);
+        return value === null ? null : expr.list.some(item => compare(this.value(item, group), value) === 0);
+      }
+      case 'case': {
+        const arm = expr.arms.find(one => this.value(one.when, group) === true);
+        return arm ? this.value(arm.then, group) : expr.otherwise ? this.value(expr.otherwise, group) : null;
+      }
+      case 'cast': {
+        const value = this.value(expr.arg, group);
+        if (value === null) return null;
+        if (expr.to === 'date') return String(value).slice(0, 10);
+        if (expr.to === 'text' || expr.to === 'varchar') return String(value);
+        if (expr.to === 'int' || expr.to === 'integer') return Math.round(Number(value));
+        if (expr.to === 'numeric' || expr.to === 'float' || expr.to === 'double') return Number(value);
+        throw new SqlError(`Can’t turn a value into ${expr.to}. Try date, text, int or numeric.`, expr.at, 1);
+      }
+      case 'binary':
+        return this.binary(expr, group);
+      case 'call':
+        return TOTALS.has(expr.name) ? this.total(expr, group) : this.call(expr, group);
+    }
+  }
+
+  private binary(expr: Extract<Expr, {kind: 'binary'}>, group: Joined[]): Value {
+    const left = this.value(expr.left, group);
+    if (expr.op === 'and') return left === false ? false : this.value(expr.right, group);
+    if (expr.op === 'or') return left === true ? true : this.value(expr.right, group);
+    const right = this.value(expr.right, group);
+    if (left === null || right === null) return null;
+    if (expr.op === '||') return `${left}${right}`;
+    if (expr.op === 'like' || expr.op === 'ilike') {
+      const pattern = String(right).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('%', '.*').replaceAll('_', '.');
+      return new RegExp(`^${pattern}$`, expr.op === 'ilike' ? 'i' : '').test(String(left));
+    }
+    const order = compare(left, right);
+    if (expr.op === '=') return order === 0;
+    if (expr.op === '<>') return order !== 0;
+    if (expr.op === '<') return order < 0;
+    if (expr.op === '>') return order > 0;
+    if (expr.op === '<=') return order <= 0;
+    if (expr.op === '>=') return order >= 0;
+    const a = Number(left);
+    const b = Number(right);
+    if (Number.isNaN(a) || Number.isNaN(b)) throw new SqlError(`${expr.op} needs numbers on both sides.`, expr.at, 1);
+    if (expr.op === '+') return a + b;
+    if (expr.op === '-') return a - b;
+    if (expr.op === '*') return a * b;
+    if (b === 0) return null;
+    return expr.op === '/' ? a / b : a % b;
+  }
+
+  private call(expr: Extract<Expr, {kind: 'call'}>, group: Joined[]): Value {
+    const args = expr.args.map(arg => this.value(arg, group));
+    if (expr.name === 'coalesce') return args.find(arg => arg !== null) ?? null;
+    if (args[0] === null || args[0] === undefined) return null;
+    const text = String(args[0]);
+    if (expr.name === 'round') {
+      const scale = 10 ** Number(args[1] ?? 0);
+      return Math.round(Number(args[0]) * scale) / scale;
+    }
+    if (expr.name === 'abs') return Math.abs(Number(args[0]));
+    if (expr.name === 'upper') return text.toUpperCase();
+    if (expr.name === 'lower') return text.toLowerCase();
+    if (expr.name === 'length') return text.length;
+    if (expr.name === 'hour') return Number(text.slice(11, 13));
+    if (expr.name === 'dayname') return DAY_NAMES[utcOf(text).getUTCDay()];
+    return args[1] === null || args[1] === undefined ? null : truncate(text, String(args[1]), expr.at);
+  }
+
+  private total(expr: Extract<Expr, {kind: 'call'}>, group: Joined[]): Value {
+    if (expr.isStar) return group.length;
+    if (hasTotal(expr.args[0])) throw new SqlError(`${expr.name} can’t hold another total.`, expr.at, expr.name.length);
+    let values = group.map(row => this.value(expr.args[0], [row])).filter(value => value !== null);
+    if (expr.isDistinct) values = [...new Set(values)];
+    if (expr.name === 'count') return values.length;
+    if (values.length === 0) return null;
+    if (expr.name === 'min' || expr.name === 'max') return values.reduce((best, value) => (compare(value, best) < 0 === (expr.name === 'min') ? value : best));
+    const numbers = values.map(Number);
+    if (numbers.some(Number.isNaN)) throw new SqlError(`${expr.name} needs numbers.`, expr.at, expr.name.length);
+    if (expr.name === 'median') {
+      const sorted = numbers.sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+    const sum = numbers.reduce((left, right) => left + right, 0);
+    return expr.name === 'sum' ? Math.round(sum * 1e6) / 1e6 : sum / numbers.length;
+  }
+}
+
+function typeOf(values: Value[]): ValueType {
+  const known = values.filter(value => value !== null);
+  if (known.length > 0 && known.every(value => typeof value === 'number')) return 'number';
+  if (known.length > 0 && known.every(value => typeof value === 'boolean')) return 'boolean';
+  if (known.length > 0 && known.every(value => /^\d{4}-\d\d-\d\d$/.test(String(value)))) return 'date';
+  if (known.length > 0 && known.every(value => /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(String(value)))) return 'time';
+  return 'text';
+}
+
+function runSql(sql: string): Result {
+  const query = new Parser(sql).statement();
+  const runner = new Runner(query.sources);
+
+  // Write every star out as columns.
+  const items = query.items.flatMap((item): {expr: Expr; name: string}[] => {
+    if (item.expr === null) {
+      const from = query.sources.filter(source => item.starOf == null || source.alias === item.starOf.toLowerCase());
+      if (from.length === 0) throw new SqlError(`The query has no table called ${item.starOf}.`, 0, 1);
+      return from.flatMap(source => source.table.columns.map(column => ({expr: {kind: 'column' as const, table: source.alias, name: column.name, at: 0, size: 1}, name: column.name})));
+    }
+    const {expr} = item;
+    return [{expr, name: item.alias ?? (expr.kind === 'column' || expr.kind === 'call' ? expr.name : 'value')}];
+  });
+  items.forEach(item => runner.check(item.expr));
+
+  // `group by 1` and `order by total` can mean something in the select list.
+  const resolve = (expr: Expr): Expr => {
+    if (expr.kind === 'value' && typeof expr.value === 'number') {
+      const item = items[expr.value - 1];
+      if (!item) throw new SqlError(`There is no column number ${expr.value}. The query returns ${items.length}.`, expr.at, String(expr.value).length);
+      return item.expr;
+    }
+    if (expr.kind === 'column' && expr.table === null) {
+      const named = items.find(item => item.name.toLowerCase() === expr.name);
+      if (named) return named.expr;
+    }
+    runner.check(expr);
+    return expr;
+  };
+  const groups = query.groups.map(resolve);
+  const orders = query.orders.map(order => ({...order, expr: resolve(order.expr)}));
+  if (query.where) {
+    runner.check(query.where);
+    if (hasTotal(query.where)) throw new SqlError('where runs before totals exist. Use having for this.', query.where.at, 1);
+  }
+  if (query.having) runner.check(query.having);
+
+  const isGrouped = groups.length > 0 || query.having !== null || items.some(item => hasTotal(item.expr));
+  if (isGrouped) {
+    const settle = (expr: Expr): void => {
+      if (groups.some(group => same(group, expr)) || (expr.kind === 'call' && TOTALS.has(expr.name))) return;
+      if (expr.kind === 'column') throw new SqlError(`Add ${expr.name} to group by, or wrap it in a total like max(${expr.name}).`, expr.at, expr.size);
+      childrenOf(expr).forEach(settle);
+    };
+    items.forEach(item => settle(item.expr));
+    orders.forEach(order => settle(order.expr));
+  }
+
+  let joined: Joined[] = query.sources[0].table.rows.map(row => [row]);
+  let read = joined.length;
+  for (const source of query.sources.slice(1)) {
+    runner.check(source.on!);
+    read += source.table.rows.length;
+    if (joined.length * source.table.rows.length > 600000) throw new SqlError('This join would compare too many rows. Filter one side first.', source.on!.at, 1);
+    joined = joined.flatMap(row => {
+      const matches = source.table.rows.map((other): Joined => [...row, other]).filter(pair => runner.value(source.on!, [pair]) === true);
+      return matches.length === 0 && source.isLeft ? [[...row, null]] : matches;
+    });
+  }
+  const kept = query.where ? joined.filter(row => runner.value(query.where!, [row]) === true) : joined;
+
+  let sets: Joined[][];
+  if (!isGrouped) sets = kept.map(row => [row]);
+  else if (groups.length === 0) sets = [kept];
+  else {
+    const byKey = new Map<string, Joined[]>();
+    for (const row of kept) {
+      const key = JSON.stringify(groups.map(group => runner.value(group, [row])));
+      const set = byKey.get(key);
+      if (set) set.push(row);
+      else byKey.set(key, [row]);
+    }
+    sets = [...byKey.values()];
+  }
+  if (query.having) sets = sets.filter(set => runner.value(query.having!, set) === true);
+
+  let output = sets.map(set => ({row: items.map(item => runner.value(item.expr, set)), keys: orders.map(order => runner.value(order.expr, set))}));
+  if (query.isDistinct) {
+    const seen = new Set<string>();
+    output = output.filter(({row}) => {
+      const key = JSON.stringify(row);
+      return seen.has(key) ? false : Boolean(seen.add(key));
+    });
+  }
+  output.sort((a, b) => {
+    for (let i = 0; i < orders.length; i++) {
+      const order = compare(a.keys[i], b.keys[i]);
+      if (order !== 0) return a.keys[i] === null || b.keys[i] === null ? order : orders[i].isDown ? -order : order;
+    }
+    return 0;
+  });
+  const rows = output.slice(0, query.limit ?? undefined).map(({row}) => row);
+  const columns = items.map((item, i) => {
+    const values = rows.map(row => row[i]);
+    return {name: item.name, type: typeOf(values), digits: Math.max(0, ...values.map(value => (typeof value === 'number' ? (String(Math.round(value * 1e4) / 1e4).split('.')[1] ?? '').length : 0)))};
+  });
+  return {columns, rows, read};
+}
+
+// ============= QUERIES =============
+
+interface Saved {
+  id: string;
+  name: string;
+  sql: string;
+}
+
+const STARTERS: Saved[] = [
+  {
+    id: 'busiest',
+    name: 'Busiest stations',
+    sql: `-- Where October's rides started
+select s.name as station,
+       count(*) as rides,
+       round(avg(r.minutes), 1) as avg_minutes
+from rides r
+join stations s on s.id = r.from_station
+group by s.name
+order by rides desc`,
+  },
+  {
+    id: 'rain',
+    name: 'Rides and rain by day',
+    sql: `select w.day,
+       count(*) as rides,
+       w.rain_in
+from weather w
+join rides r on r.started_at::date = w.day
+group by w.day, w.rain_in
+order by w.day`,
+  },
+  {
+    id: 'hours',
+    name: 'Rides by hour',
+    sql: `select hour(started_at) as hour,
+       count(*) as rides
+from rides
+where rider = 'member'
+group by hour
+order by hour`,
+  },
+  {
+    id: 'district',
+    name: 'Electric share by district',
+    sql: `select s.district,
+       count(*) as rides,
+       round(100 * avg(case when r.is_electric then 1 else 0 end), 1)
+         as electric_pct
+from rides r
+join stations s on s.id = r.from_station
+group by s.district
+order by electric_pct desc`,
+  },
+  {
+    id: 'long',
+    name: 'Longest visitor rides',
+    sql: `select started_at, minutes, from_station, to_station
+from rides
+where rider = 'visitor'
+  and minutes > 30
+order by minutes desc
+limit 50`,
+  },
+];
+
+interface Outcome {
+  sql: string;
+  result: Result | null;
+  error: {message: string; at: number; size: number} | null;
+}
+
+function runQuery(sql: string): Outcome {
+  try {
+    return {sql, result: runSql(sql), error: null};
+  } catch (error) {
+    if (!(error instanceof SqlError)) throw error;
+    return {sql, result: null, error: {message: error.message, at: error.at, size: error.size}};
+  }
+}
+
+interface QueryTab {
+  id: string;
+  name: string;
+  sql: string;
+  outcome: Outcome | null;
+}
+
+function tabFrom(saved: Saved): QueryTab {
+  return {id: saved.id, name: saved.name, sql: saved.sql, outcome: runQuery(saved.sql)};
+}
+
+// ============= WORDS =============
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function shortDay(text: string): string {
+  return `${MONTHS[Number(text.slice(5, 7)) - 1]} ${Number(text.slice(8, 10))}`;
+}
+
+function showValue(value: Value, column: ResultColumn): string {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value !== 'number') return value;
+  if (column.name.endsWith('id') || column.name === 'hour') return String(value);
+  return value.toLocaleString('en-US', {minimumFractionDigits: column.digits, maximumFractionDigits: column.digits});
+}
+
+type Paint = 'keyword' | 'function' | 'string' | 'number' | 'comment' | null;
+const PAINTABLE = /(--[^\n]*)|('(?:[^']|'')*'?)|([A-Za-z_][A-Za-z0-9_]*)|(\d+(?:\.\d+)?)|(\s+|.)/gy;
+
+function paint(sql: string): {text: string; paint: Paint}[] {
+  return [...sql.matchAll(PAINTABLE)].map(match => {
+    const text = match[0];
+    const lower = text.toLowerCase();
+    if (match[1]) return {text, paint: 'comment'};
+    if (match[2]) return {text, paint: 'string'};
+    if (match[3]) return {text, paint: RESERVED.has(lower) ? 'keyword' : FUNCTIONS.includes(lower) && /^\s*\(/.test(sql.slice(match.index + text.length)) ? 'function' : null};
+    return {text, paint: match[4] ? 'number' : null};
+  });
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  column: {height: '100%', minHeight: 0},
-  columnFill: {flex: 1, minHeight: 0},
-  // ---- Sidebar (connection + schema tree + saved rail) ----
-  sidebar: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    paddingBlock: 'var(--spacing-3)',
-  },
-  sidebarSection: {paddingInline: 'var(--spacing-3)'},
-  sidebarLabelRow: {
-    alignItems: 'center',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  // Tree rows are real buttons: full-width, left-aligned, no hover-only
-  // affordances. minHeight comes from the compact/touch variants below.
-  treeRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
+const PALETTE = {
+  '--color-accent': 'light-dark(#7D5C00, #FFD447)',
+  '--color-text-accent': 'light-dark(#7D5C00, #FFD447)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #241B00)',
+  '--color-accent-muted': 'light-dark(rgba(196, 148, 0, 0.13), rgba(255, 212, 71, 0.12))',
+  '--color-background-body': 'light-dark(#FFFFFF, #141311)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #141311)',
+  '--color-text-secondary': 'light-dark(#635E54, #ABA69B)',
+  '--wb-yellow': '#FFD01F',
+  '--wb-on-yellow': '#221A00',
+  '--wb-rail': 'light-dark(#FAF9F6, #100F0D)',
+  '--wb-bar': 'light-dark(#E8B400, #E6BC2E)',
+  '--wb-bar-soft': 'light-dark(#F6E2A0, #5E4D17)',
+  '--wb-keyword': 'light-dark(#8B5A00, #FFCB45)',
+  '--wb-function': 'light-dark(#1D5FA8, #8EC2FF)',
+  '--wb-string': 'light-dark(#1C7447, #82D6A5)',
+  '--wb-number': 'light-dark(#A2391F, #FFA98F)',
+  '--wb-comment': 'light-dark(#7A756B, #8D887E)',
+  '--wb-bad': 'light-dark(#C22A2A, #FF928C)',
+  '--wb-bad-wash': 'light-dark(#FFF0EF, #331B1A)',
+} as CSSProperties;
+
+/** Run is the one solid yellow control, in both modes. */
+const YELLOW = {'--color-accent': 'var(--wb-yellow)', '--color-on-accent': 'var(--wb-on-yellow)'} as CSSProperties;
+
+const ONE_VIEW = '@media (max-width: 1199px)';
+const NO_RAIL = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 640px)';
+const LINE = 22;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    borderRadius: 6,
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 2,
-    minHeight: 32,
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  treeRowTouch: {minHeight: 40},
-  treeDbRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 4,
-  },
-  treeIndentTable: {paddingLeft: 'var(--spacing-4)'},
-  treeIndentColumn: {paddingLeft: 'var(--spacing-8)'},
-  treeGrow: {flex: 1, minWidth: 0},
-  // Column-type badge: tiny bordered mono chip tinted per type family.
-  typeBadge: {
-    flex: 'none',
-    fontFamily: MONO_FONT,
-    fontSize: 10,
-    lineHeight: '16px',
-    border: '1px solid var(--color-border)',
-    borderRadius: 4,
-    paddingInline: 4,
-    whiteSpace: 'nowrap',
-  },
-  columnName: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-  },
-  // Saved-query rows: button + delete affordance side by side.
-  savedRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    paddingInline: 'var(--spacing-1)',
-  },
-  savedOpen: {
+  header: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+
+  // ---- rail ----
+  rail: {paddingBlock: 14},
+  railTitle: {fontSize: 13, lineHeight: '18px', fontWeight: 400, color: 'var(--color-text-secondary)', paddingInline: 20, paddingBlockEnd: 4},
+  railGap: {paddingBlockStart: 22},
+  list: {margin: 0, padding: 0, paddingInline: 8, listStyle: 'none'},
+  item: {
     display: 'flex',
     alignItems: 'center',
     gap: 8,
-    flex: 1,
-    minWidth: 0,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    borderRadius: 6,
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 4,
-    minHeight: 32,
-  },
-  savedOpenTouch: {minHeight: 40},
-  savedMeta: {flex: 1, minWidth: 0},
-  undoRow: {
-    alignItems: 'center',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  // ---- Tab strip ----
-  tabStrip: {
-    display: 'flex',
-    alignItems: 'stretch',
-    overflowX: 'auto',
-    paddingInline: 'var(--spacing-2)',
-    gap: 2,
-  },
-  tab: {
-    display: 'flex',
-    alignItems: 'center',
-    flex: 'none',
-    borderBottom: '2px solid transparent',
-  },
-  tabActive: {
-    borderBottomColor: 'var(--color-accent)',
-  },
-  tabSelect: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    paddingInline: 'var(--spacing-2)',
-    minHeight: 36,
-    whiteSpace: 'nowrap',
-  },
-  tabSelectTouch: {minHeight: 44},
-  tabStripActions: {
-    display: 'flex',
-    alignItems: 'center',
-    flex: 'none',
-    paddingInline: 'var(--spacing-1)',
-  },
-  // ---- SQL editor ----
-  // Scheme-locked dark code surface (see Color policy in the header).
-  editorWrap: {
-    flex: 'none',
-    display: 'flex',
-    backgroundColor: CODE.bg,
-    colorScheme: 'dark',
-  },
-  editorArea: {
-    colorScheme: 'dark',
-    flex: 1,
     width: '100%',
-    border: 'none',
-    resize: 'none',
-    backgroundColor: CODE.bg,
-    color: CODE.base,
-    caretColor: CODE.caret,
-    fontFamily: MONO_FONT,
-    fontSize: 12.5,
-    lineHeight: 1.7,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    whiteSpace: 'pre',
-    overflow: 'auto',
-  },
-  editorFooter: {
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  // ---- Results ----
-  resultsHeader: {
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  resultsBody: {
-    minHeight: 0,
-    overflow: 'auto',
-  },
-  resultsTable: {minWidth: 560},
-  // Sort headers are real buttons with a visible direction glyph.
-  sortButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    padding: 0,
-    font: 'inherit',
-    color: 'inherit',
-    minHeight: 28,
-  },
-  sortButtonTouch: {minHeight: 40},
-  filterInput: {
-    width: '100%',
-    minWidth: 88,
     boxSizing: 'border-box',
-    height: 30,
-    border: '1px solid var(--color-border)',
-    borderRadius: 6,
-    background: 'var(--color-bg, transparent)',
+    minHeight: 32,
+    paddingInline: 12,
+    paddingBlock: 5,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
     color: 'inherit',
-    fontFamily: MONO_FONT,
-    fontSize: 11.5,
-    paddingInline: 6,
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  filterInputTouch: {height: 40},
-  numericCell: {
-    textAlign: 'end',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  monoCell: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    whiteSpace: 'nowrap',
-  },
-  // Query-error block: bordered row with an error accent, no Card.
-  errorBlock: {
-    margin: 'var(--spacing-4)',
-    border: '1px solid var(--color-border)',
-    borderLeft:
-      '3px solid var(--color-icon-error, light-dark(#d1242f, #f85149))',
-    borderRadius: 6,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    fontFamily: MONO_FONT,
-    fontSize: 12.5,
-    color: 'var(--color-icon-error, light-dark(#d1242f, #f85149))',
-  },
-  runningBlock: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-8) var(--spacing-4)',
-    textAlign: 'center',
-  },
-  idleBlock: {
-    padding: 'var(--spacing-6) var(--spacing-4)',
-  },
-  emptyFill: {
+  itemOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, fontWeight: 600},
+  field: {minHeight: 28, paddingInlineStart: 34, paddingBlock: 3},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  strong: {fontWeight: 600},
+  soft: {color: 'var(--color-text-secondary)', fontWeight: 400},
+  end: {marginInlineStart: 'auto', fontSize: 13, whiteSpace: 'nowrap'},
+  chevron: {display: 'inline-flex', transitionProperty: 'transform', transitionDuration: '0.15s'},
+  chevronOpen: {transform: 'rotate(90deg)'},
+  savedRow: {position: 'relative', display: 'flex', alignItems: 'center'},
+  savedDelete: {position: 'absolute', insetInlineEnd: 4, opacity: {default: 0, ':hover': 1, ':focus-within': 1, '@media (hover: none)': 1}},
+  undo: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingInline: 20, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+
+  // ---- tabs ----
+  work: {display: 'flex', flexDirection: 'column', height: {default: '100%', [PHONE]: 'auto'}, minHeight: '100%'},
+  tabs: {display: 'flex', alignItems: 'stretch', flexShrink: 0, overflowX: 'auto', backgroundColor: 'var(--wb-rail)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', scrollbarWidth: 'none'},
+  tab: {display: 'flex', alignItems: 'center', flexShrink: 0, height: 40, paddingInlineEnd: 6, borderInlineEndWidth: 1, borderInlineEndStyle: 'solid', borderInlineEndColor: 'var(--color-border)', boxSizing: 'border-box'},
+  tabOn: {backgroundColor: 'var(--color-background-body)', boxShadow: 'inset 0 2px 0 var(--wb-bar)'},
+  tabButton: {
     height: '100%',
+    paddingInlineStart: 16,
+    paddingInlineEnd: 8,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'},
+    fontFamily: 'inherit',
+    fontSize: 14,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
+  },
+  tabButtonOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  tabAdd: {display: 'flex', alignItems: 'center', paddingInline: 8},
+
+  // ---- editor ----
+  editor: {position: 'relative', display: 'flex', flexShrink: 0, maxHeight: {default: '44vh', [PHONE]: 'none'}, overflow: 'auto', paddingBlock: 14},
+  gutter: {
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 1,
+    flexShrink: 0,
+    width: {default: 52, [PHONE]: 36},
+    paddingInlineEnd: {default: 16, [PHONE]: 10},
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--wb-comment)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12,
+    lineHeight: `${LINE}px`,
+    textAlign: 'end',
+    userSelect: 'none',
+  },
+  gutterBad: {color: 'var(--wb-bad)', fontWeight: 700},
+  sheet: {position: 'relative', flexGrow: 1},
+  code: {margin: 0, minWidth: '100%', width: 'max-content', boxSizing: 'border-box', paddingInlineEnd: 24, fontFamily: 'var(--font-family-code)', fontSize: 14, lineHeight: `${LINE}px`, whiteSpace: 'pre', tabSize: 2, pointerEvents: 'none'},
+  input: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    resize: 'none',
+    overflow: 'hidden',
+    outline: 'none',
+    backgroundColor: 'transparent',
+    color: 'transparent',
+    caretColor: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 14,
+    lineHeight: `${LINE}px`,
+    whiteSpace: 'pre',
+    tabSize: 2,
+  },
+  ink: (color: string) => ({color}),
+  keyword: {fontWeight: 600},
+  mistake: {textDecorationLine: 'underline', textDecorationStyle: 'wavy', textDecorationColor: 'var(--wb-bad)', textUnderlineOffset: 4, backgroundColor: 'var(--wb-bad-wash)'},
+
+  // ---- results ----
+  results: {flexGrow: 1, flexShrink: 1, flexBasis: {default: 0, [PHONE]: 'auto'}, minHeight: 0, display: 'flex', flexDirection: 'column', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  resultBar: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, flexShrink: 0, paddingInline: {default: 20, [PHONE]: 16}, paddingBlock: 10, minHeight: 52, boxSizing: 'border-box'},
+  count: {fontSize: 15, lineHeight: '20px', whiteSpace: 'nowrap'},
+  countNote: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', marginInlineEnd: 'auto'},
+  filter: {width: {default: 180, [PHONE]: 120}},
+  split: {flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  splitTwo: {gridTemplateColumns: 'minmax(0, 1.05fr) minmax(0, 1fr)'},
+  gridWrap: {overflow: 'auto', minHeight: 0, minWidth: 0},
+  table: {width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 14, lineHeight: '20px'},
+  th: {position: 'sticky', top: 0, zIndex: 1, padding: 0, backgroundColor: 'var(--color-background-body)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', textAlign: 'start', fontWeight: 400, whiteSpace: 'nowrap'},
+  thButton: {
     display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 'var(--spacing-6)',
+    alignItems: 'baseline',
+    gap: 6,
+    width: '100%',
+    height: 36,
+    lineHeight: '36px',
+    paddingInline: {default: 20, [PHONE]: 16},
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  statusBar: {
-    alignItems: 'center',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  headerTitle: {minWidth: 0},
-  dialogBody: {padding: 'var(--spacing-4)'},
-  // ~40px touch targets in single-pane mode (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
-  segmentedTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
+  right: {justifyContent: 'flex-end', textAlign: 'end'},
+  arrow: {width: 10, color: 'var(--color-text-accent)', textAlign: 'center'},
+  td: {paddingInline: {default: 20, [PHONE]: 16}, paddingBlock: 7, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', whiteSpace: 'nowrap'},
+  tdNull: {color: 'var(--color-text-secondary)', fontStyle: 'italic'},
+  tr: {backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  more: {margin: 0, paddingInline: 20, paddingBlock: 12, fontSize: 13, color: 'var(--color-text-secondary)'},
+  error: {margin: {default: 20, [PHONE]: 16}, paddingInline: 16, paddingBlock: 12, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--wb-bad-wash)', color: 'var(--wb-bad)', fontSize: 15, lineHeight: '22px'},
+  errorLine: {display: 'block', fontSize: 13, lineHeight: '18px', opacity: 0.85},
+  empty: {display: 'flex', alignItems: 'center', justifyContent: 'center', flexGrow: 1, paddingBlock: 40, paddingInline: 24},
+
+  // ---- chart ----
+  chart: {display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'auto', paddingBlock: 8, paddingInline: {default: 20, [PHONE]: 16}},
+  chartSplit: {borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  axes: {display: 'flex', alignItems: 'center', gap: 4, fontSize: 14, color: 'var(--color-text-secondary)', marginInlineStart: -8, marginBlockEnd: 6},
+  bars: {display: 'flex', flexDirection: 'column', gap: 5, paddingBlockEnd: 12},
+  bar: {display: 'grid', gridTemplateColumns: 'minmax(70px, 130px) minmax(0, 1fr)', columnGap: 12, alignItems: 'center', fontSize: 13, lineHeight: '20px'},
+  barTrack: {display: 'flex', alignItems: 'center', gap: 8, minWidth: 0},
+  barFill: (width: string) => ({width, minWidth: 2, height: 18, borderRadius: 3, backgroundColor: 'var(--wb-bar)', flexShrink: 0}),
+  plot: {position: 'relative', flexGrow: 1, minHeight: 220},
+  svg: {display: 'block', width: '100%', height: '100%', overflow: 'visible'},
+  axisText: {fontSize: 12, fill: 'var(--color-text-secondary)'},
+  hotText: {fontSize: 13, fontWeight: 600, fill: 'var(--color-text-primary)'},
+
+  dialogBody: {paddingBlock: 16},
+  dialogActions: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+const PAINT_INK: Record<Exclude<Paint, null>, string> = {
+  keyword: 'var(--wb-keyword)',
+  function: 'var(--wb-function)',
+  string: 'var(--wb-string)',
+  number: 'var(--wb-number)',
+  comment: 'var(--wb-comment)',
 };
 
-// ============= DATA =============
-// Deterministic fixtures: one retail schema, four canned result sets
-// keyed to recognizable queries, fixed per-connection elapsed times.
+// ============= PIECES =============
 
-type ConnectionId = 'prod-replica' | 'staging';
-
-interface Connection {
-  id: ConnectionId;
-  label: string;
-  host: string;
-  database: string;
-}
-
-const CONNECTIONS: Connection[] = [
-  {
-    id: 'prod-replica',
-    label: 'analytics-prod (read replica)',
-    host: 'pg-replica-2.internal.test:5432',
-    database: 'shopdb',
-  },
-  {
-    id: 'staging',
-    label: 'analytics-staging',
-    host: 'pg-staging-1.internal.test:5432',
-    database: 'shopdb_staging',
-  },
-];
-
-type ColumnType = 'bigint' | 'text' | 'numeric' | 'timestamptz';
-
-interface SchemaColumn {
-  name: string;
-  type: ColumnType;
-}
-
-interface SchemaTable {
-  name: string;
-  rowEstimate: string;
-  columns: SchemaColumn[];
-}
-
-const SCHEMA_TABLES: SchemaTable[] = [
-  {
-    name: 'orders',
-    rowEstimate: '12,480',
-    columns: [
-      {name: 'id', type: 'bigint'},
-      {name: 'user_id', type: 'bigint'},
-      {name: 'status', type: 'text'},
-      {name: 'total_usd', type: 'numeric'},
-      {name: 'placed_at', type: 'timestamptz'},
-    ],
-  },
-  {
-    name: 'users',
-    rowEstimate: '3,214',
-    columns: [
-      {name: 'id', type: 'bigint'},
-      {name: 'email', type: 'text'},
-      {name: 'plan', type: 'text'},
-      {name: 'country', type: 'text'},
-      {name: 'signed_up_at', type: 'timestamptz'},
-    ],
-  },
-  {
-    name: 'events',
-    rowEstimate: '402,118',
-    columns: [
-      {name: 'id', type: 'bigint'},
-      {name: 'user_id', type: 'bigint'},
-      {name: 'name', type: 'text'},
-      {name: 'source', type: 'text'},
-      {name: 'occurred_at', type: 'timestamptz'},
-    ],
-  },
-];
-
-// ---- Canned result sets ----
-
-type FixtureId =
-  | 'orders-recent'
-  | 'orders-by-status'
-  | 'users-list'
-  | 'events-list';
-
-interface ResultColumn {
-  key: string;
-  isNumeric: boolean;
-}
-
-interface ResultFixture {
-  id: FixtureId;
-  columns: ResultColumn[];
-  /** Row cells aligned to `columns`; numeric cells are plain digits. */
-  rows: string[][];
-  /** Fixed elapsed milliseconds per connection (replica is faster). */
-  elapsedMs: Record<ConnectionId, number>;
-}
-
-const FIXTURES: Record<FixtureId, ResultFixture> = {
-  'orders-recent': {
-    id: 'orders-recent',
-    columns: [
-      {key: 'id', isNumeric: true},
-      {key: 'user_id', isNumeric: true},
-      {key: 'status', isNumeric: false},
-      {key: 'total_usd', isNumeric: true},
-      {key: 'placed_at', isNumeric: false},
-    ],
-    rows: [
-      ['10248', '4102', 'paid', '184.00', '2026-06-14 09:12'],
-      ['10247', '4188', 'shipped', '92.50', '2026-06-14 08:47'],
-      ['10246', '4021', 'paid', '311.25', '2026-06-13 22:03'],
-      ['10245', '4102', 'refunded', '58.00', '2026-06-13 18:39'],
-      ['10244', '4177', 'paid', '129.99', '2026-06-13 15:21'],
-      ['10243', '4090', 'pending', '412.80', '2026-06-13 11:05'],
-      ['10242', '4046', 'paid', '76.40', '2026-06-12 20:44'],
-      ['10241', '4188', 'shipped', '203.10', '2026-06-12 16:32'],
-      ['10240', '4033', 'paid', '95.00', '2026-06-12 09:58'],
-    ],
-    elapsedMs: {'prod-replica': 42, staging: 71},
-  },
-  'orders-by-status': {
-    id: 'orders-by-status',
-    columns: [
-      {key: 'status', isNumeric: false},
-      {key: 'orders', isNumeric: true},
-      {key: 'revenue_usd', isNumeric: true},
-      {key: 'avg_order_usd', isNumeric: true},
-    ],
-    rows: [
-      ['paid', '1284', '118240.00', '92.09'],
-      ['shipped', '342', '40118.50', '117.31'],
-      ['pending', '87', '11402.75', '131.07'],
-      ['refunded', '56', '5220.40', '93.22'],
-    ],
-    elapsedMs: {'prod-replica': 133, staging: 208},
-  },
-  'users-list': {
-    id: 'users-list',
-    columns: [
-      {key: 'id', isNumeric: true},
-      {key: 'email', isNumeric: false},
-      {key: 'plan', isNumeric: false},
-      {key: 'country', isNumeric: false},
-      {key: 'signed_up_at', isNumeric: false},
-    ],
-    rows: [
-      ['4203', 'kenji@mapleforge.test', 'free', 'JP', '2026-06-10 04:11'],
-      ['4188', 'sofia@tidepool.test', 'pro', 'BR', '2026-06-02 13:40'],
-      ['4177', 'amir@fernworks.test', 'team', 'CA', '2026-05-28 17:05'],
-      ['4102', 'june@copperkit.test', 'pro', 'US', '2026-05-11 09:52'],
-      ['4090', 'leo@quartzware.test', 'free', 'US', '2026-05-06 21:18'],
-      ['4046', 'priya@northwind.test', 'team', 'IN', '2026-04-19 08:27'],
-      ['4033', 'tomas@brightbay.test', 'free', 'ES', '2026-04-08 15:44'],
-      ['4021', 'mara@lumenlabs.test', 'pro', 'DE', '2026-03-30 11:36'],
-    ],
-    elapsedMs: {'prod-replica': 38, staging: 64},
-  },
-  'events-list': {
-    id: 'events-list',
-    columns: [
-      {key: 'id', isNumeric: true},
-      {key: 'user_id', isNumeric: true},
-      {key: 'name', isNumeric: false},
-      {key: 'source', isNumeric: false},
-      {key: 'occurred_at', isNumeric: false},
-    ],
-    rows: [
-      ['98311', '4102', 'checkout_completed', 'web', '2026-06-14 09:12'],
-      ['98310', '4102', 'cart_add', 'web', '2026-06-14 09:08'],
-      ['98309', '4188', 'checkout_completed', 'ios', '2026-06-14 08:47'],
-      ['98308', '4203', 'page_view', 'web', '2026-06-14 08:31'],
-      ['98307', '4188', 'cart_add', 'ios', '2026-06-14 08:26'],
-      ['98306', '4046', 'search', 'android', '2026-06-14 07:58'],
-      ['98305', '4021', 'page_view', 'web', '2026-06-14 07:41'],
-      ['98304', '4177', 'plan_upgraded', 'web', '2026-06-14 07:22'],
-      ['98303', '4033', 'search', 'web', '2026-06-14 06:59'],
-    ],
-    elapsedMs: {'prod-replica': 87, staging: 141},
-  },
-};
-
-/** Fixed elapsed time for queries that fail to plan (per connection). */
-const ERROR_ELAPSED_MS: Record<ConnectionId, number> = {
-  'prod-replica': 12,
-  staging: 21,
-};
-
-// ---- Seed SQL + saved queries ----
-
-const RECENT_ORDERS_SQL = [
-  'SELECT id, user_id, status, total_usd, placed_at',
-  'FROM orders',
-  'ORDER BY placed_at DESC',
-  'LIMIT 9;',
-].join('\n');
-
-const REVENUE_BY_STATUS_SQL = [
-  'SELECT status,',
-  '       COUNT(*) AS orders,',
-  '       SUM(total_usd) AS revenue_usd,',
-  '       AVG(total_usd) AS avg_order_usd',
-  'FROM orders',
-  'GROUP BY status',
-  'ORDER BY revenue_usd DESC;',
-].join('\n');
-
-const NEW_SIGNUPS_SQL = [
-  'SELECT id, email, plan, country, signed_up_at',
-  'FROM users',
-  'ORDER BY signed_up_at DESC',
-  'LIMIT 8;',
-].join('\n');
-
-const RECENT_EVENTS_SQL = [
-  'SELECT id, user_id, name, source, occurred_at',
-  'FROM events',
-  "WHERE source <> 'bot'",
-  'ORDER BY occurred_at DESC',
-  'LIMIT 9;',
-].join('\n');
-
-interface SavedQuery {
-  id: string;
-  name: string;
-  sql: string;
-}
-
-const INITIAL_SAVED: SavedQuery[] = [
-  {id: 'saved-1', name: 'Recent orders', sql: RECENT_ORDERS_SQL},
-  {id: 'saved-2', name: 'Revenue by status', sql: REVENUE_BY_STATUS_SQL},
-  {id: 'saved-3', name: 'New signups', sql: NEW_SIGNUPS_SQL},
-];
-
-// ---- Tabs ----
-
-type TabResult =
-  | {
-      kind: 'rows';
-      fixtureId: FixtureId;
-      elapsedMs: number;
-      connectionLabel: string;
-    }
-  | {kind: 'error'; message: string; elapsedMs: number; connectionLabel: string};
-
-interface EditorTab {
-  id: string;
-  title: string;
-  sql: string;
-  result: TabResult | null;
-  sortKey: string | null;
-  sortDir: 'asc' | 'desc';
-  /** Per-column substring filters over the fixture rows. */
-  filters: Record<string, string>;
-}
-
-function makeTab(id: string, title: string, sql: string): EditorTab {
-  return {id, title, sql, result: null, sortKey: null, sortDir: 'asc', filters: {}};
-}
-
-const INITIAL_TABS: EditorTab[] = [
-  makeTab('tab-1', 'Recent orders', RECENT_ORDERS_SQL),
-  makeTab('tab-2', 'Events sample', RECENT_EVENTS_SQL),
-];
-
-// ---- Query matching (small helpers over fixtures; no real parser) ----
-
-/**
- * Match SQL text to a canned fixture. The matcher only looks at the
- * table referenced after FROM (plus GROUP BY for the aggregate set), so
- * any recognizable query against orders/users/events "works".
- */
-function matchFixture(
-  sql: string,
-  connection: Connection,
-): TabResult {
-  const normalized = sql.toLowerCase();
-  const fromMatch = normalized.match(/from\s+"?([a-z_][a-z0-9_]*)"?/);
-  if (fromMatch == null) {
-    return {
-      kind: 'error',
-      message:
-        'ERROR: syntax error — no FROM clause found. Try one of the schema tables: orders, users, events.',
-      elapsedMs: ERROR_ELAPSED_MS[connection.id],
-      connectionLabel: connection.label,
-    };
-  }
-  const table = fromMatch[1];
-  let fixtureId: FixtureId | null = null;
-  if (table === 'orders') {
-    fixtureId = /group\s+by/.test(normalized)
-      ? 'orders-by-status'
-      : 'orders-recent';
-  } else if (table === 'users') {
-    fixtureId = 'users-list';
-  } else if (table === 'events') {
-    fixtureId = 'events-list';
-  }
-  if (fixtureId == null) {
-    return {
-      kind: 'error',
-      message: `ERROR: relation "${table}" does not exist in ${connection.database} (line 1)`,
-      elapsedMs: ERROR_ELAPSED_MS[connection.id],
-      connectionLabel: connection.label,
-    };
-  }
-  const fixture = FIXTURES[fixtureId];
-  return {
-    kind: 'rows',
-    fixtureId,
-    elapsedMs: fixture.elapsedMs[connection.id],
-    connectionLabel: connection.label,
-  };
-}
-
-/** Numeric-aware cell compare for column sorting. */
-function compareCells(a: string, b: string, isNumeric: boolean): number {
-  if (isNumeric) {
-    return Number(a) - Number(b);
-  }
-  return a.localeCompare(b);
-}
-
-// ============= SCHEMA TREE =============
-
-/**
- * One expandable table row plus its column rows. Column rows are real
- * buttons that insert the column name at the editor cursor; the type
- * badge keeps its accent per type family.
- */
-function SchemaTableNode({
-  table,
-  isExpanded,
-  isTouch,
-  onToggle,
-  onInsertColumn,
-}: {
-  table: SchemaTable;
-  isExpanded: boolean;
-  isTouch: boolean;
-  onToggle: () => void;
-  onInsertColumn: (name: string) => void;
-}) {
-  const rowStyle = isTouch
-    ? {...styles.treeRow, ...styles.treeRowTouch}
-    : styles.treeRow;
+function Mark() {
   return (
-    <VStack gap={0}>
-      <button
-        type="button"
-        aria-expanded={isExpanded}
-        style={{...rowStyle, ...styles.treeIndentTable}}
-        onClick={onToggle}>
-        <Icon
-          icon={isExpanded ? ChevronDownIcon : ChevronRightIcon}
-          size="sm"
-          color="secondary"
-        />
-        <Icon icon={Table2Icon} size="sm" color="secondary" />
-        <span style={styles.treeGrow}>
-          <Text type="body" maxLines={1}>
-            {table.name}
-          </Text>
-        </span>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {table.rowEstimate}
-        </Text>
-      </button>
-      {isExpanded &&
-        table.columns.map(column => (
-          <button
-            key={column.name}
-            type="button"
-            style={{...rowStyle, ...styles.treeIndentColumn}}
-            onClick={() => onInsertColumn(column.name)}>
-            <span style={{...styles.treeGrow, ...styles.columnName}}>
-              {column.name}
-            </span>
-            <span
-              style={{
-                ...styles.typeBadge,
-                color: TYPE_COLORS[column.type],
-              }}>
-              {column.type}
-            </span>
-          </button>
-        ))}
-    </VStack>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--wb-yellow)" />
+      <g fill="none" stroke="var(--wb-on-yellow)" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m7.500 9.500 4.500 4.500-4.500 4.500" />
+        <path d="M14.500 18.500h6" />
+      </g>
+    </svg>
   );
 }
 
-// ============= RESULT GRID =============
+interface EditorProps {
+  sql: string;
+  error: Outcome['error'];
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  onChange: (sql: string) => void;
+  onRun: () => void;
+}
 
-/**
- * Sortable, filterable grid over one fixture result set. Sorting and the
- * per-column filter row live on the owning tab, so each editor tab keeps
- * its own grid state.
- */
-function ResultGrid({
-  fixture,
-  sortKey,
-  sortDir,
-  filters,
-  isTouch,
-  onToggleSort,
-  onFilterChange,
-}: {
-  fixture: ResultFixture;
-  sortKey: string | null;
-  sortDir: 'asc' | 'desc';
-  filters: Record<string, string>;
-  isTouch: boolean;
-  onToggleSort: (key: string) => void;
-  onFilterChange: (key: string, value: string) => void;
-}) {
-  const visibleRows = useMemo(() => {
-    let rows = fixture.rows.filter(row =>
-      fixture.columns.every((column, index) => {
-        const needle = (filters[column.key] ?? '').trim().toLowerCase();
-        return needle === '' || row[index].toLowerCase().includes(needle);
-      }),
-    );
-    if (sortKey != null) {
-      const sortIndex = fixture.columns.findIndex(
-        column => column.key === sortKey,
-      );
-      if (sortIndex >= 0) {
-        const isNumeric = fixture.columns[sortIndex].isNumeric;
-        rows = [...rows].sort((a, b) => {
-          const delta = compareCells(a[sortIndex], b[sortIndex], isNumeric);
-          return sortDir === 'asc' ? delta : -delta;
-        });
-      }
-    }
-    return rows;
-  }, [fixture, filters, sortKey, sortDir]);
-
-  const sortButtonStyle = isTouch
-    ? {...styles.sortButton, ...styles.sortButtonTouch}
-    : styles.sortButton;
-  const filterInputStyle = isTouch
-    ? {...styles.filterInput, ...styles.filterInputTouch}
-    : styles.filterInput;
-
+function Editor({sql, error, inputRef, onChange, onRun}: EditorProps) {
+  const lines = Math.max(8, sql.split('\n').length + 1);
+  const badLine = error ? sql.slice(0, error.at).split('\n').length : 0;
+  // Split painted words where the mistake starts and ends.
+  let at = 0;
+  const pieces = paint(sql).flatMap(piece => {
+    const from = at;
+    at += piece.text.length;
+    if (!error) return [{...piece, isBad: false}];
+    const start = Math.min(Math.max(error.at - from, 0), piece.text.length);
+    const end = Math.min(Math.max(error.at + error.size - from, 0), piece.text.length);
+    return [
+      {text: piece.text.slice(0, start), paint: piece.paint, isBad: false},
+      {text: piece.text.slice(start, end), paint: piece.paint, isBad: true},
+      {text: piece.text.slice(end), paint: piece.paint, isBad: false},
+    ].filter(part => part.text !== '');
+  });
   return (
-    <Table density="compact" dividers="rows" style={styles.resultsTable}>
-      <TableHeader>
-        <TableRow isHeaderRow>
-          {fixture.columns.map(column => {
-            const isSorted = sortKey === column.key;
-            return (
-              <TableHeaderCell
-                key={column.key}
-                scope="col"
-                aria-sort={
-                  isSorted
-                    ? sortDir === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
-                }
-                style={column.isNumeric ? styles.numericCell : undefined}>
-                <button
-                  type="button"
-                  style={sortButtonStyle}
-                  aria-label={
-                    isSorted
-                      ? `Sort ${column.key} ${
-                          sortDir === 'asc' ? 'descending' : 'ascending'
-                        }`
-                      : `Sort by ${column.key}`
-                  }
-                  onClick={() => onToggleSort(column.key)}>
-                  {column.key}
-                  <Icon
-                    icon={
-                      isSorted
-                        ? sortDir === 'asc'
-                          ? ArrowUpIcon
-                          : ArrowDownIcon
-                        : ArrowUpDownIcon
-                    }
-                    size="xsm"
-                    color={isSorted ? 'primary' : 'secondary'}
-                  />
-                </button>
-              </TableHeaderCell>
-            );
-          })}
-        </TableRow>
-        {/* Per-column filter row: substring match, narrows rows live. */}
-        <TableRow>
-          {fixture.columns.map(column => (
-            <TableCell key={`filter-${column.key}`}>
-              <input
-                type="text"
-                aria-label={`Filter ${column.key}`}
-                placeholder="filter…"
-                style={filterInputStyle}
-                value={filters[column.key] ?? ''}
-                onChange={event =>
-                  onFilterChange(column.key, event.currentTarget.value)
-                }
-              />
-            </TableCell>
+    <div {...stylex.props(s.editor)}>
+      <div {...stylex.props(s.gutter)} aria-hidden="true">
+        {Array.from({length: lines}, (_, i) => (
+          <div key={i} {...stylex.props(i + 1 === badLine && s.gutterBad)}>
+            {i + 1}
+          </div>
+        ))}
+      </div>
+      <div {...stylex.props(s.sheet)}>
+        <pre {...stylex.props(s.code)} aria-hidden="true" style={{minHeight: lines * LINE}}>
+          {pieces.map((piece, i) => (
+            <span key={i} {...stylex.props(piece.paint !== null && s.ink(PAINT_INK[piece.paint]), piece.paint === 'keyword' && s.keyword, piece.isBad && s.mistake)}>
+              {piece.text}
+            </span>
           ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {visibleRows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={fixture.columns.length}>
-              <Text type="supporting" color="secondary">
-                No rows match the column filters.
-              </Text>
-            </TableCell>
-          </TableRow>
-        ) : (
-          visibleRows.map(row => (
-            <TableRow key={`${fixture.id}-${row[0]}`}>
-              {row.map((cell, cellIndex) => (
-                <TableCell
-                  key={`${fixture.id}-${row[0]}-${fixture.columns[cellIndex].key}`}
-                  style={
-                    fixture.columns[cellIndex].isNumeric
-                      ? {...styles.monoCell, ...styles.numericCell}
-                      : styles.monoCell
-                  }>
-                  {cell}
-                </TableCell>
+        </pre>
+        <textarea
+          ref={inputRef}
+          aria-label="SQL"
+          value={sql}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={event => onChange(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              onRun();
+            }
+          }}
+          {...stylex.props(s.input)}
+        />
+      </div>
+    </div>
+  );
+}
+
+const ROW_CAP = 200;
+
+function ResultTable({result, needle}: {result: Result; needle: string}) {
+  const [sort, setSort] = useState<{index: number; isDown: boolean} | null>(null);
+  const matching = needle === '' ? result.rows : result.rows.filter(row => row.some((value, i) => showValue(value, result.columns[i]).toLowerCase().includes(needle)));
+  const rows = sort ? [...matching].sort((a, b) => compare(a[sort.index], b[sort.index]) * (sort.isDown ? -1 : 1)) : matching;
+  const cycle = (index: number) => {
+    if (sort?.index !== index) setSort({index, isDown: result.columns[index].type === 'number'});
+    else setSort(sort.isDown === (result.columns[index].type === 'number') ? {index, isDown: !sort.isDown} : null);
+  };
+  if (rows.length === 0) {
+    return (
+      <div {...stylex.props(s.empty)}>
+        <EmptyState title={needle ? 'No rows match' : 'No rows'} description={needle ? 'Clear the filter to see them all.' : 'The query ran, but nothing passed its conditions.'} />
+      </div>
+    );
+  }
+  return (
+    <div {...stylex.props(s.gridWrap)} tabIndex={0} role="group" aria-label="Rows">
+      <table {...stylex.props(s.table)}>
+        <thead>
+          <tr>
+            {result.columns.map((column, i) => (
+              <th key={i} scope="col" aria-sort={sort?.index === i ? (sort.isDown ? 'descending' : 'ascending') : 'none'} {...stylex.props(s.th)}>
+                <button type="button" onClick={() => cycle(i)} {...stylex.props(s.thButton, column.type === 'number' && s.right)}>
+                  {column.name}
+                  {sort?.index === i && <span {...stylex.props(s.arrow)}>{sort.isDown ? '↓' : '↑'}</span>}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, ROW_CAP).map((row, n) => (
+            <tr key={n} {...stylex.props(s.tr)}>
+              {row.map((value, i) => (
+                <td key={i} {...stylex.props(s.td, result.columns[i].type === 'number' && s.right, value === null && s.tdNull)}>
+                  {showValue(value, result.columns[i])}
+                </td>
               ))}
-            </TableRow>
-          ))
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > ROW_CAP && <p {...stylex.props(s.more)}>Showing the first {ROW_CAP} rows. Copying takes all {rows.length.toLocaleString('en-US')}.</p>}
+    </div>
+  );
+}
+
+function useSize(): [(element: HTMLElement | null) => void, {width: number; height: number}] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState({width: 0, height: 0});
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => {
+      const {width, height} = entries[0].contentRect;
+      setSize({width: Math.floor(width), height: Math.floor(height)});
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, size];
+}
+
+interface Point {
+  label: string;
+  value: number;
+  text: string;
+}
+
+function Columns({points}: {points: Point[]}) {
+  const [attach, {width, height}] = useSize();
+  const [hovered, setHovered] = useState<number | null>(null);
+  const top = Math.max(1, ...points.map(point => point.value));
+  const bottom = height - 24;
+  const slot = width / points.length;
+  const bar = Math.max(2, slot - Math.min(4, slot * 0.25));
+  const y = (value: number) => bottom - (Math.max(0, value) / top) * (bottom - 26);
+  const peak = points.reduce((best, point, i) => (point.value > points[best].value ? i : best), 0);
+  const shown = hovered ?? peak;
+  const every = Math.ceil(points.length / Math.max(2, Math.floor(width / 62)));
+  return (
+    <div ref={attach} {...stylex.props(s.plot)}>
+      {width > 0 && height > 0 && (
+        <svg {...stylex.props(s.svg)} style={{position: 'absolute', inset: 0}} role="img" aria-label={`Column chart, highest ${points[peak].text} at ${points[peak].label}`} onPointerLeave={() => setHovered(null)}>
+          <line x1="0" x2={width} y1={bottom + 0.5} y2={bottom + 0.5} stroke="var(--color-border-emphasized)" />
+          {points.map((point, i) => (
+            <g key={i} onPointerEnter={() => setHovered(i)}>
+              <rect x={i * slot} y="0" width={slot} height={bottom} fill="transparent" />
+              <rect x={i * slot + (slot - bar) / 2} y={y(point.value)} width={bar} height={Math.max(1, bottom - y(point.value))} rx={Math.min(3, bar / 3)} fill={i === shown ? 'var(--wb-bar)' : 'var(--wb-bar-soft)'} />
+              {i % every === 0 && (
+                <text x={i * slot + slot / 2} y={height - 6} textAnchor={i === 0 && slot < 40 ? 'start' : 'middle'} {...stylex.props(s.axisText)}>
+                  {point.label}
+                </text>
+              )}
+            </g>
+          ))}
+          <text x={Math.min(width - 60, Math.max(60, shown * slot + slot / 2))} y={y(points[shown].value) - 8} textAnchor="middle" pointerEvents="none" {...stylex.props(s.hotText)}>
+            {points[shown].label}: {points[shown].text}
+          </text>
+        </svg>
+      )}
+    </div>
+  );
+}
+
+function ResultChart({result, isBeside}: {result: Result; isBeside: boolean}) {
+  const numbers = result.columns.map((column, i) => ({column, i})).filter(({column}) => column.type === 'number');
+  const firstText = result.columns.findIndex(column => column.type !== 'number');
+  const [picks, setPicks] = useState<{x: number; y: number} | null>(null);
+  const x = picks?.x ?? Math.max(0, firstText);
+  const y = picks?.y ?? numbers.find(({i, column}) => i !== x && !column.name.endsWith('id'))?.i ?? numbers[0]?.i ?? -1;
+
+  if (y < 0 || result.rows.length === 0 || result.columns.length < 2) {
+    return (
+      <div {...stylex.props(s.chart, isBeside && s.chartSplit)}>
+        <div {...stylex.props(s.empty)}>
+          <EmptyState title="Nothing to draw" description="A chart needs a column of numbers and one to spread them over." />
+        </div>
+      </div>
+    );
+  }
+  const across = result.columns[x];
+  const isNamed = across.type === 'text' || across.type === 'boolean';
+  const cap = isNamed ? 24 : 80;
+  const points: Point[] = result.rows.slice(0, cap).map(row => ({
+    label: (across.type === 'date' || across.type === 'time') && row[x] !== null ? shortDay(String(row[x])) : showValue(row[x], across),
+    value: Number(row[y] ?? 0),
+    text: showValue(row[y], result.columns[y]),
+  }));
+  const top = Math.max(1, ...points.map(point => point.value));
+  return (
+    <div {...stylex.props(s.chart, isBeside && s.chartSplit)}>
+      <div {...stylex.props(s.axes)}>
+        <Selector label="Values" isLabelHidden size="sm" variant="ghost" value={String(y)} options={numbers.map(({column, i}) => ({value: String(i), label: column.name}))} onChange={value => setPicks({x, y: Number(value)})} />
+        by
+        <Selector label="Across" isLabelHidden size="sm" variant="ghost" value={String(x)} options={result.columns.map((column, i) => ({value: String(i), label: column.name}))} onChange={value => setPicks({x: Number(value), y})} />
+      </div>
+      {isNamed ? (
+        <div {...stylex.props(s.bars)}>
+          {points.map((point, i) => (
+            <div key={i} {...stylex.props(s.bar)}>
+              <span {...stylex.props(s.clip)} title={point.label}>
+                {point.label}
+              </span>
+              <span {...stylex.props(s.barTrack)}>
+                <span {...stylex.props(s.barFill(`calc((100% - 52px) * ${(Math.max(0, point.value) / top).toFixed(4)})`))} />
+                {point.text}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Columns points={points} />
+      )}
+      {result.rows.length > cap && <p {...stylex.props(s.more)}>Drawing the first {cap} rows.</p>}
+    </div>
+  );
+}
+
+type ViewId = 'both' | 'table' | 'chart';
+
+interface ResultsProps {
+  outcome: Outcome | null;
+  isStale: boolean;
+  canSplit: boolean;
+}
+
+function Results({outcome, isStale, canSplit}: ResultsProps) {
+  const [view, setView] = useState<ViewId>('both');
+  const [filter, setFilter] = useState('');
+  const [copied, setCopied] = useState<Result | null>(null);
+  if (!outcome) {
+    return (
+      <section {...stylex.props(s.results)}>
+        <div {...stylex.props(s.empty)}>
+          <EmptyState title="No result yet" description="Write a query, then press Run or Ctrl+Enter." />
+        </div>
+      </section>
+    );
+  }
+  if (outcome.error || !outcome.result) {
+    const {message, at} = outcome.error!;
+    return (
+      <section {...stylex.props(s.results)}>
+        <div {...stylex.props(s.error)} role="alert">
+          {message}
+          <span {...stylex.props(s.errorLine)}>Line {outcome.sql.slice(0, at).split('\n').length}</span>
+        </div>
+      </section>
+    );
+  }
+  const {result} = outcome;
+  const shown = !canSplit && view === 'both' ? 'table' : view;
+  const copy = () => {
+    const cell = (value: Value) => (value === null ? '' : /[",\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value));
+    const csv = [result.columns.map(column => column.name), ...result.rows].map(row => row.map(cell).join(',')).join('\n');
+    void navigator.clipboard?.writeText(csv).catch(() => undefined);
+    setCopied(result);
+  };
+  return (
+    <section {...stylex.props(s.results)} aria-label="Result">
+      <div {...stylex.props(s.resultBar)}>
+        <Heading level={2} xstyle={s.count}>
+          {result.rows.length.toLocaleString('en-US')} {result.rows.length === 1 ? 'row' : 'rows'}
+        </Heading>
+        <span {...stylex.props(s.countNote)} aria-live="polite">
+          {isStale ? 'Edited since this ran' : `from ${result.read.toLocaleString('en-US')} read`}
+        </span>
+        {shown !== 'chart' && (
+          <div {...stylex.props(s.filter)}>
+            <TextInput label="Filter rows" isLabelHidden size="sm" placeholder="Filter rows" startIcon={SearchIcon} value={filter} onChange={setFilter} hasClear />
+          </div>
         )}
-      </TableBody>
-    </Table>
+        <IconButton label={copied === result ? 'Copied' : 'Copy as CSV'} size="sm" variant="ghost" icon={<Icon icon={copied === result ? CheckIcon : CopyIcon} size="sm" />} onClick={copy} />
+        <SegmentedControl label="Result view" size="sm" value={shown} onChange={value => setView(value as ViewId)}>
+          <SegmentedControlItem value="table" label="Table" />
+          <SegmentedControlItem value="chart" label="Chart" />
+          {canSplit && <SegmentedControlItem value="both" label="Both" />}
+        </SegmentedControl>
+      </div>
+      <div {...stylex.props(s.split, shown === 'both' && s.splitTwo)}>
+        {shown !== 'chart' && <ResultTable result={result} needle={filter.trim().toLowerCase()} />}
+        {shown !== 'table' && <ResultChart result={result} isBeside={shown === 'both'} />}
+      </div>
+    </section>
+  );
+}
+
+interface BrowserProps {
+  saved: Saved[];
+  openId: string;
+  onInsert: (text: string) => void;
+  onPreview: (table: string) => void;
+  onOpen: (saved: Saved) => void;
+  onSaved: (saved: Saved[]) => void;
+}
+
+function Browser({saved, openId, onInsert, onPreview, onOpen, onSaved}: BrowserProps) {
+  const [open, setOpen] = useState<string[]>(['rides', 'stations']);
+  const [removed, setRemoved] = useState<{query: Saved; index: number} | null>(null);
+  return (
+    <div {...stylex.props(s.rail)}>
+      <Heading level={2} xstyle={s.railTitle}>
+        Tables
+      </Heading>
+      <ul {...stylex.props(s.list)}>
+        {DATABASE.map(table => {
+          const isOpen = open.includes(table.name);
+          return (
+            <li key={table.name}>
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? open.filter(name => name !== table.name) : [...open, table.name])} {...stylex.props(s.item)}>
+                <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+                  <Icon icon={ChevronRightIcon} size="xsm" color="secondary" />
+                </span>
+                <span {...stylex.props(s.strong)}>{table.name}</span>
+                <span {...stylex.props(s.soft, s.end)}>{table.rows.length.toLocaleString('en-US')} rows</span>
+              </button>
+              {isOpen && (
+                <ul {...stylex.props(s.list)} style={{paddingInline: 0, paddingBlockEnd: 4}}>
+                  {table.columns.map(column => (
+                    <li key={column.name}>
+                      <button type="button" title={`Insert ${column.name}`} onClick={() => onInsert(column.name)} {...stylex.props(s.item, s.field)}>
+                        <span {...stylex.props(s.clip)}>{column.name}</span>
+                        <span {...stylex.props(s.soft, s.end)}>{column.type}</span>
+                      </button>
+                    </li>
+                  ))}
+                  <li>
+                    <button type="button" onClick={() => onPreview(table.name)} {...stylex.props(s.item, s.field)}>
+                      <span style={{color: 'var(--color-text-accent)'}}>Show the rows</span>
+                    </button>
+                  </li>
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Heading level={2} xstyle={[s.railTitle, s.railGap]}>
+        Saved queries
+      </Heading>
+      <ul {...stylex.props(s.list)}>
+        {saved.map((query, index) => (
+          <li key={query.id} {...stylex.props(s.savedRow)}>
+            <button type="button" aria-current={query.id === openId || undefined} onClick={() => onOpen(query)} {...stylex.props(s.item, query.id === openId && s.itemOn)}>
+              <span {...stylex.props(s.clip)}>{query.name}</span>
+            </button>
+            <span {...stylex.props(s.savedDelete)}>
+              <IconButton
+                label={`Delete ${query.name}`}
+                size="sm"
+                variant="ghost"
+                icon={<Icon icon={Trash2Icon} size="sm" color="secondary" />}
+                onClick={() => {
+                  setRemoved({query, index});
+                  onSaved(saved.filter(one => one.id !== query.id));
+                }}
+              />
+            </span>
+          </li>
+        ))}
+      </ul>
+      {removed && (
+        <div {...stylex.props(s.undo)} role="status">
+          <span {...stylex.props(s.clip)}>Deleted {removed.query.name}</span>
+          <Button
+            label="Undo"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onSaved([...saved.slice(0, removed.index), removed.query, ...saved.slice(removed.index)]);
+              setRemoved(null);
+            }}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function SqlQueryWorkbenchTemplate() {
-  // ---- Connection + schema tree ----
-  const [connectionId, setConnectionId] =
-    useState<ConnectionId>('prod-replica');
-  const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>(
-    {orders: true},
-  );
+export default function SqlQueryWorkbench() {
+  const canSplit = !useMediaQuery(ONE_VIEW.replace('@media ', ''));
+  const hasRail = !useMediaQuery(NO_RAIL.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [saved, setSaved] = useState(STARTERS);
+  const firstTabs = useMemo(() => STARTERS.slice(0, 2).map(tabFrom), []);
+  const [tabs, setTabs] = useState<QueryTab[]>(firstTabs);
+  const [tabId, setTabId] = useState('busiest');
+  const [serial, setSerial] = useState(1);
+  const [isBrowsing, setIsBrowsing] = useState(false);
+  const [saveName, setSaveName] = useState<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const openTab = useRef<HTMLDivElement>(null);
 
-  // ---- Tabs (each holds independent SQL, result, sort, filters) ----
-  const [tabs, setTabs] = useState<EditorTab[]>(INITIAL_TABS);
-  const [activeTabId, setActiveTabId] = useState<string>('tab-1');
-  // Seeded counters keep tab/saved ids deterministic (no randomness).
-  const [tabSeq, setTabSeq] = useState(3);
-  const [savedSeq, setSavedSeq] = useState(4);
-
-  // ---- Running state: animated readout toward a fixed elapsed time ----
-  const [running, setRunning] = useState<{
-    tabId: string;
-    targetMs: number;
-    outcome: TabResult;
-  } | null>(null);
-  const [runningMs, setRunningMs] = useState(0);
-
-  // ---- Saved queries rail ----
-  const [savedQueries, setSavedQueries] = useState<SavedQuery[]>(INITIAL_SAVED);
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
-    null,
-  );
-  const [lastDeleted, setLastDeleted] = useState<{
-    query: SavedQuery;
-    index: number;
-  } | null>(null);
-
-  // ---- Save dialog ----
-  const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
-  const [saveName, setSaveName] = useState('');
-
-  // Single-pane mode below 640px: one surface at a time.
-  const [mobileView, setMobileView] = useState('editor');
-  const isSinglePane = useMediaQuery('(max-width: 640px)');
-  const isPanelNarrow = useMediaQuery('(max-width: 1100px)');
-
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
-
-  const connection =
-    CONNECTIONS.find(item => item.id === connectionId) ?? CONNECTIONS[0];
-  const activeTab = tabs.find(tab => tab.id === activeTabId) ?? null;
-  const isRunningActiveTab = running != null && running.tabId === activeTabId;
-
-  // Animate the elapsed readout in fixed steps toward the fixture's
-  // constant elapsed time; only the cadence is runtime, the final value
-  // shown is always the fixture constant.
+  const tab = tabs.find(one => one.id === tabId) ?? tabs[0];
+  const original = saved.find(query => query.id === tab.id);
+  const isEdited = original !== undefined && original.sql !== tab.sql;
+  // A tab opened from the list can land outside a narrow tab strip.
   useEffect(() => {
-    if (running == null) {
+    openTab.current?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }, [tabId]);
+  const patch = (change: Partial<QueryTab>) => setTabs(list => list.map(one => (one.id === tab.id ? {...one, ...change} : one)));
+  const run = () => patch({outcome: runQuery(tab.sql)});
+
+  const addTab = (next: QueryTab) => {
+    setTabs([...tabs, next]);
+    setTabId(next.id);
+    setSerial(serial + 1);
+    setIsBrowsing(false);
+  };
+  const openSaved = (query: Saved) => {
+    if (tabs.some(one => one.id === query.id)) setTabId(query.id);
+    else addTab(tabFrom(query));
+    setIsBrowsing(false);
+  };
+  const blank = (): QueryTab => ({id: `tab-${serial}`, name: 'New query', sql: '', outcome: null});
+  const closeTab = (id: string) => {
+    const index = tabs.findIndex(one => one.id === id);
+    const left = tabs.filter(one => one.id !== id);
+    if (left.length === 0) {
+      const next = blank();
+      setTabs([next]);
+      setTabId(next.id);
+      setSerial(serial + 1);
       return;
     }
-    setRunningMs(0);
-    const step = Math.max(9, Math.ceil(running.targetMs / 7));
-    const id = window.setInterval(() => {
-      setRunningMs(prev => Math.min(prev + step, running.targetMs));
-    }, 90);
-    return () => window.clearInterval(id);
-  }, [running]);
-
-  // Completion: land the outcome on the owning tab and reset its grid
-  // state (sort + filters) for the fresh result set.
-  useEffect(() => {
-    if (running == null || runningMs < running.targetMs) {
-      return;
-    }
-    setTabs(prev =>
-      prev.map(tab =>
-        tab.id === running.tabId
-          ? {...tab, result: running.outcome, sortKey: null, sortDir: 'asc', filters: {}}
-          : tab,
-      ),
-    );
-    setRunning(null);
-  }, [running, runningMs]);
-
-  const updateTab = (tabId: string, patch: Partial<EditorTab>) => {
-    setTabs(prev =>
-      prev.map(tab => (tab.id === tabId ? {...tab, ...patch} : tab)),
-    );
+    setTabs(left);
+    if (id === tab.id) setTabId(left[Math.min(index, left.length - 1)].id);
   };
-
-  // ---- Tab actions ----
-
-  const openTab = (title: string, sql: string) => {
-    const id = `tab-${tabSeq}`;
-    setTabSeq(prev => prev + 1);
-    setTabs(prev => [...prev, makeTab(id, title, sql)]);
-    setActiveTabId(id);
-    if (isSinglePane) {
-      setMobileView('editor');
-    }
-  };
-
-  const newTab = () => {
-    openTab(`Untitled query ${tabSeq}`, 'SELECT *\nFROM orders\nLIMIT 9;');
-  };
-
-  const closeTab = (tabId: string) => {
-    setTabs(prev => {
-      const index = prev.findIndex(tab => tab.id === tabId);
-      const next = prev.filter(tab => tab.id !== tabId);
-      if (tabId === activeTabId && next.length > 0) {
-        const neighbor = next[Math.min(index, next.length - 1)];
-        setActiveTabId(neighbor.id);
-      }
-      return next;
+  const insert = (text: string) => {
+    const element = input.current;
+    const start = element?.selectionStart ?? tab.sql.length;
+    const end = element?.selectionEnd ?? start;
+    patch({sql: tab.sql.slice(0, start) + text + tab.sql.slice(end)});
+    setIsBrowsing(false);
+    requestAnimationFrame(() => {
+      element?.focus();
+      element?.setSelectionRange(start + text.length, start + text.length);
     });
   };
-
-  // ---- Run ----
-
-  const runQuery = () => {
-    if (activeTab == null || running != null) {
-      return;
-    }
-    const outcome = matchFixture(activeTab.sql, connection);
-    setRunning({tabId: activeTab.id, targetMs: outcome.elapsedMs, outcome});
-    if (isSinglePane) {
-      // Jump to the editor pane so the result grid is never off-screen.
-      setMobileView('editor');
-    }
+  const preview = (table: string) => {
+    const sql = `select *\nfrom ${table}\nlimit 100`;
+    addTab({id: `tab-${serial}`, name: table, sql, outcome: runQuery(sql)});
+  };
+  const save = () => {
+    // A saved query keeps its name; a new one needs one first.
+    if (original) setSaved(saved.map(query => (query.id === original.id ? {...query, sql: tab.sql} : query)));
+    else setSaveName(tab.name === 'New query' ? '' : tab.name);
+  };
+  const saveAs = () => {
+    const name = (saveName ?? '').trim();
+    if (name === '') return;
+    setSaved([...saved, {id: tab.id, name, sql: tab.sql}]);
+    patch({name});
+    setSaveName(null);
   };
 
-  const handleEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-      event.preventDefault();
-      runQuery();
-    }
-  };
-
-  // ---- Schema tree → editor cursor insertion ----
-
-  const insertColumn = (name: string) => {
-    if (activeTab == null) {
-      openTab(`Untitled query ${tabSeq}`, name);
-      return;
-    }
-    const area = editorRef.current;
-    const start = area?.selectionStart ?? activeTab.sql.length;
-    const end = area?.selectionEnd ?? start;
-    const nextSql =
-      activeTab.sql.slice(0, start) + name + activeTab.sql.slice(end);
-    updateTab(activeTab.id, {sql: nextSql});
-    if (isSinglePane) {
-      setMobileView('editor');
-    }
-    // Restore focus + caret just after the inserted name (best effort —
-    // in single-pane mode the textarea may still be mounting).
-    window.setTimeout(() => {
-      const el = editorRef.current;
-      if (el != null) {
-        el.focus();
-        const caret = start + name.length;
-        el.setSelectionRange(caret, caret);
-      }
-    }, 0);
-  };
-
-  // ---- Saved queries ----
-
-  const openSaveDialog = () => {
-    if (activeTab == null) {
-      return;
-    }
-    setSaveName(activeTab.title);
-    setIsSaveDialogOpen(true);
-  };
-
-  const confirmSave = () => {
-    if (activeTab == null || saveName.trim() === '') {
-      return;
-    }
-    const name = saveName.trim();
-    const id = `saved-${savedSeq}`;
-    setSavedSeq(prev => prev + 1);
-    setSavedQueries(prev => [...prev, {id, name, sql: activeTab.sql}]);
-    updateTab(activeTab.id, {title: name});
-    setIsSaveDialogOpen(false);
-  };
-
-  const deleteSaved = (queryId: string) => {
-    const index = savedQueries.findIndex(item => item.id === queryId);
-    if (index < 0) {
-      return;
-    }
-    setLastDeleted({query: savedQueries[index], index});
-    setSavedQueries(prev => prev.filter(item => item.id !== queryId));
-    setConfirmingDeleteId(null);
-  };
-
-  const undoDelete = () => {
-    if (lastDeleted == null) {
-      return;
-    }
-    setSavedQueries(prev => {
-      const next = [...prev];
-      next.splice(Math.min(lastDeleted.index, next.length), 0, lastDeleted.query);
-      return next;
-    });
-    setLastDeleted(null);
-  };
-
-  // ---- Grid state (lives on the active tab) ----
-
-  const toggleSort = (key: string) => {
-    if (activeTab == null) {
-      return;
-    }
-    if (activeTab.sortKey === key) {
-      updateTab(activeTab.id, {
-        sortDir: activeTab.sortDir === 'asc' ? 'desc' : 'asc',
-      });
-    } else {
-      updateTab(activeTab.id, {sortKey: key, sortDir: 'asc'});
-    }
-  };
-
-  const setFilter = (key: string, value: string) => {
-    if (activeTab == null) {
-      return;
-    }
-    updateTab(activeTab.id, {
-      filters: {...activeTab.filters, [key]: value},
-    });
-  };
-
-  const clearFilters = () => {
-    if (activeTab != null) {
-      updateTab(activeTab.id, {filters: {}});
-    }
-  };
-
-  const hasActiveFilters =
-    activeTab != null &&
-    Object.values(activeTab.filters).some(value => value.trim() !== '');
-
-  // Filtered-row count for the status bar (mirrors the grid's math).
-  const resultFixture =
-    activeTab?.result?.kind === 'rows'
-      ? FIXTURES[activeTab.result.fixtureId]
-      : null;
-  const filteredCount = useMemo(() => {
-    if (resultFixture == null || activeTab == null) {
-      return 0;
-    }
-    return resultFixture.rows.filter(row =>
-      resultFixture.columns.every((column, index) => {
-        const needle = (activeTab.filters[column.key] ?? '')
-          .trim()
-          .toLowerCase();
-        return needle === '' || row[index].toLowerCase().includes(needle);
-      }),
-    ).length;
-  }, [resultFixture, activeTab]);
-
-  // Grow the sm controls to ~40px touch targets in single-pane mode.
-  const tapTargetStyle = isSinglePane ? styles.buttonTapTarget : undefined;
-  const iconTapStyle = isSinglePane ? styles.iconTapTarget : undefined;
-
-  // ---- Sidebar column: connection / schema tree / saved rail ----
-
-  const savedOpenStyle = isSinglePane
-    ? {...styles.savedOpen, ...styles.savedOpenTouch}
-    : styles.savedOpen;
-
-  const sidebarColumn = (
-    <div style={styles.sidebar}>
-      <VStack gap={2}>
-        <div style={styles.sidebarSection}>
-          <VStack gap={1}>
-            <Selector
-              label="Connection"
-              size="sm"
-              options={CONNECTIONS.map(item => ({
-                value: item.id,
-                label: item.label,
-              }))}
-              value={connection.id}
-              onChange={value => setConnectionId(value as ConnectionId)}
-              controlStyle={tapTargetStyle}
-            />
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {connection.host}
-            </Text>
-          </VStack>
-        </div>
-        <Divider />
-        <HStack gap={2} style={styles.sidebarLabelRow}>
-          <StackItem size="fill">
-            <Text type="label">Schema</Text>
-          </StackItem>
-          <Badge label={`${SCHEMA_TABLES.length} tables`} variant="neutral" />
-        </HStack>
-        <VStack gap={0}>
-          <div style={styles.treeDbRow}>
-            <Icon icon={DatabaseIcon} size="sm" color="secondary" />
-            <Text type="body" weight="semibold" maxLines={1}>
-              {connection.database}
-            </Text>
-          </div>
-          {SCHEMA_TABLES.map(table => (
-            <SchemaTableNode
-              key={table.name}
-              table={table}
-              isExpanded={expandedTables[table.name] === true}
-              isTouch={isSinglePane}
-              onToggle={() =>
-                setExpandedTables(prev => ({
-                  ...prev,
-                  [table.name]: prev[table.name] !== true,
-                }))
-              }
-              onInsertColumn={insertColumn}
-            />
-          ))}
-        </VStack>
-        <Divider />
-        <HStack gap={2} style={styles.sidebarLabelRow}>
-          <StackItem size="fill">
-            <Text type="label">Saved queries</Text>
-          </StackItem>
-          <Badge label={String(savedQueries.length)} variant="neutral" />
-        </HStack>
-        <VStack gap={0}>
-          {savedQueries.map(query => (
-            <div key={query.id} style={styles.savedRow}>
-              <button
-                type="button"
-                style={savedOpenStyle}
-                onClick={() => openTab(query.name, query.sql)}>
-                <Icon icon={BookmarkIcon} size="sm" color="secondary" />
-                <span style={styles.savedMeta}>
-                  <Text type="body" maxLines={1}>
-                    {query.name}
-                  </Text>
-                </span>
-              </button>
-              {confirmingDeleteId === query.id ? (
-                <>
-                  <Button
-                    label="Delete"
-                    variant="destructive"
-                    size="sm"
-                    style={tapTargetStyle}
-                    onClick={() => deleteSaved(query.id)}
-                  />
-                  <IconButton
-                    label="Cancel delete"
-                    tooltip="Cancel"
-                    icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    style={iconTapStyle}
-                    onClick={() => setConfirmingDeleteId(null)}
-                  />
-                </>
-              ) : (
-                <IconButton
-                  label={`Delete saved query ${query.name}`}
-                  tooltip="Delete"
-                  icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-                  variant="ghost"
-                  size="sm"
-                  style={iconTapStyle}
-                  onClick={() => setConfirmingDeleteId(query.id)}
-                />
-              )}
-            </div>
-          ))}
-          {savedQueries.length === 0 && (
-            <div style={styles.sidebarSection}>
-              <Text type="supporting" color="secondary">
-                No saved queries yet — save one from the editor.
-              </Text>
-            </div>
-          )}
-        </VStack>
-        {lastDeleted != null && (
-          <HStack gap={2} style={styles.undoRow}>
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" maxLines={1}>
-                Deleted “{lastDeleted.query.name}”
-              </Text>
-            </StackItem>
-            <Button
-              label="Undo"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={Undo2Icon} size="sm" />}
-              style={tapTargetStyle}
-              onClick={undoDelete}
-            />
-          </HStack>
-        )}
-      </VStack>
-    </div>
-  );
-
-  // ---- Tab strip ----
-
-  const tabSelectStyle = isSinglePane
-    ? {...styles.tabSelect, ...styles.tabSelectTouch}
-    : styles.tabSelect;
-
-  const tabStrip = (
-    <div style={styles.tabStrip} role="tablist" aria-label="Query editors">
-      {tabs.map(tab => {
-        const isActive = tab.id === activeTabId;
-        return (
-          <div
-            key={tab.id}
-            style={{...styles.tab, ...(isActive ? styles.tabActive : undefined)}}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              style={tabSelectStyle}
-              onClick={() => setActiveTabId(tab.id)}>
-              <Text
-                type="body"
-                color={isActive ? 'primary' : 'secondary'}
-                weight={isActive ? 'semibold' : 'normal'}
-                maxLines={1}>
-                {tab.title}
-              </Text>
-            </button>
-            <IconButton
-              label={`Close ${tab.title}`}
-              tooltip="Close tab"
-              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              style={iconTapStyle}
-              onClick={() => closeTab(tab.id)}
-            />
-          </div>
-        );
-      })}
-      <div style={styles.tabStripActions}>
-        <IconButton
-          label="New query tab"
-          tooltip="New query"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          variant="ghost"
-          size="sm"
-          style={iconTapStyle}
-          onClick={newTab}
-        />
-      </div>
-    </div>
-  );
-
-  // ---- Results region for the active tab ----
-
-  let resultsBody = null;
-  let resultsHeaderBadges = null;
-  if (activeTab != null) {
-    if (isRunningActiveTab) {
-      resultsBody = (
-        <div style={styles.runningBlock}>
-          <Icon icon={DatabaseIcon} size="lg" color="secondary" />
-          <Text type="body" color="secondary" hasTabularNumbers>
-            Running on {connection.label}… {runningMs} ms
-          </Text>
-        </div>
-      );
-      resultsHeaderBadges = (
-        <Badge label={`… ${runningMs} ms`} variant="neutral" />
-      );
-    } else if (activeTab.result == null) {
-      resultsBody = (
-        <div style={styles.idleBlock}>
-          <Text type="supporting" color="secondary">
-            Press Run (or ⌘⏎ in the editor) to execute this tab’s SQL
-            against {connection.label}.
-          </Text>
-        </div>
-      );
-    } else if (activeTab.result.kind === 'error') {
-      resultsBody = (
-        <div style={styles.errorBlock} role="alert">
-          <Text type="body" color="inherit">
-            {activeTab.result.message}
-          </Text>
-        </div>
-      );
-      resultsHeaderBadges = (
-        <>
-          <Badge label="error" variant="error" />
-          <Badge
-            label={`${activeTab.result.elapsedMs} ms`}
-            variant="neutral"
-          />
-        </>
-      );
-    } else if (resultFixture != null) {
-      resultsBody = (
-        <ResultGrid
-          fixture={resultFixture}
-          sortKey={activeTab.sortKey}
-          sortDir={activeTab.sortDir}
-          filters={activeTab.filters}
-          isTouch={isSinglePane}
-          onToggleSort={toggleSort}
-          onFilterChange={setFilter}
-        />
-      );
-      resultsHeaderBadges = (
-        <>
-          <Badge
-            label={`${filteredCount} of ${resultFixture.rows.length} rows`}
-            variant="neutral"
-          />
-          <Tooltip content="Elapsed time of the captured run">
-            <span>
-              <Badge
-                label={`${activeTab.result.elapsedMs} ms`}
-                variant="success"
-              />
-            </span>
-          </Tooltip>
-        </>
-      );
-    }
-  }
-
-  // ---- Status bar text ----
-
-  let statusText = `idle · ${connection.label}`;
-  if (activeTab != null) {
-    if (isRunningActiveTab) {
-      statusText = `Running… ${runningMs} ms`;
-    } else if (activeTab.result?.kind === 'rows' && resultFixture != null) {
-      statusText = `${filteredCount} of ${resultFixture.rows.length} rows · ${activeTab.result.elapsedMs} ms`;
-    } else if (activeTab.result?.kind === 'error') {
-      statusText = `error · ${activeTab.result.elapsedMs} ms`;
-    }
-  }
-
-  // ---- Editor column ----
-
-  const editorColumn =
-    activeTab == null ? (
-      <div style={styles.emptyFill}>
-        <EmptyState
-          icon={<Icon icon={DatabaseIcon} size="lg" />}
-          title="No query tabs open"
-          description="Open a saved query from the sidebar, or start a new tab."
-          actions={
-            <Button label="New query" variant="secondary" onClick={newTab} />
-          }
-        />
-      </div>
-    ) : (
-      <Stack direction="vertical" style={styles.column}>
-        {tabStrip}
-        <Divider />
-        <div
-          style={{
-            ...styles.editorWrap,
-            height: isSinglePane ? 190 : 240,
-          }}>
-          <textarea
-            ref={editorRef}
-            aria-label={`SQL for ${activeTab.title}`}
-            spellCheck={false}
-            wrap="off"
-            style={styles.editorArea}
-            value={activeTab.sql}
-            onChange={event =>
-              updateTab(activeTab.id, {sql: event.currentTarget.value})
-            }
-            onKeyDown={handleEditorKeyDown}
-          />
-        </div>
-        <Divider />
-        <HStack gap={2} style={styles.editorFooter}>
-          <Button
-            label="Save query"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={SaveIcon} size="sm" />}
-            style={tapTargetStyle}
-            onClick={openSaveDialog}
-          />
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {activeTab.sql.split('\n').length} lines ·{' '}
-              {activeTab.sql.length} chars
-            </Text>
-          </StackItem>
-          {!isSinglePane && (
-            <Text type="supporting" color="secondary">
-              ⌘⏎ to run
-            </Text>
-          )}
-        </HStack>
-        <Divider />
-        <HStack gap={2} style={styles.resultsHeader}>
-          <StackItem size="fill">
-            <HStack gap={2} vAlign="center">
-              <Heading level={2}>Results</Heading>
-              {resultsHeaderBadges}
-            </HStack>
-          </StackItem>
-          {hasActiveFilters && (
-            <Button
-              label="Clear filters"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={XIcon} size="sm" />}
-              style={tapTargetStyle}
-              onClick={clearFilters}
-            />
-          )}
-        </HStack>
-        <StackItem size="fill" style={styles.columnFill}>
-          <div
-            role="region"
-            aria-label="Query results"
-            tabIndex={0}
-            style={{...styles.resultsBody, height: '100%'}}>
-            {resultsBody}
-          </div>
-        </StackItem>
-        <Divider />
-        <HStack gap={2} style={styles.statusBar}>
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-              {statusText}
-            </Text>
-          </StackItem>
-          {!isSinglePane && (
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {connection.label} · {connection.database}
-            </Text>
-          )}
-        </HStack>
-      </Stack>
-    );
-
-  // ---- Save dialog ----
-
-  const saveDialog = (
-    <Dialog
-      isOpen={isSaveDialogOpen}
-      onOpenChange={setIsSaveDialogOpen}
-      purpose="form"
-      width="min(440px, 92vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title="Save query"
-          subtitle="Adds this tab’s SQL to the saved-queries rail."
-          onOpenChange={setIsSaveDialogOpen}
-        />
-        <TextInput
-          label="Query name"
-          width="100%"
-          placeholder="e.g. Refunds this week"
-          value={saveName}
-          onChange={setSaveName}
-        />
-        <HStack gap={2} hAlign="end">
-          <Button
-            label="Cancel"
-            variant="secondary"
-            style={tapTargetStyle}
-            onClick={() => setIsSaveDialogOpen(false)}
-          />
-          <Button
-            label="Save"
-            variant="primary"
-            isDisabled={saveName.trim() === ''}
-            style={tapTargetStyle}
-            onClick={confirmSave}
-          />
-        </HStack>
-      </VStack>
-    </Dialog>
-  );
+  const browser = <Browser saved={saved} openId={tab.id} onInsert={insert} onPreview={preview} onOpen={openSaved} onSaved={setSaved} />;
 
   return (
-    <>
-      {saveDialog}
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill" style={styles.headerTitle}>
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={DatabaseIcon} size="sm" color="secondary" />
-                  <Heading level={1} maxLines={1}>
-                    SQL Workbench
-                  </Heading>
-                  {!isSinglePane && (
-                    <Badge label={connection.database} variant="neutral" />
-                  )}
-                </HStack>
-              </StackItem>
-              {isSinglePane && (
-                <SegmentedControl
-                  label="Workbench view"
-                  value={mobileView}
-                  onChange={setMobileView}
-                  size="sm"
-                  style={styles.segmentedTapTarget}>
-                  <SegmentedControlItem label="Browser" value="browser" />
-                  <SegmentedControlItem label="Editor" value="editor" />
-                </SegmentedControl>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  Harbor Bikes
+                </Heading>
+              </div>
+              {!hasRail && <IconButton label="Tables and saved queries" variant="ghost" icon={<Icon icon={DatabaseIcon} size="sm" />} onClick={() => setIsBrowsing(true)} />}
+              {isPhone ? (
+                <IconButton label="Save" variant="ghost" isDisabled={tab.sql.trim() === '' || (original !== undefined && !isEdited)} icon={<Icon icon={BookmarkIcon} size="sm" />} onClick={save} />
+              ) : (
+                <Button label={original && !isEdited ? 'Saved' : 'Save'} variant="ghost" isDisabled={tab.sql.trim() === '' || (original !== undefined && !isEdited)} icon={<Icon icon={BookmarkIcon} size="sm" />} onClick={save} />
               )}
-              <Button
-                label={running != null ? 'Running…' : 'Run'}
-                variant="primary"
-                icon={<Icon icon={PlayIcon} size="sm" />}
-                isDisabled={running != null || activeTab == null}
-                style={tapTargetStyle}
-                onClick={runQuery}
-              />
-            </HStack>
+              <span style={YELLOW}>
+                <Button label="Run" variant="primary" isDisabled={tab.sql.trim() === ''} tooltip="Ctrl+Enter" icon={<Icon icon={PlayIcon} size="sm" />} onClick={run} />
+              </span>
+            </div>
           </LayoutHeader>
         }
         start={
-          !isSinglePane ? (
-            <LayoutPanel
-              hasDivider
-              width={isPanelNarrow ? 260 : 300}
-              padding={0}
-              label="Schema browser">
-              {sidebarColumn}
+          hasRail ? (
+            <LayoutPanel hasDivider width={268} padding={0} label="Tables and saved queries" style={{backgroundColor: 'var(--wb-rail)'}}>
+              {browser}
             </LayoutPanel>
           ) : undefined
         }
         content={
-          <LayoutContent padding={0}>
-            {isSinglePane && mobileView === 'browser'
-              ? sidebarColumn
-              : editorColumn}
+          <LayoutContent padding={0} isScrollable={isPhone} role="main" label="Query">
+            <div {...stylex.props(s.work)}>
+              <div {...stylex.props(s.tabs)} role="group" aria-label="Open queries">
+                {tabs.map(one => {
+                  const isOn = one.id === tab.id;
+                  return (
+                    <div key={one.id} ref={isOn ? openTab : undefined} {...stylex.props(s.tab, isOn && s.tabOn)}>
+                      <button type="button" aria-current={isOn || undefined} onClick={() => setTabId(one.id)} {...stylex.props(s.tabButton, isOn && s.tabButtonOn)}>
+                        {one.name}
+                      </button>
+                      <IconButton label={`Close ${one.name}`} size="sm" variant="ghost" icon={<Icon icon={XIcon} size="xsm" color="secondary" />} onClick={() => closeTab(one.id)} />
+                    </div>
+                  );
+                })}
+                <div {...stylex.props(s.tabAdd)}>
+                  <IconButton label="New query" size="sm" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => addTab(blank())} />
+                </div>
+              </div>
+              <Editor key={tab.id} sql={tab.sql} error={tab.outcome?.sql === tab.sql ? tab.outcome.error : null} inputRef={input} onChange={sql => patch({sql})} onRun={run} />
+              <Results key={`${tab.id}-result`} outcome={tab.outcome} isStale={tab.outcome !== null && tab.outcome.sql !== tab.sql} canSplit={canSplit} />
+            </div>
           </LayoutContent>
         }
       />
-    </>
+      {!hasRail && (
+        <Drawer isOpen={isBrowsing} onOpenChange={setIsBrowsing} side="start" width={300} padding={0} label="Tables and saved queries">
+          {browser}
+        </Drawer>
+      )}
+      <Dialog isOpen={saveName !== null} onOpenChange={isOpen => !isOpen && setSaveName(null)} width={400} purpose="form">
+        <DialogHeader title="Save query" onOpenChange={() => setSaveName(null)} />
+        <div {...stylex.props(s.dialogBody)}>
+          <TextInput label="Name" width="100%" hasAutoFocus value={saveName ?? ''} onChange={setSaveName} onEnter={saveAs} placeholder="Weekend rides" />
+        </div>
+        <div {...stylex.props(s.dialogActions)}>
+          <Button label="Cancel" variant="ghost" onClick={() => setSaveName(null)} />
+          <Button label="Save" variant="primary" isDisabled={(saveName ?? '').trim() === ''} onClick={saveAs} />
+        </div>
+      </Dialog>
+    </div>
   );
 }

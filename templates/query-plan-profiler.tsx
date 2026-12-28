@@ -3,1710 +3,865 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a 24h slow-query sample from a
- *   Postgres-style shop database: 6 queries with SQL text, fixed total
- *   cost / p95 latency / call counts, and full EXPLAIN plan trees; the two
- *   most expensive queries carry pre-built optimized-plan variants plus the
- *   candidate index that produces them; the other four list the indexes
- *   their plans already use)
- * @output Query performance PROFILER: a header with database icon + Heading,
- *   sample meta, a live Σ-plan-cost readout and an "N of 6 optimized"
- *   cluster; a 320px query-list rail ranked by total cost with mono
- *   cost / p95 / calls columns, a sort Selector, rank numbers, and delta
- *   badges on optimized rows; a detail region with the SQL text block, a
- *   stacked cost-breakdown bar whose segments highlight in sync with the
- *   plan tree, a collapsible EXPLAIN tree where every node carries an
- *   operator Badge (Seq Scan / Hash Join / Sort…), a row estimate, a mono
- *   cost, and a CSS cost bar; a compare toggle that renders original and
- *   optimized trees side by side with removed / added / cost-changed nodes
- *   highlighted; and a 300px index-suggestion panel whose Apply button swaps
- *   in the fixture optimized plan with a before/after total-cost delta badge
- *   (and a Revert undo) — re-ranking the query list live
- * @position Page template; emitted by `astryx template query-plan-profiler`
+ * Query Performance Profiler: which queries cost the most, and which step is why.
  *
- * Frame: Layout height="fill". LayoutHeader carries the profiler chrome
- * (title, database meta, Σ cost readout, optimized counter). LayoutPanel
- * start 320 hosts the ranked query list: a pinned rail header with the sort
- * Selector, then the scrolling rows. LayoutContent (padding 4) stacks the
- * query title row, the SQL block, the plan toolbar (Expand/Collapse all +
- * Compare Switch), and either the cost-breakdown bar + single tree or the
- * side-by-side compare grid. LayoutPanel end 300 is the index-suggestion
- * panel. Choose over table-tree when rows are PLAN OPERATORS with costs and
- * row estimates, not files; over test-runner-console when the subject is
- * query cost, not test verdicts.
+ * Frame: LayoutHeader (mark, database, planned changes) | LayoutPanel start 304:
+ * queries by time per day | LayoutContent: the query’s numbers, changes to try,
+ * and its plan | LayoutPanel end 408: the SQL and the selected step.
  *
- * Interaction contract:
- * - Selecting a query in the rail (or the <=640px Selector) drives the SQL
- *   block, cost bar, plan tree, and suggestion panel; collapse state,
- *   highlight, and compare reset per query while applied optimizations
- *   persist across the surface.
- * - Plan nodes expand/collapse via their row button (aria-expanded); Expand
- *   all / Collapse all rewrite the collapsed-id set for every visible tree.
- * - Hovering, focusing, or tapping a node highlights its segment in the
- *   stacked cost-breakdown bar (self-cost share) and paints a caption with
- *   the exact share — hover is never the only path in.
- * - Applying a candidate index swaps in the fixture optimized plan, shows a
- *   before → after total-cost delta badge, re-sorts the query list if the
- *   ranking changed, and can be undone with Revert. Both are announced via
- *   an aria-live region.
- * - The Compare switch (shown only on queries with an optimized fixture)
- *   renders original and optimized trees side by side; nodes are diffed by
- *   id and tinted removed / added / cost-changed with a legend.
- * - The rail sort Selector re-ranks by total cost, p95, or calls; ranks and
- *   the header Σ cost recompute live from applied optimizations.
+ * Plan rows carry two measures. Time is the step’s own time against the whole
+ * query; rows puts what the planner expected and what it got on one log scale,
+ * so a bad guess shows as a long line. Turning a change on swaps in the plan it
+ * would produce and leaves the old time as an outline. Selecting a step marks
+ * the part of the SQL it comes from.
  *
  * Responsive contract:
- * - >1024px: header | rail 320 (fixed, scrolls) | detail (fill) | suggestion
- *   panel 300. Only the SQL block and compare grid own overflow-x.
- * - <=1024px: the suggestion panel leaves the end slot and renders as an
- *   inline section below the plan tree, so Apply/Revert stay reachable in a
- *   single pane. The compare grid stacks to one column.
- * - <=640px: the query rail leaves the start slot; a single-pane fallback
- *   Selector above the SQL block (cost readouts in the option labels) keeps
- *   query switching alive. The header meta hides and the Σ cluster wraps to
- *   a second row; plan rows, rail rows, and toolbar buttons grow to >=40px
- *   tap targets; the per-node cost bar hides so operator + cost fit 375px.
- * - Nothing is hover-only: segment highlights mirror node focus/tap, badges
- *   and costs are painted inline, and Tooltips only restate visible text.
+ * - >=1200px: three columns.
+ * - <1200px: the SQL moves above the plan and a step opens in an end Drawer.
+ * - <900px: the query list becomes a picker.
+ * - <=640px: each step stacks its two measures under its name.
  *
- * Container policy (profiler archetype): dense tool chrome — frame-first
- * rows and panels, bordered divs for the SQL block, cost bar, tree panels,
- * and suggestion rows; no Cards. All derived numbers (Σ cost, ranks, delta
- * badges, optimized counter) recompute from applied-suggestion state.
- * Fixture policy: fixed data only — no clocks, randomness, or network
- * assets; "applying" an index swaps to a pre-built plan fixture.
+ * Container policy: rows with hairlines. The SQL is the only box.
+ *
+ * Color policy: tokens plus one ember orange. It marks heat: steps that take
+ * most of the time, and guesses that are more than ten times off.
+ *
+ * Fixture policy: fixed plans, one for each combination of changes.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Code} from '@astryxdesign/core/Code';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Switch} from '@astryxdesign/core/Switch';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ChevronRightIcon,
-  DatabaseIcon,
-  GaugeIcon,
-  ListTreeIcon,
-  RotateCcwIcon,
-  SigmaIcon,
-  SparklesIcon,
-  TableIcon,
-  ZapIcon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CheckIcon, CopyIcon, XIcon} from 'lucide-react';
+
+// ============= QUERIES =============
+
+interface Step {
+  id: string;
+  depth: number;
+  op: string;
+  on: string;
+  /** Milliseconds spent in this step alone. */
+  self: number;
+  expected: number;
+  rows: number;
+  loops?: number;
+  read?: string;
+  dropped?: number;
+  rule?: string;
+  why: string;
+  /** The part of the SQL this step comes from. */
+  clause?: string;
+}
+
+interface Change {
+  id: string;
+  name: string;
+  why: string;
+  sql: string;
+}
+
+interface Query {
+  id: string;
+  name: string;
+  from: string;
+  callsPerDay: number;
+  sql: string;
+  changes: Change[];
+  plan: (on: Set<string>) => Step[];
+}
+
+const QUERIES: Query[] = [
+  {
+    id: 'user-by-email',
+    name: 'Find a user by email',
+    from: 'sign-in service',
+    callsPerDay: 96000,
+    sql: `select id, name, account_id
+from users
+where lower(email) = $1`,
+    changes: [
+      {
+        id: 'users-email',
+        name: 'Index lower(email) on users',
+        why: 'The index on email can’t help, because the query compares lower(email).',
+        sql: 'create index concurrently users_lower_email\n  on users (lower(email));',
+      },
+    ],
+    plan: on =>
+      on.has('users-email')
+        ? [{id: 'users', depth: 0, op: 'Index scan', on: 'of users', self: 0.1, expected: 1, rows: 1, read: '32 KB', rule: 'lower(email) = $1', why: 'Goes straight to the one matching row.', clause: 'where lower(email) = $1'}]
+        : [
+            {id: 'gather', depth: 0, op: 'Gather', on: 'from 2 workers', self: 6, expected: 2050, rows: 1, why: 'Collects rows from two workers that split the table between them.'},
+            {id: 'users', depth: 1, op: 'Full scan', on: 'of users', self: 142, expected: 2050, rows: 1, read: '61 MB', dropped: 410000, rule: 'lower(email) = $1', why: 'Reads all 410,000 users and lowercases each address to find one.', clause: 'where lower(email) = $1'},
+          ],
+  },
+  {
+    id: 'open-tickets',
+    name: 'Open tickets for an account',
+    from: 'support inbox',
+    callsPerDay: 4100,
+    sql: `select t.id, t.subject, u.name,
+       max(m.sent_at) as last_reply
+from tickets t
+join users u on u.id = t.assignee_id
+join messages m on m.ticket_id = t.id
+where t.account_id = $1
+  and t.status = 'open'
+group by t.id, t.subject, u.name
+order by last_reply desc
+limit 50`,
+    changes: [
+      {
+        id: 'messages-ticket',
+        name: 'Index ticket_id, sent_at on messages',
+        why: 'Every call reads all 4.2 million messages to keep 31,200.',
+        sql: 'create index concurrently messages_ticket_sent\n  on messages (ticket_id, sent_at);',
+      },
+      {
+        id: 'tickets-account',
+        name: 'Index account_id, status on tickets',
+        why: 'Finds one account’s open tickets without reading the others.',
+        sql: "create index concurrently tickets_open\n  on tickets (account_id)\n  where status = 'open';",
+      },
+    ],
+    plan: on => {
+      const hasMessages = on.has('messages-ticket');
+      const hasTickets = on.has('tickets-account');
+      const guess = hasTickets ? 1610 : 120;
+      return [
+        {id: 'limit', depth: 0, op: 'Limit', on: 'to 50 rows', self: 0.1, expected: 50, rows: 50, why: 'Stops after the first 50 rows.', clause: 'limit 50'},
+        {id: 'sort', depth: 1, op: 'Sort', on: 'by last_reply', self: 2.8, expected: guess, rows: 1840, rule: 'last_reply desc', why: 'Sorts every open ticket in memory, because the newest reply isn’t known until the messages are grouped.', clause: 'order by last_reply desc'},
+        {id: 'group', depth: 2, op: 'Group', on: 'by ticket', self: hasMessages ? 9 : 41, expected: guess, rows: 1840, why: 'Finds the newest reply for each ticket.', clause: 'max(m.sent_at) as last_reply'},
+        {
+          id: 'join-messages',
+          depth: 3,
+          op: hasMessages ? 'Nested loop' : 'Hash join',
+          on: hasMessages ? 'over messages' : 'with messages',
+          self: hasMessages ? 3.4 : 212,
+          expected: hasTickets ? 27400 : 980,
+          rows: 31200,
+          rule: 'm.ticket_id = t.id',
+          why: hasMessages ? 'Looks up each ticket’s messages, one ticket at a time.' : 'Checks every message against the open tickets. The planner expected 32 times fewer matches.',
+          clause: 'join messages m on m.ticket_id = t.id',
+        },
+        hasMessages
+          ? {id: 'messages', depth: 4, op: 'Index scan', on: 'of messages', self: 17, expected: 18, rows: 17, loops: 1840, read: '9 MB', rule: 'm.ticket_id = t.id', why: 'Runs 1,840 times, once for each ticket, and reads about 17 messages each time.', clause: 'join messages m on m.ticket_id = t.id'}
+          : {id: 'messages', depth: 4, op: 'Full scan', on: 'of messages', self: 1310, expected: 4180000, rows: 4210000, read: '1.3 GB', why: 'Reads the whole messages table. Fewer than one row in a hundred is used.', clause: 'join messages m on m.ticket_id = t.id'},
+        {id: 'join-users', depth: 4, op: 'Hash join', on: 'with users', self: 6.2, expected: guess, rows: 1840, rule: 'u.id = t.assignee_id', why: 'Adds the name of the person each ticket is assigned to.', clause: 'join users u on u.id = t.assignee_id'},
+        hasTickets
+          ? {id: 'tickets', depth: 5, op: 'Index scan', on: 'of tickets', self: 2.1, expected: 1610, rows: 1840, read: '3 MB', rule: "account_id = $1, status = 'open'", why: 'Reads only this account’s open tickets.', clause: "where t.account_id = $1\n  and t.status = 'open'"}
+          : {id: 'tickets', depth: 5, op: 'Full scan', on: 'of tickets', self: 258, expected: 120, rows: 1840, read: '188 MB', dropped: 611000, rule: "account_id = $1, status = 'open'", why: 'Reads 612,840 tickets and throws away all but 1,840.', clause: "where t.account_id = $1\n  and t.status = 'open'"},
+        {id: 'users', depth: 5, op: 'Index scan', on: 'of users', self: 3.9, expected: 240, rows: 212, read: '1 MB', why: 'Reads the support staff, who are few enough to keep in memory.', clause: 'join users u on u.id = t.assignee_id'},
+      ];
+    },
+  },
+  {
+    id: 'seat-limits',
+    name: 'Accounts near their seat limit',
+    from: 'billing job',
+    callsPerDay: 620,
+    sql: `select a.id, a.name, count(*) as seats
+from accounts a
+join users u on u.account_id = a.id
+where a.plan = 'team'
+  and a.billing = 'yearly'
+group by a.id
+having count(*) > a.seat_limit * 0.9`,
+    changes: [
+      {
+        id: 'accounts-stats',
+        name: 'Tell the planner plan and billing go together',
+        why: 'It treats them as unrelated, expects 6 accounts and gets 18,400.',
+        sql: 'create statistics accounts_plan_billing\n  on plan, billing from accounts;\nanalyze accounts;',
+      },
+    ],
+    plan: on => {
+      const isKnown = on.has('accounts-stats');
+      return [
+        {id: 'group', depth: 0, op: 'Group', on: 'by account', self: 88, expected: isKnown ? 6100 : 2, rows: 1270, dropped: 17130, rule: 'count(*) > seat_limit * 0.9', why: 'Counts the users in each account and keeps the ones above 90% of their limit.', clause: 'having count(*) > a.seat_limit * 0.9'},
+        {id: 'join', depth: 1, op: isKnown ? 'Hash join' : 'Nested loop', on: isKnown ? 'with users' : 'over users', self: isKnown ? 64 : 41, expected: isKnown ? 288000 : 94, rows: 296000, rule: 'u.account_id = a.id', why: isKnown ? 'Reads both tables once and matches them in memory.' : 'Chosen because the planner expected 6 accounts. A lookup for each of 18,400 is much slower than one pass.', clause: 'join users u on u.account_id = a.id'},
+        {id: 'accounts', depth: 2, op: 'Full scan', on: 'of accounts', self: 21, expected: isKnown ? 18100 : 6, rows: 18400, read: '14 MB', dropped: 33600, rule: "plan = 'team', billing = 'yearly'", why: isKnown ? 'Reads all accounts, which is right when a third of them match.' : 'Nearly every team plan is billed yearly. The planner multiplies the two shares and expects 6 rows.', clause: "where a.plan = 'team'\n  and a.billing = 'yearly'"},
+        isKnown
+          ? {id: 'users', depth: 2, op: 'Full scan', on: 'of users', self: 71, expected: 410000, rows: 410000, read: '61 MB', why: 'Reads all users once, which is cheaper than 18,400 lookups.', clause: 'join users u on u.account_id = a.id'}
+          : {id: 'users', depth: 2, op: 'Index scan', on: 'of users', self: 906, expected: 16, rows: 16, loops: 18400, read: '512 MB', rule: 'u.account_id = a.id', why: 'Each lookup is fast, but it runs 18,400 times.', clause: 'join users u on u.account_id = a.id'},
+      ];
+    },
+  },
+  {
+    id: 'one-ticket',
+    name: 'Load one ticket',
+    from: 'support inbox',
+    callsPerDay: 410000,
+    sql: `select t.*, u.name
+from tickets t
+left join users u on u.id = t.assignee_id
+where t.id = $1`,
+    changes: [],
+    plan: () => [
+      {id: 'join', depth: 0, op: 'Nested loop', on: 'over ticket and user', self: 0.1, expected: 1, rows: 1, why: 'Joins one ticket to one person.', clause: 'left join users u on u.id = t.assignee_id'},
+      {id: 'tickets', depth: 1, op: 'Index scan', on: 'of tickets', self: 0.3, expected: 1, rows: 1, read: '32 KB', rule: 't.id = $1', why: 'Goes straight to the ticket by its primary key.', clause: 'where t.id = $1'},
+      {id: 'users', depth: 1, op: 'Index scan', on: 'of users', self: 0.2, expected: 1, rows: 1, read: '24 KB', rule: 'u.id = t.assignee_id', why: 'Goes straight to the person by their primary key.', clause: 'left join users u on u.id = t.assignee_id'},
+    ],
+  },
+  {
+    id: 'weekly-senders',
+    name: 'People writing in each week',
+    from: 'weekly report',
+    callsPerDay: 60,
+    sql: `select
+  date_trunc('week', sent_at) as week,
+  count(distinct sender_id) as people
+from messages
+where sent_at > now() - interval '1 year'
+group by week
+order by week`,
+    changes: [
+      {
+        id: 'sort-memory',
+        name: 'Give the report 256 MB to sort in',
+        why: 'The sort needs 214 MB, has 4 MB, and uses the disk instead.',
+        sql: "alter role reporting\n  set work_mem = '256MB';",
+      },
+    ],
+    plan: on => {
+      const hasMemory = on.has('sort-memory');
+      return [
+        {id: 'group', depth: 0, op: 'Group', on: 'by week', self: 640, expected: 53, rows: 53, why: 'Counts each sender once a week, which is why the rows have to be sorted first.', clause: 'count(distinct sender_id) as people'},
+        {id: 'sort', depth: 1, op: 'Sort', on: 'by week, sender_id', self: hasMemory ? 510 : 1480, expected: 2840000, rows: 2910000, read: hasMemory ? undefined : '214 MB', rule: 'week, sender_id', why: hasMemory ? 'Fits in memory now, so nothing is written to disk.' : 'Doesn’t fit in memory. It writes 214 MB to disk and reads it back.', clause: 'order by week'},
+        {id: 'messages', depth: 2, op: 'Full scan', on: 'of messages', self: 690, expected: 2840000, rows: 2910000, read: '1.3 GB', dropped: 1300000, rule: "sent_at > now() - interval '1 year'", why: 'Two thirds of the table is from the last year, so reading all of it is the right choice.', clause: "where sent_at > now() - interval '1 year'"},
+      ];
+    },
+  },
+];
+
+const NOTHING = new Set<string>();
+
+function totalOf(plan: Step[]): number {
+  return plan.reduce((total, step) => total + step.self, 0);
+}
+
+function hottest(plan: Step[]): string {
+  return plan.reduce((most, step) => (step.self > most.self ? step : most)).id;
+}
+
+/** How many times off the guess was, in whichever direction. */
+function missBy(step: Step): number {
+  return Math.max(step.rows, 1) / Math.max(step.expected, 1) >= 1 ? Math.max(step.rows, 1) / Math.max(step.expected, 1) : Math.max(step.expected, 1) / Math.max(step.rows, 1);
+}
+
+// ============= WORDS =============
+
+function showMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
+  return `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+}
+
+function showDay(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 === 0 ? `${minutes / 60} hr` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
+}
+
+function showRows(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  return n.toLocaleString('en-US');
+}
+
+const KEYWORDS = /\b(select|from|left join|join|on|where|and|group by|order by|having|limit|as|desc|distinct|interval)\b/g;
+
+interface Piece {
+  text: string;
+  isKeyword: boolean;
+  isMarked: boolean;
+}
+
+function piecesOf(sql: string, clause: string | undefined): Piece[] {
+  const start = clause ? sql.indexOf(clause) : -1;
+  const end = start + (clause?.length ?? 0);
+  const cuts = new Set([0, sql.length]);
+  const keywords: [number, number][] = [];
+  for (const match of sql.matchAll(KEYWORDS)) {
+    keywords.push([match.index, match.index + match[0].length]);
+    cuts.add(match.index).add(match.index + match[0].length);
+  }
+  if (start >= 0) cuts.add(start).add(end);
+  const points = [...cuts].sort((a, b) => a - b);
+  return points.slice(0, -1).map((point, i) => ({
+    text: sql.slice(point, points[i + 1]),
+    isKeyword: keywords.some(([from, to]) => point >= from && point < to),
+    isMarked: start >= 0 && point >= start && point < end,
+  }));
+}
 
 // ============= STYLES =============
 
-// Monospace metrics come from the same tokens Code/CodeBlock use, so SQL,
-// costs, row estimates, and DDL read as one surface.
-const mono: CSSProperties = {
-  fontFamily: 'var(--font-family-code)',
-  fontSize: 'var(--text-code-size)',
-  lineHeight: 'var(--text-code-leading)',
-};
+const PALETTE = {
+  '--color-accent': 'light-dark(#B23A06, #FF9D66)',
+  '--color-text-accent': 'light-dark(#B23A06, #FF9D66)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #341002)',
+  '--color-accent-muted': 'light-dark(rgba(178, 58, 6, 0.08), rgba(255, 157, 102, 0.12))',
+  '--color-background-body': 'light-dark(#FFFFFF, #151311)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #151311)',
+  '--color-text-secondary': 'light-dark(#645D57, #ADA59E)',
+  '--qp-cool': 'light-dark(#CFC7C0, #524A44)',
+  '--qp-warm': 'light-dark(#EBA177, #A8582F)',
+  '--qp-track': 'light-dark(rgba(96, 64, 40, 0.1), rgba(255, 226, 206, 0.1))',
+  '--qp-code': 'light-dark(#FAF7F5, #0F0D0C)',
+  '--qp-mark': 'light-dark(#FFE1CF, #4A2413)',
+  '--qp-keyword': 'light-dark(#8A3A12, #F0A985)',
+  '--qp-good': 'light-dark(#1B7A4A, #69D39C)',
+  '--qp-tree': 'light-dark(#C9C0B8, #514942)',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  headerRow: {width: '100%'},
-  // Query rail: pinned sort header, scrolling ranked rows below.
-  railFrame: {
-    height: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  railHeader: {
-    padding: 'var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    flexShrink: 0,
-  },
-  railScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-2)',
-  },
-  // Rail rows are real buttons with >=40px tap targets; the active row
-  // wears the accent-muted surface so selection never depends on hover.
-  railRow: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
+const NO_PANEL = '@media (max-width: 1199px)';
+const NO_RAIL = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 640px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    minHeight: 40,
-    padding: 'var(--spacing-2)',
-    border: 'none',
-    borderRadius: 'var(--radius-control)',
-    background: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    color: 'inherit',
-    font: 'inherit',
-  },
-  railRowActive: {backgroundColor: 'var(--color-accent-muted)'},
-  railRank: {
-    ...mono,
-    width: 20,
-    flexShrink: 0,
-    color: 'var(--color-text-secondary)',
-  },
-  // Metrics drop one type step below the query name and never wrap inside
-  // a stat — if the rail runs out of room a whole stat moves down as a unit
-  // instead of orphaning its label from its value.
-  railMetrics: {
-    ...mono,
-    fontSize: 'var(--text-supporting-size)',
-    lineHeight: 'var(--text-supporting-leading)',
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-1) var(--spacing-3)',
-    whiteSpace: 'nowrap',
-    color: 'var(--color-text-secondary)',
-    paddingLeft: 28,
-  },
-  railName: {
-    flex: 1,
-    minWidth: 0,
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  // SQL block: bordered mono panel, wraps long clauses, scrolls if needed.
-  sqlBlock: {
-    ...mono,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8, minHeight: 36},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto'},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  planned: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  saved: {fontWeight: 600, color: 'var(--qp-good)'},
+
+  // ---- query list ----
+  railHead: {paddingInline: 20, paddingBlockStart: 18, paddingBlockEnd: 6},
+  railTitle: {fontSize: 15, lineHeight: '20px'},
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  railList: {paddingInline: 8, paddingBlockEnd: 16},
+  query: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 12,
+    rowGap: 2,
+    alignItems: 'baseline',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 10,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  queryOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  queryName: {fontWeight: 600, gridColumn: '1 / -1'},
+  small: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  dayTrack: {position: 'relative', gridColumn: '1 / -1', height: 6, marginBlockStart: 5, borderRadius: 3, backgroundColor: 'var(--qp-track)'},
+  dayFill: (width: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: 0, width, borderRadius: 3, backgroundColor: 'var(--color-accent)', minWidth: 3}),
+  dayGhost: (width: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: 0, width, borderRadius: 3, boxShadow: 'inset 0 0 0 1px var(--color-accent)', opacity: 0.55}),
+
+  // ---- summary ----
+  picker: {paddingInline: 16, paddingBlockStart: 14, display: {default: 'none', [NO_RAIL]: 'block'}},
+  top: {paddingInline: {default: 28, [PHONE]: 16}, paddingBlockStart: 22, paddingBlockEnd: 20},
+  title: {fontSize: {default: 24, [PHONE]: 21}, lineHeight: '30px', letterSpacing: '-0.02em'},
+  subtitle: {margin: 0, marginBlockStart: 2, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  numbers: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, marginBlockStart: 14},
+  big: {fontSize: 30, lineHeight: '36px', fontWeight: 600, letterSpacing: '-0.02em'},
+  was: {fontSize: 18, lineHeight: '26px', color: 'var(--color-text-secondary)', textDecorationLine: 'line-through'},
+  faster: {fontSize: 15, lineHeight: '22px', fontWeight: 600, color: 'var(--qp-good)'},
+
+  // ---- changes ----
+  section: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', paddingInline: {default: 28, [PHONE]: 16}, paddingBlockStart: 16, paddingBlockEnd: 8},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  change: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 16, alignItems: 'center', paddingBlock: 10, fontSize: 14, lineHeight: '20px'},
+  changeName: {fontWeight: 600},
+  changeWhy: {margin: 0, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  changeSql: {
+    gridColumn: '1 / -1',
+    margin: 0,
+    marginBlockStart: 8,
+    paddingBlock: 9,
+    paddingInline: 12,
+    borderRadius: 8,
+    backgroundColor: 'var(--qp-code)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
-    overflowX: 'auto',
   },
-  // Stacked cost-breakdown bar: one segment per plan node, width = the
-  // node's SELF cost share of the plan total. Non-highlighted segments dim
-  // while a node is hovered/focused/tapped.
-  costBar: {
-    display: 'flex',
-    width: '100%',
-    height: 14,
-    borderRadius: 'var(--radius-control)',
-    overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  costSegment: {
-    height: '100%',
-    minWidth: 2,
-    transition: 'opacity 120ms ease',
-  },
-  costSegmentDimmed: {opacity: 0.25},
-  // Plan tree panel: bordered container, not a Card — dense tool chrome.
-  panel: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    overflow: 'hidden',
-  },
-  panelHeader: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Node rows are single buttons: click toggles (and pins the highlight),
-  // hover/focus mirror into the stacked bar. >=40px tall at <=640px.
-  nodeRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 36,
-    padding: '0 var(--spacing-3)',
-    border: 'none',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    background: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    color: 'inherit',
-    font: 'inherit',
-  },
-  nodeRowCompact: {minHeight: 44},
-  nodeRowHighlighted: {backgroundColor: 'var(--color-accent-muted)'},
-  // Compare-mode diff tints, keyed off the id-based node diff.
-  nodeRowRemoved: {backgroundColor: 'var(--color-error-muted)'},
-  nodeRowAdded: {backgroundColor: 'var(--color-success-muted)'},
-  nodeRowChanged: {backgroundColor: 'var(--color-warning-muted)'},
-  // Chevron rotates 0deg → 90deg on expand; leaf rows reserve the same
-  // footprint so operator badges align down the tree.
-  chevron: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    transition: 'transform 120ms ease',
-    transform: 'rotate(0deg)',
-  },
-  chevronOpen: {transform: 'rotate(90deg)'},
-  chevronSlot: {
-    width: 20,
-    flexShrink: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nodeTarget: {
-    flex: 1,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    containerType: 'inline-size',
-  },
-  nodeMetric: {
-    ...mono,
-    flexShrink: 0,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'right',
-  },
-  nodeRows: {minWidth: 88},
-  nodeCost: {minWidth: 52},
-  // Per-node inclusive-cost bar: 56px track, fill = cost / plan total. The
-  // track is the row's sacrificial element — it shrinks (down to 16px)
-  // before the right-aligned metrics can overflow the panel's padding.
-  nodeTrack: {
-    width: 56,
-    minWidth: 16,
-    height: 4,
-    borderRadius: 2,
-    flexShrink: 1,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  nodeFill: {height: '100%', display: 'block'},
-  // Compare grid: two tree panels side by side; one column <=1024px.
-  compareGrid: {
+  fine: {margin: 0, marginBlock: 6, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+
+  // ---- plan ----
+  planHead: {
     display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: 'var(--spacing-3)',
-    alignItems: 'start',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 150px 190px', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 24,
+    alignItems: 'baseline',
+    paddingBlockEnd: 6,
   },
-  compareGridStacked: {gridTemplateColumns: '1fr'},
-  legendSwatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 3,
-    flexShrink: 0,
-    display: 'inline-block',
+  planNote: {display: {default: 'block', [PHONE]: 'none'}},
+  legend: {display: {default: 'flex', [PHONE]: 'none'}, justifyContent: 'space-between'},
+  legendItem: {display: 'flex', alignItems: 'center', gap: 6},
+  steps: {marginInline: {default: -16, [PHONE]: -8}, paddingBlockEnd: 16},
+  step: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 150px 190px', [PHONE]: 'minmax(0, 1fr) minmax(0, 1fr)'},
+    columnGap: {default: 24, [PHONE]: 16},
+    rowGap: 6,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 54,
+    paddingInline: {default: 16, [PHONE]: 8},
+    paddingBlock: {default: 0, [PHONE]: 9},
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  // Suggestion rows: bordered stacks inside the panel / inline section.
-  suggestionRow: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
+  stepOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  stepName: {display: 'flex', alignItems: 'center', alignSelf: 'stretch', minWidth: 0, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  tree: (width: number) => ({position: 'relative', alignSelf: 'stretch', flexShrink: 0, width, marginBlockStart: {default: 0, [PHONE]: -9}, marginBlockEnd: {default: 0, [PHONE]: -6}}),
+  /** The measures sit between names on a phone and would cut the lines. */
+  treeWires: {display: {default: 'inline', [PHONE]: 'none'}},
+  treeLines: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible'},
+  stepWords: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  stepOp: {fontWeight: 600},
+  stepSoft: {color: 'var(--color-text-secondary)'},
+  measure: {display: 'block', minWidth: 0},
+  measureTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, fontSize: 13, lineHeight: '18px', whiteSpace: 'nowrap'},
+  hot: {color: 'var(--color-text-accent)', fontWeight: 600},
+  timeTrack: {position: 'relative', display: 'block', height: 8, marginBlockStart: 4, borderRadius: 2, backgroundColor: 'var(--qp-track)'},
+  timeFill: (width: string, ink: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: 0, width, minWidth: 2, borderRadius: 2, backgroundColor: ink}),
+  timeGhost: (width: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: 0, width, borderRadius: 2, boxShadow: 'inset 0 0 0 1px var(--qp-warm)'}),
+  guess: {display: 'block', width: '100%', height: 12, marginBlockStart: 2, overflow: 'visible'},
+
+  // ---- sql ----
+  aside: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 20},
+  sql: {
+    margin: 0,
+    paddingBlock: 14,
+    paddingInline: 16,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--qp-code)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '22px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
   },
-  detailScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
+  keyword: {color: 'var(--qp-keyword)', fontWeight: 600},
+  marked: {backgroundColor: 'var(--qp-mark)', paddingBlock: 2, borderRadius: 2},
+
+  // ---- step detail ----
+  detailTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 32},
+  detail: {marginBlockStart: 24},
+  detailFlat: {marginBlockStart: 0},
+  detailTitle: {fontSize: 18, lineHeight: '26px', letterSpacing: '-0.01em'},
+  detailWhy: {margin: 0, marginBlockStart: 4, fontSize: 14, lineHeight: '21px', textWrap: 'pretty'},
+  facts: {margin: 0, marginBlockStart: 14},
+  fact: {
+    display: 'grid',
+    gridTemplateColumns: '132px minmax(0, 1fr)',
+    columnGap: 12,
+    paddingBlock: 7,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
   },
-  buttonTapTarget: {height: 40},
-  srOnly: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    padding: 0,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
-};
+  factName: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, overflowWrap: 'anywhere'},
+  code: {fontFamily: 'var(--font-family-code)', fontSize: 13},
+});
 
-/** Per-level indent for plan-tree rows, in pixels. */
-const INDENT_PER_LEVEL = 12;
+// ============= PIECES =============
 
-// Container-query step for the node target/detail text: in tightly indented
-// rows the flexible slot can collapse to a few pixels, and an ellipsized
-// one-character fragment ("S.") reads as a rendering glitch — below 56px the
-// text hides entirely and the metrics columns carry the row.
-const PROFILER_CSS = `
-.qpp-node-detail { display: none; }
-@container (min-width: 56px) {
-  .qpp-node-detail { display: block; min-width: 0; }
-}
-`;
-
-// ============= DATA =============
-// Deterministic fixtures: fixed costs, row estimates, p95s, and call
-// counts. The two most expensive queries carry pre-built optimized plans;
-// "applying" the candidate index swaps to that fixture — no simulation.
-
-const DB_META = {
-  database: 'shop-prod',
-  engine: 'PostgreSQL 16.3',
-  window: '24h sample',
-};
-
-interface PlanNode {
-  id: string;
-  /** Postgres operator name — drives the badge variant and bar color. */
-  operator: string;
-  /** Relation / index clause, e.g. "on orders" or "using idx_…". */
-  target?: string;
-  detail?: string;
-  /** Inclusive cost of this subtree (root cost = plan total). */
-  cost: number;
-  /** Exclusive cost — the node's own segment in the stacked bar. */
-  selfCost: number;
-  /** Planner row estimate. */
-  rows: number;
-  children?: PlanNode[];
-}
-
-interface IndexSuggestion {
-  id: string;
-  table: string;
-  ddl: string;
-  impact: 'high' | 'medium';
-  note: string;
-}
-
-interface QueryFixture {
-  id: string;
-  name: string;
-  sql: string;
-  p95Ms: number;
-  calls: number;
-  plan: PlanNode;
-  /** Pre-built optimized variant, unlocked by applying `suggestion`. */
-  optimized?: {plan: PlanNode; p95Ms: number};
-  suggestion?: IndexSuggestion;
-  /** For queries with no candidates: what the plan already leans on. */
-  indexesInUse: string[];
-}
-
-const QUERIES: QueryFixture[] = [
-  {
-    id: 'q-email',
-    name: 'Order lookup by email',
-    sql:
-      'SELECT o.id, o.status, o.total_cents\n' +
-      'FROM orders o\n' +
-      "WHERE o.customer_email = $1\n" +
-      'ORDER BY o.created_at DESC\n' +
-      'LIMIT 20;',
-    p95Ms: 840,
-    calls: 12400,
-    plan: {
-      id: 'em-limit',
-      operator: 'Limit',
-      cost: 48200,
-      selfCost: 10,
-      rows: 20,
-      children: [
-        {
-          id: 'em-sort',
-          operator: 'Sort',
-          detail: 'Sort Key: o.created_at DESC',
-          cost: 48190,
-          selfCost: 3900,
-          rows: 18432,
-          children: [
-            {
-              id: 'em-seq',
-              operator: 'Seq Scan',
-              target: 'on orders o',
-              detail: 'Filter: customer_email = $1',
-              cost: 44290,
-              selfCost: 44290,
-              rows: 18432,
-            },
-          ],
-        },
-      ],
-    },
-    optimized: {
-      p95Ms: 22,
-      plan: {
-        id: 'em-limit',
-        operator: 'Limit',
-        cost: 3900,
-        selfCost: 8,
-        rows: 20,
-        children: [
-          {
-            id: 'em-idx',
-            operator: 'Index Scan',
-            target: 'using idx_orders_email_created on orders o',
-            detail: 'Index Cond: customer_email = $1',
-            cost: 3892,
-            selfCost: 3892,
-            rows: 20,
-          },
-        ],
-      },
-    },
-    suggestion: {
-      id: 'sug-email',
-      table: 'orders',
-      ddl: 'CREATE INDEX idx_orders_email_created ON orders (customer_email, created_at DESC);',
-      impact: 'high',
-      note: 'Replaces the Seq Scan + Sort with a single ordered Index Scan — the LIMIT stops after 20 index entries.',
-    },
-    indexesInUse: [],
-  },
-  {
-    id: 'q-revenue',
-    name: 'Daily revenue rollup',
-    sql:
-      "SELECT date_trunc('day', oi.created_at) AS day,\n" +
-      '       sum(oi.quantity * oi.unit_price_cents) AS revenue\n' +
-      'FROM order_items oi\n' +
-      'JOIN orders o ON o.id = oi.order_id\n' +
-      "WHERE o.status = 'paid'\n" +
-      "  AND oi.created_at >= now() - interval '90 days'\n" +
-      'GROUP BY 1 ORDER BY 1;',
-    p95Ms: 1920,
-    calls: 96,
-    plan: {
-      id: 'rv-agg',
-      operator: 'GroupAggregate',
-      detail: 'Group Key: day',
-      cost: 31450,
-      selfCost: 2150,
-      rows: 90,
-      children: [
-        {
-          id: 'rv-sort',
-          operator: 'Sort',
-          detail: 'Sort Key: day',
-          cost: 29300,
-          selfCost: 8400,
-          rows: 412000,
-          children: [
-            {
-              id: 'rv-hj',
-              operator: 'Hash Join',
-              detail: 'Hash Cond: oi.order_id = o.id',
-              cost: 20900,
-              selfCost: 2600,
-              rows: 412000,
-              children: [
-                {
-                  id: 'rv-seq-oi',
-                  operator: 'Seq Scan',
-                  target: 'on order_items oi',
-                  detail: 'Filter: created_at >= …',
-                  cost: 16100,
-                  selfCost: 16100,
-                  rows: 412000,
-                },
-                {
-                  id: 'rv-hash',
-                  operator: 'Hash',
-                  cost: 2200,
-                  selfCost: 400,
-                  rows: 48210,
-                  children: [
-                    {
-                      id: 'rv-seq-o',
-                      operator: 'Seq Scan',
-                      target: 'on orders o',
-                      detail: "Filter: status = 'paid'",
-                      cost: 1800,
-                      selfCost: 1800,
-                      rows: 48210,
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-    optimized: {
-      p95Ms: 310,
-      plan: {
-        id: 'rv-agg',
-        operator: 'GroupAggregate',
-        detail: 'Group Key: day (pre-sorted by index)',
-        cost: 8600,
-        selfCost: 1900,
-        rows: 90,
-        children: [
-          {
-            id: 'rv-nl',
-            operator: 'Nested Loop',
-            cost: 6700,
-            selfCost: 800,
-            rows: 412000,
-            children: [
-              {
-                id: 'rv-ios',
-                operator: 'Index Only Scan',
-                target: 'using idx_items_created_qty on order_items oi',
-                detail: 'Index Cond: created_at >= …',
-                cost: 4100,
-                selfCost: 4100,
-                rows: 412000,
-              },
-              {
-                id: 'rv-pk',
-                operator: 'Index Scan',
-                target: 'using orders_pkey on orders o',
-                detail: "Filter: status = 'paid'",
-                cost: 1800,
-                selfCost: 1800,
-                rows: 1,
-              },
-            ],
-          },
-        ],
-      },
-    },
-    suggestion: {
-      id: 'sug-revenue',
-      table: 'order_items',
-      ddl: 'CREATE INDEX idx_items_created_qty ON order_items (created_at) INCLUDE (order_id, quantity, unit_price_cents);',
-      impact: 'high',
-      note: 'Covering index feeds the rollup pre-sorted — the explicit Sort and both Seq Scans drop out of the plan.',
-    },
-    indexesInUse: [],
-  },
-  {
-    id: 'q-inventory',
-    name: 'Low-stock inventory join',
-    sql:
-      'SELECT p.sku, p.name, i.quantity\n' +
-      'FROM inventory i\n' +
-      'JOIN products p ON p.id = i.product_id\n' +
-      'WHERE i.quantity < i.reorder_point;',
-    p95Ms: 460,
-    calls: 2150,
-    plan: {
-      id: 'inv-hj',
-      operator: 'Hash Join',
-      detail: 'Hash Cond: i.product_id = p.id',
-      cost: 18900,
-      selfCost: 2400,
-      rows: 1840,
-      children: [
-        {
-          id: 'inv-seq-i',
-          operator: 'Seq Scan',
-          target: 'on inventory i',
-          detail: 'Filter: quantity < reorder_point',
-          cost: 9800,
-          selfCost: 9800,
-          rows: 152000,
-        },
-        {
-          id: 'inv-hash',
-          operator: 'Hash',
-          cost: 6700,
-          selfCost: 900,
-          rows: 68000,
-          children: [
-            {
-              id: 'inv-seq-p',
-              operator: 'Seq Scan',
-              target: 'on products p',
-              cost: 5800,
-              selfCost: 5800,
-              rows: 68000,
-            },
-          ],
-        },
-      ],
-    },
-    indexesInUse: ['products_pkey', 'inventory_product_id_key'],
-  },
-  {
-    id: 'q-carts',
-    name: 'Abandoned cart sweep',
-    sql:
-      'SELECT c.user_id, count(*)\n' +
-      'FROM carts c\n' +
-      "WHERE c.status = 'open'\n" +
-      "  AND c.updated_at < now() - interval '7 days'\n" +
-      'GROUP BY c.user_id;',
-    p95Ms: 380,
-    calls: 288,
-    plan: {
-      id: 'ct-agg',
-      operator: 'HashAggregate',
-      detail: 'Group Key: c.user_id',
-      cost: 12300,
-      selfCost: 1400,
-      rows: 3200,
-      children: [
-        {
-          id: 'ct-seq',
-          operator: 'Seq Scan',
-          target: 'on carts c',
-          detail: "Filter: status = 'open' AND updated_at < …",
-          cost: 10900,
-          selfCost: 10900,
-          rows: 84000,
-        },
-      ],
-    },
-    indexesInUse: ['carts_pkey'],
-  },
-  {
-    id: 'q-sessions',
-    name: 'Active session count',
-    sql: 'SELECT count(*)\nFROM sessions s\nWHERE s.expires_at > now();',
-    p95Ms: 95,
-    calls: 41000,
-    plan: {
-      id: 'ss-agg',
-      operator: 'Aggregate',
-      cost: 6100,
-      selfCost: 300,
-      rows: 1,
-      children: [
-        {
-          id: 'ss-idx',
-          operator: 'Index Only Scan',
-          target: 'using idx_sessions_expires on sessions s',
-          detail: 'Index Cond: expires_at > now()',
-          cost: 5800,
-          selfCost: 5800,
-          rows: 21400,
-        },
-      ],
-    },
-    indexesInUse: ['idx_sessions_expires'],
-  },
-  {
-    id: 'q-coupon',
-    name: 'Coupon validation',
-    sql:
-      'SELECT c.code, r.redeemed_at\n' +
-      'FROM coupons c\n' +
-      'JOIN redemptions r ON r.coupon_id = c.id\n' +
-      'WHERE c.code = $1;',
-    p95Ms: 18,
-    calls: 88000,
-    plan: {
-      id: 'cp-nl',
-      operator: 'Nested Loop',
-      cost: 2400,
-      selfCost: 200,
-      rows: 12,
-      children: [
-        {
-          id: 'cp-idx-c',
-          operator: 'Index Scan',
-          target: 'using coupons_code_key on coupons c',
-          detail: 'Index Cond: code = $1',
-          cost: 900,
-          selfCost: 900,
-          rows: 1,
-        },
-        {
-          id: 'cp-idx-r',
-          operator: 'Index Scan',
-          target: 'using idx_redemptions_coupon on redemptions r',
-          detail: 'Index Cond: coupon_id = c.id',
-          cost: 1300,
-          selfCost: 1300,
-          rows: 12,
-        },
-      ],
-    },
-    indexesInUse: ['coupons_code_key', 'idx_redemptions_coupon'],
-  },
-];
-
-const INITIAL_QUERY_ID = 'q-email';
-
-type SortKey = 'cost' | 'p95' | 'calls';
-
-const SORT_OPTIONS: {value: SortKey; label: string}[] = [
-  {value: 'cost', label: 'Sort by total cost'},
-  {value: 'p95', label: 'Sort by p95 latency'},
-  {value: 'calls', label: 'Sort by call count'},
-];
-
-// ============= HELPERS =============
-
-const formatCost = (n: number) => n.toLocaleString('en-US');
-
-const formatMs = (ms: number) =>
-  ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
-
-const formatCalls = (n: number) =>
-  n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-
-type OperatorCategory = 'seqscan' | 'indexscan' | 'join' | 'sortagg' | 'other';
-
-function operatorCategory(operator: string): OperatorCategory {
-  if (operator === 'Seq Scan') return 'seqscan';
-  if (operator.includes('Index')) return 'indexscan';
-  if (operator.includes('Join') || operator === 'Nested Loop') return 'join';
-  if (operator === 'Sort' || operator.includes('Aggregate')) return 'sortagg';
-  return 'other';
-}
-
-/** Segment / cost-bar color per operator family. */
-const CATEGORY_COLOR: Record<OperatorCategory, string> = {
-  seqscan: 'var(--color-error)',
-  indexscan: 'var(--color-success)',
-  join: 'var(--color-accent)',
-  sortagg: 'var(--color-warning)',
-  other: 'var(--color-text-secondary)',
-};
-
-/** Operator badge variant: full scans read as the problem, indexes as the fix. */
-const CATEGORY_BADGE: Record<
-  OperatorCategory,
-  'error' | 'success' | 'info' | 'warning' | 'neutral'
-> = {
-  seqscan: 'error',
-  indexscan: 'success',
-  join: 'info',
-  sortagg: 'warning',
-  other: 'neutral',
-};
-
-interface FlatNode {
-  node: PlanNode;
-  depth: number;
-}
-
-/** Depth-first flatten of the whole tree (for the stacked cost bar). */
-function flattenAll(node: PlanNode, depth = 0, into: FlatNode[] = []): FlatNode[] {
-  into.push({node, depth});
-  for (const child of node.children ?? []) {
-    flattenAll(child, depth + 1, into);
-  }
-  return into;
-}
-
-/**
- * Flattens against the collapsed-id set (default = fully expanded), so
- * collapsing a node removes exactly its subtree from the visible rows.
- */
-function flattenVisible(
-  node: PlanNode,
-  collapsedIds: ReadonlySet<string>,
-  paneKey: string,
-  depth = 0,
-  into: FlatNode[] = [],
-): FlatNode[] {
-  into.push({node, depth});
-  if (!collapsedIds.has(`${paneKey}:${node.id}`)) {
-    for (const child of node.children ?? []) {
-      flattenVisible(child, collapsedIds, paneKey, depth + 1, into);
-    }
-  }
-  return into;
-}
-
-/** Every internal node id in a tree — the "Collapse all" set for a pane. */
-function collectInternalIds(node: PlanNode, into: string[] = []): string[] {
-  if (node.children !== undefined && node.children.length > 0) {
-    into.push(node.id);
-    for (const child of node.children) {
-      collectInternalIds(child, into);
-    }
-  }
-  return into;
-}
-
-type ChangeKind = 'removed' | 'added' | 'changed';
-
-/**
- * Diffs original vs optimized trees by node id: ids only in the original
- * are removed, ids only in the optimized are added, shared ids with a
- * different inclusive cost are changed.
- */
-function diffPlans(
-  original: PlanNode,
-  optimized: PlanNode,
-): Map<string, ChangeKind> {
-  const originalCosts = new Map<string, number>();
-  for (const {node} of flattenAll(original)) {
-    originalCosts.set(node.id, node.cost);
-  }
-  const optimizedCosts = new Map<string, number>();
-  for (const {node} of flattenAll(optimized)) {
-    optimizedCosts.set(node.id, node.cost);
-  }
-  const changes = new Map<string, ChangeKind>();
-  for (const [id, cost] of originalCosts) {
-    if (!optimizedCosts.has(id)) {
-      changes.set(id, 'removed');
-    } else if (optimizedCosts.get(id) !== cost) {
-      changes.set(id, 'changed');
-    }
-  }
-  for (const id of optimizedCosts.keys()) {
-    if (!originalCosts.has(id)) {
-      changes.set(id, 'added');
-    }
-  }
-  return changes;
-}
-
-/** Percent saved by the optimized plan, for the delta badges. */
-function costDeltaPercent(before: number, after: number): number {
-  return Math.round((1 - after / before) * 100);
-}
-
-// ============= PLAN TREE =============
-
-function PlanNodeRow({
-  node,
-  depth,
-  paneKey,
-  planTotal,
-  isCollapsed,
-  isHighlighted,
-  changeKind,
-  isCompact,
-  onToggle,
-  onHighlight,
-}: {
-  node: PlanNode;
-  depth: number;
-  paneKey: string;
-  planTotal: number;
-  isCollapsed: boolean;
-  isHighlighted: boolean;
-  changeKind?: ChangeKind;
-  isCompact: boolean;
-  onToggle: (paneKey: string, id: string) => void;
-  onHighlight: (id: string | null) => void;
-}) {
-  const category = operatorCategory(node.operator);
-  const hasChildren = node.children !== undefined && node.children.length > 0;
-  const share = Math.round((node.cost / planTotal) * 100);
-  const changeStyle =
-    changeKind === 'removed'
-      ? styles.nodeRowRemoved
-      : changeKind === 'added'
-        ? styles.nodeRowAdded
-        : changeKind === 'changed'
-          ? styles.nodeRowChanged
-          : undefined;
-  const changeWord =
-    changeKind === 'removed'
-      ? ', removed in optimized plan'
-      : changeKind === 'added'
-        ? ', new in optimized plan'
-        : changeKind === 'changed'
-          ? ', cost changed'
-          : '';
+function Mark() {
   return (
-    <button
-      type="button"
-      aria-expanded={hasChildren ? !isCollapsed : undefined}
-      aria-label={
-        `${node.operator}${node.target !== undefined ? ` ${node.target}` : ''}: ` +
-        `cost ${formatCost(node.cost)} (${share}% of plan), ` +
-        `~${formatCost(node.rows)} rows${changeWord}`
-      }
-      onClick={() => {
-        // Tap = pin the highlight (the touch path into the stacked bar);
-        // internal nodes also toggle their subtree.
-        onHighlight(node.id);
-        if (hasChildren) {
-          onToggle(paneKey, node.id);
-        }
-      }}
-      onMouseEnter={() => onHighlight(node.id)}
-      onMouseLeave={() => onHighlight(null)}
-      onFocus={() => onHighlight(node.id)}
-      onBlur={() => onHighlight(null)}
-      style={{
-        ...styles.nodeRow,
-        ...(isCompact ? styles.nodeRowCompact : undefined),
-        ...changeStyle,
-        ...(isHighlighted ? styles.nodeRowHighlighted : undefined),
-      }}>
-      {/* Depth indent — every level shares one row grid. */}
-      <span style={{width: depth * INDENT_PER_LEVEL, flexShrink: 0}} />
-      <span style={styles.chevronSlot} aria-hidden="true">
-        {hasChildren ? (
-          <span
-            style={{
-              ...styles.chevron,
-              ...(isCollapsed ? undefined : styles.chevronOpen),
-            }}>
-            <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g stroke="var(--color-on-accent)" strokeWidth="2.600" strokeLinecap="round">
+        <path d="M7 8.500h14" />
+        <path d="M10 14h11" opacity="0.75" />
+        <path d="M16 19.500h5" opacity="0.5" />
+      </g>
+    </svg>
+  );
+}
+
+const INDENT = 18;
+
+/** Elbows that join each step to the step it feeds. */
+function TreeLines({plan, index}: {plan: Step[]; index: number}) {
+  const {depth} = plan[index];
+  const hasLater = (level: number) => {
+    for (let i = index + 1; i < plan.length; i++) {
+      if (plan[i].depth < level) return false;
+      if (plan[i].depth === level) return true;
+    }
+    return false;
+  };
+  const hasChild = plan[index + 1]?.depth === depth + 1;
+  const width = depth * INDENT + 16;
+  const x = (level: number) => level * INDENT + 5;
+  return (
+    <span {...stylex.props(s.tree(width))}>
+      <svg aria-hidden="true" {...stylex.props(s.treeLines)}>
+        <g fill="none" stroke="var(--qp-tree)" strokeWidth="1.500" {...stylex.props(s.treeWires)}>
+          {Array.from({length: depth}, (_, level) => {
+            if (level === depth - 1) {
+              return (
+                <g key={level}>
+                  <line x1={x(level)} x2={x(level)} y1="0" y2={hasLater(depth) ? '100%' : '50%'} />
+                  <line x1={x(level)} x2={x(depth) - 4} y1="50%" y2="50%" />
+                </g>
+              );
+            }
+            return hasLater(level + 1) ? <line key={level} x1={x(level)} x2={x(level)} y1="0" y2="100%" /> : null;
+          })}
+          {hasChild && <line x1={x(depth)} x2={x(depth)} y1="50%" y2="100%" />}
+        </g>
+        <circle cx={x(depth)} cy="50%" r="3.500" fill="var(--qp-tree)" />
+      </svg>
+    </span>
+  );
+}
+
+function Guess({step}: {step: Step}) {
+  // Log scale from 1 row to 10 million.
+  const at = (n: number) => (Math.log10(Math.max(1, n)) / 7) * 100;
+  const expected = at(step.expected);
+  const actual = at(step.rows);
+  const isOff = missBy(step) > 10;
+  const ink = isOff ? 'var(--color-accent)' : 'var(--color-text-secondary)';
+  return (
+    <svg aria-hidden="true" {...stylex.props(s.guess)}>
+      <line x1="0" x2="100%" y1="6" y2="6" stroke="var(--qp-track)" strokeWidth="2" />
+      <line x1={`${Math.min(expected, actual)}%`} x2={`${Math.max(expected, actual)}%`} y1="6" y2="6" stroke={ink} strokeWidth="2" />
+      <circle cx={`${expected}%`} cy="6" r="4" fill="var(--color-background-body)" stroke={ink} strokeWidth="1.500" />
+      <circle cx={`${actual}%`} cy="6" r="4.500" fill={ink} />
+    </svg>
+  );
+}
+
+interface PlanProps {
+  plan: Step[];
+  /** The plan as it runs today, for the outlines. */
+  before: Step[];
+  isChanged: boolean;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+function Plan({plan, before, isChanged, selectedId, onSelect}: PlanProps) {
+  const total = totalOf(before);
+  // Nothing glows in a query that is already quick.
+  const isSlow = total > 20;
+  return (
+    <section {...stylex.props(s.section)}>
+      <div {...stylex.props(s.planHead)}>
+        <Heading level={3} xstyle={s.sectionTitle}>
+          {isChanged ? 'Plan with the change' : 'Plan'}
+        </Heading>
+        <span {...stylex.props(s.small, s.planNote)}>Own time</span>
+        <span {...stylex.props(s.small, s.planNote, s.legend)}>
+          <span {...stylex.props(s.legendItem)}>
+            <svg width="9" height="9" aria-hidden="true">
+              <circle cx="4.500" cy="4.500" r="4.500" fill="var(--color-text-secondary)" />
+            </svg>
+            Rows
           </span>
-        ) : null}
-      </span>
-      <Badge variant={CATEGORY_BADGE[category]} label={node.operator} />
-      <span style={styles.nodeTarget}>
-        <span className="qpp-node-detail">
-          <Text type="body" maxLines={1}>
-            {node.target ?? node.detail ?? ''}
-          </Text>
+          <span {...stylex.props(s.legendItem)}>
+            Expected
+            <svg width="9" height="9" aria-hidden="true">
+              <circle cx="4.500" cy="4.500" r="3.700" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.500" />
+            </svg>
+          </span>
         </span>
-      </span>
-      <span style={{...styles.nodeMetric, ...styles.nodeRows}}>
-        ~{formatCost(node.rows)} rows
-      </span>
-      {!isCompact && (
-        <span style={styles.nodeTrack} aria-hidden="true">
-          <span
-            style={{
-              ...styles.nodeFill,
-              width: `${Math.max(2, share)}%`,
-              backgroundColor: CATEGORY_COLOR[category],
-            }}
-          />
-        </span>
-      )}
-      <span style={{...styles.nodeMetric, ...styles.nodeCost}}>
-        {formatCost(node.cost)}
-      </span>
-    </button>
+      </div>
+      <ol {...stylex.props(s.list, s.steps)}>
+        {plan.map((step, index) => {
+          const share = step.self / total;
+          const old = isChanged ? before.find(other => other.id === step.id) : undefined;
+          const isOff = missBy(step) > 10;
+          const isHot = isSlow && share > 0.4;
+          const ink = isHot ? 'var(--color-accent)' : isSlow && share > 0.1 ? 'var(--qp-warm)' : 'var(--qp-cool)';
+          return (
+            <li key={step.id}>
+              <button type="button" aria-pressed={step.id === selectedId} onClick={() => onSelect(step.id)} {...stylex.props(s.step, step.id === selectedId && s.stepOn)}>
+                <span {...stylex.props(s.stepName)}>
+                  <TreeLines plan={plan} index={index} />
+                  <span {...stylex.props(s.stepWords)}>
+                    <span {...stylex.props(s.stepOp)}>{step.op}</span> <span {...stylex.props(s.stepSoft)}>{step.on}</span>
+                  </span>
+                </span>
+                <span {...stylex.props(s.measure)}>
+                  <span {...stylex.props(s.measureTop)}>
+                    <span {...stylex.props(isHot && s.hot)}>{showMs(step.self)}</span>
+                    {old && old.self > step.self * 1.2 && <span {...stylex.props(s.stepSoft)}>was {showMs(old.self)}</span>}
+                  </span>
+                  <span {...stylex.props(s.timeTrack)}>
+                    <span {...stylex.props(s.timeFill(`${share * 100}%`, ink))} />
+                    {old && old.self > step.self * 1.2 && <span {...stylex.props(s.timeGhost(`${(old.self / total) * 100}%`))} />}
+                  </span>
+                </span>
+                <span {...stylex.props(s.measure)}>
+                  <span {...stylex.props(s.measureTop)}>
+                    <span {...stylex.props(isOff && s.hot)}>
+                      {showRows(step.rows)}
+                      {step.loops && ` × ${showRows(step.loops)}`}
+                    </span>
+                    <span {...stylex.props(s.stepSoft)}>{showRows(step.expected)}</span>
+                  </span>
+                  <Guess step={step} />
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
-function PlanTree({
-  root,
-  paneKey,
-  title,
-  titleBadge,
-  collapsedIds,
-  highlightId,
-  changeMap,
-  isCompact,
-  onToggle,
-  onHighlight,
-}: {
-  root: PlanNode;
-  paneKey: string;
-  title: string;
-  titleBadge?: React.ReactNode;
-  collapsedIds: ReadonlySet<string>;
-  highlightId: string | null;
-  changeMap?: Map<string, ChangeKind>;
-  isCompact: boolean;
-  onToggle: (paneKey: string, id: string) => void;
-  onHighlight: (id: string | null) => void;
-}) {
-  const visible = flattenVisible(root, collapsedIds, paneKey);
+function Sql({sql, clause}: {sql: string; clause: string | undefined}) {
   return (
-    <div style={styles.panel}>
-      <div style={styles.panelHeader}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={ListTreeIcon} size="sm" color="secondary" />
-          <Text type="label">{title}</Text>
-          {titleBadge}
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            total cost {formatCost(root.cost)}
-          </Text>
-        </HStack>
-      </div>
-      {visible.map(({node, depth}) => (
-        <PlanNodeRow
-          key={node.id}
-          node={node}
-          depth={depth}
-          paneKey={paneKey}
-          planTotal={root.cost}
-          isCollapsed={collapsedIds.has(`${paneKey}:${node.id}`)}
-          isHighlighted={highlightId === node.id}
-          changeKind={changeMap?.get(node.id)}
-          isCompact={isCompact}
-          onToggle={onToggle}
-          onHighlight={onHighlight}
-        />
+    <pre {...stylex.props(s.sql)} aria-label="Query">
+      {piecesOf(sql, clause).map((piece, i) => (
+        <span key={i} {...stylex.props(piece.isKeyword && s.keyword, piece.isMarked && s.marked)}>
+          {piece.text}
+        </span>
       ))}
-    </div>
+    </pre>
   );
 }
 
-// ============= COST BREAKDOWN BAR =============
-
-function CostBreakdownBar({
-  root,
-  highlightId,
-  onHighlight,
-}: {
-  root: PlanNode;
-  highlightId: string | null;
-  onHighlight: (id: string | null) => void;
-}) {
-  const flat = flattenAll(root);
-  const highlighted =
-    highlightId !== null
-      ? flat.find(entry => entry.node.id === highlightId)
-      : undefined;
+function StepDetail({step, total, onClose}: {step: Step; total: number; onClose?: () => void}) {
+  const miss = missBy(step);
+  const facts: [string, string, boolean?][] = [
+    ['Own time', `${showMs(step.self)}, ${Math.round((step.self / total) * 100)}% of the query`],
+    ['Rows', step.loops ? `${showRows(step.rows)}, ${showRows(step.loops)} times` : showRows(step.rows)],
+    ['Expected', miss > 10 ? `${showRows(step.expected)}, off by ${Math.round(miss).toLocaleString('en-US')}×` : showRows(step.expected)],
+  ];
+  if (step.dropped) facts.push(['Thrown away', `${showRows(step.dropped)} rows`]);
+  if (step.read) facts.push([step.op === 'Sort' ? 'On disk' : 'Read', step.read]);
+  if (step.rule) facts.push(['Condition', step.rule, true]);
   return (
-    <VStack gap={1}>
-      <div style={styles.costBar} aria-hidden="true">
-        {flat.map(({node}) => (
-          <span
-            key={node.id}
-            onMouseEnter={() => onHighlight(node.id)}
-            onMouseLeave={() => onHighlight(null)}
-            style={{
-              ...styles.costSegment,
-              width: `${(node.selfCost / root.cost) * 100}%`,
-              backgroundColor: CATEGORY_COLOR[operatorCategory(node.operator)],
-              ...(highlightId !== null && highlightId !== node.id
-                ? styles.costSegmentDimmed
-                : undefined),
-            }}
-          />
+    <section {...stylex.props(s.detail, onClose && s.detailFlat)}>
+      <div {...stylex.props(s.detailTop)}>
+        <Heading level={2} xstyle={s.detailTitle}>
+          {step.op} {step.on}
+        </Heading>
+        {onClose && <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />}
+      </div>
+      <p {...stylex.props(s.detailWhy)}>{step.why}</p>
+      <dl {...stylex.props(s.facts)}>
+        {facts.map(([name, value, isCode]) => (
+          <div key={name} {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factName)}>{name}</dt>
+            <dd {...stylex.props(s.factValue, isCode && s.code)}>{value}</dd>
+          </div>
         ))}
-      </div>
-      {/* Caption mirrors the highlight for screen readers and touch. */}
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {highlighted !== undefined
-          ? `${highlighted.node.operator} — self cost ${formatCost(
-              highlighted.node.selfCost,
-            )} (${Math.round(
-              (highlighted.node.selfCost / root.cost) * 100,
-            )}% of ${formatCost(root.cost)})`
-          : 'Cost breakdown by operator — hover, focus, or tap a plan node to highlight its share.'}
-      </Text>
-    </VStack>
-  );
-}
-
-// ============= INDEX SUGGESTIONS =============
-
-function SuggestionPanel({
-  query,
-  isApplied,
-  isCompact,
-  onApply,
-  onRevert,
-}: {
-  query: QueryFixture;
-  isApplied: boolean;
-  isCompact: boolean;
-  onApply: (queryId: string) => void;
-  onRevert: (queryId: string) => void;
-}) {
-  if (query.suggestion === undefined || query.optimized === undefined) {
-    return (
-      <VStack gap={3}>
-        <EmptyState
-          isCompact
-          icon={<Icon icon={SparklesIcon} size="lg" color="secondary" />}
-          title="No index candidates"
-          description="The planner already uses index paths where they pay off for this query."
-        />
-        {query.indexesInUse.length > 0 && (
-          <VStack gap={2}>
-            <Text type="supporting" color="secondary">
-              Indexes in use
-            </Text>
-            {query.indexesInUse.map(index => (
-              <HStack key={index} gap={2} vAlign="center">
-                <Icon icon={TableIcon} size="sm" color="secondary" />
-                <Code>{index}</Code>
-              </HStack>
-            ))}
-          </VStack>
-        )}
-      </VStack>
-    );
-  }
-
-  const before = query.plan.cost;
-  const after = query.optimized.plan.cost;
-  const {suggestion} = query;
-
-  return (
-    <VStack gap={3}>
-      <div style={styles.suggestionRow}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Badge
-              variant={suggestion.impact === 'high' ? 'success' : 'info'}
-              label={`${suggestion.impact} impact`}
-            />
-            <Text type="supporting" color="secondary">
-              table {suggestion.table}
-            </Text>
-            {isApplied && <Badge variant="success" label="Applied" />}
-          </HStack>
-          <div style={styles.sqlBlock}>{suggestion.ddl}</div>
-          <Text type="supporting" color="secondary">
-            {suggestion.note}
-          </Text>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Tooltip content="Estimated plan cost before → after">
-              <span>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {formatCost(before)} → {formatCost(after)}
-                </Text>
-              </span>
-            </Tooltip>
-            <Badge
-              variant="success"
-              label={`−${costDeltaPercent(before, after)}% cost`}
-            />
-          </HStack>
-          {isApplied ? (
-            <Button
-              label="Revert index"
-              variant="secondary"
-              size="sm"
-              style={isCompact ? styles.buttonTapTarget : undefined}
-              icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-              onClick={() => onRevert(query.id)}
-            />
-          ) : (
-            <Button
-              label="Apply index"
-              variant="primary"
-              size="sm"
-              style={isCompact ? styles.buttonTapTarget : undefined}
-              icon={<Icon icon={ZapIcon} size="sm" color="inherit" />}
-              onClick={() => onApply(query.id)}
-            />
-          )}
-        </VStack>
-      </div>
-      <Text type="supporting" color="secondary">
-        Applying swaps in the planner&apos;s rewritten plan for this candidate
-        and re-ranks the query list. Revert restores the original plan.
-      </Text>
-    </VStack>
+      </dl>
+    </section>
   );
 }
 
 // ============= PAGE =============
 
-export default function QueryPlanProfilerTemplate() {
-  const [selectedQueryId, setSelectedQueryId] = useState(INITIAL_QUERY_ID);
-  const [sortKey, setSortKey] = useState<SortKey>('cost');
-  // Query ids whose candidate index has been applied — persists across
-  // query switches so optimizations hold everywhere on the surface.
-  const [appliedIds, setAppliedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  // Collapsed plan-node ids, keyed `${paneKey}:${nodeId}` so the main tree
-  // and both compare panes track independently. Default = fully expanded.
-  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [highlightId, setHighlightId] = useState<string | null>(null);
-  const [isComparing, setIsComparing] = useState(false);
-  const [liveMessage, setLiveMessage] = useState('');
+export default function QueryPlanProfiler() {
+  const hasPanel = !useMediaQuery(NO_PANEL.replace('@media ', ''));
+  const hasRail = !useMediaQuery(NO_RAIL.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [queryId, setQueryId] = useState('open-tickets');
+  const [on, setOn] = useState<Set<string>>(NOTHING);
+  const [stepId, setStepId] = useState('messages');
+  const [isStepOpen, setIsStepOpen] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
 
-  // Responsive contract: <=1024px moves the suggestion panel inline and
-  // stacks the compare grid; <=640px swaps the rail for a query Selector
-  // and grows rows/buttons to >=40px tap targets.
-  const isSinglePaneSuggestions = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+  const query = QUERIES.find(one => one.id === queryId)!;
+  const before = query.plan(NOTHING);
+  const plan = query.plan(on);
+  const isChanged = query.changes.some(change => on.has(change.id));
+  const step = plan.find(one => one.id === stepId) ?? plan[0];
+  const totalBefore = totalOf(before);
+  const total = totalOf(plan);
 
-  // ---- derived state ----
-  const activeMetrics = (query: QueryFixture) => {
-    const isApplied =
-      appliedIds.has(query.id) && query.optimized !== undefined;
-    return {
-      cost: isApplied ? query.optimized!.plan.cost : query.plan.cost,
-      p95Ms: isApplied ? query.optimized!.p95Ms : query.p95Ms,
-      calls: query.calls,
-      isApplied,
-    };
+  const perDay = (one: Query, changes: Set<string>) => (totalOf(one.plan(changes)) * one.callsPerDay) / 1000;
+  const ranked = [...QUERIES].sort((a, b) => perDay(b, on) - perDay(a, on));
+  const most = Math.max(...QUERIES.map(one => perDay(one, NOTHING)));
+  const planned = QUERIES.flatMap(one => one.changes).filter(change => on.has(change.id));
+  const saved = QUERIES.reduce((sum, one) => sum + perDay(one, NOTHING) - perDay(one, on), 0);
+
+  const openQuery = (id: string) => {
+    setQueryId(id);
+    setStepId(hottest(QUERIES.find(one => one.id === id)!.plan(on)));
+  };
+  const toggle = (change: Change) => {
+    const next = new Set(on);
+    if (!next.delete(change.id)) next.add(change.id);
+    setOn(next);
+    setIsCopied(false);
+    const nextPlan = query.plan(next);
+    if (!nextPlan.some(one => one.id === stepId)) setStepId(hottest(nextPlan));
+  };
+  const copy = () => {
+    void navigator.clipboard?.writeText(planned.map(change => change.sql).join('\n\n')).catch(() => undefined);
+    setIsCopied(true);
   };
 
-  // The ranked list re-sorts live: applying an optimization changes the
-  // query's active cost/p95, which changes its rank.
-  const rankedQueries = useMemo(() => {
-    const withMetrics = QUERIES.map(query => ({
-      query,
-      metrics: {
-        cost:
-          appliedIds.has(query.id) && query.optimized !== undefined
-            ? query.optimized.plan.cost
-            : query.plan.cost,
-        p95Ms:
-          appliedIds.has(query.id) && query.optimized !== undefined
-            ? query.optimized.p95Ms
-            : query.p95Ms,
-        calls: query.calls,
-      },
-    }));
-    withMetrics.sort((a, b) =>
-      sortKey === 'cost'
-        ? b.metrics.cost - a.metrics.cost
-        : sortKey === 'p95'
-          ? b.metrics.p95Ms - a.metrics.p95Ms
-          : b.metrics.calls - a.metrics.calls,
-    );
-    return withMetrics;
-  }, [appliedIds, sortKey]);
-
-  const selectedQuery =
-    QUERIES.find(query => query.id === selectedQueryId) ?? QUERIES[0];
-  const selected = activeMetrics(selectedQuery);
-  const activePlan =
-    selected.isApplied && selectedQuery.optimized !== undefined
-      ? selectedQuery.optimized.plan
-      : selectedQuery.plan;
-
-  const totalActiveCost = rankedQueries.reduce(
-    (sum, entry) => sum + entry.metrics.cost,
-    0,
-  );
-  const optimizedCount = QUERIES.filter(
-    query => appliedIds.has(query.id) && query.optimized !== undefined,
-  ).length;
-
-  const changeMap = useMemo(
-    () =>
-      selectedQuery.optimized !== undefined
-        ? diffPlans(selectedQuery.plan, selectedQuery.optimized.plan)
-        : undefined,
-    [selectedQuery],
-  );
-
-  const showCompare = isComparing && selectedQuery.optimized !== undefined;
-
-  // ---- interactions ----
-  const selectQuery = (id: string) => {
-    setSelectedQueryId(id);
-    // Per-query view state resets; applied optimizations persist.
-    setCollapsedIds(new Set());
-    setHighlightId(null);
-    setIsComparing(false);
-  };
-
-  const toggleNode = (paneKey: string, nodeId: string) => {
-    setCollapsedIds(prev => {
-      const key = `${paneKey}:${nodeId}`;
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
-  };
-
-  const expandAll = () => setCollapsedIds(new Set());
-
-  const collapseAll = () => {
-    const keys: string[] = [];
-    if (showCompare && selectedQuery.optimized !== undefined) {
-      for (const id of collectInternalIds(selectedQuery.plan)) {
-        keys.push(`orig:${id}`);
-      }
-      for (const id of collectInternalIds(selectedQuery.optimized.plan)) {
-        keys.push(`opt:${id}`);
-      }
-    } else {
-      for (const id of collectInternalIds(activePlan)) {
-        keys.push(`main:${id}`);
-      }
-    }
-    setCollapsedIds(new Set(keys));
-  };
-
-  const applySuggestion = (queryId: string) => {
-    const query = QUERIES.find(q => q.id === queryId);
-    if (query?.optimized === undefined || query.suggestion === undefined) {
-      return;
-    }
-    setAppliedIds(prev => new Set(prev).add(queryId));
-    setLiveMessage(
-      `Applied index on ${query.suggestion.table} — ${query.name} total cost ` +
-        `${formatCost(query.plan.cost)} → ${formatCost(
-          query.optimized.plan.cost,
-        )}. Query list re-ranked.`,
-    );
-  };
-
-  const revertSuggestion = (queryId: string) => {
-    const query = QUERIES.find(q => q.id === queryId);
-    if (query === undefined) {
-      return;
-    }
-    setAppliedIds(prev => {
-      const next = new Set(prev);
-      next.delete(queryId);
-      return next;
-    });
-    setIsComparing(false);
-    setLiveMessage(
-      `Reverted index for ${query.name} — original plan restored.`,
-    );
-  };
-
-  // ---- rail ----
-  const railRows = rankedQueries.map(({query, metrics}, index) => {
-    const isActive = query.id === selectedQueryId;
-    const isApplied =
-      appliedIds.has(query.id) && query.optimized !== undefined;
-    return (
-      <button
-        key={query.id}
-        type="button"
-        aria-current={isActive ? 'true' : undefined}
-        aria-label={
-          `${query.name}: rank ${index + 1}, total cost ${formatCost(metrics.cost)}, ` +
-          `p95 ${formatMs(metrics.p95Ms)}, ${formatCalls(metrics.calls)} calls` +
-          (isApplied ? ', index applied' : '')
-        }
-        onClick={() => selectQuery(query.id)}
-        style={{
-          ...styles.railRow,
-          ...(isActive ? styles.railRowActive : undefined),
-        }}>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.railRank} aria-hidden="true">
-            {index + 1}
-          </span>
-          <span style={styles.railName}>
-            <Text type="label" maxLines={1}>
-              {query.name}
-            </Text>
-          </span>
-          {isApplied && query.optimized !== undefined && (
-            <Badge
-              variant="success"
-              label={`−${costDeltaPercent(
-                query.plan.cost,
-                query.optimized.plan.cost,
-              )}%`}
-            />
-          )}
-        </HStack>
-        <span style={styles.railMetrics} aria-hidden="true">
-          <span>cost {formatCost(metrics.cost)}</span>
-          <span>p95 {formatMs(metrics.p95Ms)}</span>
-          <span>{formatCalls(metrics.calls)} calls</span>
-        </span>
-      </button>
-    );
-  });
-
-  // ---- single-pane query picker (<=640px) ----
-  const queryPicker = (
-    <Selector
-      label="Query"
-      isLabelHidden
-      options={rankedQueries.map(({query, metrics}, index) => ({
-        value: query.id,
-        label: `${index + 1}. ${query.name} · cost ${formatCost(metrics.cost)}`,
-      }))}
-      value={selectedQueryId}
-      onChange={selectQuery}
-    />
-  );
-
-  // ---- compare legend ----
-  const compareLegend = (
-    <HStack gap={3} vAlign="center" wrap="wrap">
-      <HStack gap={1} vAlign="center">
-        <span
-          style={{
-            ...styles.legendSwatch,
-            backgroundColor: 'var(--color-error-muted)',
-          }}
-        />
-        <Text type="supporting" color="secondary">
-          removed
-        </Text>
-      </HStack>
-      <HStack gap={1} vAlign="center">
-        <span
-          style={{
-            ...styles.legendSwatch,
-            backgroundColor: 'var(--color-success-muted)',
-          }}
-        />
-        <Text type="supporting" color="secondary">
-          added
-        </Text>
-      </HStack>
-      <HStack gap={1} vAlign="center">
-        <span
-          style={{
-            ...styles.legendSwatch,
-            backgroundColor: 'var(--color-warning-muted)',
-          }}
-        />
-        <Text type="supporting" color="secondary">
-          cost changed
-        </Text>
-      </HStack>
-    </HStack>
-  );
-
-  // ---- suggestion body (docked panel >1024px, inline section below) ----
-  const suggestionBody = (
-    <SuggestionPanel
-      query={selectedQuery}
-      isApplied={selected.isApplied}
-      isCompact={isCompact}
-      onApply={applySuggestion}
-      onRevert={revertSuggestion}
-    />
-  );
+  const sql = <Sql sql={query.sql} clause={step.clause} />;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap" style={styles.headerRow}>
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Icon icon={GaugeIcon} size="md" color="secondary" />
-                <Heading level={1}>Query Profiler</Heading>
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    {DB_META.database} · {DB_META.engine} · {DB_META.window}
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Tooltip content="Sum of active plan costs across all 6 queries — drops as indexes are applied">
-              <span>
-                <HStack gap={1} vAlign="center">
-                  <Icon icon={SigmaIcon} size="xsm" color="secondary" />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {formatCost(totalActiveCost)} plan cost
-                  </Text>
-                </HStack>
-              </span>
-            </Tooltip>
-            <HStack gap={1} vAlign="center">
-              <StatusDot
-                variant={optimizedCount > 0 ? 'success' : 'neutral'}
-                label={`${optimizedCount} optimized`}
-              />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {optimizedCount} of {QUERIES.length} optimized
-              </Text>
-            </HStack>
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isCompact ? undefined : (
-          <LayoutPanel width={320} padding={0} hasDivider label="Slow queries">
-            <div style={styles.railFrame}>
-              <div style={styles.railHeader}>
-                <VStack gap={2}>
-                  <HStack gap={2} vAlign="center">
-                    <Icon icon={DatabaseIcon} size="sm" color="secondary" />
-                    <StackItem size="fill">
-                      <Heading level={2}>Slow queries</Heading>
-                    </StackItem>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {QUERIES.length}
-                    </Text>
-                  </HStack>
-                  <Selector
-                    label="Rank queries by"
-                    isLabelHidden
-                    options={SORT_OPTIONS}
-                    value={sortKey}
-                    onChange={value => setSortKey(value as SortKey)}
-                  />
-                </VStack>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  Slow queries
+                </Heading>
               </div>
-              <div style={styles.railScroll}>
-                <VStack gap={1}>{railRows}</VStack>
-              </div>
-            </div>
-          </LayoutPanel>
-        )
-      }
-      end={
-        isSinglePaneSuggestions ? undefined : (
-          <LayoutPanel
-            width={300}
-            padding={0}
-            hasDivider
-            label="Index suggestions">
-            <div style={styles.detailScroll}>
-              <VStack gap={3}>
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={SparklesIcon} size="sm" color="secondary" />
-                  <Heading level={2}>Index suggestions</Heading>
-                </HStack>
-                {suggestionBody}
-              </VStack>
-            </div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={4} label="Query detail">
-          {/* Hides squeezed node detail text below its readable minimum. */}
-          <style>{PROFILER_CSS}</style>
-          <VStack gap={3}>
-            {isCompact && queryPicker}
-
-            {/* Query title + before/after delta once optimized. */}
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Heading level={2}>{selectedQuery.name}</Heading>
-              {selected.isApplied && selectedQuery.optimized !== undefined ? (
+              {planned.length > 0 ? (
                 <>
-                  <Badge
-                    variant="success"
-                    label={`−${costDeltaPercent(
-                      selectedQuery.plan.cost,
-                      selectedQuery.optimized.plan.cost,
-                    )}% cost`}
-                  />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {formatCost(selectedQuery.plan.cost)} →{' '}
-                    {formatCost(selectedQuery.optimized.plan.cost)}
-                  </Text>
+                  <span {...stylex.props(s.planned)} aria-live="polite">
+                    {planned.length} {planned.length === 1 ? 'change' : 'changes'}, <span {...stylex.props(s.saved)}>{showDay(saved)} less a day</span>
+                  </span>
+                  <Button label={isCopied ? 'Copied' : 'Copy SQL'} variant="primary" icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />} onClick={copy} />
                 </>
               ) : (
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  cost {formatCost(selected.cost)} · p95{' '}
-                  {formatMs(selected.p95Ms)} ·{' '}
-                  {formatCalls(selected.calls)} calls
-                </Text>
+                <span {...stylex.props(s.planned)}>{isPhone ? 'Last 24 hours' : 'support-db, last 24 hours'}</span>
               )}
-            </HStack>
-
-            <div style={styles.sqlBlock}>{selectedQuery.sql}</div>
-
-            {/* Plan toolbar: expand/collapse all + compare toggle. */}
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Text type="label">EXPLAIN plan</Text>
-              <StackItem size="fill" />
-              <Button
-                label="Expand all"
-                variant="ghost"
-                size="sm"
-                style={isCompact ? styles.buttonTapTarget : undefined}
-                onClick={expandAll}
-              />
-              <Button
-                label="Collapse all"
-                variant="ghost"
-                size="sm"
-                style={isCompact ? styles.buttonTapTarget : undefined}
-                onClick={collapseAll}
-              />
-              {selectedQuery.optimized !== undefined && (
-                <Switch
-                  label="Compare plans"
-                  value={isComparing}
-                  onChange={setIsComparing}
-                />
-              )}
-            </HStack>
-
-            {showCompare && selectedQuery.optimized !== undefined ? (
-              <VStack gap={2}>
-                {compareLegend}
-                <div
-                  style={{
-                    ...styles.compareGrid,
-                    ...(isSinglePaneSuggestions
-                      ? styles.compareGridStacked
-                      : undefined),
-                  }}>
-                  <PlanTree
-                    root={selectedQuery.plan}
-                    paneKey="orig"
-                    title="Original"
-                    collapsedIds={collapsedIds}
-                    highlightId={highlightId}
-                    changeMap={changeMap}
-                    isCompact={isCompact}
-                    onToggle={toggleNode}
-                    onHighlight={setHighlightId}
-                  />
-                  <PlanTree
-                    root={selectedQuery.optimized.plan}
-                    paneKey="opt"
-                    title="Optimized"
-                    titleBadge={
-                      <Badge
-                        variant="success"
-                        label={`−${costDeltaPercent(
-                          selectedQuery.plan.cost,
-                          selectedQuery.optimized.plan.cost,
-                        )}%`}
-                      />
-                    }
-                    collapsedIds={collapsedIds}
-                    highlightId={highlightId}
-                    changeMap={changeMap}
-                    isCompact={isCompact}
-                    onToggle={toggleNode}
-                    onHighlight={setHighlightId}
-                  />
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasRail ? (
+            <LayoutPanel hasDivider width={304} padding={0} label="Queries">
+              <div {...stylex.props(s.railHead)}>
+                <Heading level={2} xstyle={s.railTitle}>
+                  Time per day
+                </Heading>
+              </div>
+              <ul {...stylex.props(s.list, s.railList)}>
+                {ranked.map(one => {
+                  const now = perDay(one, on);
+                  const was = perDay(one, NOTHING);
+                  return (
+                    <li key={one.id}>
+                      <button type="button" aria-current={one.id === queryId || undefined} onClick={() => openQuery(one.id)} {...stylex.props(s.query, one.id === queryId && s.queryOn)}>
+                        <span {...stylex.props(s.queryName)}>{one.name}</span>
+                        <span {...stylex.props(s.small)}>
+                          {showMs(totalOf(one.plan(on)))}, {showRows(one.callsPerDay)} times
+                        </span>
+                        <span {...stylex.props(s.small)}>{showDay(now)}</span>
+                        <span {...stylex.props(s.dayTrack)}>
+                          <span {...stylex.props(s.dayFill(`${(now / most) * 100}%`))} />
+                          {now < was && <span {...stylex.props(s.dayGhost(`${(was / most) * 100}%`))} />}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label={query.name}>
+            <div {...stylex.props(s.picker)}>
+              <Selector label="Query" isLabelHidden width="100%" value={queryId} onChange={openQuery} options={ranked.map(one => ({value: one.id, label: `${one.name}, ${showDay(perDay(one, on))} a day`}))} />
+            </div>
+            <div {...stylex.props(s.top)}>
+              <Heading level={2} xstyle={s.title}>
+                {query.name}
+              </Heading>
+              <p {...stylex.props(s.subtitle)}>
+                From the {query.from}, {query.callsPerDay.toLocaleString('en-US')} times a day
+              </p>
+              <div {...stylex.props(s.numbers)} aria-live="polite">
+                <span {...stylex.props(s.big)}>{showMs(total)}</span>
+                {isChanged && <span {...stylex.props(s.was)}>{showMs(totalBefore)}</span>}
+                {isChanged && <span {...stylex.props(s.faster)}>{totalBefore / total >= 10 ? Math.round(totalBefore / total).toLocaleString('en-US') : (totalBefore / total).toFixed(1)}× faster</span>}
+              </div>
+            </div>
+            {!hasPanel && <div {...stylex.props(s.aside)} style={{paddingBlockStart: 0}}>{sql}</div>}
+            <section {...stylex.props(s.section)}>
+              <Heading level={3} xstyle={s.sectionTitle}>
+                {query.changes.length === 0 ? 'Nothing to change' : 'Try a change'}
+              </Heading>
+              {query.changes.length === 0 && <p {...stylex.props(s.fine)}>Every step goes straight to the rows it needs. It’s on this list because it runs so often.</p>}
+              {query.changes.map(change => (
+                <div key={change.id} {...stylex.props(s.change)}>
+                  <div>
+                    <span {...stylex.props(s.changeName)}>{change.name}</span>
+                    <p {...stylex.props(s.changeWhy)}>{change.why}</p>
+                  </div>
+                  <Switch label={change.name} isLabelHidden value={on.has(change.id)} onChange={() => toggle(change)} />
+                  {on.has(change.id) && <pre {...stylex.props(s.changeSql)}>{change.sql}</pre>}
                 </div>
-              </VStack>
-            ) : (
-              <VStack gap={2}>
-                <CostBreakdownBar
-                  root={activePlan}
-                  highlightId={highlightId}
-                  onHighlight={setHighlightId}
-                />
-                <PlanTree
-                  root={activePlan}
-                  paneKey="main"
-                  title={selected.isApplied ? 'Optimized plan' : 'Plan'}
-                  titleBadge={
-                    selected.isApplied ? (
-                      <Badge variant="success" label="index applied" />
-                    ) : undefined
-                  }
-                  collapsedIds={collapsedIds}
-                  highlightId={highlightId}
-                  isCompact={isCompact}
-                  onToggle={toggleNode}
-                  onHighlight={setHighlightId}
-                />
-              </VStack>
-            )}
-
-            {/* <=1024px single-pane fallback: the suggestion panel renders
-                inline below the tree so Apply/Revert stay one scroll away. */}
-            {isSinglePaneSuggestions && (
-              <>
-                <Divider />
-                <VStack gap={3}>
-                  <HStack gap={2} vAlign="center">
-                    <Icon icon={SparklesIcon} size="sm" color="secondary" />
-                    <Heading level={2}>Index suggestions</Heading>
-                  </HStack>
-                  {suggestionBody}
-                </VStack>
-              </>
-            )}
-          </VStack>
-
-          {/* Apply/revert outcomes and re-ranks are announced. */}
-          <div aria-live="polite" style={styles.srOnly}>
-            {liveMessage}
+              ))}
+            </section>
+            <Plan
+              plan={plan}
+              before={before}
+              isChanged={isChanged}
+              selectedId={step.id}
+              onSelect={id => {
+                setStepId(id);
+                setIsStepOpen(true);
+              }}
+            />
+          </LayoutContent>
+        }
+        end={
+          hasPanel ? (
+            <LayoutPanel hasDivider width={408} padding={0} label="Query and step">
+              <div {...stylex.props(s.aside)}>
+                {sql}
+                <StepDetail step={step} total={total} />
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      {!hasPanel && (
+        <Drawer isOpen={isStepOpen} onOpenChange={setIsStepOpen} side="end" width={isPhone ? '100%' : 420} experimental={{isFullWidthOnMobile: true}} padding={0} label="Step">
+          <div {...stylex.props(s.aside)}>
+            <StepDetail step={step} total={total} onClose={() => setIsStepOpen(false)} />
           </div>
-        </LayoutContent>
-      }
-    />
+        </Drawer>
+      )}
+    </div>
   );
 }

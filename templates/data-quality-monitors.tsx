@@ -3,1450 +3,1005 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (10 quality monitors across three
- *   warehouse tables — freshness, volume, schema-drift, and null-rate
- *   checks — each with 30 fixed run-history points, per-check slider
- *   bounds, fixed last-run stamps, one seeded snoozed monitor, and one
- *   active volume-collapse incident with a six-event breach timeline)
- * @output Data-quality monitor console: header with pass/warn/fail summary
- *   chips that double as status filters plus a muted count caption; an
- *   active-incident Banner whose "View timeline" drills into the failing
- *   monitor; a search TextInput and warehouse-table SegmentedControl over
- *   a monitor Table with check-type Tokens, inline SVG trend sparklines
- *   (30-point polyline + dashed threshold), and last-run status dots; a
- *   docked detail drawer (end LayoutPanel, Dialog below 1080px) with a
- *   MetadataList, a larger run-history SVG chart with threshold line and
- *   shaded violation band, a threshold Slider that live-recomputes breach
- *   counts / band / projected status before Save, Snooze and confirm-Mute
- *   actions, and — on the incident monitor — a breach timeline Card with
- *   an Acknowledge action that downgrades the fail chip to warn; and a
- *   collapsible "Muted & snoozed" section whose Resume buttons return
- *   monitors to the active table with the header chips recounting
- * @position Page template; emitted by `astryx template data-quality-monitors`
+ * Data Quality Monitor Console: which tables look wrong today, and how wrong.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (database
- * icon + "Data Quality" title, monitor-count caption, pass/warn/fail chip
- * Buttons, muted caption). LayoutContent is one scroll column: incident
- * Banner, search + table filter row, monitor Table, muted section.
- * LayoutPanel end 360 docks the monitor detail drawer when one is selected.
+ * Frame: LayoutHeader (mark, view, search) | LayoutPanel start 392: monitors,
+ * alerting ones first | LayoutContent: the selected monitor as one sentence,
+ * a 30 day chart with its normal range, and the limit that decides an alert.
  *
- * Interaction contract:
- * - Status is *derived*, never stored: the latest history point breaching
- *   the threshold = Fail, a breach anywhere in the last six runs = Warn,
- *   otherwise Pass. Saving a new threshold therefore recomputes the row
- *   dot, the sparkline threshold line, and the header chips in one pass.
- * - Dragging the drawer Slider edits a *draft* threshold: the chart's
- *   violation band, breach-point dots, breach count, and projected status
- *   Badge all track the draft live; Save commits it to the table and
- *   chips, Reset discards it.
- * - Snooze moves the monitor to the muted section immediately; Mute asks
- *   for confirmation in a Dialog first. Both drop the monitor out of the
- *   chip counts; Resume is the undo path and recounts on the way back.
- * - Acknowledging the seeded incident downgrades its monitor's Fail to
- *   Warn everywhere (chips, row, drawer) and calms the Banner.
+ * The limit is live. Dragging the edge of the range on the chart, or moving the
+ * slider, recounts how many of the last 30 days would have alerted; saving it
+ * re-sorts the list and the counts. Acknowledging, snoozing and muting move a
+ * monitor between views, and each can be undone from the same place.
  *
  * Responsive contract:
- * - >=1081px: detail drawer docks as a 360px end LayoutPanel beside the
- *   table; header chips sit inline with the title.
- * - <=1080px: the end panel is withheld and the same drawer content opens
- *   in a Dialog (min(560px, 94vw)) — a single-pane fallback, so the table
- *   always keeps full width.
- * - <=900px: the warehouse Table column hides and folds into the monitor
- *   cell caption.
- * - <=640px: the header chips wrap onto their own row below the title;
- *   the Check column folds into the monitor cell as a Token; the trend
- *   and status columns narrow so name, sparkline, status, and the ~40px
- *   details button fit 375px with no horizontal scroll; search and the
- *   table filter stack vertically.
+ * - >=1000px: list and monitor side by side.
+ * - <1000px: the list fills the page and a monitor opens in an end Drawer.
+ * - <=640px: search takes its own row; the chart measures its own width.
+ *
+ * Container policy: rows with hairlines, no cards. The chart sits on the page.
+ *
+ * Color policy: tokens plus one teal for the normal range. Red means a day
+ * outside it, and those days also carry a dot.
+ *
+ * Fixture policy: 30 fixed days ending November 12, 2026, shaped by a weekly
+ * pattern and a hash. Whether a day alerted is worked out, never stored.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useState, type CSSProperties, type PointerEvent} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Code} from '@astryxdesign/core/Code';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Slider} from '@astryxdesign/core/Slider';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  BellOffIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
-  DatabaseIcon,
-  MoonIcon,
-  SearchIcon,
-  SirenIcon,
-  Undo2Icon,
-  XIcon,
-} from 'lucide-react';
+import {BellIcon, BellOffIcon, CheckIcon, ClockIcon, SearchIcon, XIcon} from 'lucide-react';
 
-// ============= STYLES =============
-// Plain inline styles using Astryx design-token CSS variables. The SVG
-// charts are hand-rolled polylines over fixture arrays — no chart engine.
+// ============= DAYS =============
 
-const CHART_W = 320;
-const CHART_H = 140;
-const CHART_PAD = 10;
-const SPARK_W = 88;
-const SPARK_H = 26;
-const SPARK_PAD = 3;
+const DAYS = 30;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const styles: Record<string, CSSProperties> = {
-  headerRow: {width: '100%'},
-  // Status chips are real Buttons (they filter), so they need to wrap as a
-  // group on phones instead of crushing the title.
-  chipRow: {flexWrap: 'wrap'},
-  chart: {width: '100%', height: 'auto', display: 'block'},
-  sparkline: {display: 'block'},
-  drawerScroll: {
-    overflowY: 'auto',
-    height: '100%',
-  },
-  dialogBody: {padding: 'var(--spacing-4)'},
-  timelineRail: {
-    // Timeline rows hang off a 2px rail so breach clusters read as one arc.
-    borderInlineStart: '2px solid var(--color-border-primary)',
-    paddingInlineStart: 'var(--spacing-3)',
-  },
-  fullWidth: {width: '100%'},
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed run histories, fixed timestamps, no
-// clocks, no randomness, no network assets.
-
-type CheckType = 'freshness' | 'volume' | 'schema-drift' | 'null-rate';
-type Direction = 'above' | 'below';
-type RunStatus = 'pass' | 'warn' | 'fail';
-type MuteReason = 'muted' | 'snoozed';
-
-interface Monitor extends Record<string, unknown> {
-  id: string;
-  name: string;
-  table: string;
-  check: CheckType;
-  /** Breach when the run value is above/below the threshold. */
-  direction: Direction;
-  threshold: number;
-  sliderMin: number;
-  sliderMax: number;
-  sliderStep: number;
-  /** 30 run values, oldest → newest. */
-  history: number[];
-  lastRun: string;
-  cadence: string;
-  muteReason?: MuteReason;
-  snoozeUntil?: string;
+/** Day 0 is Wednesday, October 14; day 29 is Thursday, November 12. */
+function dayName(day: number, withWeekday = true): string {
+  const date = 14 + day;
+  const short = date <= 31 ? `Oct ${date}` : `Nov ${date - 31}`;
+  return withWeekday ? `${WEEKDAYS[(3 + day) % 7]}, ${short}` : short;
 }
 
-const TABLES = [
-  'analytics.orders_daily',
-  'raw.events_stream',
-  'core.customers_dim',
-] as const;
+function hash(day: number, seed: number): number {
+  const wave = Math.sin(day * 12.9898 + seed * 78.233) * 43758.5453;
+  return wave - Math.floor(wave) - 0.5;
+}
 
-const TABLE_SHORT: Record<string, string> = {
-  'analytics.orders_daily': 'orders',
-  'raw.events_stream': 'events',
-  'core.customers_dim': 'customers',
-};
+// ============= MONITORS =============
 
-const CHECK_META: Record<
-  CheckType,
-  {label: string; color: 'blue' | 'purple' | 'orange' | 'teal'; unit: string}
-> = {
-  freshness: {label: 'freshness', color: 'blue', unit: 'min'},
-  volume: {label: 'volume', color: 'teal', unit: 'k rows'},
-  'schema-drift': {label: 'schema drift', color: 'purple', unit: 'cols'},
-  'null-rate': {label: 'null rate', color: 'orange', unit: '%'},
-};
+type Unit = 'rows' | 'percent' | 'minutes' | 'dollars';
 
-const INITIAL_MONITORS: Monitor[] = [
+interface SeriesMonitor {
+  kind: 'range' | 'ceiling';
+  /** Percent away from normal for a range, or the highest value for a ceiling. */
+  limit: number;
+  bounds: [number, number, number];
+  unit: Unit;
+  /** Lowest value on the chart. */
+  floor: number;
+  usual: number[];
+  values: number[];
+}
+
+interface ColumnChange {
+  name: string;
+  before: string | null;
+  after: string | null;
+}
+
+interface ColumnMonitor {
+  kind: 'columns';
+  changes: ColumnChange[];
+  same: string[];
+}
+
+interface MonitorBase {
+  id: string;
+  table: string;
+  what: string;
+  schedule: string;
+  since: string;
+  check: string;
+  readers: {name: string; effect: string}[];
+}
+
+type Monitor = MonitorBase & (SeriesMonitor | ColumnMonitor);
+
+interface SeriesPlan {
+  base: number;
+  /** Multiplier for Sunday through Saturday. */
+  week?: number[];
+  noise: number;
+  seed: number;
+  /** Days that did not follow the pattern. */
+  odd?: Record<number, number>;
+}
+
+function series({base, week = [1, 1, 1, 1, 1, 1, 1], noise, seed, odd = {}}: SeriesPlan): {usual: number[]; values: number[]} {
+  const usual = Array.from({length: DAYS}, (_, day) => base * week[(3 + day) % 7]);
+  return {usual, values: usual.map((value, day) => odd[day] ?? value * (1 + hash(day, seed) * noise))};
+}
+
+const SHOP_WEEK = [1.24, 0.86, 0.84, 0.9, 0.98, 1.12, 1.3];
+
+const MONITORS: Monitor[] = [
   {
-    id: 'm-01',
-    name: 'orders_load_lag',
-    table: 'analytics.orders_daily',
-    check: 'freshness',
-    direction: 'above',
-    threshold: 90,
-    sliderMin: 15,
-    sliderMax: 240,
-    sliderStep: 5,
-    history: [
-      42, 38, 55, 61, 47, 52, 44, 58, 63, 49, 41, 56, 60, 45, 39, 54, 66, 71,
-      48, 43, 57, 62, 50, 46, 59, 68, 52, 47, 55, 51,
+    id: 'orders-rows',
+    table: 'orders',
+    what: 'Row count',
+    schedule: 'Checked every day at 6:00 AM',
+    since: 'this morning',
+    kind: 'range',
+    limit: 25,
+    bounds: [5, 80, 1],
+    unit: 'rows',
+    floor: 0,
+    ...series({base: 187000, week: SHOP_WEEK, noise: 0.13, seed: 3, odd: {12: 118400, 29: 71204}}),
+    check: 'select count(*) from orders\nwhere placed_on = current_date - 1',
+    readers: [
+      {name: 'Daily revenue', effect: 'Shows about $1.9M too little'},
+      {name: 'Courier planning', effect: 'Plans 40 too few shifts for Saturday'},
+      {name: 'Store ranking', effect: 'Nine stores have no orders'},
     ],
-    lastRun: '6/30 14:20',
-    cadence: 'every 30m',
   },
   {
-    id: 'm-02',
-    name: 'events_hourly_volume',
-    table: 'raw.events_stream',
-    check: 'volume',
-    direction: 'below',
-    threshold: 120,
-    sliderMin: 0,
-    sliderMax: 400,
-    sliderStep: 5,
-    // Healthy ~210–245k rows/hr until the 05:00 loader deploy; the last
-    // five runs collapse through the 120k floor — the seeded incident.
-    history: [
-      212, 224, 208, 231, 219, 242, 227, 215, 236, 221, 229, 244, 218, 233,
-      226, 239, 214, 230, 222, 235, 217, 228, 241, 206, 182, 141, 96, 71, 52,
-      38,
+    id: 'couriers-fresh',
+    table: 'couriers',
+    what: 'Time since last update',
+    schedule: 'Checked every 15 minutes',
+    since: '1:15 AM',
+    kind: 'ceiling',
+    limit: 120,
+    bounds: [30, 480, 15],
+    unit: 'minutes',
+    floor: 0,
+    ...series({base: 52, noise: 0.7, seed: 11, odd: {8: 168, 29: 440}}),
+    check: 'select now() - max(updated_at)\nfrom couriers',
+    readers: [
+      {name: 'Dispatch map', effect: 'Shows last night’s couriers'},
+      {name: 'Courier planning', effect: 'Reads yesterday’s list'},
     ],
-    lastRun: '6/30 14:00',
-    cadence: 'every 1h',
   },
   {
-    id: 'm-03',
-    name: 'discount_code_nulls',
-    table: 'analytics.orders_daily',
-    check: 'null-rate',
-    direction: 'above',
-    threshold: 5,
-    sliderMin: 0,
-    sliderMax: 15,
-    sliderStep: 0.5,
-    history: [
-      3.1, 3.4, 2.9, 3.6, 3.2, 3.8, 3.5, 3.0, 3.7, 3.3, 3.9, 3.4, 4.1, 3.6,
-      4.3, 3.8, 4.0, 4.4, 3.7, 4.2, 4.5, 3.9, 4.6, 4.1, 4.4, 5.4, 4.8, 4.6,
-      4.9, 4.7,
+    id: 'items-sku',
+    table: 'order_items',
+    what: 'Empty sku',
+    schedule: 'Checked every day at 6:00 AM',
+    since: 'Tue, Nov 10',
+    kind: 'ceiling',
+    limit: 1,
+    bounds: [0.5, 5, 0.1],
+    unit: 'percent',
+    floor: 0,
+    ...series({base: 0.42, noise: 0.6, seed: 7, odd: {27: 1.9, 28: 3.4, 29: 4.8}}),
+    check: 'select 100.0 * avg((sku is null)::int)\nfrom order_items\nwhere placed_on = current_date - 1',
+    readers: [
+      {name: 'Inventory forecast', effect: 'Skips 8,900 items a day'},
+      {name: 'Store ranking', effect: 'No visible change yet'},
     ],
-    lastRun: '6/30 14:10',
-    cadence: 'every 1h',
   },
   {
-    id: 'm-04',
-    name: 'events_schema_drift',
-    table: 'raw.events_stream',
-    check: 'schema-drift',
-    direction: 'above',
-    threshold: 1,
-    sliderMin: 0,
-    sliderMax: 6,
-    sliderStep: 1,
-    history: [
-      0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
-      0, 2, 0, 0, 0, 0,
+    id: 'stores-columns',
+    table: 'stores',
+    what: 'Columns',
+    schedule: 'Checked after every load',
+    since: 'Wed, Nov 11',
+    kind: 'columns',
+    changes: [
+      {name: 'region', before: 'text', after: null},
+      {name: 'opens_at', before: 'time', after: 'text'},
+      {name: 'market_id', before: null, after: 'uuid'},
     ],
-    lastRun: '6/30 13:45',
-    cadence: 'every 6h',
+    same: ['store_id', 'name', 'address', 'closes_at', 'manager_id'],
+    check: "select column_name, data_type\nfrom information_schema.columns\nwhere table_name = 'stores'",
+    readers: [
+      {name: 'Store ranking', effect: 'Groups every store under “unknown”'},
+      {name: 'Opening hours sync', effect: 'Stopped at 2:10 AM'},
+    ],
   },
   {
-    id: 'm-05',
-    name: 'events_ingest_lag',
-    table: 'raw.events_stream',
-    check: 'freshness',
-    direction: 'above',
-    threshold: 45,
-    sliderMin: 5,
-    sliderMax: 120,
-    sliderStep: 5,
-    history: [
-      12, 15, 11, 18, 14, 16, 13, 19, 15, 12, 17, 14, 20, 16, 13, 18, 15, 21,
-      14, 17, 12, 16, 19, 13, 15, 22, 18, 14, 16, 15,
-    ],
-    lastRun: '6/30 14:25',
-    cadence: 'every 15m',
+    id: 'orders-fresh',
+    table: 'orders',
+    what: 'Time since last update',
+    schedule: 'Checked every 15 minutes',
+    since: '',
+    kind: 'ceiling',
+    limit: 90,
+    bounds: [15, 240, 5],
+    unit: 'minutes',
+    floor: 0,
+    ...series({base: 34, noise: 0.6, seed: 5, odd: {19: 104}}),
+    check: 'select now() - max(loaded_at)\nfrom orders',
+    readers: [{name: 'Daily revenue', effect: 'Would show old totals'}],
   },
   {
-    id: 'm-06',
-    name: 'orders_daily_volume',
-    table: 'analytics.orders_daily',
-    check: 'volume',
-    direction: 'below',
-    threshold: 40,
-    sliderMin: 0,
-    sliderMax: 150,
-    sliderStep: 5,
-    history: [
-      74, 78, 71, 82, 76, 69, 80, 73, 85, 77, 70, 79, 83, 72, 75, 81, 68, 76,
-      84, 74, 78, 71, 80, 86, 73, 77, 82, 75, 79, 76,
-    ],
-    lastRun: '6/30 14:05',
-    cadence: 'every 1h',
+    id: 'inventory-price',
+    table: 'inventory',
+    what: 'Average price',
+    schedule: 'Checked every day at 6:00 AM',
+    since: '',
+    kind: 'range',
+    limit: 10,
+    bounds: [2, 40, 1],
+    unit: 'dollars',
+    floor: 2.4,
+    ...series({base: 4.28, noise: 0.07, seed: 13, odd: {15: 3.31, 16: 3.42}}),
+    check: 'select avg(price)\nfrom inventory\nwhere is_listed',
+    readers: [{name: 'Price alerts', effect: 'Would send wrong prices'}],
   },
   {
-    id: 'm-07',
-    name: 'email_null_rate',
-    table: 'core.customers_dim',
-    check: 'null-rate',
-    direction: 'above',
-    threshold: 6,
-    sliderMin: 0,
-    sliderMax: 20,
-    sliderStep: 0.5,
-    history: [
-      4.2, 4.5, 4.1, 4.8, 4.4, 5.0, 4.6, 4.3, 4.9, 4.5, 5.1, 4.7, 5.3, 4.8,
-      5.0, 5.4, 4.9, 5.2, 5.5, 5.0, 5.3, 5.6, 5.1, 5.7, 6.8, 5.9, 5.6, 5.8,
-      5.5, 5.7,
-    ],
-    lastRun: '6/30 13:50',
-    cadence: 'every 2h',
+    id: 'inventory-rows',
+    table: 'inventory',
+    what: 'Row count',
+    schedule: 'Checked every day at 6:00 AM',
+    since: '',
+    kind: 'range',
+    limit: 15,
+    bounds: [5, 80, 1],
+    unit: 'rows',
+    floor: 0,
+    ...series({base: 412000, noise: 0.05, seed: 17}),
+    check: 'select count(*) from inventory',
+    readers: [{name: 'Inventory forecast', effect: 'Would miss products'}],
   },
   {
-    id: 'm-08',
-    name: 'customers_schema_drift',
-    table: 'core.customers_dim',
-    check: 'schema-drift',
-    direction: 'above',
-    threshold: 1,
-    sliderMin: 0,
-    sliderMax: 6,
-    sliderStep: 1,
-    history: [
-      0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0, 0,
-    ],
-    lastRun: '6/30 12:00',
-    cadence: 'every 6h',
+    id: 'items-rows',
+    table: 'order_items',
+    what: 'Row count',
+    schedule: 'Checked every day at 6:00 AM',
+    since: '',
+    kind: 'range',
+    limit: 30,
+    bounds: [5, 80, 1],
+    unit: 'rows',
+    floor: 0,
+    ...series({base: 1180000, week: SHOP_WEEK, noise: 0.14, seed: 23}),
+    check: 'select count(*) from order_items\nwhere placed_on = current_date - 1',
+    readers: [{name: 'Inventory forecast', effect: 'Would order too little'}],
   },
   {
-    id: 'm-09',
-    name: 'customers_dim_lag',
-    table: 'core.customers_dim',
-    check: 'freshness',
-    direction: 'above',
-    threshold: 120,
-    sliderMin: 15,
-    sliderMax: 360,
-    sliderStep: 15,
-    history: [
-      72, 68, 81, 75, 88, 70, 79, 84, 73, 90, 76, 82, 69, 85, 78, 71, 86, 80,
-      74, 89, 77, 83, 72, 87, 79, 75, 84, 81, 76, 82,
-    ],
-    lastRun: '6/30 09:00',
-    cadence: 'every 2h',
-    // Seeded into the muted section so it renders on first paint.
-    muteReason: 'snoozed',
-    snoozeUntil: '7/1 09:00',
+    id: 'couriers-phone',
+    table: 'couriers',
+    what: 'Empty phone',
+    schedule: 'Checked every day at 6:00 AM',
+    since: '',
+    kind: 'ceiling',
+    limit: 2,
+    bounds: [0.5, 8, 0.1],
+    unit: 'percent',
+    floor: 0,
+    ...series({base: 0.9, noise: 0.5, seed: 29}),
+    check: 'select 100.0 * avg((phone is null)::int)\nfrom couriers',
+    readers: [{name: 'Dispatch map', effect: 'Couriers can’t be called'}],
   },
   {
-    id: 'm-10',
-    name: 'customers_row_count',
-    table: 'core.customers_dim',
-    check: 'volume',
-    direction: 'below',
-    threshold: 10,
-    sliderMin: 0,
-    sliderMax: 60,
-    sliderStep: 1,
-    history: [
-      22, 24, 21, 25, 23, 20, 24, 22, 26, 23, 21, 25, 22, 24, 20, 23, 25, 21,
-      24, 22, 26, 23, 21, 25, 22, 24, 20, 23, 25, 22,
-    ],
-    lastRun: '6/30 14:15',
-    cadence: 'every 1h',
+    id: 'refunds-rows',
+    table: 'refunds',
+    what: 'Row count',
+    schedule: 'Checked every day at 6:00 AM',
+    since: 'this morning',
+    kind: 'range',
+    limit: 35,
+    bounds: [5, 80, 1],
+    unit: 'rows',
+    floor: 0,
+    ...series({base: 2150, noise: 0.35, seed: 31, odd: {28: 3390, 29: 3610}}),
+    check: 'select count(*) from refunds\nwhere created_on = current_date - 1',
+    readers: [{name: 'Daily revenue', effect: 'Counts the extra refunds correctly'}],
   },
 ];
 
-interface IncidentEvent {
-  time: string;
-  kind: 'breach' | 'notify' | 'note';
-  label: string;
+function isSeries(monitor: Monitor): monitor is MonitorBase & SeriesMonitor {
+  return monitor.kind !== 'columns';
 }
 
-const INCIDENT = {
-  id: 'INC-2094',
-  monitorId: 'm-02',
-  openedAt: '6/30 06:30',
-  title: 'Volume collapse on raw.events_stream',
-  summary:
-    'Hourly event volume fell through the 120k floor after the 05:00 ' +
-    'loader deploy and is still dropping. Rollback of loader v2.14 is in ' +
-    'flight.',
-  events: [
-    {
-      time: '6/30 05:12',
-      kind: 'note',
-      label: 'loader v2.14 deployed to ingest workers',
-    },
-    {
-      time: '6/30 06:30',
-      kind: 'breach',
-      label: 'run at 96k rows/hr — below 120k floor',
-    },
-    {
-      time: '6/30 07:00',
-      kind: 'breach',
-      label: 'run at 71k rows/hr — below 120k floor',
-    },
-    {
-      time: '6/30 07:02',
-      kind: 'notify',
-      label: 'paged #data-oncall via PagerDuty',
-    },
-    {
-      time: '6/30 07:30',
-      kind: 'breach',
-      label: 'run at 52k rows/hr — below 120k floor',
-    },
-    {
-      time: '6/30 08:00',
-      kind: 'breach',
-      label: 'run at 38k rows/hr — below 120k floor',
-    },
-  ] as IncidentEvent[],
-};
-
-const SNOOZE_UNTIL = '7/1 09:00';
-const MUTED_BY = 'djp@acme.dev';
-
-// ============= STATUS VOCABULARY =============
-// Status is derived from history + threshold at render time, so a saved
-// threshold edit repaints the row dot, sparkline, and chips in one pass.
-
-const STATUS: Record<
-  RunStatus,
-  {
-    label: string;
-    dot: 'success' | 'warning' | 'error';
-    badge: 'success' | 'warning' | 'error';
-  }
-> = {
-  pass: {label: 'Pass', dot: 'success', badge: 'success'},
-  warn: {label: 'Warn', dot: 'warning', badge: 'warning'},
-  fail: {label: 'Fail', dot: 'error', badge: 'error'},
-};
-
-function breaches(value: number, threshold: number, direction: Direction) {
-  return direction === 'above' ? value > threshold : value < threshold;
+function isOutside(monitor: SeriesMonitor, day: number, limit: number): boolean {
+  if (monitor.kind === 'ceiling') return monitor.values[day] > limit;
+  return Math.abs(monitor.values[day] / monitor.usual[day] - 1) * 100 > limit;
 }
 
-/** Latest run breaching = fail; a breach in the last 6 runs = warn. */
-function runStatusOf(
-  history: number[],
-  threshold: number,
-  direction: Direction,
-): RunStatus {
-  const latest = history[history.length - 1];
-  if (breaches(latest, threshold, direction)) {
-    return 'fail';
-  }
-  if (history.slice(-6).some(v => breaches(v, threshold, direction))) {
-    return 'warn';
-  }
-  return 'pass';
+// ============= WORDS =============
+
+function show(value: number, unit: Unit): string {
+  if (unit === 'rows') return Math.round(value).toLocaleString('en-US');
+  if (unit === 'percent') return `${value.toFixed(1)}%`;
+  if (unit === 'dollars') return `$${value.toFixed(2)}`;
+  const minutes = Math.round(value);
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 === 0 ? `${minutes / 60} hr` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
 }
 
-function breachCountOf(
-  history: number[],
-  threshold: number,
-  direction: Direction,
-): number {
-  return history.filter(v => breaches(v, threshold, direction)).length;
+function showTick(value: number, unit: Unit): string {
+  if (unit === 'rows') return value >= 1e6 ? `${+(value / 1e6).toFixed(1)}M` : value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
+  if (unit === 'percent') return `${value}%`;
+  if (unit === 'dollars') return `$${value.toFixed(2)}`;
+  return value === 0 ? '0' : value % 60 === 0 ? `${value / 60} hr` : `${value} min`;
 }
 
-function formatValue(check: CheckType, value: number): string {
-  switch (check) {
-    case 'freshness':
-      return `${value} min`;
-    case 'volume':
-      return `${value}k rows`;
-    case 'schema-drift':
-      return `${value} cols`;
-    case 'null-rate':
-      return `${value}%`;
-  }
+function away(monitor: SeriesMonitor, day: number): string {
+  if (monitor.kind === 'ceiling') return `usually ${show(monitor.usual[day], monitor.unit)}`;
+  const share = Math.round((monitor.values[day] / monitor.usual[day] - 1) * 100);
+  return share === 0 ? 'as usual' : `${Math.abs(share)}% ${share < 0 ? 'below' : 'above'} normal`;
 }
 
-function directionLabel(direction: Direction): string {
-  return direction === 'above' ? 'fails above' : 'fails below';
+function headline(monitor: Monitor, isAlerting: boolean): string {
+  if (!isSeries(monitor)) return isAlerting ? `${monitor.changes.length} columns changed in ${monitor.table}` : `The columns in ${monitor.table} are as expected`;
+  const today = monitor.values[DAYS - 1];
+  if (!isAlerting) return `${monitor.table}: ${monitor.what.toLowerCase()} looks normal`;
+  if (monitor.unit === 'minutes') return `${monitor.table} hasn’t updated for ${show(today, 'minutes')}`;
+  if (monitor.unit === 'percent') return `${show(today, 'percent')} of ${monitor.table} has no ${monitor.what.split(' ')[1]}`;
+  const share = Math.round((today / monitor.usual[DAYS - 1] - 1) * 100);
+  return `${monitor.table} has ${Math.abs(share)}% ${share < 0 ? 'fewer' : 'more'} rows than usual`;
 }
 
-// ============= SVG CHARTS =============
-// Both charts are plain SVG over the fixture arrays. The y-domain is the
-// monitor's slider range, so the threshold line and violation band stay
-// on-chart at every draft value and the geometry never jumps mid-drag.
-
-function chartY(
-  value: number,
-  min: number,
-  max: number,
-  height: number,
-  pad: number,
-): number {
-  const t = Math.min(1, Math.max(0, (value - min) / (max - min)));
-  return height - pad - t * (height - 2 * pad);
+function rowNote(monitor: Monitor, isAlerting: boolean): string {
+  if (!isSeries(monitor)) return isAlerting ? `${monitor.changes.length} changed since ${monitor.since}` : 'As expected';
+  const value = show(monitor.values[DAYS - 1], monitor.unit);
+  return `${value}, ${away(monitor, DAYS - 1)}`;
 }
 
-/** Row-level trend: 30-point polyline + dashed saved-threshold line. */
-function TrendSparkline({monitor, status}: {monitor: Monitor; status: RunStatus}) {
-  const lo = Math.min(...monitor.history, monitor.threshold);
-  const hi = Math.max(...monitor.history, monitor.threshold);
-  const span = hi - lo || 1;
-  const x = (i: number) =>
-    SPARK_PAD + (i * (SPARK_W - 2 * SPARK_PAD)) / (monitor.history.length - 1);
-  const y = (v: number) => chartY(v, lo, lo + span, SPARK_H, SPARK_PAD);
-  const points = monitor.history
-    .map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`)
-    .join(' ');
-  const latest = monitor.history[monitor.history.length - 1];
-  const thresholdY = y(monitor.threshold);
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#0A6675, #6CCBDB)',
+  '--color-text-accent': 'light-dark(#0A6675, #6CCBDB)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #04262D)',
+  '--color-accent-muted': 'light-dark(rgba(10, 102, 117, 0.09), rgba(108, 203, 219, 0.13))',
+  '--color-background-body': 'light-dark(#FFFFFF, #111416)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #111416)',
+  '--color-text-secondary': 'light-dark(#57626A, #A2ABB1)',
+  '--dq-range': 'light-dark(#DDF0F2, #17343A)',
+  '--dq-edge': 'light-dark(#7DB8C1, #3F7681)',
+  '--dq-line': 'light-dark(#27333A, #D5DCE0)',
+  '--dq-bad': 'light-dark(#C8242F, #FF8A8A)',
+  '--dq-good': 'light-dark(#1C7D4D, #64D29A)',
+  '--dq-quiet': 'light-dark(#7D8890, #7F8A92)',
+  '--dq-code': 'light-dark(#F4F7F8, #0C0F10)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 640px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto'},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  search: {width: {default: 260, [PHONE]: '100%'}, order: {default: 0, [PHONE]: 1}},
+
+  // ---- list ----
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr) 88px',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 12,
+    paddingInlineStart: {default: 20, [PHONE]: 16},
+    paddingInlineEnd: {default: 20, [PHONE]: 16},
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  rowTitle: {display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  rowTable: {fontWeight: 600},
+  rowWhat: {marginInlineStart: 7},
+  rowNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  bad: {color: 'var(--dq-bad)'},
+  rowWho: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-accent)'},
+  spark: {display: 'block', width: 88, height: 30, overflow: 'visible'},
+  dropped: {textAlign: 'end', fontSize: 13, color: 'var(--color-text-secondary)'},
+  empty: {paddingBlock: 56, paddingInline: 24},
+
+  // ---- monitor ----
+  detail: {paddingInline: {default: 36, [NARROW]: 24, [PHONE]: 16}, paddingBlock: {default: 28, [NARROW]: 20}, maxWidth: 1080, boxSizing: 'border-box'},
+  top: {display: 'flex', alignItems: 'flex-start', gap: 12},
+  topWords: {flexGrow: 1, minWidth: 0},
+  headline: {fontSize: {default: 26, [PHONE]: 21}, lineHeight: {default: '34px', [PHONE]: '28px'}, letterSpacing: '-0.02em', textWrap: 'balance', overflowWrap: 'anywhere'},
+  subline: {margin: 0, marginBlockStart: 4, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  actions: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBlockStart: 16},
+  stateNote: {display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, lineHeight: '20px', marginInlineEnd: 4},
+
+  // ---- chart ----
+  chartTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10, marginBlockStart: 26, minHeight: 28},
+  readValue: {fontSize: 20, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.01em'},
+  readNote: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  chart: (height: number) => ({position: 'relative', height, marginBlockStart: 8, touchAction: 'pan-y'}),
+  svg: {display: 'block', width: '100%', height: '100%', overflow: 'visible', cursor: 'crosshair'},
+  handle: {cursor: 'ns-resize', touchAction: 'none'},
+  axisText: {fontSize: 12, fill: 'var(--color-text-secondary)', fontFamily: 'inherit'},
+
+  // ---- limit ----
+  limit: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 300px) minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 28,
+    rowGap: 10,
+    alignItems: 'center',
+    marginBlockStart: 18,
+    paddingBlock: 14,
+    borderBlockWidth: 1,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+    minHeight: 60,
+    boxSizing: 'border-box',
+  },
+  limitTitle: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600, marginBlockEnd: 6},
+  limitNote: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  limitActions: {display: 'flex', gap: 8, minHeight: {default: 32, [PHONE]: 0}},
+
+  // ---- below ----
+  below: {display: 'grid', gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 28, marginBlockStart: 26},
+  sectionTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 6},
+  item: {
+    display: 'grid',
+    gridTemplateColumns: '104px minmax(0, 1fr)',
+    columnGap: 12,
+    paddingBlock: 8,
+    borderTopWidth: {default: 1, ':first-child': 0},
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  reader: {gridTemplateColumns: 'minmax(0, 1fr)'},
+  strong: {fontWeight: 600},
+  soft: {color: 'var(--color-text-secondary)'},
+  code: {
+    margin: 0,
+    paddingBlock: 12,
+    paddingInline: 14,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--dq-code)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  checkSection: {gridColumn: '1 / -1'},
+
+  // ---- columns ----
+  change: {
+    display: 'grid',
+    gridTemplateColumns: {default: '22px minmax(120px, 200px) minmax(0, 1fr)', [PHONE]: '22px minmax(0, 1fr)'},
+    columnGap: 10,
+    alignItems: 'baseline',
+    paddingBlock: 12,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    fontSize: 15,
+    lineHeight: '22px',
+  },
+  changes: {marginBlockStart: 22, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  changeSign: {fontFamily: 'var(--font-family-code)', fontWeight: 700, textAlign: 'center'},
+  good: {color: 'var(--dq-good)'},
+  accent: {color: 'var(--color-text-accent)'},
+  changeWhat: {gridColumn: {default: 'auto', [PHONE]: '2'}},
+  sameNote: {margin: 0, marginBlockStart: 12, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <svg
-      width={SPARK_W}
-      height={SPARK_H}
-      viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
-      style={styles.sparkline}
-      role="img"
-      aria-label={`${monitor.name} trend: last run ${formatValue(
-        monitor.check,
-        latest,
-      )}, threshold ${formatValue(monitor.check, monitor.threshold)}`}>
-      <line
-        x1={SPARK_PAD}
-        x2={SPARK_W - SPARK_PAD}
-        y1={thresholdY}
-        y2={thresholdY}
-        stroke="var(--color-icon-red)"
-        strokeWidth={1}
-        strokeDasharray="3 3"
-        opacity={0.6}
-      />
-      <polyline
-        points={points}
-        fill="none"
-        stroke="var(--color-icon-blue)"
-        strokeWidth={1.5}
-      />
-      <circle
-        cx={x(monitor.history.length - 1)}
-        cy={y(latest)}
-        r={2.5}
-        fill={
-          status === 'pass'
-            ? 'var(--color-icon-green)'
-            : status === 'warn'
-              ? 'var(--color-icon-yellow)'
-              : 'var(--color-icon-red)'
-        }
-      />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M6 10.500h16M6 18h16" stroke="var(--color-on-accent)" strokeWidth="1.600" strokeDasharray="1.500 2.700" strokeLinecap="round" opacity="0.7" />
+      <path d="M6 14.500c2 0 2.500-2 4.500-2s2.500 3 4.500 3 2-7.500 3.500-7.500S20 14 22 14" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-/**
- * Drawer chart: run history against a *draft* threshold. The shaded rect
- * is the violation band (the failing side of the threshold), breaching
- * points fill red, and everything repaints as the Slider drags.
- */
-function HistoryChart({
-  monitor,
-  draftThreshold,
-}: {
-  monitor: Monitor;
-  draftThreshold: number;
-}) {
-  const {sliderMin: lo, sliderMax: hi} = monitor;
-  const count = monitor.history.length;
-  const x = (i: number) =>
-    CHART_PAD + (i * (CHART_W - 2 * CHART_PAD)) / (count - 1);
-  const y = (v: number) => chartY(v, lo, hi, CHART_H, CHART_PAD);
-  const points = monitor.history
-    .map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`)
-    .join(' ');
-  const ty = y(draftThreshold);
-  // Violation band shades the breaching side of the draft threshold.
-  const bandY = monitor.direction === 'above' ? CHART_PAD : ty;
-  const bandH =
-    monitor.direction === 'above' ? ty - CHART_PAD : CHART_H - CHART_PAD - ty;
-  const breachCount = breachCountOf(
-    monitor.history,
-    draftThreshold,
-    monitor.direction,
-  );
+type Status = 'alerting' | 'taken' | 'ok' | 'quiet';
+const STATUS_WORD: Record<Status, string> = {alerting: 'Alerting', taken: 'Being looked at', ok: 'Normal', quiet: 'Quiet'};
+
+function StatusGlyph({status}: {status: Status}) {
+  const paper = 'var(--color-background-body)';
   return (
-    <svg
-      viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-      style={styles.chart}
-      role="img"
-      aria-label={`${monitor.name} run history: 30 runs, ${breachCount} breach ${
-        monitor.direction === 'above' ? 'above' : 'below'
-      } the draft threshold of ${formatValue(monitor.check, draftThreshold)}`}>
-      {bandH > 0 && (
-        <rect
-          x={CHART_PAD}
-          y={bandY}
-          width={CHART_W - 2 * CHART_PAD}
-          height={bandH}
-          fill="var(--color-icon-red)"
-          opacity={0.08}
-        />
+    <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label={STATUS_WORD[status]} style={{flexShrink: 0}}>
+      {status === 'alerting' && (
+        <>
+          <path d="M8 1.300 15.200 14H.800z" fill="var(--dq-bad)" stroke="var(--dq-bad)" strokeWidth="1.400" strokeLinejoin="round" />
+          <path d="M8 6v3.800M8 12.100v.1" stroke={paper} strokeWidth="1.700" strokeLinecap="round" />
+        </>
       )}
-      <line
-        x1={CHART_PAD}
-        x2={CHART_W - CHART_PAD}
-        y1={ty}
-        y2={ty}
-        stroke="var(--color-icon-red)"
-        strokeWidth={1.5}
-        strokeDasharray="5 4"
-      />
-      <polyline
-        points={points}
-        fill="none"
-        stroke="var(--color-icon-blue)"
-        strokeWidth={2}
-      />
-      {monitor.history.map((v, i) => {
-        const isBreach = breaches(v, draftThreshold, monitor.direction);
-        return (
-          <circle
-            key={i}
-            cx={x(i)}
-            cy={y(v)}
-            r={isBreach ? 3 : 2}
-            fill={isBreach ? 'var(--color-icon-red)' : 'var(--color-icon-blue)'}
-          />
-        );
-      })}
+      {status === 'taken' && <path d="M8 1.300 15.200 14H.800z" fill="none" stroke="var(--dq-bad)" strokeWidth="1.600" strokeLinejoin="round" />}
+      {status === 'ok' && (
+        <>
+          <circle cx="8" cy="8" r="7" fill="var(--dq-good)" />
+          <path d="m5 8.200 2.100 2.100 4-4.400" fill="none" stroke={paper} strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+      {status === 'quiet' && (
+        <>
+          <circle cx="8" cy="8" r="6.300" fill="none" stroke="var(--dq-quiet)" strokeWidth="1.500" />
+          <path d="M5.200 8h5.600" stroke="var(--dq-quiet)" strokeWidth="1.600" strokeLinecap="round" />
+        </>
+      )}
     </svg>
   );
 }
 
-// ============= INCIDENT TIMELINE =============
+function Spark({monitor, limit}: {monitor: SeriesMonitor; limit: number}) {
+  const values = monitor.values.slice(-16);
+  const first = DAYS - values.length;
+  const usual = monitor.usual.slice(-16);
+  const top = Math.max(...values, ...usual) * 1.05;
+  const x = (i: number) => 2 + (i / (values.length - 1)) * 82;
+  const y = (value: number) => 28 - ((value - monitor.floor) / (top - monitor.floor)) * 26;
+  return (
+    <svg viewBox="0 0 88 30" aria-hidden="true" {...stylex.props(s.spark)}>
+      <path d={values.map((value, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(value).toFixed(1)}`).join('')} fill="none" stroke="var(--dq-quiet)" strokeWidth="1.500" strokeLinejoin="round" />
+      {values.map((value, i) => (isOutside(monitor, first + i, limit) ? <circle key={i} cx={x(i)} cy={y(value)} r="2.600" fill="var(--dq-bad)" /> : null))}
+    </svg>
+  );
+}
 
-const EVENT_DOT: Record<IncidentEvent['kind'], 'error' | 'accent' | 'neutral'> =
-  {
-    breach: 'error',
-    notify: 'accent',
-    note: 'neutral',
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, width];
+}
+
+function niceStep(span: number, unit: Unit): number {
+  if (unit === 'minutes') return [15, 30, 60, 120, 240].find(step => span / step <= 5) ?? 480;
+  const rough = span / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 2.5, 5, 10].map(n => n * power).find(step => step >= rough) ?? rough;
+}
+
+function clamp(value: number, [low, high, step]: [number, number, number]): number {
+  const snapped = Math.round(value / step) * step;
+  return Number(Math.min(high, Math.max(low, snapped)).toFixed(2));
+}
+
+interface SeriesChartProps {
+  monitor: MonitorBase & SeriesMonitor;
+  limit: number;
+  day: number | null;
+  onDay: (day: number | null) => void;
+  onLimit: (limit: number) => void;
+}
+
+function SeriesChart({monitor, limit, day, onDay, onLimit}: SeriesChartProps) {
+  const [attach, width] = useWidth();
+  const [isDragging, setIsDragging] = useState(false);
+  const isTight = width < 560;
+  const height = isTight ? 220 : 280;
+  const pad = {start: 46, end: 30, top: 10, bottom: 26};
+  const {values, usual, unit, floor, kind} = monitor;
+  // The scale ignores the limit being dragged, so the chart holds still.
+  const top = Math.max(...values, ...usual.map(value => (kind === 'range' ? value * 1.3 : value)), kind === 'ceiling' ? monitor.limit * 1.35 : 0) * 1.04;
+  const inner = width - pad.start - pad.end;
+  const bottom = height - pad.bottom;
+  const x = (i: number) => pad.start + (i / (DAYS - 1)) * inner;
+  const y = (value: number) => bottom - ((value - floor) / (top - floor)) * (bottom - pad.top);
+  const keep = (value: number) => Math.min(top, Math.max(floor, value));
+  const low = usual.map(value => (kind === 'range' ? keep(value * (1 - limit / 100)) : floor));
+  const high = usual.map(value => (kind === 'range' ? keep(value * (1 + limit / 100)) : keep(limit)));
+  const line = (points: number[]) => points.map((value, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(value).toFixed(1)}`).join('');
+  const area = `${line(high)}${[...low].reverse().map((value, i) => `L${x(DAYS - 1 - i).toFixed(1)} ${y(value).toFixed(1)}`).join('')}Z`;
+
+  const step = niceStep(top - floor, unit);
+  const firstTick = Math.ceil(floor / step) * step;
+  const ticks = Array.from({length: Math.floor((top - firstTick) / step) + 1}, (_, i) => Number((firstTick + i * step).toFixed(4)));
+  const last = DAYS - 1;
+  const isDrop = kind === 'range' && values[last] < usual[last];
+  const handleY = y(isDrop ? low[last] : high[last]);
+
+  const track = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (isDragging) {
+      const value = floor + ((bottom - (event.clientY - box.top)) / (bottom - pad.top)) * (top - floor);
+      onLimit(clamp(kind === 'ceiling' ? value : Math.abs(value / usual[last] - 1) * 100, monitor.bounds));
+      return;
+    }
+    const i = Math.round(((event.clientX - box.left - pad.start) / inner) * (DAYS - 1));
+    onDay(i >= 0 && i < DAYS ? i : null);
   };
 
-function IncidentTimeline({
-  acked,
-  onAcknowledge,
-}: {
-  acked: boolean;
-  onAcknowledge: () => void;
-}) {
   return (
-    <Card variant="muted" padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon
-            icon={SirenIcon}
-            size="sm"
-            color={acked ? 'secondary' : 'primary'}
-          />
-          <StackItem size="fill">
-            <Text type="label" size="sm">
-              {INCIDENT.id} · opened {INCIDENT.openedAt}
-            </Text>
-          </StackItem>
-          <Badge
-            variant={acked ? 'warning' : 'error'}
-            label={acked ? 'Acknowledged' : 'Active'}
-          />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {INCIDENT.summary}
-        </Text>
-        <div style={styles.timelineRail}>
-          <VStack gap={2}>
-            {INCIDENT.events.map(event => (
-              <HStack key={`${event.time}-${event.label}`} gap={2} vAlign="center">
-                <StatusDot
-                  variant={EVENT_DOT[event.kind]}
-                  label={`${event.kind} event`}
-                />
-                <StackItem size="fill">
-                  <Text size="sm">{event.label}</Text>
-                </StackItem>
-                <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                  {event.time}
-                </Text>
-              </HStack>
-            ))}
-          </VStack>
+    <div ref={attach} {...stylex.props(s.chart(height))}>
+      {width > 0 && (
+        <svg
+          {...stylex.props(s.svg)}
+          role="img"
+          aria-label={`${monitor.what} for ${monitor.table}, last 30 days`}
+          onPointerMove={track}
+          onPointerDown={track}
+          onPointerUp={() => setIsDragging(false)}
+          onPointerCancel={() => setIsDragging(false)}
+          onPointerLeave={() => !isDragging && onDay(null)}>
+          {ticks.map(tick => (
+            <g key={tick}>
+              <line x1={pad.start} x2={width - pad.end} y1={y(tick)} y2={y(tick)} stroke="var(--color-border)" />
+              <text x={pad.start - 8} y={y(tick) + 4} textAnchor="end" {...stylex.props(s.axisText)}>
+                {showTick(tick, unit)}
+              </text>
+            </g>
+          ))}
+          <path d={area} fill="var(--dq-range)" />
+          <path d={line(high)} fill="none" stroke="var(--dq-edge)" strokeWidth="1.250" />
+          {kind === 'range' && <path d={line(low)} fill="none" stroke="var(--dq-edge)" strokeWidth="1.250" />}
+          {day !== null && <line x1={x(day)} x2={x(day)} y1={pad.top} y2={bottom} stroke="var(--color-border-emphasized)" />}
+          <path d={line(values)} fill="none" stroke="var(--dq-line)" strokeWidth="1.750" strokeLinejoin="round" />
+          {values.map((value, i) => {
+            const isBad = isOutside(monitor, i, limit);
+            if (!isBad && i !== day) return null;
+            return <circle key={i} cx={x(i)} cy={y(value)} r={i === day || i === last ? 5.5 : 4.5} fill={isBad ? 'var(--dq-bad)' : 'var(--dq-line)'} stroke="var(--color-background-body)" strokeWidth="2" />;
+          })}
+          {(isTight ? [0, 14, 29] : [0, 7, 14, 21, 29]).map(i => (
+            <text key={i} x={x(i)} y={height - 6} textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'} {...stylex.props(s.axisText)}>
+              {dayName(i, false)}
+            </text>
+          ))}
+          <g
+            {...stylex.props(s.handle)}
+            onPointerDown={event => {
+              event.stopPropagation();
+              event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+              setIsDragging(true);
+              onDay(null);
+            }}>
+            <title>Drag to change the limit</title>
+            <rect x={width - pad.end - 6} y={handleY - 22} width={pad.end + 6} height={44} fill="transparent" />
+            <rect x={width - pad.end + 6} y={handleY - 11} width={18} height={22} rx={6} fill="var(--color-accent)" />
+            <path d={`M${width - pad.end + 12} ${handleY - 3}l3 -3l3 3M${width - pad.end + 12} ${handleY + 3}l3 3l3 -3`} fill="none" stroke="var(--color-on-accent)" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        </svg>
+      )}
+    </div>
+  );
+}
+
+function ColumnChanges({monitor, isAccepted}: {monitor: MonitorBase & ColumnMonitor; isAccepted: boolean}) {
+  return (
+    <>
+      {!isAccepted && (
+        <div {...stylex.props(s.changes)}>
+          {monitor.changes.map(change => {
+            const isGone = change.after === null;
+            const isNew = change.before === null;
+            return (
+              <div key={change.name} {...stylex.props(s.change)}>
+                <span aria-hidden="true" {...stylex.props(s.changeSign, isGone ? s.bad : isNew ? s.good : s.accent)}>
+                  {isGone ? '−' : isNew ? '+' : '~'}
+                </span>
+                <span {...stylex.props(s.strong)}>{change.name}</span>
+                <span {...stylex.props(s.changeWhat)}>{isGone ? `Removed, was ${change.before}` : isNew ? `New, ${change.after}` : `Was ${change.before}, now ${change.after}`}</span>
+              </div>
+            );
+          })}
         </div>
-        {acked ? (
-          <Text type="supporting" size="sm" color="secondary">
-            Acknowledged by <Code>{MUTED_BY}</Code> — status held at Warn until
-            volume recovers above the floor.
-          </Text>
+      )}
+      <p {...stylex.props(s.sameNote)}>
+        {isAccepted ? 'Expects' : 'Unchanged:'} {[...monitor.same, ...(isAccepted ? monitor.changes.filter(change => change.after).map(change => change.name) : [])].join(', ')}.
+      </p>
+    </>
+  );
+}
+
+interface MonitorState {
+  limit: number;
+  isTaken: boolean;
+  /** When a monitor is quiet, the words that say until when. */
+  quiet: string | null;
+  isAccepted: boolean;
+}
+
+function statusOf(monitor: Monitor, state: MonitorState): Status {
+  if (state.quiet) return 'quiet';
+  const isAlerting = isSeries(monitor) ? isOutside(monitor, DAYS - 1, state.limit) : !state.isAccepted;
+  return isAlerting ? (state.isTaken ? 'taken' : 'alerting') : 'ok';
+}
+
+interface MonitorPanelProps {
+  monitor: Monitor;
+  state: MonitorState;
+  onChange: (change: Partial<MonitorState>) => void;
+  onClose?: () => void;
+}
+
+function MonitorPanel({monitor, state, onChange, onClose}: MonitorPanelProps) {
+  const [draft, setDraft] = useState(state.limit);
+  const [day, setDay] = useState<number | null>(null);
+  const status = statusOf(monitor, state);
+  const isWrong = isSeries(monitor) ? isOutside(monitor, DAYS - 1, state.limit) : !state.isAccepted;
+  const badDays = isSeries(monitor) ? monitor.values.map((_, i) => i).filter(i => isOutside(monitor, i, draft)) : [];
+  const shownDay = day ?? DAYS - 1;
+  const isDirty = draft !== state.limit;
+
+  return (
+    <article {...stylex.props(s.detail)}>
+      <div {...stylex.props(s.top)}>
+        <div {...stylex.props(s.topWords)}>
+          <Heading level={2} xstyle={s.headline}>
+            {headline(monitor, isWrong)}
+          </Heading>
+          <p {...stylex.props(s.subline)}>
+            {monitor.what}. {monitor.schedule}
+            {isWrong && `, wrong since ${monitor.since}`}.
+          </p>
+        </div>
+        {onClose && <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />}
+      </div>
+
+      <div {...stylex.props(s.actions)}>
+        {state.quiet ? (
+          <>
+            <span {...stylex.props(s.stateNote)}>
+              <StatusGlyph status="quiet" />
+              {state.quiet}
+            </span>
+            <Button label="Turn alerts back on" variant="secondary" icon={<Icon icon={BellIcon} size="sm" />} onClick={() => onChange({quiet: null})} />
+          </>
         ) : (
-          <Button
-            label="Acknowledge incident"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-            onClick={onAcknowledge}
-          />
+          <>
+            {isWrong && !state.isTaken && <Button label="I’ll look into it" variant="primary" icon={<Icon icon={CheckIcon} size="sm" />} onClick={() => onChange({isTaken: true})} />}
+            {isWrong && state.isTaken && (
+              <>
+                <span {...stylex.props(s.stateNote)}>
+                  <StatusGlyph status="taken" />
+                  You’re looking into it
+                </span>
+                <Button label="Hand back" variant="ghost" onClick={() => onChange({isTaken: false})} />
+              </>
+            )}
+            {!isSeries(monitor) && isWrong && <Button label="Expect these columns" variant="secondary" onClick={() => onChange({isAccepted: true})} />}
+            <DropdownMenu
+              button={{label: 'Snooze', variant: 'secondary', icon: <Icon icon={ClockIcon} size="sm" />}}
+              items={[
+                {label: 'For 4 hours', onClick: () => onChange({quiet: 'Snoozed until 1:10 PM'})},
+                {label: 'Until tomorrow', onClick: () => onChange({quiet: 'Snoozed until Fri, Nov 13'})},
+                {label: 'For a week', onClick: () => onChange({quiet: 'Snoozed until Thu, Nov 19'})},
+              ]}
+            />
+            <Button label="Mute" variant="ghost" icon={<Icon icon={BellOffIcon} size="sm" />} onClick={() => onChange({quiet: 'Muted, still checking'})} />
+          </>
         )}
-      </VStack>
-    </Card>
+      </div>
+
+      {isSeries(monitor) ? (
+        <>
+          <div {...stylex.props(s.chartTop)}>
+            <span {...stylex.props(s.readValue, isOutside(monitor, shownDay, draft) && s.bad)}>
+              {show(monitor.values[shownDay], monitor.unit)}
+              {monitor.unit === 'rows' && ' rows'}
+            </span>
+            <span {...stylex.props(s.readNote)}>
+              {day === null ? 'today' : dayName(shownDay)}, {away(monitor, shownDay)}
+            </span>
+          </div>
+          <SeriesChart monitor={monitor} limit={draft} day={day} onDay={setDay} onLimit={setDraft} />
+          <div {...stylex.props(s.limit)}>
+            <div>
+              <span {...stylex.props(s.limitTitle)}>
+                {monitor.kind === 'range' ? `Alert when it’s more than ${draft}% off` : `Alert above ${show(draft, monitor.unit)}`}
+              </span>
+              <Slider label="Limit" isLabelHidden min={monitor.bounds[0]} max={monitor.bounds[1]} step={monitor.bounds[2]} value={draft} valueDisplay="none" onChange={(value: number) => setDraft(clamp(value, monitor.bounds))} />
+            </div>
+            <p {...stylex.props(s.limitNote)} aria-live="polite">
+              {badDays.length === 0 ? 'None' : badDays.length} of the last 30 days would have alerted.
+            </p>
+            <div {...stylex.props(s.limitActions)}>
+              {isDirty && (
+                <>
+                  <Button label="Save limit" variant="primary" onClick={() => onChange({limit: draft})} />
+                  <Button label="Reset" variant="ghost" onClick={() => setDraft(state.limit)} />
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <ColumnChanges monitor={monitor} isAccepted={state.isAccepted} />
+      )}
+
+      <div {...stylex.props(s.below)}>
+        <section>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            {isWrong ? 'What it affects now' : 'What reads it'}
+          </Heading>
+          <ul {...stylex.props(s.list)}>
+            {monitor.readers.map(reader => (
+              <li key={reader.name} {...stylex.props(s.item, s.reader)}>
+                <span {...stylex.props(s.strong)}>{reader.name}</span>
+                <span {...stylex.props(s.soft)}>{reader.effect}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        {isSeries(monitor) && (
+          <section>
+            <Heading level={3} xstyle={s.sectionTitle}>
+              Days outside the limit
+            </Heading>
+            {badDays.length === 0 ? (
+              <p {...stylex.props(s.limitNote)}>None since {dayName(0)}.</p>
+            ) : (
+              <ul {...stylex.props(s.list)}>
+                {[...badDays]
+                  .reverse()
+                  .slice(0, 5)
+                  .map(i => (
+                    <li key={i} {...stylex.props(s.item)} onPointerEnter={() => setDay(i)} onPointerLeave={() => setDay(null)}>
+                      <span>{dayName(i)}</span>
+                      <span>
+                        <span {...stylex.props(s.strong)}>{show(monitor.values[i], monitor.unit)}</span> <span {...stylex.props(s.soft)}>{away(monitor, i)}</span>
+                      </span>
+                    </li>
+                  ))}
+                {badDays.length > 5 && <li {...stylex.props(s.item, s.reader, s.soft)}>And {badDays.length - 5} more</li>}
+              </ul>
+            )}
+          </section>
+        )}
+        <section {...stylex.props(s.checkSection)}>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            How it’s checked
+          </Heading>
+          <pre {...stylex.props(s.code)}>{monitor.check}</pre>
+        </section>
+      </div>
+    </article>
   );
 }
 
 // ============= PAGE =============
 
-type StatusFilter = RunStatus | 'all';
-type TableFilter = 'all' | (typeof TABLES)[number];
+type ViewId = 'all' | 'alerting' | 'quiet';
+const ORDER: Record<Status, number> = {alerting: 0, taken: 1, ok: 2, quiet: 3};
 
-export default function DataQualityMonitorsTemplate() {
-  const [monitors, setMonitors] = useState<Monitor[]>(INITIAL_MONITORS);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Draft threshold for the drawer Slider; null = tracking the saved value.
-  const [draft, setDraft] = useState<number | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [tableFilter, setTableFilter] = useState<TableFilter>('all');
+function startState(monitor: Monitor): MonitorState {
+  return {
+    limit: isSeries(monitor) ? monitor.limit : 0,
+    isTaken: false,
+    quiet: monitor.id === 'refunds-rows' ? 'Snoozed until Mon, Nov 16' : null,
+    isAccepted: false,
+  };
+}
+
+export default function DataQualityMonitors() {
+  const isWide = !useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [states, setStates] = useState<Record<string, MonitorState>>(() => Object.fromEntries(MONITORS.map(monitor => [monitor.id, startState(monitor)])));
+  const [view, setView] = useState<ViewId>('all');
   const [query, setQuery] = useState('');
-  const [incidentAcked, setIncidentAcked] = useState(false);
-  const [isMutedOpen, setIsMutedOpen] = useState(true);
-  // Mute is the destructive path, so it confirms in a Dialog first.
-  const [mutePendingId, setMutePendingId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState('orders-rows');
+  const [isOpen, setIsOpen] = useState(false);
 
-  // Responsive contract: the detail drawer docks >=1081px and falls back
-  // to a Dialog below; <=900px hides the warehouse column; <=640px wraps
-  // the header chips and folds the Check column into the monitor cell.
-  const hasDockedDetail = !useMediaQuery('(max-width: 1080px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
-  const isMobile = useMediaQuery('(max-width: 640px)');
-
-  /** Derived status with the incident-acknowledge downgrade applied. */
-  const statusOf = (monitor: Monitor): RunStatus => {
-    const status = runStatusOf(
-      monitor.history,
-      monitor.threshold,
-      monitor.direction,
-    );
-    if (
-      status === 'fail' &&
-      monitor.id === INCIDENT.monitorId &&
-      incidentAcked
-    ) {
-      return 'warn';
-    }
-    return status;
+  const needle = query.trim().toLowerCase();
+  const matching = MONITORS.filter(monitor => `${monitor.table} ${monitor.what}`.toLowerCase().includes(needle));
+  const inView = (monitor: Monitor, id: ViewId) => {
+    const status = statusOf(monitor, states[monitor.id]);
+    if (id === 'quiet') return status === 'quiet';
+    return id === 'all' ? true : status === 'alerting' || status === 'taken';
   };
+  const count = (id: ViewId) => matching.filter(monitor => inView(monitor, id)).length;
+  const visible = matching.filter(monitor => inView(monitor, view)).sort((a, b) => ORDER[statusOf(a, states[a.id])] - ORDER[statusOf(b, states[b.id])]);
+  const selected = MONITORS.find(monitor => monitor.id === selectedId)!;
 
-  const activeMonitors = monitors.filter(m => m.muteReason == null);
-  const mutedMonitors = monitors.filter(m => m.muteReason != null);
-
-  // Header chips count only active monitors — snooze/mute recounts them.
-  const counts: Record<RunStatus, number> = {pass: 0, warn: 0, fail: 0};
-  for (const monitor of activeMonitors) {
-    counts[statusOf(monitor)] += 1;
-  }
-
-  const q = query.trim().toLowerCase();
-  const visibleMonitors = activeMonitors.filter(monitor => {
-    if (tableFilter !== 'all' && monitor.table !== tableFilter) {
-      return false;
-    }
-    if (statusFilter !== 'all' && statusOf(monitor) !== statusFilter) {
-      return false;
-    }
-    if (q !== '') {
-      const haystack =
-        `${monitor.name} ${monitor.table} ${CHECK_META[monitor.check].label}`.toLowerCase();
-      if (!haystack.includes(q)) {
-        return false;
-      }
-    }
-    return true;
-  });
-
-  const selected = monitors.find(m => m.id === selectedId) ?? null;
-  const draftThreshold = draft ?? selected?.threshold ?? 0;
-  const isDraftDirty = selected != null && draftThreshold !== selected.threshold;
-
-  const selectMonitor = (id: string | null) => {
-    setSelectedId(id);
-    setDraft(null);
-  };
-
-  const saveThreshold = () => {
-    if (selected == null || draft == null) {
-      return;
-    }
-    setMonitors(prev =>
-      prev.map(m => (m.id === selected.id ? {...m, threshold: draft} : m)),
-    );
-    setDraft(null);
-  };
-
-  const snoozeMonitor = (id: string) => {
-    setMonitors(prev =>
-      prev.map(m =>
-        m.id === id
-          ? {...m, muteReason: 'snoozed' as const, snoozeUntil: SNOOZE_UNTIL}
-          : m,
-      ),
-    );
-    setIsMutedOpen(true);
-    if (selectedId === id) {
-      selectMonitor(null);
-    }
-  };
-
-  const muteMonitor = (id: string) => {
-    setMonitors(prev =>
-      prev.map(m =>
-        m.id === id
-          ? {...m, muteReason: 'muted' as const, snoozeUntil: undefined}
-          : m,
-      ),
-    );
-    setMutePendingId(null);
-    setIsMutedOpen(true);
-    if (selectedId === id) {
-      selectMonitor(null);
-    }
-  };
-
-  // Resume is the undo for both snooze and mute: back into the table and
-  // the chip counts in one click.
-  const resumeMonitor = (id: string) => {
-    setMonitors(prev =>
-      prev.map(m =>
-        m.id === id ? {...m, muteReason: undefined, snoozeUntil: undefined} : m,
-      ),
-    );
-  };
-
-  const toggleStatusFilter = (status: RunStatus) => {
-    setStatusFilter(prev => (prev === status ? 'all' : status));
-  };
-
-  const incidentMonitor = monitors.find(m => m.id === INCIDENT.monitorId);
-  const isIncidentLive =
-    incidentMonitor != null &&
-    incidentMonitor.muteReason == null &&
-    runStatusOf(
-      incidentMonitor.history,
-      incidentMonitor.threshold,
-      incidentMonitor.direction,
-    ) === 'fail';
-
-  // ---- header chips: pass/warn/fail Buttons that filter the table ----
-
-  const statusChips = (
-    <HStack gap={2} vAlign="center" style={styles.chipRow}>
-      {(['pass', 'warn', 'fail'] as const).map(status => (
-        <Button
-          key={status}
-          label={`${counts[status]} ${STATUS[status].label.toLowerCase()}`}
-          variant={statusFilter === status ? 'secondary' : 'ghost'}
-          size="sm"
-          icon={
-            <StatusDot
-              variant={STATUS[status].dot}
-              label=""
-              isPulsing={status === 'fail' && counts.fail > 0 && !incidentAcked}
-            />
-          }
-          tooltip={
-            statusFilter === status
-              ? 'Show all statuses'
-              : `Show only ${STATUS[status].label.toLowerCase()}ing monitors`
-          }
-          onClick={() => toggleStatusFilter(status)}
-        />
-      ))}
-      <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-        {mutedMonitors.length} muted
-      </Text>
-    </HStack>
-  );
-
-  // ---- detail drawer (docked panel >=1081px, Dialog below) ----
-
-  const projectedStatus =
-    selected == null
-      ? null
-      : runStatusOf(selected.history, draftThreshold, selected.direction);
-  const draftBreaches =
-    selected == null
-      ? 0
-      : breachCountOf(selected.history, draftThreshold, selected.direction);
-
-  const detail = selected != null && (
-    <VStack gap={3}>
-      {hasDockedDetail && (
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text type="code" size="sm">
-                {selected.name}
-              </Text>
-              <Text type="supporting" size="sm" color="secondary">
-                {selected.table}
-              </Text>
-            </VStack>
-          </StackItem>
-          <Badge
-            variant={STATUS[statusOf(selected)].badge}
-            label={STATUS[statusOf(selected)].label}
-          />
-          <IconButton
-            label="Close details"
-            tooltip="Close"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            onClick={() => selectMonitor(null)}
-          />
-        </HStack>
-      )}
-      <MetadataList label={{position: 'start', width: 88}}>
-        <MetadataListItem label="Check">
-          {CHECK_META[selected.check].label}
-        </MetadataListItem>
-        <MetadataListItem label="Rule">
-          {directionLabel(selected.direction)}{' '}
-          {formatValue(selected.check, selected.threshold)}
-        </MetadataListItem>
-        <MetadataListItem label="Cadence">{selected.cadence}</MetadataListItem>
-        <MetadataListItem label="Last run">{selected.lastRun}</MetadataListItem>
-      </MetadataList>
-      <Divider />
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" size="sm">
-              Last 30 runs
-            </Text>
-          </StackItem>
-          <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-            {formatValue(selected.check, selected.sliderMin)} –{' '}
-            {formatValue(selected.check, selected.sliderMax)}
-          </Text>
-        </HStack>
-        <HistoryChart monitor={selected} draftThreshold={draftThreshold} />
-        <Text type="supporting" size="sm" color="secondary">
-          Shaded band and red points mark runs that would breach the draft
-          threshold.
-        </Text>
-      </VStack>
-      <Slider
-        label={`Threshold (${CHECK_META[selected.check].unit})`}
-        min={selected.sliderMin}
-        max={selected.sliderMax}
-        step={selected.sliderStep}
-        value={draftThreshold}
-        onChange={setDraft}
-        formatValue={v => formatValue(selected.check, v)}
-        valueDisplay="text"
-      />
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="supporting" size="sm" hasTabularNumbers>
-            {draftBreaches} of {selected.history.length} runs breach{' '}
-            {formatValue(selected.check, draftThreshold)}
-          </Text>
-        </StackItem>
-        {projectedStatus != null && (
-          <HStack gap={1} vAlign="center">
-            <Text type="supporting" size="sm" color="secondary">
-              projected
-            </Text>
-            <Badge
-              variant={STATUS[projectedStatus].badge}
-              label={STATUS[projectedStatus].label}
-            />
-          </HStack>
-        )}
-      </HStack>
-      <HStack gap={2}>
-        <Button
-          label="Save threshold"
-          variant="primary"
-          size="sm"
-          isDisabled={!isDraftDirty}
-          onClick={saveThreshold}
-        />
-        <Button
-          label="Reset"
-          variant="ghost"
-          size="sm"
-          isDisabled={!isDraftDirty}
-          onClick={() => setDraft(null)}
-        />
-      </HStack>
-      <Divider />
-      <HStack gap={2}>
-        <Button
-          label="Snooze 24h"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={MoonIcon} size="sm" color="inherit" />}
-          tooltip={`Pause checks until ${SNOOZE_UNTIL}`}
-          onClick={() => snoozeMonitor(selected.id)}
-        />
-        <Button
-          label="Mute"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={BellOffIcon} size="sm" color="inherit" />}
-          tooltip="Stop alerting until resumed"
-          onClick={() => setMutePendingId(selected.id)}
-        />
-      </HStack>
-      {selected.id === INCIDENT.monitorId && (
-        <IncidentTimeline
-          acked={incidentAcked}
-          onAcknowledge={() => setIncidentAcked(true)}
-        />
-      )}
-    </VStack>
-  );
-
-  // <=1080px single-pane fallback: same drawer content, in a Dialog.
-  const detailDialog = !hasDockedDetail && selected != null && (
-    <Dialog
-      isOpen
-      onOpenChange={open => {
-        if (!open) {
-          selectMonitor(null);
-        }
-      }}
-      purpose="info"
-      width="min(560px, 94vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title={selected.name}
-          subtitle={selected.table}
-          onOpenChange={open => {
-            if (!open) {
-              selectMonitor(null);
-            }
-          }}
-        />
-        {detail}
-      </VStack>
-    </Dialog>
-  );
-
-  // ---- confirm-mute dialog (destructive action confirms first) ----
-
-  const mutePending = monitors.find(m => m.id === mutePendingId) ?? null;
-  const muteDialog = mutePending != null && (
-    <Dialog
-      isOpen
-      onOpenChange={open => {
-        if (!open) {
-          setMutePendingId(null);
-        }
-      }}
-      purpose="info"
-      width="min(420px, 94vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title="Mute this monitor?"
-          subtitle={mutePending.name}
-          onOpenChange={open => {
-            if (!open) {
-              setMutePendingId(null);
-            }
-          }}
-        />
-        <Text type="supporting" color="secondary">
-          Muting stops all alerting for <Code>{mutePending.name}</Code> until
-          someone resumes it — breaches will keep landing in the run history
-          but nobody gets paged. You can resume it any time from the muted
-          section.
-        </Text>
-        <HStack gap={2} hAlign="end">
-          <Button
-            label="Cancel"
-            variant="ghost"
-            size="sm"
-            onClick={() => setMutePendingId(null)}
-          />
-          <Button
-            label="Mute monitor"
-            variant="destructive"
-            size="sm"
-            icon={<Icon icon={BellOffIcon} size="sm" color="inherit" />}
-            onClick={() => muteMonitor(mutePending.id)}
-          />
-        </HStack>
-      </VStack>
-    </Dialog>
-  );
-
-  // ---- muted & snoozed section ----
-
-  const mutedSection = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Button
-          label={`Muted & snoozed (${mutedMonitors.length})`}
-          variant="ghost"
-          size="sm"
-          icon={
-            <Icon
-              icon={isMutedOpen ? ChevronUpIcon : ChevronDownIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={() => setIsMutedOpen(prev => !prev)}
-        />
-        <Text type="supporting" size="sm" color="secondary">
-          excluded from chips and alerting
-        </Text>
-      </HStack>
-      {isMutedOpen &&
-        (mutedMonitors.length === 0 ? (
-          <Text type="supporting" size="sm" color="secondary">
-            Nothing is muted — every monitor is counting toward the chips.
-          </Text>
-        ) : (
-          <Card variant="muted" padding={3}>
-            <VStack gap={2}>
-              {mutedMonitors.map((monitor, index) => (
-                <VStack key={monitor.id} gap={2}>
-                  {index > 0 && <Divider />}
-                  <HStack gap={2} vAlign="center">
-                    <StatusDot variant="neutral" label="Paused" />
-                    <StackItem size="fill">
-                      <VStack gap={0}>
-                        <Text type="code" size="sm" maxLines={1}>
-                          {monitor.name}
-                        </Text>
-                        <Text type="supporting" size="sm" color="secondary">
-                          {monitor.table} ·{' '}
-                          {monitor.muteReason === 'snoozed'
-                            ? `snoozed until ${monitor.snoozeUntil ?? SNOOZE_UNTIL}`
-                            : `muted by ${MUTED_BY}`}
-                        </Text>
-                      </VStack>
-                    </StackItem>
-                    {!isMobile && (
-                      <Badge
-                        variant="neutral"
-                        label={
-                          monitor.muteReason === 'snoozed' ? 'Snoozed' : 'Muted'
-                        }
-                      />
-                    )}
-                    <Button
-                      label="Resume"
-                      variant="secondary"
-                      size="sm"
-                      icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-                      tooltip="Return to the active table and chip counts"
-                      onClick={() => resumeMonitor(monitor.id)}
-                    />
-                  </HStack>
-                </VStack>
-              ))}
-            </VStack>
-          </Card>
-        ))}
-    </VStack>
-  );
-
-  // ---- monitor table ----
-
-  const monitorTable = (
-    <Table
-      data={visibleMonitors}
-      idKey="id"
-      density="compact"
-      hasHover
-      textOverflow="truncate"
-      emptyState={
-        <EmptyState
-          title="No monitors match"
-          description="Clear the search, table, or status chip filters to see the full list."
-          isCompact
-        />
-      }
-      columns={[
-        {
-          key: 'name',
-          header: 'Monitor',
-          width: proportional(1.4),
-          renderCell: (monitor: Monitor) => (
-            <VStack gap={0}>
-              <Text type="code" size="sm" maxLines={1}>
-                {monitor.name}
-              </Text>
-              <HStack gap={1} vAlign="center">
-                {/* <=640px the Check column hides; the Token folds in. */}
-                {isMobile && (
-                  <Token
-                    label={CHECK_META[monitor.check].label}
-                    size="sm"
-                    color={CHECK_META[monitor.check].color}
-                  />
-                )}
-                {isCompact && (
-                  <Text type="supporting" size="sm" color="secondary" maxLines={1}>
-                    {TABLE_SHORT[monitor.table]}
-                  </Text>
-                )}
-                {!isCompact && (
-                  <Text type="supporting" size="sm" color="secondary" maxLines={1}>
-                    {directionLabel(monitor.direction)}{' '}
-                    {formatValue(monitor.check, monitor.threshold)}
-                  </Text>
-                )}
-              </HStack>
-            </VStack>
-          ),
-        },
-        ...(isMobile
-          ? []
-          : [
-              {
-                key: 'check',
-                header: 'Check',
-                width: pixel(118),
-                renderCell: (monitor: Monitor) => (
-                  <Token
-                    label={CHECK_META[monitor.check].label}
-                    size="sm"
-                    color={CHECK_META[monitor.check].color}
-                  />
-                ),
-              },
-            ]),
-        ...(isCompact
-          ? []
-          : [
-              {
-                key: 'table',
-                header: 'Warehouse table',
-                width: pixel(190),
-                renderCell: (monitor: Monitor) => (
-                  <Text type="code" size="sm" color="secondary" maxLines={1}>
-                    {monitor.table}
-                  </Text>
-                ),
-              },
-            ]),
-        {
-          key: 'trend',
-          header: 'Trend',
-          width: pixel(SPARK_W + 16),
-          resizable: false,
-          renderCell: (monitor: Monitor) => (
-            <TrendSparkline monitor={monitor} status={statusOf(monitor)} />
-          ),
-        },
-        {
-          key: 'status',
-          header: 'Last run',
-          width: isMobile ? pixel(110) : pixel(150),
-          renderCell: (monitor: Monitor) => {
-            const status = statusOf(monitor);
-            return (
-              <HStack gap={2} vAlign="center">
-                <StatusDot
-                  variant={STATUS[status].dot}
-                  label={`${STATUS[status].label}: ${monitor.name}`}
-                />
-                <VStack gap={0}>
-                  <Text size="sm">{STATUS[status].label}</Text>
-                  <Text
-                    type="supporting"
-                    size="sm"
-                    color="secondary"
-                    hasTabularNumbers>
-                    {monitor.lastRun}
-                  </Text>
-                </VStack>
-              </HStack>
-            );
-          },
-        },
-        {
-          key: 'details',
-          header: '',
-          width: pixel(52),
-          align: 'end',
-          resizable: false,
-          renderCell: (monitor: Monitor) => (
-            <IconButton
-              label={`View details for ${monitor.name}`}
-              tooltip="Details"
-              icon={<Icon icon={ChevronRightIcon} size="sm" color="inherit" />}
-              variant={selectedId === monitor.id ? 'secondary' : 'ghost'}
-              size="md"
-              onClick={() => selectMonitor(monitor.id)}
-            />
-          ),
-        },
-      ]}
+  const panel = (
+    <MonitorPanel
+      key={selected.id}
+      monitor={selected}
+      state={states[selected.id]}
+      onChange={change => setStates(all => ({...all, [selected.id]: {...all[selected.id], ...change}}))}
+      onClose={isWide ? undefined : () => setIsOpen(false)}
     />
   );
 
+  const list =
+    visible.length === 0 ? (
+      <div {...stylex.props(s.empty)}>
+        <EmptyState
+          title={needle ? `Nothing matches “${query.trim()}”` : view === 'quiet' ? 'Nothing is quiet' : 'Nothing is alerting'}
+          description={needle ? 'Search looks at table names and what is checked.' : view === 'quiet' ? 'Snoozed and muted monitors show up here.' : 'Every table looks normal today.'}
+          actions={needle ? <Button label="Clear search" variant="secondary" onClick={() => setQuery('')} /> : undefined}
+        />
+      </div>
+    ) : (
+      <ul {...stylex.props(s.list)}>
+        {visible.map(monitor => {
+          const state = states[monitor.id];
+          const status = statusOf(monitor, state);
+          const isBad = status === 'alerting' || status === 'taken';
+          const isWrong = isBad || (state.quiet !== null && !isSeries(monitor) && !state.isAccepted);
+          const isOn = isWide && monitor.id === selectedId;
+          return (
+            <li key={monitor.id}>
+              <button
+                type="button"
+                aria-current={isOn || undefined}
+                onClick={() => {
+                  setSelectedId(monitor.id);
+                  setIsOpen(true);
+                }}
+                {...stylex.props(s.row, isOn && s.rowOn)}>
+                <StatusGlyph status={status} />
+                <span style={{minWidth: 0}}>
+                  <span {...stylex.props(s.rowTitle)}>
+                    <span {...stylex.props(s.rowTable)}>{monitor.table}</span>
+                    <span {...stylex.props(s.rowWhat)}>{monitor.what}</span>
+                  </span>
+                  <span {...stylex.props(s.rowNote, isBad && s.bad)}>{rowNote(monitor, isWrong)}</span>
+                  {status === 'taken' && <span {...stylex.props(s.rowWho)}>You’re looking into it</span>}
+                  {state.quiet && <span {...stylex.props(s.rowWho)}>{state.quiet}</span>}
+                </span>
+                {isSeries(monitor) ? <Spark monitor={monitor} limit={state.limit} /> : <span {...stylex.props(s.dropped)}>{monitor.same.length + monitor.changes.filter(change => change.after).length} columns</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+
   return (
-    <>
-      {detailDialog}
-      {muteDialog}
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <VStack gap={2} style={styles.headerRow}>
-              <HStack gap={3} vAlign="center" wrap="wrap">
-                <Icon icon={DatabaseIcon} size="md" color="secondary" />
-                <StackItem size="fill">
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Heading level={1}>Data Quality</Heading>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {activeMonitors.length} active monitors ·{' '}
-                      {TABLES.length} warehouse tables
-                    </Text>
-                  </HStack>
-                </StackItem>
-                {/* >=641px the chips share the title row. */}
-                {!isMobile && statusChips}
-              </HStack>
-              {/* <=640px the chips wrap onto their own full-width row. */}
-              {isMobile && statusChips}
-            </VStack>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  {isPhone ? 'Monitors' : 'Data monitors'}
+                </Heading>
+              </div>
+              <div {...stylex.props(s.search)}>
+                <TextInput label="Search monitors" isLabelHidden placeholder="Search monitors" startIcon={SearchIcon} value={query} onChange={setQuery} hasClear />
+              </div>
+              <SegmentedControl label="Show" value={view} onChange={value => setView(value as ViewId)}>
+                <SegmentedControlItem value="all" label={`All ${count('all')}`} />
+                <SegmentedControlItem value="alerting" label={isPhone ? `Alerts ${count('alerting')}` : `Alerting ${count('alerting')}`} />
+                <SegmentedControlItem value="quiet" label={`Quiet ${count('quiet')}`} />
+              </SegmentedControl>
+            </div>
           </LayoutHeader>
         }
-        content={
-          <LayoutContent padding={3} label="Quality monitors">
-            <VStack gap={3}>
-              {isIncidentLive && (
-                <Banner
-                  status={incidentAcked ? 'warning' : 'error'}
-                  title={
-                    incidentAcked
-                      ? `${INCIDENT.id} acknowledged — ${INCIDENT.title}`
-                      : `Active incident ${INCIDENT.id} — ${INCIDENT.title}`
-                  }
-                  description={
-                    incidentAcked
-                      ? 'Held at Warn while the loader rollback lands. Runs keep recording below the floor.'
-                      : 'Five consecutive runs below the 120k rows/hr floor. Open the timeline to acknowledge.'
-                  }
-                  endContent={
-                    <Button
-                      label="View timeline"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => selectMonitor(INCIDENT.monitorId)}
-                    />
-                  }
-                />
-              )}
-              {/* Search + warehouse filter; stacks <=640px. */}
-              {isMobile ? (
-                <VStack gap={2}>
-                  <TextInput
-                    label="Search monitors"
-                    isLabelHidden
-                    placeholder="Search monitors, tables, checks…"
-                    value={query}
-                    onChange={setQuery}
-                    startIcon={
-                      <Icon icon={SearchIcon} size="sm" color="secondary" />
-                    }
-                  />
-                  <SegmentedControl
-                    label="Warehouse table"
-                    value={tableFilter}
-                    onChange={value => setTableFilter(value as TableFilter)}
-                    size="sm"
-                    layout="fill">
-                    <SegmentedControlItem value="all" label="All" />
-                    {TABLES.map(table => (
-                      <SegmentedControlItem
-                        key={table}
-                        value={table}
-                        label={TABLE_SHORT[table]}
-                      />
-                    ))}
-                  </SegmentedControl>
-                </VStack>
-              ) : (
-                <HStack gap={2} vAlign="center">
-                  <StackItem size="fill">
-                    <TextInput
-                      label="Search monitors"
-                      isLabelHidden
-                      placeholder="Search monitors, tables, checks…"
-                      value={query}
-                      onChange={setQuery}
-                      startIcon={
-                        <Icon icon={SearchIcon} size="sm" color="secondary" />
-                      }
-                    />
-                  </StackItem>
-                  <SegmentedControl
-                    label="Warehouse table"
-                    value={tableFilter}
-                    onChange={value => setTableFilter(value as TableFilter)}
-                    size="sm">
-                    <SegmentedControlItem value="all" label="All tables" />
-                    {TABLES.map(table => (
-                      <SegmentedControlItem
-                        key={table}
-                        value={table}
-                        label={TABLE_SHORT[table]}
-                      />
-                    ))}
-                  </SegmentedControl>
-                </HStack>
-              )}
-              {monitorTable}
-              <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                Showing {visibleMonitors.length} of {activeMonitors.length}{' '}
-                active monitors
-                {statusFilter !== 'all'
-                  ? ` · status: ${STATUS[statusFilter].label.toLowerCase()}`
-                  : ''}
-                {tableFilter !== 'all'
-                  ? ` · table: ${TABLE_SHORT[tableFilter]}`
-                  : ''}
-              </Text>
-              <Divider />
-              {mutedSection}
-            </VStack>
-          </LayoutContent>
-        }
-        end={
-          hasDockedDetail && selected != null ? (
-            <LayoutPanel width={360} padding={3} hasDivider label="Monitor details">
-              <div style={styles.drawerScroll}>{detail}</div>
+        start={
+          isWide ? (
+            <LayoutPanel hasDivider width={392} padding={0} label="Monitors">
+              {list}
             </LayoutPanel>
           ) : undefined
         }
+        content={
+          <LayoutContent padding={0} role="main" label={isWide ? 'Monitor' : 'Monitors'}>
+            {isWide ? panel : list}
+          </LayoutContent>
+        }
       />
-    </>
+      {!isWide && (
+        <Drawer isOpen={isOpen} onOpenChange={setIsOpen} side="end" width={isPhone ? '100%' : 620} experimental={{isFullWidthOnMobile: true}} padding={0} label="Monitor">
+          {panel}
+        </Drawer>
+      )}
+    </div>
   );
 }
