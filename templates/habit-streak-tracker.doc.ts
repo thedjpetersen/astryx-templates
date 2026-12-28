@@ -4,19 +4,18 @@ const template = {
   type: 'page',
   name: 'Habit Streak Tracker',
   description:
-    'Daily habit tracker: a scroll row of habit cards with 40px today check-offs, flame streak counts, and 14-day dot strips; a per-habit heatmap of CSS cell buttons that zooms between a paged month grid and a year density view, where any tracked day retro-fills or clears with full streak recomputation (including a streak-freeze bridge day); accessible move-left/right reordering; an archive section with restore; and a docked stats rail (today progress, current/longest streak, completion rate, best weekday bars). Choose over a calendar or dashboard when the surface is per-habit daily completion and streak math rather than events or metric widgets.',
+    'Daily habit check-in beside one habit in depth: rows with large pressable check buttons, this week as dots, and a flame with the streak count; then a flame that lights on check-in, a milestone bar, and a 53-week field of dots where any past day can be marked done, rest day, or missed. Best runs, best weekday, and every streak are derived from one status list, for daily habits and weekly targets alike, and All habits shades each day by how much was kept. Choose over a calendar when the surface is daily completion and streaks rather than events.',
   category: 'Lifestyle - Habit Streak Tracker',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'Divider',
-    'EmptyState',
-    'IconButton',
+    'Dialog',
+    'Heading',
+    'Icon',
     'Layout',
     'LayoutPanel',
+    'MoreMenu',
     'SegmentedControl',
-    'Stat',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

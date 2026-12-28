@@ -3,1600 +3,1103 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (six habits with run-length-encoded
- *   90-day completion histories spanning March 27 through a fixed "today" of
- *   Wednesday, June 24, 2026 — including intentionally broken streaks, one
- *   "streak freeze" day on Meditate that bridges a 30-day and a 20-day run
- *   into a 50-day longest streak, two habits still pending today, and one
- *   habit that starts already archived so the collapsed section reads on
- *   first paint)
- * @output HABIT STREAK TRACKER surface: a header (flame Heading, fixture
- *   date, live "N of M done today" count), a horizontally scrolling row of
- *   habit cards — colored glyph, select button, a 40px circular today
- *   check-off, flame + streak count that lights when today is done, a
- *   14-day dot strip, and move-left / move-right / archive controls — a
- *   collapsed "Archived" section whose cards restore back into the row, a
- *   center per-habit heatmap that zooms between a paged month grid of CSS
- *   cells and a year density view of week columns (every tracked cell is a
- *   button that retro-fills or clears that day), and a docked 300px stats
- *   rail (today progress bar, current streak, longest streak, completion
- *   rate, best weekday, weekday breakdown bars, freezes used). Toggling
- *   today or any past cell recomputes streaks, flame state, dot strips,
- *   heatmap cells, and every rail stat in one pass
- * @position Page template; emitted by `astryx template habit-streak-tracker`
+ * Habit Streak Tracker — check in on today, then see a whole year of one habit
+ * as a field of dots with its flame, its best runs, and its strongest days.
  *
- * Frame: Layout height="fill". LayoutHeader carries the tracker chrome
- * (title, fixture date, done-today count). LayoutContent scrolls one column:
- * habit card row, archived section, then the heatmap section (density
- * toggle, month pager, grid, legend). LayoutPanel end 300 hosts the derived
- * stats rail. Choose this over a dashboard or calendar when the surface is
- * per-habit daily completion — check-offs, streak math, and heatmap cells —
- * rather than events or metric widgets.
+ * Frame: LayoutPanel start 404: today’s date, progress, and one row for each
+ * habit with a large check-in button and this week | LayoutContent: the
+ * selected habit’s flame, year of dots, best runs, and weekdays.
+ *
+ * Streak rules: a daily habit counts days; a habit with a weekly target counts
+ * weeks that met it. A rest day keeps a streak alive without adding to it.
+ * Today never breaks a streak until it is over. Every figure is derived from
+ * one status list per habit, so filling in a past day changes all of them.
  *
  * Responsive contract:
- * - >640px: header | habit card row (fixed 224px cards, horizontal scroll
- *   when crowded) | archived section | heatmap | stats rail docked at 300
- *   (scrolls vertically). Month cells sit in a 7-column grid capped at
- *   560px so cells stay square-ish; the year view is a 14-week column grid
- *   (~260px) that never forces page overflow.
- * - <=640px (usable at 375px): the rail leaves the right edge and stacks
- *   below the heatmap as a full-width section; the habit row keeps
- *   horizontal scrolling (deliberate overflow-x, cards stay 224px so tap
- *   targets never shrink); month cells drop to 40px rows; the year grid
- *   (~260px wide) still fits a 375px viewport outright. Check-off circles
- *   are 40px at every width and card/pager/zoom controls upsize to md
- *   (~40px tap targets).
- * - Header and section headers use wrap="wrap" so the zoom control and
- *   month pager drop below their titles instead of clipping; the month
- *   label keeps a fixed width so paging never shifts the pager buttons.
- * - No hover-only interactions: every heatmap cell is a real button with a
- *   full date + status aria-label, the today check-off is a native button
- *   with aria-pressed, reorder is accessible move-left/move-right
- *   IconButtons (no drag machinery), and every mutation is announced via a
- *   visually-hidden aria-live region.
+ * - >=1180px: list and habit together, 53 weeks of dots.
+ * - 760 to 1179px: the list narrows to 340 and the field shows 30 weeks.
+ * - <760px: the list is the page. A habit opens in its place with a back
+ *   button and shows 18 weeks.
  *
- * Container policy (tracker archetype): page chrome is frame-first rows and
- * panels; habit cards are Cards inside a bespoke scroll row; the heatmap is
- * a bespoke CSS grid of button cells because no core component models a
- * completion matrix; the rail uses Stat for the headline numbers and plain
- * CSS bars for the weekday breakdown. All derived numbers (streaks, rates,
- * best weekday, today count) recompute from a single history state map.
- * Fixtures are fixed calendar dates — Date is used only to derive weekday
- * alignment and month lengths for those fixed dates, never to read a clock.
+ * Container policy: one panel and one open page. No cards.
+ *
+ * Fixture policy: a fixed Wednesday, June 24, 2026. Histories come from a
+ * fixed formula. No clock reads or randomness.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useMemo, useState, type CSSProperties, type KeyboardEvent} from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Stat} from '@astryxdesign/core/Stat';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutPanel} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
-  ActivityIcon,
-  ArchiveIcon,
-  ArchiveRestoreIcon,
   ArrowLeftIcon,
-  ArrowRightIcon,
-  BanIcon,
   BookOpenIcon,
-  BrainIcon,
   CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  FlameIcon,
   FootprintsIcon,
+  Music2Icon,
   PenLineIcon,
-  SnowflakeIcon,
+  PlusIcon,
+  SmartphoneIcon,
+  SparkleIcon,
+  WindIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
-// ============= STYLES =============
+// ============= DAYS =============
 
-// Check-off checks and glyph icons sit on solid categorical fills, which
-// stay saturated in both schemes — an explicit light-dark pair keeps this
-// text white on those fills instead of flipping with the scheme tokens.
-const ON_FILL_TEXT = 'light-dark(#FFFFFF, #FFFFFF)';
+const DAY_MS = 86_400_000;
+/** Day 0 is Sunday, June 22, 2025; the field is 53 whole weeks. */
+const FIRST = Date.UTC(2025, 5, 22);
+const WEEKS = 53;
+const TODAY = 52 * 7 + 3;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const styles: Record<string, CSSProperties> = {
-  // Habit cards ride a deliberate horizontal scroller at every width so
-  // cards (and their 40px tap targets) never shrink to fit.
-  cardsRow: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    overflowX: 'auto',
-    paddingBottom: 'var(--spacing-1)',
-  },
-  // Selection ring wraps the Card so the accent outline hugs the radius.
-  cardShell: {
-    borderRadius: 12,
-    flexShrink: 0,
-    width: 224,
-  },
-  cardShellSelected: {boxShadow: '0 0 0 2px var(--color-accent)'},
-  cardShellArchived: {opacity: 0.75},
-  // The name/glyph region is a real button: tap to focus this habit's
-  // heatmap and rail stats.
-  selectButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    minWidth: 0,
-    minHeight: 40,
-    margin: 0,
-    border: 'none',
-    padding: 0,
-    font: 'inherit',
-    textAlign: 'left',
-    color: 'inherit',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-  },
-  habitGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    color: ON_FILL_TEXT,
-    flexShrink: 0,
-  },
-  habitName: {minWidth: 0},
-  // 40px circular today check-off: hollow ring while pending, filled with
-  // a white check once done. Native button for full control + aria-pressed.
-  checkButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    borderRadius: '50%',
-    borderStyle: 'solid',
-    borderWidth: 2,
-    padding: 0,
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    flexShrink: 0,
-    color: 'transparent',
-  },
-  flameRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-  },
-  // Flame color rides currentColor: lit orange when today is done, muted
-  // secondary while the streak is pending or broken.
-  flameLit: {
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9A3D))',
-  },
-  flameDim: {color: 'var(--color-text-secondary)', opacity: 0.55},
-  dotStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-  },
-  dot: {
-    width: 9,
-    height: 9,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // Month heatmap: 7 columns capped at 560px so cells stay square-ish.
-  monthGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-    gap: 4,
-    maxWidth: 560,
-  },
-  monthWeekdayCell: {
-    minWidth: 0,
-    textAlign: 'center',
-    overflow: 'hidden',
-  },
-  monthCell: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 0,
-    margin: 0,
-    border: 'none',
-    borderRadius: 6,
-    padding: 0,
-    font: 'inherit',
-    fontSize: 12,
-    fontWeight: 600,
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    cursor: 'pointer',
-  },
-  monthCellDone: {color: ON_FILL_TEXT},
-  // Days before tracking started: numbered but faint and inert.
-  monthCellPre: {
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-secondary)',
-    opacity: 0.35,
-    cursor: 'default',
-  },
-  // Days after the fixture "today": dashed outline, inert.
-  monthCellFuture: {
-    backgroundColor: 'transparent',
-    border: '1px dashed var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    opacity: 0.6,
-    cursor: 'default',
-  },
-  monthCellToday: {boxShadow: 'inset 0 0 0 2px var(--color-accent)'},
-  // Fixed-width month label so paging never shifts the pager buttons.
-  monthLabel: {textAlign: 'center', flexShrink: 0, width: 120},
-  // Year density view: week columns (grid-auto-flow: column), 7 weekday
-  // rows. ~14 columns * 18px ≈ 260px, so it fits a 375px viewport outright.
-  yearGrid: {
-    display: 'grid',
-    gridAutoFlow: 'column',
-    gridTemplateRows: 'repeat(7, 16px)',
-    gridAutoColumns: 16,
-    gap: 3,
-  },
-  yearWeekdayColumn: {
-    display: 'grid',
-    gridTemplateRows: 'repeat(7, 16px)',
-    gap: 3,
-    marginRight: 4,
-  },
-  yearWeekdayLabel: {
-    fontSize: 10,
-    lineHeight: '16px',
-    color: 'var(--color-text-secondary)',
-  },
-  yearCell: {
-    width: 16,
-    height: 16,
-    margin: 0,
-    border: 'none',
-    borderRadius: 4,
-    padding: 0,
-    backgroundColor: 'var(--color-background-muted)',
-    cursor: 'pointer',
-  },
-  yearCellBlank: {backgroundColor: 'transparent', cursor: 'default'},
-  yearCellToday: {boxShadow: 'inset 0 0 0 2px var(--color-accent)'},
-  legendRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  legendItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendSwatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 4,
-    flexShrink: 0,
-  },
-  // Rail: today progress + weekday breakdown bars.
-  barTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-    minWidth: 0,
-  },
-  barFill: {height: '100%', borderRadius: 3},
-  weekdayLabelCol: {width: 36, flexShrink: 0},
-  weekdayRateCol: {width: 40, flexShrink: 0, textAlign: 'right'},
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
+const dateOf = (day: number) => new Date(FIRST + day * DAY_MS);
+const shortDate = (day: number) => {
+  const date = dateOf(day);
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
 };
+const longDate = (day: number) => `${WEEKDAY_NAMES[day % 7]}, ${shortDate(day)}`;
 
-// ============= DATA =============
+// ============= HABITS =============
 
-type DayStatus = 'done' | 'missed' | 'freeze';
-type HabitIcon = typeof FlameIcon;
-
-// Fixture window: 90 tracked days, day 0 = Friday, March 27, 2026 and
-// day 89 = the fixed "today", Wednesday, June 24, 2026. Date is used only
-// to derive weekday alignment for these fixed dates — never Date.now().
-const DAY_COUNT = 90;
-const TODAY_INDEX = DAY_COUNT - 1;
-const MS_PER_DAY = 86_400_000;
-const BASE_UTC = Date.UTC(2026, 2, 27);
-
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const;
-
-const WEEKDAYS = [
-  {full: 'Sunday', short: 'Sun', min: 'S'},
-  {full: 'Monday', short: 'Mon', min: 'M'},
-  {full: 'Tuesday', short: 'Tue', min: 'T'},
-  {full: 'Wednesday', short: 'Wed', min: 'W'},
-  {full: 'Thursday', short: 'Thu', min: 'T'},
-  {full: 'Friday', short: 'Fri', min: 'F'},
-  {full: 'Saturday', short: 'Sat', min: 'S'},
-] as const;
-
-/** UTC date object for a history index (fixed fixture dates only). */
-function dateOf(index: number): Date {
-  return new Date(BASE_UTC + index * MS_PER_DAY);
-}
-
-/** Day of week (0 = Sunday) for a history index. */
-function weekdayOf(index: number): number {
-  return dateOf(index).getUTCDay();
-}
-
-/** "Tuesday, June 9" for announcements and cell aria-labels. */
-function dayLabelOf(index: number): string {
-  const date = dateOf(index);
-  return `${WEEKDAYS[date.getUTCDay()].full}, ${
-    MONTH_NAMES[date.getUTCMonth()]
-  } ${date.getUTCDate()}`;
-}
-
-/** History index for a fixed calendar date, or null outside the window. */
-function historyIndexFor(
-  year: number,
-  month: number,
-  day: number,
-): number | null {
-  const index = (Date.UTC(year, month, day) - BASE_UTC) / MS_PER_DAY;
-  return index >= 0 && index < DAY_COUNT ? index : null;
-}
-
-/** Number of days in a (0-based) month. */
-function daysInMonth(year: number, month: number): number {
-  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-}
-
+/** 0 missed, 1 done, 2 rest day. */
+type Status = 0 | 1 | 2;
 interface Habit {
   id: string;
   name: string;
-  cadence: string;
-  icon: HabitIcon;
-  /**
-   * Solid glyph / done-cell / dot color — categorical token with a
-   * light-dark fallback pair (brighter in dark so fills keep their pop).
-   */
-  color: string;
+  cue: string;
+  icon: LucideIcon;
+  tone: string;
+  /** Times a week. 7 means every day. */
+  target: number;
+  since: number;
+  days: Status[];
 }
 
-const FREEZE_COLOR =
-  'var(--color-data-categorical-cyan, light-dark(#0EA5E9, #38BDF8))';
-
-// Six habits. `stretch` starts archived so the collapsed section reads on
-// first paint without any user action.
-const HABITS: readonly Habit[] = [
-  {
-    id: 'meditate',
-    name: 'Meditate',
-    cadence: '10 min, every morning',
-    icon: BrainIcon,
-    color: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9E7CFF))',
-  },
-  {
-    id: 'read',
-    name: 'Read 20 min',
-    cadence: 'Any book, any time',
-    icon: BookOpenIcon,
-    color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4DA3FF))',
-  },
-  {
-    id: 'no-sugar',
-    name: 'No sugar',
-    cadence: 'No added sugar all day',
-    icon: BanIcon,
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9A3D))',
-  },
-  {
-    id: 'steps',
-    name: '10k steps',
-    cadence: 'Walk, run, or hike',
-    icon: FootprintsIcon,
-    color: 'var(--color-data-categorical-green, light-dark(#0B991F, #3DC552))',
-  },
-  {
-    id: 'journal',
-    name: 'Journal',
-    cadence: 'Three lines before bed',
-    icon: PenLineIcon,
-    color: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #2CB9CB))',
-  },
-  {
-    id: 'stretch',
-    name: 'Stretch 10 min',
-    cadence: 'Paused for now',
-    icon: ActivityIcon,
-    color: 'var(--color-data-categorical-red, light-dark(#D0164C, #FB5C86))',
-  },
-];
-
-const HABIT_BY_ID: ReadonlyMap<string, Habit> = new Map(
-  HABITS.map(habit => [habit.id, habit]),
-);
-
-/** Expands run-length [count, status] pairs into a 90-entry history. */
-function expandPattern(
-  pattern: ReadonlyArray<readonly [number, DayStatus]>,
-): DayStatus[] {
-  const days: DayStatus[] = [];
-  for (const [count, status] of pattern) {
-    for (let i = 0; i < count; i += 1) {
-      days.push(status);
-    }
-  }
-  if (days.length !== DAY_COUNT) {
-    throw new Error(`Habit history must cover ${DAY_COUNT} days`);
-  }
-  return days;
-}
-
-// Seeded 90-day histories as run-length patterns (day 0 → day 89). Each
-// habit tells a different streak story:
-// - meditate: 13-day live streak; the single streak-FREEZE day at index 55
-//   bridges a 30-day and a 20-day run into a 50-day longest streak.
-// - read: steady reader, 8-day live streak, 26-day best.
-// - no-sugar: fell off five days ago — flame out, streak 0, 20-day best.
-// - steps: rebuilt to a 3-day streak after a miss; 27-day best.
-// - journal: today still pending, so the 21-day run ending yesterday keeps
-//   the streak alive (flame dimmed until today is checked off).
-// - stretch: abandoned and archived; long gaps, streak 0.
-const INITIAL_HISTORY: Record<string, DayStatus[]> = {
-  meditate: expandPattern([
-    [5, 'done'],
-    [1, 'missed'],
-    [18, 'done'],
-    [1, 'missed'],
-    [30, 'done'],
-    [1, 'freeze'],
-    [20, 'done'],
-    [1, 'missed'],
-    [13, 'done'],
-  ]),
-  read: expandPattern([
-    [3, 'missed'],
-    [7, 'done'],
-    [2, 'missed'],
-    [12, 'done'],
-    [1, 'missed'],
-    [9, 'done'],
-    [3, 'missed'],
-    [26, 'done'],
-    [2, 'missed'],
-    [16, 'done'],
-    [1, 'missed'],
-    [8, 'done'],
-  ]),
-  'no-sugar': expandPattern([
-    [6, 'done'],
-    [2, 'missed'],
-    [10, 'done'],
-    [4, 'missed'],
-    [8, 'done'],
-    [1, 'missed'],
-    [15, 'done'],
-    [3, 'missed'],
-    [20, 'done'],
-    [2, 'missed'],
-    [14, 'done'],
-    [5, 'missed'],
-  ]),
-  steps: expandPattern([
-    [10, 'done'],
-    [1, 'missed'],
-    [20, 'done'],
-    [2, 'missed'],
-    [25, 'done'],
-    [1, 'missed'],
-    [27, 'done'],
-    [1, 'missed'],
-    [3, 'done'],
-  ]),
-  journal: expandPattern([
-    [4, 'done'],
-    [3, 'missed'],
-    [16, 'done'],
-    [2, 'missed'],
-    [22, 'done'],
-    [1, 'missed'],
-    [18, 'done'],
-    [2, 'missed'],
-    [21, 'done'],
-    [1, 'missed'],
-  ]),
-  stretch: expandPattern([
-    [12, 'done'],
-    [6, 'missed'],
-    [9, 'done'],
-    [10, 'missed'],
-    [7, 'done'],
-    [15, 'missed'],
-    [5, 'done'],
-    [26, 'missed'],
-  ]),
+/** A fixed scatter, so every reload draws the same year. */
+const scatter = (day: number, seed: number) => {
+  const value = Math.sin(day * 12.9898 + seed * 78.233) * 43758.5453;
+  return value - Math.floor(value);
 };
+function history(seed: number, since: number, from: number, to: number, run: number, isTodayDone: boolean, rest: number[] = []): Status[] {
+  const last = isTodayDone ? TODAY : TODAY - 1;
+  const first = last - run - rest.length + 1;
+  return Array.from({length: WEEKS * 7}, (_, day): Status => {
+    if (day < since || day > last) return 0;
+    if (rest.includes(TODAY - day)) return 2;
+    if (day >= first) return 1;
+    if (day === first - 1) return 0;
+    const chance = from + ((to - from) * (day - since)) / (first - since);
+    const weekend = day % 7 === 0 || day % 7 === 6 ? 0.16 : 0;
+    return scatter(day, seed) < chance - weekend ? 1 : 0;
+  });
+}
+/** Three runs a week: most weeks Monday, Wednesday, Saturday. */
+function runs(): Status[] {
+  return Array.from({length: WEEKS * 7}, (_, day): Status => {
+    const week = Math.floor(day / 7);
+    const weekday = day % 7;
+    if (day >= TODAY) return 0;
+    if (week === 52) return weekday === 1 ? 1 : 0;
+    if (week === 41 || week === 27 || week === 26 || (week < 14 && week % 3 === 0)) return weekday === 6 ? 1 : 0;
+    const isLate = scatter(week, 9) > 0.62;
+    const isRunDay = isLate ? weekday === 2 || weekday === 4 || weekday === 6 : weekday === 1 || weekday === 3 || weekday === 6;
+    return isRunDay || (scatter(day, 4) > 0.94 && weekday === 5) ? 1 : 0;
+  });
+}
 
-const INITIAL_ACTIVE_ORDER = [
-  'meditate',
-  'read',
-  'no-sugar',
-  'steps',
-  'journal',
+const HABITS: Habit[] = [
+  {id: 'meditate', name: 'Meditate', cue: 'Ten minutes, before coffee', icon: WindIcon, tone: 'sky', target: 7, since: 0, days: history(3, 0, 0.42, 0.93, 99, false, [38, 61])},
+  {id: 'read', name: 'Read 20 pages', cue: 'After dinner', icon: BookOpenIcon, tone: 'clay', target: 7, since: 24, days: history(11, 24, 0.5, 0.86, 46, true)},
+  {id: 'run', name: 'Run', cue: 'Three times a week', icon: FootprintsIcon, tone: 'fern', target: 3, since: 0, days: runs()},
+  {id: 'cello', name: 'Practice cello', cue: 'As soon as I get home', icon: Music2Icon, tone: 'plum', target: 7, since: 96, days: history(23, 96, 0.6, 0.74, 8, false)},
+  {id: 'phone', name: 'Phone out of the bedroom', cue: 'At ten o’clock', icon: SmartphoneIcon, tone: 'slate', target: 7, since: 190, days: history(31, 190, 0.55, 0.8, 19, true)},
+  {id: 'journal', name: 'Write three lines', cue: 'In bed, on paper', icon: PenLineIcon, tone: 'gold', target: 7, since: 250, days: history(41, 250, 0.45, 0.6, 3, true)},
 ];
+const TONES = ['sky', 'clay', 'fern', 'plum', 'slate', 'gold'];
+const TONE_NAMES: Record<string, string> = {sky: 'Blue', clay: 'Clay', fern: 'Green', plum: 'Plum', slate: 'Slate', gold: 'Gold'};
+const toneVars = (tone: string) =>
+  ({
+    '--tone': `var(--hs-${tone})`,
+    '--tone-text': `var(--hs-${tone}-text)`,
+    '--on-tone': 'var(--hs-on-tone)',
+  }) as CSSProperties;
 
-const INITIAL_ARCHIVED = ['stretch'];
+// ============= STREAKS =============
 
-// Heatmap month pages: the four calendar months the 90-day window touches.
-const HEATMAP_MONTHS = [
-  {label: 'March 2026', year: 2026, month: 2},
-  {label: 'April 2026', year: 2026, month: 3},
-  {label: 'May 2026', year: 2026, month: 4},
-  {label: 'June 2026', year: 2026, month: 5},
-] as const;
-
-const DEFAULT_MONTH_INDEX = HEATMAP_MONTHS.length - 1; // June (today)
-
-// Dot strip shows the trailing 14 days, oldest → today.
-const DOT_STRIP_START = DAY_COUNT - 14;
-
-// ============= STREAK MATH =============
-
-interface WeekdayRate {
-  label: string;
-  done: number;
+interface Run {
+  start: number;
+  end: number;
+  length: number;
+}
+interface HabitRecord {
+  runs: Run[];
+  current: number;
+  longest: number;
   total: number;
-  /** 0–100, rounded. */
   rate: number;
+  weekdays: number[];
+  unit: 'day' | 'week';
 }
+const countWeek = (days: Status[], week: number) =>
+  days.slice(week * 7, week * 7 + 7).filter(status => status === 1).length;
 
-interface HabitStats {
-  isTodayDone: boolean;
-  /**
-   * Live streak in completed days. A pending (not yet done) today does not
-   * break the run — the streak counts back from yesterday until a miss.
-   * Freeze days bridge runs without adding to the count.
-   */
-  currentStreak: number;
-  longestStreak: number;
-  doneCount: number;
-  freezeCount: number;
-  /** doneCount / 90, as a rounded percent. */
-  completionRate: number;
-  bestWeekday: WeekdayRate | null;
-  weekdayRates: WeekdayRate[];
-}
-
-/** All derived numbers for one habit, recomputed on every history edit. */
-function computeStats(days: readonly DayStatus[]): HabitStats {
-  const isTodayDone = days[TODAY_INDEX] === 'done';
-
-  // Current streak: skip a pending today, then walk back through done days,
-  // letting freeze days bridge without incrementing.
-  let cursor = TODAY_INDEX;
-  if (days[cursor] === 'missed') {
-    cursor -= 1;
-  }
-  let currentStreak = 0;
-  for (; cursor >= 0; cursor -= 1) {
-    const status = days[cursor];
-    if (status === 'done') {
-      currentStreak += 1;
-    } else if (status === 'freeze') {
-      continue;
-    } else {
-      break;
+function recordOf(habit: Habit): HabitRecord {
+  const {days, target, since} = habit;
+  const isDaily = target === 7;
+  const found: Run[] = [];
+  let open = null as Run | null;
+  let current = 0;
+  if (isDaily) {
+    for (let day = since; day <= TODAY; day += 1) {
+      if (days[day] === 1) {
+        if (open) open = {...open, end: day, length: open.length + 1};
+        else open = {start: day, end: day, length: 1};
+      } else if (days[day] === 0 && day !== TODAY) {
+        if (open) found.push(open);
+        open = null;
+      }
+    }
+  } else {
+    const thisWeek = Math.floor(TODAY / 7);
+    for (let week = Math.ceil(since / 7); week <= thisWeek; week += 1) {
+      if (countWeek(days, week) >= target) {
+        if (open) open = {...open, end: Math.min(TODAY, week * 7 + 6), length: open.length + 1};
+        else open = {start: week * 7, end: Math.min(TODAY, week * 7 + 6), length: 1};
+      } else if (week !== thisWeek) {
+        if (open) found.push(open);
+        open = null;
+      }
     }
   }
-
-  // Longest streak: freeze preserves the running count across a gap day.
-  let longestStreak = 0;
-  let run = 0;
-  let doneCount = 0;
-  let freezeCount = 0;
-  for (const status of days) {
-    if (status === 'done') {
-      run += 1;
-      doneCount += 1;
-      longestStreak = Math.max(longestStreak, run);
-    } else if (status === 'freeze') {
-      freezeCount += 1;
-    } else {
-      run = 0;
-    }
+  if (open) {
+    found.push(open);
+    current = open.length;
   }
-
-  // Weekday breakdown: completion rate per day-of-week across all 90 days.
-  const doneByWeekday = [0, 0, 0, 0, 0, 0, 0];
-  const totalByWeekday = [0, 0, 0, 0, 0, 0, 0];
-  for (let i = 0; i < DAY_COUNT; i += 1) {
-    const weekday = weekdayOf(i);
-    totalByWeekday[weekday] += 1;
-    if (days[i] === 'done') {
-      doneByWeekday[weekday] += 1;
+  const from = Math.max(since, TODAY - 89);
+  const recent = days.slice(from, TODAY + 1);
+  const possible = (recent.length - recent.filter(status => status === 2).length) * (target / 7);
+  const weekdays = WEEKDAYS.map((_, weekday) => {
+    let seen = 0;
+    let kept = 0;
+    for (let day = since; day <= TODAY; day += 1) {
+      if (day % 7 !== weekday || (day === TODAY && days[day] === 0)) continue;
+      seen += 1;
+      if (days[day] === 1) kept += 1;
     }
-  }
-  const weekdayRates: WeekdayRate[] = WEEKDAYS.map((weekday, index) => ({
-    label: weekday.short,
-    done: doneByWeekday[index],
-    total: totalByWeekday[index],
-    rate: Math.round((doneByWeekday[index] / totalByWeekday[index]) * 100),
-  }));
-  let bestWeekday: WeekdayRate | null = null;
-  for (const entry of weekdayRates) {
-    if (entry.done > 0 && (bestWeekday === null || entry.rate > bestWeekday.rate)) {
-      bestWeekday = entry;
-    }
-  }
-
+    return seen === 0 ? 0 : kept / seen;
+  });
   return {
-    isTodayDone,
-    currentStreak,
-    longestStreak,
-    doneCount,
-    freezeCount,
-    completionRate: Math.round((doneCount / DAY_COUNT) * 100),
-    bestWeekday,
-    weekdayRates,
+    runs: [...found].sort((a, b) => b.length - a.length || b.end - a.end).slice(0, 4),
+    current,
+    longest: found.reduce((best, run) => Math.max(best, run.length), 0),
+    total: days.slice(0, TODAY + 1).filter(status => status === 1).length,
+    rate: possible <= 0 ? 0 : Math.min(1, recent.filter(status => status === 1).length / possible),
+    weekdays,
+    unit: isDaily ? 'day' : 'week',
   };
 }
 
-function statusLabel(status: DayStatus): string {
-  if (status === 'done') {
-    return 'completed';
-  }
-  return status === 'freeze' ? 'streak freeze' : 'not completed';
-}
+const MILESTONES = [3, 7, 14, 30, 50, 75, 100, 150, 200, 300, 365, 500];
+const units = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`;
 
-// ============= HABIT CARD =============
+// ============= STYLES =============
 
-function DotStrip({
-  habit,
-  days,
-}: {
-  habit: Habit;
-  days: readonly DayStatus[];
-}) {
-  const strip = days.slice(DOT_STRIP_START);
-  const doneCount = strip.filter(status => status === 'done').length;
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const MID = '@media (max-width: 1179px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#B4430C, #FFA36B)',
+  '--color-text-accent': 'light-dark(#B4430C, #FFA36B)',
+  '--color-icon-accent': 'light-dark(#B4430C, #FFA36B)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A1300)',
+  '--color-accent-muted': 'light-dark(rgba(180, 67, 12, 0.09), rgba(255, 163, 107, 0.13))',
+  '--color-background-body': 'light-dark(#F4F5F6, #101214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #171A1D)',
+  '--color-background-card': 'light-dark(#FFFFFF, #171A1D)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #22262A)',
+  '--color-text-secondary': 'light-dark(#59626B, #A5AEB7)',
+  '--color-border': 'light-dark(#E2E5E8, #2C3136)',
+  '--color-border-emphasized': 'light-dark(#C5CBD1, #475058)',
+  '--color-neutral': 'light-dark(rgba(30, 45, 60, 0.07), rgba(230, 240, 250, 0.1))',
+  '--color-overlay-hover': 'light-dark(rgba(30, 45, 60, 0.045), rgba(255, 255, 255, 0.045))',
+  '--hs-empty': 'light-dark(#E5E8EB, #2A2F34)',
+  '--hs-on-tone': 'light-dark(#FFFFFF, #101214)',
+  '--hs-sky': 'light-dark(#2579C7, #74B8F5)',
+  '--hs-sky-text': 'light-dark(#175A98, #9CCDF9)',
+  '--hs-clay': 'light-dark(#C25A3A, #F2997C)',
+  '--hs-clay-text': 'light-dark(#96401F, #F7B7A1)',
+  '--hs-fern': 'light-dark(#2F8A4C, #76CF92)',
+  '--hs-fern-text': 'light-dark(#1F6636, #9FE0B4)',
+  '--hs-plum': 'light-dark(#9A3F8F, #E49BDB)',
+  '--hs-plum-text': 'light-dark(#7B2E72, #EDB9E6)',
+  '--hs-slate': 'light-dark(#4F6B80, #A6BFD1)',
+  '--hs-slate-text': 'light-dark(#3C5365, #C0D3E1)',
+  '--hs-gold': 'light-dark(#A97B06, #EBC453)',
+  '--hs-gold-text': 'light-dark(#7C5900, #F2D584)',
+  '--hs-flame-1': 'light-dark(#F0541E, #FF7A3D)',
+  '--hs-flame-2': 'light-dark(#FF9A2E, #FFB04F)',
+  '--hs-flame-3': 'light-dark(#FFE08A, #FFEBAE)',
+  '--hs-cold': 'light-dark(#D5D9DD, #3A4148)',
+  '--hs-cold-2': 'light-dark(#E9EBED, #2A3036)',
+} as CSSProperties;
+
+const flicker = stylex.keyframes({
+  '0%': {transform: 'scale(1, 1) rotate(0deg)'},
+  '35%': {transform: 'scale(1.015, 0.975) rotate(-0.8deg)'},
+  '70%': {transform: 'scale(0.99, 1.025) rotate(0.8deg)'},
+  '100%': {transform: 'scale(1, 1) rotate(0deg)'},
+});
+const press = stylex.keyframes({
+  '0%': {transform: 'scale(0.8)'},
+  '55%': {transform: 'scale(1.1)'},
+  '100%': {transform: 'scale(1)'},
+});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  sub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  // ---- list ----
+  rail: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  railTop: {paddingInline: {default: 28, [PHONE]: 20}, paddingBlockStart: 28, paddingBlockEnd: 16},
+  railTitle: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12},
+  beads: {display: 'flex', gap: 5, marginBlockStart: 18},
+  bead: {
+    flexGrow: 1,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'var(--hs-empty)',
+    transitionProperty: 'background-color',
+    transitionDuration: '200ms',
+  },
+  beadOn: {backgroundColor: 'var(--tone)'},
+  list: {flexGrow: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin', paddingInline: {default: 14, [PHONE]: 8}},
+  row: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '56px minmax(0, 1fr) auto',
+    columnGap: 14,
+    alignItems: 'center',
+    minHeight: 92,
+    paddingInline: 14,
+    borderRadius: 16,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+  },
+  rowOn: {backgroundColor: 'var(--color-background-surface)', boxShadow: 'var(--shadow-low)'},
+  check: {
+    position: 'relative',
+    zIndex: 1,
+    display: 'grid',
+    placeItems: 'center',
+    width: 56,
+    height: 56,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 28,
+    backgroundColor: {default: 'var(--color-background-surface)', ':hover': {default: 'var(--color-background-surface)', [HOVER]: 'color-mix(in srgb, var(--tone) 12%, var(--color-background-surface))'}},
+    boxShadow: 'inset 0 0 0 2.5px var(--tone), 0 3px 0 0 color-mix(in srgb, var(--tone) 45%, transparent)',
+    color: 'var(--tone-text)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 4,
+    transform: {default: 'translateY(0)', ':active': 'translateY(3px)'},
+    transitionProperty: 'transform, background-color, box-shadow',
+    transitionDuration: {default: '110ms', [REDUCED]: '0ms'},
+  },
+  checkOn: {
+    backgroundColor: 'var(--tone)',
+    boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.22)',
+    color: 'var(--on-tone)',
+    transform: 'translateY(2px)',
+  },
+  pop: {
+    display: 'grid',
+    animationName: press,
+    animationDuration: {default: '260ms', [REDUCED]: '0ms'},
+    animationTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+  },
+  open: {
+    display: 'block',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: 'none',
+    '::before': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      borderRadius: 16,
+      outlineStyle: 'solid',
+      outlineColor: 'var(--color-accent)',
+      outlineWidth: {default: 0, ':focus-visible': 2},
+    },
+  },
+  name: {display: 'block', fontSize: 16, lineHeight: '21px', fontWeight: 600, textWrap: 'balance'},
+  week: {display: 'flex', gap: 5, marginBlockStart: 8},
+  pip: {width: 12, height: 12, borderRadius: 6, boxSizing: 'border-box', backgroundColor: 'var(--hs-empty)'},
+  pipOn: {backgroundColor: 'var(--tone)'},
+  pipRest: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 2px var(--tone)'},
+  pipToday: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)'},
+  pipNext: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+  streak: {display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 48},
+  streakNum: {fontSize: 17, lineHeight: '21px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  railFoot: {paddingInline: {default: 22, [PHONE]: 16}, paddingBlock: 16},
+  archived: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingInlineStart: 14,
+    minHeight: 48,
+    color: 'var(--color-text-secondary)',
+    fontSize: 14,
+  },
+
+  // ---- habit ----
+  main: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', backgroundColor: 'var(--color-background-surface)'},
+  inner: {
+    maxWidth: 1000,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 48, [MID]: 32, [PHONE]: 20},
+    paddingBlockStart: {default: 32, [PHONE]: 14},
+    paddingBlockEnd: 40,
+  },
+  top: {display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12},
+  hero: {
+    display: 'grid',
+    gridTemplateColumns: {default: '128px minmax(0, 1fr) auto', [PHONE]: '104px minmax(0, 1fr)'},
+    columnGap: {default: 28, [PHONE]: 18},
+    rowGap: 20,
+    alignItems: 'center',
+    marginBlockStart: {default: 20, [PHONE]: 16},
+  },
+  flame: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
+  flameLive: {
+    transformOrigin: '50% 95%',
+    animationName: flicker,
+    animationDuration: '2400ms',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+    animationPlayState: {default: 'running', [REDUCED]: 'paused'},
+  },
+  bigNum: {
+    fontSize: {default: 88, [PHONE]: 64},
+    lineHeight: 0.95,
+    fontWeight: 700,
+    letterSpacing: '-0.045em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  bigUnit: {marginInlineStart: 10, fontSize: {default: 24, [PHONE]: 19}, fontWeight: 600},
+  goal: {marginBlockStart: 14, maxWidth: 360},
+  goalTrack: {height: 8, borderRadius: 4, backgroundColor: 'var(--hs-empty)', overflow: 'hidden', marginBlockEnd: 8},
+  goalFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundImage: 'linear-gradient(90deg, var(--hs-flame-2), var(--hs-flame-1))',
+    transitionProperty: 'width',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  checkIn: {
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    height: 60,
+    paddingInline: 28,
+    borderWidth: 0,
+    borderRadius: 30,
+    backgroundColor: 'var(--tone)',
+    color: 'var(--on-tone)',
+    boxShadow: '0 4px 0 0 color-mix(in srgb, var(--tone) 60%, #000)',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 5,
+    transform: {default: 'translateY(0)', ':active': 'translateY(4px)'},
+    filter: {default: 'none', ':hover': {default: 'none', [HOVER]: 'brightness(1.06)'}},
+    transitionProperty: 'transform, box-shadow',
+    transitionDuration: {default: '110ms', [REDUCED]: '0ms'},
+  },
+  checkInDone: {
+    transform: 'translateY(4px)',
+    boxShadow: 'inset 0 0 0 2px var(--tone)',
+    backgroundColor: 'color-mix(in srgb, var(--tone) 12%, var(--color-background-surface))',
+    color: 'var(--tone-text)',
+  },
+  section: {marginBlockStart: {default: 34, [PHONE]: 30}},
+  sectionTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockEnd: 14},
+  h2: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 650},
+
+  // ---- year ----
+  year: {display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr)'},
+  months: {position: 'relative', height: 20, gridColumn: 2, fontSize: 13, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  month: {position: 'absolute', whiteSpace: 'nowrap'},
+  weekdays: {display: 'grid', gridTemplateRows: 'repeat(7, 1fr)', fontSize: 13, lineHeight: 1, alignItems: 'center', color: 'var(--color-text-secondary)'},
+  field: {display: 'grid', gridAutoFlow: 'column', gridTemplateRows: 'repeat(7, auto)', gridAutoColumns: 'minmax(0, 1fr)'},
+  cell: {
+    position: 'relative',
+    display: 'grid',
+    placeItems: 'center',
+    aspectRatio: '1',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: 'none',
+    '::before': {
+      content: '""',
+      width: '78%',
+      height: '78%',
+      borderRadius: '50%',
+      boxSizing: 'border-box',
+      backgroundColor: 'var(--dot, var(--hs-empty))',
+      boxShadow: 'var(--dot-ring, none)',
+      outlineStyle: 'solid',
+      outlineColor: 'var(--color-text-primary)',
+      outlineOffset: 1,
+      outlineWidth: {default: 0, ':focus-visible': 2},
+      transitionProperty: 'background-color, transform',
+      transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+      transform: {default: 'scale(1)', ':hover': {default: 'scale(1)', [HOVER]: 'scale(1.2)'}},
+    },
+  },
+  cellPicked: {'::before': {outlineWidth: 2}},
+  cellInert: {cursor: 'default', '::before': {transform: 'scale(0.35)', opacity: 0.8}},
+  dayBar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 40,
+    marginBlockStart: 14,
+    paddingInlineStart: {default: 34, [PHONE]: 0},
+    fontSize: 15,
+  },
+  daySegments: {width: {default: 290, [PHONE]: '100%'}},
+  scale: {display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: 'var(--color-text-secondary)'},
+  scaleDot: {width: 12, height: 12, borderRadius: 6},
+
+  // ---- runs and weekdays ----
+  pair: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1.35fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 56,
+    rowGap: 30,
+  },
+  run: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 14, alignItems: 'center', minHeight: 36, fontSize: 14},
+  runTrack: {display: 'flex', alignItems: 'center', gap: 10, minWidth: 0},
+  runBar: {
+    height: 20,
+    minWidth: 6,
+    borderRadius: 6,
+    flexShrink: 0,
+    backgroundColor: 'color-mix(in srgb, var(--tone) 38%, var(--color-background-surface))',
+    transitionProperty: 'width',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  runNow: {backgroundImage: 'linear-gradient(90deg, var(--hs-flame-2), var(--hs-flame-1))'},
+  runNum: {fontWeight: 650, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  bars: {display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', columnGap: 8},
+  barCol: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, fontSize: 13, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  barTrack: {position: 'relative', width: '100%', height: 92, borderRadius: 7, overflow: 'hidden', backgroundColor: 'var(--color-neutral)'},
+  barFill: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: 0,
+    borderRadius: 7,
+    backgroundColor: 'color-mix(in srgb, var(--tone) 45%, var(--color-background-surface))',
+    transitionProperty: 'height',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  barBest: {backgroundColor: 'var(--tone)'},
+  strong: {color: 'var(--color-text-primary)', fontWeight: 650},
+
+  // ---- form ----
+  form: {display: 'flex', flexDirection: 'column', gap: 18, paddingInline: 16, paddingBlockStart: 4, paddingBlockEnd: 4},
+  label: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 500, marginBlockEnd: 8},
+  swatches: {display: 'flex', gap: 10},
+  swatch: {
+    width: 36,
+    height: 36,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 18,
+    display: 'grid',
+    placeItems: 'center',
+    backgroundColor: 'var(--tone)',
+    color: 'var(--on-tone)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  formFoot: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+// ============= PARTS =============
+
+const FLAME = 'M52 3C57 27 87 41 87 76c0 25-16 41-37 41S13 101 13 76c0-17 9-28 18-38 2 11 6 17 13 19-4-19-2-38 8-54Z';
+const FLAME_MID = 'M51 46c4 15 20 20 20 41 0 16-9 26-21 26S29 103 29 88c0-12 7-18 11-25 2 5 4 7 7 8-1-10 0-18 4-25Z';
+const FLAME_CORE = 'M50 78c3 8 10 11 10 21 0 9-4 14-10 14s-10-5-10-13c0-9 7-13 10-22Z';
+
+function Flame({isLit, isAlive, size}: {isLit: boolean; isAlive?: boolean; size?: number}) {
   return (
-    <div
-      style={styles.dotStrip}
-      role="img"
-      aria-label={`Last 14 days: ${doneCount} of 14 completed`}>
-      {strip.map((status, offset) => {
-        const index = DOT_STRIP_START + offset;
-        const isToday = index === TODAY_INDEX;
-        let dotStyle: CSSProperties;
-        if (status === 'done') {
-          dotStyle = {...styles.dot, backgroundColor: habit.color};
-        } else if (status === 'freeze') {
-          dotStyle = {...styles.dot, backgroundColor: FREEZE_COLOR};
-        } else if (isToday) {
-          // Pending today: hollow accent ring, waiting for the check-off.
-          dotStyle = {
-            ...styles.dot,
-            boxShadow: 'inset 0 0 0 2px var(--color-accent)',
-          };
-        } else {
-          dotStyle = {
-            ...styles.dot,
-            boxShadow: 'inset 0 0 0 1.5px var(--color-border)',
-          };
-        }
-        return <span key={index} style={dotStyle} />;
-      })}
-    </div>
+    <svg viewBox="0 0 100 120" width={size} aria-hidden="true" {...stylex.props(!size && s.flame)}>
+      <g {...stylex.props(isLit && isAlive && s.flameLive)}>
+        <path d={FLAME} fill={isLit ? 'var(--hs-flame-1)' : 'var(--hs-cold)'} />
+        <path d={FLAME_MID} fill={isLit ? 'var(--hs-flame-2)' : 'var(--hs-cold-2)'} />
+        {isLit && <path d={FLAME_CORE} fill="var(--hs-flame-3)" />}
+      </g>
+    </svg>
   );
 }
 
-function HabitCard({
-  habit,
-  days,
-  stats,
-  isSelected,
-  isNarrow,
-  canMoveLeft,
-  canMoveRight,
-  onSelect,
-  onToggleToday,
-  onMove,
-  onArchive,
-}: {
-  habit: Habit;
-  days: readonly DayStatus[];
-  stats: HabitStats;
-  isSelected: boolean;
-  isNarrow: boolean;
-  canMoveLeft: boolean;
-  canMoveRight: boolean;
-  onSelect: (id: string) => void;
-  onToggleToday: (id: string) => void;
-  onMove: (id: string, delta: -1 | 1) => void;
-  onArchive: (id: string) => void;
-}) {
-  const checkStyle: CSSProperties = stats.isTodayDone
-    ? {
-        ...styles.checkButton,
-        borderColor: habit.color,
-        backgroundColor: habit.color,
-        color: ON_FILL_TEXT,
-      }
-    : {...styles.checkButton, borderColor: habit.color};
-  const flameStyle = stats.isTodayDone ? styles.flameLit : styles.flameDim;
-  const controlSize = isNarrow ? 'md' : 'sm';
+function dotStyle(status: Status, isToday: boolean): CSSProperties | undefined {
+  if (status === 1) return {'--dot': 'var(--tone)'} as CSSProperties;
+  if (status === 2) return {'--dot': 'transparent', '--dot-ring': 'inset 0 0 0 2px var(--tone)'} as CSSProperties;
+  if (isToday) return {'--dot': 'transparent', '--dot-ring': 'inset 0 0 0 1.5px var(--color-text-secondary)'} as CSSProperties;
+  return undefined;
+}
+const SHARES = [0, 25, 45, 70, 100];
+function shareStyle(kept: number, active: number): CSSProperties | undefined {
+  if (active === 0 || kept === 0) return undefined;
+  const level = SHARES[Math.max(1, Math.ceil((kept / active) * 4))];
+  return {'--dot': `color-mix(in srgb, var(--hs-flame-1) ${level}%, var(--hs-empty))`} as CSSProperties;
+}
 
+/** A year of days. Arrow keys walk it; only one dot is in the tab order. */
+function YearField({
+  habits,
+  weeks,
+  picked,
+  onPick,
+}: {
+  habits: Habit[];
+  weeks: number;
+  picked: number;
+  onPick: (day: number) => void;
+}) {
+  const from = (WEEKS - weeks) * 7;
+  const isOne = habits.length === 1;
+  const months: Array<{name: string; week: number}> = [];
+  for (let week = 0; week < weeks; week += 1) {
+    const date = dateOf(from + week * 7 + 6);
+    if (date.getUTCDate() <= 7) months.push({name: MONTHS[date.getUTCMonth()], week});
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    const step = {ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1}[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const next = Math.min(TODAY, Math.max(from, picked + step));
+    onPick(next);
+    event.currentTarget.querySelector<HTMLButtonElement>(`[data-day="${next}"]`)?.focus();
+  }
   return (
-    <div
-      style={{
-        ...styles.cardShell,
-        ...(isSelected ? styles.cardShellSelected : undefined),
-      }}>
-      <Card padding={3}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <button
-                type="button"
-                style={styles.selectButton}
-                aria-pressed={isSelected}
-                aria-label={`View stats for ${habit.name}`}
-                onClick={() => onSelect(habit.id)}>
-                <span
-                  style={{...styles.habitGlyph, backgroundColor: habit.color}}
-                  aria-hidden="true">
-                  <Icon icon={habit.icon} size="sm" />
-                </span>
-                <span style={styles.habitName}>
-                  <VStack gap={0}>
-                    <Text type="body" maxLines={1}>
-                      {habit.name}
-                    </Text>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {habit.cadence}
-                    </Text>
-                  </VStack>
-                </span>
-              </button>
-            </StackItem>
+    <div {...stylex.props(s.year)}>
+      <div aria-hidden="true" {...stylex.props(s.months)}>
+        {months.map(month => (
+          <span key={month.name + month.week} style={{left: `${(month.week / weeks) * 100}%`}} {...stylex.props(s.month)}>
+            {month.name}
+          </span>
+        ))}
+      </div>
+      <div aria-hidden="true" {...stylex.props(s.weekdays)}>
+        {WEEKDAYS.map((name, index) => (
+          <span key={name}>{index % 2 === 1 ? name : ''}</span>
+        ))}
+      </div>
+      <div role="group" aria-label="Every day this year" onKeyDown={onKeyDown} {...stylex.props(s.field)}>
+        {Array.from({length: weeks * 7}, (_, index) => {
+          const day = from + index;
+          const active = habits.filter(habit => day >= habit.since);
+          const kept = active.filter(habit => habit.days[day] === 1).length;
+          if (day > TODAY || active.length === 0) {
+            return <span key={day} {...stylex.props(s.cell, s.cellInert)} />;
+          }
+          const status = habits[0].days[day];
+          return (
             <button
+              key={day}
               type="button"
-              style={checkStyle}
-              aria-pressed={stats.isTodayDone}
+              data-day={day}
+              tabIndex={day === picked ? 0 : -1}
+              aria-pressed={day === picked}
               aria-label={
-                stats.isTodayDone
-                  ? `${habit.name} completed today — tap to clear`
-                  : `Mark ${habit.name} complete for today`
+                isOne
+                  ? `${longDate(day)}, ${status === 1 ? 'done' : status === 2 ? 'rest day' : 'not done'}`
+                  : `${longDate(day)}, ${kept} of ${active.length} done`
               }
-              onClick={() => onToggleToday(habit.id)}>
-              <Icon icon={CheckIcon} size="sm" />
-            </button>
-          </HStack>
-          <div style={styles.flameRow}>
-            <span style={flameStyle} aria-hidden="true">
-              <Icon icon={FlameIcon} size="sm" />
-            </span>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {stats.currentStreak} day streak
-              {stats.isTodayDone
-                ? ''
-                : stats.currentStreak > 0
-                  ? ' · today pending'
-                  : ''}
-            </Text>
-          </div>
-          <DotStrip habit={habit} days={days} />
-          <HStack gap={1} vAlign="center">
-            <IconButton
-              label={`Move ${habit.name} left`}
-              icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-              variant="ghost"
-              size={controlSize}
-              isDisabled={!canMoveLeft}
-              onClick={() => onMove(habit.id, -1)}
-            />
-            <IconButton
-              label={`Move ${habit.name} right`}
-              icon={<Icon icon={ArrowRightIcon} size="sm" />}
-              variant="ghost"
-              size={controlSize}
-              isDisabled={!canMoveRight}
-              onClick={() => onMove(habit.id, 1)}
-            />
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            <IconButton
-              label={`Archive ${habit.name}`}
-              icon={<Icon icon={ArchiveIcon} size="sm" />}
-              variant="ghost"
-              size={controlSize}
-              onClick={() => onArchive(habit.id)}
-            />
-          </HStack>
-        </VStack>
-      </Card>
-    </div>
-  );
-}
-
-function ArchivedHabitCard({
-  habit,
-  stats,
-  isSelected,
-  isNarrow,
-  onSelect,
-  onRestore,
-}: {
-  habit: Habit;
-  stats: HabitStats;
-  isSelected: boolean;
-  isNarrow: boolean;
-  onSelect: (id: string) => void;
-  onRestore: (id: string) => void;
-}) {
-  return (
-    <div
-      style={{
-        ...styles.cardShell,
-        ...styles.cardShellArchived,
-        ...(isSelected ? styles.cardShellSelected : undefined),
-      }}>
-      <Card padding={3}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <button
-                type="button"
-                style={styles.selectButton}
-                aria-pressed={isSelected}
-                aria-label={`View stats for archived habit ${habit.name}`}
-                onClick={() => onSelect(habit.id)}>
-                <span
-                  style={{...styles.habitGlyph, backgroundColor: habit.color}}
-                  aria-hidden="true">
-                  <Icon icon={habit.icon} size="sm" />
-                </span>
-                <span style={styles.habitName}>
-                  <VStack gap={0}>
-                    <Text type="body" maxLines={1}>
-                      {habit.name}
-                    </Text>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      Best streak {stats.longestStreak} days
-                    </Text>
-                  </VStack>
-                </span>
-              </button>
-            </StackItem>
-          </HStack>
-          <Button
-            label="Restore"
-            variant="ghost"
-            size={isNarrow ? 'md' : 'sm'}
-            icon={<Icon icon={ArchiveRestoreIcon} size="sm" />}
-            onClick={() => onRestore(habit.id)}
-          />
-        </VStack>
-      </Card>
-    </div>
-  );
-}
-
-// ============= HEATMAP =============
-
-interface MonthCell {
-  key: string;
-  day: number | null;
-  /** History index, or null for lead blanks / pre-tracking / future days. */
-  index: number | null;
-  kind: 'blank' | 'pre' | 'future' | 'tracked';
-}
-
-/** Padded week-row cell list for one heatmap month. */
-function buildMonthCells(monthIndex: number): MonthCell[] {
-  const view = HEATMAP_MONTHS[monthIndex];
-  const lead = new Date(Date.UTC(view.year, view.month, 1)).getUTCDay();
-  const days = daysInMonth(view.year, view.month);
-  const cells: MonthCell[] = [];
-  for (let i = 0; i < lead; i += 1) {
-    cells.push({key: `blank-${i}`, day: null, index: null, kind: 'blank'});
-  }
-  for (let day = 1; day <= days; day += 1) {
-    const index = historyIndexFor(view.year, view.month, day);
-    if (index === null) {
-      const isFuture = Date.UTC(view.year, view.month, day) > BASE_UTC;
-      cells.push({
-        key: `day-${day}`,
-        day,
-        index: null,
-        kind: isFuture ? 'future' : 'pre',
-      });
-    } else {
-      cells.push({key: `day-${day}`, day, index, kind: 'tracked'});
-    }
-  }
-  return cells;
-}
-
-function MonthHeatmap({
-  habit,
-  days,
-  monthIndex,
-  isNarrow,
-  onToggleDay,
-}: {
-  habit: Habit;
-  days: readonly DayStatus[];
-  monthIndex: number;
-  isNarrow: boolean;
-  onToggleDay: (habitId: string, index: number) => void;
-}) {
-  const cells = useMemo(() => buildMonthCells(monthIndex), [monthIndex]);
-  return (
-    <VStack gap={1}>
-      <div
-        style={{...styles.monthGrid, gridAutoRows: 'auto'}}
-        aria-hidden="true">
-        {WEEKDAYS.map(weekday => (
-          <div key={weekday.full} style={styles.monthWeekdayCell}>
-            <Text type="supporting" color="secondary">
-              {isNarrow ? weekday.min : weekday.short}
-            </Text>
-          </div>
-        ))}
-      </div>
-      <div
-        role="grid"
-        aria-label={`${HEATMAP_MONTHS[monthIndex].label} completion heatmap for ${habit.name}`}
-        style={{
-          ...styles.monthGrid,
-          gridAutoRows: isNarrow ? 40 : 44,
-        }}>
-        {cells.map(cell => {
-          if (cell.kind === 'blank') {
-            return <div key={cell.key} aria-hidden="true" />;
-          }
-          if (cell.kind === 'pre' || cell.kind === 'future') {
-            const inertStyle =
-              cell.kind === 'pre' ? styles.monthCellPre : styles.monthCellFuture;
-            return (
-              <div
-                key={cell.key}
-                style={{...styles.monthCell, ...inertStyle}}
-                aria-hidden="true">
-                {cell.day}
-              </div>
-            );
-          }
-          const index = cell.index as number;
-          const status = days[index];
-          const isToday = index === TODAY_INDEX;
-          const cellStyle: CSSProperties = {
-            ...styles.monthCell,
-            ...(status === 'done'
-              ? {...styles.monthCellDone, backgroundColor: habit.color}
-              : undefined),
-            ...(status === 'freeze'
-              ? {...styles.monthCellDone, backgroundColor: FREEZE_COLOR}
-              : undefined),
-            ...(isToday ? styles.monthCellToday : undefined),
-          };
-          return (
-            <button
-              key={cell.key}
-              type="button"
-              style={cellStyle}
-              aria-label={`${dayLabelOf(index)} — ${statusLabel(status)}${
-                isToday ? ', today' : ''
-              }. Toggle completion.`}
-              onClick={() => onToggleDay(habit.id, index)}>
-              {status === 'freeze' ? (
-                <Icon icon={SnowflakeIcon} size="sm" />
-              ) : (
-                cell.day
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </VStack>
-  );
-}
-
-function YearHeatmap({
-  habit,
-  days,
-  onToggleDay,
-}: {
-  habit: Habit;
-  days: readonly DayStatus[];
-  onToggleDay: (habitId: string, index: number) => void;
-}) {
-  // Week columns: pad the first week so rows align Sunday → Saturday.
-  const offset = weekdayOf(0);
-  const slots = Math.ceil((offset + DAY_COUNT) / 7) * 7;
-  return (
-    <HStack gap={0} vAlign="start">
-      <div style={styles.yearWeekdayColumn} aria-hidden="true">
-        {WEEKDAYS.map(weekday => (
-          <span key={weekday.full} style={styles.yearWeekdayLabel}>
-            {weekday.min}
-          </span>
-        ))}
-      </div>
-      <div
-        role="grid"
-        aria-label={`Full 90-day completion heatmap for ${habit.name}, March 27 to June 24, 2026`}
-        style={styles.yearGrid}>
-        {Array.from({length: slots}, (_, slot) => {
-          const index = slot - offset;
-          if (index < 0 || index >= DAY_COUNT) {
-            return (
-              <div
-                key={`blank-${slot}`}
-                style={{...styles.yearCell, ...styles.yearCellBlank}}
-                aria-hidden="true"
-              />
-            );
-          }
-          const status = days[index];
-          const isToday = index === TODAY_INDEX;
-          const cellStyle: CSSProperties = {
-            ...styles.yearCell,
-            ...(status === 'done'
-              ? {backgroundColor: habit.color}
-              : undefined),
-            ...(status === 'freeze'
-              ? {backgroundColor: FREEZE_COLOR}
-              : undefined),
-            ...(isToday ? styles.yearCellToday : undefined),
-          };
-          return (
-            <button
-              key={`day-${index}`}
-              type="button"
-              style={cellStyle}
-              aria-label={`${dayLabelOf(index)} — ${statusLabel(status)}${
-                isToday ? ', today' : ''
-              }. Toggle completion.`}
-              onClick={() => onToggleDay(habit.id, index)}
+              onClick={() => onPick(day)}
+              style={isOne ? dotStyle(status, day === TODAY) : shareStyle(kept, active.length)}
+              {...stylex.props(s.cell, day === picked && s.cellPicked)}
             />
           );
         })}
       </div>
-    </HStack>
-  );
-}
-
-function HeatmapLegend({habit}: {habit: Habit}) {
-  const items = [
-    {label: 'Done', swatch: {backgroundColor: habit.color}},
-    {label: 'Freeze', swatch: {backgroundColor: FREEZE_COLOR}},
-    {
-      label: 'Missed',
-      swatch: {backgroundColor: 'var(--color-background-muted)'},
-    },
-    {
-      label: 'Upcoming',
-      swatch: {border: '1px dashed var(--color-border)'},
-    },
-  ];
-  return (
-    <div style={styles.legendRow}>
-      {items.map(item => (
-        <span key={item.label} style={styles.legendItem}>
-          <span
-            style={{...styles.legendSwatch, ...item.swatch}}
-            aria-hidden="true"
-          />
-          <Text type="supporting" color="secondary">
-            {item.label}
-          </Text>
-        </span>
-      ))}
     </div>
-  );
-}
-
-// ============= STATS RAIL =============
-
-function StatsRail({
-  habit,
-  stats,
-  doneToday,
-  activeCount,
-}: {
-  habit: Habit;
-  stats: HabitStats;
-  doneToday: number;
-  activeCount: number;
-}) {
-  const todayPct =
-    activeCount === 0 ? 0 : Math.round((doneToday / activeCount) * 100);
-  return (
-    <VStack gap={4}>
-      <Card padding={3}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" hAlign="between">
-            <Heading level={3}>Today</Heading>
-            <Badge
-              label={`${doneToday} of ${activeCount}`}
-              variant={
-                activeCount > 0 && doneToday === activeCount ? 'green' : 'info'
-              }
-            />
-          </HStack>
-          <div style={styles.barTrack}>
-            <div
-              style={{
-                ...styles.barFill,
-                width: `${todayPct}%`,
-                backgroundColor: 'var(--color-accent)',
-              }}
-            />
-          </div>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {activeCount === 0
-              ? 'No active habits — restore one from Archived.'
-              : doneToday === activeCount
-                ? 'Every habit checked off. Streaks fed.'
-                : `${activeCount - doneToday} still pending for June 24.`}
-          </Text>
-        </VStack>
-      </Card>
-
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <span
-            style={{...styles.habitGlyph, backgroundColor: habit.color}}
-            aria-hidden="true">
-            <Icon icon={habit.icon} size="sm" />
-          </span>
-          <Heading level={2}>{habit.name}</Heading>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Derived from all 90 tracked days
-        </Text>
-      </VStack>
-
-      <Card padding={3}>
-        <Stat
-          label="Current streak"
-          value={`${stats.currentStreak} days`}
-          description={
-            stats.isTodayDone
-              ? 'Includes today'
-              : stats.currentStreak > 0
-                ? 'Alive — today still pending'
-                : 'Broken — check off today to restart'
-          }
-        />
-      </Card>
-      <Card padding={3}>
-        <Stat
-          label="Longest streak"
-          value={`${stats.longestStreak} days`}
-          description={
-            stats.freezeCount > 0
-              ? `Bridged by ${stats.freezeCount} streak freeze${
-                  stats.freezeCount === 1 ? '' : 's'
-                }`
-              : 'No freezes used'
-          }
-        />
-      </Card>
-      <Card padding={3}>
-        <Stat
-          label="Completion rate"
-          value={`${stats.completionRate}%`}
-          description={`${stats.doneCount} of ${DAY_COUNT} days`}
-        />
-      </Card>
-      <Card padding={3}>
-        <Stat
-          label="Best weekday"
-          value={stats.bestWeekday ? stats.bestWeekday.label : '—'}
-          description={
-            stats.bestWeekday
-              ? `${stats.bestWeekday.rate}% completion (${stats.bestWeekday.done} of ${stats.bestWeekday.total})`
-              : 'No completions yet'
-          }
-        />
-      </Card>
-
-      <VStack gap={2}>
-        <Heading level={3}>By weekday</Heading>
-        {stats.weekdayRates.map(entry => (
-          <HStack key={entry.label} gap={2} vAlign="center">
-            <span style={styles.weekdayLabelCol}>
-              <Text type="supporting" color="secondary">
-                {entry.label}
-              </Text>
-            </span>
-            <div style={styles.barTrack}>
-              <div
-                style={{
-                  ...styles.barFill,
-                  width: `${entry.rate}%`,
-                  backgroundColor: habit.color,
-                }}
-              />
-            </div>
-            <span style={styles.weekdayRateCol}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {entry.rate}%
-              </Text>
-            </span>
-          </HStack>
-        ))}
-      </VStack>
-    </VStack>
   );
 }
 
 // ============= PAGE =============
 
-export default function HabitStreakTrackerTemplate() {
-  // Single source of truth for every derived number on the page.
-  const [history, setHistory] =
-    useState<Record<string, DayStatus[]>>(INITIAL_HISTORY);
-  const [activeOrder, setActiveOrder] = useState(INITIAL_ACTIVE_ORDER);
-  const [archivedIds, setArchivedIds] = useState(INITIAL_ARCHIVED);
+export default function HabitStreakTracker() {
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isWide = useMediaQuery('(min-width: 1180px)');
+  const [habits, setHabits] = useState(HABITS);
+  const [archived, setArchived] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('meditate');
-  const [zoom, setZoom] = useState('month');
-  const [monthIndex, setMonthIndex] = useState(DEFAULT_MONTH_INDEX);
-  const [isArchiveOpen, setArchiveOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
+  const [isOpen, setIsOpen] = useState(false);
+  const [scope, setScope] = useState('one');
+  const [picked, setPicked] = useState(TODAY);
+  const [isAdding, setIsAdding] = useState(false);
+  const [draft, setDraft] = useState({name: '', cue: '', target: '7', tone: 'fern'});
+  const [count, setCount] = useState(1);
 
-  // <=640px: rail stacks below the heatmap, controls upsize to ~40px.
-  const isNarrow = useMediaQuery('(max-width: 640px)');
+  const active = habits.filter(habit => !archived.includes(habit.id));
+  const selected = active.find(habit => habit.id === selectedId) ?? active[0];
+  const records = useMemo(() => new Map(habits.map(habit => [habit.id, recordOf(habit)])), [habits]);
+  const doneToday = active.filter(habit => habit.days[TODAY] === 1).length;
+  const weeks = isPhone ? 18 : isWide ? 53 : 30;
 
-  // Every habit's stats recompute from history in one pass, so a single
-  // toggle updates card streaks, flames, dots, heatmap, and rail together.
-  const statsById = useMemo(() => {
-    const map = new Map<string, HabitStats>();
-    for (const habit of HABITS) {
-      map.set(habit.id, computeStats(history[habit.id]));
-    }
-    return map;
-  }, [history]);
-
-  const selectedHabit = HABIT_BY_ID.get(selectedId) as Habit;
-  const selectedStats = statsById.get(selectedId) as HabitStats;
-  const selectedDays = history[selectedId];
-
-  const doneToday = activeOrder.filter(
-    id => history[id][TODAY_INDEX] === 'done',
-  ).length;
-
-  const toggleDay = (habitId: string, index: number) => {
-    const habit = HABIT_BY_ID.get(habitId);
-    if (!habit) {
-      return;
-    }
-    const previous = history[habitId][index];
-    // done → cleared; missed or freeze → done. Clearing a freeze takes two
-    // taps (freeze → done → cleared), and clearing it breaks any streak the
-    // freeze was bridging — the recompute makes that visible immediately.
-    const next: DayStatus = previous === 'done' ? 'missed' : 'done';
-    setHistory(prev => {
-      const nextDays = [...prev[habitId]];
-      nextDays[index] = next;
-      return {...prev, [habitId]: nextDays};
-    });
-    setAnnouncement(
-      `${habit.name}: ${dayLabelOf(index)} ${
-        next === 'done' ? 'marked complete' : 'cleared'
-      }`,
+  function setStatus(id: string, day: number, status: Status) {
+    setHabits(list =>
+      list.map(habit =>
+        habit.id === id
+          ? {...habit, since: Math.min(habit.since, day), days: habit.days.map((old, index) => (index === day ? status : old))}
+          : habit,
+      ),
     );
-  };
+  }
+  const toggleToday = (habit: Habit) => setStatus(habit.id, TODAY, habit.days[TODAY] === 1 ? 0 : 1);
 
-  const selectHabit = (habitId: string) => {
-    setSelectedId(habitId);
-    const habit = HABIT_BY_ID.get(habitId);
-    if (habit) {
-      setAnnouncement(`Showing stats for ${habit.name}`);
-    }
-  };
+  function addHabit() {
+    const id = `habit-${count}`;
+    setCount(value => value + 1);
+    setHabits(list => [
+      ...list,
+      {
+        id,
+        name: draft.name.trim(),
+        cue: draft.cue.trim() || (draft.target === '7' ? 'Every day' : `${draft.target} times a week`),
+        icon: SparkleIcon,
+        tone: draft.tone,
+        target: Number(draft.target),
+        since: TODAY,
+        days: Array.from({length: WEEKS * 7}, (): Status => 0),
+      },
+    ]);
+    setDraft({name: '', cue: '', target: '7', tone: 'fern'});
+    setIsAdding(false);
+    setSelectedId(id);
+    setPicked(TODAY);
+    setScope('one');
+  }
 
-  const moveHabit = (habitId: string, delta: -1 | 1) => {
-    setActiveOrder(prev => {
-      const from = prev.indexOf(habitId);
-      const to = from + delta;
-      if (from < 0 || to < 0 || to >= prev.length) {
-        return prev;
-      }
-      const next = [...prev];
-      next.splice(from, 1);
-      next.splice(to, 0, habitId);
-      return next;
-    });
-    const habit = HABIT_BY_ID.get(habitId);
-    if (habit) {
-      setAnnouncement(
-        `Moved ${habit.name} ${delta === -1 ? 'left' : 'right'}`,
-      );
-    }
-  };
-
-  const archiveHabit = (habitId: string) => {
-    setActiveOrder(prev => prev.filter(id => id !== habitId));
-    setArchivedIds(prev => [habitId, ...prev]);
-    // Keep the heatmap pointed at an active habit when possible; the
-    // archived habit's history is preserved and restorable.
-    if (habitId === selectedId) {
-      const remaining = activeOrder.filter(id => id !== habitId);
-      if (remaining.length > 0) {
-        setSelectedId(remaining[0]);
-      }
-    }
-    const habit = HABIT_BY_ID.get(habitId);
-    if (habit) {
-      setAnnouncement(
-        `Archived ${habit.name}. Restore it from the Archived section to undo.`,
-      );
-    }
-  };
-
-  const restoreHabit = (habitId: string) => {
-    setArchivedIds(prev => prev.filter(id => id !== habitId));
-    setActiveOrder(prev => [...prev, habitId]);
-    const habit = HABIT_BY_ID.get(habitId);
-    if (habit) {
-      setAnnouncement(`Restored ${habit.name}`);
-    }
-  };
-
-  const controlSize = isNarrow ? 'md' : 'sm';
-
-  // ---- habit card row ----
-  const cardRow =
-    activeOrder.length === 0 ? (
-      <EmptyState
-        isCompact
-        icon={<Icon icon={ArchiveIcon} size="lg" />}
-        title="All habits archived"
-        description="Restore a habit from the Archived section to keep its streak going."
-      />
-    ) : (
-      <div style={styles.cardsRow}>
-        {activeOrder.map((habitId, index) => {
-          const habit = HABIT_BY_ID.get(habitId) as Habit;
+  // ---- list ----
+  const rail = (
+    <div {...stylex.props(s.rail)}>
+      <div {...stylex.props(s.railTop)}>
+        <div {...stylex.props(s.railTitle)}>
+          <div>
+            <Heading level={2} accessibilityLevel={1}>Wednesday</Heading>
+            <span aria-live="polite" {...stylex.props(s.sub, s.num)}>
+              June 24, {doneToday === active.length ? 'everything done' : `${doneToday} of ${active.length} done`}
+            </span>
+          </div>
+          <span style={{width: 40}}>
+            <Flame isLit={doneToday > 0} />
+          </span>
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.beads)}>
+          {active.map(habit => (
+            <span key={habit.id} style={toneVars(habit.tone)} {...stylex.props(s.bead, habit.days[TODAY] === 1 && s.beadOn)} />
+          ))}
+        </div>
+      </div>
+      <div {...stylex.props(s.list)}>
+        {active.map(habit => {
+          const isDone = habit.days[TODAY] === 1;
+          const record = records.get(habit.id);
+          const isOn = !isPhone && habit.id === selected?.id;
           return (
-            <HabitCard
-              key={habitId}
-              habit={habit}
-              days={history[habitId]}
-              stats={statsById.get(habitId) as HabitStats}
-              isSelected={habitId === selectedId}
-              isNarrow={isNarrow}
-              canMoveLeft={index > 0}
-              canMoveRight={index < activeOrder.length - 1}
-              onSelect={selectHabit}
-              onToggleToday={id => toggleDay(id, TODAY_INDEX)}
-              onMove={moveHabit}
-              onArchive={archiveHabit}
-            />
+            <div key={habit.id} style={toneVars(habit.tone)} {...stylex.props(s.row, isOn && s.rowOn)}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={isDone}
+                aria-label={`${habit.name} today`}
+                onClick={() => toggleToday(habit)}
+                {...stylex.props(s.check, isDone && s.checkOn)}>
+                {isDone ? (
+                  <span {...stylex.props(s.pop)}>
+                    <Icon icon={CheckIcon} size="lg" color="inherit" strokeWidth={3} />
+                  </span>
+                ) : (
+                  <Icon icon={habit.icon} size="lg" color="inherit" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-current={isOn ? 'true' : undefined}
+                onClick={() => {
+                  setSelectedId(habit.id);
+                  setPicked(TODAY);
+                  setIsOpen(true);
+                }}
+                {...stylex.props(s.open)}>
+                <span {...stylex.props(s.name)}>{habit.name}</span>
+                <span aria-hidden="true" {...stylex.props(s.week)}>
+                  {WEEKDAYS.map((name, index) => {
+                    const day = 52 * 7 + index;
+                    const status = habit.days[day];
+                    return (
+                      <span
+                        key={name}
+                        {...stylex.props(
+                          s.pip,
+                          day === TODAY && s.pipToday,
+                          day > TODAY && s.pipNext,
+                          status === 1 && s.pipOn,
+                          status === 1 && day === TODAY && s.pipOn,
+                          status === 2 && s.pipRest,
+                        )}
+                        style={status === 1 ? {boxShadow: 'none'} : undefined}
+                      />
+                    );
+                  })}
+                </span>
+              </button>
+              <span {...stylex.props(s.streak)}>
+                <Flame isLit={isDone || (habit.target < 7 && (record?.current ?? 0) > 0)} size={22} />
+                <span {...stylex.props(s.streakNum)}>{record?.current ?? 0}</span>
+                <span {...stylex.props(s.sub)} style={{fontSize: 13, lineHeight: '16px'}}>
+                  {record?.unit === 'week' ? 'weeks' : 'days'}
+                </span>
+              </span>
+            </div>
           );
         })}
+        {habits
+          .filter(habit => archived.includes(habit.id))
+          .map(habit => (
+            <div key={habit.id} {...stylex.props(s.archived)}>
+              <span>{habit.name}, archived</span>
+              <Button
+                label="Restore"
+                variant="ghost"
+                size="sm"
+                onClick={() => setArchived(list => list.filter(id => id !== habit.id))}
+              />
+            </div>
+          ))}
+      </div>
+      <div {...stylex.props(s.railFoot)}>
+        <Button
+          label="New habit"
+          variant="secondary"
+          size="lg"
+          width="100%"
+          icon={<Icon icon={PlusIcon} size="sm" />}
+          onClick={() => setIsAdding(true)}
+        />
+      </div>
+    </div>
+  );
+
+  // ---- habit ----
+  function detail(habit: Habit) {
+    const record = records.get(habit.id) ?? recordOf(habit);
+    const isDone = habit.days[TODAY] === 1;
+    const isDaily = habit.target === 7;
+    const isLit = isDone || (!isDaily && record.current > 0);
+    const next = MILESTONES.find(step => step > record.current) ?? record.current + 100;
+    const last = [...MILESTONES].reverse().find(step => step <= record.current) ?? 0;
+    const weekCount = countWeek(habit.days, 52);
+    const best = record.weekdays.indexOf(Math.max(...record.weekdays));
+    const isOne = scope === 'one';
+    const day = Math.max(picked, (WEEKS - weeks) * 7);
+    const status = habit.days[day];
+    const kept = active.filter(item => item.days[day] === 1);
+    const left = next - record.current;
+    const goalText = !isDaily
+      ? weekCount >= habit.target
+        ? `This week’s ${habit.target} are done. ${units(left, 'week')} to ${next}.`
+        : `${units(habit.target - weekCount, 'time')} left this week.`
+      : record.current === 0
+        ? 'Check in today to start a streak.'
+        : left === 1 && !isDone
+        ? `Check in today to reach ${next}.`
+        : `${units(left, 'day')} to ${next}.`;
+    return (
+      <div {...stylex.props(s.main)} style={toneVars(habit.tone)}>
+        <div {...stylex.props(s.inner)}>
+          {isPhone && (
+            <div style={{marginInlineStart: -12, marginBlockEnd: 6}}>
+              <Button label="Today" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => setIsOpen(false)} />
+            </div>
+          )}
+          <div {...stylex.props(s.top)}>
+            <div>
+              <Heading level={2}>{habit.name}</Heading>
+              <span {...stylex.props(s.sub)}>{habit.cue}</span>
+            </div>
+            <MoreMenu
+              label={`${habit.name} options`}
+              alignment="end"
+              items={[
+                {
+                  label: 'Move up the list',
+                  onClick: () =>
+                    setHabits(list => {
+                      const index = list.findIndex(item => item.id === habit.id);
+                      if (index <= 0) return list;
+                      const copy = [...list];
+                      [copy[index - 1], copy[index]] = [copy[index], copy[index - 1]];
+                      return copy;
+                    }),
+                },
+                {
+                  label: 'Archive',
+                  onClick: () => {
+                    if (active.length <= 1) return;
+                    setArchived(list => [...list, habit.id]);
+                    setIsOpen(false);
+                  },
+                },
+              ]}
+            />
+          </div>
+
+          <div {...stylex.props(s.hero)}>
+            <Flame isLit={isLit} isAlive />
+            <div>
+              <div aria-live="polite">
+                <span {...stylex.props(s.bigNum)}>{record.current}</span>
+                <span {...stylex.props(s.bigUnit)}>{record.current === 1 ? record.unit : `${record.unit}s`}</span>
+              </div>
+              <div {...stylex.props(s.goal)}>
+                <div aria-hidden="true" {...stylex.props(s.goalTrack)}>
+                  <div
+                    style={{width: `${isDaily ? ((record.current - last) / (next - last)) * 100 : Math.min(1, weekCount / habit.target) * 100}%`}}
+                    {...stylex.props(s.goalFill)}
+                  />
+                </div>
+                <span {...stylex.props(s.sub)}>{goalText}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-pressed={isDone}
+              onClick={() => toggleToday(habit)}
+              {...stylex.props(s.checkIn, isDone && s.checkInDone)}>
+              <Icon icon={CheckIcon} size="md" color="inherit" strokeWidth={3} />
+              {isDone ? 'Done today' : 'Check in today'}
+            </button>
+          </div>
+
+          <section {...stylex.props(s.section)}>
+            <div {...stylex.props(s.sectionTop)}>
+              <h2 {...stylex.props(s.h2, s.num)}>
+                {isOne
+                  ? `${record.total} ${record.total === 1 ? 'day' : 'days'} ${isPhone ? 'in a year' : 'in the last year'}`
+                  : 'Every habit, day by day'}
+              </h2>
+              <SegmentedControl label="Show" size={isPhone ? 'lg' : 'sm'} value={scope} onChange={setScope}>
+                <SegmentedControlItem value="one" label="This habit" />
+                <SegmentedControlItem value="all" label="All habits" />
+              </SegmentedControl>
+            </div>
+            <YearField habits={isOne ? [habit] : active} weeks={weeks} picked={day} onPick={setPicked} />
+            <div {...stylex.props(s.dayBar)}>
+              <span aria-live="polite">
+                <strong>{day === TODAY ? 'Today' : longDate(day)}</strong>
+                {!isOne && (
+                  <span {...stylex.props(s.sub)}>
+                    {kept.length === 0 ? 'Nothing done' : kept.map(item => item.name).join(', ')}
+                  </span>
+                )}
+              </span>
+              {isOne ? (
+                <div {...stylex.props(s.daySegments)}>
+                  <SegmentedControl
+                    label={`${longDate(day)} status`}
+                    layout="fill"
+                    size={isPhone ? 'lg' : 'md'}
+                    value={String(status)}
+                    onChange={value => setStatus(habit.id, day, Number(value) as Status)}>
+                    <SegmentedControlItem value="1" label="Done" />
+                    <SegmentedControlItem value="2" label="Rest day" />
+                    <SegmentedControlItem value="0" label={day === TODAY ? 'Not yet' : 'Missed'} />
+                  </SegmentedControl>
+                </div>
+              ) : (
+                <span aria-hidden="true" {...stylex.props(s.scale)}>
+                  None
+                  {SHARES.map(level => (
+                    <span
+                      key={level}
+                      style={{backgroundColor: `color-mix(in srgb, var(--hs-flame-1) ${level}%, var(--hs-empty))`}}
+                      {...stylex.props(s.scaleDot)}
+                    />
+                  ))}
+                  All
+                </span>
+              )}
+            </div>
+          </section>
+
+          <div {...stylex.props(s.section, s.pair)}>
+            <section>
+              <h2 {...stylex.props(s.h2)} style={{marginBlockEnd: 10}}>Best runs</h2>
+              {record.runs.length === 0 && <span {...stylex.props(s.sub)}>Your first check-in starts a run.</span>}
+              {record.runs.map(run => {
+                const isNow = run.length === record.current && run.end >= TODAY - 7 && run === record.runs.find(item => item.end >= TODAY - 7);
+                return (
+                  <div key={run.start} {...stylex.props(s.run)}>
+                    <span {...stylex.props(s.runTrack)}>
+                      <span style={{width: `${(run.length / record.longest) * 58}%`}} {...stylex.props(s.runBar, isNow && s.runNow)} />
+                      <span {...stylex.props(s.sub)} style={{whiteSpace: 'nowrap'}}>
+                        {isNow ? `Since ${shortDate(run.start)}` : `${shortDate(run.start)} to ${shortDate(run.end)}`}
+                      </span>
+                    </span>
+                    <span {...stylex.props(s.runNum)}>{units(run.length, record.unit)}</span>
+                  </div>
+                );
+              })}
+            </section>
+            <section>
+              <h2 {...stylex.props(s.h2)} style={{marginBlockEnd: 14}}>
+                {record.rate === 0 ? 'By weekday' : `${WEEKDAY_NAMES[best]} is your best day`}
+              </h2>
+              <div {...stylex.props(s.bars)}>
+                {record.weekdays.map((rate, index) => (
+                  <span key={WEEKDAYS[index]} {...stylex.props(s.barCol, index === best && rate > 0 && s.strong)}>
+                    <span {...stylex.props(s.barTrack)}>
+                      <span style={{height: `${rate * 100}%`}} {...stylex.props(s.barFill, index === best && s.barBest)} />
+                    </span>
+                    {WEEKDAYS[index]}
+                    <span {...stylex.props(s.num)}>{Math.round(rate * 100)}%</span>
+                  </span>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
     );
-
-  // ---- archived section (collapsed by default) ----
-  const archivedSection = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Button
-          label={
-            isArchiveOpen
-              ? `Hide archived (${archivedIds.length})`
-              : `Show archived (${archivedIds.length})`
-          }
-          variant="ghost"
-          size={controlSize}
-          icon={<Icon icon={ArchiveIcon} size="sm" />}
-          onClick={() => setArchiveOpen(open => !open)}
-        />
-      </HStack>
-      {isArchiveOpen ? (
-        archivedIds.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            Nothing archived. Habits you pause land here with their history
-            intact.
-          </Text>
-        ) : (
-          <div style={styles.cardsRow}>
-            {archivedIds.map(habitId => (
-              <ArchivedHabitCard
-                key={habitId}
-                habit={HABIT_BY_ID.get(habitId) as Habit}
-                stats={statsById.get(habitId) as HabitStats}
-                isSelected={habitId === selectedId}
-                isNarrow={isNarrow}
-                onSelect={selectHabit}
-                onRestore={restoreHabit}
-              />
-            ))}
-          </div>
-        )
-      ) : null}
-    </VStack>
-  );
-
-  // ---- heatmap section ----
-  const heatmapSection = (
-    <VStack gap={3}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Heading level={2}>History — {selectedHabit.name}</Heading>
-            <Text type="supporting" color="secondary">
-              {zoom === 'year'
-                ? 'Mar 27 – Jun 24, 2026 · full tracked history'
-                : 'Tap any tracked day to retro-fill or clear it'}
-            </Text>
-          </VStack>
-        </StackItem>
-        <SegmentedControl
-          value={zoom}
-          onChange={setZoom}
-          label="Heatmap density"
-          size={isNarrow ? 'lg' : 'md'}>
-          <SegmentedControlItem value="month" label="Month" />
-          <SegmentedControlItem value="year" label="Year" />
-        </SegmentedControl>
-      </HStack>
-      {zoom === 'month' ? (
-        <HStack gap={1} vAlign="center">
-          <IconButton
-            label="Previous month"
-            icon={<Icon icon={ChevronLeftIcon} size="sm" />}
-            variant="ghost"
-            size={controlSize}
-            isDisabled={monthIndex === 0}
-            onClick={() => setMonthIndex(index => Math.max(0, index - 1))}
-          />
-          <div style={styles.monthLabel}>
-            <Heading level={3}>{HEATMAP_MONTHS[monthIndex].label}</Heading>
-          </div>
-          <IconButton
-            label="Next month"
-            icon={<Icon icon={ChevronRightIcon} size="sm" />}
-            variant="ghost"
-            size={controlSize}
-            isDisabled={monthIndex === HEATMAP_MONTHS.length - 1}
-            onClick={() =>
-              setMonthIndex(index =>
-                Math.min(HEATMAP_MONTHS.length - 1, index + 1),
-              )
-            }
-          />
-        </HStack>
-      ) : null}
-      {zoom === 'month' ? (
-        <MonthHeatmap
-          habit={selectedHabit}
-          days={selectedDays}
-          monthIndex={monthIndex}
-          isNarrow={isNarrow}
-          onToggleDay={toggleDay}
-        />
-      ) : (
-        <YearHeatmap
-          habit={selectedHabit}
-          days={selectedDays}
-          onToggleDay={toggleDay}
-        />
-      )}
-      <HeatmapLegend habit={selectedHabit} />
-    </VStack>
-  );
-
-  const rail = (
-    <StatsRail
-      habit={selectedHabit}
-      stats={selectedStats}
-      doneToday={doneToday}
-      activeCount={activeOrder.length}
-    />
-  );
+  }
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <span style={styles.flameLit} aria-hidden="true">
-                  <Icon icon={FlameIcon} size="md" />
-                </span>
-                <Heading level={1}>Habit Streaks</Heading>
-              </HStack>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              Wednesday, June 24 · {doneToday} of {activeOrder.length} done
-              today
-            </Text>
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isNarrow ? undefined : (
-          <LayoutPanel width={300} padding={0} label="Habit stats">
-            <div style={styles.panelScroll}>{rail}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={isNarrow ? 4 : 6}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        start={
+          isPhone ? undefined : (
+            <LayoutPanel hasDivider width={isWide ? 404 : 348} padding={0} isScrollable={false} label="Today">
+              {rail}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main" label={selected?.name ?? 'Habits'} isScrollable={false}>
+            {isPhone && !isOpen ? rail : detail(selected)}
+          </LayoutContent>
+        }
+      />
+      <Dialog isOpen={isAdding} onOpenChange={setIsAdding} width={440} purpose="form">
+        <DialogHeader title="New habit" onOpenChange={setIsAdding} />
+        <form
+          onSubmit={event => {
+            event.preventDefault();
+            if (draft.name.trim()) addHabit();
+          }}
+          {...stylex.props(s.form)}>
+          <TextInput
+            label="What will you do?"
+            placeholder="Stretch for five minutes"
+            size="lg"
+            hasAutoFocus
+            value={draft.name}
+            onChange={name => setDraft(old => ({...old, name}))}
+          />
+          <TextInput
+            label="When?"
+            isOptional
+            placeholder="After I brush my teeth"
+            size="lg"
+            value={draft.cue}
+            onChange={cue => setDraft(old => ({...old, cue}))}
+          />
+          <div>
+            <span {...stylex.props(s.label)}>How often?</span>
+            <SegmentedControl
+              label="How often?"
+              layout="fill"
+              value={draft.target}
+              onChange={target => setDraft(old => ({...old, target}))}>
+              <SegmentedControlItem value="7" label="Every day" />
+              <SegmentedControlItem value="5" label="5 a week" />
+              <SegmentedControlItem value="3" label="3 a week" />
+              <SegmentedControlItem value="1" label="Weekly" />
+            </SegmentedControl>
           </div>
-          <VStack gap={5}>
-            {cardRow}
-            {archivedSection}
-            <Divider />
-            {heatmapSection}
-            {isNarrow ? (
-              <>
-                <Divider />
-                {rail}
-              </>
-            ) : null}
-          </VStack>
-        </LayoutContent>
-      }
-    />
+          <div>
+            <span {...stylex.props(s.label)}>Color</span>
+            <div role="radiogroup" aria-label="Color" {...stylex.props(s.swatches)}>
+              {TONES.map(tone => (
+                <button
+                  key={tone}
+                  type="button"
+                  role="radio"
+                  aria-checked={draft.tone === tone}
+                  aria-label={TONE_NAMES[tone]}
+                  onClick={() => setDraft(old => ({...old, tone}))}
+                  style={toneVars(tone)}
+                  {...stylex.props(s.swatch)}>
+                  {draft.tone === tone && <Icon icon={CheckIcon} size="sm" color="inherit" strokeWidth={3} />}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div {...stylex.props(s.formFoot)}>
+            <Button label="Cancel" variant="ghost" onClick={() => setIsAdding(false)} />
+            <Button label="Add habit" type="submit" variant="primary" isDisabled={!draft.name.trim()} />
+          </div>
+        </form>
+      </Dialog>
+    </div>
   );
 }

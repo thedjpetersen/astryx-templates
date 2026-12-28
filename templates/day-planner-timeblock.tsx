@@ -3,1743 +3,1435 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one fixed planning day — Thursday,
- *   June 18, 2026, with a fixed "now" of 1:15 PM for the now-line; four life
- *   areas mapped to categorical color tokens; sixteen tasks with fixed
- *   effort estimates in 15-minute increments — six pre-placed on the
- *   timeline as time blocks, two of them seeded done, one pair seeded into a
- *   deliberate 3:15–3:30 PM overlap conflict — and the other ten waiting in
- *   a ranked backlog rail; no clocks, randomness, or network assets)
- * @output Time-block DAY PLANNER surface: a header (Day planner Heading +
- *   fixed date, an SVG completion ring advancing as blocks are checked off,
- *   and a planned-hours readout), a left backlog rail of tasks with effort
- *   estimate Tokens and schedule actions, a center single-day vertical
- *   timeline (6 AM – 10 PM, 56px/hour) of area-colored blocks crossed by a
- *   red now-line — blocks carry a done CheckboxInput that strikes the title
- *   and advances the ring, a MoreMenu with 15-minute move/resize nudges and
- *   send-to-backlog, and an Overlap Badge when two blocks collide — and a
- *   right daily-shutdown panel with derived stats (planned vs open hours
- *   split bar, focus time by life area as CSS bars, conflict list with
- *   one-click nudge fixes) plus a three-line journal TextArea with a
- *   Saved/Unsaved indicator. Scheduling a backlog task (drag on fine
- *   pointers, or its ~40px schedule button anywhere) converts it into a
- *   block sized by its estimate at the next free 15-minute slot after the
- *   fixture now; dragging a block back onto the rail (or "Send to backlog")
- *   un-schedules it with an undo Toast. Every mutation recomputes the
- *   planned/open split, per-area focus bars, conflict set, and completion
- *   ring in one pass
- * @position Page template; emitted by `astryx template day-planner-timeblock`
+ * Time-Block Day Planner — one editable day. Tasks wait in a backlog, land on
+ * a drawn timeline, and run against a focus timer. An energy curve beside the
+ * hours decides where demanding work should go.
  *
- * Frame: Layout height="fill". LayoutHeader carries the planner chrome
- * (title + fixed date, completion ring, planned-hours readout, and — on
- * phones — the three-way pane switcher). The `start` slot docks a 280px
- * backlog LayoutPanel (rail header pinned, task list scrolls, and the whole
- * rail is a drop target that un-schedules blocks). LayoutContent (padding 0)
- * scrolls the hour-ruled timeline; the `end` slot docks a 320px daily
- * shutdown LayoutPanel. Choose this over the week agenda when the surface
- * is one editable day of movable, resizable, checkable time blocks fed by a
- * task backlog rather than a read-mostly multi-day calendar.
+ * Frame: LayoutHeader (mark, date, progress, plan and wrap-up actions) |
+ * LayoutPanel start 324: backlog | LayoutContent: 7 AM to 9 PM timeline with
+ * the energy curve in its gutter | LayoutPanel end 328: the selected block,
+ * its focus timer, energy check-in, and how the day divides.
  *
  * Interaction contract:
- * - Task→placement assignment lives in useState: a task is either in the
- *   backlog rail or placed on the timeline with a start and duration, so
- *   scheduling, moving, resizing, and un-scheduling all re-render the rail,
- *   the timeline, and every derived stat together.
- * - Menu path (always available, keyboard + touch accessible): each block's
- *   MoreMenu moves it 15 minutes earlier/later, extends/shortens it by 15
- *   minutes (snapped and clamped to the 6 AM – 10 PM window, 15-minute
- *   minimum), resolves an overlap by nudging to the suggested slot, and
- *   sends it back to the backlog. Backlog rows carry a schedule IconButton.
- * - Pointer path: native HTML5 drag-and-drop on hover-capable fine pointers
- *   only — backlog tasks drag onto the timeline (drop y snaps to the
- *   nearest 15 minutes), blocks drag to a new start time, and blocks drag
- *   onto the backlog rail to un-schedule.
- * - The seeded 3:15 PM errand overlaps the 2:00–3:30 deep-work block: both
- *   blocks wear an Overlap Badge, and the one-click nudge (in the shutdown
- *   panel's conflict list and the block's MoreMenu) moves the later block
- *   to start exactly when the earlier one ends.
- * - Checking a block's CheckboxInput strikes its title, dims it, and
- *   advances the header completion ring; un-scheduling a done block also
- *   clears its done state.
- * - Un-scheduling is the only remove-shaped action and it is undoable: the
- *   Toast's Undo button restores the exact placement and done state.
- * - Journal text persists in page state (so it survives pane switches on
- *   phones); the Save button flips the Unsaved Badge to Saved, and any
- *   further edit flips it back.
- * - Every mutation is announced through a visually-hidden aria-live region
- *   ("Scheduled Write weekly review at 1:30 PM — 7 hr 30 min planned", …).
+ * - Mouse: drag a task onto the day, drag a block to move it, pull its lower
+ *   edge to resize it, drop it on the backlog to take it off the day. All of
+ *   it snaps to 15 minutes.
+ * - Keyboard: arrows move a focused block, Shift+arrows resize it, Delete
+ *   sends it back. Touch: the same moves are steppers in the block panel.
+ * - Changing the energy level reshapes the rest of the curve and changes the
+ *   slot that Add picks for demanding tasks.
  *
  * Responsive contract:
- * - >1024px: header | backlog rail 280 (docked, list scrolls) | timeline
- *   (56px gutter + one flexible day column, scrolls internally) | shutdown
- *   panel 320 (docked, scrolls vertically).
- * - 641–1024px: the shutdown panel undocks and renders as a Card stacked
- *   under the timeline inside the content scroller, so stats and journal
- *   stay reachable without squeezing the timeline into a sliver; the
- *   backlog rail stays docked.
- * - <=640px (usable at 375px): single-pane fallback — both panels undock
- *   and a three-way ToggleButton switcher (Backlog / Plan / Shutdown) in
- *   the header swaps the content region between the backlog list, the
- *   timeline, and the shutdown panel, so whichever surface is showing
- *   always fills the width. Switcher buttons, schedule actions, and block
- *   menus upsize to ~40px tap targets.
- * - Drag-and-drop is enabled only for fine pointers with hover
- *   ("(hover: hover) and (pointer: fine)") so draggable rows never fight
- *   touch scrolling; touch users schedule via each row's schedule button
- *   and move/resize/un-schedule via each block's MoreMenu, which upsizes
- *   from "sm" to "lg" when drag is unavailable. No interaction is
- *   hover-only.
- * - The timeline is a single flexible column (gutter + minmax(0, 1fr)) and
- *   block text clips with ellipsis, so 375px viewports never scroll
- *   sideways; header rows are wrap="wrap" so the ring and readout drop
- *   below the title instead of clipping.
+ * - >=1180px: backlog, day, and block panel together.
+ * - 760 to 1179px: the block panel opens as a Drawer from the end.
+ * - <760px: Day and Tasks switch in place, and the block panel is a sheet.
  *
- * Container policy (day-planner archetype): the page chrome is frame-first
- * rows and panels; the timeline is a bespoke CSS grid with absolutely
- * positioned block divs because no core component models an hour ruler
- * with movable blocks; blocks host real controls (CheckboxInput, MoreMenu)
- * so they are divs, never buttons-with-buttons. Cards are reserved for the
- * undocked shutdown summary on medium viewports. Fixtures are fixed
- * minutes-past-midnight — no Date construction at all; the now-line sits
- * at the fixed fixture minute.
+ * Container policy: panels and rows. Only blocks on the day are filled shapes.
+ *
+ * Fixture policy: Thursday, June 18, 2026, fixed at 1:15 PM. The focus timer
+ * counts from a fixed value. No clock reads or randomness.
  */
 
 import {
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
-  type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {TextArea} from '@astryxdesign/core/TextArea';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
-  CalendarClockIcon,
-  ListTodoIcon,
-  MoonStarIcon,
-  NotebookPenIcon,
+  CalendarPlusIcon,
+  CheckIcon,
+  MinusIcon,
+  MoonIcon,
+  PauseIcon,
+  PlayIcon,
   PlusIcon,
-  SaveIcon,
-  TriangleAlertIcon,
-  Undo2Icon,
+  SlidersHorizontalIcon,
   WandSparklesIcon,
 } from 'lucide-react';
 
-// ============= GRID CONSTANTS =============
+// ============= TIME =============
 
-/** Width of the hour-label gutter on the left of the timeline. */
-const GUTTER_WIDTH = 56;
-/** Vertical pixels per hour; a 15-minute block is 14px tall. */
-const HOUR_HEIGHT = 56;
-/** The visible day window: 6:00 AM … 10:00 PM. */
-const DAY_START_MIN = 6 * 60;
-const DAY_END_MIN = 22 * 60;
-/** Total plannable minutes in the window (16 hours). */
-const WINDOW_MIN = DAY_END_MIN - DAY_START_MIN;
-const GRID_HEIGHT = (WINDOW_MIN / 60) * HOUR_HEIGHT;
-/** All moves, resizes, and drops snap to this increment. */
-const SNAP_MIN = 15;
-/** Shortest allowed block after shrinking. */
-const MIN_BLOCK_MIN = 15;
+const at = (hour: number, minute = 0) => hour * 60 + minute;
+const DAY_START = at(7);
+const DAY_END = at(21);
+const NOW = at(13, 15);
+const SNAP = 15;
+const MIN_LENGTH = 30;
+const HOURS = Array.from({length: 15}, (_, index) => 7 + index);
 
-// Fixed fixture "now": 1:15 PM — the now-line position and the earliest
-// point the scheduler searches for a free slot. Never a clock read.
-const NOW_MIN = 13 * 60 + 15;
-
-const PLAN_DATE_LABEL = 'Thursday, June 18, 2026';
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  fill: {height: '100%', minHeight: 0},
-  // The timeline: gutter column of hour labels + one flexible day column.
-  timeline: {
-    display: 'grid',
-    gridTemplateColumns: `${GUTTER_WIDTH}px minmax(0, 1fr)`,
-    padding: 'var(--spacing-4) var(--spacing-4) var(--spacing-6) 0',
-  },
-  hourGutter: {
-    position: 'relative',
-    height: GRID_HEIGHT,
-  },
-  hourLabel: {
-    position: 'absolute',
-    right: 8,
-    transform: 'translateY(-50%)',
-    fontSize: 11,
-    lineHeight: '14px',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // Hour rules are painted with a repeating gradient so no extra DOM rows
-  // are needed; quarter-hour snapping is invisible chrome, not lines.
-  dayColumn: {
-    position: 'relative',
-    height: GRID_HEIGHT,
-    minWidth: 0,
-    borderLeft: '1px solid var(--color-border)',
-    borderTop: '1px solid var(--color-border)',
-    backgroundImage:
-      'repeating-linear-gradient(to bottom, var(--color-border) 0, ' +
-      `var(--color-border) 1px, transparent 1px, transparent ${HOUR_HEIGHT}px)`,
-  },
-  dayColumnDropTarget: {
-    outline: '2px solid var(--color-accent)',
-    outlineOffset: '-2px',
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  // Positioned block shells: muted surface with a thick area-colored spine;
-  // real controls (checkbox, menu) live inside, so the shell is a div.
-  block: {
-    position: 'absolute',
-    left: 6,
-    right: 6,
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-1)',
-    boxSizing: 'border-box',
-    overflow: 'hidden',
-    borderRadius: 6,
-    borderLeft: '4px solid transparent',
-    // --color-background-muted is translucent, so overlapping blocks would
-    // ghost each other's borders through the block on top (the seeded
-    // conflict's orange rule read as a strikethrough across the later
-    // block's title). Layer it over the opaque body surface instead so a
-    // block fully occludes whatever it overlaps.
-    backgroundColor: 'var(--color-background-body)',
-    backgroundImage:
-      'linear-gradient(var(--color-background-muted), ' +
-      'var(--color-background-muted))',
-    boxShadow: 'inset 0 0 0 1px var(--color-border)',
-    padding: '2px 4px 2px 6px',
-  },
-  // Dim done blocks, but not so far that the struck title drops below
-  // readable contrast on the near-black dark-mode block surface.
-  blockDone: {
-    opacity: 0.72,
-  },
-  blockConflict: {
-    boxShadow:
-      'inset 0 0 0 2px var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-  blockDragging: {
-    opacity: 0.5,
-  },
-  blockBody: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0,
-  },
-  blockTitle: {
-    display: 'block',
-    fontSize: 12,
-    lineHeight: '16px',
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  blockTitleDone: {
-    textDecoration: 'line-through',
-  },
-  blockTime: {
-    display: 'block',
-    fontSize: 11,
-    lineHeight: '14px',
-    color: 'var(--color-text-secondary)',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  // Fixed-fixture now-line: a red rule across the day column with a time
-  // chip pinned into the gutter.
-  nowRule: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor:
-      'var(--color-data-categorical-red, light-dark(#E5484D, #FF6369))',
-    opacity: 0.9,
-    pointerEvents: 'none',
-    zIndex: 3,
-  },
-  nowDot: {
-    position: 'absolute',
-    left: -4,
-    top: -3,
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor:
-      'var(--color-data-categorical-red, light-dark(#E5484D, #FF6369))',
-  },
-  // Backlog rail: pinned header, independently scrolling task list; the
-  // whole pane doubles as the un-schedule drop target.
-  backlogPane: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  backlogPaneDropTarget: {
-    outline: '2px solid var(--color-accent)',
-    outlineOffset: '-2px',
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  backlogHeader: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)',
-    borderBottom: '1px solid var(--color-divider)',
-  },
-  backlogList: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  backlogRow: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: '1px solid var(--color-divider)',
-  },
-  backlogEmpty: {
-    padding: 'var(--spacing-6) var(--spacing-3)',
-  },
-  // Area swatch dots in backlog rows and the focus-by-area stat rows.
-  areaDot: {
-    display: 'inline-block',
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // Shutdown panel stats: a two-segment planned/open split bar and
-  // per-area focus bars — plain CSS divs, no charting machinery.
-  splitBar: {
-    display: 'flex',
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  splitBarPlanned: {
-    backgroundColor: 'var(--color-accent)',
-  },
-  areaBarTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  areaBarFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // 641–1024px: the shutdown panel undocks into this stacked section
-  // under the timeline.
-  undockedShutdown: {
-    padding: '0 var(--spacing-4) var(--spacing-6)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
+function clock(time: number, hasPeriod = true): string {
+  const hour = Math.floor(time / 60);
+  const text = `${((hour + 11) % 12) + 1}:${String(time % 60).padStart(2, '0')}`;
+  return hasPeriod ? `${text} ${hour < 12 ? 'AM' : 'PM'}` : text;
+}
+function span(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} hr` : `${hours} hr ${rest} min`;
+}
+const countdown = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const snap = (minutes: number) => Math.round(minutes / SNAP) * SNAP;
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 // ============= DATA =============
 
-type AreaId = 'deep-work' | 'health' | 'errands' | 'personal';
-type TokenColor = 'blue' | 'green' | 'orange' | 'purple';
-
-interface LifeArea {
-  id: AreaId;
-  label: string;
-  /** Block spine / swatch / focus-bar color — categorical token. */
-  color: string;
-  /** Matching Token color for rail rows. */
-  token: TokenColor;
+type AreaId = 'work' | 'writing' | 'health' | 'home';
+const AREAS: Record<AreaId, {name: string; vars: CSSProperties}> = {
+  work: {name: 'Work', vars: tone('work')},
+  writing: {name: 'Writing', vars: tone('writing')},
+  health: {name: 'Health', vars: tone('health')},
+  home: {name: 'Home', vars: tone('home')},
+};
+const AREA_IDS: AreaId[] = ['work', 'writing', 'health', 'home'];
+function tone(id: string): CSSProperties {
+  return {
+    '--tone': `var(--dp-${id})`,
+    '--wash': `var(--dp-${id}-wash)`,
+    '--ink': `var(--dp-${id}-ink)`,
+  } as CSSProperties;
 }
 
-const AREAS: readonly LifeArea[] = [
-  {
-    id: 'deep-work',
-    label: 'Deep work',
-    color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #409CFF))',
-    token: 'blue',
-  },
-  {
-    id: 'health',
-    label: 'Health',
-    color: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-    token: 'green',
-  },
-  {
-    id: 'errands',
-    label: 'Errands',
-    color:
-      'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    token: 'orange',
-  },
-  {
-    id: 'personal',
-    label: 'Personal',
-    color:
-      'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    token: 'purple',
-  },
-];
-
-const AREA_BY_ID = new Map(AREAS.map(area => [area.id, area]));
-
-interface PlannerTask {
+interface Task {
   id: string;
   title: string;
-  areaId: AreaId;
-  /** Effort estimate in minutes; always a multiple of 15. */
-  estimateMin: number;
+  area: AreaId;
+  minutes: number;
+  /** Demanding work goes where energy is highest. */
+  isDeep?: boolean;
+  /** Calendar events stay where they are. */
+  isEvent?: boolean;
 }
-
 interface Placement {
-  startMin: number;
-  durationMin: number;
+  start: number;
+  length: number;
 }
 
-// Sixteen tasks: the first six are seeded onto the timeline (see
-// INITIAL_PLACEMENTS), the other ten wait in the backlog rail in this
-// order. Estimates are the block duration when a task is scheduled.
-const TASKS: readonly PlannerTask[] = [
-  // ---- seeded onto the timeline ----
-  {
-    id: 't-proposal',
-    title: 'Deep work — Q3 proposal draft',
-    areaId: 'deep-work',
-    estimateMin: 120,
-  },
-  {
-    id: 't-admin',
-    title: 'Admin sweep — email + calendar',
-    areaId: 'errands',
-    estimateMin: 45,
-  },
-  {
-    id: 't-gym',
-    title: 'Gym — pull day',
-    areaId: 'health',
-    estimateMin: 60,
-  },
-  {
-    id: 't-review',
-    title: 'Deep work — review backlog',
-    areaId: 'deep-work',
-    estimateMin: 90,
-  },
-  {
-    id: 't-errands',
-    title: 'Pharmacy + grocery run',
-    areaId: 'errands',
-    estimateMin: 45,
-  },
-  {
-    id: 't-dinner',
-    title: 'Dinner with Sam',
-    areaId: 'personal',
-    estimateMin: 60,
-  },
-  // ---- backlog rail (10 tasks) ----
-  {
-    id: 't-weekly',
-    title: 'Write weekly review',
-    areaId: 'deep-work',
-    estimateMin: 30,
-  },
-  {
-    id: 't-slides',
-    title: 'Prep slides for Friday demo',
-    areaId: 'deep-work',
-    estimateMin: 60,
-  },
-  {
-    id: 't-dentist',
-    title: 'Call the dentist',
-    areaId: 'errands',
-    estimateMin: 15,
-  },
-  {
-    id: 't-meal',
-    title: 'Meal prep for the week',
-    areaId: 'health',
-    estimateMin: 45,
-  },
-  {
-    id: 't-prs',
-    title: 'Review open pull requests',
-    areaId: 'deep-work',
-    estimateMin: 45,
-  },
-  {
-    id: 't-taxes',
-    title: 'Pay quarterly estimated taxes',
-    areaId: 'errands',
-    estimateMin: 30,
-  },
-  {
-    id: 't-stretch',
-    title: 'Stretch + mobility routine',
-    areaId: 'health',
-    estimateMin: 15,
-  },
-  {
-    id: 't-paper',
-    title: 'Read distributed-systems paper',
-    areaId: 'deep-work',
-    estimateMin: 90,
-  },
-  {
-    id: 't-trip',
-    title: 'Plan the weekend trip',
-    areaId: 'personal',
-    estimateMin: 30,
-  },
-  {
-    id: 't-inbox',
-    title: 'Inbox zero pass',
-    areaId: 'errands',
-    estimateMin: 45,
-  },
+const TASKS: Task[] = [
+  {id: 'run', title: 'Easy run by the river', area: 'health', minutes: 45},
+  {id: 'survey', title: 'Read the customer survey', area: 'work', minutes: 75, isDeep: true},
+  {id: 'standup', title: 'Team check-in', area: 'work', minutes: 30, isEvent: true},
+  {id: 'replies', title: 'Answer Marcus and Lena', area: 'work', minutes: 30},
+  {id: 'review', title: 'Design review', area: 'work', minutes: 60, isEvent: true},
+  {id: 'lunch', title: 'Lunch with Ines', area: 'home', minutes: 60, isEvent: true},
+  {id: 'draft', title: 'Draft the launch post', area: 'writing', minutes: 90, isDeep: true},
+  {id: 'prototype', title: 'Priya’s demo', area: 'work', minutes: 60},
+  {id: 'landlord', title: 'Call landlord', area: 'home', minutes: 30},
+  {id: 'theo', title: 'Pick up Theo', area: 'home', minutes: 30, isEvent: true},
+  {id: 'dinner', title: 'Cook dinner', area: 'home', minutes: 60},
+  {id: 'offsite', title: 'Outline the team offsite', area: 'work', minutes: 60, isDeep: true},
+  {id: 'podcast', title: 'Edit the podcast script', area: 'writing', minutes: 45, isDeep: true},
+  {id: 'denver', title: 'Book flights to Denver', area: 'home', minutes: 30},
+  {id: 'expenses', title: 'File May expenses', area: 'work', minutes: 30},
+  {id: 'gift', title: 'Order a gift for Mom', area: 'home', minutes: 30},
+  {id: 'chapter', title: 'Read chapter four', area: 'writing', minutes: 45},
+  {id: 'stretch', title: 'Stretch and foam roll', area: 'health', minutes: 30},
 ];
-
-const TASK_BY_ID = new Map(TASKS.map(task => [task.id, task]));
-
-// Six pre-placed blocks. t-errands starts at 3:15 PM while t-review runs
-// until 3:30 PM — the seeded overlap conflict the nudge action resolves.
-const INITIAL_PLACEMENTS: Readonly<Record<string, Placement>> = {
-  't-proposal': {startMin: 7 * 60, durationMin: 120}, // 7:00 – 9:00 AM
-  't-admin': {startMin: 9 * 60, durationMin: 45}, // 9:00 – 9:45 AM
-  't-gym': {startMin: 12 * 60, durationMin: 60}, // 12:00 – 1:00 PM
-  't-review': {startMin: 14 * 60, durationMin: 90}, // 2:00 – 3:30 PM
-  't-errands': {startMin: 15 * 60 + 15, durationMin: 45}, // 3:15 – 4:00 PM ⚠
-  't-dinner': {startMin: 18 * 60 + 30, durationMin: 60}, // 6:30 – 7:30 PM
+const PLACES: Record<string, Placement> = {
+  run: {start: at(7), length: 45},
+  survey: {start: at(8, 15), length: 75},
+  standup: {start: at(9, 30), length: 30},
+  replies: {start: at(10, 15), length: 30},
+  review: {start: at(11), length: 60},
+  lunch: {start: at(12), length: 60},
+  draft: {start: at(13), length: 90},
+  prototype: {start: at(14, 45), length: 60},
+  landlord: {start: at(15, 15), length: 30},
+  theo: {start: at(17, 30), length: 30},
+  dinner: {start: at(18, 30), length: 60},
 };
+const DONE = ['run', 'survey', 'standup', 'replies', 'review', 'lunch'];
 
-/** The morning blocks are already done when the day loads. */
-const INITIAL_DONE: readonly string[] = ['t-proposal', 't-admin'];
+// ============= ENERGY =============
 
-// ============= TIME HELPERS =============
-// Pure minute math over the fixed fixtures — no Date anywhere.
+type Energy = 'low' | 'steady' | 'high';
+const ENERGY_LIFT: Record<Energy, number> = {low: 0.62, steady: 1, high: 1.28};
+const ENERGY_BY_HOUR = [0.34, 0.6, 0.88, 0.96, 0.86, 0.66, 0.44, 0.4, 0.58, 0.72, 0.66, 0.48, 0.36, 0.26, 0.2];
 
-/** "795" → "1:15 PM"; drops ":00" so hour lines read "1 PM". */
-function formatMin(min: number): string {
-  const hour24 = Math.floor(min / 60);
-  const minute = min % 60;
-  const period = hour24 >= 12 ? 'PM' : 'AM';
-  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return minute === 0
-    ? `${hour12} ${period}`
-    : `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
+function energyAt(time: number, energy: Energy): number {
+  const place = (time - DAY_START) / 60;
+  const index = clamp(Math.floor(place), 0, ENERGY_BY_HOUR.length - 1);
+  const next = Math.min(index + 1, ENERGY_BY_HOUR.length - 1);
+  const part = place - index;
+  const ease = part * part * (3 - 2 * part);
+  const base = ENERGY_BY_HOUR[index] + (ENERGY_BY_HOUR[next] - ENERGY_BY_HOUR[index]) * ease;
+  const lift = 1 + (ENERGY_LIFT[energy] - 1) * clamp((time - NOW) / 60, 0, 1);
+  return clamp(base * lift, 0, 1);
 }
 
-function formatRange(startMin: number, durationMin: number): string {
-  return `${formatMin(startMin)} – ${formatMin(startMin + durationMin)}`;
-}
-
-function formatDuration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) {
-    return `${rest} min`;
-  }
-  if (rest === 0) {
-    return hours === 1 ? '1 hr' : `${hours} hr`;
-  }
-  return `${hours} hr ${rest} min`;
-}
-
-function snapMin(min: number): number {
-  return Math.round(min / SNAP_MIN) * SNAP_MIN;
-}
-
-function clampStart(startMin: number, durationMin: number): number {
-  return Math.min(
-    Math.max(startMin, DAY_START_MIN),
-    DAY_END_MIN - durationMin,
-  );
-}
-
-const HOUR_MARKS: readonly number[] = (() => {
-  const marks: number[] = [];
-  for (let min = DAY_START_MIN; min <= DAY_END_MIN; min += 60) {
-    marks.push(min);
-  }
-  return marks;
-})();
-
-// ============= DERIVED HELPERS =============
-
-interface ScheduledBlock {
-  task: PlannerTask;
-  placement: Placement;
-}
-
-interface Conflict {
-  /** The later-starting block that should move. */
-  taskId: string;
-  /** The block it collides with. */
-  withTaskId: string;
-  /** One-click nudge target: the earlier block's end, clamped to fit. */
-  suggestedStart: number;
-}
-
-/**
- * Walks blocks in start order and flags any block that begins before the
- * previous block ends. The suggestion moves the later block to start
- * exactly when the earlier one ends (clamped so it still fits the day).
- */
-function findConflicts(blocks: readonly ScheduledBlock[]): Conflict[] {
-  const sorted = [...blocks].sort(
-    (a, b) => a.placement.startMin - b.placement.startMin,
-  );
-  const conflicts: Conflict[] = [];
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1];
-    const cur = sorted[i];
-    const prevEnd = prev.placement.startMin + prev.placement.durationMin;
-    if (cur.placement.startMin < prevEnd) {
-      conflicts.push({
-        taskId: cur.task.id,
-        withTaskId: prev.task.id,
-        suggestedStart: clampStart(prevEnd, cur.placement.durationMin),
-      });
+/** Demanding work takes the best energy left today; the rest takes the first gap. */
+function bestStart(task: Task, places: Record<string, Placement>, energy: Energy): number | null {
+  const taken = Object.values(places);
+  let best: number | null = null;
+  let bestLevel = -1;
+  for (let start = NOW; start + task.minutes <= DAY_END; start += SNAP) {
+    const end = start + task.minutes;
+    if (taken.some(item => start < item.start + item.length && item.start < end)) continue;
+    if (!task.isDeep) return start;
+    const level = (energyAt(start, energy) + energyAt(start + task.minutes / 2, energy) + energyAt(end, energy)) / 3;
+    if (level > bestLevel + 0.005) {
+      best = start;
+      bestLevel = level;
     }
   }
-  return conflicts;
+  return best;
 }
 
-/**
- * Finds the first free SNAP_MIN-aligned slot that fits `durationMin`
- * without overlapping any placed block — searching forward from the
- * fixture "now" first (planning the rest of today), then from 6 AM.
- */
-function findFreeSlot(
-  placements: Readonly<Record<string, Placement>>,
-  durationMin: number,
-): number | null {
-  const placed = Object.values(placements).sort(
-    (a, b) => a.startMin - b.startMin,
-  );
-  const fits = (start: number) =>
-    start >= DAY_START_MIN &&
-    start + durationMin <= DAY_END_MIN &&
-    placed.every(
-      p =>
-        start + durationMin <= p.startMin ||
-        start >= p.startMin + p.durationMin,
-    );
-  const fromNow = Math.ceil(NOW_MIN / SNAP_MIN) * SNAP_MIN;
-  for (let start = fromNow; start + durationMin <= DAY_END_MIN; start += SNAP_MIN) {
-    if (fits(start)) {
-      return start;
+interface Block extends Placement {
+  task: Task;
+  col: number;
+  cols: number;
+}
+/** Overlapping blocks share the width instead of hiding each other. */
+function arrange(tasks: Task[], places: Record<string, Placement>): Block[] {
+  const blocks: Block[] = tasks
+    .filter(task => places[task.id])
+    .map(task => ({task, ...places[task.id], col: 0, cols: 1}))
+    .sort((a, b) => a.start - b.start || b.length - a.length);
+  let group: Block[] = [];
+  let ends: number[] = [];
+  let groupEnd = -1;
+  const close = () => group.forEach(block => (block.cols = ends.length));
+  for (const block of blocks) {
+    if (block.start >= groupEnd) {
+      close();
+      group = [];
+      ends = [];
     }
+    let col = ends.findIndex(end => end <= block.start);
+    if (col === -1) col = ends.length;
+    block.col = col;
+    ends[col] = block.start + block.length;
+    group.push(block);
+    groupEnd = Math.max(groupEnd, block.start + block.length);
   }
-  for (let start = DAY_START_MIN; start < fromNow; start += SNAP_MIN) {
-    if (fits(start)) {
-      return start;
-    }
-  }
-  return null;
+  close();
+  return blocks;
 }
 
-// ============= COMPLETION RING =============
+/** "Call Sam 45m" becomes a 45-minute task called "Call Sam". */
+function readTask(text: string): {title: string; minutes: number} {
+  const match = text.trim().match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s*(m|min|h|hr)$/i);
+  if (!match) return {title: text.trim(), minutes: 30};
+  const amount = Number(match[2]) * (match[3].toLowerCase().startsWith('h') ? 60 : 1);
+  return {title: match[1], minutes: clamp(snap(amount), MIN_LENGTH, 240)};
+}
 
-/**
- * SVG completion ring in the header: fills as scheduled blocks are checked
- * off, with the fraction restated as text so the state is never
- * color-only.
- */
-function CompletionRing({done, total}: {done: number; total: number}) {
-  const radius = 14;
-  const circumference = 2 * Math.PI * radius;
-  const fraction = total === 0 ? 0 : done / total;
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FINE = '@media (pointer: fine)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#A8285F, #FF9CC2)',
+  '--color-text-accent': 'light-dark(#A8285F, #FF9CC2)',
+  '--color-icon-accent': 'light-dark(#A8285F, #FF9CC2)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3B0A20)',
+  '--color-accent-muted': 'light-dark(rgba(168, 40, 95, 0.09), rgba(255, 156, 194, 0.14))',
+  '--color-background-body': 'light-dark(#F7F6F8, #131216)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A191E)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A191E)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #232228)',
+  '--color-text-secondary': 'light-dark(#625E6A, #ADA9B6)',
+  '--color-border': 'light-dark(#E8E5EB, #302E36)',
+  '--color-border-emphasized': 'light-dark(#CFCAD5, #4B4854)',
+  '--color-neutral': 'light-dark(rgba(60, 50, 80, 0.07), rgba(240, 235, 255, 0.1))',
+  '--color-overlay-hover': 'light-dark(rgba(60, 50, 80, 0.05), rgba(255, 255, 255, 0.05))',
+  '--dp-now': 'light-dark(#D3245F, #FF7FAE)',
+  '--dp-work': 'light-dark(#3D63C9, #8FB0FF)',
+  '--dp-work-wash': 'light-dark(#E2E9FB, #232D49)',
+  '--dp-work-ink': 'light-dark(#22397C, #D3DFFF)',
+  '--dp-writing': 'light-dark(#B85A1E, #FFB27D)',
+  '--dp-writing-wash': 'light-dark(#FCE8DA, #41291B)',
+  '--dp-writing-ink': 'light-dark(#6D310B, #FFDCC4)',
+  '--dp-health': 'light-dark(#1E7F5C, #7FD9B4)',
+  '--dp-health-wash': 'light-dark(#DBF2E8, #17352A)',
+  '--dp-health-ink': 'light-dark(#0E4A34, #C5F2DF)',
+  '--dp-home': 'light-dark(#8D7410, #E3CB65)',
+  '--dp-home-wash': 'light-dark(#F7F0CF, #383112)',
+  '--dp-home-ink': 'light-dark(#534306, #F5E8AE)',
+  '--dp-curve-from': 'light-dark(#F7C4D8, #7A3452)',
+  '--dp-curve-to': 'light-dark(#EE86AE, #C95A88)',
+} as CSSProperties;
+
+const pulse = stylex.keyframes({
+  '0%': {opacity: 0, transform: 'translateY(6px)'},
+  '100%': {opacity: 1, transform: 'translateY(0)'},
+});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  dragging: {cursor: 'grabbing', userSelect: 'none'},
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 36},
+  mark: {width: 34, height: 34, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  // ---- backlog ----
+  rail: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, boxSizing: 'border-box'},
+  railDrop: {boxShadow: 'inset 0 0 0 2px var(--color-accent)', backgroundColor: 'var(--color-accent-muted)'},
+  railTop: {display: 'flex', flexDirection: 'column', gap: 12, paddingInline: 20, paddingBlockStart: 20, paddingBlockEnd: 12},
+  railHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8},
+  chips: {display: 'flex', flexWrap: 'wrap', gap: {default: 3, [PHONE]: 8}},
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: {default: 28, [PHONE]: 36},
+    paddingInline: {default: 6, [PHONE]: 12},
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  chipOn: {backgroundColor: 'var(--wash)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--tone)'},
+  dot: {width: 8, height: 8, borderRadius: 3, flexShrink: 0, backgroundColor: 'var(--tone)'},
+  list: {flexGrow: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin', paddingInline: 12, paddingBlockEnd: 20},
+  task: {
+    display: 'grid',
+    gridTemplateColumns: '4px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 54,
+    paddingInlineStart: 8,
+    paddingInlineEnd: 4,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    cursor: {default: 'default', [FINE]: 'grab'},
+  },
+  taskLifted: {opacity: 0.35},
+  spine: {width: 4, height: 32, borderRadius: 2, backgroundColor: 'var(--tone)'},
+  taskTitle: {display: 'block', fontSize: 14, lineHeight: '19px', fontWeight: 550, overflowWrap: 'anywhere'},
+
+  // ---- timeline ----
+  main: {position: 'relative', height: '100%', backgroundColor: 'var(--color-background-surface)'},
+  scroll: {height: '100%', overflowY: 'auto', overflowX: 'hidden', scrollbarWidth: 'thin'},
+  day: {
+    display: 'grid',
+    gridTemplateColumns: {default: '58px 50px minmax(0, 1fr)', [PHONE]: '48px 24px minmax(0, 1fr)'},
+    paddingInlineStart: {default: 20, [PHONE]: 12},
+    paddingInlineEnd: {default: 28, [PHONE]: 12},
+    paddingBlockStart: 38,
+    paddingBlockEnd: 28,
+    maxWidth: 900,
+    marginInline: 'auto',
+  },
+  gutter: {position: 'relative'},
+  hour: {
+    position: 'absolute',
+    insetInlineEnd: 12,
+    transform: 'translateY(-50%)',
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  curve: {display: 'block', overflow: 'visible'},
+  curveName: {
+    position: 'absolute',
+    insetBlockStart: -28,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+  },
+  lane: {position: 'relative'},
+  rule: {position: 'absolute', insetInline: 0, height: 1, backgroundColor: 'var(--color-border)'},
+  past: {position: 'absolute', insetInline: 0, insetBlockStart: 0, backgroundColor: 'var(--color-overlay-hover)', opacity: 0.55},
+  block: {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr)',
+    columnGap: 9,
+    alignItems: 'start',
+    paddingInlineStart: 10,
+    paddingInlineEnd: 10,
+    paddingBlock: 7,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: 'var(--wash)',
+    color: 'var(--ink)',
+    cursor: {default: 'pointer', [FINE]: 'grab'},
+    transitionProperty: 'box-shadow, opacity',
+    transitionDuration: '140ms',
+  },
+  blockTiny: {paddingBlock: 3, alignItems: 'center'},
+  blockShort: {paddingBlock: 2},
+  blockEvent: {
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)',
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
+  },
+  blockOn: {boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--tone)', zIndex: 2},
+  blockDone: {opacity: 0.76},
+  blockGhost: {opacity: 0.35},
+  blockTarget: {boxShadow: 'var(--shadow-high)', zIndex: 4, cursor: 'grabbing', pointerEvents: 'none'},
+  progress: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockStart: 0,
+    backgroundColor: 'var(--tone)',
+    opacity: 0.17,
+    pointerEvents: 'none',
+    transitionProperty: 'height',
+    transitionDuration: {default: '900ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'linear',
+  },
+  tick: {
+    position: 'relative',
+    zIndex: 1,
+    display: 'grid',
+    placeItems: 'center',
+    width: 18,
+    height: 18,
+    marginBlockStart: 1,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    boxShadow: 'inset 0 0 0 1.5px var(--tone)',
+    color: 'var(--wash)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    '::before': {content: '""', position: 'absolute', inset: -10},
+    transform: {default: 'scale(1)', ':active': 'scale(0.88)'},
+  },
+  tickOn: {backgroundColor: 'var(--tone)'},
+  blockText: {
+    position: 'relative',
+    display: 'block',
+    width: '100%',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'inherit',
+    outline: 'none',
+    '::before': {content: '""', position: 'absolute', insetBlock: -40, insetInline: -10},
+  },
+  blockFocus: {
+    outline: {default: 'none', ':has(:focus-visible)': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  blockTitle: {
+    display: 'block',
+    fontSize: {default: 14, [PHONE]: 13},
+    lineHeight: '20px',
+    fontWeight: 600,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  struck: {textDecorationLine: 'line-through', textDecorationThickness: 1},
+  blockTime: {display: 'block', fontSize: 13, lineHeight: '17px', fontVariantNumeric: 'tabular-nums', opacity: 0.86},
+  inlineTime: {fontWeight: 400, opacity: 0.86, fontVariantNumeric: 'tabular-nums', marginInlineStart: 8, fontSize: 13},
+  grip: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: 0,
+    height: 9,
+    display: {default: 'none', [FINE]: 'block'},
+    cursor: 'ns-resize',
+    zIndex: 1,
+  },
+  now: {position: 'absolute', insetInlineStart: -6, insetInlineEnd: 0, height: 2, backgroundColor: 'var(--dp-now)', pointerEvents: 'none'},
+  nowDot: {position: 'absolute', insetInlineStart: 0, insetBlockStart: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: 'var(--dp-now)'},
+  nowText: {
+    position: 'absolute',
+    insetInlineEnd: 8,
+    transform: 'translateY(-50%)',
+    zIndex: 3,
+    paddingInline: 4,
+    backgroundColor: 'var(--color-background-surface)',
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 700,
+    color: 'var(--dp-now)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  floating: {
+    position: 'fixed',
+    zIndex: 40,
+    pointerEvents: 'none',
+    maxWidth: 240,
+    paddingInline: 12,
+    paddingBlock: 8,
+    borderRadius: 9,
+    backgroundColor: 'var(--wash)',
+    color: 'var(--ink)',
+    boxShadow: 'var(--shadow-high)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    transform: 'translate(-16px, -50%)',
+  },
+  note: {
+    position: 'absolute',
+    insetInline: 16,
+    insetBlockEnd: 16,
+    marginInline: 'auto',
+    width: 'fit-content',
+    maxWidth: 'calc(100% - 32px)',
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    paddingInlineStart: 16,
+    paddingInlineEnd: 8,
+    minHeight: 44,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-inverted)',
+    color: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-high)',
+    fontSize: 14,
+    lineHeight: '19px',
+    zIndex: 6,
+    animationName: pulse,
+    animationDuration: {default: '200ms', [REDUCED]: '0ms'},
+  },
+  undo: {
+    height: 32,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 700,
+    textDecorationLine: 'underline',
+    textUnderlineOffset: 3,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid currentColor'},
+  },
+
+  // ---- block panel ----
+  side: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin'},
+  section: {paddingInline: 24, paddingBlock: 22},
+  sectionLine: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  sideTitle: {fontSize: 19, lineHeight: '25px', fontWeight: 650, margin: 0, textWrap: 'balance'},
+  dial: {position: 'relative', width: 184, height: 184, marginInline: 'auto', marginBlockStart: 20},
+  dialArc: {
+    transitionProperty: 'stroke-dashoffset',
+    transitionDuration: {default: '900ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'linear',
+  },
+  dialText: {position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center'},
+  dialTime: {fontSize: 40, lineHeight: '46px', fontWeight: 600, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  actions: {display: 'flex', gap: 8, marginBlockStart: 18},
+  stepRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, fontSize: 14},
+  stepper: {display: 'flex', alignItems: 'center', gap: 4},
+  stepValue: {minWidth: 92, textAlign: 'center', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  steps: {marginBlockStart: 14},
+  warn: {
+    marginBlockStart: 14,
+    paddingInline: 14,
+    paddingBlock: 12,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-warning-muted)',
+    color: 'var(--color-text-warning)',
+    fontSize: 14,
+    lineHeight: '20px',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  h2: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650},
+  mix: {display: 'flex', gap: 2, height: 12, marginBlock: 14, borderRadius: 4, overflow: 'hidden'},
+  mixPart: {
+    backgroundColor: 'var(--tone)',
+    minWidth: 3,
+    transitionProperty: 'flex-grow',
+    transitionDuration: {default: '260ms', [REDUCED]: '0ms'},
+  },
+  mixRow: {display: 'grid', gridTemplateColumns: '8px 1fr auto', columnGap: 10, alignItems: 'center', minHeight: 28, fontSize: 14},
+  wrapRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44},
+  dialogBody: {paddingInline: 16, paddingBlockEnd: 4, display: 'flex', flexDirection: 'column', gap: 12},
+  dialogFoot: {display: 'flex', justifyContent: 'flex-end', gap: 8, marginBlockStart: 8},
+});
+
+// ============= PARTS =============
+
+function Mark() {
   return (
-    <HStack gap={2} vAlign="center">
-      <svg
-        width={36}
-        height={36}
-        viewBox="0 0 36 36"
-        role="img"
-        aria-label={`${done} of ${total} blocks done`}>
+    <svg viewBox="0 0 34 34" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="34" height="34" rx="10" fill="var(--color-accent)" />
+      <path d="M17 7.5a9.5 9.5 0 1 1-9.5 9.5" fill="none" stroke="var(--color-on-accent)" strokeOpacity=".45" strokeWidth="3" strokeLinecap="round" />
+      <path d="M17 12v5.4l3.8 2.4" fill="none" stroke="var(--color-on-accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function EnergyCurve({energy, hourHeight, width}: {energy: Energy; hourHeight: number; width: number}) {
+  const height = ((DAY_END - DAY_START) / 60) * hourHeight;
+  const edge: string[] = [];
+  for (let time = DAY_START; time <= DAY_END; time += 5) {
+    const y = ((time - DAY_START) / 60) * hourHeight;
+    edge.push(`${(3 + (energyAt(time, energy) - 0.15) * (width - 3)).toFixed(1)} ${y.toFixed(1)}`);
+  }
+  return (
+    <svg
+      role="img"
+      aria-label="Expected energy, highest around 10 in the morning with a second rise near 4"
+      width={width}
+      height={height}
+      {...stylex.props(s.curve)}>
+      <defs>
+        <linearGradient id="dp-curve" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor="var(--dp-curve-from)" />
+          <stop offset="1" stopColor="var(--dp-curve-to)" />
+        </linearGradient>
+      </defs>
+      <path d={`M0 0 L${edge.join(' L')} L0 ${height} Z`} fill="url(#dp-curve)" />
+    </svg>
+  );
+}
+
+function Dial({left, total, label}: {left: number; total: number; label: string}) {
+  const around = 2 * Math.PI * 84;
+  return (
+    <div {...stylex.props(s.dial)}>
+      <svg viewBox="0 0 184 184" aria-hidden="true">
+        <circle cx="92" cy="92" r="84" fill="none" stroke="var(--wash)" strokeWidth="12" />
         <circle
-          cx={18}
-          cy={18}
-          r={radius}
+          cx="92"
+          cy="92"
+          r="84"
           fill="none"
-          stroke="var(--color-border)"
-          strokeWidth={4}
-        />
-        <circle
-          cx={18}
-          cy={18}
-          r={radius}
-          fill="none"
-          stroke="var(--color-accent)"
-          strokeWidth={4}
+          stroke="var(--tone)"
+          strokeWidth="12"
           strokeLinecap="round"
-          strokeDasharray={`${circumference * fraction} ${circumference}`}
-          transform="rotate(-90 18 18)"
+          strokeDasharray={around}
+          strokeDashoffset={around * (1 - left / total)}
+          transform="rotate(-90 92 92)"
+          {...stylex.props(s.dialArc)}
         />
       </svg>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {done}/{total} done
-      </Text>
-    </HStack>
-  );
-}
-
-// ============= TIMELINE =============
-
-interface DragPayload {
-  kind: 'task' | 'block';
-  taskId: string;
-}
-
-function TimeBlock({
-  block,
-  isDone,
-  conflict,
-  isDraggable,
-  isDragging,
-  onToggleDone,
-  onNudge,
-  onNudgeResolve,
-  onResize,
-  onUnschedule,
-  onDraggingChange,
-}: {
-  block: ScheduledBlock;
-  isDone: boolean;
-  conflict: Conflict | undefined;
-  isDraggable: boolean;
-  isDragging: boolean;
-  onToggleDone: (taskId: string, done: boolean) => void;
-  onNudge: (taskId: string, deltaMin: number) => void;
-  onNudgeResolve: (conflict: Conflict) => void;
-  onResize: (taskId: string, deltaMin: number) => void;
-  onUnschedule: (taskId: string) => void;
-  onDraggingChange: (payload: DragPayload | null) => void;
-}) {
-  const {task, placement} = block;
-  const area = AREA_BY_ID.get(task.areaId);
-  const top =
-    ((placement.startMin - DAY_START_MIN) / 60) * HOUR_HEIGHT + 1;
-  const height = Math.max(
-    (placement.durationMin / 60) * HOUR_HEIGHT - 2,
-    24,
-  );
-  const showTime = height >= 48;
-  const showConflictBadge = conflict !== undefined && height >= 66;
-  const rangeLabel = formatRange(placement.startMin, placement.durationMin);
-
-  return (
-    <div
-      draggable={isDraggable || undefined}
-      onDragStart={event => {
-        event.dataTransfer.setData('text/plain', `block:${task.id}`);
-        event.dataTransfer.effectAllowed = 'move';
-        onDraggingChange({kind: 'block', taskId: task.id});
-      }}
-      onDragEnd={() => onDraggingChange(null)}
-      style={{
-        ...styles.block,
-        top,
-        height,
-        borderLeftColor: area?.color,
-        ...(isDone ? styles.blockDone : undefined),
-        ...(conflict ? styles.blockConflict : undefined),
-        ...(isDragging ? styles.blockDragging : undefined),
-      }}>
-      <CheckboxInput
-        label={
-          isDone
-            ? `Reopen block: ${task.title}`
-            : `Mark block done: ${task.title}`
-        }
-        isLabelHidden
-        size="sm"
-        value={isDone}
-        onChange={checked => onToggleDone(task.id, checked)}
-      />
-      <div style={styles.blockBody}>
-        <span
-          style={{
-            ...styles.blockTitle,
-            ...(isDone ? styles.blockTitleDone : undefined),
-          }}>
-          {task.title}
-        </span>
-        {showTime ? (
-          <span style={styles.blockTime}>
-            {rangeLabel} · {area?.label}
-          </span>
-        ) : null}
-        {showConflictBadge && conflict ? (
-          <HStack gap={1} vAlign="center">
-            <Badge
-              variant="warning"
-              label="Overlap"
-              icon={
-                <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-              }
-            />
-          </HStack>
-        ) : null}
-      </div>
-      {conflict && !showConflictBadge ? (
-        <span
-          role="img"
-          aria-label={`Overlaps ${TASK_BY_ID.get(conflict.withTaskId)?.title ?? 'another block'}`}>
-          <Icon icon={TriangleAlertIcon} size="sm" color="orange" />
-        </span>
-      ) : null}
-      {/* On touch devices this menu is the only way to move or resize a
-          block (drag is fine-pointer-only), so it upsizes for a usable
-          tap target. */}
-      <MoreMenu
-        label={`Actions for ${task.title}, ${rangeLabel}`}
-        size={isDraggable ? 'sm' : 'lg'}
-        items={[
-          {
-            label: 'Move earlier 15 min',
-            onClick: () => onNudge(task.id, -SNAP_MIN),
-          },
-          {
-            label: 'Move later 15 min',
-            onClick: () => onNudge(task.id, SNAP_MIN),
-          },
-          {
-            label: 'Extend 15 min',
-            onClick: () => onResize(task.id, SNAP_MIN),
-          },
-          {
-            label: 'Shorten 15 min',
-            onClick: () => onResize(task.id, -SNAP_MIN),
-          },
-          ...(conflict
-            ? [
-                {
-                  label: `Resolve overlap — move to ${formatMin(
-                    conflict.suggestedStart,
-                  )}`,
-                  onClick: () => onNudgeResolve(conflict),
-                },
-              ]
-            : []),
-          {
-            label: 'Send to backlog',
-            onClick: () => onUnschedule(task.id),
-          },
-        ]}
-      />
-    </div>
-  );
-}
-
-function DayTimeline({
-  blocks,
-  doneIds,
-  conflictsByTaskId,
-  isDraggable,
-  dragging,
-  onToggleDone,
-  onNudge,
-  onNudgeResolve,
-  onResize,
-  onUnschedule,
-  onDraggingChange,
-  onDropAt,
-}: {
-  blocks: readonly ScheduledBlock[];
-  doneIds: ReadonlySet<string>;
-  conflictsByTaskId: ReadonlyMap<string, Conflict>;
-  isDraggable: boolean;
-  dragging: DragPayload | null;
-  onToggleDone: (taskId: string, done: boolean) => void;
-  onNudge: (taskId: string, deltaMin: number) => void;
-  onNudgeResolve: (conflict: Conflict) => void;
-  onResize: (taskId: string, deltaMin: number) => void;
-  onUnschedule: (taskId: string) => void;
-  onDraggingChange: (payload: DragPayload | null) => void;
-  onDropAt: (payload: DragPayload, startMin: number) => void;
-}) {
-  const [isDropTarget, setIsDropTarget] = useState(false);
-  const nowTop = ((NOW_MIN - DAY_START_MIN) / 60) * HOUR_HEIGHT;
-
-  return (
-    <div style={styles.timeline}>
-      <div style={styles.hourGutter} aria-hidden="true">
-        {HOUR_MARKS.map(min => (
-          <span
-            key={min}
-            style={{
-              ...styles.hourLabel,
-              top: ((min - DAY_START_MIN) / 60) * HOUR_HEIGHT,
-            }}>
-            {formatMin(min)}
-          </span>
-        ))}
-      </div>
-      <div
-        onDragOver={event => {
-          if (!dragging) {
-            return;
-          }
-          event.preventDefault();
-          event.dataTransfer.dropEffect = 'move';
-          setIsDropTarget(true);
-        }}
-        onDragLeave={event => {
-          // Ignore leave events fired when the drag moves over children.
-          if (
-            !event.currentTarget.contains(event.relatedTarget as Node | null)
-          ) {
-            setIsDropTarget(false);
-          }
-        }}
-        onDrop={event => {
-          event.preventDefault();
-          setIsDropTarget(false);
-          if (!dragging) {
-            return;
-          }
-          const rect = event.currentTarget.getBoundingClientRect();
-          const offsetY = event.clientY - rect.top;
-          const rawMin = DAY_START_MIN + (offsetY / HOUR_HEIGHT) * 60;
-          onDropAt(dragging, snapMin(rawMin));
-        }}
-        style={{
-          ...styles.dayColumn,
-          ...(isDropTarget ? styles.dayColumnDropTarget : undefined),
-        }}>
-        {blocks.map(block => (
-          <TimeBlock
-            key={block.task.id}
-            block={block}
-            isDone={doneIds.has(block.task.id)}
-            conflict={conflictsByTaskId.get(block.task.id)}
-            isDraggable={isDraggable}
-            isDragging={
-              dragging?.kind === 'block' && dragging.taskId === block.task.id
-            }
-            onToggleDone={onToggleDone}
-            onNudge={onNudge}
-            onNudgeResolve={onNudgeResolve}
-            onResize={onResize}
-            onUnschedule={onUnschedule}
-            onDraggingChange={onDraggingChange}
-          />
-        ))}
-        <div style={{...styles.nowRule, top: nowTop}} aria-hidden="true">
-          <span style={styles.nowDot} />
-        </div>
+      <div role="timer" aria-label={`${countdown(left)} left`} {...stylex.props(s.dialText)}>
+        <span {...stylex.props(s.dialTime)}>{countdown(left)}</span>
+        <span {...stylex.props(s.sub)}>{label}</span>
       </div>
     </div>
-  );
-}
-
-// ============= BACKLOG RAIL =============
-
-function BacklogRow({
-  task,
-  isDraggable,
-  hasLargeAction,
-  onSchedule,
-  onDraggingChange,
-}: {
-  task: PlannerTask;
-  isDraggable: boolean;
-  /** Touch surfaces upsize the schedule action to a ~40px tap target. */
-  hasLargeAction: boolean;
-  onSchedule: (taskId: string) => void;
-  onDraggingChange: (payload: DragPayload | null) => void;
-}) {
-  const area = AREA_BY_ID.get(task.areaId);
-  return (
-    <div
-      draggable={isDraggable || undefined}
-      onDragStart={event => {
-        event.dataTransfer.setData('text/plain', `task:${task.id}`);
-        event.dataTransfer.effectAllowed = 'move';
-        onDraggingChange({kind: 'task', taskId: task.id});
-      }}
-      onDragEnd={() => onDraggingChange(null)}
-      style={styles.backlogRow}>
-      <HStack gap={2} vAlign="start">
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center">
-              <span
-                style={{...styles.areaDot, backgroundColor: area?.color}}
-                aria-hidden="true"
-              />
-              <Text type="body" maxLines={2}>
-                {task.title}
-              </Text>
-            </HStack>
-            <HStack gap={1} vAlign="center" wrap="wrap">
-              {area ? (
-                <Token label={area.label} color={area.token} size="sm" />
-              ) : null}
-              <Token
-                label={formatDuration(task.estimateMin)}
-                color="gray"
-                size="sm"
-              />
-            </HStack>
-          </VStack>
-        </StackItem>
-        <IconButton
-          label={`Schedule ${task.title} (${formatDuration(task.estimateMin)})`}
-          tooltip="Schedule at next free slot"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-          variant="secondary"
-          size={hasLargeAction ? 'lg' : 'sm'}
-          onClick={() => onSchedule(task.id)}
-        />
-      </HStack>
-    </div>
-  );
-}
-
-function BacklogPane({
-  tasks,
-  isDraggable,
-  hasLargeAction,
-  dragging,
-  onSchedule,
-  onUnschedule,
-  onDraggingChange,
-}: {
-  tasks: readonly PlannerTask[];
-  isDraggable: boolean;
-  hasLargeAction: boolean;
-  dragging: DragPayload | null;
-  onSchedule: (taskId: string) => void;
-  onUnschedule: (taskId: string) => void;
-  onDraggingChange: (payload: DragPayload | null) => void;
-}) {
-  const [isDropTarget, setIsDropTarget] = useState(false);
-  const totalEstimate = tasks.reduce((sum, task) => sum + task.estimateMin, 0);
-  const acceptsDrop = dragging?.kind === 'block';
-
-  return (
-    <div
-      onDragOver={event => {
-        if (!acceptsDrop) {
-          return;
-        }
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        setIsDropTarget(true);
-      }}
-      onDragLeave={event => {
-        if (
-          !event.currentTarget.contains(event.relatedTarget as Node | null)
-        ) {
-          setIsDropTarget(false);
-        }
-      }}
-      onDrop={event => {
-        event.preventDefault();
-        setIsDropTarget(false);
-        if (dragging?.kind === 'block') {
-          onUnschedule(dragging.taskId);
-        }
-      }}
-      style={{
-        ...styles.backlogPane,
-        ...(isDropTarget ? styles.backlogPaneDropTarget : undefined),
-      }}>
-      <div style={styles.backlogHeader}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Backlog</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {tasks.length} tasks · {formatDuration(totalEstimate)}
-          </Text>
-        </HStack>
-      </div>
-      <div style={styles.backlogList}>
-        {tasks.length === 0 ? (
-          <div style={styles.backlogEmpty}>
-            <EmptyState
-              isCompact
-              icon={<Icon icon={ListTodoIcon} size="lg" />}
-              title="Backlog is clear"
-              description="Every task is placed on the timeline. Drag a block here (or use its menu) to un-schedule it."
-            />
-          </div>
-        ) : (
-          tasks.map(task => (
-            <BacklogRow
-              key={task.id}
-              task={task}
-              isDraggable={isDraggable}
-              hasLargeAction={hasLargeAction}
-              onSchedule={onSchedule}
-              onDraggingChange={onDraggingChange}
-            />
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ============= SHUTDOWN PANEL =============
-
-function ShutdownPanel({
-  blocks,
-  doneIds,
-  conflicts,
-  journalText,
-  savedJournalText,
-  onJournalChange,
-  onJournalSave,
-  onNudgeResolve,
-}: {
-  blocks: readonly ScheduledBlock[];
-  doneIds: ReadonlySet<string>;
-  conflicts: readonly Conflict[];
-  journalText: string;
-  savedJournalText: string;
-  onJournalChange: (next: string) => void;
-  onJournalSave: () => void;
-  onNudgeResolve: (conflict: Conflict) => void;
-}) {
-  const plannedMin = blocks.reduce(
-    (sum, block) => sum + block.placement.durationMin,
-    0,
-  );
-  const openMin = Math.max(WINDOW_MIN - plannedMin, 0);
-  const plannedPct = Math.min((plannedMin / WINDOW_MIN) * 100, 100);
-
-  const areaMinutes = AREAS.map(area => ({
-    area,
-    minutes: blocks
-      .filter(block => block.task.areaId === area.id)
-      .reduce((sum, block) => sum + block.placement.durationMin, 0),
-  }));
-  const maxAreaMin = Math.max(
-    ...areaMinutes.map(entry => entry.minutes),
-    1,
-  );
-
-  const doneCount = blocks.filter(block => doneIds.has(block.task.id)).length;
-  const isJournalSaved = journalText === savedJournalText;
-
-  return (
-    <VStack gap={4}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={MoonStarIcon} size="md" color="secondary" />
-        <Heading level={2}>Daily shutdown</Heading>
-      </HStack>
-
-      {/* Planned vs open hours: split bar + labeled readouts. */}
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          Planned vs open
-        </Text>
-        <div
-          style={styles.splitBar}
-          role="img"
-          aria-label={`${formatDuration(plannedMin)} planned, ${formatDuration(
-            openMin,
-          )} open of a 16 hour day`}>
-          <div style={{...styles.splitBarPlanned, width: `${plannedPct}%`}} />
-        </div>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <Text type="supporting" hasTabularNumbers>
-            {formatDuration(plannedMin)} planned
-          </Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatDuration(openMin)} open
-          </Text>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {doneCount}/{blocks.length} done
-          </Text>
-        </HStack>
-      </VStack>
-
-      <Divider />
-
-      {/* Focus time by life area: per-area CSS bars scaled to the largest
-          area, restated as durations so the stat is never color-only. */}
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          Focus time by area
-        </Text>
-        {areaMinutes.map(({area, minutes}) => (
-          <VStack key={area.id} gap={1}>
-            <HStack gap={2} vAlign="center">
-              <span
-                style={{...styles.areaDot, backgroundColor: area.color}}
-                aria-hidden="true"
-              />
-              <StackItem size="fill">
-                <Text type="supporting">{area.label}</Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {minutes === 0 ? '—' : formatDuration(minutes)}
-              </Text>
-            </HStack>
-            <div style={styles.areaBarTrack} aria-hidden="true">
-              <div
-                style={{
-                  ...styles.areaBarFill,
-                  backgroundColor: area.color,
-                  width: `${(minutes / maxAreaMin) * 100}%`,
-                }}
-              />
-            </div>
-          </VStack>
-        ))}
-      </VStack>
-
-      <Divider />
-
-      {/* Conflicts: each row carries the one-click nudge fix. */}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Text type="label" color="secondary">
-            Conflicts
-          </Text>
-          {conflicts.length > 0 ? (
-            <Badge
-              variant="warning"
-              label={`${conflicts.length}`}
-              icon={<Icon icon={TriangleAlertIcon} size="sm" color="inherit" />}
-            />
-          ) : null}
-        </HStack>
-        {conflicts.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            No overlapping blocks — the timeline is clean.
-          </Text>
-        ) : (
-          conflicts.map(conflict => {
-            const task = TASK_BY_ID.get(conflict.taskId);
-            const other = TASK_BY_ID.get(conflict.withTaskId);
-            if (!task || !other) {
-              return null;
-            }
-            return (
-              <VStack key={conflict.taskId} gap={1}>
-                <Text type="supporting">
-                  “{task.title}” overlaps “{other.title}”
-                </Text>
-                <HStack gap={2} vAlign="center">
-                  <Button
-                    label={`Nudge to ${formatMin(conflict.suggestedStart)}`}
-                    size="sm"
-                    variant="secondary"
-                    icon={<Icon icon={WandSparklesIcon} size="sm" />}
-                    onClick={() => onNudgeResolve(conflict)}
-                  />
-                </HStack>
-              </VStack>
-            );
-          })
-        )}
-      </VStack>
-
-      <Divider />
-
-      {/* Three-line shutdown journal with an explicit saved indicator. */}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={NotebookPenIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label" color="secondary">
-              Shutdown journal
-            </Text>
-          </StackItem>
-          <Badge
-            variant={isJournalSaved ? 'success' : 'neutral'}
-            label={isJournalSaved ? 'Saved' : 'Unsaved'}
-          />
-        </HStack>
-        <TextArea
-          label="Shutdown journal"
-          isLabelHidden
-          rows={3}
-          placeholder="What moved today? What carries to tomorrow?"
-          value={journalText}
-          onChange={onJournalChange}
-        />
-        <HStack gap={2} vAlign="center">
-          <Button
-            label="Save journal"
-            size="sm"
-            icon={<Icon icon={SaveIcon} size="sm" />}
-            isDisabled={isJournalSaved}
-            onClick={onJournalSave}
-          />
-        </HStack>
-      </VStack>
-    </VStack>
   );
 }
 
 // ============= PAGE =============
 
-type MobilePane = 'backlog' | 'plan' | 'shutdown';
+interface Drag {
+  id: string;
+  mode: 'move' | 'resize' | 'new';
+  /** Minutes between the top of the block and the pointer. */
+  grab: number;
+  fromX: number;
+  fromY: number;
+  x: number;
+  y: number;
+  hasMoved: boolean;
+  /** Where it would land; null when it is off the day. */
+  start: number | null;
+  length: number;
+  isOverRail: boolean;
+}
+interface Note {
+  text: string;
+  before: {tasks: Task[]; places: Record<string, Placement>; done: string[]} | null;
+}
 
-const MOBILE_PANES: ReadonlyArray<{
-  id: MobilePane;
-  label: string;
-  icon: typeof ListTodoIcon;
-}> = [
-  {id: 'backlog', label: 'Backlog', icon: ListTodoIcon},
-  {id: 'plan', label: 'Plan', icon: CalendarClockIcon},
-  {id: 'shutdown', label: 'Shutdown', icon: MoonStarIcon},
-];
+export default function DayPlannerTimeblock() {
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isWide = useMediaQuery('(min-width: 1180px)');
+  const hourHeight = isPhone ? 64 : 58;
 
-export default function DayPlannerTimeblockTemplate() {
-  // Task→placement assignment: present = scheduled block, absent = backlog
-  // row. Seeded deterministically from the fixture placements.
-  const [placements, setPlacements] = useState<Record<string, Placement>>(
-    () => ({...INITIAL_PLACEMENTS}),
-  );
-  const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(
-    () => new Set(INITIAL_DONE),
-  );
-  const [dragging, setDragging] = useState<DragPayload | null>(null);
-  const [journalText, setJournalText] = useState('');
-  const [savedJournalText, setSavedJournalText] = useState('');
-  const [announcement, setAnnouncement] = useState('');
-  const [mobilePane, setMobilePane] = useState<MobilePane>('plan');
+  const [tasks, setTasks] = useState(TASKS);
+  const [places, setPlaces] = useState(PLACES);
+  const [done, setDone] = useState(DONE);
+  const [selectedId, setSelectedId] = useState<string>('draft');
+  const [energy, setEnergy] = useState<Energy>('steady');
+  const [elapsed, setElapsed] = useState<Record<string, number>>({draft: 15 * 60 + 12});
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [area, setArea] = useState<AreaId | null>(null);
+  const [text, setText] = useState('');
+  const [view, setView] = useState('day');
+  const [isSideOpen, setIsSideOpen] = useState(false);
+  const [isWrapOpen, setIsWrapOpen] = useState(false);
+  const [carry, setCarry] = useState<string[]>([]);
+  const [closed, setClosed] = useState<{carried: number; before: NonNullable<Note['before']>} | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const [count, setCount] = useState(1);
+  const [drag, setDragState] = useState<Drag | null>(null);
 
-  const toast = useToast();
+  const dragRef = useRef<Drag | null>(null);
+  const laneRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // <=640px: single-pane fallback with the three-way header switcher.
-  const isSinglePane = useMediaQuery('(max-width: 640px)');
-  // <=1024px: the shutdown panel undocks and stacks under the timeline.
-  const isShutdownUndocked = useMediaQuery('(max-width: 1024px)');
-  // Drag-and-drop only for hover-capable fine pointers; touch users use
-  // the schedule buttons and each block's MoreMenu.
-  const canDrag = useMediaQuery('(hover: hover) and (pointer: fine)');
-
-  const scheduledBlocks = useMemo<ScheduledBlock[]>(
-    () =>
-      TASKS.filter(task => placements[task.id] !== undefined).map(task => ({
-        task,
-        placement: placements[task.id],
-      })),
-    [placements],
-  );
-
-  const backlogTasks = useMemo(
-    () => TASKS.filter(task => placements[task.id] === undefined),
-    [placements],
-  );
-
-  const conflicts = useMemo(
-    () => findConflicts(scheduledBlocks),
-    [scheduledBlocks],
-  );
-  const conflictsByTaskId = useMemo(() => {
-    const map = new Map<string, Conflict>();
-    for (const conflict of conflicts) {
-      map.set(conflict.taskId, conflict);
-      // The earlier block wears the badge too, keyed to the same fix.
-      if (!map.has(conflict.withTaskId)) {
-        map.set(conflict.withTaskId, conflict);
-      }
-    }
-    return map;
-  }, [conflicts]);
-
-  const plannedMin = useMemo(
-    () =>
-      scheduledBlocks.reduce(
-        (sum, block) => sum + block.placement.durationMin,
-        0,
-      ),
-    [scheduledBlocks],
-  );
-  const doneCount = useMemo(
-    () =>
-      scheduledBlocks.filter(block => doneIds.has(block.task.id)).length,
-    [scheduledBlocks, doneIds],
-  );
-
-  // ---- mutations ----
-
-  const scheduleTask = useCallback(
-    (taskId: string, startMinOverride?: number) => {
-      const task = TASK_BY_ID.get(taskId);
-      if (!task || placements[taskId] !== undefined) {
-        return;
-      }
-      const startMin =
-        startMinOverride !== undefined
-          ? clampStart(snapMin(startMinOverride), task.estimateMin)
-          : findFreeSlot(placements, task.estimateMin);
-      if (startMin === null) {
-        setAnnouncement(
-          `No open ${formatDuration(task.estimateMin)} slot left today for ${task.title}`,
-        );
-        return;
-      }
-      setPlacements(prev => ({
-        ...prev,
-        [taskId]: {startMin, durationMin: task.estimateMin},
-      }));
-      setAnnouncement(
-        `Scheduled ${task.title} at ${formatMin(startMin)} — ${formatDuration(
-          plannedMin + task.estimateMin,
-        )} planned`,
-      );
-    },
-    [placements, plannedMin],
-  );
-
-  const unscheduleTask = useCallback(
-    (taskId: string) => {
-      const task = TASK_BY_ID.get(taskId);
-      const placement = placements[taskId];
-      if (!task || !placement) {
-        return;
-      }
-      const wasDone = doneIds.has(taskId);
-      setPlacements(prev => {
-        const next = {...prev};
-        delete next[taskId];
-        return next;
-      });
-      setDoneIds(prev => {
-        const next = new Set(prev);
-        next.delete(taskId);
-        return next;
-      });
-      setAnnouncement(
-        `Sent ${task.title} to the backlog — ${formatDuration(
-          plannedMin - placement.durationMin,
-        )} planned`,
-      );
-      let dismiss: (() => void) | undefined;
-      dismiss = toast({
-        body: `“${task.title}” moved to the backlog`,
-        endContent: (
-          <Button
-            label="Undo"
-            size="sm"
-            variant="secondary"
-            icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-            onClick={() => {
-              setPlacements(prev => ({...prev, [taskId]: placement}));
-              if (wasDone) {
-                setDoneIds(prev => new Set(prev).add(taskId));
-              }
-              setAnnouncement(
-                `Restored ${task.title} at ${formatMin(placement.startMin)}`,
-              );
-              dismiss?.();
-            }}
-          />
-        ),
-      });
-    },
-    [placements, doneIds, plannedMin, toast],
-  );
-
-  const moveBlock = useCallback(
-    (taskId: string, startMin: number) => {
-      const task = TASK_BY_ID.get(taskId);
-      const placement = placements[taskId];
-      if (!task || !placement) {
-        return;
-      }
-      const next = clampStart(snapMin(startMin), placement.durationMin);
-      if (next === placement.startMin) {
-        return;
-      }
-      setPlacements(prev => ({
-        ...prev,
-        [taskId]: {...placement, startMin: next},
-      }));
-      setAnnouncement(`Moved ${task.title} to ${formatMin(next)}`);
-    },
-    [placements],
-  );
-
-  const nudgeBlock = useCallback(
-    (taskId: string, deltaMin: number) => {
-      const placement = placements[taskId];
-      if (!placement) {
-        return;
-      }
-      moveBlock(taskId, placement.startMin + deltaMin);
-    },
-    [placements, moveBlock],
-  );
-
-  const resizeBlock = useCallback(
-    (taskId: string, deltaMin: number) => {
-      const task = TASK_BY_ID.get(taskId);
-      const placement = placements[taskId];
-      if (!task || !placement) {
-        return;
-      }
-      const nextDuration = Math.max(
-        Math.min(
-          placement.durationMin + deltaMin,
-          DAY_END_MIN - placement.startMin,
-        ),
-        MIN_BLOCK_MIN,
-      );
-      if (nextDuration === placement.durationMin) {
-        return;
-      }
-      setPlacements(prev => ({
-        ...prev,
-        [taskId]: {...placement, durationMin: nextDuration},
-      }));
-      setAnnouncement(
-        `${task.title} is now ${formatDuration(nextDuration)} (${formatRange(
-          placement.startMin,
-          nextDuration,
-        )})`,
-      );
-    },
-    [placements],
-  );
-
-  const resolveConflict = useCallback(
-    (conflict: Conflict) => {
-      const task = TASK_BY_ID.get(conflict.taskId);
-      if (!task) {
-        return;
-      }
-      moveBlock(conflict.taskId, conflict.suggestedStart);
-    },
-    [moveBlock],
-  );
-
-  const toggleDone = useCallback((taskId: string, done: boolean) => {
-    const task = TASK_BY_ID.get(taskId);
-    if (!task) {
-      return;
-    }
-    setDoneIds(prev => {
-      const next = new Set(prev);
-      if (done) {
-        next.add(taskId);
-      } else {
-        next.delete(taskId);
-      }
-      return next;
-    });
-    setAnnouncement(
-      done ? `Marked ${task.title} done` : `Reopened ${task.title}`,
-    );
+  const setDrag = useCallback((next: Drag | null) => {
+    dragRef.current = next;
+    setDragState(next);
   }, []);
 
-  const handleDropAt = useCallback(
-    (payload: DragPayload, startMin: number) => {
-      if (payload.kind === 'task') {
-        scheduleTask(payload.taskId, startMin);
-      } else {
-        moveBlock(payload.taskId, startMin);
-      }
-      setDragging(null);
-    },
-    [scheduleTask, moveBlock],
-  );
-
-  const saveJournal = useCallback(() => {
-    setSavedJournalText(journalText);
-    setAnnouncement('Journal saved');
-  }, [journalText]);
-
-  // ---- panes ----
-
-  const backlogPane = (
-    <BacklogPane
-      tasks={backlogTasks}
-      isDraggable={canDrag}
-      hasLargeAction={!canDrag}
-      dragging={dragging}
-      onSchedule={scheduleTask}
-      onUnschedule={unscheduleTask}
-      onDraggingChange={setDragging}
-    />
-  );
-
-  const timelinePane = (
-    <DayTimeline
-      blocks={scheduledBlocks}
-      doneIds={doneIds}
-      conflictsByTaskId={conflictsByTaskId}
-      isDraggable={canDrag}
-      dragging={dragging}
-      onToggleDone={toggleDone}
-      onNudge={nudgeBlock}
-      onNudgeResolve={resolveConflict}
-      onResize={resizeBlock}
-      onUnschedule={unscheduleTask}
-      onDraggingChange={setDragging}
-      onDropAt={handleDropAt}
-    />
-  );
-
-  const shutdownContent = (
-    <ShutdownPanel
-      blocks={scheduledBlocks}
-      doneIds={doneIds}
-      conflicts={conflicts}
-      journalText={journalText}
-      savedJournalText={savedJournalText}
-      onJournalChange={setJournalText}
-      onJournalSave={saveJournal}
-      onNudgeResolve={resolveConflict}
-    />
-  );
-
-  const mobileSwitcher = (
-    <HStack gap={1} vAlign="center">
-      {MOBILE_PANES.map(pane => (
-        <ToggleButton
-          key={pane.id}
-          label={pane.label}
-          size="md"
-          isPressed={mobilePane === pane.id}
-          onPressedChange={() => setMobilePane(pane.id)}
-          icon={<Icon icon={pane.icon} size="sm" />}
-        />
-      ))}
-    </HStack>
-  );
-
-  let content: ReactNode;
-  if (isSinglePane) {
-    content =
-      mobilePane === 'backlog' ? (
-        backlogPane
-      ) : mobilePane === 'shutdown' ? (
-        <div style={styles.panelScroll}>{shutdownContent}</div>
-      ) : (
-        timelinePane
-      );
-  } else if (isShutdownUndocked) {
-    // 641–1024px: shutdown stats stack under the timeline as a Card.
-    content = (
-      <VStack gap={4}>
-        {timelinePane}
-        <div style={styles.undockedShutdown}>
-          <Card padding={4}>{shutdownContent}</Card>
-        </div>
-      </VStack>
-    );
-  } else {
-    content = timelinePane;
+  const blocks = useMemo(() => arrange(tasks, places), [tasks, places]);
+  const backlog = tasks.filter(task => !places[task.id] && !done.includes(task.id));
+  const shown = backlog.filter(task => area === null || task.area === area);
+  const selected = tasks.find(task => task.id === selectedId && places[task.id]) ?? null;
+  const planned = blocks.reduce((sum, block) => sum + block.length, 0);
+  const doneCount = blocks.filter(block => done.includes(block.task.id)).length;
+  const unfinished = blocks.filter(block => !done.includes(block.task.id) && !block.task.isEvent);
+  let openMinutes = 0;
+  for (let time = NOW; time < DAY_END; time += SNAP) {
+    if (!blocks.some(block => block.start <= time && time < block.start + block.length)) openMinutes += SNAP;
   }
 
-  return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          {/* wrap="wrap" drops the ring, readout, and switcher below the
-              title on narrow viewports instead of clipping. */}
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Icon icon={CalendarClockIcon} size="md" color="secondary" />
-                <Heading level={1}>Day planner</Heading>
-                <Text type="supporting" color="secondary">
-                  {PLAN_DATE_LABEL}
-                </Text>
-              </HStack>
-            </StackItem>
-            <CompletionRing done={doneCount} total={scheduledBlocks.length} />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {formatDuration(plannedMin)} planned
-            </Text>
-            {conflicts.length > 0 ? (
-              <Badge
-                variant="warning"
-                label={`${conflicts.length} overlap${
-                  conflicts.length === 1 ? '' : 's'
-                }`}
-                icon={
-                  <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-                }
-              />
-            ) : null}
-            {isSinglePane ? mobileSwitcher : null}
-          </HStack>
-        </LayoutHeader>
+  // The timer is the only thing on the page that moves with real time.
+  useEffect(() => {
+    if (runningId === null) return undefined;
+    const timer = window.setInterval(
+      () => setElapsed(map => ({...map, [runningId]: (map[runningId] ?? 0) + 1})),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [runningId]);
+
+  useEffect(() => {
+    if (note === null) return undefined;
+    const timer = window.setTimeout(() => setNote(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+
+  useEffect(() => {
+    if (!isPhone || view !== 'day' || !scrollRef.current) return;
+    scrollRef.current.scrollTop = ((NOW - DAY_START) / 60) * 64 - 180;
+  }, [isPhone, view]);
+
+  function remember(message: string) {
+    setNote({text: message, before: {tasks, places, done}});
+  }
+  function restore(before: NonNullable<Note['before']>) {
+    setTasks(before.tasks);
+    setPlaces(before.places);
+    setDone(before.done);
+    setNote(null);
+  }
+  function place(id: string, start: number, length: number) {
+    const task = tasks.find(item => item.id === id);
+    if (!task) return;
+    remember(`${task.title}, ${clock(start)}`);
+    setPlaces(map => ({...map, [id]: {start, length}}));
+    setSelectedId(id);
+  }
+  function sendBack(id: string) {
+    const task = tasks.find(item => item.id === id);
+    if (!task || task.isEvent) return;
+    remember(`${task.title} is back in your tasks`);
+    setPlaces(map => Object.fromEntries(Object.entries(map).filter(([key]) => key !== id)));
+    setDone(list => list.filter(key => key !== id));
+    if (runningId === id) setRunningId(null);
+    setIsSideOpen(false);
+  }
+  function add(task: Task) {
+    const start = bestStart(task, places, energy);
+    if (start === null) {
+      setNote({text: `No ${span(task.minutes)} gap left today`, before: null});
+      return;
+    }
+    place(task.id, start, task.minutes);
+  }
+  function planRest() {
+    const next = {...places};
+    let added = 0;
+    for (const task of [...backlog].sort((a, b) => Number(b.isDeep ?? false) - Number(a.isDeep ?? false))) {
+      const start = bestStart(task, next, energy);
+      if (start === null) continue;
+      next[task.id] = {start, length: task.minutes};
+      added += 1;
+    }
+    if (added === 0) {
+      setNote({text: 'The rest of today is full', before: null});
+      return;
+    }
+    remember(`Planned ${added} ${added === 1 ? 'task' : 'tasks'} around your energy`);
+    setPlaces(next);
+  }
+  function toggleDone(id: string) {
+    setDone(list => (list.includes(id) ? list.filter(key => key !== id) : [...list, id]));
+    if (runningId === id) setRunningId(null);
+  }
+  function nudge(id: string, by: number, isLength = false) {
+    const current = places[id];
+    const task = tasks.find(item => item.id === id);
+    if (!current || !task || task.isEvent) return;
+    const next = isLength
+      ? {start: current.start, length: clamp(current.length + by, MIN_LENGTH, DAY_END - current.start)}
+      : {start: clamp(current.start + by, DAY_START, DAY_END - current.length), length: current.length};
+    setPlaces(map => ({...map, [id]: next}));
+  }
+  function createTask() {
+    const {title, minutes} = readTask(text);
+    if (!title) return;
+    setTasks(list => [{id: `new-${count}`, title, minutes, area: area ?? 'work'}, ...list]);
+    setCount(value => value + 1);
+    setText('');
+  }
+
+  // ---- drag ----
+  function lift(event: ReactPointerEvent, id: string, mode: Drag['mode'], length: number, start: number) {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    const lane = laneRef.current?.getBoundingClientRect();
+    const pointer = lane ? DAY_START + ((event.clientY - lane.top) / hourHeight) * 60 : 0;
+    dragRef.current = {
+      id,
+      mode,
+      grab: mode === 'new' ? 15 : pointer - start,
+      fromX: event.clientX,
+      fromY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      hasMoved: false,
+      start: mode === 'new' ? null : start,
+      length,
+      isOverRail: false,
+    };
+    setDrag(dragRef.current);
+  }
+  const dragId = drag?.id ?? null;
+  const placeRef = useRef(place);
+  const sendBackRef = useRef(sendBack);
+  useEffect(() => {
+    placeRef.current = place;
+    sendBackRef.current = sendBack;
+  });
+  useEffect(() => {
+    if (dragId === null) return undefined;
+    const onMove = (event: PointerEvent) => {
+      const now = dragRef.current;
+      const lane = laneRef.current?.getBoundingClientRect();
+      if (!now || !lane) return;
+      const hasMoved = now.hasMoved || Math.hypot(event.clientX - now.fromX, event.clientY - now.fromY) > 4;
+      if (!hasMoved) return;
+      event.preventDefault();
+      const pointer = DAY_START + ((event.clientY - lane.top) / hourHeight) * 60;
+      const isOnDay = event.clientX > lane.left - 110 && event.clientX < lane.right + 30;
+      const rail = railRef.current?.getBoundingClientRect();
+      const next: Drag = {
+        ...now,
+        hasMoved,
+        x: event.clientX,
+        y: event.clientY,
+        isOverRail: now.mode === 'move' && rail !== undefined && event.clientX < rail.right,
+      };
+      if (now.mode === 'resize' && now.start !== null) {
+        next.length = clamp(snap(pointer - now.start), MIN_LENGTH, DAY_END - now.start);
+      } else {
+        next.start = isOnDay ? clamp(snap(pointer - now.grab), DAY_START, DAY_END - now.length) : null;
       }
-      start={
-        isSinglePane ? undefined : (
-          <LayoutPanel width={280} padding={0} hasDivider label="Task backlog">
-            {backlogPane}
-          </LayoutPanel>
-        )
-      }
-      end={
-        isSinglePane || isShutdownUndocked ? undefined : (
-          <LayoutPanel width={320} padding={0} label="Daily shutdown">
-            <div style={styles.panelScroll}>{shutdownContent}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
+      setDrag(next);
+    };
+    const onUp = () => {
+      const now = dragRef.current;
+      setDrag(null);
+      if (!now || !now.hasMoved) return;
+      if (now.isOverRail) sendBackRef.current(now.id);
+      else if (now.start !== null) placeRef.current(now.id, now.start, now.length);
+    };
+    const onCancel = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrag(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('keydown', onCancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onCancel);
+    };
+  }, [dragId, hourHeight, setDrag]);
+
+  function onBlockKey(event: ReactKeyboardEvent, id: string) {
+    const by = event.key === 'ArrowUp' ? -SNAP : event.key === 'ArrowDown' ? SNAP : 0;
+    if (by !== 0) {
+      event.preventDefault();
+      nudge(id, by, event.shiftKey);
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      sendBack(id);
+    }
+  }
+
+  const topOf = (time: number) => ((time - DAY_START) / 60) * hourHeight;
+  const live = drag?.hasMoved ? drag : null;
+  const liveTask = live ? tasks.find(task => task.id === live.id) : undefined;
+
+  // ---- backlog ----
+  const rail = (
+    <div ref={railRef} {...stylex.props(s.rail, live?.isOverRail && s.railDrop)}>
+      <div {...stylex.props(s.railTop)}>
+        <div {...stylex.props(s.railHead)}>
+          <Heading level={4} accessibilityLevel={2}>Tasks</Heading>
+          <span {...stylex.props(s.sub, s.num)}>
+            {backlog.length === 0 ? 'None waiting' : span(backlog.reduce((sum, task) => sum + task.minutes, 0))}
+          </span>
+        </div>
+        <TextInput
+          label="Add a task"
+          isLabelHidden
+          placeholder="Call Sam 45m"
+          startIcon={PlusIcon}
+          size={isPhone ? 'lg' : 'md'}
+          value={text}
+          onChange={setText}
+          onEnter={createTask}
+        />
+        <div role="group" aria-label="Show one area" {...stylex.props(s.chips)}>
+          {AREA_IDS.map(id => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={area === id}
+              onClick={() => setArea(area === id ? null : id)}
+              style={AREAS[id].vars}
+              {...stylex.props(s.chip, area === id && s.chipOn)}>
+              <span {...stylex.props(s.dot)} />
+              {AREAS[id].name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div {...stylex.props(s.list)}>
+        {shown.map(task => (
+          <div
+            key={task.id}
+            style={AREAS[task.area].vars}
+            onPointerDown={event => {
+              if ((event.target as HTMLElement).closest('button')) return;
+              event.preventDefault();
+              lift(event, task.id, 'new', task.minutes, 0);
+            }}
+            {...stylex.props(s.task, live?.id === task.id && s.taskLifted)}>
+            <span {...stylex.props(s.spine)} />
+            <span>
+              <span {...stylex.props(s.taskTitle)}>{task.title}</span>
+              <span {...stylex.props(s.sub, s.num)}>
+                {span(task.minutes)}
+                {task.isDeep && ', needs focus'}
+              </span>
+            </span>
+            <IconButton
+              label={`Add ${task.title} to today`}
+              tooltip="Add to today"
+              variant="ghost"
+              size={isPhone ? 'lg' : 'md'}
+              icon={<Icon icon={CalendarPlusIcon} size="sm" />}
+              onClick={() => add(task)}
+            />
           </div>
-          {content}
-        </LayoutContent>
-      }
-    />
+        ))}
+        {shown.length === 0 && (
+          <EmptyState
+            isCompact
+            headingLevel={3}
+            title={backlog.length === 0 ? 'Everything has a time' : `No ${area ? AREAS[area].name.toLowerCase() : ''} tasks`}
+            description={backlog.length === 0 ? 'New tasks you add will wait here.' : 'Pick another area to see the rest.'}
+          />
+        )}
+        {isPhone && backlog.length > 0 && (
+          <div style={{padding: '16px 8px 8px'}}>
+            <Button
+              label="Plan the rest of today"
+              variant="primary"
+              size="lg"
+              width="100%"
+              icon={<Icon icon={WandSparklesIcon} size="sm" color="inherit" />}
+              onClick={() => {
+                planRest();
+                setView('day');
+              }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ---- timeline ----
+  function drawBlock(block: Block, kind: 'real' | 'target') {
+    const {task} = block;
+    const isDone = done.includes(task.id);
+    const isTiny = block.length <= 30;
+    const isShort = block.length === 45;
+    const isLifted = kind === 'real' && live?.id === task.id;
+    const isOn = kind === 'real' && selectedId === task.id && (isWide || isSideOpen);
+    const spent = Math.min(1, (elapsed[task.id] ?? 0) / (block.length * 60));
+    const share = 100 / block.cols;
+    return (
+      <div
+        key={`${task.id}-${kind}`}
+        onPointerDown={event => {
+          if (task.isEvent || (event.target as HTMLElement).closest('[data-tick]')) return;
+          lift(event, task.id, 'move', block.length, block.start);
+        }}
+        style={{
+          ...AREAS[task.area].vars,
+          top: topOf(block.start) + 1,
+          height: (block.length / 60) * hourHeight - 3,
+          left: `calc(${block.col * share}% + ${block.col === 0 ? 8 : 4}px)`,
+          width: `calc(${share}% - ${block.cols === 1 ? 8 : 6}px)`,
+        }}
+        {...stylex.props(
+          s.block,
+          isTiny && s.blockTiny,
+          isShort && s.blockShort,
+          task.isEvent && s.blockEvent,
+          isDone && s.blockDone,
+          isLifted && s.blockGhost,
+          s.blockFocus,
+          isOn && s.blockOn,
+          kind === 'target' && s.blockTarget,
+        )}>
+        {spent > 0 && !isDone && <span style={{height: `${spent * 100}%`}} {...stylex.props(s.progress)} />}
+        <button
+          type="button"
+          data-tick=""
+          role="checkbox"
+          aria-checked={isDone}
+          aria-label={`${task.title} done`}
+          onClick={() => toggleDone(task.id)}
+          {...stylex.props(s.tick, isDone && s.tickOn)}>
+          {isDone && <Icon icon={CheckIcon} size="xsm" color="inherit" strokeWidth={3} />}
+        </button>
+        <button
+          type="button"
+          aria-pressed={isOn}
+          aria-label={`${task.title}, ${clock(block.start)} to ${clock(block.start + block.length)}`}
+          aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Delete"
+          onClick={() => {
+            setSelectedId(task.id);
+            if (!isWide) setIsSideOpen(true);
+          }}
+          onKeyDown={event => onBlockKey(event, task.id)}
+          {...stylex.props(s.blockText)}>
+          <span {...stylex.props(s.blockTitle)}>
+            <span {...stylex.props(isDone && s.struck)}>{task.title}</span>
+            {isTiny && block.cols === 1 && <span {...stylex.props(s.inlineTime)}>{clock(block.start)}</span>}
+          </span>
+          {!isTiny && (
+            <span {...stylex.props(s.blockTime)}>
+              {clock(block.start, false)} to {clock(block.start + block.length)}
+            </span>
+          )}
+        </button>
+        {!task.isEvent && kind === 'real' && (
+          <span
+            onPointerDown={event => {
+              event.stopPropagation();
+              event.preventDefault();
+              lift(event, task.id, 'resize', block.length, block.start);
+            }}
+            {...stylex.props(s.grip)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const height = topOf(DAY_END);
+  const day = (
+    <div {...stylex.props(s.main)}>
+      <div ref={scrollRef} {...stylex.props(s.scroll)}>
+        <div {...stylex.props(s.day)}>
+          <div aria-hidden="true" style={{height}} {...stylex.props(s.gutter)}>
+            {HOURS.filter(hour => hour !== 13).map(hour => (
+              <span key={hour} style={{top: topOf(at(hour))}} {...stylex.props(s.hour)}>
+                {((hour + 11) % 12) + 1} {hour < 12 ? 'AM' : 'PM'}
+              </span>
+            ))}
+            <span style={{top: topOf(NOW)}} {...stylex.props(s.nowText)}>
+              {clock(NOW, false)}
+            </span>
+          </div>
+          <div style={{position: 'relative'}}>
+            <span aria-hidden="true" {...stylex.props(s.curveName)}>Energy</span>
+            <EnergyCurve energy={energy} hourHeight={hourHeight} width={isPhone ? 18 : 40} />
+          </div>
+          <div ref={laneRef} style={{height}} {...stylex.props(s.lane)}>
+            {HOURS.map(hour => (
+              <span key={hour} style={{top: topOf(at(hour))}} {...stylex.props(s.rule)} />
+            ))}
+            <span style={{height: topOf(NOW)}} {...stylex.props(s.past)} />
+            <span style={{top: topOf(NOW) - 1}} {...stylex.props(s.now)}>
+              <span {...stylex.props(s.nowDot)} />
+            </span>
+            {blocks.map(block => drawBlock(block, 'real'))}
+            {live && liveTask && live.start !== null && !live.isOverRail &&
+              drawBlock({task: liveTask, start: live.start, length: live.length, col: 0, cols: 1}, 'target')}
+          </div>
+        </div>
+      </div>
+      {note && (
+        <div role="status" {...stylex.props(s.note)} style={{paddingInlineEnd: note.before ? 8 : 16}}>
+          <span>{note.text}</span>
+          {note.before && (
+            <button type="button" onClick={() => note.before && restore(note.before)} {...stylex.props(s.undo)}>
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  // ---- block panel ----
+  const spot = selected ? places[selected.id] : null;
+  const clash =
+    selected && spot
+      ? blocks.find(
+          block =>
+            block.task.id !== selected.id &&
+            block.start < spot.start + spot.length &&
+            spot.start < block.start + block.length,
+        )
+      : undefined;
+  const clashEnd = clash ? clash.start + clash.length : 0;
+  const isRunning = selected !== null && runningId === selected.id;
+  const total = spot ? spot.length * 60 : 1;
+  const left = selected ? Math.max(0, total - (elapsed[selected.id] ?? 0)) : 0;
+  const isSelectedDone = selected !== null && done.includes(selected.id);
+
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.section)}>
+        {selected && spot ? (
+          <div style={AREAS[selected.area].vars}>
+            <h2 {...stylex.props(s.sideTitle)}>{selected.title}</h2>
+            <span {...stylex.props(s.sub, s.num)} style={{marginBlockStart: 4}}>
+              {clock(spot.start, false)} to {clock(spot.start + spot.length)}, {AREAS[selected.area].name.toLowerCase()}
+            </span>
+            {selected.isEvent ? (
+              <p {...stylex.props(s.sub)} style={{marginBlock: '14px 0'}}>
+                This is on your calendar, so its time stays put.
+              </p>
+            ) : (
+              <>
+                {!isSelectedDone && (
+                  <>
+                    <Dial left={left} total={total} label={left === 0 ? 'Time is up' : isRunning ? 'left' : left === total ? 'to focus' : 'left, paused'} />
+                    <div {...stylex.props(s.actions)}>
+                      <Button
+                        label={isRunning ? 'Pause' : (elapsed[selected.id] ?? 0) > 0 ? 'Resume' : 'Start focus'}
+                        variant="primary"
+                        size="lg"
+                        width="100%"
+                        isDisabled={left === 0}
+                        icon={<Icon icon={isRunning ? PauseIcon : PlayIcon} size="sm" color="inherit" />}
+                        onClick={() => setRunningId(isRunning ? null : selected.id)}
+                      />
+                      <Button label="Done" variant="secondary" size="lg" width="100%" onClick={() => toggleDone(selected.id)} />
+                    </div>
+                  </>
+                )}
+                {isSelectedDone && (
+                  <div {...stylex.props(s.actions)}>
+                    <Button label="Not done yet" variant="secondary" onClick={() => toggleDone(selected.id)} />
+                  </div>
+                )}
+                <div {...stylex.props(s.steps)}>
+                  {(
+                    [
+                      ['Starts', clock(spot.start), false],
+                      ['Lasts', span(spot.length), true],
+                    ] as const
+                  ).map(([name, value, isLength]) => (
+                    <div key={name} {...stylex.props(s.stepRow)}>
+                      <span>{name}</span>
+                      <span {...stylex.props(s.stepper)}>
+                        <IconButton
+                          label={isLength ? '15 minutes shorter' : '15 minutes earlier'}
+                          variant="ghost"
+                          size={isPhone ? 'lg' : 'sm'}
+                          icon={<Icon icon={MinusIcon} size="sm" />}
+                          onClick={() => nudge(selected.id, -SNAP, isLength)}
+                        />
+                        <span aria-live="polite" {...stylex.props(s.stepValue)}>{value}</span>
+                        <IconButton
+                          label={isLength ? '15 minutes longer' : '15 minutes later'}
+                          variant="ghost"
+                          size={isPhone ? 'lg' : 'sm'}
+                          icon={<Icon icon={PlusIcon} size="sm" />}
+                          onClick={() => nudge(selected.id, SNAP, isLength)}
+                        />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {clash && !isSelectedDone && (
+                  <div {...stylex.props(s.warn)}>
+                    <span>This overlaps {clash.task.title}, which ends at {clock(clashEnd)}.</span>
+                    {clashEnd + spot.length <= DAY_END && (
+                      <Button
+                        label={`Start at ${clock(clashEnd)}`}
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => place(selected.id, clashEnd, spot.length)}
+                      />
+                    )}
+                  </div>
+                )}
+                <div style={{marginBlockStart: 8, marginInlineStart: -12}}>
+                  <Button label="Take off today" variant="ghost" size="sm" onClick={() => sendBack(selected.id)} />
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <EmptyState isCompact headingLevel={2} title="No block selected" description="Pick a block on the day to time it or move it." />
+        )}
+      </div>
+      <div {...stylex.props(s.section, s.sectionLine)}>
+        <h2 {...stylex.props(s.h2)}>Energy right now</h2>
+        <div style={{marginBlockStart: 12}}>
+          <SegmentedControl
+            label="Energy right now"
+            layout="fill"
+            size={isPhone ? 'lg' : 'md'}
+            value={energy}
+            onChange={value => setEnergy(value as Energy)}>
+            <SegmentedControlItem value="low" label="Low" />
+            <SegmentedControlItem value="steady" label="Steady" />
+            <SegmentedControlItem value="high" label="High" />
+          </SegmentedControl>
+        </div>
+        <p aria-live="polite" {...stylex.props(s.sub)} style={{marginBlock: '10px 0'}}>
+          {energy === 'low'
+            ? 'Your afternoon peak is smaller. Keep it for one hard thing.'
+            : energy === 'high'
+              ? 'A strong afternoon. Hard tasks land around 4 PM.'
+              : 'Hard tasks land near 4 PM, your second peak.'}
+        </p>
+      </div>
+      <div {...stylex.props(s.section, s.sectionLine)}>
+        <div {...stylex.props(s.railHead)}>
+          <h2 {...stylex.props(s.h2)}>{span(planned)} planned</h2>
+          <span {...stylex.props(s.sub, s.num)}>{span(openMinutes)} open</span>
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.mix)}>
+          {AREA_IDS.map(id => {
+            const minutes = blocks.filter(block => block.task.area === id).reduce((sum, block) => sum + block.length, 0);
+            return minutes > 0 ? <span key={id} style={{...AREAS[id].vars, flexGrow: minutes}} {...stylex.props(s.mixPart)} /> : null;
+          })}
+        </div>
+        {AREA_IDS.map(id => {
+          const minutes = blocks.filter(block => block.task.area === id).reduce((sum, block) => sum + block.length, 0);
+          return (
+            <div key={id} style={AREAS[id].vars} {...stylex.props(s.mixRow)}>
+              <span {...stylex.props(s.dot)} />
+              <span>{AREAS[id].name}</span>
+              <span {...stylex.props(s.num)}>{minutes === 0 ? 'None' : span(minutes)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div {...stylex.props(s.page, live && s.dragging)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  {isPhone ? 'Thu, June 18' : 'Thursday, June 18'}
+                </Heading>
+                <span aria-live="polite" {...stylex.props(s.sub, s.num)}>
+                  {closed
+                    ? `Day closed${closed.carried > 0 ? `, ${closed.carried} moved to Friday` : ''}`
+                    : `${doneCount} of ${blocks.length} done`}
+                </span>
+              </div>
+              {!isWide && (
+                <IconButton
+                  label="Block, energy, and totals"
+                  variant="ghost"
+                  size={isPhone ? 'lg' : 'md'}
+                  icon={<Icon icon={SlidersHorizontalIcon} size="sm" />}
+                  onClick={() => setIsSideOpen(true)}
+                />
+              )}
+              {closed ? (
+                <Button
+                  label="Reopen day"
+                  variant="secondary"
+                  onClick={() => {
+                    restore(closed.before);
+                    setClosed(null);
+                  }}
+                />
+              ) : isPhone ? (
+                <IconButton
+                  label="Wrap up the day"
+                  variant="ghost"
+                  size="lg"
+                  icon={<Icon icon={MoonIcon} size="sm" />}
+                  onClick={() => {
+                    setCarry(unfinished.map(block => block.task.id));
+                    setIsWrapOpen(true);
+                  }}
+                />
+              ) : (
+                <>
+                  <Button
+                    label="Wrap up"
+                    variant="ghost"
+                    icon={<Icon icon={MoonIcon} size="sm" />}
+                    onClick={() => {
+                      setCarry(unfinished.map(block => block.task.id));
+                      setIsWrapOpen(true);
+                    }}
+                  />
+                  <Button
+                    label="Plan the rest"
+                    variant="primary"
+                    isDisabled={backlog.length === 0}
+                    icon={<Icon icon={WandSparklesIcon} size="sm" color="inherit" />}
+                    onClick={planRest}
+                  />
+                </>
+              )}
+            </div>
+            {isPhone && (
+              <div style={{marginBlockStart: 12}}>
+                <SegmentedControl label="View" layout="fill" size="lg" value={view} onChange={setView}>
+                  <SegmentedControlItem value="day" label="Day" />
+                  <SegmentedControlItem value="tasks" label={backlog.length > 0 ? `Tasks (${backlog.length})` : 'Tasks'} />
+                </SegmentedControl>
+              </div>
+            )}
+          </LayoutHeader>
+        }
+        start={
+          isPhone ? undefined : (
+            <LayoutPanel hasDivider width={324} padding={0} isScrollable={false} label="Tasks">
+              {rail}
+            </LayoutPanel>
+          )
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={328} padding={0} isScrollable={false} role="complementary" label="Selected block">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Today" isScrollable={false}>
+            {isPhone && view === 'tasks' ? rail : day}
+          </LayoutContent>
+        }
+      />
+      {live && liveTask && (live.start === null || live.isOverRail) && (
+        <div style={{...AREAS[liveTask.area].vars, left: live.x, top: live.y}} {...stylex.props(s.floating)}>
+          {liveTask.title}
+        </div>
+      )}
+      {!isWide && !isPhone && (
+        <Drawer isOpen={isSideOpen} onOpenChange={setIsSideOpen} side="end" width={360} padding={0} label="Selected block">
+          {side}
+        </Drawer>
+      )}
+      {isPhone && (
+        <BottomSheet isOpen={isSideOpen} onOpenChange={setIsSideOpen} padding={0} label="Selected block">
+          {side}
+        </BottomSheet>
+      )}
+      <Dialog isOpen={isWrapOpen} onOpenChange={setIsWrapOpen} width={440} purpose="form">
+        <DialogHeader
+          title="Wrap up Thursday"
+          subtitle={`${doneCount} of ${blocks.length} done`}
+          onOpenChange={setIsWrapOpen}
+        />
+        <div {...stylex.props(s.dialogBody)}>
+          {unfinished.length === 0 ? (
+            <span {...stylex.props(s.sub)}>Everything you planned is finished.</span>
+          ) : (
+            <div>
+              <span {...stylex.props(s.sub)}>Move these to Friday</span>
+              {unfinished.map(block => (
+                <div key={block.task.id} {...stylex.props(s.wrapRow)}>
+                  <CheckboxInput
+                    label={block.task.title}
+                    value={carry.includes(block.task.id)}
+                    onChange={isOn =>
+                      setCarry(list => (isOn ? [...list, block.task.id] : list.filter(id => id !== block.task.id)))
+                    }
+                  />
+                  <span {...stylex.props(s.sub, s.num)}>{span(block.length)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div {...stylex.props(s.dialogFoot)}>
+            <Button label="Keep going" variant="ghost" onClick={() => setIsWrapOpen(false)} />
+            <Button
+              label="Close the day"
+              variant="primary"
+              onClick={() => {
+                setClosed({carried: carry.length, before: {tasks, places, done}});
+                setTasks(list => list.filter(task => !carry.includes(task.id)));
+                setRunningId(null);
+                setNote(null);
+                setIsWrapOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      </Dialog>
+    </div>
   );
 }

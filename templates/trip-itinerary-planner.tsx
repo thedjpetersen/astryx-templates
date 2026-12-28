@@ -3,1781 +3,1080 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a fixed 5-day Lisbon, Portugal trip —
- *   Mon Sep 14 through Fri Sep 18, 2026 — with 18 scheduled activities across
- *   transit, food, sights, and lodging categories, each carrying a fixed
- *   start time in minutes, a EUR cost, and a booked/unbooked flag; plus a
- *   5-item "unscheduled ideas" tray and a stylized SVG Lisbon map with fixed
- *   day-hub coordinates — no Date construction, no randomness, no network
- *   assets)
- * @output Trip ITINERARY PLANNER surface: a left rail of trip-day buttons
- *   (Day 1–5 with weekday/date, theme label, activity count, and live EUR
- *   subtotal), a center column of per-day sections holding reorderable
- *   activity cards (category spine, title + detail, time chip, cost chip,
- *   Booked/Not booked Badge, inline edit affordance, MoreMenu), an
- *   "unscheduled ideas" tray docked at the bottom of the center column, and
- *   a right rail with a stylized SVG map placeholder (day hubs light up with
- *   the selection) over a live trip-budget summary (total, booked vs.
- *   unbooked, per-category bars, per-day subtotals). Cards move three ways —
- *   reorder within a day, move between days, and pull ideas from the tray
- *   into a day — via native HTML5 drag on fine pointers and always via
- *   per-card MoreMenu items. Inline edits to time (Selector), cost
- *   (NumberInput), and booked (Switch) recompute the day subtotal and total
- *   trip budget live. Selecting a day in the rail scrolls to and highlights
- *   its section; removing an activity returns it to the ideas tray with an
- *   undo toast
- * @position Page template; emitted by `astryx template trip-itinerary-planner`
+ * Trip Itinerary Planner — five days in Lisbon as a timed list beside a drawn
+ * map. Order, stay length, and start time decide every arrival after them.
  *
- * Frame: Layout height="fill" owns the page. LayoutHeader carries the trip
- * title + date range, the live total-budget Badge, and the booked-count
- * note. LayoutPanel start 224 is the trip-day rail; LayoutPanel end 300
- * hosts the SVG map and the budget summary and scrolls vertically.
- * LayoutContent (padding 0) stacks the internally scrolling day-section
- * column over the docked ideas tray; the undo toast floats above the tray.
+ * Frame: LayoutPanel start 496: trip, day picker, the day’s stops with the
+ * travel between them, and saved places | LayoutContent: the map, framed on
+ * the chosen day, with numbered stops and the route.
  *
- * Interaction contract (moving activities, kanban-board idiom):
- * - Day→activity assignment and per-day order live in useState, so every
- *   move re-renders and every derived number (day subtotal, trip total,
- *   booked split, category bars, rail counts) recomputes from moved state.
- * - Menu path (always available, keyboard + touch accessible): each card's
- *   MoreMenu offers "Move up", "Move down", "Move to Day N" for the other
- *   four days, and "Remove to ideas"; each idea chip has a MoreMenu of
- *   "Add to Day N" items. No move ever requires a pointer drag.
- * - Pointer path: native HTML5 drag-and-drop, enabled only for
- *   "(hover: hover) and (pointer: fine)". Cards and idea chips are
- *   draggable; dropping on a card inserts before it (accent insert line),
- *   dropping on a day section's body appends to that day.
- * - Removing an activity returns it to the ideas tray and raises an undo
- *   toast (Undo restores the exact day + position); the toast persists
- *   until undone, dismissed, or replaced — no timers, so it is never a
- *   race to tap.
- * - Every move, edit, removal, and undo is announced through a
- *   visually-hidden aria-live region.
+ * Travel is worked out from the places themselves: short legs are walked,
+ * longer ones take a tram or the metro, and crossing the river takes the
+ * ferry. Reordering changes the route, the minutes, and the arrivals, and a
+ * stop reached after closing says so. "Shorter order" tries every order that
+ * keeps the first and last stops in place.
  *
  * Responsive contract:
- * - >640px: day rail 224 (start, scrolls) | day sections (only scroller in
- *   the center, scroll-margin so rail jumps land below the sticky edge)
- *   over the docked ideas tray (flexShrink 0, horizontal chip scroller) |
- *   map + budget panel 300 (end, scrolls vertically).
- * - <=640px (usable at 375px): both panels unmount. The center column
- *   gains a horizontally scrolling day-chip strip pinned above the day
- *   sections (same select-and-scroll behavior, ~40px chips), and the
- *   budget summary renders as a Card after the last day section; the map
- *   is omitted on phones — the budget numbers are the payload, the map is
- *   decoration. The ideas tray stays docked at the bottom.
- * - Drag is fine-pointer-only, so touch scrolling never fights draggable
- *   cards; every move stays available through MoreMenus, which upsize from
- *   "sm" to "lg" when drag is unavailable so the only move affordance
- *   keeps a ~40px tap target. Edit / remove IconButtons upsize the same
- *   way. No hover-only interactions anywhere.
- * - Header rows wrap (wrap="wrap") so the budget badge drops below the
- *   title instead of clipping; cards clip long titles with maxLines, and
- *   the only horizontal scrollers are the deliberate day-chip strip and
- *   ideas tray, so 375px viewports never scroll the page sideways.
+ * - >=1000px: plan and map side by side.
+ * - 760 to 999px: the plan narrows to 400.
+ * - <760px: the map is a band above the plan, and both stay on screen.
  *
- * Container policy (planner archetype): the page chrome is frame-first
- * rows and panels; each activity is a bespoke card row (not ClickableCard —
- * the row itself is not a navigation target, its controls are), day
- * sections are plain regions with sticky-feeling headers, the map is a
- * small inline SVG over fixed fixture coordinates, and Cards are reserved
- * for the phone-width budget summary. Fixture policy: fixed data only —
- * fixed dates, fixed minutes, fixed costs; no clocks, no randomness, no
- * real imagery (the map is stylized vector shapes).
+ * Container policy: an open list and a full-bleed map. No cards.
  *
- * Color policy: token-first. All chrome, cards, chips, bars, and the
- * undo-toast shadow use var(--color-*) tokens or light-dark() pairs. The
- * stylized Lisbon map (styles.mapFrame + the inline SVG in LisbonMap) is
- * stylized vector art rather than tokenized chrome, so its ocean
- * gradient, landmass/hill fills, bridge, rail line, hub dots, and hub
- * labels are hand-tuned light-dark() literal pairs: daylight paper-map
- * colors in light mode, a dimmed night-map palette in dark mode.
+ * Fixture policy: fixed dates, places, and prices. The map is drawn from fixed
+ * coordinates. No clocks, randomness, tiles, or images.
  */
 
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent} from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {NumberInput} from '@astryxdesign/core/NumberInput';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Switch} from '@astryxdesign/core/Switch';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutPanel} from '@astryxdesign/core/Layout';
 import {
-  ClockIcon,
-  LightbulbIcon,
-  MapIcon,
-  PlaneIcon,
-  SquarePenIcon,
-  Undo2Icon,
-  WalletIcon,
-  XIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BedDoubleIcon,
+  FootprintsIcon,
+  GripVerticalIcon,
+  LandmarkIcon,
+  LocateFixedIcon,
+  MinusIcon,
+  PlusIcon,
+  RouteIcon,
+  ShipIcon,
+  ShoppingBagIcon,
+  SunsetIcon,
+  Trash2Icon,
+  TrainFrontIcon,
+  TramFrontIcon,
+  UtensilsIcon,
+  type LucideIcon,
 } from 'lucide-react';
+
+// ============= PLACES =============
+
+type Point = readonly [x: number, y: number];
+type Kind = 'stay' | 'food' | 'sight' | 'view' | 'shop';
+const KIND_ICON: Record<Kind, LucideIcon> = {
+  stay: BedDoubleIcon,
+  food: UtensilsIcon,
+  sight: LandmarkIcon,
+  view: SunsetIcon,
+  shop: ShoppingBagIcon,
+};
+const at = (hour: number, minute = 0) => hour * 60 + minute;
+
+interface Place {
+  id: string;
+  name: string;
+  kind: Kind;
+  /** Kilometers east and south of the map’s corner. */
+  spot: Point;
+  stay: number;
+  euros: number;
+  hours?: readonly [open: number, close: number];
+  isAcross?: boolean;
+}
+const place = (id: string, name: string, kind: Kind, spot: Point, stay: number, euros = 0, hours?: readonly [number, number], isAcross = false): Place => ({
+  id, name, kind, spot, stay, euros, hours, isAcross,
+});
+const PLACES: Place[] = [
+  place('hotel', 'Casa do Jasmim', 'stay', [7.05, 3.0], 30),
+  place('alcantara', 'São Pedro viewpoint', 'view', [6.58, 2.72], 45),
+  place('timeout', 'Time Out Market', 'food', [6.44, 3.7], 90, 24, [at(10), at(24)]),
+  place('castle', 'São Jorge Castle', 'sight', [7.52, 2.88], 90, 15, [at(9), at(21)]),
+  place('luzia', 'Santa Luzia viewpoint', 'view', [7.76, 3.16], 30),
+  place('sal', 'Taberna Sal Grosso', 'food', [8.32, 2.96], 75, 28, [at(12), at(23)]),
+  place('tiles', 'National Tile Museum', 'sight', [9.18, 1.72], 90, 8, [at(10), at(18)]),
+  place('ramiro', 'Cervejaria Ramiro', 'food', [7.32, 2.12], 90, 55, [at(12), at(24)]),
+  place('pasteis', 'Pastéis de Belém', 'food', [1.62, 4.74], 40, 9, [at(8), at(21)]),
+  place('monastery', 'Jerónimos Monastery', 'sight', [1.24, 4.62], 75, 18, [at(9, 30), at(18)]),
+  place('tower', 'Belém Tower', 'sight', [0.35, 5.32], 45, 9, [at(9, 30), at(18)]),
+  place('maat', 'MAAT museum', 'sight', [2.32, 4.86], 75, 11, [at(10), at(19)]),
+  place('lx', 'LX Factory', 'shop', [3.52, 4.12], 90, 25, [at(10), at(23)]),
+  place('gulbenkian', 'Gulbenkian Museum', 'sight', [5.73, 0.29], 120, 14, [at(10), at(18)]),
+  place('estrela', 'Estrela Garden', 'view', [5.24, 2.78], 45),
+  place('ponto', 'Ponto Final', 'food', [5.9, 6.42], 110, 40, [at(12), at(23)], true),
+  place('ladra', 'Feira da Ladra market', 'shop', [8.24, 2.64], 60, 20, [at(9), at(18)]),
+  place('justa', 'Santa Justa Lift', 'sight', [6.98, 3.2], 25, 6, [at(7, 30), at(23)]),
+  place('comercio', 'Praça do Comércio', 'view', [7.24, 3.66], 30),
+  place('graca', 'Graça viewpoint', 'view', [7.86, 2.5], 30),
+  place('vida', 'A Vida Portuguesa', 'shop', [6.86, 3.4], 40, 30, [at(10), at(20)]),
+];
+const BY_ID = new Map(PLACES.map(item => [item.id, item]));
+const placeOf = (id: string) => BY_ID.get(id) ?? PLACES[0];
+
+interface Stop {
+  id: string;
+  stay: number;
+}
+interface Day {
+  weekday: string;
+  date: number;
+  title: string;
+  start: number;
+  stops: Stop[];
+}
+const stops = (...ids: string[]): Stop[] => ids.map(id => ({id, stay: placeOf(id).stay}));
+const DAYS: Day[] = [
+  {weekday: 'Mon', date: 14, title: 'Land and look around', start: at(15), stops: stops('hotel', 'alcantara', 'timeout')},
+  {weekday: 'Tue', date: 15, title: 'Alfama and the tile museum', start: at(9, 30), stops: stops('castle', 'tiles', 'luzia', 'sal', 'ramiro')},
+  {weekday: 'Wed', date: 16, title: 'Belém by the river', start: at(9), stops: stops('pasteis', 'monastery', 'tower', 'maat', 'lx')},
+  {weekday: 'Thu', date: 17, title: 'Gardens, then across the water', start: at(10), stops: stops('gulbenkian', 'estrela', 'ponto')},
+  {weekday: 'Fri', date: 18, title: 'Nothing planned', start: at(10), stops: []},
+];
+
+// ============= TRAVEL =============
+
+interface Leg {
+  mode: 'walk' | 'tram' | 'metro' | 'ferry';
+  name: string;
+  minutes: number;
+  km: number;
+}
+function legOf(from: Place, to: Place): Leg {
+  const km = Math.hypot(from.spot[0] - to.spot[0], from.spot[1] - to.spot[1]) * 1.3;
+  if (from.isAcross !== to.isAcross) return {mode: 'ferry', name: 'Ferry from Cais do Sodré', minutes: Math.round(20 + km * 4), km: 0.6};
+  const walk = Math.max(3, Math.round((km / 4.7) * 60));
+  if (walk <= 22) return {mode: 'walk', name: 'Walk', minutes: walk, km};
+  const minutes = Math.round(8 + (km / 15) * 60);
+  if (Math.min(from.spot[1], to.spot[1]) < 1) return {mode: 'metro', name: 'Metro, blue line', minutes, km: 0.5};
+  if (Math.min(from.spot[0], to.spot[0]) < 5) return {mode: 'tram', name: 'Tram 15', minutes, km: 0.4};
+  return {mode: 'tram', name: Math.max(from.spot[0], to.spot[0]) > 8.8 ? 'Bus 794' : 'Tram 28', minutes, km: 0.4};
+}
+const LEG_ICON: Record<Leg['mode'], LucideIcon> = {walk: FootprintsIcon, tram: TramFrontIcon, metro: TrainFrontIcon, ferry: ShipIcon};
+
+interface Visit {
+  stop: Stop;
+  place: Place;
+  leg: Leg | null;
+  arrive: number;
+  begin: number;
+  leave: number;
+  problem: string | null;
+}
+function schedule(day: Day, list: Stop[] = day.stops): Visit[] {
+  let time = day.start;
+  return list.map((stop, index) => {
+    const here = placeOf(stop.id);
+    const leg = index === 0 ? null : legOf(placeOf(list[index - 1].id), here);
+    const arrive = time + (leg?.minutes ?? 0);
+    const begin = here.hours ? Math.max(arrive, here.hours[0]) : arrive;
+    const leave = begin + stop.stay;
+    time = leave;
+    let problem: string | null = null;
+    if (here.hours && arrive >= here.hours[1]) problem = `Closed. It shuts at ${clock(here.hours[1])}`;
+    else if (here.hours && leave > here.hours[1]) problem = `Closes at ${clock(here.hours[1])}, before you finish`;
+    else if (begin > arrive) problem = `Opens at ${clock(begin)}, a ${span(begin - arrive)} wait`;
+    return {stop, place: here, leg, arrive, begin, leave, problem};
+  });
+}
+const travelOf = (list: Stop[]) =>
+  list.reduce((sum, stop, index) => (index === 0 ? 0 : sum + legOf(placeOf(list[index - 1].id), placeOf(stop.id)).minutes), 0);
+
+/** Every order that keeps the first and last stops, shortest travel first. */
+function shorterOrder(day: Day): {list: Stop[]; saves: number} | null {
+  const {stops: list} = day;
+  if (list.length < 4) return null;
+  const isLate = (order: Stop[]) => schedule(day, order).some(visit => visit.problem !== null && !visit.problem.startsWith('Opens'));
+  const wasLate = isLate(list);
+  let best = list;
+  let bestTime = travelOf(list);
+  const visit = (chosen: Stop[], rest: Stop[]) => {
+    if (rest.length === 0) {
+      const order = [list[0], ...chosen, list[list.length - 1]];
+      const time = travelOf(order);
+      if (time < bestTime && (wasLate || !isLate(order))) {
+        best = order;
+        bestTime = time;
+      }
+      return;
+    }
+    rest.forEach((stop, index) => visit([...chosen, stop], rest.filter((_, other) => other !== index)));
+  };
+  visit([], list.slice(1, -1));
+  const saves = travelOf(list) - bestTime;
+  return saves >= 3 ? {list: best, saves} : null;
+}
+/** Where a new place adds the least travel, and how much it adds. */
+function bestSpot(list: Stop[], id: string): {index: number; adds: number} {
+  const stop = {id, stay: placeOf(id).stay};
+  if (list.length === 0) return {index: 0, adds: 0};
+  const base = travelOf(list);
+  let best = {index: list.length, adds: Infinity};
+  for (let index = 1; index <= list.length; index += 1) {
+    const adds = travelOf([...list.slice(0, index), stop, ...list.slice(index)]) - base;
+    if (adds < best.adds) best = {index, adds};
+  }
+  return best;
+}
+
+function clock(time: number): string {
+  const hour = Math.floor(time / 60) % 24;
+  return `${((hour + 11) % 12) + 1}:${String(time % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+function span(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} hr` : `${hours} hr ${rest} min`;
+}
+
+// ============= MAP SHAPES =============
+
+const SHORE: Point[] = [
+  [-6, 7.2], [-2.5, 6.2], [-0.5, 5.72], [0.35, 5.48], [1.2, 5.2], [2.3, 5.04], [3, 4.8], [3.75, 4.48], [4.7, 4.22], [5.6, 4.02],
+  [6.45, 3.92], [6.95, 3.9], [7.3, 3.86], [7.75, 3.62], [8.25, 3.3], [8.75, 2.85], [9.3, 2.3], [9.8, 1.6], [10.3, 0.6], [10.7, -0.8], [10.9, -3], [11, -9],
+];
+const SOUTH: Point[] = [
+  [-6, 9.4], [-2, 8.3], [0.5, 7.6], [2, 7.1], [3.2, 6.78], [3.9, 6.66], [5, 6.58], [5.9, 6.34], [6.4, 6.18], [6.72, 6.34], [6.9, 6.85], [7.3, 7.4], [8, 8], [8.8, 8.7], [9.6, 9.6], [12, 13],
+];
+const RIVERSIDE: Point[] = SHORE.filter(([x]) => x > -1 && x < 9.5).map(([x, y]) => [x, y - 0.13] as const);
+
+/** A smooth line through fixed points (Catmull-Rom as cubic curves). */
+function smooth(points: readonly Point[], isOpen = true): string {
+  const get = (index: number) => points[Math.min(points.length - 1, Math.max(0, index))];
+  let path = `M${points[0][0]} ${points[0][1]}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const [a, b, c, d] = [get(index - 1), get(index), get(index + 1), get(index + 2)];
+    path += `C${b[0] + (c[0] - a[0]) / 6} ${b[1] + (c[1] - a[1]) / 6} ${c[0] - (d[0] - b[0]) / 6} ${c[1] - (d[1] - b[1]) / 6} ${c[0]} ${c[1]}`;
+  }
+  return isOpen ? path : `${path}Z`;
+}
+/** Points along the same curve, used to keep names off the route. */
+function sample(points: readonly Point[]): Point[] {
+  const get = (index: number) => points[Math.min(points.length - 1, Math.max(0, index))];
+  const found: Point[] = [];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const [a, b, c, d] = [get(index - 1), get(index), get(index + 1), get(index + 2)];
+    for (let step = 0; step < 24; step += 1) {
+      const u = step / 24;
+      const at = (axis: 0 | 1) => {
+        const first = b[axis] + (c[axis] - a[axis]) / 6;
+        const second = c[axis] - (d[axis] - b[axis]) / 6;
+        return b[axis] * (1 - u) ** 3 + 3 * first * u * (1 - u) ** 2 + 3 * second * u ** 2 * (1 - u) + c[axis] * u ** 3;
+      };
+      found.push([at(0), at(1)]);
+    }
+  }
+  return found;
+}
+const poly = (points: readonly Point[]) => `M${points.map(point => point.join(' ')).join('L')}Z`;
+const NORTH_LAND = `${smooth(SHORE)}L-6 -9Z`;
+const SOUTH_LAND = `${smooth(SOUTH)}L-6 13Z`;
+
+/** Street grids, each turned the way its neighborhood runs. */
+const GRIDS: Array<{id: string; shape: Point[]; size: number; turn: number}> = [
+  {id: 'belem', shape: [[-0.2, 5.4], [0, 4], [2.6, 3.7], [2.8, 4.75], [1.2, 5]], size: 0.17, turn: -7},
+  {id: 'alcantara', shape: [[2.9, 4.65], [2.7, 3.2], [4.55, 2.9], [4.75, 4.1]], size: 0.18, turn: 14},
+  {id: 'lapa', shape: [[4.8, 4.08], [4.62, 2.3], [6, 2.1], [6.28, 3.82]], size: 0.15, turn: -11},
+  {id: 'alto', shape: [[6.32, 3.8], [6.05, 2.3], [6.72, 2.3], [6.86, 3.78]], size: 0.085, turn: 5},
+  {id: 'baixa', shape: [[6.92, 3.76], [6.86, 2.6], [7.26, 2.56], [7.42, 3.72]], size: 0.075, turn: -9},
+  {id: 'alfama', shape: [[7.5, 3.66], [7.34, 2.5], [8.7, 2.1], [8.95, 2.45], [8.1, 3.3]], size: 0.11, turn: 29},
+  {id: 'avenidas', shape: [[5.5, 1.5], [5.3, -3], [7.3, -3], [7.32, 2.4], [6.2, 1.95]], size: 0.16, turn: 4},
+  {id: 'east', shape: [[7.46, 2.3], [7.5, -3], [10.6, -3], [10.2, 0.4], [9.6, 1.6], [8.9, 2.1]], size: 0.2, turn: -17},
+  {id: 'north', shape: [[1.5, 0.8], [0, -3], [5.2, -3], [5.4, 1.5], [3.6, 1.4]], size: 0.24, turn: 9},
+  {id: 'almada', shape: [[4.4, 7], [5.9, 6.6], [6.6, 6.7], [7.6, 8.2], [5, 9]], size: 0.17, turn: -14},
+];
+const AVENUES: Point[][] = [
+  RIVERSIDE,
+  [[6.95, 2.8], [6.12, 1.63], [5.62, 0.8], [5.72, -0.5], [5.9, -3]],
+  [[7.02, 2.72], [7.36, 2], [7.42, 0.6], [7.15, -1], [7.2, -3]],
+  [[4.95, 4], [5.1, 2.98], [5.5, 2.05], [6.12, 1.63]],
+  [[6.12, 1.63], [4.6, 1.9], [3.4, 1.85], [1, 2.4], [-3, 2.7]],
+  [[1.32, 4.96], [1.5, 3.9], [2.3, 3.1], [3.4, 1.85]],
+  [[7.62, 2.95], [8, 2.2], [8.8, 1], [9.3, -0.6], [9.2, -3]],
+  [[6.62, 3.72], [6.6, 3.1], [6.45, 2.5], [6.12, 1.63]],
+  [[3.9, 8.6], [5, 7.6], [6.4, 7], [8, 9.4]],
+];
+const BRIDGE: Point[] = [[3.55, 2.6], [3.72, 4.3], [3.72, 6.9], [3.9, 8.6]];
+const TRAM_28: Point[] = [[5.2, 2.95], [5.7, 3.12], [6.3, 3.34], [6.75, 3.5], [7.2, 3.42], [7.55, 3.24], [7.82, 3.05], [8.02, 2.7], [7.86, 2.36], [7.45, 2.2]];
+const PARKS: string[] = [
+  smooth([[-0.6, 2], [0.4, 1.1], [1.8, 1], [3, 1.5], [3.3, 2.6], [2.4, 3.2], [1, 3.4], [-0.3, 3], [-0.6, 2]], false),
+  poly([[5.72, 0.86], [6.02, 0.74], [6.34, 1.44], [5.98, 1.56]]),
+  poly([[5.1, 2.62], [5.36, 2.58], [5.42, 2.88], [5.14, 2.92]]),
+  smooth([[7.4, 2.82], [7.56, 2.7], [7.68, 2.84], [7.62, 3], [7.46, 3], [7.4, 2.82]], false),
+  poly([[5.58, 0.12], [5.92, 0.1], [5.92, 0.44], [5.62, 0.48]]),
+  poly([[1.02, 4.82], [1.46, 4.78], [1.5, 5.02], [1.04, 5.08]]),
+];
+const DISTRICTS: Array<{name: string; spot: Point; from: number}> = [
+  {name: 'Belém', spot: [1.0, 4.25], from: 60},
+  {name: 'Alcântara', spot: [3.7, 3.6], from: 60},
+  {name: 'Lapa', spot: [5.35, 3.45], from: 90},
+  {name: 'Bairro Alto', spot: [6.5, 3.1], from: 150},
+  {name: 'Baixa', spot: [7.13, 3.42], from: 150},
+  {name: 'Alfama', spot: [7.95, 2.88], from: 90},
+  {name: 'Graça', spot: [8.15, 2.32], from: 120},
+  {name: 'Monsanto', spot: [1.4, 2.2], from: 50},
+  {name: 'Avenidas Novas', spot: [6.5, 0.5], from: 60},
+  {name: 'Beato', spot: [9.0, 0.7], from: 60},
+  {name: 'Almada', spot: [5.8, 7.2], from: 50},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  fill: {height: '100%', minHeight: 0},
-  // The day-section column is the only scroller in the center region; the
-  // undo toast is positioned against this wrapper.
-  centerWrap: {
-    position: 'relative',
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#1F4FA3, #A3C3FF)',
+  '--color-text-accent': 'light-dark(#1F4FA3, #A3C3FF)',
+  '--color-icon-accent': 'light-dark(#1F4FA3, #A3C3FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0B2149)',
+  '--color-accent-muted': 'light-dark(rgba(31, 79, 163, 0.08), rgba(163, 195, 255, 0.12))',
+  '--color-background-body': 'light-dark(#FFFFFF, #14171C)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #14171C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #14171C)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #22272F)',
+  '--color-text-secondary': 'light-dark(#5A6270, #A7B0BE)',
+  '--color-border': 'light-dark(#E4E7EC, #2C323B)',
+  '--color-border-emphasized': 'light-dark(#C6CCD6, #4A5361)',
+  '--color-neutral': 'light-dark(rgba(25, 45, 85, 0.065), rgba(225, 235, 255, 0.1))',
+  '--color-overlay-hover': 'light-dark(rgba(25, 45, 85, 0.04), rgba(255, 255, 255, 0.045))',
+  '--tp-tram': 'light-dark(#FFC526, #FFCB3D)',
+  '--tp-on-tram': 'light-dark(#241B00, #241B00)',
+  '--tp-warn': 'light-dark(#A8430A, #FFB287)',
+  '--tp-water': 'light-dark(#B9D7EE, #17304A)',
+  '--tp-water-text': 'light-dark(#3D6D94, #7FA9CE)',
+  '--tp-shore': 'light-dark(#8FB9DA, #28486A)',
+  '--tp-land': 'light-dark(#F1EEE7, #22262C)',
+  '--tp-street': 'light-dark(#FFFFFF, #333941)',
+  '--tp-avenue': 'light-dark(#FFFFFF, #48505A)',
+  '--tp-avenue-edge': 'light-dark(#DAD5C9, #1A1D22)',
+  '--tp-park': 'light-dark(#CFE3C2, #233B2D)',
+  '--tp-place': 'light-dark(#6B665B, #A9AFB8)',
+  '--tp-halo': 'light-dark(#F7F5F0, #1B1F24)',
+  '--tp-ink': 'light-dark(#1B1F27, #F1F3F7)',
+  '--tp-route-edge': 'light-dark(#1B1F27, #0D0F12)',
+  '--tp-rail-28': 'light-dark(#E0A100, #C79A2B)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  stacked: {display: 'grid', gridTemplateRows: '34dvh minmax(0, 1fr)', height: '100%'},
+  sub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  // ---- plan ----
+  plan: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin'},
+  planTop: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 4,
+    backgroundColor: 'var(--color-background-surface)',
+    paddingInline: {default: 28, [PHONE]: 16},
+    paddingBlockStart: {default: 24, [PHONE]: 14},
+    paddingBlockEnd: 14,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  trip: {display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', gap: 14, marginBlockEnd: 20},
+  mark: {width: 44, height: 44, flexShrink: 0},
+  days: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6},
+  day: {
     display: 'flex',
     flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
+    alignItems: 'center',
+    gap: 1,
+    paddingBlock: 8,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '18px',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
   },
-  dayScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    boxSizing: 'border-box',
+  dayOn: {backgroundColor: 'var(--tp-tram)', color: 'var(--tp-on-tram)'},
+  dayNum: {fontSize: 21, lineHeight: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  dayDots: {display: 'flex', gap: 3, height: 5, marginBlockStart: 2},
+  dayDot: {width: 5, height: 5, borderRadius: 3, backgroundColor: 'currentColor', opacity: 0.75},
+  body: {paddingInline: {default: 28, [PHONE]: 16}, paddingBlockStart: 20, paddingBlockEnd: 36},
+  dayHead: {display: 'flex', flexDirection: 'column', gap: 4, marginBlockEnd: 16},
+  dayTitle: {margin: 0, fontSize: 24, lineHeight: '30px', fontWeight: 700, letterSpacing: '-0.015em', textWrap: 'balance'},
+  startRow: {display: 'flex', alignItems: 'center', gap: 4, fontSize: 15, marginBlockStart: 6, marginInlineStart: -8},
+  startTime: {minWidth: 84, textAlign: 'center', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+  offer: {
+    display: 'grid',
+    gridTemplateColumns: '22px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    marginBlockEnd: 16,
+    paddingInlineStart: 16,
+    paddingInlineEnd: 10,
+    paddingBlock: 10,
+    borderRadius: 14,
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
+    fontSize: 14,
+    lineHeight: '20px',
   },
-  // scroll-margin keeps rail-driven jumps from tucking the day header
-  // under the scroller's top edge.
-  daySection: {
-    scrollMarginTop: 8,
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-    boxSizing: 'border-box',
-  },
-  daySectionSelected: {
-    boxShadow: 'inset 0 0 0 2px var(--color-accent)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  daySectionDropTarget: {
-    outline: '2px dashed var(--color-accent)',
-    outlineOffset: '-2px',
-  },
-  // Activity cards: bespoke rows with a category spine on the left.
-  activityCard: {
-    display: 'flex',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  activityCardDragging: {
-    opacity: 0.5,
-  },
-  // Insert-before indicator while a drag hovers a card.
-  activityCardInsertBefore: {
-    boxShadow: '0 -3px 0 0 var(--color-accent)',
-  },
-  categorySpine: {
-    width: 4,
+  offerText: {color: 'var(--color-text-primary)', fontWeight: 550},
+
+  // ---- stops ----
+  list: {listStyle: 'none', margin: 0, padding: 0},
+  item: {position: 'relative'},
+  itemLifted: {opacity: 0.35},
+  drop: {
+    position: 'absolute',
+    insetInlineStart: 76,
+    insetInlineEnd: 0,
+    height: 3,
     borderRadius: 2,
-    alignSelf: 'stretch',
-    flexShrink: 0,
+    backgroundColor: 'var(--color-accent)',
+    zIndex: 2,
   },
-  // Inline chips (time · cost) on each card.
-  chipRow: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
+  stop: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: {default: '68px 32px minmax(0, 1fr) 24px', [PHONE]: '64px 30px minmax(0, 1fr)'},
+    columnGap: 12,
+    alignItems: 'start',
+    paddingBlock: 9,
+    borderRadius: 14,
   },
-  // The ideas tray docks at the bottom of the center column and scrolls
-  // its chips horizontally — the one deliberate horizontal scroller.
-  tray: {
-    flexShrink: 0,
-    borderTop: '1px solid var(--color-border)',
-    padding: 'var(--spacing-2) var(--spacing-4) var(--spacing-3)',
-    backgroundColor: 'var(--color-background-muted)',
+  group: {borderRadius: 14, marginInline: -10, paddingInline: 10},
+  groupOn: {backgroundColor: 'var(--color-neutral)'},
+  time: {fontSize: 14, lineHeight: '30px', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', textAlign: 'end', whiteSpace: 'nowrap'},
+  badge: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'var(--tp-tram)',
+    color: 'var(--tp-on-tram)',
+    fontSize: 15,
+    fontWeight: 750,
+    fontVariantNumeric: 'tabular-nums',
   },
-  trayScroll: {
-    display: 'flex',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-2)',
-    overflowX: 'auto',
-    paddingBottom: 2,
-  },
-  ideaChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexShrink: 0,
-    minHeight: 44,
-    borderRadius: 'var(--radius-container)',
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    boxSizing: 'border-box',
-  },
-  ideaDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // Undo toast floats above the tray; persists until acted on (no timer).
-  undoToast: {
-    position: 'absolute',
-    left: '50%',
-    bottom: 96,
-    transform: 'translateX(-50%)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    maxWidth: 'calc(100% - 32px)',
-    borderRadius: 'var(--radius-container)',
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    boxShadow:
-      '0 4px 16px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6))',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    zIndex: 4,
-  },
-  // Left-rail day buttons (and their <=640px chip variants).
-  dayRailButton: {
-    display: 'block',
-    width: '100%',
-    minHeight: 44,
-    margin: 0,
-    border: 'none',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-    backgroundColor: 'transparent',
-    textAlign: 'left',
-    color: 'inherit',
-    cursor: 'pointer',
-    font: 'inherit',
-  },
-  dayRailButtonSelected: {
-    backgroundColor: 'var(--color-background-muted)',
-    boxShadow: 'inset 0 0 0 2px var(--color-accent)',
-  },
-  dayChipStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    overflowX: 'auto',
-    flexShrink: 0,
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  dayChip: {
-    flexShrink: 0,
-    minHeight: 40,
-    margin: 0,
-    border: '1px solid var(--color-border)',
-    borderRadius: 999,
-    padding: '0 var(--spacing-3)',
-    backgroundColor: 'var(--color-background-surface)',
-    color: 'inherit',
-    cursor: 'pointer',
-    font: 'inherit',
-  },
-  dayChipSelected: {
-    borderColor: 'var(--color-accent)',
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    color: 'var(--color-accent)',
-    fontWeight: 600,
-  },
-  // Sticky-panel idiom: the rails pin to the top and scroll internally, so
-  // scrolling the long center column never leaves blank voids beside it.
-  panelScroll: {
-    position: 'sticky',
-    top: 0,
-    maxHeight: '100dvh',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  mapFrame: {
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
-    border: '1px solid var(--color-border)',
-    // Ocean gradient behind the vector landmass — a styled placeholder,
-    // never a real map tile. Every literal is a light-dark() pair (see the
-    // header "Color policy") so the inset reads as daylight paper-map art
-    // in light mode and a dimmed night-map inset in dark mode.
-    background:
-      'linear-gradient(160deg, light-dark(#B7D9EE, #24455E) 0%, light-dark(#8FBFDF, #1A3348) 100%)',
-  },
-  // Bordered track keeps short fills legible against the panel surface in
-  // both schemes (the muted track alone is near-invisible in dark mode).
-  categoryBarTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'var(--color-background-muted)',
-    boxShadow: 'inset 0 0 0 1px var(--color-border)',
-    overflow: 'hidden',
-  },
-  categoryBarFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
+  stopMain: {
     padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
-
-// ============= DATA =============
-
-type CategoryId = 'transit' | 'food' | 'sights' | 'lodging';
-type TokenColor = 'blue' | 'orange' | 'purple' | 'teal';
-
-interface ActivityCategory {
-  id: CategoryId;
-  label: string;
-  /** Spine / dot / bar color — categorical token (light-dark aware). */
-  color: string;
-  token: TokenColor;
-}
-
-const CATEGORIES: readonly ActivityCategory[] = [
-  {
-    id: 'transit',
-    label: 'Transit',
-    color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9FFF))',
-    token: 'blue',
-  },
-  {
-    id: 'food',
-    label: 'Food',
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    token: 'orange',
-  },
-  {
-    id: 'sights',
-    label: 'Sights',
-    color: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    token: 'purple',
-  },
-  {
-    id: 'lodging',
-    label: 'Lodging',
-    color: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #2CB9CB))',
-    token: 'teal',
-  },
-];
-
-const CATEGORY_BY_ID = new Map(CATEGORIES.map(cat => [cat.id, cat]));
-
-interface TripDay {
-  id: string;
-  /** "Day 1" … "Day 5". */
-  label: string;
-  /** Fixed fixture date — Mon Sep 14 … Fri Sep 18, 2026. */
-  date: string;
-  /** Theme line ("Arrival", "Alfama & castle", …). */
-  theme: string;
-  /** Which map hub lights up when this day is selected. */
-  hubId: string;
-}
-
-const DAYS: readonly TripDay[] = [
-  {
-    id: 'day-1',
-    label: 'Day 1',
-    date: 'Mon, Sep 14',
-    theme: 'Arrival',
-    hubId: 'airport',
-  },
-  {
-    id: 'day-2',
-    label: 'Day 2',
-    date: 'Tue, Sep 15',
-    theme: 'Alfama & castle',
-    hubId: 'alfama',
-  },
-  {
-    id: 'day-3',
-    label: 'Day 3',
-    date: 'Wed, Sep 16',
-    theme: 'Belém',
-    hubId: 'belem',
-  },
-  {
-    id: 'day-4',
-    label: 'Day 4',
-    date: 'Thu, Sep 17',
-    theme: 'Sintra day trip',
-    hubId: 'sintra',
-  },
-  {
-    id: 'day-5',
-    label: 'Day 5',
-    date: 'Fri, Sep 18',
-    theme: 'Departure',
-    hubId: 'baixa',
-  },
-];
-
-interface Activity {
-  id: string;
-  title: string;
-  /** One supporting line — confirmation code, address, note. */
-  detail: string;
-  categoryId: CategoryId;
-  /** Minutes past midnight; null for ideas that have no time yet. */
-  startMin: number | null;
-  /** EUR; null while the cost stepper is cleared — math treats null as 0. */
-  cost: number | null;
-  isBooked: boolean;
-}
-
-// 18 scheduled activities + 5 unscheduled ideas. All fixed fixture data.
-const ACTIVITIES: readonly Activity[] = [
-  // ---- Day 1 · Arrival ----
-  {
-    id: 'act-flight-out',
-    title: 'Flight SFO → LIS',
-    detail: 'TAP 218 · seat 22A · lands 11:35',
-    categoryId: 'transit',
-    startMin: 7 * 60 + 40,
-    cost: 640,
-    isBooked: true,
-  },
-  {
-    id: 'act-airport-transfer',
-    title: 'Airport transfer to Alfama',
-    detail: 'Bolt from arrivals · ~25 min',
-    categoryId: 'transit',
-    startMin: 12 * 60 + 15,
-    cost: 18,
-    isBooked: false,
-  },
-  {
-    id: 'act-hotel-checkin',
-    title: 'Check in — Memmo Alfama',
-    detail: 'Conf. MEM-58213 · 4 nights',
-    categoryId: 'lodging',
-    startMin: 15 * 60,
-    cost: 624,
-    isBooked: true,
-  },
-  {
-    id: 'act-dinner-flores',
-    title: 'Dinner — Taberna da Rua das Flores',
-    detail: 'No reservations · queue by 19:00',
-    categoryId: 'food',
-    startMin: 19 * 60,
-    cost: 45,
-    isBooked: false,
-  },
-  // ---- Day 2 · Alfama & castle ----
-  {
-    id: 'act-pasteis-breakfast',
-    title: 'Breakfast — Pastelaria Santo António',
-    detail: 'Two pastéis + bica each',
-    categoryId: 'food',
-    startMin: 9 * 60,
-    cost: 12,
-    isBooked: false,
-  },
-  {
-    id: 'act-castle',
-    title: 'São Jorge Castle',
-    detail: 'Timed entry · e-ticket in wallet',
-    categoryId: 'sights',
-    startMin: 10 * 60 + 30,
-    cost: 15,
-    isBooked: true,
-  },
-  {
-    id: 'act-alfama-tour',
-    title: 'Alfama walking tour',
-    detail: 'Meets Largo das Portas do Sol',
-    categoryId: 'sights',
-    startMin: 14 * 60,
-    cost: 25,
-    isBooked: true,
-  },
-  {
-    id: 'act-tram-28',
-    title: 'Tram 28 loop',
-    detail: 'Board at Martim Moniz to sit',
-    categoryId: 'transit',
-    startMin: 16 * 60 + 30,
-    cost: 3,
-    isBooked: false,
-  },
-  {
-    id: 'act-fado',
-    title: 'Fado show — Tasca do Chico',
-    detail: 'Arrive early; cash only',
-    categoryId: 'food',
-    startMin: 20 * 60 + 30,
-    cost: 40,
-    isBooked: false,
-  },
-  // ---- Day 3 · Belém ----
-  {
-    id: 'act-tram-belem',
-    title: 'Tram 15E to Belém',
-    detail: 'From Praça da Figueira',
-    categoryId: 'transit',
-    startMin: 9 * 60 + 15,
-    cost: 3,
-    isBooked: false,
-  },
-  {
-    id: 'act-jeronimos',
-    title: 'Jerónimos Monastery',
-    detail: 'Timed entry 10:30 · skip-the-line',
-    categoryId: 'sights',
-    startMin: 10 * 60 + 30,
-    cost: 18,
-    isBooked: true,
-  },
-  {
-    id: 'act-pasteis-belem',
-    title: 'Pastéis de Belém',
-    detail: 'Sit-down room moves faster',
-    categoryId: 'food',
-    startMin: 12 * 60 + 30,
-    cost: 8,
-    isBooked: false,
-  },
-  {
-    id: 'act-maat',
-    title: 'MAAT museum',
-    detail: 'Riverside galleries + roof walk',
-    categoryId: 'sights',
-    startMin: 14 * 60 + 30,
-    cost: 11,
-    isBooked: false,
-  },
-  {
-    id: 'act-timeout-market',
-    title: 'Dinner — Time Out Market',
-    detail: 'Split stalls; grab a shared table',
-    categoryId: 'food',
-    startMin: 19 * 60 + 30,
-    cost: 35,
-    isBooked: false,
-  },
-  // ---- Day 4 · Sintra day trip ----
-  {
-    id: 'act-train-sintra',
-    title: 'Train Rossio → Sintra',
-    detail: 'Every 30 min · use Viva card',
-    categoryId: 'transit',
-    startMin: 8 * 60 + 45,
-    cost: 5,
-    isBooked: false,
-  },
-  {
-    id: 'act-pena',
-    title: 'Pena Palace',
-    detail: 'Timed entry 11:00 · bus 434 up',
-    categoryId: 'sights',
-    startMin: 11 * 60,
-    cost: 20,
-    isBooked: true,
-  },
-  {
-    id: 'act-regaleira',
-    title: 'Quinta da Regaleira',
-    detail: 'Initiation well before the crowds',
-    categoryId: 'sights',
-    startMin: 14 * 60 + 30,
-    cost: 15,
-    isBooked: false,
-  },
-  {
-    id: 'act-ramiro',
-    title: 'Dinner — Cervejaria Ramiro',
-    detail: 'Reservation 20:00 under “Duarte”',
-    categoryId: 'food',
-    startMin: 20 * 60,
-    cost: 60,
-    isBooked: true,
-  },
-  // ---- Ideas tray (unscheduled) ----
-  {
-    id: 'idea-oceanario',
-    title: 'Oceanário de Lisboa',
-    detail: 'Parque das Nações · ~2 hrs',
-    categoryId: 'sights',
-    startMin: null,
-    cost: 25,
-    isBooked: false,
-  },
-  {
-    id: 'idea-miradouro',
-    title: 'Sunset — Miradouro da Graça',
-    detail: 'Kiosk beers over the rooftops',
-    categoryId: 'sights',
-    startMin: null,
-    cost: 6,
-    isBooked: false,
-  },
-  {
-    id: 'idea-lx-factory',
-    title: 'LX Factory brunch',
-    detail: 'Under the bridge · Sunday market',
-    categoryId: 'food',
-    startMin: null,
-    cost: 22,
-    isBooked: false,
-  },
-  {
-    id: 'idea-cascais',
-    title: 'Coast ride to Cascais',
-    detail: 'Train from Cais do Sodré',
-    categoryId: 'transit',
-    startMin: null,
-    cost: 9,
-    isBooked: false,
-  },
-  {
-    id: 'idea-ginjinha',
-    title: 'Ginjinha tasting',
-    detail: 'A Ginjinha, Largo São Domingos',
-    categoryId: 'food',
-    startMin: null,
-    cost: 6,
-    isBooked: false,
-  },
-];
-
-// Day 5 intentionally holds the departure pair only, so pulling ideas into
-// the light final day is the natural first interaction.
-const INITIAL_DAY_ACTIVITY_IDS: readonly (readonly string[])[] = [
-  ['act-flight-out', 'act-airport-transfer', 'act-hotel-checkin', 'act-dinner-flores'],
-  ['act-pasteis-breakfast', 'act-castle', 'act-alfama-tour', 'act-tram-28', 'act-fado'],
-  ['act-tram-belem', 'act-jeronimos', 'act-pasteis-belem', 'act-maat', 'act-timeout-market'],
-  ['act-train-sintra', 'act-pena', 'act-regaleira', 'act-ramiro'],
-  ['act-flight-home', 'act-checkout'],
-];
-
-// Day 5's fixed pair lives outside the tray fixtures above.
-const DAY5_ACTIVITIES: readonly Activity[] = [
-  {
-    id: 'act-checkout',
-    title: 'Check out + luggage hold',
-    detail: 'Front desk holds bags until 15:00',
-    categoryId: 'lodging',
-    startMin: 11 * 60,
-    cost: 0,
-    isBooked: true,
-  },
-  {
-    id: 'act-flight-home',
-    title: 'Flight LIS → SFO',
-    detail: 'TAP 217 · seat 21C · departs 16:55',
-    categoryId: 'transit',
-    startMin: 16 * 60 + 55,
-    cost: 640,
-    isBooked: true,
-  },
-];
-
-const ALL_ACTIVITIES: readonly Activity[] = [...ACTIVITIES, ...DAY5_ACTIVITIES];
-
-const INITIAL_IDEA_IDS: readonly string[] = [
-  'idea-oceanario',
-  'idea-miradouro',
-  'idea-lx-factory',
-  'idea-cascais',
-  'idea-ginjinha',
-];
-
-// ============= MAP FIXTURE =============
-// Stylized Lisbon-and-around vector: fixed hub coordinates in a 260×180
-// viewBox. Pure decoration with a selection highlight — never a real map.
-
-interface MapHub {
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-}
-
-const MAP_HUBS: readonly MapHub[] = [
-  {id: 'sintra', label: 'Sintra', x: 44, y: 52},
-  {id: 'belem', label: 'Belém', x: 108, y: 122},
-  {id: 'baixa', label: 'Baixa', x: 158, y: 104},
-  {id: 'alfama', label: 'Alfama', x: 184, y: 96},
-  {id: 'airport', label: 'Airport', x: 206, y: 44},
-];
-
-// ============= HELPERS =============
-// Pure minute/EUR math over fixed fixtures — no Date, no locale surprises.
-
-/** 630 → "10:30". 24-hour keeps the chips compact. */
-function formatMin(min: number): string {
-  const hour = Math.floor(min / 60);
-  const minute = min % 60;
-  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-}
-
-function formatEUR(amount: number): string {
-  const rounded = Math.round(amount);
-  return `€${rounded.toLocaleString('en-US')}`;
-}
-
-/** Time Selector options: 06:00 … 23:30 in 30-minute steps, plus "No time". */
-const TIME_OPTIONS: readonly {value: string; label: string}[] = (() => {
-  const options: {value: string; label: string}[] = [
-    {value: '', label: 'No time yet'},
-  ];
-  for (let min = 6 * 60; min <= 23 * 60 + 30; min += 30) {
-    options.push({value: String(min), label: formatMin(min)});
-  }
-  return options;
-})();
-
-interface UndoRecord {
-  activityId: string;
-  activityTitle: string;
-  dayIndex: number;
-  position: number;
-}
-
-// ============= ACTIVITY CARD =============
-
-function ActivityCard({
-  activity,
-  dayIndex,
-  index,
-  dayCount,
-  isDraggable,
-  isDragging,
-  isInsertTarget,
-  isEditing,
-  onDraggingChange,
-  onInsertTargetChange,
-  onDropBefore,
-  onMoveWithinDay,
-  onMoveToDay,
-  onRemove,
-  onToggleEdit,
-  onPatch,
-}: {
-  activity: Activity;
-  dayIndex: number;
-  index: number;
-  /** Activities in this day — bounds for Move up / Move down. */
-  dayCount: number;
-  isDraggable: boolean;
-  isDragging: boolean;
-  isInsertTarget: boolean;
-  isEditing: boolean;
-  onDraggingChange: (id: string | null) => void;
-  onInsertTargetChange: (id: string | null) => void;
-  onDropBefore: (draggedId: string, dayIndex: number, index: number) => void;
-  onMoveWithinDay: (dayIndex: number, from: number, to: number) => void;
-  onMoveToDay: (id: string, toDay: number) => void;
-  onRemove: (id: string, dayIndex: number) => void;
-  onToggleEdit: (id: string) => void;
-  onPatch: (id: string, patch: Partial<Activity>) => void;
-}) {
-  const category = CATEGORY_BY_ID.get(activity.categoryId);
-  const menuItems = [
-    ...(index > 0
-      ? [
-          {
-            label: 'Move up',
-            onClick: () => onMoveWithinDay(dayIndex, index, index - 1),
-          },
-        ]
-      : []),
-    ...(index < dayCount - 1
-      ? [
-          {
-            label: 'Move down',
-            onClick: () => onMoveWithinDay(dayIndex, index, index + 1),
-          },
-        ]
-      : []),
-    ...DAYS.map((day, target) => ({day, target}))
-      .filter(({target}) => target !== dayIndex)
-      .map(({day, target}) => ({
-        label: `Move to ${day.label}`,
-        onClick: () => onMoveToDay(activity.id, target),
-      })),
-    {
-      label: 'Remove to ideas',
-      onClick: () => onRemove(activity.id, dayIndex),
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: 'none',
+    '::before': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      borderRadius: 12,
+      outlineStyle: 'solid',
+      outlineColor: 'var(--color-accent)',
+      outlineWidth: {default: 0, ':focus-visible': 2},
     },
-  ];
+  },
+  stopName: {display: 'block', fontSize: 16, lineHeight: '24px', fontWeight: 600, marginBlockStart: 3},
+  warn: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--tp-warn)'},
+  grip: {display: {default: 'grid', [PHONE]: 'none'}, placeItems: 'center', height: 30, color: 'var(--color-text-disabled)', cursor: 'grab', position: 'relative'},
+  tools: {
+    position: 'relative',
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 2,
+    marginInlineStart: {default: 116, [PHONE]: 108},
+    paddingBlockEnd: 8,
+    fontSize: 14,
+  },
+  stay: {minWidth: 88, textAlign: 'center', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  gapTool: {width: 8},
+  leg: {
+    display: 'grid',
+    gridTemplateColumns: {default: '68px 32px minmax(0, 1fr)', [PHONE]: '64px 30px minmax(0, 1fr)'},
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 38,
+    fontSize: 14,
+    color: 'var(--color-text-secondary)',
+  },
+  legLine: {justifySelf: 'center', width: 6, height: '100%', borderRadius: 3},
+  legWalk: {backgroundImage: 'radial-gradient(circle, var(--color-text-secondary) 1.6px, transparent 2px)', backgroundSize: '6px 8px', backgroundPosition: 'center'},
+  legRide: {backgroundColor: 'var(--tp-tram)'},
+  legFerry: {backgroundColor: 'var(--tp-shore)'},
+  legText: {display: 'flex', alignItems: 'center', gap: 8},
 
+  // ---- saved ----
+  saved: {marginBlockStart: 28, paddingBlockStart: 22, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  h2: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 650, marginBlockEnd: 6},
+  save: {display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) auto', columnGap: 14, alignItems: 'center', minHeight: 60},
+  saveTile: {display: 'grid', placeItems: 'center', width: 40, height: 40, borderRadius: 20, backgroundColor: 'var(--color-neutral)', color: 'var(--color-text-secondary)'},
+  saveName: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 600},
+
+  // ---- map ----
+  mapWrap: {position: 'relative', height: '100%', overflow: 'hidden', backgroundColor: 'var(--tp-water)'},
+  map: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
+  moving: {transitionProperty: 'transform', transitionDuration: {default: '620ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.7, 0.2, 1)', transformOrigin: '0 0'},
+  fading: {transitionProperty: 'opacity', transitionDuration: '240ms'},
+  district: {fontSize: 13, fontWeight: 600, fill: 'var(--tp-place)', paintOrder: 'stroke', stroke: 'var(--tp-halo)', strokeWidth: 3.5, strokeLinejoin: 'round', textAnchor: 'middle'},
+  water: {fontSize: 17, fontStyle: 'italic', fontWeight: 500, fill: 'var(--tp-water-text)', textAnchor: 'middle', letterSpacing: '0.04em'},
+  lineText: {fontSize: 13, fontWeight: 750, fill: 'var(--tp-on-tram)', textAnchor: 'middle'},
+  pin: {cursor: 'pointer', outline: 'none'},
+  pinRing: {stroke: 'var(--color-accent)', strokeWidth: 3, fill: 'none', opacity: {default: 0, ':is(g:focus-visible > *)': 1}},
+  pinText: {fontSize: 15, fontWeight: 750, fill: 'var(--tp-on-tram)', textAnchor: 'middle', fontVariantNumeric: 'tabular-nums'},
+  label: {fontSize: 14, fontWeight: 650, fill: 'var(--tp-ink)', paintOrder: 'stroke', stroke: 'var(--tp-halo)', strokeWidth: 4.5, strokeLinejoin: 'round', pointerEvents: 'none'},
+  labelSaved: {fontWeight: 500, fontSize: 13},
+  controls: {
+    position: 'absolute',
+    insetInlineEnd: {default: 20, [PHONE]: 10},
+    insetBlockEnd: {default: 20, [PHONE]: 10},
+    display: 'flex',
+    flexDirection: {default: 'column', [PHONE]: 'row'},
+    gap: 2,
+    padding: 4,
+    borderRadius: 24,
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-med)',
+  },
+});
+
+// ============= MAP =============
+
+function Mark() {
   return (
-    // Draggable wrapper (pointer path); the MoreMenu is the touch/keyboard
-    // path, so every move works without a drag. Dropping on a card inserts
-    // before it (accent line above while hovered).
-    <div
-      draggable={isDraggable || undefined}
-      onDragStart={event => {
-        event.dataTransfer.setData('text/plain', activity.id);
-        event.dataTransfer.effectAllowed = 'move';
-        onDraggingChange(activity.id);
-      }}
-      onDragEnd={() => {
-        onDraggingChange(null);
-        onInsertTargetChange(null);
-      }}
-      onDragOver={event => {
-        event.preventDefault();
-        event.stopPropagation();
-        event.dataTransfer.dropEffect = 'move';
-        onInsertTargetChange(activity.id);
-      }}
-      onDragLeave={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          onInsertTargetChange(null);
-        }
-      }}
-      onDrop={event => {
-        event.preventDefault();
-        // Stop the parent day section from also appending the drop.
-        event.stopPropagation();
-        onInsertTargetChange(null);
-        const draggedId = event.dataTransfer.getData('text/plain');
-        if (draggedId && draggedId !== activity.id) {
-          onDropBefore(draggedId, dayIndex, index);
-        }
-      }}
-      style={{
-        ...styles.activityCard,
-        ...(isDragging ? styles.activityCardDragging : undefined),
-        ...(isInsertTarget ? styles.activityCardInsertBefore : undefined),
-      }}>
-      <div
-        style={{...styles.categorySpine, backgroundColor: category?.color}}
-        aria-hidden="true"
-      />
-      <StackItem size="fill">
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="start">
-            <StackItem size="fill">
-              <VStack gap={0.5}>
-                <Text type="body" maxLines={2}>
-                  {activity.title}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {activity.detail}
-                </Text>
-              </VStack>
-            </StackItem>
-            <IconButton
-              label={
-                isEditing
-                  ? `Close editor for ${activity.title}`
-                  : `Edit time, cost, or booking for ${activity.title}`
-              }
-              icon={<Icon icon={isEditing ? XIcon : SquarePenIcon} size="sm" />}
-              variant="ghost"
-              size={isDraggable ? 'sm' : 'lg'}
-              onClick={() => onToggleEdit(activity.id)}
-            />
-            {/* Touch devices move cards only through this menu (drag is
-                fine-pointer-only), so it upsizes to "lg" there. */}
-            <MoreMenu
-              label={`Move ${activity.title}`}
-              size={isDraggable ? 'sm' : 'lg'}
-              items={menuItems}
-            />
-          </HStack>
-          <div style={styles.chipRow}>
-            {category ? (
-              <Token label={category.label} color={category.token} size="sm" />
-            ) : null}
-            <HStack gap={1} vAlign="center">
-              <Icon icon={ClockIcon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {activity.startMin === null
-                  ? 'No time yet'
-                  : formatMin(activity.startMin)}
-              </Text>
-            </HStack>
-            <Text type="supporting" color="secondary" aria-hidden="true">
-              ·
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {formatEUR(activity.cost ?? 0)}
-            </Text>
-            <Badge
-              label={activity.isBooked ? 'Booked' : 'Not booked'}
-              variant={activity.isBooked ? 'success' : 'neutral'}
-            />
-          </div>
-          {isEditing ? (
-            <>
-              <Divider />
-              {/* Inline editor: every change lands in state immediately,
-                  so day subtotals and the trip total recompute live. */}
-              <HStack gap={3} vAlign="end" wrap="wrap">
-                <Selector
-                  label="Start time"
-                  size="sm"
-                  options={[...TIME_OPTIONS]}
-                  value={
-                    activity.startMin === null ? '' : String(activity.startMin)
-                  }
-                  onChange={next =>
-                    onPatch(activity.id, {
-                      startMin: next === '' ? null : Number(next),
-                    })
-                  }
-                />
-                <NumberInput
-                  label="Cost (EUR)"
-                  value={activity.cost}
-                  onChange={cost => onPatch(activity.id, {cost})}
-                  min={0}
-                  step={1}
-                  hasClear
-                  width={140}
-                />
-                <Switch
-                  label="Booked"
-                  value={activity.isBooked}
-                  onChange={isBooked => onPatch(activity.id, {isBooked})}
-                />
-                <Button
-                  label="Done"
-                  size="sm"
-                  onClick={() => onToggleEdit(activity.id)}
-                />
-              </HStack>
-            </>
-          ) : null}
-        </VStack>
-      </StackItem>
-    </div>
+    <svg viewBox="0 0 44 44" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="44" height="44" rx="12" fill="var(--color-accent)" />
+      <path d="M19 9h6M22 9v4" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 17a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v14H12Z" fill="var(--tp-tram)" />
+      <path d="M15 18h6v6h-6ZM23 18h6v6h-6Z" fill="var(--color-accent)" />
+      <path d="M12 27h20v5a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2Z" fill="var(--color-on-accent)" />
+      <circle cx="22" cy="30.4" r="2" fill="var(--color-accent)" />
+      <path d="m15 34-2 3M29 34l2 3" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-// ============= MAP PANEL =============
-// Stylized vector art: every fill/stroke below is a hand-tuned
-// light-dark() literal pair — daylight paper-map colors in light mode, a
-// dimmed night-map palette in dark mode — see the header "Color policy".
+/** Rides west follow the riverside line instead of cutting across the water. */
+function legPoints(from: Place, to: Place, mode: Leg['mode']): Point[] {
+  const [a, b] = [from.spot, to.spot];
+  if (mode === 'ferry') {
+    const pier: Point = [6.45, 3.86];
+    const landing: Point = [6.38, 6.22];
+    return from.isAcross ? [a, landing, pier, b] : [a, pier, landing, b];
+  }
+  if (mode === 'tram' && Math.min(a[0], b[0]) < 5) {
+    const low = Math.min(a[0], b[0]);
+    const high = Math.max(a[0], b[0]);
+    const along = RIVERSIDE.filter(([x]) => x > low + 0.15 && x < high - 0.15);
+    return [a, ...(a[0] < b[0] ? along : [...along].reverse()), b];
+  }
+  const bend = Math.min(0.16, Math.hypot(a[0] - b[0], a[1] - b[1]) * 0.12);
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  return [a, [(a[0] + b[0]) / 2 - ((b[1] - a[1]) / length) * bend, (a[1] + b[1]) / 2 + ((b[0] - a[0]) / length) * bend], b];
+}
 
-function LisbonMap({selectedHubId}: {selectedHubId: string}) {
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+const hits = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+function CityMap({
+  visits,
+  saved,
+  selectedId,
+  onSelect,
+  onAdd,
+}: {
+  visits: Visit[];
+  saved: Place[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onAdd: (id: string) => void;
+}) {
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({w: 0, h: 0});
+  const [zoom, setZoom] = useState(1);
+  const frame = visits.map(visit => visit.place.id).join();
+  useEffect(() => setZoom(1), [frame]);
+  // Measured before the first paint, so the map never slides in from a guess.
+  useLayoutEffect(() => {
+    const element = wrap.current;
+    if (!element) return undefined;
+    setSize({w: element.clientWidth, h: element.clientHeight});
+    const observer = new ResizeObserver(([entry]) => {
+      setSize({w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height)});
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const spots = visits.length > 0 ? visits.map(visit => visit.place.spot) : saved.map(item => item.spot);
+  const xs = spots.map(spot => spot[0]);
+  const ys = spots.map(spot => spot[1]);
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const isSmall = size.w < 500;
+  const room = isSmall ? {x: 110, y: 90} : {x: 260, y: 220};
+  const fit = Math.min((size.w - room.x) / Math.max(0.7, right - left), (size.h - room.y) / Math.max(0.7, bottom - top), 330);
+  const k = Math.max(40, fit * zoom);
+  const offset = {x: size.w / 2 - ((left + right) / 2) * k, y: size.h / 2 - ((top + bottom) / 2) * k};
+  const toScreen = (spot: Point) => ({x: spot[0] * k + offset.x, y: spot[1] * k + offset.y});
+
+  // Names take the first free side of their pin, and give way when none is free.
+  const taken: Box[] = [...visits.map(visit => visit.place), ...saved].map(item => {
+    const point = toScreen(item.spot);
+    return {left: point.x - 17, right: point.x + 17, top: point.y - 17, bottom: point.y + 17};
+  });
+  if (isSmall) taken.push({left: size.w - 160, right: size.w, top: size.h - 62, bottom: size.h});
+  else taken.push({left: size.w - 78, right: size.w, top: size.h - 160, bottom: size.h});
+  const route = visits
+    .flatMap((visit, index) => (visit.leg ? sample(legPoints(visits[index - 1].place, visit.place, visit.leg.mode)) : []))
+    .map(toScreen);
+  const nameSpot = (item: Place, letter: number, isShown: boolean): {x: number; y: number; anchor: 'start' | 'end' | 'middle'} | null => {
+    const point = toScreen(item.spot);
+    const wide = item.name.length * letter;
+    const options = [
+      {x: point.x + 24, y: point.y + 5, anchor: 'start' as const, left: point.x + 21},
+      {x: point.x - 24, y: point.y + 5, anchor: 'end' as const, left: point.x - 24 - wide},
+      {x: point.x, y: point.y + 37, anchor: 'middle' as const, left: point.x - wide / 2},
+      {x: point.x, y: point.y - 26, anchor: 'middle' as const, left: point.x - wide / 2},
+    ];
+    const free = options
+      .map(option => ({option, box: {left: option.left, right: option.left + wide + 4, top: option.y - 14, bottom: option.y + 5}}))
+      .filter(({box}) => box.left >= 6 && box.right <= size.w - 6 && box.top >= 4 && box.bottom <= size.h - 4)
+      .filter(({box}) => !taken.some(other => hits(box, other)))
+      .map(item => ({
+        ...item,
+        crossed: route.filter(({x, y}) => x > item.box.left - 5 && x < item.box.right + 5 && y > item.box.top - 4 && y < item.box.bottom + 4).length,
+      }))
+      .sort((a, b) => a.crossed - b.crossed);
+    if (free.length === 0) return isShown ? options[0] : null;
+    taken.push(free[0].box);
+    return free[0].option;
+  };
+  const names = visits.map(visit => ({visit, spot: nameSpot(visit.place, 8, visit.place.id === selectedId)}));
+  const savedNames = saved.map(item => ({item, spot: isSmall ? null : nameSpot(item, 7.2, false)}));
+
+  if (size.w === 0) return <div ref={wrap} {...stylex.props(s.mapWrap)} />;
+
+  const press = (event: KeyboardEvent, action: () => void) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    action();
+  };
+
   return (
-    <div style={styles.mapFrame}>
-      <svg
-        viewBox="0 0 260 180"
-        width="100%"
-        role="img"
-        aria-label={`Stylized Lisbon area map, ${
-          MAP_HUBS.find(hub => hub.id === selectedHubId)?.label ?? 'trip'
-        } highlighted`}>
-        {/* Landmass north of the Tagus. */}
-        <path
-          d="M0 0 H260 V34 C232 40 214 52 198 66 C180 82 160 88 138 92
-             C112 96 92 104 74 100 C52 96 30 104 0 96 Z"
-          fill="light-dark(#DCE8D5, #2E3B29)"
-        />
-        {/* South bank sliver. */}
-        <path
-          d="M96 180 C120 158 156 148 196 146 C220 144 244 150 260 158
-             V180 Z"
-          fill="light-dark(#DCE8D5, #2E3B29)"
-        />
-        {/* Tagus river mouth between the banks (the gradient shows through). */}
-        {/* Hills west of town. */}
-        <path
-          d="M18 44 C34 30 58 28 72 40 C60 46 42 52 30 60 Z"
-          fill="light-dark(#C7DBBB, #3A4A33)"
-        />
-        {/* 25 de Abril bridge. */}
-        <line
-          x1={126}
-          y1={112}
-          x2={140}
-          y2={152}
-          stroke="light-dark(#B34734, #D97862)"
-          strokeWidth={3}
-        />
-        <circle cx={126} cy={112} r={2.5} fill="light-dark(#B34734, #D97862)" />
-        <circle cx={140} cy={152} r={2.5} fill="light-dark(#B34734, #D97862)" />
-        {/* Rail line out to Sintra. */}
-        <path
-          d="M158 100 C128 84 92 72 52 56"
-          fill="none"
-          stroke="light-dark(#8FA382, #7C9070)"
-          strokeWidth={2}
-          strokeDasharray="4 3"
-        />
-        {MAP_HUBS.map(hub => {
-          const isSelected = hub.id === selectedHubId;
+    <div ref={wrap} {...stylex.props(s.mapWrap)}>
+      <svg viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label="Map of Lisbon" {...stylex.props(s.map)}>
+        <defs>
+          {GRIDS.map(grid => (
+            <pattern key={grid.id} id={`tp-${grid.id}`} width={grid.size} height={grid.size * 0.72} patternUnits="userSpaceOnUse" patternTransform={`rotate(${grid.turn})`}>
+              <path d={`M0 0H${grid.size}M0 0V${grid.size * 0.72}`} stroke="var(--tp-street)" strokeWidth="0.018" fill="none" />
+            </pattern>
+          ))}
+          <pattern id="tp-base" width="0.34" height="0.26" patternUnits="userSpaceOnUse" patternTransform="rotate(11)">
+            <path d="M0 0H0.34M0 0V0.26" stroke="var(--tp-street)" strokeWidth="0.018" fill="none" />
+          </pattern>
+        </defs>
+        <g style={{transform: `translate(${offset.x}px, ${offset.y}px) scale(${k})`}} {...stylex.props(s.moving)}>
+          <path d={NORTH_LAND} fill="var(--tp-land)" />
+          <path d={SOUTH_LAND} fill="var(--tp-land)" />
+          <path d={NORTH_LAND} fill="url(#tp-base)" />
+          <path d={SOUTH_LAND} fill="url(#tp-base)" />
+          {GRIDS.map(grid => (
+            <g key={grid.id}>
+              <path d={poly(grid.shape)} fill="var(--tp-land)" />
+              <path d={poly(grid.shape)} fill={`url(#tp-${grid.id})`} />
+            </g>
+          ))}
+          <path d={smooth(SHORE)} fill="none" stroke="var(--tp-shore)" strokeWidth="0.04" />
+          <path d={smooth(SOUTH)} fill="none" stroke="var(--tp-shore)" strokeWidth="0.04" />
+          {PARKS.map(park => <path key={park} d={park} fill="var(--tp-park)" />)}
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {AVENUES.map((avenue, index) => <path key={`edge-${index}`} d={smooth(avenue)} stroke="var(--tp-avenue-edge)" strokeWidth="0.062" />)}
+            {AVENUES.map((avenue, index) => <path key={`road-${index}`} d={smooth(avenue)} stroke="var(--tp-avenue)" strokeWidth="0.042" />)}
+            <path d={smooth(BRIDGE)} stroke="#B5402B" strokeWidth="0.06" />
+            <path d={smooth(BRIDGE)} stroke="var(--tp-avenue)" strokeWidth="0.022" />
+            <path d={smooth(TRAM_28)} stroke="var(--tp-rail-28)" strokeWidth="0.014" />
+          </g>
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {visits.map((visit, index) => {
+              if (!visit.leg) return null;
+              const path = smooth(legPoints(visits[index - 1].place, visit.place, visit.leg.mode));
+              const key = `${visits[index - 1].place.id}-${visit.place.id}`;
+              if (visit.leg.mode === 'walk') {
+                return (
+                  <g key={key}>
+                    <path d={path} stroke="var(--tp-halo)" strokeWidth={8 / k} />
+                    <path d={path} stroke="var(--tp-ink)" strokeWidth={4.5 / k} strokeDasharray={`${0.1 / k} ${9 / k}`} />
+                  </g>
+                );
+              }
+              return (
+                <g key={key}>
+                  <path d={path} stroke="var(--tp-route-edge)" strokeWidth={8.5 / k} strokeDasharray={visit.leg.mode === 'ferry' ? `${10 / k} ${12 / k}` : undefined} />
+                  <path d={path} stroke="var(--tp-tram)" strokeWidth={5 / k} strokeDasharray={visit.leg.mode === 'ferry' ? `${10 / k} ${12 / k}` : undefined} />
+                </g>
+              );
+            })}
+          </g>
+        </g>
+
+        <g aria-hidden="true">
+          {DISTRICTS.map(district => {
+            const point = toScreen(district.spot);
+            const box = {left: point.x - district.name.length * 4, right: point.x + district.name.length * 4, top: point.y - 12, bottom: point.y + 4};
+            const isCrossed = route.some(({x, y}) => x > box.left - 4 && x < box.right + 4 && y > box.top - 4 && y < box.bottom + 4);
+            const isShown = k >= district.from && !isCrossed && !taken.some(other => hits(box, other));
+            return (
+              <g key={district.name} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
+                <text opacity={isShown ? 0.85 : 0} {...stylex.props(s.district, s.fading)}>{district.name}</text>
+              </g>
+            );
+          })}
+          {k > 90 &&
+            [TRAM_28[1], TRAM_28[4], TRAM_28[8]].map(spot => {
+              const point = toScreen(spot);
+              const box = {left: point.x - 14, right: point.x + 14, top: point.y - 10, bottom: point.y + 10};
+              if (taken.some(other => hits(box, other))) return null;
+              return (
+                <g key={spot[0]} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
+                  <rect x="-14" y="-10" width="28" height="20" rx="6" fill="var(--tp-rail-28)" />
+                  <text y="4.8" {...stylex.props(s.lineText)}>28</text>
+                </g>
+              );
+            })}
+          {[[4.9, 5.3], [8.6, 4.4], [1.2, 6.3]].map(([x, y]) => {
+            const point = toScreen([x, y]);
+            return (
+              <g key={x} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
+                <text {...stylex.props(s.water)}>Tagus</text>
+              </g>
+            );
+          })}
+        </g>
+
+        {savedNames.map(({item, spot}) => {
+          const point = toScreen(item.spot);
           return (
-            <g key={hub.id}>
-              <circle
-                cx={hub.x}
-                cy={hub.y}
-                r={isSelected ? 8 : 5}
-                fill={
-                  isSelected
-                    ? 'light-dark(#0171E3, #4C9FFF)'
-                    : 'light-dark(#5B6B52, #9DAE91)'
-                }
-                stroke="light-dark(#FFFFFF, #16232D)"
-                strokeWidth={2}
-              />
-              <text
-                x={hub.x}
-                y={hub.y - (isSelected ? 12 : 9)}
-                textAnchor="middle"
-                fontSize={10}
-                fontWeight={isSelected ? 700 : 500}
-                fill="light-dark(#37413A, #D6E0CE)">
-                {hub.label}
-              </text>
+            <g key={item.id}>
+              <g
+                role="button"
+                tabIndex={0}
+                aria-label={`Add ${item.name}`}
+                onClick={() => onAdd(item.id)}
+                onKeyDown={event => press(event, () => onAdd(item.id))}
+                style={{transform: `translate(${point.x}px, ${point.y}px)`}}
+                {...stylex.props(s.pin, s.moving)}>
+                <circle r="18" fill="transparent" />
+                <circle r="10" fill="var(--color-background-surface)" stroke="var(--tp-ink)" strokeWidth="1.5" />
+                <path d="M-4 0H4M0 -4V4" stroke="var(--tp-ink)" strokeWidth="1.8" strokeLinecap="round" />
+                <circle r="15" {...stylex.props(s.pinRing)} />
+              </g>
+              {spot && (
+                <g style={{transform: `translate(${spot.x}px, ${spot.y}px)`}} {...stylex.props(s.moving)}>
+                  <text textAnchor={spot.anchor} {...stylex.props(s.label, s.labelSaved)}>
+                    {item.name}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {names.map(({visit, spot}, index) => {
+          const point = toScreen(visit.place.spot);
+          const isOn = visit.place.id === selectedId;
+          return (
+            <g key={visit.place.id}>
+              <g
+                role="button"
+                tabIndex={0}
+                aria-pressed={isOn}
+                aria-label={`Stop ${index + 1}, ${visit.place.name}`}
+                onClick={() => onSelect(visit.place.id)}
+                onKeyDown={event => press(event, () => onSelect(visit.place.id))}
+                style={{transform: `translate(${point.x}px, ${point.y}px)`}}
+                {...stylex.props(s.pin, s.moving)}>
+                <circle r="22" fill="transparent" />
+                {isOn && <circle r="22" fill="var(--tp-tram)" opacity="0.35" />}
+                <circle r="16" fill="var(--tp-tram)" stroke="var(--tp-route-edge)" strokeWidth="2.5" />
+                <text y="5.4" {...stylex.props(s.pinText)}>{index + 1}</text>
+                <circle r="21" {...stylex.props(s.pinRing)} />
+              </g>
+              {spot && (
+                <g style={{transform: `translate(${spot.x}px, ${spot.y}px)`}} {...stylex.props(s.moving)}>
+                  <text textAnchor={spot.anchor} {...stylex.props(s.label)}>
+                    {visit.place.name}
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}
       </svg>
+      <div {...stylex.props(s.controls)}>
+        <IconButton label="Zoom in" variant="ghost" size="lg" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setZoom(value => Math.min(3, value * 1.35))} />
+        <IconButton label="Zoom out" variant="ghost" size="lg" icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => setZoom(value => Math.max(0.3, value / 1.35))} />
+        <IconButton label="Fit the day" variant="ghost" size="lg" isDisabled={zoom === 1} icon={<Icon icon={LocateFixedIcon} size="sm" />} onClick={() => setZoom(1)} />
+      </div>
     </div>
-  );
-}
-
-// ============= BUDGET SUMMARY =============
-
-interface BudgetSummaryData {
-  total: number;
-  booked: number;
-  unbooked: number;
-  byCategory: ReadonlyArray<{category: ActivityCategory; amount: number}>;
-  byDay: readonly number[];
-}
-
-function BudgetSummary({
-  data,
-  selectedDay,
-  onSelectDay,
-}: {
-  data: BudgetSummaryData;
-  selectedDay: number;
-  onSelectDay: (dayIndex: number) => void;
-}) {
-  const maxCategory = Math.max(
-    1,
-    ...data.byCategory.map(entry => entry.amount),
-  );
-  return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={WalletIcon} size="sm" color="secondary" />
-        <Heading level={2}>Trip budget</Heading>
-      </HStack>
-      <HStack gap={3} vAlign="end">
-        <StackItem size="fill">
-          <VStack gap={0.5}>
-            <Text type="supporting" color="secondary">
-              Total planned
-            </Text>
-            <Heading level={2}>{formatEUR(data.total)}</Heading>
-          </VStack>
-        </StackItem>
-        <VStack gap={0.5} hAlign="end">
-          <Text type="supporting" color="secondary">
-            Booked
-          </Text>
-          <Text type="body" hasTabularNumbers>
-            {formatEUR(data.booked)}
-          </Text>
-        </VStack>
-        {/* hAlign="end" keeps the value flush with the panel's right value
-            column (the €-amounts in the category rows below). */}
-        <VStack gap={0.5} hAlign="end">
-          <Text type="supporting" color="secondary">
-            Still open
-          </Text>
-          <Text type="body" hasTabularNumbers>
-            {formatEUR(data.unbooked)}
-          </Text>
-        </VStack>
-      </HStack>
-      <Divider />
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          By category
-        </Text>
-        {data.byCategory.map(({category, amount}) => (
-          <VStack key={category.id} gap={0.5}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="supporting">{category.label}</Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatEUR(amount)}
-              </Text>
-            </HStack>
-            <div style={styles.categoryBarTrack}>
-              <div
-                style={{
-                  ...styles.categoryBarFill,
-                  width: `${(amount / maxCategory) * 100}%`,
-                  backgroundColor: category.color,
-                }}
-              />
-            </div>
-          </VStack>
-        ))}
-      </VStack>
-      <Divider />
-      <VStack gap={1}>
-        <Text type="label" color="secondary">
-          By day
-        </Text>
-        {DAYS.map((day, dayIndex) => (
-          <button
-            key={day.id}
-            type="button"
-            style={{
-              ...styles.dayRailButton,
-              minHeight: 36,
-              ...(dayIndex === selectedDay
-                ? styles.dayRailButtonSelected
-                : undefined),
-            }}
-            aria-label={`${day.label}, ${day.theme}, subtotal ${formatEUR(
-              data.byDay[dayIndex],
-            )}`}
-            onClick={() => onSelectDay(dayIndex)}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="supporting">
-                  {day.label} · {day.theme}
-                </Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatEUR(data.byDay[dayIndex])}
-              </Text>
-            </HStack>
-          </button>
-        ))}
-      </VStack>
-    </VStack>
   );
 }
 
 // ============= PAGE =============
 
-export default function TripItineraryPlannerTemplate() {
-  // Per-day ordered activity ids — the drag/move surface of record.
-  const [dayActivityIds, setDayActivityIds] = useState<string[][]>(() =>
-    INITIAL_DAY_ACTIVITY_IDS.map(ids => [...ids]),
-  );
-  // Ideas-tray order; removals append here, scheduling splices out.
-  const [ideaIds, setIdeaIds] = useState<string[]>([...INITIAL_IDEA_IDS]);
-  // Editable fields (time / cost / booked) per activity, seeded from
-  // fixtures; inline edits patch this map and every total recomputes.
-  const [activityById, setActivityById] = useState<Record<string, Activity>>(
-    () => Object.fromEntries(ALL_ACTIVITIES.map(act => [act.id, act])),
-  );
-  const [selectedDay, setSelectedDay] = useState(0);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [insertTargetId, setInsertTargetId] = useState<string | null>(null);
-  const [dropDayIndex, setDropDayIndex] = useState<number | null>(null);
-  const [undoRecord, setUndoRecord] = useState<UndoRecord | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+export default function TripItineraryPlanner() {
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isWide = useMediaQuery('(min-width: 1000px)');
+  const [days, setDays] = useState(DAYS);
+  const [dayIndex, setDayIndex] = useState(1);
+  const [savedIds, setSavedIds] = useState(['ladra', 'justa', 'comercio', 'graca', 'vida']);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [lifted, setLifted] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
 
-  // <=640px: panels unmount; day-chip strip + budget Card take over.
-  const isNarrow = useMediaQuery('(max-width: 640px)');
-  // Drag only for hover-capable fine pointers; touch moves via MoreMenus.
-  const canDrag = useMediaQuery('(hover: hover) and (pointer: fine)');
+  const day = days[dayIndex];
+  const visits = useMemo(() => schedule(day), [day]);
+  const offer = useMemo(() => shorterOrder(day), [day]);
+  const saved = savedIds.map(placeOf);
+  const euros = day.stops.reduce((sum, stop) => sum + placeOf(stop.id).euros, 0);
+  const tripEuros = days.reduce((sum, item) => sum + item.stops.reduce((part, stop) => part + placeOf(stop.id).euros, 0), 0);
+  const walked = visits.reduce((sum, visit) => sum + (visit.leg?.km ?? 0), 0);
 
-  const daySectionRefs = useRef<(HTMLElement | null)[]>([]);
-
-  // ---- derived totals: recompute from moved/edited state every render ----
-  const budget = useMemo<BudgetSummaryData>(() => {
-    const byDay = dayActivityIds.map(ids =>
-      ids.reduce((sum, id) => sum + (activityById[id]?.cost ?? 0), 0),
-    );
-    let booked = 0;
-    let total = 0;
-    const categoryTotals = new Map<CategoryId, number>(
-      CATEGORIES.map(cat => [cat.id, 0]),
-    );
-    for (const ids of dayActivityIds) {
-      for (const id of ids) {
-        const activity = activityById[id];
-        if (!activity) {
-          continue;
-        }
-        const cost = activity.cost ?? 0;
-        total += cost;
-        if (activity.isBooked) {
-          booked += cost;
-        }
-        categoryTotals.set(
-          activity.categoryId,
-          (categoryTotals.get(activity.categoryId) ?? 0) + cost,
-        );
-      }
-    }
-    return {
-      total,
-      booked,
-      unbooked: total - booked,
-      byCategory: CATEGORIES.map(category => ({
-        category,
-        amount: categoryTotals.get(category.id) ?? 0,
-      })),
-      byDay,
-    };
-  }, [dayActivityIds, activityById]);
-
-  const scheduledCount = dayActivityIds.reduce(
-    (sum, ids) => sum + ids.length,
-    0,
-  );
-  const bookedCount = dayActivityIds.reduce(
-    (sum, ids) =>
-      sum + ids.filter(id => activityById[id]?.isBooked ?? false).length,
-    0,
-  );
-
-  // ---- day selection: highlight + scroll the section into view ----
-  const selectDay = useCallback((dayIndex: number) => {
-    setSelectedDay(dayIndex);
-    daySectionRefs.current[dayIndex]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
+  const change = (part: (old: Day) => Partial<Day>) =>
+    setDays(list => list.map((item, index) => (index === dayIndex ? {...item, ...part(item)} : item)));
+  function move(from: number, to: number) {
+    if (to < 0 || to >= day.stops.length || from === to) return;
+    change(old => {
+      const list = [...old.stops];
+      const [stop] = list.splice(from, 1);
+      list.splice(to, 0, stop);
+      return {stops: list};
     });
-    setAnnouncement(
-      `${DAYS[dayIndex].label}, ${DAYS[dayIndex].theme}, selected`,
-    );
-  }, []);
-
-  // ---- unified move: pull the id from wherever it lives, insert at the
-  // target day/index (null index appends). Handles all three drag ways.
-  const moveActivity = useCallback(
-    (activityId: string, toDay: number, toIndex: number | null) => {
-      const activity = activityById[activityId];
-      if (!activity) {
-        return;
-      }
-      // Decide the announcement from current state, never inside a state
-      // updater (updaters may re-run and must stay side-effect free).
-      const cameFromTray = ideaIds.includes(activityId);
-      if (cameFromTray) {
-        setIdeaIds(prev => prev.filter(id => id !== activityId));
-      }
-      setDayActivityIds(prev => {
-        const next = prev.map(ids => ids.filter(id => id !== activityId));
-        const fromDay = prev.findIndex(ids => ids.includes(activityId));
-        let insertAt = toIndex ?? next[toDay].length;
-        if (fromDay === toDay && toIndex !== null) {
-          // Removing the card first shifts later indexes left by one.
-          const fromIndex = prev[toDay].indexOf(activityId);
-          if (fromIndex !== -1 && fromIndex < toIndex) {
-            insertAt = Math.max(0, toIndex - 1);
-          }
-        }
-        next[toDay] = [
-          ...next[toDay].slice(0, insertAt),
-          activityId,
-          ...next[toDay].slice(insertAt),
-        ];
-        return next;
-      });
-      setUndoRecord(null);
-      setAnnouncement(
-        cameFromTray
-          ? `Added ${activity.title} to ${DAYS[toDay].label}`
-          : `Moved ${activity.title} to ${DAYS[toDay].label}`,
-      );
-    },
-    [activityById, ideaIds],
-  );
-
-  const moveWithinDay = useCallback(
-    (dayIndex: number, from: number, to: number) => {
-      setDayActivityIds(prev => {
-        const ids = [...prev[dayIndex]];
-        const [moved] = ids.splice(from, 1);
-        ids.splice(to, 0, moved);
-        const next = [...prev];
-        next[dayIndex] = ids;
-        return next;
-      });
-      const id = dayActivityIds[dayIndex][from];
-      const activity = activityById[id];
-      if (activity) {
-        setAnnouncement(
-          `Moved ${activity.title} ${to < from ? 'up' : 'down'} in ${
-            DAYS[dayIndex].label
-          }`,
-        );
-      }
-    },
-    [dayActivityIds, activityById],
-  );
-
-  // ---- remove → tray, with a persistent undo toast ----
-  const removeToTray = useCallback(
-    (activityId: string, dayIndex: number) => {
-      const activity = activityById[activityId];
-      const position = dayActivityIds[dayIndex].indexOf(activityId);
-      if (!activity || position === -1) {
-        return;
-      }
-      setDayActivityIds(prev => {
-        const next = [...prev];
-        next[dayIndex] = next[dayIndex].filter(id => id !== activityId);
-        return next;
-      });
-      setIdeaIds(prev => [...prev, activityId]);
-      setEditingId(prev => (prev === activityId ? null : prev));
-      setUndoRecord({
-        activityId,
-        activityTitle: activity.title,
-        dayIndex,
-        position,
-      });
-      setAnnouncement(
-        `Removed ${activity.title} from ${DAYS[dayIndex].label}. Undo available.`,
-      );
-    },
-    [activityById, dayActivityIds],
-  );
-
-  const undoRemove = useCallback(() => {
-    if (!undoRecord) {
-      return;
-    }
-    const {activityId, activityTitle, dayIndex, position} = undoRecord;
-    setIdeaIds(prev => prev.filter(id => id !== activityId));
-    setDayActivityIds(prev => {
-      const next = [...prev];
-      const ids = [...next[dayIndex]];
-      ids.splice(Math.min(position, ids.length), 0, activityId);
-      next[dayIndex] = ids;
-      return next;
+  }
+  function add(id: string) {
+    change(old => {
+      const {index} = bestSpot(old.stops, id);
+      const list = [...old.stops];
+      list.splice(index, 0, {id, stay: placeOf(id).stay});
+      return {stops: list, title: old.title === 'Nothing planned' ? 'Last day in the city' : old.title};
     });
-    setUndoRecord(null);
-    setAnnouncement(`Restored ${activityTitle} to ${DAYS[dayIndex].label}`);
-  }, [undoRecord]);
+    setSavedIds(list => list.filter(item => item !== id));
+    setSelectedId(id);
+  }
+  function remove(id: string) {
+    change(old => ({stops: old.stops.filter(stop => stop.id !== id)}));
+    setSavedIds(list => [id, ...list]);
+    setSelectedId(null);
+  }
+  const stayFor = (id: string, by: number) =>
+    change(old => ({
+      stops: old.stops.map(stop => (stop.id === id ? {...stop, stay: Math.min(360, Math.max(15, stop.stay + by))} : stop)),
+    }));
 
-  // ---- inline edits patch state; totals recompute via the memo above ----
-  const patchActivity = useCallback(
-    (activityId: string, patch: Partial<Activity>) => {
-      setActivityById(prev => ({
-        ...prev,
-        [activityId]: {...prev[activityId], ...patch},
-      }));
-      const activity = activityById[activityId];
-      if (activity && patch.isBooked !== undefined) {
-        setAnnouncement(
-          patch.isBooked
-            ? `Marked ${activity.title} booked`
-            : `Marked ${activity.title} not booked`,
-        );
-      }
-    },
-    [activityById],
-  );
+  function onDragOver(event: DragEvent<HTMLElement>, index: number) {
+    if (lifted === null) return;
+    event.preventDefault();
+    const box = event.currentTarget.getBoundingClientRect();
+    setDropAt(event.clientY < box.top + box.height / 2 ? index : index + 1);
+  }
+  function onDrop() {
+    if (lifted !== null && dropAt !== null) move(lifted, dropAt > lifted ? dropAt - 1 : dropAt);
+    setLifted(null);
+    setDropAt(null);
+  }
 
-  const toggleEdit = useCallback((activityId: string) => {
-    setEditingId(prev => (prev === activityId ? null : activityId));
-  }, []);
-
-  // ---- day rail (>640px) ----
-  const dayRail = (
-    <VStack gap={1}>
-      {DAYS.map((day, dayIndex) => (
-        <button
-          key={day.id}
-          type="button"
-          style={{
-            ...styles.dayRailButton,
-            ...(dayIndex === selectedDay
-              ? styles.dayRailButtonSelected
-              : undefined),
-          }}
-          aria-label={`${day.label}, ${day.date}, ${day.theme}, ${
-            dayActivityIds[dayIndex].length
-          } activities, subtotal ${formatEUR(budget.byDay[dayIndex])}`}
-          aria-pressed={dayIndex === selectedDay}
-          onClick={() => selectDay(dayIndex)}>
-          <VStack gap={0.5}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="label">
-                  {day.label} · {day.date}
-                </Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatEUR(budget.byDay[dayIndex])}
-              </Text>
-            </HStack>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {day.theme} · {dayActivityIds[dayIndex].length}{' '}
-              {dayActivityIds[dayIndex].length === 1
-                ? 'activity'
-                : 'activities'}
-            </Text>
-          </VStack>
-        </button>
-      ))}
-    </VStack>
-  );
-
-  // ---- day chip strip (<=640px) ----
-  const dayChipStrip = (
-    <div style={styles.dayChipStrip}>
-      {DAYS.map((day, dayIndex) => (
-        <button
-          key={day.id}
-          type="button"
-          style={{
-            ...styles.dayChip,
-            ...(dayIndex === selectedDay ? styles.dayChipSelected : undefined),
-          }}
-          aria-label={`${day.label}, ${day.theme}`}
-          aria-pressed={dayIndex === selectedDay}
-          onClick={() => selectDay(dayIndex)}>
-          {day.label}
-        </button>
-      ))}
-    </div>
-  );
-
-  // ---- day sections ----
-  const daySections = (
-    <VStack gap={4}>
-      {DAYS.map((day, dayIndex) => {
-        const ids = dayActivityIds[dayIndex];
-        return (
-          <section
-            key={day.id}
-            ref={element => {
-              daySectionRefs.current[dayIndex] = element;
-            }}
-            aria-label={`${day.label}, ${day.date}, ${day.theme}`}
-            onDragOver={event => {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setDropDayIndex(dayIndex);
-            }}
-            onDragLeave={event => {
-              if (
-                !event.currentTarget.contains(
-                  event.relatedTarget as Node | null,
-                )
-              ) {
-                setDropDayIndex(prev => (prev === dayIndex ? null : prev));
-              }
-            }}
-            onDrop={event => {
-              event.preventDefault();
-              setDropDayIndex(null);
-              setInsertTargetId(null);
-              const draggedId = event.dataTransfer.getData('text/plain');
-              if (draggedId) {
-                // Section-level drop appends to the end of the day.
-                moveActivity(draggedId, dayIndex, null);
-              }
-            }}
-            style={{
-              ...styles.daySection,
-              ...(dayIndex === selectedDay
-                ? styles.daySectionSelected
-                : undefined),
-              ...(dropDayIndex === dayIndex
-                ? styles.daySectionDropTarget
-                : undefined),
-            }}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <StackItem size="fill">
-                  <HStack gap={2} vAlign="center">
-                    <Heading level={2}>
-                      {day.label} · {day.date}
-                    </Heading>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {day.theme}
-                    </Text>
-                  </HStack>
-                </StackItem>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {ids.length} {ids.length === 1 ? 'activity' : 'activities'} ·{' '}
-                  {formatEUR(budget.byDay[dayIndex])}
-                </Text>
-              </HStack>
-              {ids.length === 0 ? (
-                <EmptyState
-                  isCompact
-                  icon={<Icon icon={PlaneIcon} size="lg" />}
-                  title="Nothing planned"
-                  description="Pull an idea from the tray or move an activity here."
-                />
-              ) : (
-                <VStack gap={2}>
-                  {ids.map((id, index) => {
-                    const activity = activityById[id];
-                    if (!activity) {
-                      return null;
-                    }
-                    return (
-                      <ActivityCard
-                        key={id}
-                        activity={activity}
-                        dayIndex={dayIndex}
-                        index={index}
-                        dayCount={ids.length}
-                        isDraggable={canDrag}
-                        isDragging={draggingId === id}
-                        isInsertTarget={
-                          insertTargetId === id && draggingId !== id
-                        }
-                        isEditing={editingId === id}
-                        onDraggingChange={setDraggingId}
-                        onInsertTargetChange={setInsertTargetId}
-                        onDropBefore={(draggedId, toDay, toIndex) =>
-                          moveActivity(draggedId, toDay, toIndex)
-                        }
-                        onMoveWithinDay={moveWithinDay}
-                        onMoveToDay={(activityId, toDay) =>
-                          moveActivity(activityId, toDay, null)
-                        }
-                        onRemove={removeToTray}
-                        onToggleEdit={toggleEdit}
-                        onPatch={patchActivity}
-                      />
-                    );
-                  })}
-                </VStack>
-              )}
-            </VStack>
-          </section>
-        );
-      })}
-    </VStack>
-  );
-
-  // ---- ideas tray (docked at the bottom on all widths) ----
-  const ideasTray = (
-    <div style={styles.tray}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LightbulbIcon} size="sm" color="secondary" />
-          <Text type="label">Unscheduled ideas</Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {ideaIds.length}
-          </Text>
-        </HStack>
-        {ideaIds.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            Every idea is scheduled. Remove an activity to park it here.
-          </Text>
-        ) : (
-          <div style={styles.trayScroll}>
-            {ideaIds.map(id => {
-              const activity = activityById[id];
-              if (!activity) {
-                return null;
-              }
-              const category = CATEGORY_BY_ID.get(activity.categoryId);
+  const plan = (
+    <div {...stylex.props(s.plan)}>
+      <div {...stylex.props(s.planTop)}>
+        <div {...stylex.props(s.trip)}>
+          <Mark />
+          <div>
+            <Heading level={3} accessibilityLevel={1}>Five days in Lisbon</Heading>
+            <span {...stylex.props(s.sub, s.num)}>September 14 to 18, about €{tripEuros} each</span>
+          </div>
+        </div>
+        <div role="tablist" aria-label="Day" {...stylex.props(s.days)}>
+          {days.map((item, index) => (
+            <button
+              key={item.date}
+              type="button"
+              role="tab"
+              aria-selected={index === dayIndex}
+              aria-label={`${item.weekday}, September ${item.date}, ${item.stops.length} stops`}
+              onClick={() => {
+                setDayIndex(index);
+                setSelectedId(null);
+              }}
+              {...stylex.props(s.day, index === dayIndex && s.dayOn)}>
+              {item.weekday}
+              <span {...stylex.props(s.dayNum)}>{item.date}</span>
+              <span {...stylex.props(s.dayDots)}>
+                {item.stops.slice(0, 7).map(stop => <span key={stop.id} {...stylex.props(s.dayDot)} />)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div {...stylex.props(s.body)}>
+        <div {...stylex.props(s.dayHead)}>
+          <h2 aria-level={isPhone ? 1 : 2} {...stylex.props(s.dayTitle)}>{day.title}</h2>
+          {visits.length > 0 && (
+            <span aria-live="polite" {...stylex.props(s.sub, s.num)}>
+              Until {clock(visits[visits.length - 1].leave)}, {walked.toFixed(1)} km on foot, €{euros}
+            </span>
+          )}
+          {visits.length > 0 && (
+            <div {...stylex.props(s.startRow)}>
+              <IconButton label="Start 15 minutes earlier" variant="ghost" size={isPhone ? 'lg' : 'sm'} icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => change(old => ({start: Math.max(at(6), old.start - 15)}))} />
+              <span {...stylex.props(s.startTime)}>{clock(day.start)}</span>
+              <IconButton label="Start 15 minutes later" variant="ghost" size={isPhone ? 'lg' : 'sm'} icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => change(old => ({start: Math.min(at(20), old.start + 15)}))} />
+              <span {...stylex.props(s.sub)}>start</span>
+            </div>
+          )}
+        </div>
+        {offer && (
+          <div {...stylex.props(s.offer)}>
+            <Icon icon={RouteIcon} size="md" color="inherit" />
+            <span {...stylex.props(s.offerText)}>A shorter order saves {offer.saves} minutes of travel</span>
+            <Button label="Use it" variant="primary" size="sm" onClick={() => change(() => ({stops: offer.list}))} />
+          </div>
+        )}
+        {visits.length === 0 && (
+          <div style={{paddingBlock: 12}}>
+            <EmptyState headingLevel={3} title="An open day" description="Add a saved place here, or tap one on the map." />
+          </div>
+        )}
+        <ol {...stylex.props(s.list)}>
+          {visits.map((visit, index) => {
+            const isOn = visit.place.id === selectedId;
+            return (
+              <li
+                key={visit.place.id}
+                draggable={!isPhone}
+                onDragStart={event => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  setLifted(index);
+                }}
+                onDragOver={event => onDragOver(event, index)}
+                onDrop={onDrop}
+                onDragEnd={() => {
+                  setLifted(null);
+                  setDropAt(null);
+                }}
+                {...stylex.props(s.item, lifted === index && s.itemLifted)}>
+                {dropAt === index && lifted !== null && <span style={{insetBlockStart: -1}} {...stylex.props(s.drop)} />}
+                {dropAt === visits.length && index === visits.length - 1 && lifted !== null && <span style={{insetBlockEnd: -1}} {...stylex.props(s.drop)} />}
+                {visit.leg && (
+                  <div {...stylex.props(s.leg)}>
+                    <span />
+                    <span
+                      {...stylex.props(
+                        s.legLine,
+                        visit.leg.mode === 'walk' && s.legWalk,
+                        (visit.leg.mode === 'tram' || visit.leg.mode === 'metro') && s.legRide,
+                        visit.leg.mode === 'ferry' && s.legFerry,
+                      )}
+                    />
+                    <span {...stylex.props(s.legText, s.num)}>
+                      <Icon icon={LEG_ICON[visit.leg.mode]} size="sm" color="inherit" />
+                      {visit.leg.name}, {visit.leg.minutes} min
+                    </span>
+                  </div>
+                )}
+                <div {...stylex.props(s.group, isOn && s.groupOn)}>
+                  <div {...stylex.props(s.stop)}>
+                    <span {...stylex.props(s.time)}>{clock(visit.begin)}</span>
+                    <span aria-hidden="true" {...stylex.props(s.badge)}>{index + 1}</span>
+                    <button type="button" aria-expanded={isOn} onClick={() => setSelectedId(isOn ? null : visit.place.id)} {...stylex.props(s.stopMain)}>
+                      <span {...stylex.props(s.stopName)}>{visit.place.name}</span>
+                      <span {...stylex.props(s.sub, s.num)}>
+                        {span(visit.stop.stay)}, {visit.place.euros === 0 ? 'free' : `€${visit.place.euros}`}
+                      </span>
+                      {visit.problem && <span {...stylex.props(visit.problem.startsWith('Opens') ? s.sub : s.warn)}>{visit.problem}</span>}
+                    </button>
+                    <span aria-hidden="true" {...stylex.props(s.grip)}>
+                      <Icon icon={GripVerticalIcon} size="sm" color="inherit" />
+                    </span>
+                  </div>
+                  {isOn && (
+                    <div {...stylex.props(s.tools)}>
+                      <IconButton label="Stay 15 minutes less" variant="ghost" size={isPhone ? 'lg' : 'sm'} icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => stayFor(visit.place.id, -15)} />
+                      <span {...stylex.props(s.stay)}>{span(visit.stop.stay)}</span>
+                      <IconButton label="Stay 15 minutes more" variant="ghost" size={isPhone ? 'lg' : 'sm'} icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => stayFor(visit.place.id, 15)} />
+                      <span {...stylex.props(s.gapTool)} />
+                      <IconButton label="Move earlier" tooltip="Move earlier" variant="ghost" size={isPhone ? 'lg' : 'sm'} isDisabled={index === 0} icon={<Icon icon={ArrowUpIcon} size="sm" />} onClick={() => move(index, index - 1)} />
+                      <IconButton label="Move later" tooltip="Move later" variant="ghost" size={isPhone ? 'lg' : 'sm'} isDisabled={index === visits.length - 1} icon={<Icon icon={ArrowDownIcon} size="sm" />} onClick={() => move(index, index + 1)} />
+                      <IconButton label={`Take ${visit.place.name} off this day`} tooltip="Take off this day" variant="ghost" size={isPhone ? 'lg' : 'sm'} icon={<Icon icon={Trash2Icon} size="sm" />} onClick={() => remove(visit.place.id)} />
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        {saved.length > 0 && (
+          <section {...stylex.props(s.saved)}>
+            <h2 {...stylex.props(s.h2)}>Saved for later</h2>
+            {saved.map(item => {
+              const {adds} = bestSpot(day.stops, item.id);
               return (
-                <div
-                  key={id}
-                  draggable={canDrag || undefined}
-                  onDragStart={event => {
-                    event.dataTransfer.setData('text/plain', id);
-                    event.dataTransfer.effectAllowed = 'move';
-                    setDraggingId(id);
-                  }}
-                  onDragEnd={() => {
-                    setDraggingId(null);
-                    setInsertTargetId(null);
-                  }}
-                  style={{
-                    ...styles.ideaChip,
-                    ...(draggingId === id
-                      ? styles.activityCardDragging
-                      : undefined),
-                  }}>
-                  <span
-                    style={{...styles.ideaDot, backgroundColor: category?.color}}
-                    aria-hidden="true"
-                  />
-                  <VStack gap={0}>
-                    <Text type="supporting" maxLines={1}>
-                      {activity.title}
-                    </Text>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {category?.label} · {formatEUR(activity.cost ?? 0)}
-                    </Text>
-                  </VStack>
-                  {/* The menu is the touch/keyboard way to schedule an
-                      idea; drag is the fine-pointer shortcut. */}
-                  <MoreMenu
-                    label={`Add ${activity.title} to a day`}
-                    size={canDrag ? 'sm' : 'lg'}
-                    items={DAYS.map((day, dayIndex) => ({
-                      label: `Add to ${day.label}`,
-                      onClick: () => moveActivity(id, dayIndex, null),
-                    }))}
-                  />
+                <div key={item.id} {...stylex.props(s.save)}>
+                  <span {...stylex.props(s.saveTile)}>
+                    <Icon icon={KIND_ICON[item.kind]} size="sm" color="inherit" />
+                  </span>
+                  <span>
+                    <span {...stylex.props(s.saveName)}>{item.name}</span>
+                    <span {...stylex.props(s.sub, s.num)}>
+                      {day.stops.length === 0 ? `${span(item.stay)}, ${item.euros === 0 ? 'free' : `€${item.euros}`}` : adds <= 0 ? 'On your way' : `${adds} min more travel`}
+                    </span>
+                  </span>
+                  <Button label="Add" variant="secondary" size={isPhone ? 'lg' : 'md'} onClick={() => add(item.id)} />
                 </div>
               );
             })}
-          </div>
+          </section>
         )}
-      </VStack>
+      </div>
     </div>
   );
-
-  // ---- map + budget panel content (>640px rail; budget-only Card <=640) ----
-  const mapAndBudget = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={MapIcon} size="sm" color="secondary" />
-        <Heading level={2}>Lisbon & around</Heading>
-      </HStack>
-      <LisbonMap selectedHubId={DAYS[selectedDay].hubId} />
-      <Text type="supporting" color="secondary">
-        {DAYS[selectedDay].label} centers on{' '}
-        {MAP_HUBS.find(hub => hub.id === DAYS[selectedDay].hubId)?.label}.
-      </Text>
-      <Divider />
-      <BudgetSummary
-        data={budget}
-        selectedDay={selectedDay}
-        onSelectDay={selectDay}
-      />
-    </VStack>
-  );
+  const map = <CityMap visits={visits} saved={saved} selectedId={selectedId} onSelect={setSelectedId} onAdd={add} />;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          {/* wrap="wrap" drops the live budget cluster below the title on
-              narrow viewports instead of clipping. */}
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Icon icon={PlaneIcon} size="md" color="secondary" />
-                <Heading level={1}>Lisbon itinerary</Heading>
-                <Text type="supporting" color="secondary">
-                  Sep 14 – 18, 2026 · 5 days
-                </Text>
-              </HStack>
-            </StackItem>
-            <HStack gap={2} vAlign="center">
-              <Badge
-                label={`${formatEUR(budget.total)} planned`}
-                variant="info"
-              />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {bookedCount}/{scheduledCount} booked
-              </Text>
-            </HStack>
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        !isNarrow ? (
-          <LayoutPanel
-            width={224}
-            padding={0}
-            hasDivider
-            // The panel opts out of scrolling so styles.panelScroll can
-            // stick against the page scroll (sticky-panel idiom).
-            isScrollable={false}
-            label="Trip days">
-            <div style={styles.panelScroll}>{dayRail}</div>
-          </LayoutPanel>
-        ) : undefined
-      }
-      end={
-        !isNarrow ? (
-          <LayoutPanel
-            width={300}
-            padding={0}
-            hasDivider
-            isScrollable={false}
-            label="Map and budget">
-            <div style={styles.panelScroll}>{mapAndBudget}</div>
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          <div style={styles.centerWrap}>
-            {isNarrow ? dayChipStrip : null}
-            <div style={styles.dayScroll}>
-              {daySections}
-              {isNarrow ? (
-                // <=640px: the budget summary rides below the day sections
-                // as a Card; the map is omitted on phones (decoration only).
-                <VStack gap={3}>
-                  <Divider />
-                  <Card padding={3}>
-                    <BudgetSummary
-                      data={budget}
-                      selectedDay={selectedDay}
-                      onSelectDay={selectDay}
-                    />
-                  </Card>
-                </VStack>
-              ) : null}
-            </div>
-            {undoRecord ? (
-              <div style={styles.undoToast} role="status">
-                <Text type="supporting" maxLines={1}>
-                  Removed {undoRecord.activityTitle} from{' '}
-                  {DAYS[undoRecord.dayIndex].label}
-                </Text>
-                <Button
-                  label="Undo"
-                  variant="ghost"
-                  size={isNarrow ? 'md' : 'sm'}
-                  icon={<Icon icon={Undo2Icon} size="sm" />}
-                  onClick={undoRemove}
-                />
-                <IconButton
-                  label="Dismiss undo"
-                  icon={<Icon icon={XIcon} size="sm" />}
-                  variant="ghost"
-                  size={isNarrow ? 'md' : 'sm'}
-                  onClick={() => setUndoRecord(null)}
-                />
-              </div>
-            ) : null}
-            {ideasTray}
-          </div>
-        </LayoutContent>
-      }
-    />
+    <div {...stylex.props(s.page)} style={brandVars}>
+      {isPhone ? (
+        <main {...stylex.props(s.stacked)}>
+          {map}
+          {plan}
+        </main>
+      ) : (
+        <Layout
+          height="fill"
+          start={
+            <LayoutPanel hasDivider width={isWide ? 496 : 400} padding={0} isScrollable={false} label="Plan">
+              {plan}
+            </LayoutPanel>
+          }
+          content={
+            <LayoutContent padding={0} role="main" label="Map" isScrollable={false}>
+              {map}
+            </LayoutContent>
+          }
+        />
+      )}
+    </div>
   );
 }

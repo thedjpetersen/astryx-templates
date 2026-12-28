@@ -3,1734 +3,1081 @@
 'use client';
 
 /**
- * @file Live Workout Session Logger — a mid-session lifting tracker with a
- *   routine rail on the left, the active workout's editable set tables in
- *   the center, and a live derived-stats rail on the right that recomputes
- *   volume and projected 1RM on every keystroke.
+ * Live Workout Session Logger — a push day in progress. Log a set, rest on a
+ * countdown, and watch the muscles you trained fill in.
  *
- * @input Deterministic fixtures only: the 'Push Day A' routine (Barbell
- *   Bench Press, Seated Overhead Press, Incline Dumbbell Press, Cable
- *   Triceps Pushdown, Dumbbell Lateral Raise) with 3-4 working sets each,
- *   a last-session history table (June 28) that renders as ghost
- *   previous-set values per row, and a substitution catalog of 2-3
- *   alternates per movement. The session clock seeds at a fixed 21:24
- *   elapsed and the rest timer seeds from each exercise's fixed rest
- *   budget — only the once-per-second tick cadence is runtime; there is no
- *   Date.now(), Math.random(), or network asset anywhere.
- * @output A training-app logging surface: LayoutHeader holds the session
- *   title, the ticking elapsed-time chip, a rest-countdown chip (with +30s
- *   and Skip) that appears whenever a set is checked off, and a Finish
- *   button. The left LayoutPanel lists the routine with per-exercise
- *   completion states and jump-to selection; the center column renders one
- *   block per exercise — an editable set table (weight / reps / RPE
- *   NumberInputs, done CheckboxInput, remove IconButton) with a tappable
- *   ghost "prev" cell that backfills last session's numbers, plus add-set
- *   and Swap-exercise controls; the right LayoutPanel derives total
- *   completed volume, sets-completed progress, and per-lift projected 1RM
- *   via the Epley formula (w × (1 + reps/30)), each with a delta Badge
- *   against last session. Swapping an exercise opens a Dialog of
- *   alternates and preserves every logged set; Finish swaps the center for
- *   a summary panel diffing volume and per-lift bests against last
- *   session, with Resume as the undo path.
- * @position Emitted by `astryx template workout-session-logger`.
+ * Frame: LayoutHeader (session, elapsed time, finish) | LayoutContent: volume
+ * against last time, one open exercise with its set table and the others as
+ * one-line summaries, and a rest timer pinned below | LayoutPanel end 432: a
+ * front and back muscle map with working sets for each muscle.
  *
- * Frame (desktop, left to right):
- *   routine rail 260px (scrolls) | active workout column (fill, scrolls) |
- *   live stats rail 300px (scrolls); LayoutHeader stays pinned above all
- *   three so the timers and Finish action never scroll away.
- *
- * Container policy (dense logging-tool archetype): exercise blocks are
- * bordered row groups, not Cards, so five blocks read as one continuous
- * log rather than a widget stack; the only Card is the post-Finish
- * summary artifact, which earns it by being a standalone "session report"
- * on the muted backdrop. Rails are plain scrolling columns of rows and
- * stat groups separated by Dividers.
- *
- * Choose over form-inline-edit when every row is always editable (a live
- * logging grid) rather than display rows that swap into editors; choose
- * over invoice-builder when the derived pane is a stats rail computed from
- * the same rows rather than a WYSIWYG paper document; choose over
- * habit-tracker-style dashboards because this is one in-progress session
- * with timers and per-set state, not a calendar of streaks.
+ * Every figure comes from the logged sets. Checking a set takes last time’s
+ * numbers when the fields are empty, starts that exercise’s rest, and marks a
+ * best when the estimated one-rep max (Epley) passes the old one. A barbell
+ * exercise draws the plates for the next set.
  *
  * Responsive contract:
- * - >900px  — three-region frame: 260px routine rail | workout column |
- *   300px stats rail. Each region scrolls independently under the pinned
- *   header.
- * - <=900px — both rails leave the frame. A Workout/Stats
- *   SegmentedControl appears in the header: Workout shows the routine as
- *   a horizontally scrolling chip strip above the exercise blocks (same
- *   selection behavior as the rail); Stats shows the routine list plus
- *   the full derived-stats stack in a single scrolling column. Nothing
- *   becomes unreachable.
- * - <=640px — the header HStack wraps so the timer chips and Finish drop
- *   to a second row instead of clipping at 375px; Finish collapses to an
- *   icon-only button with a tooltip and aria label; checkboxes and the
- *   per-set remove IconButtons grow to >=40px touch targets; add-set and
- *   swap buttons grow to md. All controls are always-visible buttons —
- *   nothing is hover-only.
- * - Each set table keeps a 520px minimum grid inside its own overflow-x
- *   wrapper, so weight/reps/RPE inputs never crush and the page itself
- *   never scrolls sideways at 375px.
+ * - >=1100px: log and muscle map together.
+ * - <1100px: Log and Muscles switch in place. The rest timer stays below both.
+ * - <760px: set fields grow to 48px and the header shortens.
  *
- * Color policy: token-pure chrome — every surface, border, and text color
- * resolves through var(--color-*) tokens, so the whole log adapts to dark
- * mode automatically. The one scheme-locked surface is the decorative
- * plate mark next to each exercise name: brand-gradient art with
- * colorScheme locked to 'light' — its literal hex gradient stops and
- * literal #FFFFFF glyph are intentional so the mark renders identically
- * in light and dark mode.
+ * Container policy: one list on one surface; only the open exercise is raised.
+ *
+ * Fixture policy: fixed sets, history, and starting times. Both timers count
+ * from fixed values. No clock reads or randomness.
  */
 
-import {
-  useEffect,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import {useEffect, useState, type CSSProperties} from 'react';
 
-import {
-  ArrowLeftRightIcon,
-  CircleCheckIcon,
-  CircleIcon,
-  DumbbellIcon,
-  FlagIcon,
-  HistoryIcon,
-  PlusIcon,
-  TimerIcon,
-  Trash2Icon,
-  TrendingUpIcon,
-  Undo2Icon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {NumberInput} from '@astryxdesign/core/NumberInput';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {useToast} from '@astryxdesign/core/Toast';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {CheckIcon, PlusIcon, TrophyIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES — plain CSS properties with semantic tokens. Fixed colors appear
-// only in the decorative gradient plate mark (no network images).
-// ---------------------------------------------------------------------------
+// ============= MUSCLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Rails: plain scrolling columns under the pinned header.
-  railScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  // Workout column: scrolls independently; keeps a readable measure.
-  workoutScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  workoutColumn: {
-    width: '100%',
-    maxWidth: 760,
-  },
-  // One exercise block: a bordered row group, not a Card, so five blocks
-  // read as one continuous session log.
-  exerciseBlock: {
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  exerciseBlockActive: {
-    borderRadius: 10,
-    border: '1px solid var(--color-border-focus, var(--color-border))',
-    boxShadow: '0 0 0 1px var(--color-border-focus, var(--color-border))',
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  // Decorative plate mark next to each exercise name — CSS only.
-  // Scheme-locked brand art (see Color policy above): literal gradient
-  // stops + literal white glyph on purpose; colorScheme is pinned so the
-  // mark never flips in dark mode.
-  plateMark: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'linear-gradient(135deg, #2E6BE6 0%, #5B4DD8 60%, #7C3AB8 100%)',
-    color: '#FFFFFF',
-    colorScheme: 'light',
-  },
-  // Set table: fixed-minimum grid inside its own overflow-x wrapper so
-  // the three NumberInputs never crush and the page never pans sideways.
-  tableScroll: {
-    overflowX: 'auto',
-  },
-  tableGrid: {
-    minWidth: 520,
-  },
-  setRow: {
-    display: 'grid',
-    gridTemplateColumns:
-      '32px 96px minmax(88px, 1fr) minmax(88px, 1fr) minmax(88px, 1fr) 48px 40px',
-    columnGap: 8,
-    alignItems: 'center',
-    paddingBlock: 6,
-  },
-  headCell: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  setNumber: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Ghost previous-session cell: a real button (tap to backfill), rendered
-  // as muted italic text so it reads as a placeholder, not logged data.
-  ghostButton: {
-    appearance: 'none',
-    background: 'transparent',
-    border: '1px dashed var(--color-border)',
-    borderRadius: 6,
-    paddingBlock: 6,
-    paddingInline: 8,
-    minHeight: 32,
-    fontSize: 12,
-    fontStyle: 'italic',
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    cursor: 'pointer',
-    textAlign: 'left',
-    whiteSpace: 'nowrap',
-  },
-  ghostEmpty: {
-    fontSize: 12,
-    fontStyle: 'italic',
-    color: 'var(----color-text-secondary, var(--color-text-secondary))',
-    paddingInline: 8,
-  },
-  centerCell: {
-    display: 'flex',
-    justifyContent: 'center',
-  },
-  // Routine rail rows: full-width buttons so selection works by tap/focus.
-  routineButton: {
-    appearance: 'none',
-    background: 'transparent',
-    border: '1px solid transparent',
-    borderRadius: 8,
-    padding: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    textAlign: 'left',
-    cursor: 'pointer',
-    display: 'block',
-  },
-  routineButtonActive: {
-    appearance: 'none',
-    background: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 8,
-    padding: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    textAlign: 'left',
-    cursor: 'pointer',
-    display: 'block',
-  },
-  // <=900px: the routine rail becomes a horizontally scrolling chip strip.
-  chipStrip: {
-    display: 'flex',
-    gap: 8,
-    overflowX: 'auto',
-    paddingBottom: 4,
-  },
-  chip: {
-    appearance: 'none',
-    background: 'transparent',
-    border: '1px solid var(--color-border)',
-    borderRadius: 999,
-    paddingBlock: 8,
-    paddingInline: 12,
-    minHeight: 40,
-    fontSize: 13,
-    color: 'var(--color-text-primary)',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
-  chipActive: {
-    appearance: 'none',
-    background: 'var(--color-background-body)',
-    border: '1px solid var(--color-text-secondary)',
-    borderRadius: 999,
-    paddingBlock: 8,
-    paddingInline: 12,
-    minHeight: 40,
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
-  // Header timer chips.
-  timerChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    border: '1px solid var(--color-border)',
-    borderRadius: 999,
-    paddingBlock: 4,
-    paddingInline: 10,
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-  },
-  restChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
-    paddingBlock: 4,
-    paddingInline: 10,
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-  },
-  statValue: {
-    fontSize: 22,
-    fontWeight: 700,
-    color: 'var(--color-text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-    lineHeight: 1.2,
-  },
-  // Summary diff table rows (post-Finish artifact).
-  summaryRow: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(140px, 1fr) 92px 92px 88px',
-    columnGap: 10,
-    alignItems: 'center',
-    paddingBlock: 8,
-  },
-  summaryScroll: {
-    overflowX: 'auto',
-  },
-  summaryGrid: {
-    minWidth: 440,
-  },
-  numericCell: {
-    textAlign: 'right',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 13,
-    color: 'var(--color-text-primary)',
-  },
-  summaryBackdrop: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-body)',
-    padding: 'var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
+type MuscleId =
+  | 'chest' | 'shoulders' | 'triceps' | 'biceps' | 'forearms' | 'abs' | 'quads' | 'calves'
+  | 'traps' | 'lats' | 'lowerBack' | 'glutes' | 'hamstrings';
+const MUSCLE_NAMES: Record<MuscleId, string> = {
+  chest: 'Chest',
+  shoulders: 'Shoulders',
+  triceps: 'Triceps',
+  biceps: 'Biceps',
+  forearms: 'Forearms',
+  abs: 'Abs',
+  quads: 'Quads',
+  calves: 'Calves',
+  traps: 'Traps',
+  lats: 'Lats',
+  lowerBack: 'Lower back',
+  glutes: 'Glutes',
+  hamstrings: 'Hamstrings',
+};
+const MUSCLE_IDS = Object.keys(MUSCLE_NAMES) as MuscleId[];
+type MuscleMap = Partial<Record<MuscleId, number>>;
+
+/** Working sets already done this week, before today. */
+const EARLIER_THIS_WEEK: MuscleMap = {
+  lats: 11, traps: 8, biceps: 8, forearms: 3, quads: 10, hamstrings: 7, glutes: 9, calves: 4, abs: 5, lowerBack: 4, shoulders: 2,
 };
 
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. Push Day A: five movements with 3-4 working
-// sets each, last-session history (June 28) for the ghost cells, and a
-// substitution catalog. No clocks, randomness, or network assets.
-// ---------------------------------------------------------------------------
+// ============= EXERCISES =============
 
-interface ExerciseInfo {
-  /** Stable catalog id — history and substitutes key off this. */
+interface Lift {
   id: string;
   name: string;
-  muscle: string;
-  restSeconds: number;
+  gear: 'barbell' | 'dumbbells' | 'cable' | 'machine' | 'body';
+  rest: number;
+  /** 1 for the muscle doing the work, a half for the ones helping. */
+  works: MuscleMap;
+  /** Pounds and reps from the last session. */
+  last: Array<[pounds: number, reps: number]>;
+  /** Best estimated one-rep max so far. */
+  best: number;
 }
-
-const CATALOG: Record<string, ExerciseInfo> = {
-  'bench-press': {
-    id: 'bench-press',
-    name: 'Barbell Bench Press',
-    muscle: 'Chest',
-    restSeconds: 150,
-  },
-  'db-bench': {
-    id: 'db-bench',
-    name: 'Dumbbell Bench Press',
-    muscle: 'Chest',
-    restSeconds: 120,
-  },
-  'machine-chest-press': {
-    id: 'machine-chest-press',
-    name: 'Machine Chest Press',
-    muscle: 'Chest',
-    restSeconds: 105,
-  },
-  'overhead-press': {
-    id: 'overhead-press',
-    name: 'Seated Overhead Press',
-    muscle: 'Shoulders',
-    restSeconds: 120,
-  },
-  'db-shoulder-press': {
-    id: 'db-shoulder-press',
-    name: 'Dumbbell Shoulder Press',
-    muscle: 'Shoulders',
-    restSeconds: 105,
-  },
-  'landmine-press': {
-    id: 'landmine-press',
-    name: 'Landmine Press',
-    muscle: 'Shoulders',
-    restSeconds: 90,
-  },
-  'incline-db-press': {
-    id: 'incline-db-press',
-    name: 'Incline Dumbbell Press',
-    muscle: 'Upper chest',
-    restSeconds: 105,
-  },
-  'incline-barbell-press': {
-    id: 'incline-barbell-press',
-    name: 'Incline Barbell Press',
-    muscle: 'Upper chest',
-    restSeconds: 120,
-  },
-  'cable-fly': {
-    id: 'cable-fly',
-    name: 'Cable Chest Fly',
-    muscle: 'Upper chest',
-    restSeconds: 75,
-  },
-  'triceps-pushdown': {
-    id: 'triceps-pushdown',
-    name: 'Cable Triceps Pushdown',
-    muscle: 'Triceps',
-    restSeconds: 75,
-  },
-  'overhead-extension': {
-    id: 'overhead-extension',
-    name: 'Overhead Cable Extension',
-    muscle: 'Triceps',
-    restSeconds: 75,
-  },
-  'skull-crusher': {
-    id: 'skull-crusher',
-    name: 'EZ-Bar Skull Crusher',
-    muscle: 'Triceps',
-    restSeconds: 90,
-  },
-  'lateral-raise': {
-    id: 'lateral-raise',
-    name: 'Dumbbell Lateral Raise',
-    muscle: 'Side delts',
-    restSeconds: 60,
-  },
-  'cable-lateral-raise': {
-    id: 'cable-lateral-raise',
-    name: 'Cable Lateral Raise',
-    muscle: 'Side delts',
-    restSeconds: 60,
-  },
-  'machine-lateral-raise': {
-    id: 'machine-lateral-raise',
-    name: 'Machine Lateral Raise',
-    muscle: 'Side delts',
-    restSeconds: 60,
-  },
-};
-
-/** Alternates offered by the Swap dialog, per routine movement. */
-const SUBSTITUTES: Record<string, string[]> = {
-  'bench-press': ['db-bench', 'machine-chest-press'],
-  'db-bench': ['bench-press', 'machine-chest-press'],
-  'machine-chest-press': ['bench-press', 'db-bench'],
-  'overhead-press': ['db-shoulder-press', 'landmine-press'],
-  'db-shoulder-press': ['overhead-press', 'landmine-press'],
-  'landmine-press': ['overhead-press', 'db-shoulder-press'],
-  'incline-db-press': ['incline-barbell-press', 'cable-fly'],
-  'incline-barbell-press': ['incline-db-press', 'cable-fly'],
-  'cable-fly': ['incline-db-press', 'incline-barbell-press'],
-  'triceps-pushdown': ['overhead-extension', 'skull-crusher'],
-  'overhead-extension': ['triceps-pushdown', 'skull-crusher'],
-  'skull-crusher': ['triceps-pushdown', 'overhead-extension'],
-  'lateral-raise': ['cable-lateral-raise', 'machine-lateral-raise'],
-  'cable-lateral-raise': ['lateral-raise', 'machine-lateral-raise'],
-  'machine-lateral-raise': ['lateral-raise', 'cable-lateral-raise'],
-};
-
-interface HistorySet {
-  weight: number;
-  reps: number;
-  rpe: number;
-}
-
-/** Last session (Sat, June 28) — drives ghost cells and every delta. */
-const LAST_SESSION: Record<string, HistorySet[]> = {
-  'bench-press': [
-    {weight: 135, reps: 10, rpe: 6},
-    {weight: 185, reps: 8, rpe: 7.5},
-    {weight: 185, reps: 7, rpe: 8.5},
-    {weight: 185, reps: 6, rpe: 9},
-  ],
-  'overhead-press': [
-    {weight: 95, reps: 10, rpe: 7},
-    {weight: 105, reps: 8, rpe: 8},
-    {weight: 105, reps: 7, rpe: 9},
-  ],
-  'incline-db-press': [
-    {weight: 60, reps: 10, rpe: 7.5},
-    {weight: 65, reps: 8, rpe: 8.5},
-    {weight: 65, reps: 8, rpe: 9},
-  ],
-  'triceps-pushdown': [
-    {weight: 55, reps: 12, rpe: 7},
-    {weight: 60, reps: 10, rpe: 8},
-    {weight: 60, reps: 9, rpe: 9},
-  ],
-  'lateral-raise': [
-    {weight: 20, reps: 14, rpe: 7.5},
-    {weight: 20, reps: 12, rpe: 8.5},
-    {weight: 20, reps: 11, rpe: 9},
-  ],
-};
+const LIFTS: Lift[] = [
+  {id: 'bench', name: 'Bench press', gear: 'barbell', rest: 150, works: {chest: 1, triceps: 0.5, shoulders: 0.5}, last: [[185, 8], [185, 8], [185, 7], [185, 6]], best: 236},
+  {id: 'press', name: 'Overhead press', gear: 'barbell', rest: 120, works: {shoulders: 1, triceps: 0.5, traps: 0.5}, last: [[110, 8], [110, 8], [110, 7]], best: 142},
+  {id: 'incline', name: 'Incline dumbbell press', gear: 'dumbbells', rest: 90, works: {chest: 1, shoulders: 0.5}, last: [[65, 10], [65, 10], [65, 9]], best: 89},
+  {id: 'pushdown', name: 'Cable pushdown', gear: 'cable', rest: 60, works: {triceps: 1}, last: [[55, 12], [55, 12], [55, 11]], best: 79},
+  {id: 'raise', name: 'Lateral raise', gear: 'dumbbells', rest: 60, works: {shoulders: 1}, last: [[20, 15], [20, 14], [20, 13]], best: 31},
+  {id: 'dips', name: 'Dips', gear: 'body', rest: 90, works: {chest: 1, triceps: 1}, last: [[0, 12], [0, 10], [0, 9]], best: 0},
+  {id: 'machine', name: 'Chest press machine', gear: 'machine', rest: 90, works: {chest: 1, triceps: 0.5}, last: [[150, 10], [150, 10]], best: 202},
+  {id: 'close', name: 'Close-grip bench', gear: 'barbell', rest: 120, works: {triceps: 1, chest: 0.5}, last: [[145, 8], [145, 8]], best: 186},
+  {id: 'skull', name: 'Skull crusher', gear: 'barbell', rest: 75, works: {triceps: 1}, last: [[75, 10], [75, 10]], best: 102},
+  {id: 'plank', name: 'Hanging knee raise', gear: 'body', rest: 60, works: {abs: 1, forearms: 0.5}, last: [[0, 15], [0, 12]], best: 0},
+];
+const liftOf = (id: string) => LIFTS.find(lift => lift.id === id) ?? LIFTS[0];
 
 interface SetEntry {
-  id: string;
-  weight: number | null;
-  reps: number | null;
-  rpe: number | null;
-  done: boolean;
+  /** Kept as text so a half-typed "102." is not rewritten. */
+  pounds: string;
+  reps: string;
+  isDone: boolean;
 }
-
-interface ExerciseSlot {
-  /** Stable slot id — survives substitution so completed sets persist. */
-  slotId: string;
-  exerciseId: string;
+interface Exercise {
+  id: string;
   sets: SetEntry[];
 }
+const done = (pounds: number, reps: number): SetEntry => ({pounds: String(pounds), reps: String(reps), isDone: true});
+const open = (pounds = '', reps = ''): SetEntry => ({pounds, reps, isDone: false});
+const planned = (id: string): Exercise => ({id, sets: liftOf(id).last.map(() => open())});
+const SESSION: Exercise[] = [
+  {id: 'bench', sets: [done(190, 8), done(190, 8), done(190, 7), done(185, 7)]},
+  {id: 'press', sets: [done(115, 8), done(115, 7), open('115')]},
+  planned('incline'),
+  planned('pushdown'),
+  planned('raise'),
+];
+const LAST_VOLUME = SESSION.reduce(
+  (sum, item) => sum + liftOf(item.id).last.reduce((part, [pounds, reps]) => part + pounds * reps, 0),
+  0,
+);
 
-// Session in progress: bench is fully logged, OHP is mid-lift, the rest
-// are still waiting — so the rails and deltas render meaningfully on load.
-const INITIAL_SLOTS: ExerciseSlot[] = [
-  {
-    slotId: 'slot-1',
-    exerciseId: 'bench-press',
-    sets: [
-      {id: 'set-1', weight: 135, reps: 10, rpe: 6, done: true},
-      {id: 'set-2', weight: 185, reps: 8, rpe: 7.5, done: true},
-      {id: 'set-3', weight: 190, reps: 6, rpe: 8.5, done: true},
-      {id: 'set-4', weight: 190, reps: 6, rpe: 9, done: true},
-    ],
+// ============= FIGURES =============
+
+const oneRepMax = (pounds: number, reps: number) => (reps <= 0 ? 0 : reps === 1 ? pounds : pounds * (1 + reps / 30));
+const volumeOf = (sets: SetEntry[]) =>
+  sets.reduce((sum, set) => (set.isDone ? sum + Number(set.pounds || 0) * Number(set.reps || 0) : sum), 0);
+/** The set that beat the old best by the most, if any did. */
+function bestSet(exercise: Exercise): number | null {
+  const {best} = liftOf(exercise.id);
+  if (best === 0) return null;
+  let index: number | null = null;
+  let top = best;
+  exercise.sets.forEach((set, place) => {
+    const value = set.isDone ? oneRepMax(Number(set.pounds), Number(set.reps)) : 0;
+    if (value > top + 0.01) {
+      top = value;
+      index = place;
+    }
+  });
+  return index;
+}
+function setsByMuscle(exercises: Exercise[], start: MuscleMap = {}): Record<MuscleId, number> {
+  const totals = Object.fromEntries(MUSCLE_IDS.map(id => [id, start[id] ?? 0])) as Record<MuscleId, number>;
+  for (const exercise of exercises) {
+    const count = exercise.sets.filter(set => set.isDone).length;
+    for (const [id, share] of Object.entries(liftOf(exercise.id).works) as Array<[MuscleId, number]>) totals[id] += count * share;
+  }
+  return totals;
+}
+const amount = (value: number) => (Number.isInteger(value) ? String(value) : `${Math.floor(value) || ''}½`);
+const thousands = (value: number) => Math.round(value).toLocaleString('en-US');
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** "190 lb for 8, 8, 7, then 185 lb for 7". */
+function describe(sets: Array<[number, number]>): string {
+  const groups: Array<{pounds: number; reps: number[]}> = [];
+  for (const [pounds, reps] of sets) {
+    const last = groups[groups.length - 1];
+    if (last && last.pounds === pounds) last.reps.push(reps);
+    else groups.push({pounds, reps: [reps]});
+  }
+  return groups.map(group => (group.pounds === 0 ? `${group.reps.join(', ')} reps` : `${group.pounds} lb for ${group.reps.join(', ')}`)).join(', then ');
+}
+const logged = (exercise: Exercise) =>
+  exercise.sets.filter(set => set.isDone).map(set => [Number(set.pounds || 0), Number(set.reps || 0)] as [number, number]);
+
+const PLATES: Array<{pounds: number; height: number; width: number; color: string}> = [
+  {pounds: 45, height: 84, width: 13, color: '#2E63C4'},
+  {pounds: 35, height: 74, width: 12, color: '#E0B020'},
+  {pounds: 25, height: 62, width: 11, color: '#2F9455'},
+  {pounds: 10, height: 46, width: 9, color: '#8C949E'},
+  {pounds: 5, height: 36, width: 8, color: '#C5473A'},
+  {pounds: 2.5, height: 28, width: 6, color: '#5D6670'},
+];
+function platesFor(pounds: number): {side: typeof PLATES; isExact: boolean} {
+  let left = Math.max(0, (pounds - 45) / 2);
+  const side: typeof PLATES = [];
+  for (const plate of PLATES) {
+    while (left >= plate.pounds - 0.001 && side.length < 8) {
+      side.push(plate);
+      left -= plate.pounds;
+    }
+  }
+  return {side, isExact: pounds >= 45 && left < 0.01};
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#17181B, #F4F4F5)',
+  '--color-text-accent': 'light-dark(#17181B, #F4F4F5)',
+  '--color-icon-accent': 'light-dark(#17181B, #F4F4F5)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #17181B)',
+  '--color-accent-muted': 'light-dark(rgba(20, 22, 26, 0.07), rgba(244, 244, 245, 0.11))',
+  '--color-background-body': 'light-dark(#F3F3F4, #0C0D0E)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #17181A)',
+  '--color-background-card': 'light-dark(#FFFFFF, #17181A)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #212326)',
+  '--color-text-secondary': 'light-dark(#5E6167, #A6A9B0)',
+  '--color-border': 'light-dark(#E2E3E5, #2C2E32)',
+  '--color-border-emphasized': 'light-dark(#C6C8CC, #4A4D53)',
+  '--color-neutral': 'light-dark(rgba(20, 22, 26, 0.065), rgba(244, 244, 245, 0.1))',
+  '--color-overlay-hover': 'light-dark(rgba(20, 22, 26, 0.04), rgba(255, 255, 255, 0.045))',
+  '--wl-heat': 'light-dark(#E03A1C, #FF6A47)',
+  '--wl-heat-text': 'light-dark(#B22A10, #FF9A80)',
+  '--wl-body': 'light-dark(#DCDEE1, #2A2C30)',
+  '--wl-muscle': 'light-dark(#C5C8CD, #3D4046)',
+  '--wl-seam': 'light-dark(#F3F3F4, #0C0D0E)',
+  '--wl-gold': 'light-dark(#8A5B00, #FFD36B)',
+  '--wl-gold-wash': 'light-dark(#FFEFC2, #40320F)',
+  '--wl-done': 'light-dark(#E7F4EA, #173023)',
+  '--wl-done-mark': 'light-dark(#1F7F43, #6FD596)',
+  '--wl-on-done': 'light-dark(#FFFFFF, #0B2415)',
+  '--wl-steel': 'light-dark(#A3A8AF, #868B93)',
+} as CSSProperties;
+
+const rise = stylex.keyframes({
+  '0%': {transform: 'translateY(16px)', opacity: 0},
+  '100%': {transform: 'translateY(0)', opacity: 1},
+});
+const stamp = stylex.keyframes({
+  '0%': {transform: 'scale(1.35)', opacity: 0},
+  '100%': {transform: 'scale(1)', opacity: 1},
+});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  {
-    slotId: 'slot-2',
-    exerciseId: 'overhead-press',
-    sets: [
-      {id: 'set-5', weight: 95, reps: 10, rpe: 7, done: true},
-      {id: 'set-6', weight: 110, reps: 7, rpe: 8.5, done: true},
-      {id: 'set-7', weight: 110, reps: null, rpe: null, done: false},
-    ],
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 40},
+  mark: {width: 38, height: 38, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  elapsed: {fontSize: 22, lineHeight: '28px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em', marginInlineEnd: 6},
+
+  // ---- log ----
+  main: {display: 'flex', flexDirection: 'column', height: '100%'},
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin'},
+  inner: {
+    maxWidth: 760,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 28, [PHONE]: 12},
+    paddingBlockStart: {default: 26, [PHONE]: 16},
+    paddingBlockEnd: 32,
   },
-  {
-    slotId: 'slot-3',
-    exerciseId: 'incline-db-press',
-    sets: [
-      {id: 'set-8', weight: null, reps: null, rpe: null, done: false},
-      {id: 'set-9', weight: null, reps: null, rpe: null, done: false},
-      {id: 'set-10', weight: null, reps: null, rpe: null, done: false},
-    ],
+  race: {paddingInline: {default: 20, [PHONE]: 6}, marginBlockEnd: 20},
+  raceTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12},
+  lifted: {fontSize: {default: 36, [PHONE]: 31}, lineHeight: {default: '42px', [PHONE]: '37px'}, fontWeight: 720, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  unit: {fontSize: 18, fontWeight: 600, letterSpacing: 0, marginInlineStart: 6},
+  track: {position: 'relative', height: 10, borderRadius: 5, marginBlockStart: 12, backgroundColor: 'var(--color-neutral)', overflow: 'hidden'},
+  fill: {
+    height: '100%',
+    borderRadius: 5,
+    backgroundColor: 'var(--wl-heat)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
   },
-  {
-    slotId: 'slot-4',
-    exerciseId: 'triceps-pushdown',
-    sets: [
-      {id: 'set-11', weight: null, reps: null, rpe: null, done: false},
-      {id: 'set-12', weight: null, reps: null, rpe: null, done: false},
-      {id: 'set-13', weight: null, reps: null, rpe: null, done: false},
-    ],
+  card: {
+    borderRadius: 20,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-low)',
+    padding: {default: 20, [PHONE]: 14},
+    marginBlock: 8,
   },
-  {
-    slotId: 'slot-5',
-    exerciseId: 'lateral-raise',
-    sets: [
-      {id: 'set-14', weight: null, reps: null, rpe: null, done: false},
-      {id: 'set-15', weight: null, reps: null, rpe: null, done: false},
-      {id: 'set-16', weight: null, reps: null, rpe: null, done: false},
-    ],
+  cardTop: {display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12},
+  name: {margin: 0, fontSize: 21, lineHeight: '27px', fontWeight: 680, letterSpacing: '-0.012em'},
+  bar: {display: 'block', width: '100%', height: 'auto', marginBlockStart: 14},
+  barNote: {display: 'block', textAlign: 'center', marginBlockStart: 6, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  sets: {marginBlockStart: 14},
+  setHead: {
+    display: 'grid',
+    gridTemplateColumns: {default: '36px minmax(0, 1fr) 104px 104px 52px', [PHONE]: '26px minmax(0, 1fr) 78px 70px 48px'},
+    columnGap: {default: 12, [PHONE]: 8},
+    paddingInline: {default: 10, [PHONE]: 6},
+    paddingBlockEnd: 6,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
   },
+  centered: {textAlign: 'center'},
+  set: {
+    display: 'grid',
+    gridTemplateColumns: {default: '36px minmax(0, 1fr) 104px 104px 52px', [PHONE]: '26px minmax(0, 1fr) 78px 70px 48px'},
+    columnGap: {default: 12, [PHONE]: 8},
+    alignItems: 'center',
+    minHeight: 60,
+    paddingInline: {default: 10, [PHONE]: 6},
+    borderRadius: 14,
+    marginBlockEnd: 4,
+    transitionProperty: 'background-color',
+    transitionDuration: '180ms',
+  },
+  setDone: {backgroundColor: 'var(--wl-done)'},
+  setNow: {boxShadow: 'inset 0 0 0 2px var(--color-accent)'},
+  setNum: {fontSize: 16, fontWeight: 650, fontVariantNumeric: 'tabular-nums', textAlign: 'center'},
+  prev: {
+    justifySelf: 'start',
+    minHeight: 40,
+    paddingInline: 8,
+    marginInlineStart: -8,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover:not(:disabled)': {default: 'transparent', [HOVER]: 'var(--color-neutral)'}},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '18px',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'start',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  field: {
+    width: '100%',
+    boxSizing: 'border-box',
+    height: {default: 44, [PHONE]: 48},
+    paddingInline: 6,
+    borderWidth: 0,
+    borderRadius: 12,
+    backgroundColor: 'var(--color-neutral)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 19,
+    fontWeight: 650,
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'center',
+    outline: {default: 'none', ':focus': '2px solid var(--color-accent)'},
+    '::placeholder': {color: 'var(--color-text-secondary)', opacity: 0.65, fontWeight: 500},
+  },
+  fieldDone: {backgroundColor: 'transparent'},
+  check: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 48,
+    height: 44,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'var(--color-neutral)', ':hover': {default: 'var(--color-neutral)', [HOVER]: 'var(--color-overlay-pressed)'}},
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    transform: {default: 'scale(1)', ':active': 'scale(0.92)'},
+    transitionProperty: 'transform, background-color',
+    transitionDuration: {default: '120ms', [REDUCED]: '0ms'},
+  },
+  checkNow: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  checkOn: {backgroundColor: 'var(--wl-done-mark)', color: 'var(--wl-on-done)'},
+  best: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 24,
+    paddingInline: 9,
+    borderRadius: 12,
+    backgroundColor: 'var(--wl-gold-wash)',
+    color: 'var(--wl-gold)',
+    fontSize: 13,
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    animationName: stamp,
+    animationDuration: {default: '260ms', [REDUCED]: '0ms'},
+  },
+  middle: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, minWidth: 0},
+  cardFoot: {display: 'flex', justifyContent: 'space-between', gap: 8, marginBlockStart: 8},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr) auto',
+    columnGap: 14,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 72,
+    paddingInline: {default: 20, [PHONE]: 8},
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowName: {display: 'block', fontSize: 16, lineHeight: '22px', fontWeight: 620},
+  ringText: {fontSize: 14, fontWeight: 700, fill: 'var(--color-text-primary)', textAnchor: 'middle', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- rest ----
+  dock: {paddingInline: {default: 28, [PHONE]: 10}, paddingBlockEnd: {default: 20, [PHONE]: 10}, paddingBlockStart: 6},
+  rest: {
+    display: 'grid',
+    gridTemplateColumns: {default: '56px minmax(0, 1fr) auto', [PHONE]: '52px minmax(0, 1fr) auto'},
+    columnGap: 14,
+    alignItems: 'center',
+    maxWidth: 704,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    minHeight: 76,
+    paddingInlineStart: 12,
+    paddingInlineEnd: {default: 14, [PHONE]: 8},
+    borderRadius: 24,
+    backgroundColor: '#17181B',
+    color: '#FFFFFF',
+    boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.13), var(--shadow-high)',
+    animationName: rise,
+    animationDuration: {default: '240ms', [REDUCED]: '0ms'},
+    animationTimingFunction: 'ease-out',
+  },
+  restTime: {display: 'block', fontSize: 28, lineHeight: '32px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  restSub: {display: 'block', fontSize: 14, lineHeight: '19px', color: '#B4B7BD', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  restActions: {display: 'flex', alignItems: 'center', gap: 6},
+  restButton: {
+    minWidth: 44,
+    height: 44,
+    paddingInline: {default: 14, [PHONE]: 10},
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: {default: 'rgba(255, 255, 255, 0.13)', ':hover': {default: 'rgba(255, 255, 255, 0.13)', [HOVER]: 'rgba(255, 255, 255, 0.22)'}},
+    color: '#FFFFFF',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    fontWeight: 620,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid #FFFFFF'},
+    outlineOffset: 2,
+  },
+  restSkip: {backgroundColor: {default: '#FFFFFF', ':hover': {default: '#FFFFFF', [HOVER]: '#E4E5E7'}}, color: '#17181B'},
+  arc: {transitionProperty: 'stroke-dashoffset', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'linear'},
+
+  // ---- muscles ----
+  side: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', boxSizing: 'border-box', paddingInline: {default: 28, [PHONE]: 18}, paddingBlock: 24},
+  sideTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12},
+  h2: {margin: 0, fontSize: 19, lineHeight: '26px', fontWeight: 680},
+  bodies: {display: 'block', width: '100%', maxWidth: 380, height: 'auto', marginInline: 'auto', marginBlockStart: 14},
+  muscle: {
+    cursor: 'pointer',
+    stroke: 'var(--wl-seam)',
+    strokeWidth: 1.1,
+    transitionProperty: 'fill',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  muscleOn: {stroke: 'var(--color-text-primary)', strokeWidth: 1.6},
+  bodyText: {fontSize: 7.4, fill: 'var(--color-text-secondary)', textAnchor: 'middle'},
+  muscles: {marginBlockStart: 14},
+  muscleRow: {
+    display: 'grid',
+    gridTemplateColumns: '92px minmax(0, 1fr) 56px',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: {default: 36, [PHONE]: 44},
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  muscleRowOn: {backgroundColor: 'var(--color-accent-muted)'},
+  muscleTrack: {position: 'relative', height: 8, borderRadius: 4, backgroundColor: 'var(--color-neutral)', overflow: 'hidden'},
+  muscleNum: {textAlign: 'end', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+  from: {marginInline: 10, marginBlockStart: 2, marginBlockEnd: 8, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+
+  // ---- summary ----
+  report: {display: 'flex', flexDirection: 'column', gap: 24, paddingBlock: 12},
+  reportTitle: {margin: 0, fontSize: 32, lineHeight: '38px', fontWeight: 720, letterSpacing: '-0.025em', textWrap: 'balance'},
+  figures: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12},
+  figure: {display: 'block', fontSize: {default: 30, [PHONE]: 23}, lineHeight: '36px', fontWeight: 700, letterSpacing: '-0.025em', fontVariantNumeric: 'tabular-nums'},
+  reportRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, alignItems: 'center', minHeight: 60, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  reportFoot: {display: 'flex', flexWrap: 'wrap', gap: 8},
+
+  // ---- picker ----
+  options: {display: 'flex', flexDirection: 'column', paddingInline: 4, paddingBlockEnd: 4},
+  option: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 58,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 12,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+});
+
+// ============= BODY =============
+
+/** The right half of each figure; the left half is the same shapes mirrored. */
+const HALF_BODY =
+  'M60 32H66C66 39 69 42.500 77 45.500 87 47 94 52 96 62 98 72 99 81 100 90 104 100 107 112 109 125 110.500 132 111 138 109 142 106 146 102.500 142 101.500 136 98 122 93.500 111 91 101 89 93 88 85 87 78 86 90 83 100 81 109 80.500 117 82 124 84.500 132 88 148 87 166 83.500 183 85 195 85.500 207 81.500 222 79.500 232 78.500 238 79.500 243 83 248 82 252 76 252H69.500C68 246 70.500 240 70 232 68 216 67.500 200 68.500 188 67.500 172 64 157 60 147Z';
+const FRONT: Array<[MuscleId, string]> = [
+  ['traps', 'M61.500 36.500C64 40.500 68 43.500 74.500 45.600 69 47 65 47.500 61.500 49.500Z'],
+  ['shoulders', 'M78 47C88 48 94 54 95.200 65 91.500 67 88 65 86 59.500 84.500 54.500 82 50.500 78 47Z'],
+  ['chest', 'M61.200 52C68 48.500 77 48.500 83.500 55.500 86.500 63 83 72.500 74.500 74.500 68 75.500 62.500 73.500 61.200 70.500Z'],
+  ['biceps', 'M88 68.500C93.500 67.500 96.500 72 97.600 81 98.400 90 97.400 96 94.400 98.600 90 94 88.200 83 88 68.500Z'],
+  ['forearms', 'M94.500 101.500C99.500 98.500 102.500 102.500 104.500 112 106.500 122 107 129 105 133.500 99.500 126 95.500 112 94.500 101.500Z'],
+  ['abs', 'M61.200 77.500H70C71.500 84 71.800 90 71.500 95.500H61.200ZM61.200 97.500H71.300C71 104 70.300 109 69.200 114H61.200ZM61.200 116H68.700C67 124 64 131 61.200 136Z'],
+  ['abs', 'M72.500 78C77.500 78 82 76.500 84.500 74 84 88 80.500 99 79 109 78.300 116 78.800 121 77 126.500 71 122 74 100 72.500 78Z'],
+  ['quads', 'M78.500 131C83.500 134 86 145 85.500 158 85 169 83.500 177 81.500 183 77 180 76.500 168 76.800 156 77 146 77.500 138 78.500 131Z'],
+  ['quads', 'M74.500 133C76 141 75.300 151 75.300 160 75.200 170 76.500 178 79.500 184.500 74 186.500 70.500 181 69.500 171 68.200 159 64.500 151 63.500 144.500 67 141 71 137 74.500 133Z'],
+  ['calves', 'M73 192C78.500 190 82.500 194 82.800 206 82 218 79.500 228 77 234 72.500 224 70.500 204 73 192Z'],
+];
+const BACK: Array<[MuscleId, string]> = [
+  ['traps', 'M61.200 34C65 40.500 70 44 78.500 47 73 57 67 66 61.200 78Z'],
+  ['shoulders', 'M80 47.500C89 48.500 94.500 54.500 95.200 65 91 66.500 87.500 63.500 84.500 58.500 82.500 54.500 80.500 52 80 47.500Z'],
+  ['triceps', 'M88 67.500C94 67 97.300 74 98 84 98.400 92 97.400 96.500 94.400 98.600 90 93 88.200 81 88 67.500Z'],
+  ['forearms', 'M94.500 101.500C99.500 98.500 102.500 102.500 104.500 112 106.500 122 107 129 105 133.500 99.500 126 95.500 112 94.500 101.500Z'],
+  ['lats', 'M64.500 74C69.500 65 75 57.500 80.500 57 86.500 62 87 74 84.500 86 82.500 94 80.500 99 79 104 72 98 65.500 87 64.500 74Z'],
+  ['lowerBack', 'M61.200 82C65.500 92 71.500 100.500 78 107 77.800 114 75.500 119 71 121.500L61.200 124.500Z'],
+  ['glutes', 'M61.200 127C70 122.500 80.500 122.500 84.500 134 87 146 80.500 154.500 71.500 155 65.500 155 61.200 151 61.200 145Z'],
+  ['hamstrings', 'M77 157.500C81 156.500 84.500 154.500 86 151.500 86.500 166 84.800 176 82 186 78 184 76.500 170 77 157.500Z'],
+  ['hamstrings', 'M65.500 157C69 158 72.500 158.200 75.300 157.800 74.800 168 76 178 79.500 186.500 74.500 186.500 71 184 69.500 179.500 68.500 171 66.500 165 65.500 157Z'],
+  ['calves', 'M71 190.500C77 187 83.500 190 84 204 83 216 79.500 224 76.800 226 72.500 218 68.800 204 71 190.500Z'],
 ];
 
-/** Fixed session-clock seed: the lifter is 21:24 into Push Day A. */
-const INITIAL_ELAPSED_SECONDS = 21 * 60 + 24;
-const INITIAL_NEXT_SET_NUMBER = 17;
-
-type Phase = 'active' | 'finished';
-type Pane = 'workout' | 'stats';
-
-// ---------------------------------------------------------------------------
-// PURE HELPERS — deterministic math and formatting; no locale APIs.
-// ---------------------------------------------------------------------------
-
-/** 1284 → '21:24'; 3705 → '1:01:45'. */
-function formatClock(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const mm = hours > 0 ? String(minutes).padStart(2, '0') : String(minutes);
-  const ss = String(seconds).padStart(2, '0');
-  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+function heatColor(sets: number, full: number): string {
+  if (sets <= 0) return 'var(--wl-muscle)';
+  const share = Math.round(30 + Math.min(1, sets / full) * 70);
+  return `color-mix(in oklab, var(--wl-heat) ${share}%, var(--wl-muscle))`;
 }
 
-/** 12480 → '12,480' — pure string math, no locale APIs. */
-function formatNumber(value: number): string {
-  return Math.round(value)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
-
-/** Epley estimated one-rep max: w × (1 + reps/30), rounded to whole lb. */
-function epley1RM(weight: number, reps: number): number {
-  if (weight <= 0 || reps <= 0) {
-    return 0;
-  }
-  return Math.round(weight * (1 + reps / 30));
-}
-
-/** Best estimated 1RM across any set with both weight and reps filled. */
-function bestE1RM(sets: Array<{weight: number | null; reps: number | null}>): number {
-  return sets.reduce((best, set) => {
-    if (set.weight !== null && set.reps !== null) {
-      return Math.max(best, epley1RM(set.weight, set.reps));
-    }
-    return best;
-  }, 0);
-}
-
-/** Completed volume: Σ weight × reps over done sets with filled values. */
-function completedVolume(sets: SetEntry[]): number {
-  return sets.reduce(
-    (sum, set) =>
-      set.done ? sum + (set.weight ?? 0) * (set.reps ?? 0) : sum,
-    0,
-  );
-}
-
-/** Whole-session volume for a history table (all sets counted). */
-function historyVolume(history: Record<string, HistorySet[]>): number {
-  return Object.values(history).reduce(
-    (sum, sets) =>
-      sum + sets.reduce((inner, set) => inner + set.weight * set.reps, 0),
-    0,
-  );
-}
-
-const LAST_SESSION_VOLUME = historyVolume(LAST_SESSION);
-
-/** Signed delta Badge against a last-session baseline. */
-function DeltaBadge({
-  current,
-  previous,
-  unit,
+function BodyMap({
+  totals,
+  full,
+  picked,
+  onPick,
 }: {
-  current: number;
-  previous: number;
-  unit: string;
+  totals: Record<MuscleId, number>;
+  full: number;
+  picked: MuscleId | null;
+  onPick: (id: MuscleId) => void;
 }) {
-  if (previous === 0 || current === 0) {
-    return <Badge variant="neutral" label="no prior" />;
-  }
-  const delta = current - previous;
-  if (delta === 0) {
-    return <Badge variant="neutral" label="even" />;
-  }
-  const label = `${delta > 0 ? '+' : '−'}${formatNumber(Math.abs(delta))} ${unit}`;
-  return <Badge variant={delta > 0 ? 'success' : 'warning'} label={label} />;
-}
-
-// ---------------------------------------------------------------------------
-// SET ROW — one editable set: ghost prev cell, weight/reps/RPE inputs,
-// done checkbox (starts the rest timer), remove control.
-// ---------------------------------------------------------------------------
-
-function SetTableRow({
-  set,
-  index,
-  exerciseName,
-  ghost,
-  canRemove,
-  isPhone,
-  onPatch,
-  onToggleDone,
-  onFillFromGhost,
-  onRemove,
-}: {
-  set: SetEntry;
-  index: number;
-  exerciseName: string;
-  ghost: HistorySet | undefined;
-  canRemove: boolean;
-  isPhone: boolean;
-  onPatch: (setId: string, patch: Partial<SetEntry>) => void;
-  onToggleDone: (setId: string, done: boolean) => void;
-  onFillFromGhost: (setId: string, ghost: HistorySet) => void;
-  onRemove: (setId: string) => void;
-}) {
-  const setLabel = `${exerciseName} set ${index + 1}`;
+  const figure = (shapes: Array<[MuscleId, string]>, offset: number, label: string) => (
+    <g transform={`translate(${offset} 0)`}>
+      {[false, true].map(isMirrored => (
+        <g key={String(isMirrored)} transform={isMirrored ? 'translate(120 0) scale(-1 1)' : undefined}>
+          <path d={HALF_BODY} fill="var(--wl-body)" />
+        </g>
+      ))}
+      <ellipse cx="60" cy="19" rx="10.500" ry="13.500" fill="var(--wl-body)" />
+      {[false, true].map(isMirrored => (
+        <g key={String(isMirrored)} transform={isMirrored ? 'translate(120 0) scale(-1 1)' : undefined}>
+          {shapes.map(([id, path]) => (
+            <path key={path} d={path} fill={heatColor(totals[id], full)} onClick={() => onPick(id)} {...stylex.props(s.muscle, picked === id && s.muscleOn)}>
+              <title>{MUSCLE_NAMES[id]}</title>
+            </path>
+          ))}
+        </g>
+      ))}
+      <text x="60" y="264" {...stylex.props(s.bodyText)}>{label}</text>
+    </g>
+  );
+  const worked = MUSCLE_IDS.filter(id => totals[id] > 0).map(id => `${MUSCLE_NAMES[id]} ${amount(totals[id])} sets`);
   return (
-    <div style={styles.setRow}>
-      <span style={styles.setNumber}>{index + 1}</span>
-      {ghost ? (
-        <button
-          type="button"
-          style={styles.ghostButton}
-          aria-label={`Fill ${setLabel} from last session: ${ghost.weight} pounds for ${ghost.reps} reps at RPE ${ghost.rpe}`}
-          onClick={() => onFillFromGhost(set.id, ghost)}>
-          {ghost.weight}×{ghost.reps} @{ghost.rpe}
-        </button>
-      ) : (
-        <span style={styles.ghostEmpty} aria-hidden>
-          —
-        </span>
-      )}
-      <NumberInput
-        label={`${setLabel} weight (lb)`}
-        isLabelHidden
-        value={set.weight}
-        onChange={weight => onPatch(set.id, {weight})}
-        min={0}
-        step={5}
-        width="100%"
-      />
-      <NumberInput
-        label={`${setLabel} reps`}
-        isLabelHidden
-        value={set.reps}
-        onChange={reps => onPatch(set.id, {reps})}
-        min={0}
-        step={1}
-        width="100%"
-      />
-      <NumberInput
-        label={`${setLabel} RPE`}
-        isLabelHidden
-        value={set.rpe}
-        onChange={rpe => onPatch(set.id, {rpe})}
-        min={5}
-        max={10}
-        step={0.5}
-        width="100%"
-      />
-      <div style={styles.centerCell}>
-        <CheckboxInput
-          label={`Mark ${setLabel} done`}
-          isLabelHidden
-          size={isPhone ? 'md' : 'sm'}
-          value={set.done}
-          onChange={done => onToggleDone(set.id, done)}
-        />
-      </div>
-      <IconButton
-        label={`Remove ${setLabel}`}
-        tooltip="Remove set"
-        size={isPhone ? 'lg' : 'sm'}
-        variant="ghost"
-        icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-        isDisabled={!canRemove}
-        onClick={() => onRemove(set.id)}
-      />
+    <svg viewBox="0 0 240 268" role="img" aria-label={worked.length === 0 ? 'No muscles trained yet' : worked.join(', ')} {...stylex.props(s.bodies)}>
+      {figure(FRONT, 0, 'Front')}
+      {figure(BACK, 120, 'Back')}
+    </svg>
+  );
+}
+
+function Barbell({pounds}: {pounds: number}) {
+  const {side, isExact} = platesFor(pounds);
+  let reach = 0;
+  const drawn = side.map(plate => {
+    const x = 190 + reach;
+    reach += plate.width + 2;
+    return {...plate, x};
+  });
+  const half = (isMirrored: boolean) => (
+    <g transform={isMirrored ? 'translate(640 0) scale(-1 1)' : undefined}>
+      <rect x="320" y="46" width="136" height="8" fill="var(--wl-steel)" />
+      <rect x="456" y="36" width="9" height="28" rx="3" fill="var(--wl-steel)" />
+      <rect x="465" y="43" width="150" height="14" rx="4" fill="var(--wl-steel)" />
+      {drawn.map((plate, index) => (
+        <g key={index}>
+          <rect x={plate.x + 278} y={50 - plate.height / 2} width={plate.width} height={plate.height} rx="3.500" fill={plate.color} />
+          <rect x={plate.x + 279.500} y={50 - plate.height / 2 + 5} width="2" height={plate.height - 10} rx="1" fill="#FFFFFF" opacity="0.35" />
+        </g>
+      ))}
+    </g>
+  );
+  const counts = PLATES.map(plate => ({plate, count: side.filter(item => item === plate).length})).filter(item => item.count > 0);
+  return (
+    <div>
+      <svg viewBox="0 0 640 100" aria-hidden="true" {...stylex.props(s.bar)}>
+        {half(false)}
+        {half(true)}
+      </svg>
+      <span aria-live="polite" {...stylex.props(s.barNote)}>
+        {counts.length === 0
+          ? pounds < 45 ? 'Lighter than the bar' : 'Just the bar'
+          : `${counts.map(item => (item.count === 1 ? item.plate.pounds : `${item.count} × ${item.plate.pounds}`)).join(' + ')} on each side${isExact ? '' : ', as close as plates allow'}`}
+      </span>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// EXERCISE BLOCK — header (name, muscle, done count, Swap), set table with
-// ghost prev column, add-set control.
-// ---------------------------------------------------------------------------
-
-function ExerciseBlock({
-  slot,
-  isActive,
-  isPhone,
-  onSelect,
-  onPatchSet,
-  onToggleDone,
-  onFillFromGhost,
-  onAddSet,
-  onRemoveSet,
-  onOpenSwap,
-}: {
-  slot: ExerciseSlot;
-  isActive: boolean;
-  isPhone: boolean;
-  onSelect: (slotId: string) => void;
-  onPatchSet: (slotId: string, setId: string, patch: Partial<SetEntry>) => void;
-  onToggleDone: (slotId: string, setId: string, done: boolean) => void;
-  onFillFromGhost: (slotId: string, setId: string, ghost: HistorySet) => void;
-  onAddSet: (slotId: string) => void;
-  onRemoveSet: (slotId: string, setId: string) => void;
-  onOpenSwap: (slotId: string) => void;
-}) {
-  const info = CATALOG[slot.exerciseId];
-  const ghosts = LAST_SESSION[slot.exerciseId];
-  const doneCount = slot.sets.filter(set => set.done).length;
-  const isComplete = doneCount === slot.sets.length && slot.sets.length > 0;
-
+function CountRing({count, of}: {count: number; of: number}) {
+  const around = 2 * Math.PI * 19;
+  const isFull = of > 0 && count === of;
   return (
-    <section
-      aria-label={info.name}
-      style={isActive ? styles.exerciseBlockActive : styles.exerciseBlock}
-      onFocusCapture={() => onSelect(slot.slotId)}>
-      <VStack gap={3}>
-        {/* Phone tier only: allow the header row to wrap. On wider tiers it
-            stays a single row — long names shrink and wrap inside the fill
-            item instead of pushing Swap onto its own line. */}
-        <HStack gap={3} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-          <div style={styles.plateMark} aria-hidden>
-            <Icon icon={DumbbellIcon} size="sm" color="inherit" />
-          </div>
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Heading level={2}>{info.name}</Heading>
-              <Text type="supporting" color="secondary">
-                {info.muscle} · rest {formatClock(info.restSeconds)} between
-                sets
-              </Text>
-            </VStack>
-          </StackItem>
-          <Badge
-            variant={isComplete ? 'success' : 'neutral'}
-            label={`${doneCount}/${slot.sets.length} sets`}
-          />
-          <Button
-            label="Swap"
-            variant="secondary"
-            size={isPhone ? 'md' : 'sm'}
-            icon={<Icon icon={ArrowLeftRightIcon} size="sm" color="inherit" />}
-            tooltip="Substitute this exercise — logged sets are kept"
-            onClick={() => onOpenSwap(slot.slotId)}
-          />
-        </HStack>
+    <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">
+      <circle cx="22" cy="22" r="19" fill={isFull ? 'var(--wl-done-mark)' : 'none'} stroke="var(--color-neutral)" strokeWidth="3.500" />
+      {count > 0 && !isFull && (
+        <circle cx="22" cy="22" r="19" fill="none" stroke="var(--wl-done-mark)" strokeWidth="3.500" strokeLinecap="round" strokeDasharray={around} strokeDashoffset={around * (1 - count / of)} transform="rotate(-90 22 22)" />
+      )}
+      {isFull ? (
+        <path d="m14.500 22.500 5 5 10-11" fill="none" stroke="var(--wl-on-done)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      ) : (
+        <text x="22" y="27" {...stylex.props(s.ringText)}>{of}</text>
+      )}
+    </svg>
+  );
+}
 
-        {/* Set table: 520px minimum grid inside its own overflow-x wrapper
-            so weight/reps/RPE inputs never crush at 375px. */}
-        <div style={styles.tableScroll}>
-          <div style={styles.tableGrid}>
-            <div style={styles.setRow}>
-              <span style={styles.headCell}>Set</span>
-              <span style={styles.headCell}>Prev</span>
-              <span style={styles.headCell}>Weight (lb)</span>
-              <span style={styles.headCell}>Reps</span>
-              <span style={styles.headCell}>RPE</span>
-              <span style={{...styles.headCell, textAlign: 'center'}}>
-                Done
-              </span>
-              <span />
-            </div>
-            <Divider />
-            {slot.sets.map((set, index) => (
-              <div key={set.id}>
-                {index > 0 && <Divider variant="subtle" />}
-                <SetTableRow
-                  set={set}
-                  index={index}
-                  exerciseName={info.name}
-                  ghost={ghosts?.[index]}
-                  canRemove={slot.sets.length > 1}
-                  isPhone={isPhone}
-                  onPatch={(setId, patch) =>
-                    onPatchSet(slot.slotId, setId, patch)
-                  }
-                  onToggleDone={(setId, done) =>
-                    onToggleDone(slot.slotId, setId, done)
-                  }
-                  onFillFromGhost={(setId, ghost) =>
-                    onFillFromGhost(slot.slotId, setId, ghost)
-                  }
-                  onRemove={setId => onRemoveSet(slot.slotId, setId)}
-                />
-              </div>
-            ))}
+function Mark() {
+  return (
+    <svg viewBox="0 0 38 38" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="38" height="38" rx="11" fill="var(--color-accent)" />
+      <path d="M8 15v8M12.500 11.500v15M25.500 11.500v15M30 15v8" stroke="var(--wl-heat)" strokeWidth="3.400" strokeLinecap="round" />
+      <path d="M14 19h10" stroke="var(--color-on-accent)" strokeWidth="3" />
+    </svg>
+  );
+}
+
+// ============= PAGE =============
+
+export default function WorkoutSessionLogger() {
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isWide = useMediaQuery('(min-width: 1100px)');
+  const [exercises, setExercises] = useState(SESSION);
+  const [openId, setOpenId] = useState('press');
+  const [elapsed, setElapsed] = useState(34 * 60 + 12);
+  const [rest, setRest] = useState<{left: number; total: number} | null>({left: 72, total: 120});
+  const [range, setRange] = useState('today');
+  const [muscle, setMuscle] = useState<MuscleId | null>(null);
+  const [view, setView] = useState('log');
+  const [isFinished, setIsFinished] = useState(false);
+  const [picker, setPicker] = useState<{swap: string | null} | null>(null);
+
+  useEffect(() => {
+    if (isFinished) return undefined;
+    const timer = window.setInterval(() => {
+      setElapsed(value => value + 1);
+      setRest(old => (old && old.left > 0 ? {...old, left: old.left - 1} : old));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isFinished]);
+
+  const volume = exercises.reduce((sum, exercise) => sum + volumeOf(exercise.sets), 0);
+  const doneSets = exercises.reduce((sum, exercise) => sum + exercise.sets.filter(set => set.isDone).length, 0);
+  const allSets = exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
+  const totals = setsByMuscle(exercises, range === 'week' ? EARLIER_THIS_WEEK : {});
+  const full = range === 'week' ? 12 : 6;
+  const bests = exercises.map(exercise => ({exercise, index: bestSet(exercise)})).filter(item => item.index !== null);
+  const upNext = exercises.find(exercise => exercise.id === openId && exercise.sets.some(set => !set.isDone)) ?? exercises.find(exercise => exercise.sets.some(set => !set.isDone));
+  const nextIndex = upNext ? upNext.sets.findIndex(set => !set.isDone) : -1;
+
+  const edit = (id: string, change: (sets: SetEntry[]) => SetEntry[]) =>
+    setExercises(list => list.map(exercise => (exercise.id === id ? {...exercise, sets: change(exercise.sets)} : exercise)));
+  const lastSet = (id: string, index: number): [number, number] | null => {
+    const {last} = liftOf(id);
+    return last.length === 0 ? null : last[Math.min(index, last.length - 1)];
+  };
+  function type(id: string, index: number, field: 'pounds' | 'reps', value: string) {
+    const clean = field === 'pounds' ? value.replace(/[^\d.]/g, '').slice(0, 5) : value.replace(/\D/g, '').slice(0, 3);
+    edit(id, sets => sets.map((set, place) => (place === index ? {...set, [field]: clean} : set)));
+  }
+  function toggle(exercise: Exercise, index: number) {
+    const set = exercise.sets[index];
+    if (set.isDone) {
+      edit(exercise.id, sets => sets.map((item, place) => (place === index ? {...item, isDone: false} : item)));
+      return;
+    }
+    const last = lastSet(exercise.id, index);
+    const pounds = set.pounds || String(last?.[0] ?? 0);
+    const reps = Number(set.reps) > 0 ? set.reps : String(last?.[1] ?? 1);
+    // The next set starts from the weight just used.
+    const sets = exercise.sets.map((item, place) => {
+      if (place === index) return {pounds, reps, isDone: true};
+      return place === index + 1 && !item.isDone && item.pounds === '' ? {...item, pounds} : item;
+    });
+    edit(exercise.id, () => sets);
+    const seconds = liftOf(exercise.id).rest;
+    setRest({left: seconds, total: seconds});
+    if (sets.every(item => item.isDone)) {
+      const after = exercises.find(item => item.id !== exercise.id && item.sets.some(entry => !entry.isDone));
+      if (after) setOpenId(after.id);
+    }
+  }
+  function choose(id: string) {
+    const swap = picker?.swap ?? null;
+    setExercises(list =>
+      swap === null
+        ? [...list, planned(id)]
+        : list.flatMap(exercise => {
+            if (exercise.id !== swap) return [exercise];
+            // Sets already lifted stay in the log; only the rest are swapped.
+            const lifted = exercise.sets.filter(set => set.isDone);
+            const left = Math.max(1, exercise.sets.length - lifted.length);
+            const added = {id, sets: Array.from({length: left}, () => open())};
+            return lifted.length > 0 ? [{...exercise, sets: lifted}, added] : [added];
+          }),
+    );
+    setOpenId(id);
+    setPicker(null);
+  }
+
+  // ---- open exercise ----
+  function openCard(exercise: Exercise) {
+    const lift = liftOf(exercise.id);
+    const best = bestSet(exercise);
+    const current = exercise.sets.findIndex(set => !set.isDone);
+    const shownSet = exercise.sets[current === -1 ? exercise.sets.length - 1 : current];
+    const weight = Number(shownSet?.pounds || lastSet(exercise.id, Math.max(0, current))?.[0] || 45);
+    return (
+      <section key={exercise.id} aria-label={lift.name} {...stylex.props(s.card)}>
+        <div {...stylex.props(s.cardTop)}>
+          <div>
+            <h2 {...stylex.props(s.name)}>{lift.name}</h2>
+            <span {...stylex.props(s.sub, s.num)}>Last time {describe(lift.last)}</span>
           </div>
+          <MoreMenu
+            label={`${lift.name} options`}
+            alignment="end"
+            size={isPhone ? 'lg' : 'md'}
+            items={[
+              {label: 'Swap exercise', onClick: () => setPicker({swap: exercise.id})},
+              {
+                label: 'Remove last set',
+                onClick: () => edit(exercise.id, sets => (sets.length > 1 ? sets.slice(0, -1) : sets)),
+              },
+              {
+                label: 'Remove exercise',
+                onClick: () => {
+                  const others = exercises.filter(item => item.id !== exercise.id);
+                  if (others.length === 0) return;
+                  setExercises(others);
+                  setOpenId(others[0].id);
+                },
+              },
+            ]}
+          />
         </div>
-
-        <HStack gap={2} vAlign="center">
+        {lift.gear === 'barbell' && <Barbell pounds={weight} />}
+        <div {...stylex.props(s.sets)}>
+          <div aria-hidden="true" {...stylex.props(s.setHead)}>
+            <span {...stylex.props(s.centered)}>Set</span>
+            <span>Last time</span>
+            <span {...stylex.props(s.centered)}>{lift.gear === 'body' ? 'Added lb' : 'Pounds'}</span>
+            <span {...stylex.props(s.centered)}>Reps</span>
+            <span />
+          </div>
+          {exercise.sets.map((set, index) => {
+            const last = lastSet(exercise.id, index);
+            const isNow = index === current;
+            return (
+              <div key={index} {...stylex.props(s.set, set.isDone && s.setDone, isNow && s.setNow)}>
+                <span {...stylex.props(s.setNum)}>{index + 1}</span>
+                <span {...stylex.props(s.middle)}>
+                  {best === index ? (
+                    <span {...stylex.props(s.best)}>
+                      <Icon icon={TrophyIcon} size="xsm" color="inherit" />
+                      Best yet
+                    </span>
+                  ) : (
+                    last && (
+                      <button
+                        type="button"
+                        disabled={set.isDone}
+                        aria-label={`Use last time, ${last[0]} pounds for ${last[1]}`}
+                        onClick={() =>
+                          edit(exercise.id, sets =>
+                            sets.map((item, place) => (place === index ? {...item, pounds: String(last[0]), reps: String(last[1])} : item)),
+                          )
+                        }
+                        {...stylex.props(s.prev)}>
+                        {last[0] === 0 ? `${last[1]} reps` : `${last[0]} × ${last[1]}`}
+                      </button>
+                    )
+                  )}
+                </span>
+                <input
+                  aria-label={`Set ${index + 1} pounds`}
+                  inputMode="decimal"
+                  value={set.pounds}
+                  placeholder={last ? String(last[0]) : '0'}
+                  readOnly={set.isDone}
+                  onFocus={event => event.currentTarget.select()}
+                  onChange={event => type(exercise.id, index, 'pounds', event.target.value)}
+                  onKeyDown={event => event.key === 'Enter' && !set.isDone && toggle(exercise, index)}
+                  {...stylex.props(s.field, set.isDone && s.fieldDone)}
+                />
+                <input
+                  aria-label={`Set ${index + 1} reps`}
+                  inputMode="numeric"
+                  value={set.reps}
+                  placeholder={last ? String(last[1]) : '0'}
+                  readOnly={set.isDone}
+                  onFocus={event => event.currentTarget.select()}
+                  onChange={event => type(exercise.id, index, 'reps', event.target.value)}
+                  onKeyDown={event => event.key === 'Enter' && !set.isDone && toggle(exercise, index)}
+                  {...stylex.props(s.field, set.isDone && s.fieldDone)}
+                />
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={set.isDone}
+                  aria-label={`Set ${index + 1} done`}
+                  onClick={() => toggle(exercise, index)}
+                  {...stylex.props(s.check, isNow && s.checkNow, set.isDone && s.checkOn)}>
+                  <Icon icon={CheckIcon} size="md" color="inherit" strokeWidth={3} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div {...stylex.props(s.cardFoot)}>
           <Button
             label="Add set"
             variant="ghost"
-            size={isPhone ? 'md' : 'sm'}
-            icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            onClick={() => onAddSet(slot.slotId)}
+            size="lg"
+            icon={<Icon icon={PlusIcon} size="sm" />}
+            onClick={() => edit(exercise.id, sets => [...sets, open(sets[sets.length - 1]?.pounds ?? '')])}
           />
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary">
-              Tap a Prev value to log last session&apos;s numbers.
-            </Text>
-          </StackItem>
-        </HStack>
-      </VStack>
-    </section>
-  );
-}
+        </div>
+      </section>
+    );
+  }
 
-// ---------------------------------------------------------------------------
-// STATS STACK — live derived numbers shared by the right rail (>900px) and
-// the Stats pane (<=900px). Pure render of session state.
-// ---------------------------------------------------------------------------
-
-function StatsStack({slots}: {slots: ExerciseSlot[]}) {
-  const totalVolume = slots.reduce(
-    (sum, slot) => sum + completedVolume(slot.sets),
-    0,
-  );
-  const totalSets = slots.reduce((sum, slot) => sum + slot.sets.length, 0);
-  const doneSets = slots.reduce(
-    (sum, slot) => sum + slot.sets.filter(set => set.done).length,
-    0,
-  );
-
-  return (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <Text type="label" color="secondary">
-          Total volume (completed sets)
-        </Text>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <span style={styles.statValue}>{formatNumber(totalVolume)} lb</span>
-          <DeltaBadge
-            current={totalVolume}
-            previous={LAST_SESSION_VOLUME}
-            unit="lb"
-          />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Last session: {formatNumber(LAST_SESSION_VOLUME)} lb
-        </Text>
-      </VStack>
-
-      <Divider variant="subtle" />
-
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" color="secondary">
-              Sets completed
-            </Text>
-          </StackItem>
-          <Text type="label">
-            {doneSets}/{totalSets}
-          </Text>
-        </HStack>
-        <ProgressBar
-          value={doneSets}
-          max={totalSets}
-          label="Sets completed"
-          isLabelHidden
-        />
-      </VStack>
-
-      <Divider variant="subtle" />
-
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={TrendingUpIcon} size="sm" color="secondary" />
-          <Text type="label" color="secondary">
-            Projected 1RM (Epley)
-          </Text>
-        </HStack>
-        {slots.map(slot => {
-          const info = CATALOG[slot.exerciseId];
-          const current = bestE1RM(slot.sets);
-          const previous = bestE1RM(LAST_SESSION[slot.exerciseId] ?? []);
-          return (
-            <HStack key={slot.slotId} gap={2} vAlign="center">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="body">{info.name}</Text>
-                  <Text type="supporting" color="secondary">
-                    {previous > 0
-                      ? `last ${formatNumber(previous)} lb`
-                      : 'no previous data'}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Text type="label">
-                {current > 0 ? `${formatNumber(current)} lb` : '—'}
-              </Text>
-              <DeltaBadge current={current} previous={previous} unit="lb" />
-            </HStack>
-          );
-        })}
-        <Text type="supporting" color="secondary">
-          e1RM = weight × (1 + reps ÷ 30), best filled set per lift.
-        </Text>
-      </VStack>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ROUTINE LIST — the left rail (and the Stats pane's routine section).
-// Selection highlights the matching exercise block in the center column.
-// ---------------------------------------------------------------------------
-
-function RoutineList({
-  slots,
-  activeSlotId,
-  onSelect,
-}: {
-  slots: ExerciseSlot[];
-  activeSlotId: string;
-  onSelect: (slotId: string) => void;
-}) {
-  return (
-    <VStack gap={1}>
-      {slots.map(slot => {
-        const info = CATALOG[slot.exerciseId];
-        const doneCount = slot.sets.filter(set => set.done).length;
-        const isComplete =
-          doneCount === slot.sets.length && slot.sets.length > 0;
-        const isActive = slot.slotId === activeSlotId;
+  const log = (
+    <div {...stylex.props(s.inner)}>
+      <div {...stylex.props(s.race)}>
+        <div {...stylex.props(s.raceTop)}>
+          <span aria-live="polite" {...stylex.props(s.lifted)}>
+            {thousands(volume)}
+            <span {...stylex.props(s.unit)}>lb lifted</span>
+          </span>
+          <span {...stylex.props(s.sub, s.num)}>
+            {volume >= LAST_VOLUME ? `${thousands(volume - LAST_VOLUME)} more than last time` : `Last time ${thousands(LAST_VOLUME)}`}
+          </span>
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.track)}>
+          <div style={{width: `${Math.min(100, (volume / LAST_VOLUME) * 100)}%`}} {...stylex.props(s.fill)} />
+        </div>
+      </div>
+      {exercises.map(exercise => {
+        if (exercise.id === openId) return openCard(exercise);
+        const lift = liftOf(exercise.id);
+        const count = exercise.sets.filter(set => set.isDone).length;
         return (
-          <button
-            key={slot.slotId}
-            type="button"
-            style={isActive ? styles.routineButtonActive : styles.routineButton}
-            aria-pressed={isActive}
-            onClick={() => onSelect(slot.slotId)}>
-            <HStack gap={2} vAlign="center">
-              <Icon
-                icon={isComplete ? CircleCheckIcon : CircleIcon}
-                size="sm"
-                color={isComplete ? 'success' : 'secondary'}
-              />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="label">{info.name}</Text>
-                  <Text type="supporting" color="secondary">
-                    {info.muscle}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Badge
-                variant={isComplete ? 'success' : 'neutral'}
-                label={`${doneCount}/${slot.sets.length}`}
-              />
-            </HStack>
+          <button key={exercise.id} type="button" aria-expanded={false} onClick={() => setOpenId(exercise.id)} {...stylex.props(s.row)}>
+            <CountRing count={count} of={exercise.sets.length} />
+            <span>
+              <span {...stylex.props(s.rowName)}>{lift.name}</span>
+              <span {...stylex.props(s.sub, s.num)}>{count > 0 ? describe(logged(exercise)) : `Last time ${describe(lift.last)}`}</span>
+            </span>
+            {bestSet(exercise) !== null && (
+              <span {...stylex.props(s.best)}>
+                <Icon icon={TrophyIcon} size="xsm" color="inherit" />
+                Best yet
+              </span>
+            )}
           </button>
         );
       })}
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SUMMARY — the post-Finish artifact: a session report Card diffing volume
-// and per-lift bests against last session. Resume is the undo path.
-// ---------------------------------------------------------------------------
-
-function SessionSummary({
-  slots,
-  elapsedSeconds,
-  onResume,
-  onSave,
-}: {
-  slots: ExerciseSlot[];
-  elapsedSeconds: number;
-  onResume: () => void;
-  onSave: () => void;
-}) {
-  const totalVolume = slots.reduce(
-    (sum, slot) => sum + completedVolume(slot.sets),
-    0,
-  );
-  const totalSets = slots.reduce((sum, slot) => sum + slot.sets.length, 0);
-  const doneSets = slots.reduce(
-    (sum, slot) => sum + slot.sets.filter(set => set.done).length,
-    0,
-  );
-
-  return (
-    <div style={styles.summaryBackdrop}>
-      <Card padding={5} style={{width: 640, maxWidth: '100%'}}>
-        <VStack gap={4}>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <Icon icon={FlagIcon} size="md" color="secondary" />
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={2}>Push Day A — session summary</Heading>
-                <Text type="supporting" color="secondary">
-                  Wed, July 2 · {formatClock(elapsedSeconds)} elapsed ·
-                  compared against Sat, June 28
-                </Text>
-              </VStack>
-            </StackItem>
-          </HStack>
-
-          <Divider />
-
-          <HStack gap={5} vAlign="start" wrap="wrap">
-            <VStack gap={0}>
-              <Text type="label" color="secondary">
-                Total volume
-              </Text>
-              <HStack gap={2} vAlign="center">
-                <span style={styles.statValue}>
-                  {formatNumber(totalVolume)} lb
-                </span>
-                <DeltaBadge
-                  current={totalVolume}
-                  previous={LAST_SESSION_VOLUME}
-                  unit="lb"
-                />
-              </HStack>
-              <Text type="supporting" color="secondary">
-                Last session: {formatNumber(LAST_SESSION_VOLUME)} lb
-              </Text>
-            </VStack>
-            <VStack gap={0}>
-              <Text type="label" color="secondary">
-                Sets completed
-              </Text>
-              <span style={styles.statValue}>
-                {doneSets}/{totalSets}
-              </span>
-              <Text type="supporting" color="secondary">
-                {totalSets - doneSets === 0
-                  ? 'Every planned set logged'
-                  : `${totalSets - doneSets} set${
-                      totalSets - doneSets === 1 ? '' : 's'
-                    } skipped`}
-              </Text>
-            </VStack>
-          </HStack>
-
-          <Divider />
-
-          {/* Per-lift bests vs last session, in a min-width grid inside an
-              overflow-x wrapper so the four columns survive 375px. */}
-          <VStack gap={1}>
-            <Text type="label" color="secondary">
-              Per-lift best (estimated 1RM)
-            </Text>
-            <div style={styles.summaryScroll}>
-              <div style={styles.summaryGrid}>
-                <div style={styles.summaryRow}>
-                  <span style={styles.headCell}>Lift</span>
-                  <span style={{...styles.headCell, textAlign: 'right'}}>
-                    Today
-                  </span>
-                  <span style={{...styles.headCell, textAlign: 'right'}}>
-                    Last
-                  </span>
-                  <span style={{...styles.headCell, textAlign: 'right'}}>
-                    Change
-                  </span>
-                </div>
-                <Divider />
-                {slots.map((slot, index) => {
-                  const info = CATALOG[slot.exerciseId];
-                  const current = bestE1RM(slot.sets);
-                  const previous = bestE1RM(
-                    LAST_SESSION[slot.exerciseId] ?? [],
-                  );
-                  return (
-                    <div key={slot.slotId}>
-                      {index > 0 && <Divider variant="subtle" />}
-                      <div style={styles.summaryRow}>
-                        <Text type="body">{info.name}</Text>
-                        <span style={styles.numericCell}>
-                          {current > 0 ? `${formatNumber(current)} lb` : '—'}
-                        </span>
-                        <span style={styles.numericCell}>
-                          {previous > 0
-                            ? `${formatNumber(previous)} lb`
-                            : '—'}
-                        </span>
-                        <div style={{display: 'flex', justifyContent: 'flex-end'}}>
-                          <DeltaBadge
-                            current={current}
-                            previous={previous}
-                            unit="lb"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </VStack>
-
-          <Divider />
-
-          <HStack gap={2} wrap="wrap">
-            <Button
-              label="Resume session"
-              variant="secondary"
-              icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-              onClick={onResume}
-            />
-            <Button
-              label="Save workout"
-              variant="primary"
-              icon={<Icon icon={CircleCheckIcon} size="sm" color="inherit" />}
-              onClick={onSave}
-            />
-          </HStack>
-        </VStack>
-      </Card>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function WorkoutSessionLoggerTemplate() {
-  const toast = useToast();
-
-  // ---- session state (single source of truth for all three regions) ----
-  const [slots, setSlots] = useState<ExerciseSlot[]>(INITIAL_SLOTS);
-  const [nextSetNumber, setNextSetNumber] = useState(INITIAL_NEXT_SET_NUMBER);
-  const [activeSlotId, setActiveSlotId] = useState('slot-2');
-  const [phase, setPhase] = useState<Phase>('active');
-  const [elapsedSeconds, setElapsedSeconds] = useState(
-    INITIAL_ELAPSED_SECONDS,
-  );
-  // Rest countdown: null = idle. Set to the exercise's rest budget when a
-  // set is checked off; ticks down once per second to zero.
-  const [restRemaining, setRestRemaining] = useState<number | null>(null);
-  const [restLabel, setRestLabel] = useState('');
-  // Swap dialog: the slot being substituted, or null when closed.
-  const [swapSlotId, setSwapSlotId] = useState<string | null>(null);
-  // aria-live announcements for set completion and rest transitions.
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract (see file header).
-  const isSinglePane = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const [pane, setPane] = useState<Pane>('workout');
-  const activePane: Pane = isSinglePane ? pane : 'workout';
-
-  // Session clock: seeded at a fixed 21:24; only the tick is runtime.
-  useEffect(() => {
-    if (phase !== 'active') {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setElapsedSeconds(previous => previous + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [phase]);
-
-  // Rest countdown: decrements to zero, then clears itself.
-  const isResting = restRemaining !== null;
-  useEffect(() => {
-    if (!isResting || phase !== 'active') {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setRestRemaining(previous =>
-        previous === null || previous <= 1 ? null : previous - 1,
-      );
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isResting, phase]);
-
-  // ---- set operations ----
-
-  const patchSet = (slotId: string, setId: string, patch: Partial<SetEntry>) => {
-    setSlots(previous =>
-      previous.map(slot =>
-        slot.slotId === slotId
-          ? {
-              ...slot,
-              sets: slot.sets.map(set =>
-                set.id === setId ? {...set, ...patch} : set,
-              ),
-            }
-          : slot,
-      ),
-    );
-  };
-
-  const toggleDone = (slotId: string, setId: string, done: boolean) => {
-    patchSet(slotId, setId, {done});
-    const slot = slots.find(entry => entry.slotId === slotId);
-    if (slot === undefined) {
-      return;
-    }
-    const info = CATALOG[slot.exerciseId];
-    if (done) {
-      // Checking a set off starts a visible rest countdown for that lift.
-      setRestRemaining(info.restSeconds);
-      setRestLabel(info.name);
-      setAnnouncement(
-        `Set logged for ${info.name}. Rest ${formatClock(info.restSeconds)} started.`,
-      );
-    } else {
-      setAnnouncement(`Set unchecked for ${info.name}.`);
-    }
-  };
-
-  const fillFromGhost = (slotId: string, setId: string, ghost: HistorySet) => {
-    patchSet(slotId, setId, {
-      weight: ghost.weight,
-      reps: ghost.reps,
-      rpe: ghost.rpe,
-    });
-  };
-
-  const addSet = (slotId: string) => {
-    const id = `set-${nextSetNumber}`;
-    setNextSetNumber(n => n + 1);
-    setSlots(previous =>
-      previous.map(slot => {
-        if (slot.slotId !== slotId) {
-          return slot;
-        }
-        // Seed the new set from the last row so plates carry over.
-        const last = slot.sets[slot.sets.length - 1];
-        return {
-          ...slot,
-          sets: [
-            ...slot.sets,
-            {
-              id,
-              weight: last?.weight ?? null,
-              reps: null,
-              rpe: null,
-              done: false,
-            },
-          ],
-        };
-      }),
-    );
-  };
-
-  const removeSet = (slotId: string, setId: string) => {
-    setSlots(previous =>
-      previous.map(slot =>
-        slot.slotId === slotId
-          ? {...slot, sets: slot.sets.filter(set => set.id !== setId)}
-          : slot,
-      ),
-    );
-  };
-
-  // ---- substitution ----
-
-  const swapSlot = slots.find(entry => entry.slotId === swapSlotId);
-
-  const applySubstitution = (slotId: string, exerciseId: string) => {
-    const previousSlot = slots.find(entry => entry.slotId === slotId);
-    setSlots(previous =>
-      previous.map(slot =>
-        // Same slot, same sets — only the movement identity changes, so
-        // every completed set is preserved through the swap.
-        slot.slotId === slotId ? {...slot, exerciseId} : slot,
-      ),
-    );
-    setSwapSlotId(null);
-    if (previousSlot !== undefined) {
-      const fromName = CATALOG[previousSlot.exerciseId].name;
-      const toName = CATALOG[exerciseId].name;
-      const kept = previousSlot.sets.filter(set => set.done).length;
-      toast({
-        body: `${fromName} → ${toName}. ${kept} completed set${
-          kept === 1 ? '' : 's'
-        } kept.`,
-        uniqueID: 'workout-swap',
-      });
-    }
-  };
-
-  // ---- finish / resume ----
-
-  const finishSession = () => {
-    setPhase('finished');
-    setRestRemaining(null);
-    setAnnouncement('Session finished. Showing summary.');
-  };
-
-  const resumeSession = () => {
-    setPhase('active');
-    setAnnouncement('Session resumed.');
-  };
-
-  const saveSession = () => {
-    toast({
-      body: `Push Day A saved — ${formatClock(elapsedSeconds)} elapsed.`,
-      uniqueID: 'workout-save',
-    });
-  };
-
-  // ---- panes ----
-
-  const workoutBlocks = (
-    <VStack gap={3}>
-      {slots.map(slot => (
-        <ExerciseBlock
-          key={slot.slotId}
-          slot={slot}
-          isActive={slot.slotId === activeSlotId}
-          isPhone={isPhone}
-          onSelect={setActiveSlotId}
-          onPatchSet={patchSet}
-          onToggleDone={toggleDone}
-          onFillFromGhost={fillFromGhost}
-          onAddSet={addSet}
-          onRemoveSet={removeSet}
-          onOpenSwap={setSwapSlotId}
-        />
-      ))}
-    </VStack>
-  );
-
-  const workoutPane = (
-    <div style={styles.workoutScroll}>
-      <div style={styles.workoutColumn}>
-        <VStack gap={3}>
-          {isSinglePane && (
-            // <=900px: the routine rail collapses into a chip strip with
-            // the same selection behavior; horizontal scroll is contained
-            // here so the page itself never pans.
-            <div style={styles.chipStrip} role="group" aria-label="Routine">
-              {slots.map(slot => {
-                const info = CATALOG[slot.exerciseId];
-                const doneCount = slot.sets.filter(set => set.done).length;
-                const isComplete =
-                  doneCount === slot.sets.length && slot.sets.length > 0;
-                const isActive = slot.slotId === activeSlotId;
-                return (
-                  <button
-                    key={slot.slotId}
-                    type="button"
-                    style={isActive ? styles.chipActive : styles.chip}
-                    aria-pressed={isActive}
-                    onClick={() => setActiveSlotId(slot.slotId)}>
-                    <Icon
-                      icon={isComplete ? CircleCheckIcon : CircleIcon}
-                      size="sm"
-                      color={isComplete ? 'success' : 'secondary'}
-                    />
-                    {info.name} · {doneCount}/{slot.sets.length}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {workoutBlocks}
-        </VStack>
+      <div style={{padding: '8px 8px 0'}}>
+        <Button label="Add exercise" variant="secondary" size="lg" width="100%" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setPicker({swap: null})} />
       </div>
     </div>
   );
 
-  const statsPane = (
-    <div style={styles.workoutScroll}>
-      <div style={styles.workoutColumn}>
-        <VStack gap={4}>
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={HistoryIcon} size="sm" color="secondary" />
-              <Heading level={2}>Routine</Heading>
-            </HStack>
-            <RoutineList
-              slots={slots}
-              activeSlotId={activeSlotId}
-              onSelect={slotId => {
-                setActiveSlotId(slotId);
-                setPane('workout');
-              }}
-            />
-          </VStack>
-          <Divider />
-          <StatsStack slots={slots} />
-        </VStack>
-      </div>
-    </div>
-  );
-
-  // ---- header ----
-
-  const paneToggle: ReactNode =
-    isSinglePane && phase === 'active' ? (
-      <SegmentedControl
-        label="Active pane"
-        value={pane}
-        onChange={value => setPane(value as Pane)}
-        size="sm">
-        <SegmentedControlItem
-          value="workout"
-          label="Workout"
-          icon={<Icon icon={DumbbellIcon} size="sm" color="inherit" />}
-        />
-        <SegmentedControlItem
-          value="stats"
-          label="Stats"
-          icon={<Icon icon={TrendingUpIcon} size="sm" color="inherit" />}
-        />
-      </SegmentedControl>
-    ) : null;
-
-  const header = (
-    <LayoutHeader hasDivider>
-      {/* Phone tier: the row wraps so timer chips and Finish drop under
-          the title instead of clipping at 375px. */}
-      <HStack gap={3} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-        <Icon icon={DumbbellIcon} size="md" color="secondary" />
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Heading level={1}>Push Day A</Heading>
-            <Text type="supporting" color="secondary">
-              Wed, July 2 · last run Sat, June 28
-            </Text>
-          </VStack>
-        </StackItem>
-        <div style={styles.timerChip}>
-          <Icon icon={TimerIcon} size="sm" color="secondary" />
-          {formatClock(elapsedSeconds)}
+  const report = (
+    <div {...stylex.props(s.inner)}>
+      <div {...stylex.props(s.report)}>
+        <h2 {...stylex.props(s.reportTitle)}>
+          {bests.length === 0 ? 'Push day, done' : `Push day, done, with ${bests.length === 1 ? 'a new best' : `${bests.length} new bests`}`}
+        </h2>
+        <div {...stylex.props(s.figures)}>
+          {[
+            [clock(elapsed), 'time'],
+            [thousands(volume), 'pounds lifted'],
+            [String(doneSets), doneSets === 1 ? 'set' : 'sets'],
+          ].map(([value, name]) => (
+            <div key={name}>
+              <span {...stylex.props(s.figure)}>{value}</span>
+              <span {...stylex.props(s.sub)}>{name}</span>
+            </div>
+          ))}
         </div>
-        {restRemaining !== null && phase === 'active' && (
-          <div style={styles.restChip}>
-            <Icon icon={TimerIcon} size="sm" color="secondary" />
-            <span aria-label={`Resting after ${restLabel}`}>
-              Rest {formatClock(restRemaining)}
-            </span>
-            <IconButton
-              label="Add 30 seconds of rest"
-              tooltip="+30s"
-              size="sm"
-              variant="ghost"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              onClick={() =>
-                setRestRemaining(previous =>
-                  previous === null ? null : previous + 30,
-                )
-              }
-            />
-            <Button
-              label="Skip"
-              variant="ghost"
-              size="sm"
-              onClick={() => setRestRemaining(null)}
-            />
-          </div>
-        )}
-        {paneToggle}
-        {phase === 'active' ? (
-          <Button
-            label="Finish workout"
-            variant="primary"
-            size={isPhone ? 'md' : 'sm'}
-            icon={<Icon icon={FlagIcon} size="sm" color="inherit" />}
-            // Phone tier: icon-only, but never unlabeled — tooltip plus
-            // the label prop keep it announced and tappable.
-            isIconOnly={isPhone}
-            tooltip={isPhone ? 'Finish workout' : undefined}
-            onClick={finishSession}
-          />
-        ) : (
-          <Button
-            label="Resume"
-            variant="secondary"
-            size={isPhone ? 'md' : 'sm'}
-            icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-            onClick={resumeSession}
-          />
-        )}
-      </HStack>
-    </LayoutHeader>
+        <div>
+          {exercises
+            .filter(exercise => exercise.sets.some(set => set.isDone))
+            .map(exercise => (
+              <div key={exercise.id} {...stylex.props(s.reportRow)}>
+                <span>
+                  <span {...stylex.props(s.rowName)}>{liftOf(exercise.id).name}</span>
+                  <span {...stylex.props(s.sub, s.num)}>{describe(logged(exercise))}</span>
+                </span>
+                {bestSet(exercise) !== null && (
+                  <span {...stylex.props(s.best)}>
+                    <Icon icon={TrophyIcon} size="xsm" color="inherit" />
+                    Best yet
+                  </span>
+                )}
+              </div>
+            ))}
+        </div>
+        {doneSets < allSets && <span {...stylex.props(s.sub)}>{allSets - doneSets} planned sets weren’t logged, so they are not counted.</span>}
+        <div {...stylex.props(s.reportFoot)}>
+          <Button label="Keep training" variant="secondary" size="lg" onClick={() => setIsFinished(false)} />
+        </div>
+      </div>
+    </div>
   );
 
-  // ---- swap dialog ----
-
-  const swapDialog =
-    swapSlot !== undefined ? (
-      <Dialog
-        isOpen
-        onOpenChange={open => {
-          if (!open) {
-            setSwapSlotId(null);
-          }
-        }}
-        purpose="form"
-        width="min(480px, 92vw)">
-        <Layout
-          header={
-            <DialogHeader
-              title={`Swap ${CATALOG[swapSlot.exerciseId].name}`}
-              subtitle="Logged sets carry over to the substitute."
-              onOpenChange={open => {
-                if (!open) {
-                  setSwapSlotId(null);
-                }
-              }}
-            />
-          }
-          content={
-            <LayoutContent>
-              <VStack gap={2}>
-                {(SUBSTITUTES[swapSlot.exerciseId] ?? []).map(candidateId => {
-                  const candidate = CATALOG[candidateId];
-                  const previous = bestE1RM(LAST_SESSION[candidateId] ?? []);
-                  return (
-                    <button
-                      key={candidateId}
-                      type="button"
-                      style={styles.routineButton}
-                      onClick={() =>
-                        applySubstitution(swapSlot.slotId, candidateId)
-                      }>
-                      <HStack gap={2} vAlign="center">
-                        <Icon
-                          icon={ArrowLeftRightIcon}
-                          size="sm"
-                          color="secondary"
-                        />
-                        <StackItem size="fill">
-                          <VStack gap={0}>
-                            <Text type="label">{candidate.name}</Text>
-                            <Text type="supporting" color="secondary">
-                              {candidate.muscle} · rest{' '}
-                              {formatClock(candidate.restSeconds)}
-                            </Text>
-                          </VStack>
-                        </StackItem>
-                        <Badge
-                          variant="neutral"
-                          label={
-                            previous > 0
-                              ? `last e1RM ${formatNumber(previous)} lb`
-                              : 'no history'
-                          }
-                        />
-                      </HStack>
-                    </button>
-                  );
-                })}
-                <Text type="supporting" color="secondary">
-                  Ghost values only render for lifts with June 28 history;
-                  substitutes without history show em dashes until logged.
-                </Text>
-              </VStack>
-            </LayoutContent>
-          }
-        />
-      </Dialog>
-    ) : null;
-
-  // ---- frame ----
-
-  return (
-    <Layout
-      height="fill"
-      header={header}
-      start={
-        isSinglePane || phase === 'finished' ? undefined : (
-          <LayoutPanel width={260} padding={0} hasDivider label="Routine">
-            <div style={styles.railScroll}>
-              <VStack gap={2}>
-                <Text type="label" color="secondary">
-                  Routine · 5 exercises
-                </Text>
-                <RoutineList
-                  slots={slots}
-                  activeSlotId={activeSlotId}
-                  onSelect={setActiveSlotId}
-                />
-              </VStack>
+  // ---- muscles ----
+  const ranked = MUSCLE_IDS.filter(id => totals[id] > 0 || id === muscle).sort((a, b) => totals[b] - totals[a]);
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideTop)}>
+        <h2 {...stylex.props(s.h2)}>Muscles</h2>
+        <SegmentedControl label="Range" size={isPhone ? 'lg' : 'md'} value={range} onChange={setRange}>
+          <SegmentedControlItem value="today" label="Today" />
+          <SegmentedControlItem value="week" label="This week" />
+        </SegmentedControl>
+      </div>
+      <BodyMap totals={totals} full={full} picked={muscle} onPick={id => setMuscle(old => (old === id ? null : id))} />
+      <div {...stylex.props(s.muscles)}>
+        {ranked.map(id => {
+          const from = exercises.filter(exercise => liftOf(exercise.id).works[id] && exercise.sets.some(set => set.isDone)).map(exercise => liftOf(exercise.id).name);
+          return (
+            <div key={id}>
+              <button type="button" aria-expanded={muscle === id} onClick={() => setMuscle(muscle === id ? null : id)} {...stylex.props(s.muscleRow, muscle === id && s.muscleRowOn)}>
+                {MUSCLE_NAMES[id]}
+                <span {...stylex.props(s.muscleTrack)}>
+                  <span style={{display: 'block', width: `${Math.min(100, (totals[id] / full) * 100)}%`}} {...stylex.props(s.fill)} />
+                </span>
+                <span {...stylex.props(s.muscleNum)}>
+                  {totals[id] === 0 ? '0' : amount(totals[id])} {totals[id] === 1 ? 'set' : 'sets'}
+                </span>
+              </button>
+              {muscle === id && (
+                <p {...stylex.props(s.from)}>
+                  {from.length > 0 ? `From ${from.join(' and ').toLowerCase()}` : range === 'week' ? 'From earlier this week' : 'Not trained today'}
+                  {range === 'week' && totals[id] < 10 ? `. ${amount(10 - totals[id])} more reaches ten for the week.` : '.'}
+                </p>
+              )}
             </div>
-          </LayoutPanel>
-        )
-      }
-      end={
-        isSinglePane || phase === 'finished' ? undefined : (
-          <LayoutPanel width={300} padding={0} hasDivider label="Live stats">
-            <div style={styles.railScroll}>
-              <StatsStack slots={slots} />
-            </div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          {phase === 'finished' ? (
-            <SessionSummary
-              slots={slots}
-              elapsedSeconds={elapsedSeconds}
-              onResume={resumeSession}
-              onSave={saveSession}
-            />
-          ) : activePane === 'workout' ? (
-            workoutPane
-          ) : (
-            statsPane
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const restAround = 2 * Math.PI * 24;
+  const dock = rest && !isFinished && (
+    <div {...stylex.props(s.dock)}>
+      <div {...stylex.props(s.rest)}>
+        <svg viewBox="0 0 56 56" aria-hidden="true">
+          <circle cx="28" cy="28" r="24" fill="none" stroke="#FFFFFF" strokeOpacity="0.16" strokeWidth="6" />
+          <circle cx="28" cy="28" r="24" fill="none" stroke={rest.left === 0 ? '#6FD596' : '#FF6A47'} strokeWidth="6" strokeLinecap="round" strokeDasharray={restAround} strokeDashoffset={rest.left === 0 ? 0 : restAround * (1 - rest.left / rest.total)} transform="rotate(-90 28 28)" {...stylex.props(s.arc)} />
+        </svg>
+        <div style={{minWidth: 0}}>
+          <span role="timer" {...stylex.props(s.restTime)}>{rest.left === 0 ? 'Go' : clock(rest.left)}</span>
+          <span {...stylex.props(s.restSub)}>
+            {upNext ? `Next: ${isPhone ? '' : `${liftOf(upNext.id).name.toLowerCase()}, `}set ${nextIndex + 1}` : 'Every set is done'}
+          </span>
+        </div>
+        <div {...stylex.props(s.restActions)}>
+          {rest.left > 0 && !isPhone && (
+            <button type="button" aria-label="15 seconds less" onClick={() => setRest(old => (old ? {...old, left: Math.max(0, old.left - 15)} : old))} {...stylex.props(s.restButton)}>
+              −15
+            </button>
           )}
-          {swapDialog}
-        </LayoutContent>
-      }
-    />
+          {rest.left > 0 && (
+            <button type="button" aria-label="15 seconds more" onClick={() => setRest(old => (old ? {left: old.left + 15, total: Math.max(old.total, old.left + 15)} : old))} {...stylex.props(s.restButton)}>
+              +15
+            </button>
+          )}
+          <button type="button" onClick={() => setRest(null)} {...stylex.props(s.restButton, s.restSkip)}>
+            {rest.left === 0 ? 'Close' : 'Skip'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const used = exercises.map(exercise => exercise.id);
+  return (
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>Push day</Heading>
+                <span {...stylex.props(s.sub, s.num)}>{doneSets} of {allSets} sets</span>
+              </div>
+              <span role="timer" aria-label={`${clock(elapsed)} elapsed`} {...stylex.props(s.elapsed)}>{clock(elapsed)}</span>
+              {!isFinished && (
+                <Button label="Finish" variant="primary" size="lg" isDisabled={doneSets === 0} onClick={() => { setIsFinished(true); setView('log'); setRest(null); }} />
+              )}
+            </div>
+            {!isWide && (
+              <div style={{marginBlockStart: 12}}>
+                <SegmentedControl label="View" layout="fill" size="lg" value={view} onChange={setView}>
+                  <SegmentedControlItem value="log" label={isFinished ? 'Summary' : 'Log'} />
+                  <SegmentedControlItem value="muscles" label="Muscles" />
+                </SegmentedControl>
+              </div>
+            )}
+          </LayoutHeader>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={432} padding={0} isScrollable={false} role="complementary" label="Muscles">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Workout" isScrollable={false}>
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.scroll)}>{!isWide && view === 'muscles' ? side : isFinished ? report : log}</div>
+              {dock}
+            </div>
+          </LayoutContent>
+        }
+      />
+      <Dialog isOpen={picker !== null} onOpenChange={isOpen => !isOpen && setPicker(null)} width={460} purpose="info">
+        <DialogHeader title={picker?.swap ? `Swap ${liftOf(picker.swap).name.toLowerCase()}` : 'Add an exercise'} onOpenChange={() => setPicker(null)} />
+        <div {...stylex.props(s.options)}>
+          {LIFTS.filter(lift => !used.includes(lift.id)).map(lift => (
+            <button key={lift.id} type="button" onClick={() => choose(lift.id)} {...stylex.props(s.option)}>
+              <span>
+                <span {...stylex.props(s.rowName)}>{lift.name}</span>
+                <span {...stylex.props(s.sub)}>
+                  {(Object.keys(lift.works) as MuscleId[]).map(id => MUSCLE_NAMES[id]).join(', ')}
+                </span>
+              </span>
+              <span {...stylex.props(s.sub, s.num)}>
+                {lift.last[0][0] === 0 ? `${lift.last[0][1]} reps` : `${lift.last[0][0]} lb`}
+              </span>
+            </button>
+          ))}
+        </div>
+      </Dialog>
+    </div>
   );
 }

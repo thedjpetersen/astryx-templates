@@ -3,1576 +3,1085 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one ramen recipe — 'Weeknight Shoyu
- *   Ramen', 14 ingredients in three sections with base quantities stored
- *   as 24ths at 4 servings, 9 cook steps whose text is built from
- *   text/ingredient/timer segments, three embedded timer chips — Simmer
- *   20 min, Boil eggs 7 min, Cook noodles 3 min — and one pre-seeded
- *   paused timer parked at 12:44; no clocks, no randomness, no images)
- * @output Recipe cook-mode surface: a left 300px ingredients rail with a
- *   2/4/6/8 servings SegmentedControl that live-rescales every quantity
- *   with fraction-aware formatting ('1 1/2 cups', never 1.5), grouped
- *   section rows with prep-note CheckboxInputs that check off as prepped
- *   under a running 'N/14 prepped' Badge; a large center step card showing
- *   one active step — 'Step N of 9' eyebrow, clickable progress dots with
- *   completed dots dimmed, the step sentence with ingredient amounts
- *   inlined as tinted highlights that rescale with the rail, and inline
- *   timer chips that read live countdowns once tapped — advanced/rewound
- *   by Back/Next buttons or the dots, with an 'All 9 steps' Collapsible
- *   where completed rows dim; and a right 300px timer rail stacking live
- *   countdown Cards (mm:ss readout, elapsed ProgressBar, pause/resume,
- *   +1:00, dismiss) where finished timers flash green until dismissed. A
- *   Present toggle hides both rails and enlarges the step text
- * @position Page template; emitted by `astryx template recipe-cook-mode`
+ * Recipe Cook Mode — one step at a time, readable from across the kitchen,
+ * with a stove that keeps every timer. The recipe is weeknight shoyu ramen.
  *
- * Frame: Layout height="fill". LayoutHeader carries the recipe chrome
- * (brand tile, title, serves/time meta, prepped Badge, Present toggle).
- * LayoutPanel start 300 is the ingredients rail; LayoutPanel end 300 is
- * the timer stack; LayoutContent scrolls a centered 760px step column.
- * Choose this over form-wizard when the steps are a linear *performance*
- * (cooking along, spawning timers) rather than data entry, and over
- * onboarding-guided-install when quantities must rescale live instead of
- * commands being copied.
+ * Frame: LayoutHeader (recipe, units, large view) | LayoutPanel start 336:
+ * servings and ingredients | LayoutContent: the current step, its timer, the
+ * bowl filling up, and Back and Next | LayoutPanel end 344: a four-burner
+ * stove where each burner is a timer.
+ *
+ * Quantities are numbers for four servings. Servings and units rewrite both
+ * the ingredient list and the amounts inside each step, with kitchen
+ * fractions and unit changes (6 teaspoons read as 2 tablespoons).
  *
  * Responsive contract:
- * - >1024px: ingredients rail 300 | step column (760 cap) | timer rail 300.
- * - <=1024px: the timer rail folds beneath the step card as the same
- *   TimerCard stack, so pause/+1:00/dismiss stay reachable; the
- *   ingredients rail narrows to 280.
- * - <=640px: single-pane fallback — both rails drop and a full-width
- *   Ingredients | Cook | Timers SegmentedControl swaps panes (the Timers
- *   segment carries a live count); checkboxes grow to md, step nav
- *   buttons and progress dots grow to 40px-tall tap targets, and the
- *   header meta wraps. Nothing is hover-only; every Tooltip annotates a
- *   focusable control.
- * - Presenting (any width): both rails and the pane switcher hide, the
- *   column widens to 880, step text jumps 18px → 30px (24px on phones),
- *   and running timers surface as compact flashing pills inside the step
- *   card so countdowns stay visible without the rail.
- * - All countdown readouts and rail amounts keep tabular numbers so
- *   nothing jitters while timers tick.
+ * - >=1180px: ingredients, step, and stove together. Large view hides the
+ *   ingredients and grows the step text.
+ * - 760 to 1179px: ingredients open from the header; the stove stays.
+ * - <760px: Step and Ingredients switch in place, running timers sit above
+ *   the step buttons, and the stove opens as a sheet.
  *
- * Container policy (cook-along archetype): frame-first chrome; the only
- * cards are the active step card and the timer stack entries — the
- * ingredient rail is dense checkbox rows, never 14 tiny cards.
+ * Container policy: open type on one surface. The stove is the only object
+ * with its own colors, because it is drawn as black glass in both schemes.
  *
- * Fixture policy: fixed data only. Timers are useState UI state (one 1s
- * interval ticks every running timer and drives the done-state flash);
- * ids come from a counter, never Date.now or Math.random.
+ * Fixture policy: one recipe, timers seeded at fixed values and counted by an
+ * interval. No clock reads, randomness, or images.
  */
 
 import {useEffect, useState, type CSSProperties} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {
-  BellRingIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   CheckIcon,
-  ChefHatIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  Maximize2Icon,
-  Minimize2Icon,
+  ListIcon,
+  MinusIcon,
   PauseIcon,
   PlayIcon,
   PlusIcon,
-  RotateCcwIcon,
   TimerIcon,
   XIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= AMOUNTS =============
 
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  // Centered step column; widens in presentation mode.
-  column: {
-    width: '100%',
-    maxWidth: 760,
-    marginInline: 'auto',
-  },
-  columnPresenting: {
-    maxWidth: 880,
-  },
-  // Recipe wordmark tile in the page header.
-  brandTile: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  // The step sentence: plain flow so ingredient highlights and timer
-  // chips sit inline; font size is set at render time (18 / 24 / 30px).
-  stepText: {
-    lineHeight: 1.6,
-    color: 'var(--color-text)',
-  },
-  // Inline ingredient amount: soft blue highlight so rescaled quantities
-  // pop out of the sentence without breaking the reading flow.
-  inlineAmount: {
-    backgroundColor: 'var(--color-background-blue)',
-    borderRadius: 4,
-    paddingInline: 4,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-  },
-  // Inline timer chip wrapper keeps the Button in the text flow.
-  inlineChip: {
-    display: 'inline-flex',
-    verticalAlign: 'middle',
-    marginInline: 2,
-  },
-  // Progress dots: 28px hit areas on pointers, 40px tall on phones.
-  dotButton: {
-    width: 28,
-    height: 28,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    cursor: 'pointer',
-    borderRadius: 'var(--radius-full)',
-  },
-  dotButtonNarrow: {
-    width: 32,
-    height: 40,
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 'var(--radius-full)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Completed dots dim toward green; the active dot stretches to a pill.
-  dotDone: {
-    border: 'var(--border-width) solid var(--color-success)',
-    backgroundColor: 'var(--color-success)',
-    opacity: 0.45,
-  },
-  dotActive: {
-    width: 22,
-    border: 'var(--border-width) solid var(--color-accent)',
-    backgroundColor: 'var(--color-accent)',
-  },
-  // Big tabular countdown readout on timer cards.
-  timerReadout: {
-    fontSize: 30,
-    fontWeight: 600,
-    lineHeight: 1.2,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text)',
-  },
-  // Done timers flash: solid green frame, background alternates each tick.
-  timerCardDone: {
-    border: 'var(--border-width) solid var(--color-border-green)',
-    borderRadius: 'var(--radius-container)',
-  },
-  timerCardFlashOn: {
-    backgroundColor: 'var(--color-background-green)',
-  },
-  // Compact presenting-mode timer pill (label + live mm:ss).
-  timerPill: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 12,
-    minHeight: 40,
-    background: 'transparent',
-    cursor: 'pointer',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  timerPillDone: {
-    border: 'var(--border-width) solid var(--color-border-green)',
-  },
-  // Dimmed completed rows in the All-steps list.
-  stepRowDone: {
-    opacity: 0.55,
-  },
-  // <=640px: grow sm controls to 40px hit targets; glyphs stay sm.
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
-};
-
-// ============= QUANTITY MATH =============
-// Quantities are stored as 24ths at the 4-serving base. 24 is divisible
-// by 2, 3, 4, 6, 8 and every base amount uses an even count of 24ths, so
-// scaling by 2/4, 6/4, or 8/4 servings always lands on a whole number of
-// 24ths — fractions render exactly ('1 1/2 cups'), never as 1.5.
-
-const Q = 24;
-const BASE_SERVINGS = 4;
-const SERVING_OPTIONS = [2, 4, 6, 8];
-
-function gcd(a: number, b: number): number {
-  return b === 0 ? a : gcd(b, a % b);
-}
-
-/** 24ths -> fraction string: 36 -> "1 1/2", 9 -> "3/8", 48 -> "2". */
-function formatQty24(n24: number): string {
-  const whole = Math.floor(n24 / Q);
-  const rem = n24 % Q;
-  if (rem === 0) {
-    return String(whole);
-  }
-  const g = gcd(rem, Q);
-  const fraction = `${rem / g}/${Q / g}`;
-  return whole > 0 ? `${whole} ${fraction}` : fraction;
-}
-
-/** m:ss for timer readouts (764 -> "12:44"). */
-function formatSeconds(totalSec: number): string {
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-// ============= DATA =============
-// Deterministic fixtures: one ramen recipe, 14 ingredients, 9 steps.
-
-const RECIPE_TITLE = 'Weeknight Shoyu Ramen';
-const RECIPE_TIME = '45 min';
-
-type SectionId = 'broth' | 'tare' | 'toppings';
-
-const SECTIONS: {id: SectionId; label: string}[] = [
-  {id: 'broth', label: 'Broth'},
-  {id: 'tare', label: 'Tare & noodles'},
-  {id: 'toppings', label: 'Toppings'},
-];
-
+type Unit = 'cup' | 'tbsp' | 'tsp' | 'lb' | 'oz' | 'each';
+type System = 'us' | 'metric';
 interface Ingredient {
   id: string;
-  section: SectionId;
-  /** Rail name ("low-sodium chicken stock"). */
-  name: string;
-  /** Shorter name for inline step text ("chicken stock"). */
-  shortName: string;
-  /** Base quantity at 4 servings, in 24ths. Always even. */
-  qty24: number;
-  /** Unit when the scaled amount is <= 1 ('' for countable items). */
-  unitOne: string;
-  /** Unit when the scaled amount is > 1. */
-  unitMany: string;
-  prepNote?: string;
+  group: string;
+  one: string;
+  many?: string;
+  /** Amount for four servings. */
+  amount: number;
+  unit: Unit;
+  metric?: [value: number, unit: 'g' | 'ml'];
+  prep?: string;
+}
+
+const BASE = 4;
+const FRACTIONS: Array<[number, string]> = [
+  [0, ''],
+  [1 / 8, '⅛'],
+  [1 / 4, '¼'],
+  [1 / 3, '⅓'],
+  [1 / 2, '½'],
+  [2 / 3, '⅔'],
+  [3 / 4, '¾'],
+  [1, ''],
+];
+function fraction(value: number): string {
+  const whole = Math.floor(value + 0.001);
+  const rest = value - whole;
+  const [near, glyph] = FRACTIONS.reduce((best, item) =>
+    Math.abs(item[0] - rest) < Math.abs(best[0] - rest) ? item : best,
+  );
+  const total = near === 1 ? whole + 1 : whole;
+  if (!glyph) return String(Math.max(total, value > 0 ? 1 : 0));
+  return total === 0 ? glyph : `${total}${glyph}`;
+}
+const isQuarter = (value: number) => Math.abs(value * 4 - Math.round(value * 4)) < 0.01 || Math.abs(value * 3 - Math.round(value * 3)) < 0.01;
+
+/** The amount a cook would say: "1½ cups", "2 tbsp", "340 g". */
+function amountText(item: Ingredient, servings: number, system: System): string {
+  const scale = servings / BASE;
+  if (system === 'metric' && item.metric) {
+    const [base, unit] = item.metric;
+    const value = base * scale;
+    if (value >= 1000) return `${(Math.round(value / 50) / 20).toString()} ${unit === 'g' ? 'kg' : 'L'}`;
+    return `${value >= 50 ? Math.round(value / 5) * 5 : Math.max(1, Math.round(value))} ${unit}`;
+  }
+  let value = item.amount * scale;
+  let unit = item.unit;
+  if (unit === 'each') return fraction(value > 3 ? Math.round(value) : Math.max(0.5, Math.round(value * 2) / 2));
+  if (unit === 'tsp' && value >= 3) {
+    value /= 3;
+    unit = 'tbsp';
+  }
+  if (unit === 'tbsp' && value >= 4 && isQuarter(value / 16)) {
+    value /= 16;
+    unit = 'cup';
+  }
+  if (unit === 'cup' && value < 0.25) {
+    value *= 16;
+    unit = 'tbsp';
+  }
+  if (unit === 'tbsp' && value < 0.5) {
+    value *= 3;
+    unit = 'tsp';
+  }
+  if (unit === 'lb' && value < 1) {
+    value = Math.round(value * 16);
+    unit = 'oz';
+  }
+  const plural = unit === 'cup' && value > 1.01 ? 's' : '';
+  return `${fraction(value)} ${unit}${plural}`;
+}
+function nameText(item: Ingredient, servings: number): string {
+  if (item.unit !== 'each') return item.one;
+  return (item.amount * servings) / BASE > 1.01 ? (item.many ?? item.one) : item.one;
 }
 
 const INGREDIENTS: Ingredient[] = [
-  // --- Broth ---
-  {
-    id: 'stock',
-    section: 'broth',
-    name: 'low-sodium chicken stock',
-    shortName: 'chicken stock',
-    qty24: 6 * Q,
-    unitOne: 'cup',
-    unitMany: 'cups',
-  },
-  {
-    id: 'shiitake',
-    section: 'broth',
-    name: 'dried shiitake mushrooms',
-    shortName: 'dried shiitakes',
-    qty24: 6 * Q,
-    unitOne: '',
-    unitMany: '',
-    prepNote: 'wiped clean',
-  },
-  {
-    id: 'kombu',
-    section: 'broth',
-    name: 'kombu',
-    shortName: 'kombu',
-    qty24: 1 * Q,
-    unitOne: 'sheet',
-    unitMany: 'sheets',
-  },
-  {
-    id: 'garlic',
-    section: 'broth',
-    name: 'garlic',
-    shortName: 'garlic',
-    qty24: 4 * Q,
-    unitOne: 'clove',
-    unitMany: 'cloves',
-    prepNote: 'smashed',
-  },
-  {
-    id: 'ginger',
-    section: 'broth',
-    name: 'fresh ginger',
-    shortName: 'ginger',
-    qty24: 2 * Q,
-    unitOne: 'tbsp',
-    unitMany: 'tbsp',
-    prepNote: 'sliced into coins',
-  },
-  // --- Tare & noodles ---
-  {
-    id: 'miso',
-    section: 'tare',
-    name: 'white miso paste',
-    shortName: 'white miso',
-    qty24: 3 * Q,
-    unitOne: 'tbsp',
-    unitMany: 'tbsp',
-  },
-  {
-    id: 'soy',
-    section: 'tare',
-    name: 'soy sauce',
-    shortName: 'soy sauce',
-    qty24: Q / 4, // 1/4 cup at 4 servings
-    unitOne: 'cup',
-    unitMany: 'cups',
-  },
-  {
-    id: 'mirin',
-    section: 'tare',
-    name: 'mirin',
-    shortName: 'mirin',
-    qty24: 2 * Q,
-    unitOne: 'tbsp',
-    unitMany: 'tbsp',
-  },
-  {
-    id: 'noodles',
-    section: 'tare',
-    name: 'fresh ramen noodles',
-    shortName: 'ramen noodles',
-    qty24: 4 * Q,
-    unitOne: 'bundle',
-    unitMany: 'bundles',
-  },
-  {
-    id: 'sesame-oil',
-    section: 'tare',
-    name: 'toasted sesame oil',
-    shortName: 'sesame oil',
-    qty24: 1 * Q,
-    unitOne: 'tbsp',
-    unitMany: 'tbsp',
-  },
-  // --- Toppings ---
-  {
-    id: 'eggs',
-    section: 'toppings',
-    name: 'large eggs',
-    shortName: 'eggs',
-    qty24: 4 * Q,
-    unitOne: '',
-    unitMany: '',
-  },
-  {
-    id: 'scallions',
-    section: 'toppings',
-    name: 'scallions',
-    shortName: 'scallions',
-    qty24: 4 * Q,
-    unitOne: '',
-    unitMany: '',
-    prepNote: 'thinly sliced',
-  },
-  {
-    id: 'nori',
-    section: 'toppings',
-    name: 'nori',
-    shortName: 'nori',
-    qty24: 2 * Q,
-    unitOne: 'sheet',
-    unitMany: 'sheets',
-  },
-  {
-    id: 'corn',
-    section: 'toppings',
-    name: 'corn kernels',
-    shortName: 'corn',
-    qty24: 1 * Q,
-    unitOne: 'cup',
-    unitMany: 'cups',
-    prepNote: 'drained',
-  },
+  {id: 'stock', group: 'Broth', one: 'chicken stock', amount: 6, unit: 'cup', metric: [1400, 'ml'], prep: 'low sodium'},
+  {id: 'kombu', group: 'Broth', one: 'sheet of kombu', many: 'sheets of kombu', amount: 1, unit: 'each', prep: 'wiped clean'},
+  {id: 'shiitake', group: 'Broth', one: 'dried shiitake', many: 'dried shiitakes', amount: 6, unit: 'each'},
+  {id: 'ginger', group: 'Broth', one: 'slice of ginger', many: 'slices of ginger', amount: 4, unit: 'each'},
+  {id: 'eggs', group: 'Eggs and pork', one: 'egg', many: 'eggs', amount: 4, unit: 'each', prep: 'straight from the fridge'},
+  {id: 'pork', group: 'Eggs and pork', one: 'pork belly', amount: 1, unit: 'lb', metric: [450, 'g'], prep: 'cut half an inch thick'},
+  {id: 'soy', group: 'Tare', one: 'soy sauce', amount: 0.5, unit: 'cup', metric: [120, 'ml']},
+  {id: 'mirin', group: 'Tare', one: 'mirin', amount: 0.25, unit: 'cup', metric: [60, 'ml']},
+  {id: 'sugar', group: 'Tare', one: 'brown sugar', amount: 2, unit: 'tsp', metric: [8, 'g']},
+  {id: 'garlic', group: 'Tare', one: 'garlic clove', many: 'garlic cloves', amount: 3, unit: 'each', prep: 'grated'},
+  {id: 'sesame', group: 'Tare', one: 'toasted sesame oil', amount: 1, unit: 'tbsp', metric: [15, 'ml']},
+  {id: 'noodles', group: 'Bowls', one: 'fresh ramen noodles', amount: 20, unit: 'oz', metric: [560, 'g']},
+  {id: 'scallions', group: 'Bowls', one: 'scallion', many: 'scallions', amount: 4, unit: 'each', prep: 'thinly sliced'},
+  {id: 'nori', group: 'Bowls', one: 'sheet of nori', many: 'sheets of nori', amount: 2, unit: 'each', prep: 'cut in half'},
 ];
-
-const INGREDIENT_BY_ID = new Map(INGREDIENTS.map(item => [item.id, item]));
-
-/** Scale a base quantity to the chosen servings (always exact 24ths). */
-function scaledQty24(ingredient: Ingredient, servings: number): number {
-  return (ingredient.qty24 * servings) / BASE_SERVINGS;
-}
-
-/** "1 1/2 cups" — fraction-aware amount plus the right unit form. */
-function formatAmount(ingredient: Ingredient, servings: number): string {
-  const n24 = scaledQty24(ingredient, servings);
-  const qty = formatQty24(n24);
-  const unit = n24 > Q ? ingredient.unitMany : ingredient.unitOne;
-  return unit ? `${qty} ${unit}` : qty;
-}
+const GROUPS = ['Broth', 'Eggs and pork', 'Tare', 'Bowls'];
+const BY_ID = new Map(INGREDIENTS.map(item => [item.id, item]));
 
 // ============= STEPS =============
-// Each step's sentence is a segment list so ingredient amounts and timer
-// chips render inline and rescale/tick live with the rest of the page.
 
-type StepSegment =
-  | {kind: 'text'; text: string}
-  | {kind: 'ingredient'; ingredientId: string}
-  | {
-      kind: 'timer';
-      /** Stable key linking this chip to spawned timers. */
-      key: string;
-      /** Chip text ('Simmer 20 min'). */
-      chipLabel: string;
-      /** Timer-rail label ('Simmer broth'). */
-      railLabel: string;
-      minutes: number;
-    };
-
+/** A step is text with ingredient ids in braces, so amounts stay live. */
 interface Step {
-  id: string;
   title: string;
-  segments: StepSegment[];
+  text: string;
+  tip?: string;
+  timer?: {burner: number; name: string; minutes: number};
 }
-
 const STEPS: Step[] = [
   {
-    id: 'step-1',
-    title: 'Steep the aromatics',
-    segments: [
-      {kind: 'text', text: 'Add '},
-      {kind: 'ingredient', ingredientId: 'stock'},
-      {kind: 'text', text: ', '},
-      {kind: 'ingredient', ingredientId: 'shiitake'},
-      {kind: 'text', text: ', and '},
-      {kind: 'ingredient', ingredientId: 'kombu'},
-      {
-        kind: 'text',
-        text: " to a large pot and bring just to a bare simmer over medium heat — don't let it boil, or the kombu turns bitter.",
-      },
-    ],
+    title: 'Start the broth',
+    text: 'Put {stock}, {kombu}, {shiitake}, and {ginger} in a pot. Bring it just to a simmer, then turn the heat low.',
+    tip: 'Small bubbles at the edge are enough. A hard boil turns kombu bitter.',
+    timer: {burner: 0, name: 'Broth', minutes: 20},
   },
   {
-    id: 'step-2',
-    title: 'Build the broth',
-    segments: [
-      {kind: 'text', text: 'Fish out the kombu, then add '},
-      {kind: 'ingredient', ingredientId: 'garlic'},
-      {kind: 'text', text: ' and '},
-      {kind: 'ingredient', ingredientId: 'ginger'},
-      {kind: 'text', text: '. '},
-      {
-        kind: 'timer',
-        key: 'simmer-broth',
-        chipLabel: 'Simmer 20 min',
-        railLabel: 'Simmer broth',
-        minutes: 20,
-      },
-      {
-        kind: 'text',
-        text: ' uncovered, skimming any foam off the surface as it collects.',
-      },
-    ],
+    title: 'Boil the eggs',
+    text: 'Lower {eggs} into boiling water. When the timer ends, move them to a bowl of ice water.',
+    tip: 'Seven minutes gives a set white and a yolk like jam.',
+    timer: {burner: 1, name: 'Eggs', minutes: 7},
   },
   {
-    id: 'step-3',
     title: 'Mix the tare',
-    segments: [
-      {kind: 'text', text: 'While the broth simmers, whisk '},
-      {kind: 'ingredient', ingredientId: 'miso'},
-      {kind: 'text', text: ', '},
-      {kind: 'ingredient', ingredientId: 'soy'},
-      {kind: 'text', text: ', and '},
-      {kind: 'ingredient', ingredientId: 'mirin'},
-      {kind: 'text', text: ' in a small bowl until completely smooth.'},
-    ],
+    text: 'Whisk {soy}, {mirin}, {sugar}, {garlic}, and {sesame} until the sugar is gone.',
+    tip: 'This is all of the salt in the bowl, so it should taste strong.',
   },
   {
-    id: 'step-4',
-    title: 'Soft-boil the eggs',
-    segments: [
-      {kind: 'text', text: 'Lower '},
-      {kind: 'ingredient', ingredientId: 'eggs'},
-      {kind: 'text', text: ' into a pot of boiling water. '},
-      {
-        kind: 'timer',
-        key: 'boil-eggs',
-        chipLabel: 'Boil 7 min',
-        railLabel: 'Boil eggs',
-        minutes: 7,
-      },
-      {
-        kind: 'text',
-        text: ', then shock in ice water and peel once cool enough to handle.',
-      },
-    ],
+    title: 'Sear the pork',
+    text: 'Lay {pork} in a cold pan and set it over medium heat. Cook until deep brown, then turn it and brown the other side.',
+    tip: 'No oil needed. The pork gives up its own as the pan warms.',
+    timer: {burner: 2, name: 'Pork', minutes: 5},
   },
   {
-    id: 'step-5',
-    title: 'Strain and season',
-    segments: [
-      {
-        kind: 'text',
-        text: 'Strain the broth, discard the solids, and whisk the tare back into the pot along with ',
-      },
-      {kind: 'ingredient', ingredientId: 'sesame-oil'},
-      {kind: 'text', text: '. Keep everything at the lowest possible simmer.'},
-    ],
+    title: 'Finish the broth',
+    text: 'Lift out the kombu and ginger. Slice {shiitake} and drop them back in. Keep the broth hot.',
   },
   {
-    id: 'step-6',
-    title: 'Prep the toppings',
-    segments: [
-      {kind: 'text', text: 'Slice '},
-      {kind: 'ingredient', ingredientId: 'scallions'},
-      {kind: 'text', text: ', cut '},
-      {kind: 'ingredient', ingredientId: 'nori'},
-      {kind: 'text', text: ' into quarters, and warm '},
-      {kind: 'ingredient', ingredientId: 'corn'},
-      {kind: 'text', text: ' in a dry skillet until lightly charred.'},
-    ],
-  },
-  {
-    id: 'step-7',
     title: 'Cook the noodles',
-    segments: [
-      {kind: 'text', text: 'Drop '},
-      {kind: 'ingredient', ingredientId: 'noodles'},
-      {
-        kind: 'text',
-        text: ' into rapidly boiling water, stirring to separate. ',
-      },
-      {
-        kind: 'timer',
-        key: 'cook-noodles',
-        chipLabel: 'Cook 3 min',
-        railLabel: 'Cook noodles',
-        minutes: 3,
-      },
-      {
-        kind: 'text',
-        text: ' — pull them the moment they turn springy, then drain well.',
-      },
-    ],
+    text: 'Boil {noodles} in plenty of unsalted water. Stir for the first ten seconds, then drain well.',
+    tip: 'Pull them a little firm. They keep cooking in the broth.',
+    timer: {burner: 3, name: 'Noodles', minutes: 2},
   },
   {
-    id: 'step-8',
-    title: 'Warm the bowls',
-    segments: [
-      {
-        kind: 'text',
-        text: 'Ladle a splash of hot broth into each serving bowl, swirl it around, and pour it back into the pot. Warm bowls keep the noodles hot to the last bite.',
-      },
-    ],
+    title: 'Fill the bowls',
+    text: 'Divide the tare between {bowls}, pour in the hot broth, and add the noodles.',
   },
   {
-    id: 'step-9',
-    title: 'Assemble and serve',
-    segments: [
-      {
-        kind: 'text',
-        text: 'Divide the noodles between bowls, ladle the broth over the top, and finish with the halved eggs, scallions, nori, and corn. Slurp immediately.',
-      },
-    ],
+    title: 'Top and serve',
+    text: 'Add the pork, a halved egg, {scallions}, and {nori} cut in half. Eat right away.',
   },
 ];
+const usedIn = (step: Step | undefined) => (step ? [...step.text.matchAll(/\{(\w+)\}/g)].map(match => match[1]) : []);
 
-// Fixture starting state: broth ingredients already prepped, the cook
-// parked on step 2 with its simmer timer paused at 12:44 remaining.
-const INITIAL_PREPPED = ['stock', 'shiitake', 'kombu', 'garlic', 'ginger'];
-const INITIAL_STEP_INDEX = 1;
+// ============= TIMERS =============
 
-interface RunningTimer {
-  id: string;
-  /** Which timer chip spawned it (a chip runs at most one at a time). */
-  sourceKey: string;
-  stepNumber: number;
-  label: string;
-  totalSec: number;
-  remainingSec: number;
+interface Timer {
+  name: string;
+  total: number;
+  left: number;
   isRunning: boolean;
 }
+const TIMERS: Array<Timer | null> = [
+  {name: 'Broth', total: 1200, left: 384, isRunning: true},
+  {name: 'Eggs', total: 420, left: 0, isRunning: false},
+  null,
+  null,
+];
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-const INITIAL_TIMERS: RunningTimer[] = [
-  {
-    id: 'timer-seed',
-    sourceKey: 'simmer-broth',
-    stepNumber: 2,
-    label: 'Simmer broth',
-    totalSec: 20 * 60,
-    remainingSec: 764, // 12:44 — paused, so the fixture stays deterministic
-    isRunning: false,
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const SERIF = '"Iowan Old Style", Charter, "Palatino Linotype", Palatino, "Source Serif 4", "Noto Serif", Georgia, var(--font-family-heading)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#35692C, #A5D893)',
+  '--color-text-accent': 'light-dark(#35692C, #A5D893)',
+  '--color-icon-accent': 'light-dark(#35692C, #A5D893)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #11260C)',
+  '--color-accent-muted': 'light-dark(rgba(53, 105, 44, 0.1), rgba(165, 216, 147, 0.13))',
+  '--color-background-body': 'light-dark(#F3F5F1, #111310)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #181B17)',
+  '--color-background-card': 'light-dark(#FFFFFF, #181B17)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #20241F)',
+  '--color-text-secondary': 'light-dark(#5A6256, #A8B1A3)',
+  '--color-border': 'light-dark(#E1E6DD, #2D322A)',
+  '--color-border-emphasized': 'light-dark(#C3CBBD, #495043)',
+  '--color-neutral': 'light-dark(rgba(40, 60, 35, 0.075), rgba(235, 245, 230, 0.1))',
+  '--color-overlay-hover': 'light-dark(rgba(40, 60, 35, 0.05), rgba(255, 255, 255, 0.05))',
+} as CSSProperties;
+
+const glow = stylex.keyframes({
+  '0%': {opacity: 0.35},
+  '50%': {opacity: 1},
+  '100%': {opacity: 0.35},
+});
+const arrive = stylex.keyframes({
+  '0%': {opacity: 0, transform: 'translateY(8px)'},
+  '100%': {opacity: 1, transform: 'translateY(0)'},
+});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 40},
+  mark: {width: 38, height: 38, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  title: {margin: 0, fontFamily: SERIF, fontSize: {default: 22, [PHONE]: 19}, lineHeight: {default: '27px', [PHONE]: '23px'}, fontWeight: 700, letterSpacing: '-0.01em'},
+  sub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  // ---- ingredients ----
+  pantry: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin'},
+  pantryIn: {paddingInline: 20, paddingBlockEnd: 28},
+  servings: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 2,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingInline: 24,
+    paddingBlock: 18,
+    backgroundColor: 'var(--color-background-body)',
+  },
+  servingsText: {fontSize: 17, lineHeight: '24px', fontWeight: 650},
+  stepper: {display: 'flex', alignItems: 'center', gap: 4},
+  group: {margin: 0, paddingInline: 4, paddingBlockStart: 18, paddingBlockEnd: 6, fontFamily: SERIF, fontSize: 17, lineHeight: '24px', fontWeight: 700},
+  item: {
+    display: 'grid',
+    gridTemplateColumns: '22px 66px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'start',
+    width: '100%',
+    minHeight: 44,
+    boxSizing: 'border-box',
+    paddingInline: 8,
+    paddingBlock: 9,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '22px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  itemNow: {backgroundColor: 'var(--color-accent-muted)'},
+  itemOut: {color: 'var(--color-text-secondary)'},
+  box: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 20,
+    height: 20,
+    marginBlockStart: 1,
+    borderRadius: 10,
+    boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)',
+    color: 'var(--color-on-accent)',
+  },
+  boxOn: {backgroundColor: 'var(--color-accent)', boxShadow: 'none'},
+  amount: {fontWeight: 650, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  amountOut: {fontWeight: 500, textDecorationLine: 'line-through'},
+
+  // ---- step ----
+  main: {display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: 'var(--color-background-surface)'},
+  stage: {flexGrow: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin'},
+  stageIn: {
+    maxWidth: 820,
+    minHeight: '100%',
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    paddingInline: {default: 48, [PHONE]: 20},
+    paddingBlockStart: {default: 28, [PHONE]: 18},
+    paddingBlockEnd: 24,
+  },
+  stageBig: {maxWidth: 1060},
+  track: {display: 'flex', gap: 5, marginInline: -2},
+  notch: {
+    flexGrow: 1,
+    height: 28,
+    paddingInline: 0,
+    paddingBlock: 11,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    backgroundClip: 'content-box',
+    cursor: 'pointer',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  notchLine: {display: 'block', height: 6, borderRadius: 3, backgroundColor: 'var(--color-border)'},
+  notchDone: {backgroundColor: 'color-mix(in srgb, var(--color-accent) 45%, var(--color-background-surface))'},
+  notchNow: {backgroundColor: 'var(--color-accent)'},
+  stepBody: {
+    animationName: arrive,
+    animationDuration: {default: '240ms', [REDUCED]: '0ms'},
+    animationTimingFunction: 'ease-out',
+    marginBlockStart: {default: 22, [PHONE]: 14},
+  },
+  stepTitle: {margin: 0, marginBlockStart: 2, fontFamily: SERIF, fontSize: {default: 38, [PHONE]: 29}, lineHeight: 1.15, fontWeight: 700, letterSpacing: '-0.018em', textWrap: 'balance'},
+  stepTitleBig: {fontSize: 54},
+  stepText: {margin: 0, marginBlockStart: {default: 18, [PHONE]: 12}, fontFamily: SERIF, fontSize: {default: 29, [PHONE]: 22}, lineHeight: 1.48, textWrap: 'pretty'},
+  stepTextBig: {fontSize: 40, lineHeight: 1.42, marginBlockStart: 24},
+  live: {
+    fontWeight: 700,
+    color: 'var(--color-text-accent)',
+    fontVariantNumeric: 'lining-nums',
+  },
+  lower: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 296px', [PHONE]: 'minmax(0, 1fr) 112px'},
+    columnGap: {default: 40, [PHONE]: 16},
+    alignItems: 'end',
+    marginBlockStart: 'auto',
+    paddingBlockStart: 28,
+  },
+  aside: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 18, alignSelf: 'center'},
+  tip: {margin: 0, maxWidth: 340, fontSize: 15, lineHeight: '23px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  startTimer: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingInlineStart: 20,
+    paddingInlineEnd: 24,
+    borderWidth: 0,
+    borderRadius: 28,
+    backgroundColor: {default: '#211F1D', ':hover': {default: '#211F1D', [HOVER]: '#33302D'}},
+    color: '#FFFFFF',
+    boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.14)',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  ember: {color: '#FF9A5C', display: 'grid'},
+  bowl: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
+  part: {transitionProperty: 'opacity', transitionDuration: {default: '600ms', [REDUCED]: '0ms'}},
+  bowlNote: {display: 'block', textAlign: 'center', marginBlockStart: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  nav: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlock: 14,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  next: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    flexGrow: {default: 0, [PHONE]: 1},
+    minHeight: 52,
+    minWidth: 0,
+    paddingInline: 24,
+    borderWidth: 0,
+    borderRadius: 26,
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontFamily: 'inherit',
+    fontSize: {default: 17, [PHONE]: 16},
+    fontWeight: 650,
+    cursor: 'pointer',
+    filter: {default: 'none', ':hover': {default: 'none', [HOVER]: 'brightness(1.08)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  finale: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, flexGrow: 1, textAlign: 'center', paddingBlock: 24},
+  finaleBowl: {width: 'min(360px, 74vw)'},
+
+  // ---- stove ----
+  stoveWrap: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', paddingInline: 20, paddingBlock: 20, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 18},
+  stoveTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8},
+  h2: {margin: 0, fontFamily: SERIF, fontSize: 20, lineHeight: '26px', fontWeight: 700},
+  glass: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: 4,
+    padding: 10,
+    borderRadius: 20,
+    backgroundColor: '#171615',
+    backgroundImage: 'linear-gradient(155deg, #2B2927 0%, #171615 42%, #100F0E 100%)',
+    boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 24px -14px rgba(0, 0, 0, 0.7)',
+    color: '#F4F1EC',
+  },
+  burner: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 6,
+    padding: 8,
+    paddingBlockEnd: 10,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'rgba(255, 255, 255, 0.05)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid #FFB27D'},
+  },
+  burnerOn: {backgroundColor: 'rgba(255, 255, 255, 0.085)'},
+  coil: {position: 'relative', width: '100%', maxWidth: 132, aspectRatio: '1'},
+  coilArt: {display: 'block', width: '100%', height: '100%', overflow: 'visible'},
+  coilLive: {animationName: glow, animationDuration: '3200ms', animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out', animationPlayState: {default: 'running', [REDUCED]: 'paused'}},
+  coilDone: {animationName: glow, animationDuration: '900ms', animationIterationCount: 'infinite', animationPlayState: {default: 'running', [REDUCED]: 'paused'}},
+  arc: {transitionProperty: 'stroke-dashoffset', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'linear'},
+  coilText: {position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 25, fontWeight: 650, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  coilOff: {color: '#A39D95'},
+  burnerName: {fontSize: 14, lineHeight: '18px', color: '#D8D2CA'},
+  controls: {display: 'flex', flexDirection: 'column', gap: 12},
+  controlRow: {display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'},
+  strip: {display: 'flex', gap: 8, overflowX: 'auto', scrollbarWidth: 'none', paddingInline: 16, paddingBlockEnd: 12},
+  pill: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+    height: 44,
+    paddingInline: 16,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: '#211F1D',
+    boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.14)',
+    color: '#F4F1EC',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  pillDot: {width: 9, height: 9, borderRadius: 5, backgroundColor: '#FF7A3D'},
+  pillDone: {backgroundColor: '#8BE28B'},
+});
+
+// ============= BOWL =============
+
+const NOODLES = [
+  'M52 176c22-30 46-6 66-22s44-26 70-10 40 6 74-14',
+  'M50 196c26-22 48 4 72-12s46-22 72-6 44 2 74-20',
+  'M56 216c24-20 46 8 70-8s50-20 74-4 40-2 64-18',
+  'M66 236c22-18 44 6 66-8s46-14 68 0 34-6 52-18',
+  'M82 254c18-14 36 4 54-6s38-12 56-2 26-4 40-12',
+  'M56 156c20-24 40-4 58-18s34-26 58-14',
+];
+const RINGS = [
+  [120, 96, 9], [138, 84, 7], [150, 104, 8], [106, 116, 7], [132, 118, 6], [164, 88, 6], [92, 134, 6], [152, 126, 7], [118, 138, 6], [174, 108, 5],
 ];
 
-// ============= INGREDIENTS RAIL =============
-
-/**
- * One rail row: prep CheckboxInput (name + prep note) with the scaled,
- * fraction-formatted amount right-aligned in the blue inline-highlight
- * tint. Prepped rows strike through and dim their amount.
- */
-function IngredientRow({
-  ingredient,
-  servings,
-  isPrepped,
-  isNarrow,
-  onToggle,
-}: {
-  ingredient: Ingredient;
-  servings: number;
-  isPrepped: boolean;
-  isNarrow: boolean;
-  onToggle: (checked: boolean) => void;
-}) {
+/** Each part is a faint outline until the step that makes it is finished. */
+function Bowl({finished}: {finished: number}) {
+  const has = {broth: finished > 4, eggs: finished > 1, pork: finished > 3, noodles: finished > 5, greens: finished > 7};
+  const show = (isReady: boolean) => ({opacity: isReady ? 1 : 0});
+  const hint = (isReady: boolean) => ({opacity: isReady ? 0 : 1});
   return (
-    <HStack gap={2} vAlign="start">
-      <StackItem size="fill">
-        <CheckboxInput
-          label={ingredient.name}
-          description={ingredient.prepNote}
-          value={isPrepped}
-          size={isNarrow ? 'md' : 'sm'}
-          onChange={onToggle}
-        />
-      </StackItem>
-      <Text
-        type="body"
-        size="sm"
-        color={isPrepped ? 'secondary' : 'primary'}
-        hasTabularNumbers
-        style={
-          isPrepped
-            ? {textDecoration: 'line-through'}
-            : styles.inlineAmount
-        }>
-        {formatAmount(ingredient, servings)}
-      </Text>
-    </HStack>
-  );
-}
+    <svg viewBox="0 0 320 320" role="img" aria-label="The bowl so far" {...stylex.props(s.bowl)}>
+      <defs>
+        <clipPath id="rc-soup"><circle cx="160" cy="160" r="122" /></clipPath>
+        <radialGradient id="rc-broth" cx="42%" cy="36%" r="75%">
+          <stop offset="0" stopColor="#D98B3A" />
+          <stop offset="0.6" stopColor="#B4611F" />
+          <stop offset="1" stopColor="#7E3D12" />
+        </radialGradient>
+        <linearGradient id="rc-clay" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#3F6F78" />
+          <stop offset="1" stopColor="#1E4048" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="166" cy="172" rx="150" ry="148" fill="#000" opacity="0.13" />
+      <circle cx="160" cy="160" r="150" fill="url(#rc-clay)" />
+      <circle cx="160" cy="160" r="142" fill="none" stroke="#E9DFCB" strokeWidth="2.5" strokeDasharray="1 9" strokeLinecap="round" opacity="0.65" />
+      <circle cx="160" cy="160" r="128" fill="#16333A" />
+      <circle cx="160" cy="160" r="122" fill="#EDE6D6" />
 
-/**
- * The full ingredients pane: servings stepper (2/4/6/8) that rescales
- * every row live, grouped section lists with per-section prepped Tokens,
- * and a Reset-prepped action.
- */
-function IngredientsPane({
-  servings,
-  prepped,
-  isNarrow,
-  onServingsChange,
-  onToggle,
-  onResetPrepped,
-}: {
-  servings: number;
-  prepped: ReadonlySet<string>;
-  isNarrow: boolean;
-  onServingsChange: (servings: number) => void;
-  onToggle: (id: string, checked: boolean) => void;
-  onResetPrepped: () => void;
-}) {
-  return (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <Text type="label" size="sm" color="secondary">
-          Servings
-        </Text>
-        <SegmentedControl
-          value={String(servings)}
-          onChange={value => onServingsChange(Number(value))}
-          label="Servings"
-          size="sm">
-          {SERVING_OPTIONS.map(option => (
-            <SegmentedControlItem
-              key={option}
-              value={String(option)}
-              label={String(option)}
-            />
+      <g fill="none" stroke="#A99E86" strokeWidth="2.5" strokeDasharray="5 6" strokeLinecap="round">
+        <g style={hint(has.noodles)} {...stylex.props(s.part)}>
+          {NOODLES.slice(1, 4).map(path => <path key={path} d={path} />)}
+        </g>
+        <g style={hint(has.pork)} {...stylex.props(s.part)}>
+          <ellipse cx="210" cy="110" rx="40" ry="31" transform="rotate(-24 210 110)" />
+        </g>
+        <g style={hint(has.eggs)} {...stylex.props(s.part)}>
+          <ellipse cx="216" cy="194" rx="25" ry="31" transform="rotate(20 216 194)" />
+          <ellipse cx="172" cy="220" rx="25" ry="31" transform="rotate(48 172 220)" />
+        </g>
+        <g style={hint(has.greens)} {...stylex.props(s.part)}>
+          <rect x="58" y="62" width="54" height="88" rx="3" transform="rotate(-22 85 106)" />
+        </g>
+      </g>
+
+      <g clipPath="url(#rc-soup)">
+        <g style={show(has.broth)} {...stylex.props(s.part)}>
+          <circle cx="160" cy="160" r="122" fill="url(#rc-broth)" />
+          {[[92, 214, 8], [246, 232, 6], [120, 262, 5], [258, 150, 5], [184, 60, 6], [76, 176, 5], [212, 262, 7]].map(([x, y, r]) => (
+            <circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#F2B65E" opacity="0.6" />
           ))}
-        </SegmentedControl>
-        <Text type="supporting" color="secondary">
-          Amounts below and inside every step rescale together.
-        </Text>
-      </VStack>
-
-      <Divider />
-
-      {SECTIONS.map(section => {
-        const rows = INGREDIENTS.filter(item => item.section === section.id);
-        const preppedInSection = rows.filter(item =>
-          prepped.has(item.id),
-        ).length;
-        return (
-          <VStack gap={2} key={section.id}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="label" size="sm" color="secondary">
-                  {section.label}
-                </Text>
-              </StackItem>
-              <Token
-                label={`${preppedInSection}/${rows.length}`}
-                size="sm"
-                color={preppedInSection === rows.length ? 'green' : 'gray'}
-              />
-            </HStack>
-            <VStack gap={isNarrow ? 2 : 1}>
-              {rows.map(ingredient => (
-                <IngredientRow
-                  key={ingredient.id}
-                  ingredient={ingredient}
-                  servings={servings}
-                  isPrepped={prepped.has(ingredient.id)}
-                  isNarrow={isNarrow}
-                  onToggle={checked => onToggle(ingredient.id, checked)}
-                />
-              ))}
-            </VStack>
-          </VStack>
-        );
-      })}
-
-      <Divider />
-
-      <Button
-        label="Reset prepped"
-        variant="ghost"
-        size="sm"
-        icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-        isDisabled={prepped.size === 0}
-        style={isNarrow ? styles.buttonTapTarget : undefined}
-        onClick={onResetPrepped}
-      />
-    </VStack>
+        </g>
+        <g style={show(has.noodles)} fill="none" strokeLinecap="round" {...stylex.props(s.part)}>
+          {NOODLES.map(path => (
+            <g key={path}>
+              <path d={path} stroke="#C98F33" strokeWidth="13" />
+              <path d={path} stroke="#F8DE96" strokeWidth="9" />
+              <path d={path} stroke="#FFF1C4" strokeWidth="2.5" />
+            </g>
+          ))}
+        </g>
+      </g>
+      <g style={show(has.greens)} {...stylex.props(s.part)}>
+        <rect x="58" y="62" width="54" height="88" rx="3" transform="rotate(-22 85 106)" fill="#18261C" />
+        <path d="M64 74 L100 138 M76 66 L110 128 M60 92 L90 146" stroke="#33493A" strokeWidth="2" transform="rotate(-4 85 106)" />
+      </g>
+      <g style={show(has.pork)} {...stylex.props(s.part)}>
+        {[[210, 110, -24], [180, 128, -14]].map(([x, y, turn]) => (
+          <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}>
+            <ellipse rx="41" ry="32" fill="#7C3B22" />
+            <ellipse rx="36" ry="27" fill="#C98566" />
+            <path d="M-26 2c4-20 40-26 48-6s-18 30-34 20-4-24 10-20 10 14 0 13" fill="none" stroke="#F5D5C0" strokeWidth="7" strokeLinecap="round" />
+          </g>
+        ))}
+      </g>
+      <g style={show(has.eggs)} {...stylex.props(s.part)}>
+        {[[216, 194, 20], [172, 220, 48]].map(([x, y, turn]) => (
+          <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}>
+            <ellipse rx="26" ry="32" fill="#D9C3A0" />
+            <ellipse rx="23.5" ry="29.5" fill="#FFFBF2" />
+            <ellipse cy="3" rx="14" ry="15.5" fill="#F08A1D" />
+            <ellipse cx="-3" cy="-1" rx="7" ry="7" fill="#FFB648" />
+          </g>
+        ))}
+      </g>
+      <g style={show(has.greens)} fill="none" {...stylex.props(s.part)}>
+        {RINGS.map(([x, y, r]) => (
+          <g key={`${x}-${y}`}>
+            <circle cx={x} cy={y} r={r} stroke="#4E9A3C" strokeWidth="4" fill="#DDF0BF" />
+          </g>
+        ))}
+      </g>
+    </svg>
   );
 }
 
-// ============= STEP DOTS =============
-
-/**
- * Nine clickable progress dots. Completed dots dim toward green, the
- * active dot stretches into an accent pill, and every dot is a real
- * button with a named tooltip — tapping one jumps the cook view there.
- */
-function StepDots({
-  activeIndex,
-  isNarrow,
-  onSelect,
-}: {
-  activeIndex: number;
-  isNarrow: boolean;
-  onSelect: (index: number) => void;
-}) {
+function Mark() {
   return (
-    <HStack gap={0} vAlign="center" wrap="wrap">
-      {STEPS.map((step, index) => {
-        const isDone = index < activeIndex;
-        const isActive = index === activeIndex;
-        const dotStyle = isActive
-          ? {...styles.dot, ...styles.dotActive}
-          : isDone
-            ? {...styles.dot, ...styles.dotDone}
-            : styles.dot;
-        return (
-          <Tooltip key={step.id} content={`Step ${index + 1}: ${step.title}`}>
-            <button
-              type="button"
-              aria-label={`Go to step ${index + 1}: ${step.title}`}
-              aria-current={isActive ? 'step' : undefined}
-              style={
-                isNarrow
-                  ? {...styles.dotButton, ...styles.dotButtonNarrow}
-                  : styles.dotButton
-              }
-              onClick={() => onSelect(index)}>
-              <span style={dotStyle} aria-hidden />
-            </button>
-          </Tooltip>
-        );
-      })}
-    </HStack>
+    <svg viewBox="0 0 38 38" aria-hidden="true" {...stylex.props(s.mark)}>
+      <circle cx="19" cy="19" r="19" fill="var(--color-accent)" />
+      <path d="M8 19h22a11 11 0 0 1-22 0Z" fill="var(--color-on-accent)" />
+      <path d="M16 16 27 7M21 16l9-5.5" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-// ============= TIMER CHIP =============
-
-/**
- * An inline timer chip embedded in step text. Idle it reads 'Simmer
- * 20 min' and spawns a countdown into the timer stack; while that timer
- * lives, the chip mirrors it — tap to pause/resume, and once done, tap
- * to dismiss.
- */
-function InlineTimerChip({
-  segment,
-  timer,
-  isNarrow,
-  onStart,
-  onToggle,
-  onDismiss,
-}: {
-  segment: Extract<StepSegment, {kind: 'timer'}>;
-  timer: RunningTimer | undefined;
-  isNarrow: boolean;
-  onStart: () => void;
-  onToggle: (id: string) => void;
-  onDismiss: (id: string) => void;
-}) {
-  const tapStyle = isNarrow ? styles.buttonTapTarget : undefined;
-  if (timer == null) {
-    return (
-      <span style={styles.inlineChip}>
-        <Button
-          label={segment.chipLabel}
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={TimerIcon} size="sm" color="inherit" />}
-          tooltip="Start a timer in the timer stack"
-          style={tapStyle}
-          onClick={onStart}
-        />
-      </span>
-    );
-  }
-  if (timer.remainingSec === 0) {
-    return (
-      <span style={styles.inlineChip}>
-        <Button
-          label={`${segment.railLabel} — done`}
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={BellRingIcon} size="sm" color="success" />}
-          tooltip="Timer finished — tap to dismiss"
-          style={tapStyle}
-          onClick={() => onDismiss(timer.id)}
-        />
-      </span>
-    );
-  }
+function Coil({timer}: {timer: Timer | null}) {
+  const around = 2 * Math.PI * 55;
+  const isDone = timer !== null && timer.left === 0;
+  const color = isDone ? '#8BE28B' : timer?.isRunning ? '#FF7A3D' : '#C9B9A6';
   return (
-    <span style={styles.inlineChip}>
-      <Button
-        label={`${formatSeconds(timer.remainingSec)}${
-          timer.isRunning ? '' : ' · paused'
-        }`}
-        variant="secondary"
-        size="sm"
-        icon={
-          <Icon
-            icon={timer.isRunning ? PauseIcon : PlayIcon}
-            size="sm"
-            color="inherit"
+    <span {...stylex.props(s.coil)}>
+      <svg viewBox="0 0 132 132" aria-hidden="true" {...stylex.props(s.coilArt)}>
+        <defs>
+          <radialGradient id="rc-heat">
+            <stop offset="0" stopColor="#FF6A2B" stopOpacity="0.5" />
+            <stop offset="0.65" stopColor="#FF6A2B" stopOpacity="0.2" />
+            <stop offset="1" stopColor="#FF6A2B" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {timer?.isRunning && !isDone && <circle cx="66" cy="66" r="64" fill="url(#rc-heat)" {...stylex.props(s.coilLive)} />}
+        <circle cx="66" cy="66" r="55" fill="none" stroke="#FFFFFF" strokeOpacity={timer ? 0.16 : 0.24} strokeWidth={timer ? 7 : 1.5} />
+        <circle cx="66" cy="66" r="42" fill="none" stroke="#FFFFFF" strokeOpacity="0.13" strokeWidth="1.5" />
+        {timer && (
+          <circle
+            cx="66"
+            cy="66"
+            r="55"
+            fill="none"
+            stroke={color}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={around}
+            strokeDashoffset={isDone ? 0 : around * (1 - timer.left / timer.total)}
+            transform="rotate(-90 66 66)"
+            {...stylex.props(s.arc, isDone && s.coilDone)}
           />
-        }
-        tooltip={timer.isRunning ? 'Pause timer' : 'Resume timer'}
-        style={tapStyle}
-        onClick={() => onToggle(timer.id)}
-      />
-    </span>
-  );
-}
-
-// ============= TIMER STACK =============
-
-/**
- * One stacked timer: label + step Token, big m:ss readout, elapsed
- * ProgressBar, and pause/+1:00 controls. At zero the card flips into a
- * flashing green done state (background alternates each tick) with a
- * primary Dismiss.
- */
-function TimerCard({
-  timer,
-  flashOn,
-  isNarrow,
-  onToggle,
-  onAddMinute,
-  onDismiss,
-}: {
-  timer: RunningTimer;
-  flashOn: boolean;
-  isNarrow: boolean;
-  onToggle: (id: string) => void;
-  onAddMinute: (id: string) => void;
-  onDismiss: (id: string) => void;
-}) {
-  const isDone = timer.remainingSec === 0;
-  const cardStyle = isDone
-    ? flashOn
-      ? {...styles.timerCardDone, ...styles.timerCardFlashOn}
-      : styles.timerCardDone
-    : undefined;
-  const tapStyle = isNarrow ? styles.buttonTapTarget : undefined;
-  return (
-    <Card padding={3} style={cardStyle}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" size="sm" weight="semibold">
-              {timer.label}
-            </Text>
-          </StackItem>
-          <Token label={`Step ${timer.stepNumber}`} size="sm" color="gray" />
-          <IconButton
-            label={`Dismiss ${timer.label} timer`}
-            tooltip="Dismiss"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            style={isNarrow ? styles.iconTapTarget : undefined}
-            onClick={() => onDismiss(timer.id)}
-          />
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          {isDone && <Icon icon={BellRingIcon} size="sm" color="success" />}
-          <div style={styles.timerReadout} aria-live="off">
-            {isDone ? 'Done!' : formatSeconds(timer.remainingSec)}
-          </div>
-        </HStack>
-        <ProgressBar
-          value={timer.totalSec - timer.remainingSec}
-          max={timer.totalSec}
-          label={`${timer.label} elapsed`}
-          isLabelHidden
-          variant={isDone ? 'success' : 'accent'}
-        />
-        {isDone ? (
-          <Button
-            label="Dismiss"
-            variant="primary"
-            size="sm"
-            style={tapStyle}
-            onClick={() => onDismiss(timer.id)}
-          />
-        ) : (
-          <HStack gap={2} vAlign="center">
-            <Button
-              label={timer.isRunning ? 'Pause' : 'Resume'}
-              variant="secondary"
-              size="sm"
-              icon={
-                <Icon
-                  icon={timer.isRunning ? PauseIcon : PlayIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              }
-              style={tapStyle}
-              onClick={() => onToggle(timer.id)}
-            />
-            <Button
-              label="+1:00"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              tooltip="Add a minute"
-              style={tapStyle}
-              onClick={() => onAddMinute(timer.id)}
-            />
-          </HStack>
         )}
-      </VStack>
-    </Card>
-  );
-}
-
-function TimerStack({
-  timers,
-  flashOn,
-  isNarrow,
-  onToggle,
-  onAddMinute,
-  onDismiss,
-}: {
-  timers: RunningTimer[];
-  flashOn: boolean;
-  isNarrow: boolean;
-  onToggle: (id: string) => void;
-  onAddMinute: (id: string) => void;
-  onDismiss: (id: string) => void;
-}) {
-  if (timers.length === 0) {
-    return (
-      <EmptyState
-        isCompact
-        icon={<Icon icon={TimerIcon} size="lg" />}
-        title="No timers running"
-        description="Tap a timer chip inside a step — like 'Simmer 20 min' — to push a countdown here. Several can run at once."
-      />
-    );
-  }
-  return (
-    <VStack gap={3}>
-      {timers.map(timer => (
-        <TimerCard
-          key={timer.id}
-          timer={timer}
-          flashOn={flashOn}
-          isNarrow={isNarrow}
-          onToggle={onToggle}
-          onAddMinute={onAddMinute}
-          onDismiss={onDismiss}
-        />
-      ))}
-    </VStack>
-  );
-}
-
-/**
- * Presenting-mode countdown pills: with both rails hidden, running
- * timers stay visible as compact flashing pills inside the step card.
- * Tap toggles pause/resume; once done, tap dismisses.
- */
-function TimerPill({
-  timer,
-  flashOn,
-  onToggle,
-  onDismiss,
-}: {
-  timer: RunningTimer;
-  flashOn: boolean;
-  onToggle: (id: string) => void;
-  onDismiss: (id: string) => void;
-}) {
-  const isDone = timer.remainingSec === 0;
-  const pillStyle = isDone
-    ? {
-        ...styles.timerPill,
-        ...styles.timerPillDone,
-        ...(flashOn ? styles.timerCardFlashOn : undefined),
-      }
-    : styles.timerPill;
-  return (
-    <button
-      type="button"
-      style={pillStyle}
-      aria-label={
-        isDone
-          ? `${timer.label} finished — dismiss`
-          : `${timer.label}, ${formatSeconds(timer.remainingSec)} left — ${
-              timer.isRunning ? 'pause' : 'resume'
-            }`
-      }
-      onClick={() => (isDone ? onDismiss(timer.id) : onToggle(timer.id))}>
-      <Icon
-        icon={isDone ? BellRingIcon : timer.isRunning ? PauseIcon : PlayIcon}
-        size="sm"
-        color={isDone ? 'success' : 'secondary'}
-      />
-      <Text type="body" size="sm" weight="medium" hasTabularNumbers>
-        {timer.label} · {isDone ? 'Done!' : formatSeconds(timer.remainingSec)}
-      </Text>
-    </button>
+      </svg>
+      <span {...stylex.props(s.coilText, !timer && s.coilOff)}>
+        {timer ? isDone ? <Icon icon={CheckIcon} size="lg" color="inherit" /> : clock(timer.left) : <Icon icon={PlusIcon} size="md" color="inherit" />}
+      </span>
+    </span>
   );
 }
 
 // ============= PAGE =============
 
-export default function RecipeCookModeTemplate() {
-  const [servings, setServings] = useState(BASE_SERVINGS);
-  const [prepped, setPrepped] = useState<ReadonlySet<string>>(
-    () => new Set(INITIAL_PREPPED),
-  );
-  const [stepIndex, setStepIndex] = useState(INITIAL_STEP_INDEX);
-  const [timers, setTimers] = useState<RunningTimer[]>(INITIAL_TIMERS);
-  const [timerCounter, setTimerCounter] = useState(1);
-  const [isPresenting, setIsPresenting] = useState(false);
-  const [pane, setPane] = useState<'ingredients' | 'cook' | 'timers'>('cook');
-  // Ticks once per second while anything runs or flashes; parity drives
-  // the done-state flash.
-  const [flashTick, setFlashTick] = useState(0);
+export default function RecipeCookMode() {
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isWide = useMediaQuery('(min-width: 1180px)');
+  const [index, setIndex] = useState(3);
+  const [reached, setReached] = useState(3);
+  const [servings, setServings] = useState(4);
+  const [system, setSystem] = useState<System>('us');
+  const [gathered, setGathered] = useState<string[]>(['stock', 'kombu', 'shiitake', 'ginger', 'eggs', 'soy', 'mirin', 'sugar', 'garlic', 'sesame']);
+  const [timers, setTimers] = useState(TIMERS);
+  const [burner, setBurner] = useState(1);
+  const [isBig, setIsBig] = useState(false);
+  const [view, setView] = useState('step');
+  const [isPantryOpen, setIsPantryOpen] = useState(false);
+  const [isStoveOpen, setIsStoveOpen] = useState(false);
 
-  // Responsive contract: timers fold under the step card at <=1024px;
-  // <=640px is the single-pane phone fallback with the pane switcher.
-  const isMid = useMediaQuery('(max-width: 1024px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
+  const isOver = index >= STEPS.length;
+  const step = STEPS[index] as Step | undefined;
+  const used = usedIn(step);
+  const isTicking = timers.some(timer => timer?.isRunning && timer.left > 0);
 
-  const hasRunning = timers.some(
-    timer => timer.isRunning && timer.remainingSec > 0,
-  );
-  const hasDone = timers.some(timer => timer.remainingSec === 0);
-
-  // One shared 1s interval: tick every running timer down (they park at
-  // 0) and advance the flash parity for finished, undismissed timers.
   useEffect(() => {
-    if (!hasRunning && !hasDone) {
-      return undefined;
-    }
-    const interval = setInterval(() => {
-      setFlashTick(prev => prev + 1);
-      setTimers(prev =>
-        prev.map(timer =>
-          timer.isRunning && timer.remainingSec > 0
-            ? {...timer, remainingSec: timer.remainingSec - 1}
-            : timer,
+    if (!isTicking) return undefined;
+    const tick = window.setInterval(
+      () =>
+        setTimers(list =>
+          list.map(timer => {
+            if (!timer?.isRunning || timer.left === 0) return timer;
+            const left = timer.left - 1;
+            return {...timer, left, isRunning: left > 0};
+          }),
         ),
-      );
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [hasRunning, hasDone]);
-
-  const flashOn = flashTick % 2 === 0;
-
-  const step = STEPS[stepIndex];
-  const preppedCount = prepped.size;
-  const timerBySource = new Map(timers.map(timer => [timer.sourceKey, timer]));
-
-  const togglePrepped = (id: string, checked: boolean) => {
-    setPrepped(prev => {
-      const next = new Set(prev);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
-
-  const spawnTimer = (
-    segment: Extract<StepSegment, {kind: 'timer'}>,
-    stepNumber: number,
-  ) => {
-    setTimers(prev => [
-      ...prev,
-      {
-        id: `timer-${timerCounter}`,
-        sourceKey: segment.key,
-        stepNumber,
-        label: segment.railLabel,
-        totalSec: segment.minutes * 60,
-        remainingSec: segment.minutes * 60,
-        isRunning: true,
-      },
-    ]);
-    setTimerCounter(prev => prev + 1);
-  };
-
-  const toggleTimer = (id: string) => {
-    setTimers(prev =>
-      prev.map(timer =>
-        timer.id === id ? {...timer, isRunning: !timer.isRunning} : timer,
-      ),
+      1000,
     );
-  };
+    return () => window.clearInterval(tick);
+  }, [isTicking]);
 
-  // +1:00 also revives a just-finished timer back into a running one.
-  const addMinute = (id: string) => {
-    setTimers(prev =>
-      prev.map(timer =>
-        timer.id === id
-          ? {
-              ...timer,
-              remainingSec: timer.remainingSec + 60,
-              isRunning: timer.remainingSec === 0 ? true : timer.isRunning,
-            }
-          : timer,
-      ),
-    );
-  };
+  function goTo(next: number) {
+    const place = Math.min(STEPS.length, Math.max(0, next));
+    setIndex(place);
+    setReached(value => Math.max(value, place));
+  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement).closest('input, [role="radiogroup"], dialog')) return;
+      const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (by === 0) return;
+      setIndex(value => {
+        const place = Math.min(STEPS.length, Math.max(0, value + by));
+        setReached(old => Math.max(old, place));
+        return place;
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  const dismissTimer = (id: string) => {
-    setTimers(prev => prev.filter(timer => timer.id !== id));
-  };
+  const setTimer = (place: number, change: (timer: Timer) => Timer | null) =>
+    setTimers(list => list.map((timer, position) => (position === place && timer ? change(timer) : timer)));
+  function startTimer(place: number, name: string, minutes: number) {
+    setTimers(list => list.map((timer, position) => (position === place ? {name, total: minutes * 60, left: minutes * 60, isRunning: true} : timer)));
+    setBurner(place);
+  }
+  function restart() {
+    setIndex(0);
+    setReached(0);
+    setGathered([]);
+    setTimers([null, null, null, null]);
+  }
 
-  const goToStep = (index: number) => {
-    setStepIndex(Math.max(0, Math.min(STEPS.length - 1, index)));
-  };
-
-  const isLastStep = stepIndex === STEPS.length - 1;
-  const stepFontSize = isPresenting ? (isPhone ? 24 : 30) : 18;
-
-  // ---- Step sentence: text, rescaling amounts, live timer chips ----
-  const stepSentence = (
-    <div style={{...styles.stepText, fontSize: stepFontSize}}>
-      {step.segments.map((segment, index) => {
-        if (segment.kind === 'text') {
-          return <span key={index}>{segment.text}</span>;
-        }
-        if (segment.kind === 'ingredient') {
-          const ingredient = INGREDIENT_BY_ID.get(segment.ingredientId);
-          if (ingredient == null) {
-            return null;
-          }
-          return (
-            <span key={index} style={styles.inlineAmount}>
-              {formatAmount(ingredient, servings)} {ingredient.shortName}
-            </span>
-          );
-        }
-        return (
-          <InlineTimerChip
-            key={index}
-            segment={segment}
-            timer={timerBySource.get(segment.key)}
-            isNarrow={isPhone}
-            onStart={() => spawnTimer(segment, stepIndex + 1)}
-            onToggle={toggleTimer}
-            onDismiss={dismissTimer}
+  // ---- ingredients ----
+  const pantry = (
+    <div {...stylex.props(s.pantry)}>
+      <div {...stylex.props(s.servings)}>
+        <span aria-live="polite" {...stylex.props(s.servingsText, s.num)}>
+          Serves {servings}
+        </span>
+        <span {...stylex.props(s.stepper)}>
+          <IconButton
+            label="One fewer serving"
+            variant="secondary"
+            size="lg"
+            isDisabled={servings <= 1}
+            icon={<Icon icon={MinusIcon} size="sm" />}
+            onClick={() => setServings(value => Math.max(1, value - 1))}
           />
-        );
-      })}
+          <IconButton
+            label="One more serving"
+            variant="secondary"
+            size="lg"
+            isDisabled={servings >= 12}
+            icon={<Icon icon={PlusIcon} size="sm" />}
+            onClick={() => setServings(value => Math.min(12, value + 1))}
+          />
+        </span>
+      </div>
+      <div {...stylex.props(s.pantryIn)}>
+        {(isPhone || !isWide) && (
+          <SegmentedControl label="Units" layout="fill" size="lg" value={system} onChange={value => setSystem(value as System)}>
+            <SegmentedControlItem value="us" label="Cups" />
+            <SegmentedControlItem value="metric" label="Grams" />
+          </SegmentedControl>
+        )}
+        {GROUPS.map(group => (
+          <section key={group}>
+            <h2 {...stylex.props(s.group)}>{group}</h2>
+            {INGREDIENTS.filter(item => item.group === group).map(item => {
+              const isOut = gathered.includes(item.id);
+              const isNow = used.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isOut}
+                  onClick={() => setGathered(list => (isOut ? list.filter(id => id !== item.id) : [...list, item.id]))}
+                  {...stylex.props(s.item, isNow && s.itemNow, isOut && s.itemOut)}>
+                  <span {...stylex.props(s.box, isOut && s.boxOn)}>
+                    {isOut && <Icon icon={CheckIcon} size="xsm" color="inherit" strokeWidth={3.5} />}
+                  </span>
+                  <span {...stylex.props(s.amount, isOut && s.amountOut)}>{amountText(item, servings, system)}</span>
+                  <span>
+                    {nameText(item, servings)}
+                    {item.prep && <span {...stylex.props(s.sub)}>{item.prep}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+        ))}
+      </div>
     </div>
   );
 
-  // ---- The step card (shared by every breakpoint and mode) ----
-  const stepCard = (
-    <Card padding={isPresenting ? 6 : 5}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Text type="label" size="sm" color="secondary" hasTabularNumbers>
-              Step {stepIndex + 1} of {STEPS.length}
-            </Text>
-          </StackItem>
-          <StepDots
-            activeIndex={stepIndex}
-            isNarrow={isPhone}
-            onSelect={goToStep}
-          />
-        </HStack>
-
-        <Heading level={2}>{step.title}</Heading>
-        {stepSentence}
-
-        {/* Presenting hides both rails, so running countdowns surface as
-            compact flashing pills right inside the card. */}
-        {isPresenting && timers.length > 0 && (
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            {timers.map(timer => (
-              <TimerPill
-                key={timer.id}
-                timer={timer}
-                flashOn={flashOn}
-                onToggle={toggleTimer}
-                onDismiss={dismissTimer}
+  // ---- stove ----
+  const chosen = timers[burner];
+  const running = timers.filter(timer => timer !== null).length;
+  const stove = (
+    <div {...stylex.props(s.stoveWrap)}>
+      <div {...stylex.props(s.stoveTop)}>
+        <h2 {...stylex.props(s.h2)}>Timers</h2>
+        <span {...stylex.props(s.sub)}>{isTicking ? `${timers.filter(timer => timer?.isRunning).length} counting` : 'None counting'}</span>
+      </div>
+      <div role="group" aria-label="Stove" {...stylex.props(s.glass)}>
+        {timers.map((timer, place) => (
+          <button
+            key={place}
+            type="button"
+            aria-pressed={place === burner && timer !== null}
+            aria-label={
+              timer
+                ? `${timer.name}, ${timer.left === 0 ? 'done' : `${clock(timer.left)} left${timer.isRunning ? '' : ', paused'}`}`
+                : `Burner ${place + 1}, start a 5 minute timer`
+            }
+            onClick={() => (timer ? setBurner(place) : startTimer(place, 'Timer', 5))}
+            {...stylex.props(s.burner, place === burner && timer !== null && s.burnerOn)}>
+            <Coil timer={timer} />
+            <span {...stylex.props(s.burnerName)}>
+              {timer ? (timer.left === 0 ? `${timer.name} done` : timer.isRunning ? timer.name : `${timer.name}, paused`) : '5 min'}
+            </span>
+          </button>
+        ))}
+      </div>
+      {chosen ? (
+        <div {...stylex.props(s.controls)}>
+          <span role="status" {...stylex.props(s.servingsText)}>
+            {chosen.left === 0 ? `${chosen.name}: time is up` : chosen.name}
+          </span>
+          <div {...stylex.props(s.controlRow)}>
+            {chosen.left > 0 && (
+              <Button
+                label={chosen.isRunning ? 'Pause' : 'Resume'}
+                variant="secondary"
+                size="lg"
+                icon={<Icon icon={chosen.isRunning ? PauseIcon : PlayIcon} size="sm" />}
+                onClick={() => setTimer(burner, timer => ({...timer, isRunning: !timer.isRunning}))}
               />
+            )}
+            <Button
+              label="1 min"
+              variant="secondary"
+              size="lg"
+              icon={<Icon icon={PlusIcon} size="sm" />}
+              onClick={() =>
+                setTimer(burner, timer => ({...timer, left: timer.left + 60, total: Math.max(timer.total, timer.left + 60), isRunning: true}))
+              }
+            />
+            <Button
+              label={chosen.left === 0 ? 'Clear' : 'Turn off'}
+              variant="ghost"
+              size="lg"
+              onClick={() => setTimer(burner, () => null)}
+            />
+          </div>
+        </div>
+      ) : (
+        <span {...stylex.props(s.sub)}>Pick an empty burner to start five minutes.</span>
+      )}
+    </div>
+  );
+
+  // ---- step ----
+  function sentence(text: string) {
+    return text.split(/(\{\w+\})/).map((part, place) => {
+      const id = part.match(/^\{(\w+)\}$/)?.[1];
+      if (!id) return part;
+      const item = BY_ID.get(id);
+      const words = item
+        ? `${amountText(item, servings, system)} ${nameText(item, servings)}`
+        : `${servings} ${servings === 1 ? 'bowl' : 'bowls'}`;
+      return (
+        <strong key={place} {...stylex.props(s.live)}>
+          {words}
+        </strong>
+      );
+    });
+  }
+  const mine = step?.timer ? timers[step.timer.burner] : null;
+  const isMineOn = mine !== null && mine !== undefined && mine.name === step?.timer?.name;
+
+  const cook = (
+    <div {...stylex.props(s.main)}>
+      <div {...stylex.props(s.stage)}>
+        <div {...stylex.props(s.stageIn, isBig && s.stageBig)}>
+          <nav aria-label="Steps" {...stylex.props(s.track)}>
+            {STEPS.map((item, place) => (
+              <button
+                key={item.title}
+                type="button"
+                aria-label={`Step ${place + 1}, ${item.title}`}
+                aria-current={place === index ? 'step' : undefined}
+                onClick={() => goTo(place)}
+                {...stylex.props(s.notch)}>
+                <span {...stylex.props(s.notchLine, place < reached && s.notchDone, place === index && s.notchNow)} />
+              </button>
             ))}
-          </HStack>
-        )}
-
-        <Divider />
-
-        <HStack gap={2} vAlign="center">
+          </nav>
+          {step ? (
+            <>
+              <div key={index} {...stylex.props(s.stepBody)}>
+                <span {...stylex.props(s.sub, s.num)}>
+                  Step {index + 1} of {STEPS.length}
+                </span>
+                <h2 {...stylex.props(s.stepTitle, isBig && s.stepTitleBig)}>{step.title}</h2>
+                <p {...stylex.props(s.stepText, isBig && s.stepTextBig)}>{sentence(step.text)}</p>
+              </div>
+              <div {...stylex.props(s.lower)}>
+                <div {...stylex.props(s.aside)}>
+                  {step.timer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!step.timer) return;
+                        if (isMineOn) {
+                          setBurner(step.timer.burner);
+                          if (isPhone) setIsStoveOpen(true);
+                        } else startTimer(step.timer.burner, step.timer.name, step.timer.minutes);
+                      }}
+                      {...stylex.props(s.startTimer)}>
+                      <span {...stylex.props(s.ember)}>
+                        <Icon icon={TimerIcon} size="md" color="inherit" />
+                      </span>
+                      {isMineOn && mine
+                        ? mine.left === 0
+                          ? `${mine.name} done`
+                          : `${clock(mine.left)} left`
+                        : `Start ${step.timer.minutes} min`}
+                    </button>
+                  )}
+                  {step.tip && <p {...stylex.props(s.tip)}>{step.tip}</p>}
+                </div>
+                <div>
+                  <Bowl finished={reached} />
+                </div>
+              </div>
+            </>
+          ) : (
+            <div {...stylex.props(s.finale)}>
+              <div {...stylex.props(s.finaleBowl)}>
+                <Bowl finished={STEPS.length} />
+              </div>
+              <h2 {...stylex.props(s.stepTitle)}>Time to eat</h2>
+              <span {...stylex.props(s.sub)}>
+                {servings === 1 ? 'One bowl' : `${servings} bowls`} of ramen, while it’s hot
+              </span>
+              <Button label="Cook it again" variant="secondary" size="lg" onClick={restart} />
+            </div>
+          )}
+        </div>
+      </div>
+      {isPhone && running > 0 && (
+        <div {...stylex.props(s.strip)} style={{paddingBlockStart: 12}}>
+          {timers.map((timer, place) =>
+            timer ? (
+              <button
+                key={place}
+                type="button"
+                onClick={() => {
+                  setBurner(place);
+                  setIsStoveOpen(true);
+                }}
+                {...stylex.props(s.pill)}>
+                <span {...stylex.props(s.pillDot, timer.left === 0 && s.pillDone)} />
+                {timer.name} {timer.left === 0 ? 'done' : clock(timer.left)}
+              </button>
+            ) : null,
+          )}
+        </div>
+      )}
+      <div {...stylex.props(s.nav)}>
+        {isPhone ? (
+          <IconButton
+            label="Back"
+            variant="secondary"
+            size="lg"
+            isDisabled={index === 0}
+            icon={<Icon icon={ArrowLeftIcon} size="md" />}
+            onClick={() => goTo(index - 1)}
+          />
+        ) : (
           <Button
             label="Back"
             variant="ghost"
-            size={isPresenting ? 'md' : 'sm'}
-            icon={<Icon icon={ChevronLeftIcon} size="sm" color="inherit" />}
-            isDisabled={stepIndex === 0}
-            style={isPhone ? styles.buttonTapTarget : undefined}
-            onClick={() => goToStep(stepIndex - 1)}
+            size="lg"
+            isDisabled={index === 0}
+            icon={<Icon icon={ArrowLeftIcon} size="sm" />}
+            onClick={() => goTo(index - 1)}
           />
-          <StackItem size="fill">
-            {!isPhone && (
-              <Text
-                type="supporting"
-                color="secondary"
-                style={{textAlign: 'center'}}>
-                {isLastStep
-                  ? 'Last step — itadakimasu.'
-                  : `Up next: ${STEPS[stepIndex + 1].title}`}
-              </Text>
-            )}
-          </StackItem>
-          {isLastStep ? (
-            <Button
-              label="Start over"
-              variant="secondary"
-              size={isPresenting ? 'md' : 'sm'}
-              icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-              style={isPhone ? styles.buttonTapTarget : undefined}
-              onClick={() => goToStep(0)}
-            />
-          ) : (
-            <Button
-              label="Next step"
-              variant="primary"
-              size={isPresenting ? 'md' : 'sm'}
-              endContent={
-                <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
-              }
-              style={isPhone ? styles.buttonTapTarget : undefined}
-              onClick={() => goToStep(stepIndex + 1)}
-            />
-          )}
-        </HStack>
-      </VStack>
-    </Card>
-  );
-
-  // ---- All-steps overview: completed rows dim, any row jumps ----
-  const allStepsList = (
-    <Collapsible
-      trigger={
-        <Text type="supporting" color="secondary">
-          All {STEPS.length} steps
-        </Text>
-      }>
-      <List density="compact">
-        {STEPS.map((entry, index) => {
-          const isDone = index < stepIndex;
-          const isActive = index === stepIndex;
-          return (
-            <ListItem
-              key={entry.id}
-              label={`${index + 1}. ${entry.title}`}
-              onClick={() => goToStep(index)}
-              isSelected={isActive}
-              style={isDone ? styles.stepRowDone : undefined}
-              endContent={
-                isDone ? (
-                  <Icon
-                    icon={CheckIcon}
-                    size="sm"
-                    color="success"
-                    aria-label="Completed"
-                  />
-                ) : isActive ? (
-                  <Badge label="Now" variant="blue" />
-                ) : undefined
-              }
-            />
-          );
-        })}
-      </List>
-    </Collapsible>
-  );
-
-  // ---- Cook column (center pane) ----
-  const cookView = (
-    <VStack gap={4}>
-      {stepCard}
-      {/* <=1024px (and not presenting): the timer rail folds down here so
-          pause/+1:00/dismiss stay reachable without a third pane. */}
-      {!isPresenting && isMid && !isPhone && (
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={TimerIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="label" size="sm" color="secondary">
-                Timers
-              </Text>
-            </StackItem>
-            <Badge
-              label={String(timers.length)}
-              variant={hasDone ? 'success' : 'neutral'}
-            />
-          </HStack>
-          <TimerStack
-            timers={timers}
-            flashOn={flashOn}
-            isNarrow={false}
-            onToggle={toggleTimer}
-            onAddMinute={addMinute}
-            onDismiss={dismissTimer}
-          />
-        </VStack>
-      )}
-      {!isPresenting && allStepsList}
-    </VStack>
-  );
-
-  const showIngredientsRail = !isPresenting && !isPhone;
-  const showTimersRail = !isPresenting && !isMid;
-
-  const presentToggle = (
-    <Button
-      label={isPresenting ? 'Exit' : 'Present'}
-      variant={isPresenting ? 'secondary' : 'ghost'}
-      size="sm"
-      icon={
-        <Icon
-          icon={isPresenting ? Minimize2Icon : Maximize2Icon}
-          size="sm"
-          color="inherit"
-        />
-      }
-      tooltip={
-        isPresenting
-          ? 'Back to the full cook layout'
-          : 'Enlarge the step and hide the rails'
-      }
-      style={isPhone ? styles.buttonTapTarget : undefined}
-      onClick={() => setIsPresenting(prev => !prev)}
-    />
+        )}
+        {!isOver && (
+          <button type="button" onClick={() => goTo(index + 1)} {...stylex.props(s.next)}>
+            {index === STEPS.length - 1 ? 'Serve it' : `Next: ${STEPS[index + 1].title.toLowerCase()}`}
+            <Icon icon={ArrowRightIcon} size="md" color="inherit" />
+          </button>
+        )}
+      </div>
+    </div>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <div style={styles.brandTile}>
-              <Icon icon={ChefHatIcon} size="sm" color="inherit" />
-            </div>
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={1}>{RECIPE_TITLE}</Heading>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {RECIPE_TIME} · serves {servings} · {INGREDIENTS.length}{' '}
-                  ingredients
-                </Text>
-              </VStack>
-            </StackItem>
-            {isPresenting ? (
-              <Badge
-                label={`Step ${stepIndex + 1} of ${STEPS.length}`}
-                variant="blue"
-              />
-            ) : (
-              <Badge
-                label={`${preppedCount}/${INGREDIENTS.length} prepped`}
-                variant={
-                  preppedCount === INGREDIENTS.length ? 'success' : 'neutral'
-                }
-              />
-            )}
-            {presentToggle}
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        showIngredientsRail ? (
-          <LayoutPanel
-            hasDivider
-            width={isMid ? 280 : 300}
-            label="Ingredients and servings">
-            <IngredientsPane
-              servings={servings}
-              prepped={prepped}
-              isNarrow={false}
-              onServingsChange={setServings}
-              onToggle={togglePrepped}
-              onResetPrepped={() => setPrepped(new Set())}
-            />
-          </LayoutPanel>
-        ) : undefined
-      }
-      end={
-        showTimersRail ? (
-          <LayoutPanel hasDivider width={300} label="Running timers">
-            <VStack gap={3}>
-              <HStack gap={2} vAlign="center">
-                <Icon icon={TimerIcon} size="sm" color="secondary" />
-                <StackItem size="fill">
-                  <Text type="label" size="sm" color="secondary">
-                    Timers
-                  </Text>
-                </StackItem>
-                <Badge
-                  label={String(timers.length)}
-                  variant={hasDone ? 'success' : 'neutral'}
-                />
-              </HStack>
-              <TimerStack
-                timers={timers}
-                flashOn={flashOn}
-                isNarrow={false}
-                onToggle={toggleTimer}
-                onAddMinute={addMinute}
-                onDismiss={dismissTimer}
-              />
-            </VStack>
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent role="main" label="Cook mode">
-          <div
-            style={
-              isPresenting
-                ? {...styles.column, ...styles.columnPresenting}
-                : styles.column
-            }>
-            <VStack gap={4}>
-              {/* <=640px single-pane fallback: a full-width segmented pane
-                  switcher replaces both rails (hidden while presenting —
-                  the pills inside the card carry the countdowns). */}
-              {isPhone && !isPresenting && (
-                <SegmentedControl
-                  value={pane}
-                  onChange={value =>
-                    setPane(value as 'ingredients' | 'cook' | 'timers')
-                  }
-                  label="Cook mode pane"
-                  size="sm">
-                  <SegmentedControlItem
-                    value="ingredients"
-                    label={`Prep (${preppedCount}/${INGREDIENTS.length})`}
-                  />
-                  <SegmentedControlItem value="cook" label="Cook" />
-                  <SegmentedControlItem
-                    value="timers"
-                    label={`Timers (${timers.length})`}
-                  />
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <h1 {...stylex.props(s.title)}>Weeknight shoyu ramen</h1>
+                <span {...stylex.props(s.sub)}>Naomi Ito, 45 minutes</span>
+              </div>
+              {isWide && (
+                <SegmentedControl label="Units" value={system} onChange={value => setSystem(value as System)}>
+                  <SegmentedControlItem value="us" label="Cups" />
+                  <SegmentedControlItem value="metric" label="Grams" />
                 </SegmentedControl>
               )}
-
-              {isPhone && !isPresenting ? (
-                pane === 'ingredients' ? (
-                  <IngredientsPane
-                    servings={servings}
-                    prepped={prepped}
-                    isNarrow
-                    onServingsChange={setServings}
-                    onToggle={togglePrepped}
-                    onResetPrepped={() => setPrepped(new Set())}
-                  />
-                ) : pane === 'timers' ? (
-                  <TimerStack
-                    timers={timers}
-                    flashOn={flashOn}
-                    isNarrow
-                    onToggle={toggleTimer}
-                    onAddMinute={addMinute}
-                    onDismiss={dismissTimer}
-                  />
-                ) : (
-                  cookView
-                )
-              ) : (
-                cookView
+              {!isWide && !isPhone && (
+                <Button label="Ingredients" variant="secondary" icon={<Icon icon={ListIcon} size="sm" />} onClick={() => setIsPantryOpen(true)} />
               )}
-            </VStack>
+              {!isPhone && (
+                <Button
+                  label={isBig ? 'Normal view' : 'Large view'}
+                  variant="secondary"
+                  icon={<Icon icon={isBig ? ZoomOutIcon : ZoomInIcon} size="sm" />}
+                  onClick={() => setIsBig(value => !value)}
+                />
+              )}
+            </div>
+            {isPhone && (
+              <div style={{marginBlockStart: 12}}>
+                <SegmentedControl label="View" layout="fill" size="lg" value={view} onChange={setView}>
+                  <SegmentedControlItem value="step" label="Step" />
+                  <SegmentedControlItem value="pantry" label="Ingredients" />
+                </SegmentedControl>
+              </div>
+            )}
+          </LayoutHeader>
+        }
+        start={
+          isWide && !isBig ? (
+            <LayoutPanel hasDivider width={336} padding={0} isScrollable={false} label="Ingredients">
+              {pantry}
+            </LayoutPanel>
+          ) : undefined
+        }
+        end={
+          isPhone ? undefined : (
+            <LayoutPanel hasDivider width={isWide ? 344 : 300} padding={0} isScrollable={false} role="complementary" label="Timers">
+              {stove}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Cooking" isScrollable={false}>
+            {isPhone && view === 'pantry' ? pantry : cook}
+          </LayoutContent>
+        }
+      />
+      {!isWide && !isPhone && (
+        <Drawer isOpen={isPantryOpen} onOpenChange={setIsPantryOpen} side="start" width={360} padding={0} label="Ingredients">
+          <div style={{display: 'flex', justifyContent: 'flex-end', padding: '8px 12px 0'}}>
+            <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setIsPantryOpen(false)} />
           </div>
-        </LayoutContent>
-      }
-    />
+          {pantry}
+        </Drawer>
+      )}
+      {isPhone && (
+        <BottomSheet isOpen={isStoveOpen} onOpenChange={setIsStoveOpen} padding={0} label="Timers">
+          {stove}
+        </BottomSheet>
+      )}
+    </div>
   );
 }

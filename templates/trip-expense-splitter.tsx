@@ -3,1841 +3,1103 @@
 'use client';
 
 /**
- * @file trip-expense-splitter.tsx
- * @input Deterministic fixtures only (4 travelers on a fixed Lisbon
- *   Jun 11–15 trip, 12 shared expenses in integer cents with payer,
- *   category, trip-day date, and a split definition — equal, percentage,
- *   or exact amounts — two expenses carrying currency-conversion notes).
- *   No clocks, randomness, or network assets.
- * @output Group Trip Expense Splitter — a shared-costs console. The left
- *   rail lists every expense (category chip, payer, split summary, FX
- *   note glyph, delete-with-undo) filterable by payer; the center is the
- *   balance board: per-person Cards (paid vs share vs net Badge), a
- *   who-owes-whom SVG arrow diagram restated as text rows, and a settle-up
- *   checklist generated from the minimal repayment set — marking items
- *   paid drains the arrows until everyone is square. The right sheet adds
- *   or edits an expense with a payer Selector and an
- *   equal/percentage/exact SegmentedControl whose per-person inputs
- *   validate live (percents must total 100, exact amounts must total the
- *   bill) and recompute every share, net, and arrow on save.
- * @position Page template; emitted by `astryx template trip-expense-splitter`.
+ * Group Trip Expense Splitter — five friends, one trip, and the fewest
+ * payments that leave everyone even.
  *
- * Frame: header | expenses rail 300 (start) | balance board (fill) |
- * expense sheet 360 (end). The header carries the trip mark, title, trip
- * meta line, live trip-total readout, and the New-expense action. The
- * board column scrolls; both rails scroll independently.
+ * Frame: LayoutHeader (trip, add expense) | LayoutContent: the ledger, grouped
+ * by day and read as one person, with the expense editor opening in place |
+ * LayoutPanel end 464: who pays whom, drawn as arrows and listed as payments.
  *
- * Container policy: tool archetype — the expense rail and the editor
- * sheet are docked LayoutPanels (durable chrome, not Cards); the board
- * uses Cards for the four person tiles and the two board widgets (arrows,
- * settle-up) because they are dashboard-style summaries. Expense rows are
- * full-width unstyled buttons (click/tap/Enter select into the sheet)
- * with a real delete IconButton — never hover-only.
- *
- * All money math is derived state in integer cents: shares per expense
- * come from its split definition (equal splits distribute remainder cents
- * to the earliest travelers; percentage splits round then pin the drift
- * on the largest share, so every expense's shares sum exactly to the
- * bill); nets = paid − share ± marked-paid repayments; arrows are the
- * greedy minimal transfer set over current nets, so they always agree
- * with the checklist. Editing expenses after a plan exists flags the
- * checklist stale with a one-click regenerate that preserves paid rows.
+ * The editor is inside the ledger so the settle-up panel stays in view and
+ * recalculates on every keystroke. Money is integer cents. Any split is a set
+ * of weights, and leftover cents go to the largest remainders, so shares add
+ * up to the bill. Settle-up searches every way to clear the balances and keeps
+ * one with the fewest payments; "As spent" shows the debts it replaced.
  *
  * Responsive contract:
- * - > 1080px: three docked regions as above; board column max-width 760,
- *   centered.
- * - <= 1080px: the end sheet undocks — the editor opens as a single-pane
- *   takeover of the content region (back arrow returns to the board);
- *   New-expense and row selection both route there.
- * - <= 860px: the start rail undocks — the expense list joins the board
- *   column as a Card below the settle-up widget, same rows and filter.
- * - <= 640px: header rows wrap (trip meta drops); person Cards reflow via
- *   Grid minWidth to 2-up/1-up; the arrow SVG scales to full width via
- *   viewBox (no horizontal overflow at 375px); expense rows keep >=44px
- *   tap targets; Selectors and primary Buttons stretch/grow to ~40px;
- *   checklist rows stack their controls. The diagram is presentational
- *   (role="img" + aria-label) and every debt it encodes is restated as
- *   text rows below it, so nothing is pointer- or hover-only.
+ * - >=1100px: ledger and settle-up together.
+ * - <1100px: Expenses and Settle up switch in place, and the editor ends with
+ *   the current payment count.
+ * - <760px: the add button shortens and editor fields stack.
  *
- * Color policy: token/light-dark hybrid. Chrome, status text, and the
- * arrow diagram (traveler strokes/fills, labels, halo) use var(--color-*)
- * tokens — traveler colors are the categorical data palette, so they flip
- * with the scheme; node initials use an explicit light-dark() pair to stay
- * readable on the brighter dark-mode fills. Two surfaces are deliberately
- * scheme-locked with colorScheme pinned in their styles: the header trip
- * mark and the category icon chips — both are saturated brand-gradient
- * tiles whose stops and white glyphs stay identical in both schemes.
+ * Container policy: rows on one surface. Only the open editor is raised.
+ *
+ * Fixture policy: a fixed trip, September 3 to 7, 2026, at a fixed exchange
+ * rate. No clocks, randomness, or images.
  */
 
 import {useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Grid} from '@astryxdesign/core/Grid';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {useToast} from '@astryxdesign/core/Toast';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  CarIcon,
-  CheckCircle2Icon,
-  HandCoinsIcon,
-  HomeIcon,
-  InfoIcon,
+  BedDoubleIcon,
+  CarFrontIcon,
+  CheckIcon,
+  MinusIcon,
+  MountainIcon,
   PlusIcon,
-  RefreshCwIcon,
-  TicketIcon,
-  Trash2Icon,
-  TriangleAlertIcon,
-  Undo2Icon,
   UtensilsIcon,
   type LucideIcon,
 } from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= PEOPLE =============
 
-const styles: Record<string, CSSProperties> = {
-  // Centered board column inside the scrolling content region.
-  board: {maxWidth: 760, marginInline: 'auto', width: '100%'},
-  numeric: {fontVariantNumeric: 'tabular-nums'},
-  // Header trip mark — gradient placeholder, white glyph, no image asset.
-  // Scheme-locked brand art (see Color policy): the blue→teal stops and
-  // white glyph stay literal in both schemes, so colorScheme is pinned.
-  brandChip: {
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-control, 8px)',
-    background: 'linear-gradient(135deg, #0171E3, #0D9488)',
-    colorScheme: 'dark',
-    color: '#fff',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  // Expense rows are unstyled full-width buttons so click/tap/Enter all
-  // open the row in the editor sheet — never hover-only.
-  rowButton: {
-    display: 'block',
-    width: '100%',
-    minHeight: 44,
-    paddingBlock: 8,
-    paddingInline: 8,
-    border: 'none',
-    background: 'transparent',
-    textAlign: 'start',
-    font: 'inherit',
-    color: 'inherit',
-    cursor: 'pointer',
-    borderRadius: 'var(--radius-control, 8px)',
-  },
-  rowButtonSelected: {
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  // Category icon chip: deterministic gradient tile, white glyph.
-  // Scheme-locked (see Color policy): the CATEGORY_META gradients and the
-  // white glyph stay literal in both schemes, so colorScheme is pinned.
-  chip: {
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-control, 8px)',
-    colorScheme: 'dark',
-    color: '#fff',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  fxGlyph: {
-    display: 'flex',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  // The arrow diagram scales with its container through the viewBox; block
-  // display kills the inline-SVG baseline gap.
-  diagram: {width: '100%', height: 'auto', display: 'block'},
-  positiveText: {color: 'var(--color-success)'},
-  negativeText: {color: 'var(--color-critical)'},
-  staleIcon: {
-    display: 'flex',
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9838))',
-    flexShrink: 0,
-  },
-  settledIcon: {
-    display: 'flex',
-    color: 'var(--color-success)',
-    flexShrink: 0,
-  },
-  paidRow: {opacity: 0.55, textDecoration: 'line-through'},
-  // ~40px touch targets on phones (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA
-// ---------------------------------------------------------------------------
-
-interface Traveler {
-  id: string;
-  name: string;
-  /** First name for compact copy ("Josh owes Maya"). */
-  short: string;
-  /** Arrow stroke + node fill. */
-  color: string;
-}
-
-// Traveler colors are categorical data tokens (light values match the
-// previous literals exactly) so the diagram flips with the scheme. The
-// light-dark() fallbacks matter: without them an unset token makes SVG
-// stroke compute to none (edges vanish) and fill compute to black.
-const TRAVELERS: Traveler[] = [
-  {
-    id: 'maya',
-    name: 'Maya Chen',
-    short: 'Maya',
-    color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9FFF))',
-  },
-  {
-    id: 'josh',
-    name: 'Josh Rivera',
-    short: 'Josh',
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9838))',
-  },
-  {
-    id: 'priya',
-    name: 'Priya Nair',
-    short: 'Priya',
-    color: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D7BFF))',
-  },
-  {
-    id: 'devon',
-    name: 'Devon Park',
-    short: 'Devon',
-    color: 'var(--color-data-categorical-green, light-dark(#0B991F, #3DBF51))',
-  },
+type PersonId = 'maya' | 'josh' | 'priya' | 'devon' | 'ines';
+const YOU: PersonId = 'maya';
+const PEOPLE: Array<{id: PersonId; name: string; x: number; y: number}> = [
+  {id: 'maya', name: 'Maya', x: 212, y: 70},
+  {id: 'josh', name: 'Josh', x: 362, y: 142},
+  {id: 'priya', name: 'Priya', x: 306, y: 272},
+  {id: 'devon', name: 'Devon', x: 118, y: 272},
+  {id: 'ines', name: 'Ines', x: 62, y: 142},
 ];
+const IDS = PEOPLE.map(person => person.id);
+const personOf = (id: PersonId) => PEOPLE.find(person => person.id === id) ?? PEOPLE[0];
+const nameOf = (id: PersonId, isStart = true) => (id === YOU ? (isStart ? 'You' : 'you') : personOf(id).name);
+const tone = (id: PersonId) =>
+  ({'--tone': `var(--ts-${id})`, '--tone-wash': `var(--ts-${id}-wash)`, '--on-tone': 'var(--ts-on)'}) as CSSProperties;
 
-const TRAVELER_BY_ID = new Map(TRAVELERS.map(t => [t.id, t]));
+// ============= EXPENSES =============
 
-function traveler(id: string): Traveler {
-  const found = TRAVELER_BY_ID.get(id);
-  if (found == null) {
-    throw new Error(`Unknown traveler "${id}"`);
-  }
-  return found;
-}
-
-type Category = 'lodging' | 'food' | 'transport' | 'activities';
-
-// Scheme-locked gradient stops (see Color policy): rendered on the
-// colorScheme-pinned styles.chip tile, identical in both schemes.
-const CATEGORY_META: Record<
-  Category,
-  {label: string; icon: LucideIcon; gradient: string}
-> = {
-  lodging: {
-    label: 'Lodging',
-    icon: HomeIcon,
-    gradient: 'linear-gradient(135deg, #6366F1, #8B5CF6)',
-  },
-  food: {
-    label: 'Food & drink',
-    icon: UtensilsIcon,
-    gradient: 'linear-gradient(135deg, #C2410C, #FB923C)',
-  },
-  transport: {
-    label: 'Transport',
-    icon: CarIcon,
-    gradient: 'linear-gradient(135deg, #1D4ED8, #60A5FA)',
-  },
-  activities: {
-    label: 'Activities',
-    icon: TicketIcon,
-    gradient: 'linear-gradient(135deg, #0F766E, #2DD4BF)',
-  },
+type CategoryId = 'beds' | 'food' | 'travel' | 'mountain';
+const CATEGORIES: Record<CategoryId, {name: string; icon: LucideIcon}> = {
+  beds: {name: 'Beds', icon: BedDoubleIcon},
+  food: {name: 'Food', icon: UtensilsIcon},
+  travel: {name: 'Travel', icon: CarFrontIcon},
+  mountain: {name: 'Mountain', icon: MountainIcon},
 };
+const CATEGORY_IDS = Object.keys(CATEGORIES) as CategoryId[];
+const DAYS = ['Thursday, Sep 3', 'Friday, Sep 4', 'Saturday, Sep 5', 'Sunday, Sep 6', 'Monday, Sep 7'];
+const EURO_RATE = 1.08;
 
-const CATEGORY_OPTIONS = (
-  Object.keys(CATEGORY_META) as Category[]
-).map(category => ({value: category, label: CATEGORY_META[category].label}));
-
-// Fixed trip days — date is a pick, not a date-picker, so it stays
-// deterministic.
-const TRIP_DAYS = [
-  'Thu Jun 11',
-  'Fri Jun 12',
-  'Sat Jun 13',
-  'Sun Jun 14',
-  'Mon Jun 15',
-];
-
-const DAY_OPTIONS = TRIP_DAYS.map(day => ({value: day, label: day}));
-
-type SplitMode = 'equal' | 'percent' | 'exact';
-
-type Split =
-  | {mode: 'equal'; participantIds: string[]}
-  | {mode: 'percent'; percents: Record<string, number>}
-  | {mode: 'exact'; cents: Record<string, number>};
-
+type Currency = 'EUR' | 'USD';
+type SplitMode = 'equal' | 'shares' | 'exact';
+type Weights = Record<PersonId, number>;
 interface Expense {
   id: string;
-  description: string;
-  category: Category;
-  date: string;
-  /** Integer cents, always positive. */
-  amountCents: number;
-  payerId: string;
-  split: Split;
-  /** Currency-conversion note for bills paid in EUR. */
-  fxNote?: string;
-}
-
-// Deterministic fixtures: 12 shared expenses, integer cents. The Ramiro
-// dinner and the rental car match the archetype brief (equal 4-way vs
-// uneven exact split); two rows carry FX conversion notes.
-const INITIAL_EXPENSES: Expense[] = [
-  {
-    id: 'e-01',
-    description: 'Airbnb — Alfama loft, 4 nights',
-    category: 'lodging',
-    date: 'Thu Jun 11',
-    amountCents: 61200,
-    payerId: 'josh',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-  },
-  {
-    id: 'e-02',
-    description: 'Rental car — 4 days',
-    category: 'transport',
-    date: 'Thu Jun 11',
-    amountCents: 24800,
-    payerId: 'josh',
-    // Uneven exact split: Josh keeps the car two extra days.
-    split: {
-      mode: 'exact',
-      cents: {maya: 5000, josh: 9800, priya: 5000, devon: 5000},
-    },
-  },
-  {
-    id: 'e-03',
-    description: 'Group dinner — Cervejaria Ramiro',
-    category: 'food',
-    date: 'Thu Jun 11',
-    amountCents: 18400,
-    payerId: 'maya',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-  },
-  {
-    id: 'e-04',
-    description: 'Tram & metro day passes',
-    category: 'transport',
-    date: 'Fri Jun 12',
-    amountCents: 3800,
-    payerId: 'priya',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-  },
-  {
-    id: 'e-05',
-    description: 'Sintra — Pena Palace tickets',
-    category: 'activities',
-    date: 'Fri Jun 12',
-    amountCents: 8720,
-    payerId: 'devon',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-    fxNote: 'Converted from €80.00 at 1.09 USD/EUR',
-  },
-  {
-    id: 'e-06',
-    description: 'Groceries & breakfast run',
-    category: 'food',
-    date: 'Fri Jun 12',
-    amountCents: 6450,
-    payerId: 'maya',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-  },
-  {
-    id: 'e-07',
-    description: 'Fado night — three tickets',
-    category: 'activities',
-    date: 'Sat Jun 13',
-    amountCents: 15000,
-    payerId: 'priya',
-    // Devon skipped; Maya took the front-row seat.
-    split: {mode: 'percent', percents: {maya: 40, josh: 30, priya: 30, devon: 0}},
-  },
-  {
-    id: 'e-08',
-    description: 'Wine tasting — Douro day trip',
-    category: 'activities',
-    date: 'Sat Jun 13',
-    amountCents: 32700,
-    payerId: 'devon',
-    split: {mode: 'equal', participantIds: ['maya', 'priya', 'devon']},
-  },
-  {
-    id: 'e-09',
-    description: 'Fuel + A5 tolls',
-    category: 'transport',
-    date: 'Sun Jun 14',
-    amountCents: 5640,
-    payerId: 'josh',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-  },
-  {
-    id: 'e-10',
-    description: 'Pastéis de Belém run',
-    category: 'food',
-    date: 'Sun Jun 14',
-    amountCents: 2180,
-    payerId: 'devon',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-    fxNote: 'Converted from €20.00 at 1.09 USD/EUR',
-  },
-  {
-    id: 'e-11',
-    description: 'Surf rentals — Costa da Caparica',
-    category: 'activities',
-    date: 'Sun Jun 14',
-    amountCents: 9600,
-    payerId: 'maya',
-    // Maya kept her board for the second session.
-    split: {
-      mode: 'exact',
-      cents: {maya: 3600, josh: 2000, priya: 2000, devon: 2000},
-    },
-  },
-  {
-    id: 'e-12',
-    description: 'Last-night dinner — Time Out Market',
-    category: 'food',
-    date: 'Mon Jun 15',
-    amountCents: 14260,
-    payerId: 'priya',
-    split: {mode: 'equal', participantIds: ['maya', 'josh', 'priya', 'devon']},
-  },
-];
-
-const PAYER_OPTIONS = TRAVELERS.map(t => ({value: t.id, label: t.name}));
-
-const PAYER_FILTER_OPTIONS = [
-  {value: 'all', label: 'All payers'},
-  ...PAYER_OPTIONS,
-];
-
-// ---------------------------------------------------------------------------
-// MONEY MATH (all integer cents; derived, never stored)
-// ---------------------------------------------------------------------------
-
-/** $1,234.56 — explicit locale so output never depends on the runtime. */
-function formatCents(cents: number): string {
-  const dollars = (Math.abs(cents) / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${cents < 0 ? '-' : ''}$${dollars}`;
-}
-
-/** "93%" / "32.5%" — trims trailing zeros for the validation copy. */
-function formatPct(pct: number): string {
-  const rounded = Math.round(pct * 100) / 100;
-  return `${rounded}%`;
-}
-
-/**
- * Per-traveler shares for one split, in traveler order. Sums are exact by
- * construction: equal splits hand remainder cents to the earliest
- * participants; percentage splits round each share then pin the rounding
- * drift on the largest one.
- */
-function computeShares(
-  amountCents: number,
-  split: Split,
-): Array<{travelerId: string; cents: number}> {
-  if (split.mode === 'equal') {
-    const ids = TRAVELERS.filter(t =>
-      split.participantIds.includes(t.id),
-    ).map(t => t.id);
-    if (ids.length === 0) {
-      return [];
-    }
-    const base = Math.floor(amountCents / ids.length);
-    const remainder = amountCents - base * ids.length;
-    return ids.map((travelerId, index) => ({
-      travelerId,
-      cents: base + (index < remainder ? 1 : 0),
-    }));
-  }
-  if (split.mode === 'percent') {
-    const entries = TRAVELERS.filter(
-      t => (split.percents[t.id] ?? 0) > 0,
-    ).map(t => ({
-      travelerId: t.id,
-      cents: Math.round((amountCents * (split.percents[t.id] ?? 0)) / 100),
-    }));
-    const drift =
-      amountCents - entries.reduce((sum, entry) => sum + entry.cents, 0);
-    if (drift !== 0 && entries.length > 0) {
-      const largest = entries.reduce((best, entry) =>
-        entry.cents > best.cents ? entry : best,
-      );
-      largest.cents += drift;
-    }
-    return entries;
-  }
-  return TRAVELERS.filter(t => (split.cents[t.id] ?? 0) > 0).map(t => ({
-    travelerId: t.id,
-    cents: split.cents[t.id] ?? 0,
-  }));
-}
-
-/** One-line split summary for the rail rows. */
-function splitSummary(expense: Expense): string {
-  if (expense.split.mode === 'equal') {
-    return `${expense.split.participantIds.length}-way equal`;
-  }
-  return expense.split.mode === 'percent' ? 'By percent' : 'Exact amounts';
-}
-
-interface RepaymentItem {
-  id: string;
-  fromId: string;
-  toId: string;
-  amountCents: number;
-  isPaid: boolean;
-}
-
-/**
- * Greedy minimal repayment set: largest creditor collects from the
- * largest debtor until both sides zero out. Nets always sum to zero
- * (shares are exact), so the loop terminates with every balance cleared.
- * Ties break on traveler order, keeping output deterministic.
- */
-function computeMinimalTransfers(
-  nets: Record<string, number>,
-): Array<{fromId: string; toId: string; amountCents: number}> {
-  const creditors = TRAVELERS.filter(t => (nets[t.id] ?? 0) > 0).map(t => ({
-    id: t.id,
-    remaining: nets[t.id] ?? 0,
-  }));
-  const debtors = TRAVELERS.filter(t => (nets[t.id] ?? 0) < 0).map(t => ({
-    id: t.id,
-    remaining: -(nets[t.id] ?? 0),
-  }));
-  creditors.sort((a, b) => b.remaining - a.remaining);
-  debtors.sort((a, b) => b.remaining - a.remaining);
-  const out: Array<{fromId: string; toId: string; amountCents: number}> = [];
-  let ci = 0;
-  let di = 0;
-  while (ci < creditors.length && di < debtors.length) {
-    const pay = Math.min(creditors[ci].remaining, debtors[di].remaining);
-    if (pay > 0) {
-      out.push({fromId: debtors[di].id, toId: creditors[ci].id, amountCents: pay});
-    }
-    creditors[ci].remaining -= pay;
-    debtors[di].remaining -= pay;
-    if (creditors[ci].remaining === 0) {
-      ci += 1;
-    }
-    if (debtors[di].remaining === 0) {
-      di += 1;
-    }
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// EDITOR DRAFT
-// ---------------------------------------------------------------------------
-
-interface Draft {
-  /** null while composing a brand-new expense. */
-  id: string | null;
-  description: string;
-  category: Category;
-  date: string;
-  /** Dollars, straight from the NumberInput. */
-  amount: number;
-  payerId: string;
+  title: string;
+  cents: number;
+  currency: Currency;
+  payer: PersonId;
+  category: CategoryId;
+  day: number;
   mode: SplitMode;
-  included: Record<string, boolean>;
-  percents: Record<string, number>;
-  /** Dollars per traveler for exact mode. */
-  exacts: Record<string, number>;
-  fxNote?: string;
+  /** 1 or 0 for equal, a count for shares, cents for exact. */
+  weights: Weights;
+}
+const all = (maya = 1, josh = 1, priya = 1, devon = 1, ines = 1): Weights => ({maya, josh, priya, devon, ines});
+const bill = (
+  id: string,
+  title: string,
+  cents: number,
+  payer: PersonId,
+  category: CategoryId,
+  day: number,
+  weights = all(),
+  mode: SplitMode = 'equal',
+  currency: Currency = 'EUR',
+): Expense => ({id, title, cents, currency, payer, category, day, mode, weights});
+
+const EXPENSES: Expense[] = [
+  bill('fuel', 'Fuel and tolls', 14800, 'ines', 'travel', 4),
+  bill('guide', 'Via ferrata guide', 48000, 'priya', 'mountain', 3, all(0, 2, 1, 1, 1), 'shares'),
+  bill('pizza', 'Pizza in Cortina', 11250, 'josh', 'food', 3),
+  bill('nuvolau', 'Rifugio Nuvolau, five beds', 34000, 'maya', 'beds', 2),
+  bill('kit', 'Trail map and blister kit', 3800, 'josh', 'mountain', 2, all(0, 1, 0, 1, 0), 'equal', 'USD'),
+  bill('beers', 'Beers at sunset', 4100, 'devon', 'food', 2, all(1, 1, 0, 1, 1)),
+  bill('lagazuoi', 'Rifugio Lagazuoi, five beds', 37500, 'maya', 'beds', 1),
+  bill('cable', 'Cable car up', 9200, 'devon', 'mountain', 1, all(1, 1, 1, 1, 0)),
+  bill('dinner', 'Dinner at the hut', 14850, 'ines', 'food', 1, all(3100, 3650, 2410, 3290, 2400), 'exact'),
+  bill('van', 'Van for five days', 41200, 'josh', 'travel', 0),
+  bill('groceries', 'Groceries for the first hut', 8640, 'priya', 'food', 0),
+];
+
+interface Payment {
+  from: PersonId;
+  to: PersonId;
+  cents: number;
 }
 
-function blankDraft(): Draft {
-  return {
-    id: null,
-    description: '',
-    category: 'food',
-    date: TRIP_DAYS[TRIP_DAYS.length - 1],
-    amount: 0,
-    payerId: TRAVELERS[0].id,
-    mode: 'equal',
-    included: Object.fromEntries(TRAVELERS.map(t => [t.id, true])),
-    percents: Object.fromEntries(TRAVELERS.map(t => [t.id, 25])),
-    exacts: Object.fromEntries(TRAVELERS.map(t => [t.id, 0])),
-  };
-}
+// ============= MONEY =============
 
-function draftFromExpense(expense: Expense): Draft {
-  const draft = blankDraft();
-  draft.id = expense.id;
-  draft.description = expense.description;
-  draft.category = expense.category;
-  draft.date = expense.date;
-  draft.amount = expense.amountCents / 100;
-  draft.payerId = expense.payerId;
-  draft.mode = expense.split.mode;
-  draft.fxNote = expense.fxNote;
-  if (expense.split.mode === 'equal') {
-    const ids = expense.split.participantIds;
-    draft.included = Object.fromEntries(
-      TRAVELERS.map(t => [t.id, ids.includes(t.id)]),
-    );
-  } else if (expense.split.mode === 'percent') {
-    const percents = expense.split.percents;
-    draft.percents = Object.fromEntries(
-      TRAVELERS.map(t => [t.id, percents[t.id] ?? 0]),
-    );
-  } else {
-    const cents = expense.split.cents;
-    draft.exacts = Object.fromEntries(
-      TRAVELERS.map(t => [t.id, (cents[t.id] ?? 0) / 100]),
-    );
+const inDollars = (expense: Expense) =>
+  expense.currency === 'EUR' ? Math.round(expense.cents * EURO_RATE) : expense.cents;
+const money = (cents: number, currency: Currency = 'USD') =>
+  (cents / 100).toLocaleString('en-US', {style: 'currency', currency});
+/** Whole amounts drop their cents in the drawing, where space is short. */
+const shortMoney = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
+
+/** Shares always add up to the bill: spare cents go to the largest remainders. */
+function sharesOf(expense: Expense): Weights {
+  const total = inDollars(expense);
+  const weight = IDS.reduce((sum, id) => sum + expense.weights[id], 0);
+  const shares = all(0, 0, 0, 0, 0);
+  if (weight <= 0) return shares;
+  const parts = IDS.map(id => {
+    const exact = (total * expense.weights[id]) / weight;
+    shares[id] = Math.floor(exact);
+    return {id, rest: exact - Math.floor(exact)};
+  }).sort((a, b) => b.rest - a.rest);
+  let spare = total - IDS.reduce((sum, id) => sum + shares[id], 0);
+  for (const part of parts) {
+    if (spare <= 0) break;
+    shares[part.id] += 1;
+    spare -= 1;
   }
-  return draft;
+  return shares;
 }
 
-interface DraftCheck {
-  amountCents: number;
-  /** First blocking problem, or null when the draft can be saved. */
-  error: string | null;
-  /** Live share preview; empty while the split is invalid. */
-  shares: Array<{travelerId: string; cents: number}>;
+function netsOf(expenses: Expense[], payments: Payment[]): Weights {
+  const nets = all(0, 0, 0, 0, 0);
+  for (const expense of expenses) {
+    nets[expense.payer] += inDollars(expense);
+    const shares = sharesOf(expense);
+    for (const id of IDS) nets[id] -= shares[id];
+  }
+  for (const payment of payments) {
+    nets[payment.from] += payment.cents;
+    nets[payment.to] -= payment.cents;
+  }
+  return nets;
 }
 
-/** Live validation + share preview, recomputed on every keystroke. */
-function checkDraft(draft: Draft): DraftCheck {
-  const amountCents = Math.round(draft.amount * 100);
-  if (draft.description.trim().length === 0) {
-    return {amountCents, error: 'Add a short description.', shares: []};
-  }
-  if (!(amountCents > 0)) {
-    return {
-      amountCents,
-      error: 'Enter an amount greater than zero.',
-      shares: [],
-    };
-  }
-  if (draft.mode === 'equal') {
-    const ids = TRAVELERS.filter(t => draft.included[t.id]).map(t => t.id);
-    if (ids.length === 0) {
-      return {
-        amountCents,
-        error: 'Pick at least one person to split with.',
-        shares: [],
-      };
+/** Tries every way to clear the balances and keeps one with the fewest payments. */
+function fewestPayments(nets: Weights): Payment[] {
+  const ids = IDS.filter(id => nets[id] !== 0).sort((a, b) => nets[a] - nets[b]);
+  const left = ids.map(id => nets[id]);
+  let best: Payment[] | null = null;
+  const path: Payment[] = [];
+  const search = (from: number) => {
+    let start = from;
+    while (start < left.length && left[start] === 0) start += 1;
+    if (start >= left.length) {
+      if (best === null || path.length < best.length) best = [...path];
+      return;
     }
-    return {
-      amountCents,
-      error: null,
-      shares: computeShares(amountCents, {mode: 'equal', participantIds: ids}),
-    };
-  }
-  if (draft.mode === 'percent') {
-    const total = TRAVELERS.reduce(
-      (sum, t) => sum + (draft.percents[t.id] ?? 0),
-      0,
-    );
-    if (Math.abs(total - 100) > 0.001) {
-      return {
-        amountCents,
-        error: `Percentages add to ${formatPct(total)} — they must total 100%.`,
-        shares: [],
-      };
+    if (best !== null && path.length + 1 >= best.length) return;
+    for (let other = start + 1; other < left.length; other += 1) {
+      const moved = left[start];
+      if (moved * left[other] >= 0) continue;
+      left[other] += moved;
+      path.push(
+        moved < 0
+          ? {from: ids[start], to: ids[other], cents: -moved}
+          : {from: ids[other], to: ids[start], cents: moved},
+      );
+      search(start + 1);
+      path.pop();
+      left[other] -= moved;
     }
-    return {
-      amountCents,
-      error: null,
-      shares: computeShares(amountCents, {
-        mode: 'percent',
-        percents: draft.percents,
-      }),
-    };
-  }
-  const totalCents = TRAVELERS.reduce(
-    (sum, t) => sum + Math.round((draft.exacts[t.id] ?? 0) * 100),
-    0,
-  );
-  if (totalCents !== amountCents) {
-    const delta = amountCents - totalCents;
-    return {
-      amountCents,
-      error: `Exact amounts total ${formatCents(totalCents)} of ${formatCents(
-        amountCents,
-      )} — ${
-        delta > 0
-          ? `${formatCents(delta)} left to assign`
-          : `${formatCents(-delta)} over`
-      }.`,
-      shares: [],
-    };
-  }
-  return {
-    amountCents,
-    error: null,
-    shares: computeShares(amountCents, {
-      mode: 'exact',
-      cents: Object.fromEntries(
-        TRAVELERS.map(t => [t.id, Math.round((draft.exacts[t.id] ?? 0) * 100)]),
-      ),
-    }),
   };
+  search(0);
+  return (best ?? ([] as Payment[])).sort((a: Payment, b: Payment) => b.cents - a.cents);
 }
 
-/** Draft -> Expense, only called once checkDraft reports no error. */
-function expenseFromDraft(draft: Draft, id: string): Expense {
-  const amountCents = Math.round(draft.amount * 100);
-  let split: Split;
-  if (draft.mode === 'equal') {
-    split = {
-      mode: 'equal',
-      participantIds: TRAVELERS.filter(t => draft.included[t.id]).map(
-        t => t.id,
-      ),
-    };
-  } else if (draft.mode === 'percent') {
-    split = {mode: 'percent', percents: {...draft.percents}};
-  } else {
-    split = {
-      mode: 'exact',
-      cents: Object.fromEntries(
-        TRAVELERS.map(t => [t.id, Math.round((draft.exacts[t.id] ?? 0) * 100)]),
-      ),
-    };
-  }
-  return {
-    id,
-    description: draft.description.trim(),
-    category: draft.category,
-    date: draft.date,
-    amountCents,
-    payerId: draft.payerId,
-    split,
-    fxNote: draft.fxNote,
+/** What people owe each other before anything is simplified. */
+function directDebts(expenses: Expense[], payments: Payment[]): Payment[] {
+  const owed = new Map<string, number>();
+  const add = (from: PersonId, to: PersonId, cents: number) => {
+    const isForward = IDS.indexOf(from) < IDS.indexOf(to);
+    const key = isForward ? `${from}>${to}` : `${to}>${from}`;
+    owed.set(key, (owed.get(key) ?? 0) + (isForward ? cents : -cents));
   };
+  for (const expense of expenses) {
+    const shares = sharesOf(expense);
+    for (const id of IDS) if (id !== expense.payer) add(id, expense.payer, shares[id]);
+  }
+  for (const payment of payments) add(payment.from, payment.to, -payment.cents);
+  return [...owed]
+    .filter(([, cents]) => cents !== 0)
+    .map(([key, cents]) => {
+      const [a, b] = key.split('>') as [PersonId, PersonId];
+      return cents > 0 ? {from: a, to: b, cents} : {from: b, to: a, cents: -cents};
+    })
+    .sort((a, b) => b.cents - a.cents);
 }
 
-// ---------------------------------------------------------------------------
-// BALANCE ARROW DIAGRAM (plain SVG, scales via viewBox)
-// ---------------------------------------------------------------------------
+// ============= STYLES =============
 
-// Fixed node centers for the four travelers in a 480x300 canvas.
-const NODE_POS: Record<string, {x: number; y: number}> = {
-  maya: {x: 110, y: 82},
-  josh: {x: 370, y: 82},
-  priya: {x: 110, y: 218},
-  devon: {x: 370, y: 218},
-};
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const NODE_R = 30;
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#0B6A66, #7FD6CD)',
+  '--color-text-accent': 'light-dark(#0B6A66, #7FD6CD)',
+  '--color-icon-accent': 'light-dark(#0B6A66, #7FD6CD)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06302D)',
+  '--color-accent-muted': 'light-dark(rgba(11, 106, 102, 0.09), rgba(127, 214, 205, 0.12))',
+  '--color-background-body': 'light-dark(#F2F6F6, #0F1414)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #161C1C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #161C1C)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #1F2727)',
+  '--color-text-secondary': 'light-dark(#56656A, #A2B1B3)',
+  '--color-border': 'light-dark(#DFE7E8, #2A3334)',
+  '--color-border-emphasized': 'light-dark(#BECBCD, #465355)',
+  '--color-neutral': 'light-dark(rgba(20, 60, 65, 0.07), rgba(225, 245, 245, 0.1))',
+  '--color-overlay-hover': 'light-dark(rgba(20, 60, 65, 0.045), rgba(255, 255, 255, 0.045))',
+  '--ts-plus': 'light-dark(#0B6A4A, #7FDDB2)',
+  '--ts-minus': 'light-dark(#B0480F, #FFB285)',
+  '--ts-on': 'light-dark(#FFFFFF, #101516)',
+  '--ts-maya': 'light-dark(#0F7C77, #6FD3C9)',
+  '--ts-maya-wash': 'light-dark(#D8F0ED, #17393A)',
+  '--ts-josh': 'light-dark(#C2541B, #FFAB7D)',
+  '--ts-josh-wash': 'light-dark(#FCE7DB, #45291B)',
+  '--ts-priya': 'light-dark(#A23478, #F3A0CF)',
+  '--ts-priya-wash': 'light-dark(#F9E1EF, #45213A)',
+  '--ts-devon': 'light-dark(#2F62B8, #9CC0FF)',
+  '--ts-devon-wash': 'light-dark(#E0EAFB, #20304D)',
+  '--ts-ines': 'light-dark(#7F6A0B, #E2CB63)',
+  '--ts-ines-wash': 'light-dark(#F5EFCB, #383113)',
+} as CSSProperties;
 
-function BalanceDiagram({
-  transfers,
-}: {
-  transfers: Array<{fromId: string; toId: string; amountCents: number}>;
-}) {
-  const summary =
-    transfers.length === 0
-      ? 'Balance diagram: everyone is settled — no arrows.'
-      : `Balance diagram: ${transfers
-          .map(
-            t =>
-              `${traveler(t.fromId).short} owes ${traveler(t.toId).short} ${formatCents(
-                t.amountCents,
-              )}`,
-          )
-          .join('; ')}.`;
+const appear = stylex.keyframes({
+  '0%': {opacity: 0},
+  '100%': {opacity: 1},
+});
+const flow = stylex.keyframes({
+  '0%': {strokeDashoffset: 22},
+  '100%': {strokeDashoffset: 0},
+});
 
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 40},
+  mark: {width: 38, height: 38, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  plus: {color: 'var(--ts-plus)'},
+  minus: {color: 'var(--ts-minus)'},
+  face: {
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'var(--tone)',
+    color: 'var(--on-tone)',
+    fontSize: 14,
+    fontWeight: 700,
+  },
+
+  // ---- ledger ----
+  main: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', backgroundColor: 'var(--color-background-surface)'},
+  inner: {
+    maxWidth: 780,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 32, [PHONE]: 12},
+    paddingBlockStart: {default: 26, [PHONE]: 18},
+    paddingBlockEnd: 48,
+  },
+  summary: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    columnGap: 24,
+    rowGap: 16,
+    paddingInline: {default: 12, [PHONE]: 8},
+  },
+  total: {display: 'block', fontSize: 34, lineHeight: '40px', fontWeight: 700, letterSpacing: '-0.025em', fontVariantNumeric: 'tabular-nums'},
+  totalWord: {fontSize: 20, fontWeight: 600, letterSpacing: '-0.01em'},
+  faces: {display: 'flex', gap: 6},
+  faceButton: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 44,
+    height: 44,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    opacity: {default: 0.5, ':hover': {default: 0.5, [HOVER]: 0.85}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    transitionProperty: 'opacity',
+    transitionDuration: '140ms',
+  },
+  faceOn: {opacity: 1, boxShadow: 'inset 0 0 0 2.5px var(--tone)'},
+  kinds: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'},
+    gap: 8,
+    marginBlockStart: 20,
+    paddingInline: {default: 12, [PHONE]: 8},
+  },
+  kind: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'center',
+    minHeight: 52,
+    paddingInline: 14,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: {default: 'var(--color-background-body)', ':hover': {default: 'var(--color-background-body)', [HOVER]: 'var(--color-neutral)'}},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  kindOn: {backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-text-accent)', boxShadow: 'inset 0 0 0 1.5px var(--color-accent)'},
+  kindMoney: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 650, color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  dayName: {margin: 0, paddingInline: {default: 12, [PHONE]: 8}, paddingBlockStart: 26, paddingBlockEnd: 4, fontSize: 14, lineHeight: '20px', fontWeight: 650},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
+    columnGap: 14,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 64,
+    paddingInline: {default: 12, [PHONE]: 8},
+    paddingBlock: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '21px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowStill: {cursor: 'default', backgroundColor: 'transparent'},
+  tile: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'var(--tone-wash)',
+    color: 'var(--tone)',
+  },
+  rowTitle: {display: 'block', fontWeight: 600},
+  rowEnd: {textAlign: 'end', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
+  rowMoney: {display: 'block', fontSize: 16, fontWeight: 650},
+
+  // ---- editor ----
+  editor: {
+    marginBlock: 10,
+    marginInline: {default: 0, [PHONE]: 0},
+    padding: {default: 20, [PHONE]: 14},
+    borderRadius: 18,
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high), inset 0 0 0 1px var(--color-border)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 18,
+  },
+  editTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 128px 116px', [PHONE]: 'minmax(0, 1fr) 116px'}, gap: 12, alignItems: 'end'},
+  editTitle: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  editMid: {display: 'grid', gridTemplateColumns: {default: 'auto auto minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 16, alignItems: 'start'},
+  label: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 500, marginBlockEnd: 8},
+  picks: {display: 'flex', gap: 4},
+  pick: {
+    display: 'grid',
+    placeItems: 'center',
+    width: {default: 40, [PHONE]: 44},
+    height: {default: 40, [PHONE]: 44},
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 12,
+    backgroundColor: {default: 'var(--color-neutral)', ':hover': {default: 'var(--color-neutral)', [HOVER]: 'var(--color-overlay-pressed)'}},
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  pickOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  splitTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBlockEnd: 6},
+  who: {
+    display: 'grid',
+    gridTemplateColumns: '32px minmax(0, 1fr) auto 84px',
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 48,
+    fontSize: 15,
+  },
+  whoOut: {opacity: 0.55},
+  whoMoney: {textAlign: 'end', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  tick: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 28,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: 'transparent',
+    boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)',
+    color: 'var(--color-on-accent)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  tickOn: {backgroundColor: 'var(--color-accent)', boxShadow: 'none'},
+  stepper: {display: 'flex', alignItems: 'center', gap: 2},
+  stepNum: {minWidth: 24, textAlign: 'center', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+  editFoot: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10},
+  footActions: {display: 'flex', gap: 8, marginInlineStart: 'auto'},
+  problem: {fontSize: 14, lineHeight: '20px', color: 'var(--ts-minus)', fontWeight: 550},
+
+  // ---- settle up ----
+  settle: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', boxSizing: 'border-box', paddingInline: {default: 26, [PHONE]: 18}, paddingBlock: 26},
+  settleTitle: {margin: 0, fontSize: 24, lineHeight: '30px', fontWeight: 700, letterSpacing: '-0.015em', textWrap: 'balance'},
+  settleTop: {display: 'flex', flexDirection: 'column', gap: 4, marginBlockEnd: 16},
+  drawing: {display: 'block', width: '100%', maxWidth: 440, height: 'auto', marginInline: 'auto', marginBlockStart: 8, overflow: 'visible'},
+  arrow: {animationName: appear, animationDuration: {default: '320ms', [REDUCED]: '0ms'}},
+  stream: {
+    animationName: flow,
+    animationDuration: '1100ms',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'linear',
+    animationPlayState: {default: 'running', [REDUCED]: 'paused'},
+  },
+  nodeName: {fontSize: 14, fontWeight: 650, fill: 'var(--color-text-primary)', paintOrder: 'stroke', stroke: 'var(--color-background-body)', strokeWidth: 5, strokeLinejoin: 'round'},
+  nodeNet: {fontSize: 13, fontWeight: 600, paintOrder: 'stroke', stroke: 'var(--color-background-body)', strokeWidth: 5, strokeLinejoin: 'round', fontVariantNumeric: 'tabular-nums'},
+  nodeText: {fontSize: 15, fontWeight: 700, fill: 'var(--on-tone)'},
+  amountText: {fontSize: 14, fontWeight: 700, fill: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  pays: {marginBlockStart: 14, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  pay: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    columnGap: 14,
+    alignItems: 'center',
+    minHeight: 68,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    fontSize: 15,
+    lineHeight: '21px',
+  },
+  pair: {display: 'flex', alignItems: 'center'},
+  pairLap: {marginInlineStart: -8, boxShadow: '0 0 0 2.5px var(--color-background-body)'},
+  even: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center', paddingBlock: 28},
+});
+
+// ============= PARTS =============
+
+function Mark() {
   return (
-    <svg
-      viewBox="0 0 480 300"
-      style={styles.diagram}
-      role="img"
-      aria-label={summary}>
-      <defs>
-        {TRAVELERS.map(t => (
-          <marker
-            key={t.id}
-            id={`tes-arrow-${t.id}`}
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill={t.color} />
-          </marker>
-        ))}
-      </defs>
-      {/* Debt arrows first so nodes paint on top of the line ends. */}
-      {transfers.map(t => {
-        const from = NODE_POS[t.fromId];
-        const to = NODE_POS[t.toId];
-        const dx = to.x - from.x;
-        const dy = to.y - from.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
-        // Trim to the node rims, then bow the line perpendicular so
-        // opposite-direction pairs never overlap.
-        const sx = from.x + ux * (NODE_R + 8);
-        const sy = from.y + uy * (NODE_R + 8);
-        const ex = to.x - ux * (NODE_R + 12);
-        const ey = to.y - uy * (NODE_R + 12);
-        const cx = (sx + ex) / 2 - uy * 26;
-        const cy = (sy + ey) / 2 + ux * 26;
-        // Quadratic midpoint (t = 0.5) for the amount label.
-        const lx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
-        const ly = 0.25 * sy + 0.5 * cy + 0.25 * ey;
-        const color = traveler(t.fromId).color;
-        return (
-          <g key={`${t.fromId}-${t.toId}`}>
-            <path
-              d={`M ${sx} ${sy} Q ${cx} ${cy} ${ex} ${ey}`}
-              fill="none"
-              stroke={color}
-              strokeWidth={2.5}
-              markerEnd={`url(#tes-arrow-${t.fromId})`}
-            />
-            <text
-              x={lx}
-              y={ly - 6}
-              textAnchor="middle"
-              fontSize={13}
-              fontWeight={600}
-              fill={color}
-              stroke="var(--color-background-body)"
-              strokeWidth={4}
-              paintOrder="stroke"
-              style={{fontVariantNumeric: 'tabular-nums'}}>
-              {formatCents(t.amountCents)}
-            </text>
-          </g>
-        );
-      })}
-      {TRAVELERS.map(t => {
-        const pos = NODE_POS[t.id];
-        const initials = t.name
-          .split(' ')
-          .map(word => word[0])
-          .join('');
-        // Top-row names sit above their nodes so edges arriving from
-        // below (and their arrowheads/amount labels) never cross them.
-        const nameY =
-          pos.y < 150 ? pos.y - NODE_R - 10 : pos.y + NODE_R + 18;
-        return (
-          <g key={t.id}>
-            <circle cx={pos.x} cy={pos.y} r={NODE_R} fill={t.color} />
-            {/* Dark categorical fills are brighter, so initials go dark. */}
-            <text
-              x={pos.x}
-              y={pos.y + 5}
-              textAnchor="middle"
-              fontSize={14}
-              fontWeight={600}
-              fill="light-dark(#fff, #15110C)">
-              {initials}
-            </text>
-            <text
-              x={pos.x}
-              y={nameY}
-              textAnchor="middle"
-              fontSize={12}
-              fill="var(--color-text-secondary)">
-              {t.short}
-            </text>
-          </g>
-        );
-      })}
+    <svg viewBox="0 0 38 38" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="38" height="38" rx="11" fill="var(--color-accent)" />
+      <path d="M6 28 15 12l4.6 7.6L23 14l9 14Z" fill="var(--color-on-accent)" fillOpacity=".5" />
+      <path d="M6 28 15 12l9 16Z" fill="var(--color-on-accent)" />
+      <path d="m15 12 3.4 6-2.1 1.4-1.6-1.6-2 1.5-1-1.2Z" fill="var(--color-accent)" fillOpacity=".45" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// EXPENSE RAIL
-// ---------------------------------------------------------------------------
-
-function ExpenseRow({
-  expense,
-  isSelected,
-  onSelect,
-  onDelete,
-}: {
-  expense: Expense;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
-}) {
-  const meta = CATEGORY_META[expense.category];
+function Face({id, isLapped}: {id: PersonId; isLapped?: boolean}) {
   return (
-    <HStack gap={1} vAlign="center">
-      <StackItem size="fill">
-        <button
-          type="button"
-          style={
-            isSelected
-              ? {...styles.rowButton, ...styles.rowButtonSelected}
-              : styles.rowButton
-          }
-          aria-pressed={isSelected}
-          onClick={() => onSelect(expense.id)}>
-          <HStack gap={2} vAlign="center">
-            <div style={{...styles.chip, background: meta.gradient}}>
-              <Icon icon={meta.icon} size="sm" color="inherit" />
-            </div>
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Text type="label" maxLines={2}>
-                  {expense.description}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={2}>
-                  {expense.date} · {traveler(expense.payerId).short} paid ·{' '}
-                  {splitSummary(expense)}
-                </Text>
-              </VStack>
-            </StackItem>
-            {expense.fxNote != null && (
-              <span
-                style={styles.fxGlyph}
-                role="img"
-                aria-label={expense.fxNote}>
-                <Icon icon={InfoIcon} size="sm" color="inherit" />
-              </span>
-            )}
-            <Text type="label" style={styles.numeric}>
-              {formatCents(expense.amountCents)}
-            </Text>
-          </HStack>
-        </button>
-      </StackItem>
-      <IconButton
-        label={`Delete ${expense.description}`}
-        tooltip="Delete expense"
-        size="sm"
-        variant="ghost"
-        icon={<Icon icon={Trash2Icon} size="sm" />}
-        onClick={() => onDelete(expense.id)}
-      />
-    </HStack>
+    <span aria-hidden="true" style={tone(id)} {...stylex.props(s.face, isLapped && s.pairLap)}>
+      {personOf(id).name[0]}
+    </span>
   );
 }
 
-function ExpenseList({
-  expenses,
-  selectedId,
-  payerFilter,
-  isPhone,
-  onPayerFilter,
-  onSelect,
-  onDelete,
-}: {
-  expenses: Expense[];
-  selectedId: string | null;
-  payerFilter: string;
-  isPhone: boolean;
-  onPayerFilter: (value: string) => void;
-  onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
-}) {
-  const visible =
-    payerFilter === 'all'
-      ? expenses
-      : expenses.filter(expense => expense.payerId === payerFilter);
-  const visibleTotal = visible.reduce(
-    (sum, expense) => sum + expense.amountCents,
-    0,
-  );
-
-  return (
-    <VStack gap={2}>
-      <Selector
-        label="Filter by payer"
-        isLabelHidden
-        size={isPhone ? 'md' : 'sm'}
-        options={PAYER_FILTER_OPTIONS}
-        value={payerFilter}
-        onChange={onPayerFilter}
-        width="100%"
-      />
-      <VStack gap={0}>
-        {visible.map((expense, index) => (
-          <VStack key={expense.id} gap={0}>
-            <ExpenseRow
-              expense={expense}
-              isSelected={expense.id === selectedId}
-              onSelect={onSelect}
-              onDelete={onDelete}
-            />
-            {index < visible.length - 1 && <Divider />}
-          </VStack>
-        ))}
-      </VStack>
-      {visible.length === 0 ? (
-        <Text type="supporting" color="secondary">
-          No expenses paid by {traveler(payerFilter).short} yet.
-        </Text>
-      ) : (
-        <Text type="supporting" color="secondary" style={styles.numeric}>
-          {visible.length} expense{visible.length === 1 ? '' : 's'} ·{' '}
-          {formatCents(visibleTotal)}
-          {payerFilter !== 'all'
-            ? ` paid by ${traveler(payerFilter).short}`
-            : ' total'}
-        </Text>
-      )}
-    </VStack>
-  );
+const RADIUS = 25;
+const CENTER = {x: 212, y: 180};
+/** An arrow that bows toward the middle, trimmed to the edge of each face. */
+function arrowOf(payment: Payment, thickest: number) {
+  const from = personOf(payment.from);
+  const to = personOf(payment.to);
+  const middle = {x: (from.x + to.x) / 2, y: (from.y + to.y) / 2};
+  const bend = {x: middle.x + (CENTER.x - middle.x) * 0.42, y: middle.y + (CENTER.y - middle.y) * 0.42};
+  const trim = (point: {x: number; y: number}, gap: number) => {
+    const length = Math.hypot(bend.x - point.x, bend.y - point.y) || 1;
+    return {x: point.x + ((bend.x - point.x) / length) * gap, y: point.y + ((bend.y - point.y) / length) * gap};
+  };
+  const width = 2.5 + (payment.cents / Math.max(1, thickest)) * 6.5;
+  const head = 8 + width * 1.1;
+  const start = trim(from, RADIUS + 3);
+  const tip = trim(to, RADIUS + 5);
+  const end = trim(to, RADIUS + 5 + head * 0.8);
+  const angle = (Math.atan2(tip.y - bend.y, tip.x - bend.x) * 180) / Math.PI;
+  const along = (t: number) => ({
+    x: start.x * (1 - t) ** 2 + bend.x * 2 * t * (1 - t) + end.x * t ** 2,
+    y: start.y * (1 - t) ** 2 + bend.y * 2 * t * (1 - t) + end.y * t ** 2,
+  });
+  return {path: `M${start.x} ${start.y}Q${bend.x} ${bend.y} ${end.x} ${end.y}`, width, head, tip, angle, along};
 }
-
-// ---------------------------------------------------------------------------
-// EDITOR SHEET
-// ---------------------------------------------------------------------------
-
-function EditorSheet({
-  draft,
-  check,
-  isPhone,
-  showBack,
-  onPatch,
-  onSave,
-  onDelete,
-  onBack,
-}: {
-  draft: Draft;
-  check: DraftCheck;
-  isPhone: boolean;
-  showBack: boolean;
-  onPatch: (patch: Partial<Draft>) => void;
-  onSave: () => void;
-  onDelete: (id: string) => void;
-  onBack: () => void;
-}) {
-  const isEditing = draft.id !== null;
-  const tapTargetStyle = isPhone ? styles.buttonTapTarget : undefined;
-  const shareFor = (travelerId: string) =>
-    check.shares.find(share => share.travelerId === travelerId);
-
-  return (
-    <VStack gap={4}>
-      <HStack gap={2} vAlign="center">
-        {showBack && (
-          <IconButton
-            label="Back to balances"
-            tooltip="Back to balances"
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-            onClick={onBack}
-          />
-        )}
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Heading level={2}>
-              {isEditing ? 'Edit expense' : 'Add expense'}
-            </Heading>
-            <Text type="supporting" color="secondary">
-              {isEditing
-                ? 'Changes recompute every share and arrow on save.'
-                : 'New expenses recompute balances the moment you save.'}
-            </Text>
-          </VStack>
-        </StackItem>
-      </HStack>
-
-      <TextInput
-        label="Description"
-        placeholder="Dinner, tickets, taxi..."
-        value={draft.description}
-        onChange={description => onPatch({description})}
-        width="100%"
-      />
-
-      <HStack gap={2} wrap="wrap">
-        <StackItem size="fill">
-          <NumberInput
-            label="Amount (USD)"
-            value={draft.amount}
-            onChange={amount => onPatch({amount: amount ?? 0})}
-            min={0}
-            step={0.01}
-            width="100%"
-          />
-        </StackItem>
-        <StackItem size="fill">
-          <Selector
-            label="Day"
-            options={DAY_OPTIONS}
-            value={draft.date}
-            onChange={date => onPatch({date})}
-            width="100%"
-          />
-        </StackItem>
-      </HStack>
-
-      <HStack gap={2} wrap="wrap">
-        <StackItem size="fill">
-          <Selector
-            label="Category"
-            options={CATEGORY_OPTIONS}
-            value={draft.category}
-            onChange={category => onPatch({category: category as Category})}
-            width="100%"
-          />
-        </StackItem>
-        <StackItem size="fill">
-          <Selector
-            label="Paid by"
-            options={PAYER_OPTIONS}
-            value={draft.payerId}
-            onChange={payerId => onPatch({payerId})}
-            width="100%"
-          />
-        </StackItem>
-      </HStack>
-
-      {draft.fxNote != null && (
-        <HStack gap={2} vAlign="center">
-          <span style={styles.fxGlyph}>
-            <Icon icon={InfoIcon} size="sm" color="inherit" />
-          </span>
-          <Text type="supporting" color="secondary">
-            {draft.fxNote}
-          </Text>
-        </HStack>
-      )}
-
-      <Divider />
-
-      <VStack gap={3}>
-        <SegmentedControl
-          value={draft.mode}
-          onChange={mode => onPatch({mode: mode as SplitMode})}
-          label="Split mode"
-          size={isPhone ? 'lg' : 'md'}>
-          <SegmentedControlItem value="equal" label="Equal" />
-          <SegmentedControlItem value="percent" label="Percent" />
-          <SegmentedControlItem value="exact" label="Exact" />
-        </SegmentedControl>
-
-        {draft.mode === 'equal' && (
-          <VStack gap={2}>
-            {TRAVELERS.map(t => {
-              const share = shareFor(t.id);
-              return (
-                <HStack key={t.id} gap={2} vAlign="center">
-                  <StackItem size="fill">
-                    <CheckboxInput
-                      label={t.name}
-                      value={draft.included[t.id] ?? false}
-                      onChange={checked =>
-                        onPatch({
-                          included: {...draft.included, [t.id]: checked},
-                        })
-                      }
-                    />
-                  </StackItem>
-                  <Text
-                    type="supporting"
-                    color="secondary"
-                    style={styles.numeric}>
-                    {share != null ? formatCents(share.cents) : '—'}
-                  </Text>
-                </HStack>
-              );
-            })}
-          </VStack>
-        )}
-
-        {draft.mode === 'percent' && (
-          <VStack gap={2}>
-            {TRAVELERS.map(t => {
-              const share = shareFor(t.id);
-              return (
-                <HStack key={t.id} gap={2} vAlign="center">
-                  <Avatar name={t.name} size="md" />
-                  <StackItem size="fill">
-                    <Text type="body" maxLines={1}>
-                      {t.short}
-                    </Text>
-                  </StackItem>
-                  <Text
-                    type="supporting"
-                    color="secondary"
-                    style={styles.numeric}>
-                    {share != null ? formatCents(share.cents) : '—'}
-                  </Text>
-                  <NumberInput
-                    label={`${t.short} percent`}
-                    isLabelHidden
-                    value={draft.percents[t.id] ?? 0}
-                    onChange={value =>
-                      onPatch({
-                        percents: {...draft.percents, [t.id]: value ?? 0},
-                      })
-                    }
-                    min={0}
-                    max={100}
-                    step={5}
-                    width={96}
-                  />
-                </HStack>
-              );
-            })}
-          </VStack>
-        )}
-
-        {draft.mode === 'exact' && (
-          <VStack gap={2}>
-            {TRAVELERS.map(t => (
-              <HStack key={t.id} gap={2} vAlign="center">
-                <Avatar name={t.name} size="md" />
-                <StackItem size="fill">
-                  <Text type="body" maxLines={1}>
-                    {t.short}
-                  </Text>
-                </StackItem>
-                <NumberInput
-                  label={`${t.short} exact amount (USD)`}
-                  isLabelHidden
-                  value={draft.exacts[t.id] ?? 0}
-                  onChange={value =>
-                    onPatch({exacts: {...draft.exacts, [t.id]: value ?? 0}})
-                  }
-                  min={0}
-                  step={0.01}
-                  width={110}
-                />
-              </HStack>
-            ))}
-          </VStack>
-        )}
-
-        {/* Live validation line: green once the split resolves, red with the
-            exact discrepancy while it does not. */}
-        {check.error != null ? (
-          <HStack gap={2} vAlign="center">
-            <span style={styles.staleIcon}>
-              <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-            </span>
-            <Text type="supporting" style={styles.negativeText}>
-              {check.error}
-            </Text>
-          </HStack>
-        ) : (
-          <HStack gap={2} vAlign="center">
-            <span style={styles.settledIcon}>
-              <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-            </span>
-            <Text type="supporting" color="secondary" style={styles.numeric}>
-              Splits {formatCents(check.amountCents)} across{' '}
-              {check.shares.length}{' '}
-              {check.shares.length === 1 ? 'person' : 'people'} ·{' '}
-              {traveler(draft.payerId).short} fronted it
-            </Text>
-          </HStack>
-        )}
-      </VStack>
-
-      <Divider />
-
-      <HStack gap={2} wrap="wrap">
-        <Button
-          label={isEditing ? 'Save changes' : 'Add expense'}
-          icon={<Icon icon={CheckCircle2Icon} size="sm" color="inherit" />}
-          isDisabled={check.error != null}
-          style={tapTargetStyle}
-          onClick={onSave}
-        />
-        {isEditing && draft.id != null && (
-          <Button
-            label="Delete"
-            variant="secondary"
-            icon={<Icon icon={Trash2Icon} size="sm" />}
-            style={tapTargetStyle}
-            onClick={() => onDelete(draft.id as string)}
-          />
-        )}
-      </HStack>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function TripExpenseSplitterTemplate() {
-  const toast = useToast();
-
-  // The register itself is state: the sheet edits it, deletes remove from
-  // it (with undo), and every balance below derives from it.
-  const [expenses, setExpenses] = useState<Expense[]>(INITIAL_EXPENSES);
-  const [nextId, setNextId] = useState(13);
-  const [payerFilter, setPayerFilter] = useState('all');
-  const [draft, setDraft] = useState<Draft>(blankDraft);
-  // Narrow viewports open the sheet as a single-pane takeover.
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
-  // Settle-up checklist. Paid rows keep adjusting balances even after a
-  // regenerate; dataVersion vs planVersion flags the checklist stale when
-  // expenses change underneath it.
-  const [plan, setPlan] = useState<RepaymentItem[] | null>(null);
-  const [planVersion, setPlanVersion] = useState(0);
-  const [dataVersion, setDataVersion] = useState(0);
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract (see file header): <=1080px undocks the sheet,
-  // <=860px undocks the expense rail, <=640px is the phone pass.
-  const isNarrow = useMediaQuery('(max-width: 1080px)');
-  const isStacked = useMediaQuery('(max-width: 860px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const tapTargetStyle = isPhone ? styles.buttonTapTarget : undefined;
-
-  const check = useMemo(() => checkDraft(draft), [draft]);
-
-  // ---- derived money math (all integer cents) ----
-
-  const tripTotalCents = expenses.reduce(
-    (sum, expense) => sum + expense.amountCents,
-    0,
-  );
-
-  const paidTransfers = useMemo(
-    () => (plan ?? []).filter(item => item.isPaid),
-    [plan],
-  );
-
-  // Per-person paid / share / net. Marked-paid repayments move money from
-  // debtor to creditor, so nets drain toward zero as the checklist clears.
-  const balances = useMemo(() => {
-    const paid: Record<string, number> = {};
-    const share: Record<string, number> = {};
-    const net: Record<string, number> = {};
-    for (const t of TRAVELERS) {
-      paid[t.id] = 0;
-      share[t.id] = 0;
-      net[t.id] = 0;
-    }
-    for (const expense of expenses) {
-      paid[expense.payerId] += expense.amountCents;
-      net[expense.payerId] += expense.amountCents;
-      for (const entry of computeShares(expense.amountCents, expense.split)) {
-        share[entry.travelerId] += entry.cents;
-        net[entry.travelerId] -= entry.cents;
+/** Slides each amount along its arrow until it is clear of the others. */
+function placeLabels(arrows: Array<{along: (t: number) => {x: number; y: number}}>) {
+  const placed: Array<{x: number; y: number}> = [];
+  for (const arrow of arrows) {
+    let best = arrow.along(0.5);
+    let bestRoom = -1;
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26]) {
+      const point = arrow.along(t);
+      const room = Math.min(60, ...placed.map(other => Math.hypot((point.x - other.x) * 0.62, (point.y - other.y) * 1.3)));
+      if (room > bestRoom + 0.5) {
+        best = point;
+        bestRoom = room;
       }
     }
-    for (const transfer of paidTransfers) {
-      net[transfer.fromId] += transfer.amountCents;
-      net[transfer.toId] -= transfer.amountCents;
-    }
-    return {paid, share, net};
-  }, [expenses, paidTransfers]);
+    placed.push(best);
+  }
+  return placed;
+}
 
-  // Arrows always derive from current nets, so they agree with the
-  // checklist row by row and clear as repayments are marked paid.
-  const outstanding = useMemo(
-    () => computeMinimalTransfers(balances.net),
-    [balances],
-  );
-
-  const unpaidCount = (plan ?? []).filter(item => !item.isPaid).length;
-  const isPlanStale =
-    plan !== null && unpaidCount > 0 && planVersion !== dataVersion;
-  const isAllSettled = outstanding.length === 0;
-
-  // ---- expense mutations (every one bumps dataVersion) ----
-
-  const bumpData = () => setDataVersion(version => version + 1);
-
-  const showUndoToast = (body: string, onUndo: () => void) => {
-    let dismiss: (() => void) | undefined;
-    dismiss = toast({
-      body,
-      endContent: (
-        <Button
-          label="Undo"
-          size="sm"
-          variant="secondary"
-          icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-          onClick={() => {
-            onUndo();
-            dismiss?.();
-          }}
-        />
-      ),
-    });
-  };
-
-  const openNew = () => {
-    setDraft(blankDraft());
-    setIsEditorOpen(true);
-  };
-
-  const openExpense = (id: string) => {
-    const expense = expenses.find(candidate => candidate.id === id);
-    if (expense != null) {
-      setDraft(draftFromExpense(expense));
-      setIsEditorOpen(true);
-    }
-  };
-
-  const patchDraft = (patch: Partial<Draft>) => {
-    setDraft(prev => ({...prev, ...patch}));
-  };
-
-  const saveDraft = () => {
-    if (check.error != null) {
-      return;
-    }
-    if (draft.id === null) {
-      const id = `e-${String(nextId).padStart(2, '0')}`;
-      const expense = expenseFromDraft(draft, id);
-      setExpenses(prev => [...prev, expense]);
-      setNextId(value => value + 1);
-      setDraft(blankDraft());
-      toast({body: `Added "${expense.description}" — balances updated`});
-      setAnnouncement(
-        `Added ${expense.description}, ${formatCents(expense.amountCents)}`,
-      );
-    } else {
-      const expense = expenseFromDraft(draft, draft.id);
-      setExpenses(prev =>
-        prev.map(candidate =>
-          candidate.id === expense.id ? expense : candidate,
-        ),
-      );
-      toast({body: `Saved "${expense.description}" — balances updated`});
-      setAnnouncement(`Saved ${expense.description}`);
-    }
-    bumpData();
-    setIsEditorOpen(false);
-  };
-
-  const deleteExpense = (id: string) => {
-    const index = expenses.findIndex(candidate => candidate.id === id);
-    if (index === -1) {
-      return;
-    }
-    const removed = expenses[index];
-    setExpenses(prev => prev.filter(candidate => candidate.id !== id));
-    if (draft.id === id) {
-      setDraft(blankDraft());
-      setIsEditorOpen(false);
-    }
-    bumpData();
-    setAnnouncement(`Deleted ${removed.description} — balances recomputed`);
-    showUndoToast(
-      `Deleted "${removed.description}" (${formatCents(removed.amountCents)})`,
-      () => {
-        setExpenses(prev => {
-          const next = [...prev];
-          next.splice(Math.min(index, next.length), 0, removed);
-          return next;
-        });
-        bumpData();
-        setAnnouncement(`Restored ${removed.description}`);
-      },
-    );
-  };
-
-  // ---- settle up ----
-
-  const generatePlan = () => {
-    const fresh = computeMinimalTransfers(balances.net).map(
-      (transfer, index) => ({
-        id: `t-${dataVersion}-${index}`,
-        ...transfer,
-        isPaid: false,
-      }),
-    );
-    // Paid rows survive a regenerate: their money already moved.
-    setPlan([...(plan ?? []).filter(item => item.isPaid), ...fresh]);
-    setPlanVersion(dataVersion);
-    setAnnouncement(
-      `Settle-up plan: ${fresh.length} repayment${fresh.length === 1 ? '' : 's'}`,
-    );
-  };
-
-  const setTransferPaid = (id: string, isPaid: boolean) => {
-    setPlan(prev =>
-      prev === null
-        ? prev
-        : prev.map(item => (item.id === id ? {...item, isPaid} : item)),
-    );
-    const item = (plan ?? []).find(candidate => candidate.id === id);
-    if (item != null) {
-      setAnnouncement(
-        `${traveler(item.fromId).short} → ${traveler(item.toId).short} ${formatCents(
-          item.amountCents,
-        )} marked ${isPaid ? 'paid' : 'unpaid'}`,
-      );
-    }
-  };
-
-  // ---- board widgets ----
-
-  const personCards = (
-    <Grid columns={{minWidth: 160, max: 4}} gap={3}>
-      {TRAVELERS.map(t => {
-        const net = balances.net[t.id];
+function DebtDrawing({debts, nets, hasAmounts, viewer}: {debts: Payment[]; nets: Weights; hasAmounts: boolean; viewer: PersonId}) {
+  const thickest = debts.reduce((most, debt) => Math.max(most, debt.cents), 0);
+  const arrows = debts.map(debt => ({debt, ...arrowOf(debt, thickest)}));
+  const labels = placeLabels(arrows);
+  const summary = debts.map(debt => `${nameOf(debt.from)} to ${nameOf(debt.to, false)} ${money(debt.cents)}`).join(', ');
+  return (
+    <svg viewBox="0 0 424 338" role="img" aria-label={debts.length === 0 ? 'Everyone is even' : summary} {...stylex.props(s.drawing)}>
+      {arrows.map(({debt, path, width, head, tip, angle}) => (
+        <g key={`${debt.from}-${debt.to}`} style={tone(debt.from)} {...stylex.props(s.arrow)}>
+          <path d={path} fill="none" stroke="var(--tone)" strokeWidth={width} strokeLinecap="round" />
+          {hasAmounts && (
+            <path d={path} fill="none" stroke="var(--on-tone)" strokeOpacity=".6" strokeWidth={Math.max(1.5, width * 0.3)} strokeDasharray="4 18" strokeLinecap="round" {...stylex.props(s.stream)} />
+          )}
+          <path
+            d={`M0 0L${-head} ${head * 0.62}Q${-head * 0.72} 0 ${-head} ${-head * 0.62}Z`}
+            transform={`translate(${tip.x} ${tip.y}) rotate(${angle})`}
+            fill="var(--tone)"
+            stroke="var(--tone)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </g>
+      ))}
+      {PEOPLE.map(person => {
+        const net = nets[person.id];
+        const isTop = person.y < 100;
         return (
-          <Card key={t.id}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Avatar name={t.name} size="md" />
-                <StackItem size="fill">
-                  <Text type="label" maxLines={1}>
-                    {t.short}
-                  </Text>
-                </StackItem>
-              </HStack>
-              <VStack gap={0}>
-                <Text type="supporting" color="secondary" style={styles.numeric}>
-                  Paid {formatCents(balances.paid[t.id])}
-                </Text>
-                <Text type="supporting" color="secondary" style={styles.numeric}>
-                  Share {formatCents(balances.share[t.id])}
-                </Text>
-              </VStack>
-              {net > 0 ? (
-                <Badge label={`Is owed ${formatCents(net)}`} variant="green" />
-              ) : net < 0 ? (
-                <Badge label={`Owes ${formatCents(-net)}`} variant="red" />
-              ) : (
-                <Badge label="Settled" variant="neutral" />
-              )}
-            </VStack>
-          </Card>
+          <g key={person.id} style={tone(person.id)} textAnchor="middle">
+            {person.id === viewer && <circle cx={person.x} cy={person.y} r={RADIUS + 4.5} fill="none" stroke="var(--tone)" strokeWidth="2" />}
+            <circle cx={person.x} cy={person.y} r={RADIUS} fill="var(--tone)" />
+            <text x={person.x} y={person.y + 5.5} {...stylex.props(s.nodeText)}>
+              {person.name[0]}
+            </text>
+            <text x={person.x} y={isTop ? person.y - 52 : person.y + 47} {...stylex.props(s.nodeName)}>
+              {nameOf(person.id)}
+            </text>
+            <text
+              x={person.x}
+              y={isTop ? person.y - 35 : person.y + 64}
+              fill={net === 0 ? 'var(--color-text-secondary)' : net > 0 ? 'var(--ts-plus)' : 'var(--ts-minus)'}
+              {...stylex.props(s.nodeNet)}>
+              {net === 0 ? 'even' : net > 0 ? `gets ${shortMoney(net)}` : `owes ${shortMoney(-net)}`}
+            </text>
+          </g>
         );
       })}
-    </Grid>
+      {hasAmounts &&
+        arrows.map(({debt}, index) => {
+          const label = labels[index];
+          const text = shortMoney(debt.cents);
+          const wide = text.length * 8.6 + 16;
+          return (
+            <g key={`${debt.from}-${debt.to}-amount`} transform={`translate(${label.x} ${label.y})`} style={tone(debt.from)}>
+              <rect x={-wide / 2} y={-13} width={wide} height={26} rx={13} fill="var(--color-background-surface)" stroke="var(--tone)" strokeWidth="1.5" />
+              <text textAnchor="middle" y={5} {...stylex.props(s.amountText)}>
+                {text}
+              </text>
+            </g>
+          );
+        })}
+    </svg>
   );
+}
 
-  const arrowsCard = (
-    <Card>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Heading level={3}>Who owes whom</Heading>
-          <Text type="supporting" color="secondary">
-            Minimal transfers over current balances
-          </Text>
-        </HStack>
-        {isAllSettled ? (
-          <EmptyState
-            isCompact
-            icon={<Icon icon={CheckCircle2Icon} size="lg" />}
-            title="Everyone is square"
-            description="No arrows — every balance on this trip is settled."
-          />
-        ) : (
-          <>
-            <BalanceDiagram transfers={outstanding} />
-            {/* Text restatement: the SVG is presentational only. */}
-            <VStack gap={1}>
-              {outstanding.map(t => (
-                <HStack key={`${t.fromId}-${t.toId}`} gap={2} vAlign="center">
-                  <Avatar name={traveler(t.fromId).name} size="sm" />
-                  <Text type="supporting">{traveler(t.fromId).short}</Text>
-                  <Icon icon={ArrowRightIcon} size="sm" />
-                  <Avatar name={traveler(t.toId).name} size="sm" />
-                  <StackItem size="fill">
-                    <Text type="supporting">{traveler(t.toId).short}</Text>
-                  </StackItem>
-                  <Text type="label" style={styles.numeric}>
-                    {formatCents(t.amountCents)}
-                  </Text>
-                </HStack>
-              ))}
-            </VStack>
-          </>
-        )}
-      </VStack>
-    </Card>
-  );
+// ============= PAGE =============
 
-  const settleCard = (
-    <Card>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={3}>Settle up</Heading>
-          </StackItem>
-          {plan !== null && (
-            <Text type="supporting" color="secondary" style={styles.numeric}>
-              {plan.filter(item => item.isPaid).length} of {plan.length} paid
-            </Text>
-          )}
-        </HStack>
+const CATEGORY_TONE: Record<CategoryId, PersonId> = {beds: 'devon', food: 'josh', travel: 'ines', mountain: 'maya'};
+const newExpense = (id: string): Expense => ({...bill(id, '', 0, YOU, 'food', 4), title: ''});
 
-        {plan === null ? (
-          isAllSettled ? (
-            <Text type="supporting" color="secondary">
-              Nothing to settle — add an expense and the repayment plan
-              appears here.
-            </Text>
-          ) : (
-            <VStack gap={2}>
-              <Text type="supporting" color="secondary">
-                Generate the smallest set of repayments that clears every
-                arrow above.
-              </Text>
-              <HStack gap={2}>
-                <Button
-                  label={`Settle up (${outstanding.length} transfer${
-                    outstanding.length === 1 ? '' : 's'
-                  })`}
-                  icon={<Icon icon={HandCoinsIcon} size="sm" color="inherit" />}
-                  style={tapTargetStyle}
-                  onClick={generatePlan}
-                />
-              </HStack>
-            </VStack>
-          )
-        ) : (
-          <VStack gap={3}>
-            <ProgressBar
-              label="Repayments completed"
-              isLabelHidden
-              value={plan.filter(item => item.isPaid).length}
-              max={Math.max(plan.length, 1)}
+export default function TripExpenseSplitter() {
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const isWide = useMediaQuery('(min-width: 1100px)');
+  const [expenses, setExpenses] = useState(EXPENSES);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [draft, setDraft] = useState<Expense | null>(null);
+  const [viewer, setViewer] = useState<PersonId>(YOU);
+  const [kind, setKind] = useState<CategoryId | null>(null);
+  const [view, setView] = useState('ledger');
+  const [shape, setShape] = useState('simple');
+  const [count, setCount] = useState(1);
+
+  const isNew = draft !== null && !expenses.some(expense => expense.id === draft.id);
+  const weightSum = draft ? IDS.reduce((sum, id) => sum + draft.weights[id], 0) : 0;
+  const gap = draft?.mode === 'exact' ? draft.cents - weightSum : 0;
+  const problem =
+    draft === null
+      ? null
+      : draft.cents <= 0
+        ? 'Add an amount'
+        : weightSum === 0
+          ? 'Pick at least one person'
+          : gap !== 0
+            ? `${money(Math.abs(gap), draft.currency)} ${gap > 0 ? 'left to assign' : 'too much assigned'}`
+            : draft.title.trim() === ''
+              ? 'Name this expense'
+              : null;
+  const isDraftCounted = draft !== null && draft.cents > 0 && weightSum > 0 && gap === 0;
+
+  /** The ledger as it would be if the open expense were saved right now. */
+  const live = useMemo(() => {
+    if (!draft || !isDraftCounted) return expenses;
+    return expenses.some(expense => expense.id === draft.id)
+      ? expenses.map(expense => (expense.id === draft.id ? draft : expense))
+      : [draft, ...expenses];
+  }, [draft, expenses, isDraftCounted]);
+  const nets = useMemo(() => netsOf(live, payments), [live, payments]);
+  const simple = useMemo(() => fewestPayments(nets), [nets]);
+  const direct = useMemo(() => directDebts(live, payments), [live, payments]);
+  const total = live.reduce((sum, expense) => sum + inDollars(expense), 0);
+  const viewerShare = live.reduce((sum, expense) => sum + sharesOf(expense)[viewer], 0);
+  const shown = expenses.filter(expense => kind === null || expense.category === kind);
+
+  const change = (part: Partial<Expense>) => setDraft(old => (old ? {...old, ...part} : old));
+  const weigh = (id: PersonId, value: number) =>
+    setDraft(old => (old ? {...old, weights: {...old.weights, [id]: Math.max(0, value)}} : old));
+  function setMode(mode: SplitMode) {
+    setDraft(old => {
+      if (!old || old.mode === mode) return old;
+      const isIn = (id: PersonId) => old.weights[id] > 0;
+      if (mode !== 'exact') {
+        return {...old, mode, weights: all(...(IDS.map(id => (isIn(id) ? 1 : 0)) as [number, number, number, number, number]))};
+      }
+      // Start exact amounts from the current split so they already add up.
+      const parts = sharesOf({...old, currency: 'USD'});
+      return {...old, mode, weights: parts};
+    });
+  }
+  function save() {
+    if (!draft || problem) return;
+    const saved = {...draft, title: draft.title.trim()};
+    setExpenses(list =>
+      list.some(expense => expense.id === saved.id)
+        ? list.map(expense => (expense.id === saved.id ? saved : expense))
+        : [saved, ...list],
+    );
+    setKind(null);
+    setDraft(null);
+  }
+  function addNew() {
+    setDraft(newExpense(`new-${count}`));
+    setCount(value => value + 1);
+    setView('ledger');
+  }
+
+  // ---- editor ----
+  function editor(item: Expense) {
+    const shares = sharesOf(item);
+    return (
+      <form
+        key={`edit-${item.id}`}
+        aria-label={isNew ? 'New expense' : `Edit ${item.title}`}
+        onSubmit={event => {
+          event.preventDefault();
+          save();
+        }}
+        {...stylex.props(s.editor)}>
+        <div {...stylex.props(s.editTop)}>
+          <div {...stylex.props(s.editTitle)}>
+            <TextInput
+              label="What was it for?"
+              placeholder="Coffee at the pass"
+              size="lg"
+              hasAutoFocus
+              value={item.title}
+              onChange={title => change({title})}
             />
-            {isPlanStale && (
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <span style={styles.staleIcon}>
-                  <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-                </span>
-                <StackItem size="fill">
-                  <Text type="supporting" color="secondary">
-                    Expenses changed since this plan was generated.
-                  </Text>
-                </StackItem>
-                <Button
-                  label="Regenerate"
-                  size="sm"
-                  variant="secondary"
-                  icon={<Icon icon={RefreshCwIcon} size="sm" />}
-                  style={tapTargetStyle}
-                  onClick={generatePlan}
-                />
-              </HStack>
-            )}
-            <VStack gap={0}>
-              {plan.map((item, index) => (
-                <VStack key={item.id} gap={0}>
-                  <HStack
-                    gap={2}
-                    vAlign="center"
-                    wrap={isPhone ? 'wrap' : 'nowrap'}
-                    style={{paddingBlock: 8}}>
-                    <StackItem size="fill">
-                      <HStack
-                        gap={2}
-                        vAlign="center"
-                        style={item.isPaid ? styles.paidRow : undefined}>
-                        <Avatar name={traveler(item.fromId).name} size="sm" />
-                        <Text type="body">{traveler(item.fromId).short}</Text>
-                        <Icon icon={ArrowRightIcon} size="sm" />
-                        <Avatar name={traveler(item.toId).name} size="sm" />
-                        <Text type="body">{traveler(item.toId).short}</Text>
-                        <Text type="label" style={styles.numeric}>
-                          {formatCents(item.amountCents)}
-                        </Text>
-                      </HStack>
-                    </StackItem>
-                    <CheckboxInput
-                      label={`Mark ${traveler(item.fromId).short} → ${
-                        traveler(item.toId).short
-                      } ${formatCents(item.amountCents)} paid`}
-                      isLabelHidden
-                      value={item.isPaid}
-                      onChange={checked => setTransferPaid(item.id, checked)}
-                    />
-                  </HStack>
-                  {index < plan.length - 1 && <Divider />}
-                </VStack>
+          </div>
+          <NumberInput
+            label="Amount"
+            size="lg"
+            min={0}
+            step={0.01}
+            placeholder="0.00"
+            value={item.cents === 0 ? null : item.cents / 100}
+            onChange={(value: number | null) => change({cents: Math.round((value ?? 0) * 100)})}
+            hasClear
+          />
+          <SegmentedControl
+            label="Currency"
+            size="lg"
+            layout="fill"
+            value={item.currency}
+            onChange={value => change({currency: value as Currency})}>
+            <SegmentedControlItem value="EUR" label="€" />
+            <SegmentedControlItem value="USD" label="$" />
+          </SegmentedControl>
+        </div>
+        <div {...stylex.props(s.editMid)}>
+          <div>
+            <span {...stylex.props(s.label)}>Who paid?</span>
+            <div role="radiogroup" aria-label="Who paid?" {...stylex.props(s.picks)}>
+              {IDS.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={item.payer === id}
+                  aria-label={nameOf(id)}
+                  onClick={() => change({payer: id})}
+                  style={tone(id)}
+                  {...stylex.props(s.faceButton, item.payer === id && s.faceOn)}>
+                  <Face id={id} />
+                </button>
               ))}
-            </VStack>
-            {isAllSettled && unpaidCount === 0 && (
-              <HStack gap={2} vAlign="center">
-                <span style={styles.settledIcon}>
-                  <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-                </span>
-                <Text type="supporting" style={styles.positiveText}>
-                  All repayments recorded — the balance board is clear.
-                </Text>
-              </HStack>
+            </div>
+          </div>
+          <div>
+            <span {...stylex.props(s.label)}>Kind</span>
+            <div role="radiogroup" aria-label="Kind" {...stylex.props(s.picks)}>
+              {CATEGORY_IDS.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={item.category === id}
+                  aria-label={CATEGORIES[id].name}
+                  onClick={() => change({category: id})}
+                  {...stylex.props(s.pick, item.category === id && s.pickOn)}>
+                  <Icon icon={CATEGORIES[id].icon} size="md" color="inherit" />
+                </button>
+              ))}
+            </div>
+          </div>
+          <Selector
+            label="Day"
+            size="lg"
+            options={DAYS.map((label, index) => ({value: String(index), label}))}
+            value={String(item.day)}
+            onChange={value => change({day: Number(value)})}
+          />
+        </div>
+        <div>
+          <div {...stylex.props(s.splitTop)}>
+            <span {...stylex.props(s.label)} style={{marginBlockEnd: 0}}>Split</span>
+            <SegmentedControl label="Split" size={isPhone ? 'lg' : 'md'} value={item.mode} onChange={value => setMode(value as SplitMode)}>
+              <SegmentedControlItem value="equal" label="Equally" />
+              <SegmentedControlItem value="shares" label="By shares" />
+              <SegmentedControlItem value="exact" label="Exact" />
+            </SegmentedControl>
+          </div>
+          {IDS.map(id => {
+            const weight = item.weights[id];
+            return (
+              <div key={id} {...stylex.props(s.who)}>
+                <Face id={id} />
+                <span {...stylex.props(weight === 0 && s.whoOut)}>{nameOf(id)}</span>
+                {item.mode === 'equal' && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={weight > 0}
+                    aria-label={`Include ${nameOf(id, false)}`}
+                    onClick={() => weigh(id, weight > 0 ? 0 : 1)}
+                    {...stylex.props(s.tick, weight > 0 && s.tickOn)}>
+                    {weight > 0 && <Icon icon={CheckIcon} size="sm" color="inherit" strokeWidth={3} />}
+                  </button>
+                )}
+                {item.mode === 'shares' && (
+                  <span {...stylex.props(s.stepper)}>
+                    <IconButton
+                      label={`Fewer shares for ${nameOf(id, false)}`}
+                      variant="ghost"
+                      size={isPhone ? 'lg' : 'sm'}
+                      isDisabled={weight === 0}
+                      icon={<Icon icon={MinusIcon} size="sm" />}
+                      onClick={() => weigh(id, weight - 1)}
+                    />
+                    <span {...stylex.props(s.stepNum)}>{weight}</span>
+                    <IconButton
+                      label={`More shares for ${nameOf(id, false)}`}
+                      variant="ghost"
+                      size={isPhone ? 'lg' : 'sm'}
+                      icon={<Icon icon={PlusIcon} size="sm" />}
+                      onClick={() => weigh(id, weight + 1)}
+                    />
+                  </span>
+                )}
+                {item.mode === 'exact' && (
+                  <NumberInput
+                    label={`${nameOf(id)} in ${item.currency === 'EUR' ? 'euros' : 'dollars'}`}
+                    isLabelHidden
+                    width={104}
+                    size={isPhone ? 'lg' : 'md'}
+                    min={0}
+                    step={0.01}
+                    value={weight / 100}
+                    onChange={(value: number) => weigh(id, Math.round(value * 100))}
+                  />
+                )}
+                <span {...stylex.props(s.whoMoney, weight === 0 && s.whoOut)}>{money(shares[id])}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div {...stylex.props(s.editFoot)}>
+          <span aria-live="polite" {...stylex.props(problem ? s.problem : s.sub)}>
+            {problem ?? (item.currency === 'EUR' ? `${money(inDollars(item))} at ${EURO_RATE}` : `Settles in ${simple.length} ${simple.length === 1 ? 'payment' : 'payments'}`)}
+          </span>
+          <span {...stylex.props(s.footActions)}>
+            {!isNew && (
+              <Button
+                label="Delete"
+                variant="ghost"
+                size="lg"
+                onClick={() => {
+                  setExpenses(list => list.filter(expense => expense.id !== item.id));
+                  setDraft(null);
+                }}
+              />
             )}
-          </VStack>
+            <Button label="Cancel" variant="ghost" size="lg" onClick={() => setDraft(null)} />
+            <Button label={isNew ? 'Add' : 'Save'} type="submit" variant="primary" size="lg" isDisabled={problem !== null} />
+          </span>
+        </div>
+      </form>
+    );
+  }
+
+  // ---- ledger ----
+  function expenseRow(expense: Expense) {
+    if (draft?.id === expense.id) return editor(draft);
+    const share = sharesOf(expense)[viewer];
+    const isPayer = expense.payer === viewer;
+    const effect = isPayer ? inDollars(expense) - share : -share;
+    const word = effect > 0 ? (viewer === YOU ? 'you lent' : 'lent') : effect < 0 ? (viewer === YOU ? 'you owe' : 'owes') : 'not included';
+    return (
+      <button key={expense.id} type="button" onClick={() => setDraft(expense)} {...stylex.props(s.row)}>
+        <span style={tone(CATEGORY_TONE[expense.category])} {...stylex.props(s.tile)}>
+          <Icon icon={CATEGORIES[expense.category].icon} size="md" color="inherit" />
+        </span>
+        <span>
+          <span {...stylex.props(s.rowTitle)}>{expense.title}</span>
+          <span {...stylex.props(s.sub, s.num)}>
+            {nameOf(expense.payer)} paid {money(expense.cents, expense.currency)}
+          </span>
+        </span>
+        <span {...stylex.props(s.rowEnd)}>
+          {effect !== 0 && <span {...stylex.props(s.rowMoney, effect > 0 ? s.plus : s.minus)}>{money(Math.abs(effect))}</span>}
+          <span {...stylex.props(s.sub)}>{word}</span>
+        </span>
+      </button>
+    );
+  }
+
+  const ledger = (
+    <div {...stylex.props(s.main)}>
+      <div {...stylex.props(s.inner)}>
+        <div {...stylex.props(s.summary)}>
+          <div>
+            <span {...stylex.props(s.total)}>
+              {money(total)}
+              <span {...stylex.props(s.totalWord)}> spent</span>
+            </span>
+            <span aria-live="polite" {...stylex.props(s.sub, s.num)}>
+              {viewer === YOU ? 'Your' : `${personOf(viewer).name}’s`} share is {money(viewerShare)}
+            </span>
+          </div>
+          <div role="radiogroup" aria-label="Read the ledger as" {...stylex.props(s.faces)}>
+            {IDS.map(id => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={viewer === id}
+                aria-label={nameOf(id)}
+                title={nameOf(id)}
+                onClick={() => setViewer(id)}
+                style={tone(id)}
+                {...stylex.props(s.faceButton, viewer === id && s.faceOn)}>
+                <Face id={id} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div role="group" aria-label="Show one kind" {...stylex.props(s.kinds)}>
+          {CATEGORY_IDS.map(id => {
+            const spent = live.filter(expense => expense.category === id).reduce((sum, expense) => sum + inDollars(expense), 0);
+            return (
+              <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(kind === id ? null : id)} {...stylex.props(s.kind, kind === id && s.kindOn)}>
+                <Icon icon={CATEGORIES[id].icon} size="md" color="inherit" />
+                <span>
+                  <span {...stylex.props(s.kindMoney)}>{money(spent)}</span>
+                  {CATEGORIES[id].name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {isNew && draft && <div style={{marginBlockStart: 18}}>{editor(draft)}</div>}
+        {payments.length > 0 && kind === null && (
+          <section>
+            <h2 {...stylex.props(s.dayName)}>Paid back</h2>
+            {payments.map((payment, index) => (
+              <div key={`${payment.from}-${payment.to}-${index}`} {...stylex.props(s.row, s.rowStill)}>
+                <span {...stylex.props(s.tile)} style={tone('maya')}>
+                  <Icon icon={CheckIcon} size="md" color="inherit" />
+                </span>
+                <span>
+                  <span {...stylex.props(s.rowTitle)}>
+                    {nameOf(payment.from)} paid {nameOf(payment.to, false)}
+                  </span>
+                  <span {...stylex.props(s.sub, s.num)}>{money(payment.cents)}</span>
+                </span>
+                <Button label="Undo" variant="ghost" size="sm" onClick={() => setPayments(list => list.filter((_, place) => place !== index))} />
+              </div>
+            ))}
+          </section>
         )}
-      </VStack>
-    </Card>
+        {[4, 3, 2, 1, 0].map(day => {
+          const rows = shown.filter(expense => expense.day === day);
+          if (rows.length === 0) return null;
+          return (
+            <section key={day}>
+              <h2 {...stylex.props(s.dayName)}>{DAYS[day]}</h2>
+              {rows.map(expenseRow)}
+            </section>
+          );
+        })}
+        {shown.length === 0 && (
+          <div style={{paddingBlock: 32}}>
+            <EmptyState
+              title={kind ? `Nothing spent on ${CATEGORIES[kind].name.toLowerCase()}` : 'No expenses yet'}
+              description="Add the first one and the split appears beside it."
+              actions={<Button label="Add expense" variant="secondary" onClick={addNew} />}
+            />
+          </div>
+        )}
+      </div>
+    </div>
   );
 
-  const expenseList = (
-    <ExpenseList
-      expenses={expenses}
-      selectedId={draft.id}
-      payerFilter={payerFilter}
-      isPhone={isPhone}
-      onPayerFilter={setPayerFilter}
-      onSelect={openExpense}
-      onDelete={deleteExpense}
-    />
-  );
-
-  const editor = (
-    <EditorSheet
-      draft={draft}
-      check={check}
-      isPhone={isPhone}
-      showBack={isNarrow}
-      onPatch={patchDraft}
-      onSave={saveDraft}
-      onDelete={deleteExpense}
-      onBack={() => setIsEditorOpen(false)}
-    />
-  );
-
-  const board = (
-    <div style={styles.board}>
-      <VStack gap={5}>
-        {personCards}
-        {arrowsCard}
-        {settleCard}
-        {/* <=860px single-pane fallback: the expense rail joins the board
-            column as a Card with the same rows and payer filter. */}
-        {isStacked && (
-          <Card>
-            <VStack gap={3}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Heading level={3}>Expenses</Heading>
-                </StackItem>
+  // ---- settle up ----
+  const isSimple = shape === 'simple';
+  const settle = (
+    <div {...stylex.props(s.settle)}>
+      <div aria-live="polite" {...stylex.props(s.settleTop)}>
+        <h2 {...stylex.props(s.settleTitle)}>
+          {simple.length === 0
+            ? 'Everyone is even'
+            : `${simple.length === 1 ? 'One payment settles' : `${['', '', 'Two', 'Three', 'Four'][simple.length]} payments settle`} the trip`}
+        </h2>
+        <span {...stylex.props(s.sub)}>
+          {isDraftCounted
+            ? 'Counting the expense you have open'
+            : simple.length === 0
+              ? 'Nobody owes anything.'
+              : direct.length > simple.length
+                ? `Instead of ${direct.length} separate debts`
+                : 'That is already the fewest possible'}
+        </span>
+      </div>
+      <SegmentedControl label="Debts" layout="fill" size={isPhone ? 'lg' : 'md'} value={shape} onChange={setShape}>
+        <SegmentedControlItem value="simple" label="Fewest payments" />
+        <SegmentedControlItem value="spent" label="As spent" />
+      </SegmentedControl>
+      <DebtDrawing debts={isSimple ? simple : direct} nets={nets} hasAmounts={isSimple} viewer={viewer} />
+      {(isSimple ? simple : direct).length > 0 && (
+        <div {...stylex.props(s.pays)}>
+          {(isSimple ? simple : direct).map(debt => (
+            <div key={`${debt.from}-${debt.to}`} {...stylex.props(s.pay)}>
+              <span {...stylex.props(s.pair)}>
+                <Face id={debt.from} />
+                <Face id={debt.to} isLapped />
+              </span>
+              <span>
+                <span {...stylex.props(s.rowTitle, s.num)}>{money(debt.cents)}</span>
+                <span {...stylex.props(s.sub)}>
+                  {nameOf(debt.from)} {debt.from === YOU ? (isSimple ? 'pay' : 'owe') : isSimple ? 'pays' : 'owes'} {nameOf(debt.to, false)}
+                </span>
+              </span>
+              {isSimple && (
                 <Button
-                  label="New"
-                  size="sm"
+                  label="Mark paid"
                   variant="secondary"
-                  icon={<Icon icon={PlusIcon} size="sm" />}
-                  style={tapTargetStyle}
-                  onClick={openNew}
+                  size={isPhone ? 'lg' : 'md'}
+                  isDisabled={isDraftCounted}
+                  tooltip={isDraftCounted ? 'Save the open expense first' : undefined}
+                  onClick={() => setPayments(list => [...list, debt])}
                 />
-              </HStack>
-              {expenseList}
-            </VStack>
-          </Card>
-        )}
-      </VStack>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <div style={styles.brandChip}>
-                  <Icon icon={HandCoinsIcon} size="sm" color="inherit" />
-                </div>
-                <Heading level={1}>Trip Splitter</Heading>
-                {!isPhone && (
-                  <Text type="supporting" color="secondary">
-                    Lisbon · Jun 11–15 · {TRAVELERS.length} travelers
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Text type="label" style={styles.numeric}>
-              {formatCents(tripTotalCents)} total
-            </Text>
-            <Button
-              label="New expense"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              style={tapTargetStyle}
-              onClick={openNew}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isStacked ? undefined : (
-          <LayoutPanel width={300} hasDivider label="Shared expenses">
-            <VStack gap={3}>
-              <Heading level={3}>Expenses</Heading>
-              {expenseList}
-            </VStack>
-          </LayoutPanel>
-        )
-      }
-      end={
-        isNarrow ? undefined : (
-          <LayoutPanel width={360} hasDivider label="Expense editor">
-            {editor}
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={isPhone ? 4 : 6}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          {/* <=1080px: the sheet takes over the content region while open;
-              its back arrow returns to the board. */}
-          {isNarrow && isEditorOpen ? editor : board}
-        </LayoutContent>
-      }
-    />
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>Dolomites, hut to hut</Heading>
+                <span {...stylex.props(s.sub)}>September 3 to 7, five friends</span>
+              </div>
+              <Button
+                label={isPhone ? 'Add' : 'Add expense'}
+                variant="primary"
+                size="lg"
+                isDisabled={isNew}
+                icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
+                onClick={addNew}
+              />
+            </div>
+            {!isWide && (
+              <div style={{marginBlockStart: 12}}>
+                <SegmentedControl label="View" layout="fill" size="lg" value={view} onChange={setView}>
+                  <SegmentedControlItem value="ledger" label="Expenses" />
+                  <SegmentedControlItem value="settle" label={simple.length > 0 ? `Settle up (${simple.length})` : 'Settle up'} />
+                </SegmentedControl>
+              </div>
+            )}
+          </LayoutHeader>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width={464} padding={0} isScrollable={false} role="complementary" label="Settle up">
+              {settle}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Expenses" isScrollable={false}>
+            {!isWide && view === 'settle' ? settle : ledger}
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }
