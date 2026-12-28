@@ -3,2213 +3,673 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Fieldstone Market 'Weeknight
- *   Run' list: exactly 12 items across 5 aisles (Aisle 2 Produce 3 · 4
- *   Bakery 2 · 7 Pantry 3 · 9 Dairy 2 · 11 Frozen 2 → 3+2+3+2+2 = 12),
- *   status ledger 3 done + 1 skipped + 8 todo = 12, units 27 = 11 done
- *   (4+1+6) + 1 skipped + 15 todo; ETA law ETA_SECONDS = todo×20 +
- *   remainingAisles×40 → 8×20 + 4×40 = 320 → ceil(320/60) = 6 → 'est. 6
- *   min left'. Three stores, four deals + three chips, four account rows.
- *   No Date.now(), no Math.random(), no network media — the map is pure
- *   SVG, no real cartography.
- * @output Fieldstone Market — Aisle Finder: a 390px MOBILE in-store
- *   shopping companion. NavBar (28px F-monogram storefront mark ·
- *   routeChip with a 12-segment ProgressRingChip + 'Next: Aisle 4' ·
- *   44×44 RefreshCw) over a STICKY stylized AisleStripMap (five rounded
- *   strips for aisles 2/4/7/9/11, one brand pin per todo item, a dotted
- *   marching-ants pick-path polyline that serpentines entrance→aisles),
- *   a 32px routeFooter ('4 stops · 8 items · est. 6 min left'), then the
- *   PickPathRail: walk-order aisle listCards of 60px check rows, a dashed
- *   SKIPPED end-of-trip group, and collapsed 44px PICKED rows. Signature
- *   move: checking a row collapses its map pin, re-routes the polyline
- *   (parity flip = the path visibly enters the next aisle 'the other
- *   way'), advances the routeChip, fills one ring segment, decrements the
- *   List tab badge, and re-derives the ETA footer — all from ONE items
- *   array in one render, announced by the single Undo toast.
- * @position Page template; emitted by `astryx template mobile-store-aisle-finder`
+ * Fieldstone Market: a shopping list walked in the right order.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the
- *   390px stage IS the phone viewport (no simulated OS chrome — the
- *   navBar at y=0 is the first pixel). All overlays (scrim, sheet, action
- *   sheet) are position:'absolute' INSIDE shell; position:fixed is
- *   banned. While the item sheet or action sheet is open, shell locks to
- *   {height:'100dvh', overflow:'hidden'} and restores on close; the
- *   toastDock is sticky-in-flow (bottom 76, above the 64px tabBar + 12)
- *   and switches to shell-absolute ONLY during that scroll lock, per the
- *   foundations amendment.
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 72 past the 44px check zone); the
- *   sticky mapDock is the only full-width block above the list; no
- *   desktop Layout frames, no side asides, no inner vertical scroller
- *   outside the open sheet.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT (Fieldstone green): #15803D on the light card #FFFFFF ≈
- *   5.0:1; #4ADE80 on the dark body ≈ 9.3:1 — both clear 4.5:1 for
- *   brand-tinted text. Text/glyphs over a brand fill use BRAND_FILL_TEXT
- *   (#FFFFFF on #15803D ≈ 5.0:1; #052E16 on #4ADE80 ≈ 8.5:1). Per the
- *   ≥3:1 interactive-boundary amendment, the unchecked check-circle
- *   border and the map strip strokes are explicit light-dark() pairs
- *   (math at each declaration), NOT the passive hairline token.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px
- *   card gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky top
- *   z20 (paddingInline 8, grid '1fr auto 1fr', blur surface + always-on
- *   hairline — this template does not wire scroll-under; noted); mapDock
- *   sticky top 52 z15 (SVG viewBox '0 0 358 268' at marginInline 16 +
- *   32px routeFooter); rows 60px two-line (44×44 check hit, 16px/500
- *   primary + 13px/400 meta, trailing 44×44 ellipsis with ≥8px
- *   clearance) / 44px collapsed done rows; sectionHeader 13px/600
- *   uppercase 0.06em at 32px (16 gutter + 16 card pad), 20px top / 8px
- *   bottom; tabBar exactly 64px (4 tabs, 24px icon over 11px/500 label,
- *   16px badge pill); toastDock sticky bottom 76 z30; sheet detents 55%
- *   medium / calc(100% − 56px) large, 24px grabber zone with 36×5 pill,
- *   52px sheet header, 48px sticky-footer button. TYPE (Figtree via
- *   --font-family-body): 17/600 nav+sheet titles · 16/400–500 row
- *   primary · 13/400 meta · 11/500 tab labels + map aisle numbers;
- *   nothing under 11px; tabular-nums on every counter. Touch: every
- *   target ≥44×44 or merged full-row; every gesture has a button path —
- *   there is NO swipe on rows, the visible 44×44 ellipsis IS the row's
- *   action path.
- *
- * Responsive contract:
- * - Fluid 320–430px, zero horizontal overflow (overflowX:'clip' is
- *   backstop only). NO width:390 literals — shell and mapDock are width
- *   '100%'; the map scales via viewBox + aspectRatio '358/268' (288px
- *   wide at a 320 stage; its 11px aisle numerals scale slightly smaller
- *   visually but stay aria-hidden duplicates of the sectionHeaders).
- *   routeChip max-width 200px ellipsizes; row text ellipsizes one line;
- *   the trailing ellipsis button never wraps (flex none).
- * - Desktop stage (~1045px): measured via useElementWidth on the wrap
- *   (container width, not viewport) — at ≥720px the shell becomes a
- *   centered phone column (maxWidth 430, marginInline auto, borderInline
- *   hairline). No adaptive relayout; the sticky map anatomy is
- *   deliberately phone geometry.
+ * Frame: header, floor plan with the walk drawn on it, the list, and a dock with
+ *   the next item. Sheets show the shelf an item is on and swaps when it is out.
+ * Responsive contract: the plan scales with the column and only the list scrolls.
+ *   From 480px up the column stays 430px wide and centered.
+ * Container policy: the plan and product pictures are illustrations; the list is
+ *   flat rows on Astryx surface tokens.
+ * Fixture policy: twelve items with fixed places, prices and stock. The walk, its
+ *   length and the minutes left are computed from whatever is still unticked.
  */
 
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject} from 'react';
+import {useEffect, useState} from 'react';
+import type {CSSProperties, ReactNode} from 'react';
 
-import {
-  CheckCircle2Icon,
-  CheckIcon,
-  ChevronRightIcon,
-  ListChecksIcon,
-  MapPinIcon,
-  MoreHorizontalIcon,
-  RefreshCwIcon,
-  TagIcon,
-  UserIcon,
-  XIcon,
-} from 'lucide-react';
+import * as stylex from '@stylexjs/stylex';
+import {CheckIcon, RepeatIcon} from 'lucide-react';
 
+import {Badge} from '@astryxdesign/core/Badge';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+
+const THEME = {
+  '--color-accent': 'light-dark(#17653A, #7BD69B)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06240F)',
+  '--floor': 'light-dark(#EDF1E4, #1A211B)',
+  '--wall': 'light-dark(#AEBBA3, #3F4C41)',
+  '--shelf': 'light-dark(#CDD8C1, #324035)',
+  '--shelf-top': 'light-dark(#DFE7D5, #40513F)',
+  '--sign': 'light-dark(#43553F, #C2D2BD)',
+  '--walk': 'light-dark(#17653A, #7BD69B)',
+  '--walk-soft': 'light-dark(#8CC3A0, #3F7553)',
+  '--tile': 'light-dark(#EDF1E4, #2B352C)',
+} as CSSProperties;
+
+const focus = {
+  outlineWidth: {default: 0, ':focus-visible': '2px'},
+  outlineStyle: 'solid',
+  outlineColor: 'var(--color-accent)',
+  outlineOffset: '2px',
+} as const;
+const rise = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(12px)'},
+  to: {opacity: 1, transform: 'none'},
+});
 
 // ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
+// FIXTURES
 // ---------------------------------------------------------------------------
 
-// THE quarantined brand literal (Fieldstone green). #15803D on the light
-// card #FFFFFF ≈ 5.0:1 (passes 4.5:1); #4ADE80 on the dark body ≈ 9.3:1.
-const BRAND_ACCENT = 'light-dark(#15803D, #4ADE80)';
-// Glyphs/text over a BRAND_ACCENT fill. Light: #FFFFFF on #15803D ≈ 5.0:1.
-// Dark: white on #4ADE80 fails (~1.7:1), so the dark side flips to a
-// near-black green — #052E16 on #4ADE80 ≈ 8.5:1.
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #052E16)';
-// 12% brand wash for the active tab press/selected tints.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// Map strip fill — a meaningful rest fill (the aisle shelves), NOT a
-// passive separator, so it carries its own explicit stroke pair below.
-const STRIP_FILL = 'light-dark(#F1F5F1, #1F2A22)';
-// Strip stroke — ≥3:1 vs the ACTUAL surface (the body background the map
-// sits on): #64766B on #FFFFFF ≈ 4.8:1; #7E9683 on the dark body ≈ 5.3:1.
-const STRIP_STROKE = 'light-dark(#64766B, #7E9683)';
-// Unchecked check-circle boundary — an INTERACTIVE control boundary per
-// the amendment, so not var(--color-border): #6F7B72 on the white card ≈
-// 4.4:1; #8B9990 on the dark card ≈ 5.0:1 — both ≥3:1.
-const CHECK_BORDER = 'light-dark(#6F7B72, #8B9990)';
-// Sheet/action-sheet scrim per the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-// Blur chrome surface shared by navBar / tabBar.
-const CHROME_SURFACE = 'color-mix(in srgb, var(--color-background-body) 86%, transparent)';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, visually-hidden h1,
-// pin tick / path fade / sheet slide keyframes, marching ants, skeleton
-// shimmer. Every animation is transform/opacity (plus the SVG
-// stroke-dashoffset ants) and is REMOVED under prefers-reduced-motion —
-// static dots still encode the route, static muted blocks still encode
-// loading.
-// ---------------------------------------------------------------------------
-
-const FSM_CSS = `
-.fsm-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.fsm-btn:disabled { cursor: default; }
-.fsm-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.fsm-fade { transition: opacity 200ms ease; }
-@keyframes fsm-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.fsm-sheet-in { animation: fsm-sheet-in 200ms ease; }
-@keyframes fsm-tick {
-  from { transform: scale(1); opacity: 1; }
-  to { transform: scale(0); opacity: 0; }
-}
-.fsm-tick { animation: fsm-tick 200ms ease forwards; }
-@keyframes fsm-path-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.fsm-path-in { animation: fsm-path-in 200ms ease; }
-@keyframes fsm-ants {
-  to { stroke-dashoffset: -16; }
-}
-.fsm-ants { animation: fsm-ants 1.2s linear infinite; }
-@keyframes fsm-shimmer {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); }
-}
-.fsm-shimmer { animation: fsm-shimmer 1.6s linear infinite; }
-.fsm-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .fsm-fade { transition: none; }
-  .fsm-sheet-in, .fsm-tick, .fsm-path-in { animation: none; }
-  .fsm-ants { animation: none; }
-  .fsm-shimmer { animation: none; display: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES — kit vocabulary names are binding: shell, navBar, tabBar,
-// tabItem, sheetScrim, sheet, listCard, row, rowDivider, sectionHeader.
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while sheet/action sheet is open.
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  // Desktop stage ≥720px container width: centered phone column.
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; paddingInline 8; always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  brandSlot: {width: 44, height: 44, display: 'grid', placeItems: 'center'},
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-  },
-  // routeChip — 36px pill; role='status' but NOT live (toastDock is the
-  // single announcer); max-width 200 ellipsizes at 320.
-  routeChip: {
-    height: 36,
-    maxWidth: 200,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 12,
-    borderRadius: 999,
-    background: 'var(--color-background-muted)',
-  },
-  routeChipLabel: {
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // MAP DOCK — sticky under the navBar (top 52) z15; the list scrolls
-  // under it via the demo's outer page scroller (NO inner scroller).
-  mapDock: {
-    position: 'sticky',
-    top: 52,
-    zIndex: 15,
-    background: 'var(--color-background-body)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  mapSvg: {
-    width: 'calc(100% - 32px)',
-    marginInline: 16,
-    aspectRatio: '358 / 268',
-    display: 'block',
-  },
-  routeFooter: {
-    height: 32,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  updatedCaption: {
-    paddingInline: 16,
-    paddingBottom: 6,
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-  },
-  footerSkeletonBar: {
-    width: 96,
-    height: 12,
-    borderRadius: 6,
-    background: 'var(--color-background-muted)',
-  },
-  // LIST — inset-grouped cards, sectionHeaders at 32px.
-  sectionHeader: {
-    margin: '20px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  listCardDashed: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: `1px dashed ${CHECK_BORDER}`,
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  // ROW — 60px two-line; three sibling targets: 44×44 check hit, flex-1
-  // middle button (opens the shelf sheet), 44×44 ellipsis. ≥8px clearance
-  // between hits comes from the middle button's own width.
-  row: {
-    display: 'flex',
-    alignItems: 'center',
-    height: 60,
-    paddingInline: 8,
-  },
-  checkHit: {
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-  },
-  checkCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    border: `2px solid ${CHECK_BORDER}`,
-    display: 'grid',
-    placeItems: 'center',
-    background: 'transparent',
-    color: 'transparent',
-  },
-  checkCircleDone: {
-    border: `2px solid ${BRAND_ACCENT}`,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-  },
-  checkCircleSkipped: {
-    border: `2px dashed ${CHECK_BORDER}`,
-  },
-  rowMain: {
-    flex: 1,
-    minWidth: 0,
-    height: 60,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    paddingInline: 8,
-    borderRadius: 12,
-  },
-  rowName: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowNameDone: {textDecoration: 'line-through', opacity: 0.6},
-  rowMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  ellipsisBtn: {
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // rowDivider — inset 72 (44px check zone + 16 pad + 12 gap), none last.
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 72},
-  // Collapsed PICKED row — 44px.
-  doneRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  doneRowIcon: {color: BRAND_ACCENT, display: 'inline-flex', flexShrink: 0},
-  addBackBtn: {
-    height: 36,
-    paddingInline: 12,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    whiteSpace: 'nowrap',
-  },
-  // SKELETON — same 60px geometry as live rows (zero layout shift).
-  skeletonRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    height: 60,
-    paddingInline: 16,
-  },
-  skeletonCircle: {
-    width: 28,
-    height: 28,
-    flexShrink: 0,
-    borderRadius: 999,
-    background: 'var(--color-background-muted)',
-  },
-  skeletonLines: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6},
-  skeletonBar: {height: 12, borderRadius: 6, background: 'var(--color-background-muted)'},
-  skeletonShimmerHost: {position: 'relative', overflow: 'hidden'},
-  skeletonShimmer: {
-    position: 'absolute',
-    inset: 0,
-    background:
-      'linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-background-card) 55%, transparent), transparent)',
-    pointerEvents: 'none',
-  },
-  // EMPTY STATE (trip complete).
-  emptyState: {
-    maxWidth: 280,
-    marginInline: 'auto',
-    paddingBlock: 48,
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  emptyCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 999,
-    background: 'var(--color-background-muted)',
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    marginBottom: 16,
-  },
-  emptyTitle: {fontSize: 17, fontWeight: 600, margin: 0},
-  emptyBody: {fontSize: 13, color: 'var(--color-text-secondary)', margin: '4px 0 16px'},
-  secondaryBtn: {
-    height: 36,
-    paddingInline: 14,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-  },
-  // TAB BAR — exactly 64px, 4 tabs flex:1.
-  tabBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    display: 'flex',
-    height: 64,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabItemActive: {color: BRAND_ACCENT},
-  tabIconWrap: {position: 'relative', display: 'inline-flex'},
-  tabLabel: {fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap'},
-  tabLabelActive: {fontWeight: 600},
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -8,
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 999,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // TOAST DOCK — sticky-in-flow (height 0 anchor) 76px above the viewport
-  // bottom, per the amendment; absolute variant only under scroll lock.
-  toastAnchor: {
-    position: 'sticky',
-    bottom: 76,
-    zIndex: 30,
-    height: 0,
-    marginInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-  },
-  toastAnchorLocked: {
-    position: 'absolute',
-    insetInline: 16,
-    bottom: 76,
-    zIndex: 30,
-    height: 0,
-    display: 'flex',
-    justifyContent: 'center',
-  },
-  toast: {
-    position: 'absolute',
-    bottom: 0,
-    width: '100%',
-    minHeight: 48,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastMsg: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 13,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  toastRule: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  undoBtn: {
-    height: 48,
-    minWidth: 44,
-    paddingInline: 14,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  // SHEET — scrim z40, sheet z41, absolute inside shell.
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  sheetMedium: {height: '55%'},
-  sheetLarge: {height: 'calc(100% - 56px)'},
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    textAlign: 'center',
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  sheetBody: {flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px'},
-  sheetFooter: {
-    flexShrink: 0,
-    padding: 16,
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-  },
-  markPickedBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  shelfCaption: {
-    marginTop: 12,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'center',
-  },
-  bayStrip: {
-    marginTop: 12,
-    display: 'flex',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  baySquare: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    border: `1px solid ${STRIP_STROKE}`,
-    background: STRIP_FILL,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 11,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-  },
-  baySquareActive: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-  },
-  // ACTION SHEET — two cards, insetInline 16 bottom 16.
-  actionSheetWrap: {
-    position: 'absolute',
-    insetInline: 16,
-    bottom: 16,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  actionCard: {
-    background: 'var(--color-background-card)',
-    borderRadius: 16,
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-    overflow: 'hidden',
-  },
-  actionHeader: {
-    padding: '14px 16px',
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    borderBottom: '1px solid var(--color-border)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  actionRow: {
-    width: '100%',
-    height: 56,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 17,
-    fontWeight: 500,
-    color: 'var(--color-text-primary)',
-  },
-  actionRowDestructive: {color: 'var(--color-error)'},
-  actionRowRule: {height: 1, background: 'var(--color-border)'},
-  cancelRow: {
-    width: '100%',
-    height: 56,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 17,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-  },
-  // STORES / DEALS / ACCOUNT tabs.
-  storeRow: {
-    width: '100%',
-    height: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  storeText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  chipRow: {display: 'flex', gap: 8, paddingInline: 16, marginTop: 20, flexWrap: 'wrap'},
-  chip: {
-    height: 32,
-    paddingInline: 12,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-primary)',
-  },
-  chipOn: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  dealRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    height: 72,
-    paddingInline: 16,
-  },
-  dealThumb: {
-    width: 48,
-    height: 48,
-    flexShrink: 0,
-    borderRadius: 12,
-    display: 'grid',
-    placeItems: 'center',
-    color: BRAND_FILL_TEXT,
-    fontSize: 13,
-    fontWeight: 700,
-  },
-  utilityRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    fontSize: 16,
-  },
-  utilityLabel: {
-    flex: 1,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  chevron: {color: 'var(--color-text-secondary)', display: 'inline-flex', flexShrink: 0},
-  // 51×31 switch on a full-row role='switch' button.
-  switchTrack: {
-    width: 51,
-    height: 31,
-    borderRadius: 999,
-    flexShrink: 0,
-    position: 'relative',
-    // OFF track pair per the inputControls contract.
-    background: 'light-dark(rgba(21, 17, 12, 0.14), rgba(255, 255, 255, 0.22))',
-  },
-  switchTrackOn: {background: BRAND_ACCENT},
-  switchThumb: {
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    width: 27,
-    height: 27,
-    borderRadius: 999,
-    background: '#FFFFFF',
-    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
-    transition: 'transform 200ms ease',
-  },
-  bottomSpacer: {height: 24},
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — identity consts, exactly 12 dual-field items, every aggregate
-// cross-checked. ARITHMETIC (assert): 3+2+3+2+2 = 12 items; 3 done + 1
-// skipped + 8 todo = 12; units 27 = 11 done (4+1+6) + 1 skipped + 15 todo
-// (1+6+2+1+2+1+1+1); ring = 3 solid + 1 dashed + 8 empty of 12; tab badge
-// = 8; remaining aisles = 4 (4/7/9/11); ETA_SECONDS = todo×20 + aisles×40
-// = 8×20 + 4×40 = 160+160 = 320 → ceil(320/60) = 6 → 'est. 6 min left';
-// footer '4 stops · 8 items · est. 6 min left'. After checking b1: 7 todo,
-// 4 aisles → ceil(300/60) = 5 min; after b2 too: 6 todo, 3 aisles →
-// ceil(240/60) = 4 min, chip 'Next: Aisle 7', badge 6, ring 5 solid.
-// ---------------------------------------------------------------------------
-
-const STORE = 'Fieldstone Market · Cedar Falls';
-const LIST_NAME = 'Weeknight Run';
-const UPDATED = 'Updated just now';
-
-type ItemStatus = 'todo' | 'done' | 'skipped' | 'removed';
-
-interface Aisle {
-  num: number;
-  dept: string;
-  x: number; // strip x in the 358-wide viewBox
-  cx: number; // strip center = x + 23
-}
-
-// Strip geometry cross-check: 5×46 strips (230) + 4×32 gaps (128) = 358 ✓.
-const AISLES: Aisle[] = [
-  {num: 2, dept: 'Produce', x: 0, cx: 23},
-  {num: 4, dept: 'Bakery', x: 78, cx: 101},
-  {num: 7, dept: 'Pantry', x: 156, cx: 179},
-  {num: 9, dept: 'Dairy', x: 234, cx: 257},
-  {num: 11, dept: 'Frozen', x: 312, cx: 335},
-];
-const AISLE_BY_NUM = Object.fromEntries(AISLES.map(aisle => [aisle.num, aisle]));
-
-interface GroceryItem {
+type Zone = 'Produce' | 'Aisle 2' | 'Aisle 3' | 'Dairy' | 'Bakery' | 'Frozen';
+interface Item {
   id: string;
   name: string;
-  qty: number;
-  aisle: number;
-  bay: number;
-  shelf: number; // 1 = bottom of the 4-shelf bay
-  slot: number; // fixed 0-based walk-order position within the aisle
-  status: ItemStatus;
-  metaLabel: string; // pre-derived 'Bay 3 · Shelf 2 · Qty 2' (dual field)
+  amount: string;
+  zone: Zone;
+  /** Which shelf, 1 at the floor. */
+  shelf: number;
+  beside: string;
+  cents: number;
+  stock: number;
+  /** Where you stand, and where the product is, on the plan. */
+  stand: [number, number];
+  at: [number, number];
+  swaps?: {name: string; cents: number; stock: number}[];
 }
 
-// b2's rendered name is the LONG-NAME truncation stress (fixture 1).
-const ITEMS_FIXTURE: GroceryItem[] = [
-  {id: 'a1', name: 'Honeycrisp Apples', qty: 4, aisle: 2, bay: 1, shelf: 3, slot: 0, status: 'done', metaLabel: 'Bay 1 · Shelf 3 · Qty 4'},
-  {id: 'a2', name: 'Baby Spinach', qty: 1, aisle: 2, bay: 2, shelf: 2, slot: 1, status: 'done', metaLabel: 'Bay 2 · Shelf 2 · Qty 1'},
-  {id: 'a3', name: 'Roma Tomatoes', qty: 6, aisle: 2, bay: 4, shelf: 1, slot: 2, status: 'done', metaLabel: 'Bay 4 · Shelf 1 · Qty 6'},
-  {id: 'b1', name: 'Sourdough Boule', qty: 1, aisle: 4, bay: 1, shelf: 2, slot: 0, status: 'todo', metaLabel: 'Bay 1 · Shelf 2 · Qty 1'},
-  {id: 'b2', name: 'Everything Bagels — Bakery Fresh 6-Pack (Sesame Blend)', qty: 6, aisle: 4, bay: 3, shelf: 3, slot: 1, status: 'todo', metaLabel: 'Bay 3 · Shelf 3 · Qty 6'},
-  {id: 'c1', name: 'Marinara Sauce', qty: 2, aisle: 7, bay: 3, shelf: 2, slot: 0, status: 'todo', metaLabel: 'Bay 3 · Shelf 2 · Qty 2'},
-  {id: 'c2', name: 'Orecchiette Pasta', qty: 1, aisle: 7, bay: 3, shelf: 4, slot: 1, status: 'skipped', metaLabel: 'Bay 3 · Shelf 4 · Qty 1'},
-  {id: 'c3', name: 'Olive Oil 500ml', qty: 1, aisle: 7, bay: 4, shelf: 3, slot: 2, status: 'todo', metaLabel: 'Bay 4 · Shelf 3 · Qty 1'},
-  {id: 'd1', name: 'Greek Yogurt', qty: 2, aisle: 9, bay: 2, shelf: 1, slot: 0, status: 'todo', metaLabel: 'Bay 2 · Shelf 1 · Qty 2'},
-  {id: 'd2', name: 'Sharp Cheddar', qty: 1, aisle: 9, bay: 2, shelf: 2, slot: 1, status: 'todo', metaLabel: 'Bay 2 · Shelf 2 · Qty 1'},
-  {id: 'e1', name: 'Frozen Peas', qty: 1, aisle: 11, bay: 1, shelf: 3, slot: 0, status: 'todo', metaLabel: 'Bay 1 · Shelf 3 · Qty 1'},
-  {id: 'e2', name: 'Vanilla Ice Cream', qty: 1, aisle: 11, bay: 2, shelf: 2, slot: 1, status: 'todo', metaLabel: 'Bay 2 · Shelf 2 · Qty 1'},
+const ITEMS: Item[] = [
+  {id: 'spinach', name: 'Baby spinach', amount: '1 bag', zone: 'Produce', shelf: 3, beside: 'arugula', cents: 349, stock: 22, stand: [104, 200], at: [66, 200]},
+  {id: 'lemons', name: 'Lemons', amount: '3', zone: 'Produce', shelf: 2, beside: 'limes', cents: 237, stock: 60, stand: [104, 150], at: [66, 150]},
+  {id: 'basil', name: 'Basil', amount: '1 pot', zone: 'Produce', shelf: 2, beside: 'parsley', cents: 299, stock: 9, stand: [104, 104], at: [66, 104]},
+  {id: 'pasta', name: 'Rigatoni', amount: '2 bags', zone: 'Aisle 2', shelf: 4, beside: 'penne', cents: 398, stock: 14, stand: [154, 122], at: [139, 122]},
+  {
+    id: 'tomatoes',
+    name: 'Crushed tomatoes',
+    amount: '1 can',
+    zone: 'Aisle 2',
+    shelf: 2,
+    beside: 'tomato paste',
+    cents: 279,
+    stock: 0,
+    stand: [154, 194],
+    at: [169, 194],
+    swaps: [
+      {name: 'Fire roasted tomatoes', cents: 309, stock: 11},
+      {name: 'Whole peeled tomatoes', cents: 259, stock: 18},
+    ],
+  },
+  {id: 'chickpeas', name: 'Chickpeas', amount: '2 cans', zone: 'Aisle 3', shelf: 3, beside: 'black beans', cents: 238, stock: 31, stand: [204, 200], at: [219, 200]},
+  {id: 'oil', name: 'Olive oil', amount: '500 ml', zone: 'Aisle 3', shelf: 5, beside: 'vinegar', cents: 1149, stock: 3, stand: [204, 130], at: [189, 130]},
+  {id: 'parmesan', name: 'Parmesan', amount: '1 wedge', zone: 'Dairy', shelf: 3, beside: 'pecorino', cents: 749, stock: 8, stand: [208, 72], at: [208, 34]},
+  {id: 'butter', name: 'Salted butter', amount: '1 block', zone: 'Dairy', shelf: 2, beside: 'cream', cents: 459, stock: 26, stand: [250, 72], at: [250, 34]},
+  {id: 'bread', name: 'Sourdough', amount: '1 loaf', zone: 'Bakery', shelf: 4, beside: 'rye', cents: 550, stock: 4, stand: [304, 72], at: [351, 34]},
+  {id: 'peas', name: 'Garden peas', amount: '1 bag', zone: 'Frozen', shelf: 3, beside: 'edamame', cents: 219, stock: 17, stand: [304, 134], at: [342, 134]},
+  {id: 'icecream', name: 'Vanilla ice cream', amount: '1 tub', zone: 'Frozen', shelf: 1, beside: 'sorbet', cents: 629, stock: 12, stand: [304, 192], at: [342, 192]},
 ];
+const ENTRANCE: [number, number] = [62, 262];
+const CHECKOUT: [number, number] = [229, 242];
 
-interface StoreRow {
-  id: string;
-  name: string;
-  distance: string;
-  hours: string;
-}
+/** The mouth of checkout 2, just below the corridor. */
+const LANE: [number, number] = [229, 260];
 
-const STORES: StoreRow[] = [
-  {id: 'st1', name: 'Cedar Falls', distance: '0.4 mi', hours: 'Open until 10 PM'},
-  {id: 'st2', name: 'Maple Row', distance: '2.1 mi', hours: 'Open until 9 PM'},
-  {id: 'st3', name: 'Downtown', distance: '3.8 mi', hours: 'Open until 11 PM'},
-];
-
-interface Deal {
-  id: string;
-  title: string;
-  save: string;
-  tag: string; // matches a DEAL_CHIPS entry
-  mark: string; // 2-char thumb monogram
-}
-
-const DEAL_CHIPS = ['Produce', 'Pantry', 'Frozen'];
-const DEALS: Deal[] = [
-  {id: 'dl1', title: 'Honeycrisp Apples · 3 lb bag', save: 'Save $1.50', tag: 'Produce', mark: 'PR'},
-  {id: 'dl2', title: 'San Marzano Tomatoes · 28 oz', save: '2 for $6', tag: 'Pantry', mark: 'PA'},
-  {id: 'dl3', title: 'Cold-Pressed Olive Oil · 500 ml', save: 'Save $2.00', tag: 'Pantry', mark: 'PA'},
-  {id: 'dl4', title: 'Vanilla Bean Ice Cream · pint', save: 'Buy 2 get 1', tag: 'Frozen', mark: 'FR'},
-];
-
-const ACCOUNT_ROWS = ['Order history', 'Payment methods', 'Notifications', 'Help & support'];
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 // ---------------------------------------------------------------------------
-// PURE DERIVES — everything below is a function of the items array; nothing
-// is stored twice (grouping, route, chip, ring, badge, ETA all re-derive).
+// WALKING — two cross corridors, five aisles. Turn into whichever is shorter.
 // ---------------------------------------------------------------------------
 
-const walkSort = (a: GroceryItem, b: GroceryItem) => a.aisle - b.aisle || a.slot - b.slot;
+const CORRIDORS = [72, 242];
+type Point = [number, number];
 
-function liveItems(items: GroceryItem[]): GroceryItem[] {
-  return items.filter(item => item.status !== 'removed');
+function leg(from: Point, to: Point): Point[] {
+  if (from[0] === to[0]) return [to];
+  const cost = CORRIDORS.map(y => Math.abs(from[1] - y) + Math.abs(to[1] - y));
+  const y = CORRIDORS[cost[0] <= cost[1] ? 0 : 1];
+  return [[from[0], y], [to[0], y], to].filter(([px, py], i, all) => i === 0 || px !== all[i - 1][0] || py !== all[i - 1][1]) as Point[];
 }
-
-function todoItems(items: GroceryItem[]): GroceryItem[] {
-  return items.filter(item => item.status === 'todo');
+function walk(from: Point, stops: Point[]): Point[] {
+  const points: Point[] = [from];
+  stops.forEach(stop => points.push(...leg(points[points.length - 1], stop)));
+  return points.filter(([x, y], i) => i === 0 || x !== points[i - 1][0] || y !== points[i - 1][1]);
 }
-
-/** Aisle numbers (ascending) that still hold ≥1 todo item. */
-function remainingAisles(items: GroceryItem[]): number[] {
-  return AISLES.map(aisle => aisle.num).filter(num =>
-    items.some(item => item.aisle === num && item.status === 'todo'),
-  );
-}
-
-/** ETA law: todo×20s + remainingAisles×40s, ceil to minutes. */
-function etaMinutes(items: GroceryItem[]): number {
-  const todo = todoItems(items).length;
-  const stops = remainingAisles(items).length;
-  return Math.ceil((todo * 20 + stops * 40) / 60);
-}
-
-/** Pin cy: 36 + slot×40 → slots 0–3 land at 36/76/116/156 (inside 16–216). */
-function pinCy(slot: number): number {
-  return 36 + slot * 40;
-}
-
-const ENTRANCE: [number, number] = [23, 244];
-
-/**
- * routePoints — the serpentine pick path. From the entrance dot the
- * polyline walks the bottom walkway (y=244) to the first remaining aisle,
- * traverses it to the top corridor (y=8), crosses to the next aisle, and
- * alternates by stop parity — so clearing an aisle FLIPS the entry side of
- * every later stop and the route visibly rewires 'the other way' (the
- * spec's alternate-direction rule; the intermediate topmost-pin waypoint
- * is collinear with the traversal so the segment renders straight).
- */
-function routePoints(items: GroceryItem[]): string {
-  const stops = remainingAisles(items);
-  if (stops.length === 0) return '';
-  const pts: Array<[number, number]> = [ENTRANCE];
-  let corridor = 244;
-  for (const num of stops) {
-    const cx = AISLE_BY_NUM[num].cx;
-    pts.push([cx, corridor]);
-    corridor = corridor === 244 ? 8 : 244;
-    pts.push([cx, corridor]);
+const measure = (points: Point[]) => points.slice(1).reduce((sum, [x, y], i) => sum + Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]), 0);
+/** A polyline with its corners rounded off. */
+function smooth(points: Point[]): string {
+  let d = `M${points[0][0]} ${points[0][1]}`;
+  for (let i = 1; i < points.length; i += 1) {
+    const [x, y] = points[i];
+    const next = points[i + 1];
+    if (next == null) return `${d}L${x} ${y}`;
+    const [px, py] = points[i - 1];
+    const back = Math.min(10, (Math.abs(x - px) + Math.abs(y - py)) / 2);
+    const on = Math.min(10, (Math.abs(next[0] - x) + Math.abs(next[1] - y)) / 2);
+    const a = [x - Math.sign(x - px) * back, y - Math.sign(y - py) * back];
+    const b = [x + Math.sign(next[0] - x) * on, y + Math.sign(next[1] - y) * on];
+    d += `L${a[0]} ${a[1]}Q${x} ${y} ${b[0]} ${b[1]}`;
   }
-  return pts.map(pt => pt.join(',')).join(' ');
-}
-
-interface AisleGroup {
-  aisle: Aisle;
-  rows: GroceryItem[]; // todo + done rows in slot order (aisle not finished)
-  skippedCount: number;
-}
-
-interface RailModel {
-  activeGroups: AisleGroup[]; // aisles with ≥1 todo (or done-but-blocked)
-  skipped: GroceryItem[]; // terminal end-of-trip group
-  picked: Array<{aisle: Aisle; count: number}>; // fully-done collapse rows
-}
-
-/**
- * Walk-order rail derive: ascending aisle → slot. An aisle collapses to a
- * PICKED row only when EVERY live item in it is done; a pending skipped
- * item blocks the collapse (stress fixture 2) and surfaces as '· 1
- * SKIPPED' in the sectionHeader while the skipped row itself lives in the
- * terminal SKIPPED group.
- */
-function deriveRail(items: GroceryItem[]): RailModel {
-  const live = liveItems(items);
-  const activeGroups: AisleGroup[] = [];
-  const picked: Array<{aisle: Aisle; count: number}> = [];
-  for (const aisle of AISLES) {
-    const inAisle = live.filter(item => item.aisle === aisle.num).sort(walkSort);
-    if (inAisle.length === 0) continue;
-    if (inAisle.every(item => item.status === 'done')) {
-      picked.push({aisle, count: inAisle.length});
-      continue;
-    }
-    activeGroups.push({
-      aisle,
-      rows: inAisle.filter(item => item.status !== 'skipped'),
-      skippedCount: inAisle.filter(item => item.status === 'skipped').length,
-    });
-  }
-  return {
-    activeGroups,
-    skipped: live.filter(item => item.status === 'skipped').sort(walkSort),
-    picked,
-  };
-}
-
-/** 'bottom shelf' / 'second from bottom' / … for the shelf caption. */
-function shelfWords(shelf: number): string {
-  if (shelf === 1) return 'bottom shelf';
-  if (shelf === 2) return 'second from bottom';
-  if (shelf === 3) return 'third from bottom';
-  return 'top shelf';
+  return d;
 }
 
 // ---------------------------------------------------------------------------
-// ONE STATE OWNER — useShoppingApp: one items array + ui slice, one
-// update(id, patch) item mutator + one uiPatch. Walk-order groups, route
-// polyline, next aisle, ring fills, badge, and ETA are ALL derived pure
-// functions of items — nothing stored twice. (Spec's screenByTab is
-// omitted: no tab pushes a sub-screen here, so the only per-tab state is
-// the scroll map — noted as a deviation.)
+// PRODUCT PICTURES — 48 by 48.
 // ---------------------------------------------------------------------------
 
-type TabId = 'list' | 'stores' | 'deals' | 'account';
-
-interface ToastState {
-  seq: number;
-  text: string;
-  undoId: string | null;
-  undoPrev: ItemStatus | null;
-}
-
-interface UiState {
-  tab: TabId;
-  sheetItemId: string | null;
-  sheetDetent: 'medium' | 'large';
-  actionSheetItemId: string | null;
-  toast: ToastState | null;
-  loading: boolean;
-  refreshed: boolean;
-  storeId: string;
-  dealChip: string | null;
-  routeFromProduce: boolean;
-}
-
-const INITIAL_UI: UiState = {
-  tab: 'list',
-  sheetItemId: null,
-  sheetDetent: 'medium',
-  actionSheetItemId: null,
-  toast: null,
-  loading: false,
-  refreshed: false,
-  storeId: 'st1',
-  dealChip: null,
-  routeFromProduce: true,
+const ART: Record<string, ReactNode> = {
+  spinach: (
+    <g>
+      <path d="M24 42C10 36 6 20 14 8c10 4 14 18 10 34Z" fill="#3F8F45" />
+      <path d="M24 42c14-4 20-18 14-30-11 3-16 16-14 30Z" fill="#59AE58" />
+      <path d="M24 44C20 34 21 20 26 6c7 10 6 28-2 38Z" fill="#2F7A3A" />
+      <path d="M24 43q2-16 2-28" stroke="#A9DBA0" strokeWidth="1.800" fill="none" />
+    </g>
+  ),
+  lemons: (
+    <g>
+      <ellipse cx="18" cy="20" rx="13" ry="10" fill="#F7CF2E" transform="rotate(-24 18 20)" />
+      <ellipse cx="30" cy="31" rx="13" ry="10.500" fill="#FFDF52" transform="rotate(16 30 31)" />
+      <path d="M41 33l4 2-4 2Z" fill="#FFDF52" />
+      <path d="M22 30q3-5 8-5" stroke="#FFF3B5" strokeWidth="2.400" strokeLinecap="round" fill="none" />
+    </g>
+  ),
+  basil: (
+    <g>
+      <path d="M13 28h22l-3 15H16Z" fill="#C8643F" />
+      <path d="M11 25h26v6H11Z" fill="#DE7C55" />
+      <path d="M24 27C12 26 9 18 11 12c8 0 13 6 13 15ZM24 27c12-1 15-9 13-15-8 0-13 6-13 15Z" fill="#4C9C4B" />
+      <path d="M24 25c-6-6-5-15 0-20 5 5 6 14 0 20Z" fill="#6BB861" />
+    </g>
+  ),
+  pasta: (
+    <g>
+      <path d="M11 8h26l2 34H9Z" fill="#2C5AA8" />
+      <path d="M11 8h26v-3H11ZM9 42h30v2H9Z" fill="#1E4488" />
+      <rect x="14" y="17" width="20" height="18" rx="4" fill="#FFF3D6" />
+      <path d="M18 22l5 3M25 21l5 3M18 29l5 3M25 28l5 3" stroke="#E4A93C" strokeWidth="4" strokeLinecap="round" />
+    </g>
+  ),
+  tomatoes: (
+    <g>
+      <path d="M11 10h26v28a13 4 0 0 1-26 0Z" fill="#C93B2B" />
+      <ellipse cx="24" cy="10" rx="13" ry="4" fill="#D7DCE0" />
+      <path d="M11 16h26v16H11Z" fill="#FFF4E8" />
+      <circle cx="24" cy="25" r="6.500" fill="#E2513D" />
+      <path d="M24 20l2-2M24 20l-3-1.500" stroke="#3F8F45" strokeWidth="2.200" strokeLinecap="round" />
+    </g>
+  ),
+  chickpeas: (
+    <g>
+      <path d="M11 10h26v28a13 4 0 0 1-26 0Z" fill="#D49A3A" />
+      <ellipse cx="24" cy="10" rx="13" ry="4" fill="#D7DCE0" />
+      <path d="M11 16h26v16H11Z" fill="#24564A" />
+      <g fill="#F2CE8E">
+        <circle cx="19" cy="25" r="4" />
+        <circle cx="27" cy="22" r="4" />
+        <circle cx="28" cy="29" r="3.500" />
+      </g>
+    </g>
+  ),
+  oil: (
+    <g>
+      <path d="M20 4h8v9l5 6v23a3 3 0 0 1-3 3H18a3 3 0 0 1-3-3V19l5-6Z" fill="#6F8A24" />
+      <path d="M19.500 3h9v5h-9Z" fill="#2A2F1A" />
+      <path d="M15 24h18v13H15Z" fill="#FBF6DF" />
+      <path d="M21 33q-2-7 6-6-1 7-6 6Z" fill="#6F8A24" />
+    </g>
+  ),
+  parmesan: (
+    <g>
+      <path d="M5 30 38 12q6 4 6 11L5 34Z" fill="#F6D774" />
+      <path d="M5 32l39-8v13L5 41Z" fill="#EBC04C" />
+      <path d="M44 23v14l-4 .500V24Z" fill="#B5782B" />
+      <circle cx="18" cy="35" r="2.200" fill="#D3A233" />
+      <circle cx="29" cy="32" r="1.800" fill="#D3A233" />
+    </g>
+  ),
+  butter: (
+    <g>
+      <path d="M5 22 34 14l9 7-29 9Z" fill="#FFF0AE" />
+      <path d="M14 30 43 21v11L14 41Z" fill="#F6D65C" />
+      <path d="M5 22l9 8v11l-9-8Z" fill="#E8C141" />
+      <path d="M24 27 43 21v11l-19 6Z" fill="#3E77C2" />
+      <path d="m24 27-9-8 19-5 9 7Z" fill="#6A9BDB" />
+    </g>
+  ),
+  bread: (
+    <g>
+      <path d="M4 30c0-11 9-18 20-18s20 7 20 18c0 5-4 8-9 8H13c-5 0-9-3-9-8Z" fill="#B9702F" />
+      <path d="M8 29c1-8 7-13 16-13s15 5 16 13" fill="none" stroke="#DB9A55" strokeWidth="5" strokeLinecap="round" />
+      <path d="M17 18l5 9M25 16l5 9M33 19l4 7" stroke="#F6DDB4" strokeWidth="2.600" strokeLinecap="round" />
+    </g>
+  ),
+  peas: (
+    <g>
+      <path d="M9 7h30l-2 5 3 28-3 3H11l-3-3 3-28Z" fill="#2B8A55" />
+      <path d="M11 7h26v4H11Z" fill="#1D6B40" />
+      <path d="M13 28c5-9 17-11 23-7-3 9-17 13-23 7Z" fill="#CFEFB4" />
+      <g fill="#5DB14C">
+        <circle cx="19" cy="27" r="3" />
+        <circle cx="25" cy="25" r="3.200" />
+        <circle cx="31" cy="22.500" r="2.800" />
+      </g>
+    </g>
+  ),
+  icecream: (
+    <g>
+      <path d="M9 18h30l-3 23a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3Z" fill="#F4E8D0" />
+      <path d="M10 25h28l-1.500 11h-25Z" fill="#D86B8A" />
+      <path d="M7 12h34v7H7Z" fill="#8F3552" />
+      <circle cx="24" cy="30.500" r="4" fill="#FFF7E6" />
+    </g>
+  ),
 };
 
-function useShoppingApp() {
-  const [items, setItems] = useState<GroceryItem[]>(ITEMS_FIXTURE);
-  const [ui, setUi] = useState<UiState>(INITIAL_UI);
-  const toastSeq = useRef(0);
-  // THE single item mutator — check, skip, remove, add back, undo all
-  // route through here; the base array order never changes, so Undo
-  // restores the exact walk-order slot by status alone (stress fixture 4).
-  const update = useCallback((id: string, patch: Partial<GroceryItem>) => {
-    setItems(prev => prev.map(item => (item.id === id ? {...item, ...patch} : item)));
-  }, []);
-  const uiPatch = useCallback((patch: Partial<UiState>) => {
-    setUi(prev => ({...prev, ...patch}));
-  }, []);
-  const showToast = useCallback(
-    (text: string, undoId: string | null = null, undoPrev: ItemStatus | null = null) => {
-      toastSeq.current += 1;
-      setUi(prev => ({...prev, toast: {seq: toastSeq.current, text, undoId, undoPrev}}));
-    },
-    [],
+function Picture({id, size}: {id: string; size: number}) {
+  return (
+    <svg viewBox="0 0 48 48" aria-hidden {...stylex.props(styles.picture)} style={{width: size, height: size}}>
+      {ART[id]}
+    </svg>
   );
-  const resetItems = useCallback(() => setItems(ITEMS_FIXTURE), []);
-  return {items, ui, update, uiPatch, showToast, resetItems};
-}
-
-/** Container-width hook (grid-feeder-console pattern). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/**
- * FLIP re-sequencing for rail rows/groups: capture rects keyed by id,
- * apply a transform-only inversion on order change, play 200ms; instant
- * under reduced motion (the layout snap alone).
- */
-function useFlip(orderKey: string, enabled: boolean) {
-  const nodes = useRef(new Map<string, HTMLElement>());
-  const rects = useRef(new Map<string, DOMRect>());
-  const register = useCallback(
-    (id: string) => (el: HTMLElement | null) => {
-      if (el == null) {
-        nodes.current.delete(id);
-      } else {
-        nodes.current.set(id, el);
-      }
-    },
-    [],
-  );
-  useLayoutEffect(() => {
-    const next = new Map<string, DOMRect>();
-    nodes.current.forEach((el, id) => {
-      const rect = el.getBoundingClientRect();
-      const prev = rects.current.get(id);
-      if (enabled && prev != null) {
-        const dy = prev.top - rect.top;
-        if (Math.abs(dy) > 1) {
-          el.style.transition = 'none';
-          el.style.transform = `translateY(${dy}px)`;
-          requestAnimationFrame(() => {
-            el.style.transition = 'transform 200ms ease';
-            el.style.transform = '';
-          });
-        }
-      }
-      next.set(id, rect);
-    });
-    rects.current = next;
-  }, [orderKey, enabled]);
-  return register;
-}
-
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
 }
 
 // ---------------------------------------------------------------------------
-// BRAND MARK — 28px rounded-8 storefront square, four vertical bars with
-// one gap reading as a stylized F, in a 44×44 non-interactive nav slot.
+// FLOOR PLAN
 // ---------------------------------------------------------------------------
+
+const GONDOLAS = [129, 179, 229, 279];
+
+function FloorPlan({you, left, next, onOpen}: {you: Point; left: Item[]; next: Item | null; onOpen: (id: string) => void}) {
+  const first = next === null ? [...walk(you, [CHECKOUT]), LANE] : walk(you, [next.stand]);
+  const rest = next === null ? null : [...walk(next.stand, [...left.slice(1).map(i => i.stand), CHECKOUT]), LANE];
+  return (
+    <svg viewBox="0 0 390 316" role="group" aria-label="Store map" {...stylex.props(styles.plan)}>
+      <rect width="390" height="316" fill="var(--floor)" />
+      <path d="M42 306H20a6 6 0 0 1-6-6V18a6 6 0 0 1 6-6h350a6 6 0 0 1 6 6v282a6 6 0 0 1-6 6H88" fill="none" stroke="var(--wall)" strokeWidth="5" strokeLinecap="round" />
+
+      {[90, 138, 186].map(y => (
+        <g key={y}>
+          <rect x="28" y={y + 3} width="56" height="38" rx="9" fill="var(--shelf)" />
+          <rect x="28" y={y} width="56" height="36" rx="9" fill="var(--shelf-top)" />
+        </g>
+      ))}
+      <rect x="112" y="18" width="158" height="32" rx="6" fill="var(--shelf)" />
+      <rect x="282" y="18" width="86" height="32" rx="6" fill="var(--shelf)" />
+      <rect x="326" y="90" width="44" height="134" rx="6" fill="var(--shelf)" />
+      {GONDOLAS.map(x => (
+        <g key={x}>
+          <rect x={x - 13} y="90" width="26" height="137" rx="5" fill="var(--shelf)" />
+          <rect x={x - 13} y="90" width="26" height="133" rx="5" fill="var(--shelf-top)" />
+          <path d={`M${x} 94v125`} stroke="var(--shelf)" strokeWidth="2" />
+        </g>
+      ))}
+      {[0, 1, 2, 3].map(i => (
+        <g key={i} transform={`translate(${183 + i * 38} 262)`}>
+          <rect width="16" height="32" rx="4" fill={i === 1 ? 'var(--walk)' : 'var(--shelf)'} />
+          <text x="8" y="21" textAnchor="middle" fontSize="12" fontWeight="700" fill={i === 1 ? 'var(--color-on-accent)' : 'var(--sign)'}>
+            {i + 1}
+          </text>
+        </g>
+      ))}
+      <g fill="var(--sign)" fontSize="13" fontWeight="600">
+        <text x="28" y="80">Produce</text>
+        <text x="122" y="39">Dairy</text>
+        <text x="291" y="39">
+          Bakery
+        </text>
+        <text transform="translate(360 157) rotate(90)" textAnchor="middle" dy="4">
+          Frozen
+        </text>
+        <text x="104" y="283">Checkout</text>
+      </g>
+
+      {rest !== null ? <path d={smooth(rest)} fill="none" stroke="var(--walk-soft)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" /> : null}
+      <path d={smooth(first)} fill="none" stroke="var(--walk)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+
+      {['1', '2', '3', '4', '5'].map((n, i) => (
+        <g key={n}>
+          <circle cx={104 + i * 50} cy="242" r="11" fill="var(--color-background-surface)" stroke="var(--wall)" strokeWidth="2" />
+          <text x={104 + i * 50} y="246.500" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--color-text-primary)">
+            {n}
+          </text>
+        </g>
+      ))}
+
+      {left.slice(1).map(item => (
+        <g key={item.id} role="button" tabIndex={-1} aria-label={item.name} {...stylex.props(styles.pin)} onClick={() => onOpen(item.id)}>
+          <circle cx={item.at[0]} cy={item.at[1]} r="18" fill="transparent" />
+          <circle cx={item.at[0]} cy={item.at[1]} r="8" fill="var(--color-background-surface)" stroke={item.stock === 0 ? 'var(--color-error)' : 'var(--walk)'} strokeWidth="3.500" />
+        </g>
+      ))}
+
+      <circle cx={you[0]} cy={you[1]} r="17" fill="#2F6FED" opacity="0.2" />
+      <circle cx={you[0]} cy={you[1]} r="9" fill="#2F6FED" stroke="#fff" strokeWidth="3.500" />
+
+      {next !== null ? (
+        <g role="button" tabIndex={-1} aria-label={next.name} transform={`translate(${next.at[0]} ${next.at[1]})`} {...stylex.props(styles.pin)} onClick={() => onOpen(next.id)}>
+          <path d="M0 2C-9-9-27-16-27-37a27 27 0 0 1 54 0C27-16 9-9 0 2Z" fill={next.stock === 0 ? 'var(--color-error)' : 'var(--walk)'} />
+          <circle cy="-37" r="21.500" fill="#FFFFFF" />
+          <svg x="-16" y="-53" width="32" height="32" viewBox="0 0 48 48">
+            {ART[next.id]}
+          </svg>
+        </g>
+      ) : null}
+    </svg>
+  );
+}
+
+/** The shelf from the front: neighbors are plain blocks, the item is lit. */
+function Shelf({item}: {item: Item}) {
+  const y = (shelf: number) => 270 - shelf * 42;
+  return (
+    <svg viewBox="0 0 350 246" role="img" aria-label={`Shelf ${item.shelf} from the floor, beside the ${item.beside}`} {...stylex.props(styles.plan, styles.shelfArt)}>
+      <rect width="350" height="246" rx="18" fill="var(--floor)" />
+      {[1, 2, 3, 4, 5].map(row => (
+        <g key={row}>
+          {Array.from({length: 11}, (_, i) => {
+            const isItem = row === item.shelf && (i === 5 || i === 6);
+            const tall = 16 + ((i * 7 + row * 5) % 13);
+            return isItem ? null : <rect key={i} x={15 + i * 29.500} y={y(row) - tall} width="23" height={tall} rx="3.500" fill="var(--shelf)" />;
+          })}
+          <rect x="8" y={y(row)} width="334" height="5" rx="2" fill="var(--wall)" />
+        </g>
+      ))}
+      <rect x="153" y={y(item.shelf) - 44} width="66" height="54" rx="12" fill="var(--color-background-surface)" stroke="var(--walk)" strokeWidth="4" />
+      <svg x="165" y={y(item.shelf) - 39} width="42" height="42" viewBox="0 0 48 48">
+        {ART[item.id]}
+      </svg>
+    </svg>
+  );
+}
+
+const pop = stylex.keyframes({from: {transform: 'scale(0.7)', opacity: 0}, to: {transform: 'none', opacity: 1}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', WebkitFontSmoothing: 'antialiased'},
+  phone: {position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border), var(--shadow-high)'}},
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', scrollbarWidth: 'none'},
+  header: {display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0, minHeight: '60px', paddingInlineStart: '20px', paddingInlineEnd: '12px'},
+  grow: {flexGrow: 1, minWidth: 0},
+  block: {display: 'block', flexShrink: 0},
+  list: {margin: 0, padding: 0, listStyleType: 'none'},
+  title: {margin: 0, fontSize: '17px', lineHeight: '23px', fontWeight: 600},
+  sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  press: {appearance: 'none', margin: 0, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', ...focus},
+  sheet: {display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '8px'},
+  sheetHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', minHeight: '44px'},
+  toast: {display: 'flex', alignItems: 'center', minHeight: '52px', paddingInlineStart: '18px', paddingInlineEnd: '4px', borderRadius: '18px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', pointerEvents: 'auto', animationName: {default: rise, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '220ms'},
+  toastText: {flexGrow: 1, minWidth: 0, paddingBlock: '10px', paddingInlineEnd: '10px', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
+  toastButton: {height: '44px', paddingInline: '16px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': '2px'}, outlineStyle: 'solid', outlineColor: 'currentColor', outlineOffset: '-4px'},
+  brand: {display: 'flex', alignItems: 'center', gap: '10px', flexGrow: 1, minWidth: 0},
+  left: {textAlign: 'end', paddingInlineEnd: '8px', fontSize: '20px', lineHeight: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  plan: {display: 'block', flexShrink: 0, width: '100%', height: 'auto', fontFamily: 'var(--font-family-body)'},
+  shelfArt: {borderRadius: '18px'},
+  pin: {cursor: 'pointer', outlineStyle: 'none'},
+  picture: {display: 'block', flexShrink: 0},
+  row: {display: 'flex', alignItems: 'center', minHeight: '68px', paddingInlineEnd: '20px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  tick: {display: 'grid', placeItems: 'center', width: '64px', height: '64px', flexShrink: 0},
+  box: {display: 'grid', placeItems: 'center', width: '28px', height: '28px', borderRadius: '14px', borderWidth: '2px', borderStyle: 'solid', borderColor: 'var(--color-text-secondary)', color: 'transparent'},
+  boxOn: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  rowMain: {display: 'flex', alignItems: 'center', gap: '12px', flexGrow: 1, minWidth: 0, minHeight: '64px'},
+  off: {opacity: 0.55},
+  struck: {textDecorationLine: 'line-through'},
+  price: {fontSize: '16px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  basket: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingInline: '20px', paddingTop: '22px', paddingBottom: '6px'},
+  dock: {flexShrink: 0, paddingInline: '16px', paddingTop: '14px', paddingBottom: 'max(16px, env(safe-area-inset-bottom))', backgroundColor: 'var(--color-background-surface)', boxShadow: '0 -8px 24px rgba(10,30,14,0.12), 0 -1px 0 var(--color-border)', zIndex: 2},
+  next: {display: 'flex', alignItems: 'center', gap: '14px', width: '100%', marginBottom: '12px'},
+  tile: {display: 'grid', placeItems: 'center', width: '68px', height: '68px', flexShrink: 0, borderRadius: '20px', backgroundColor: 'var(--tile)', animationName: {default: pop, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '260ms', animationTimingFunction: 'var(--ease-standard)'},
+  nextName: {margin: 0, fontSize: '21px', lineHeight: '27px', fontWeight: 700, letterSpacing: '-0.015em'},
+  pair: {display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '10px'},
+  toastDock: {position: 'absolute', insetInline: '12px', bottom: '176px', zIndex: 30, pointerEvents: 'none'},
+  facts: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px'},
+  swap: {display: 'flex', alignItems: 'center', gap: '14px', width: '100%', minHeight: '76px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+});
 
 function FieldstoneMark() {
   return (
-    <span style={styles.brandSlot} aria-hidden>
-      <span style={styles.brandMark}>
-        <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden>
-          <rect x={1.5} y={2} width={2.4} height={12} rx={1.2} fill="currentColor" />
-          <rect x={5.5} y={2} width={2.4} height={2.6} rx={1.2} fill="currentColor" />
-          <rect x={5.5} y={6.8} width={2.4} height={2.6} rx={1.2} fill="currentColor" />
-          <rect x={9.5} y={2} width={2.4} height={2.6} rx={1.2} fill="currentColor" />
-          <rect x={13.1} y={2} width={1.4} height={2.6} rx={0.7} fill="currentColor" />
-        </svg>
-      </span>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PROGRESS RING CHIP — 24px SVG, 12 segments (one per fixture item; a
-// comment-level assert: SEGMENT_COUNT === ITEMS_FIXTURE.length === 12, and
-// at all-done the ring reads 11 solid + 1 dashed = 12 — never a 13th).
-// Solid brand per DONE, dashed per SKIPPED, boundary-pair remainder
-// (segments are meaningful rest fills, so CHECK_BORDER ≥3:1, not the
-// hairline token). aria-hidden — the chip's text carries the words.
-// ---------------------------------------------------------------------------
-
-const SEGMENT_COUNT = ITEMS_FIXTURE.length; // 12 exactly
-
-function ringArc(index: number): string {
-  // 30° per segment: 24° of arc + 6° gap; radius 9 around center (12,12).
-  const start = ((index * 30 + 3 - 90) * Math.PI) / 180;
-  const end = ((index * 30 + 27 - 90) * Math.PI) / 180;
-  const sx = (12 + 9 * Math.cos(start)).toFixed(2);
-  const sy = (12 + 9 * Math.sin(start)).toFixed(2);
-  const ex = (12 + 9 * Math.cos(end)).toFixed(2);
-  const ey = (12 + 9 * Math.sin(end)).toFixed(2);
-  return `M ${sx} ${sy} A 9 9 0 0 1 ${ex} ${ey}`;
-}
-
-function ProgressRingChip({items}: {items: GroceryItem[]}) {
-  return (
-    <svg width={24} height={24} viewBox="0 0 24 24" fill="none" aria-hidden style={{flexShrink: 0}}>
-      {ITEMS_FIXTURE.map((fixture, index) => {
-        const current = items.find(item => item.id === fixture.id);
-        const status = current?.status ?? 'removed';
-        const solid = status === 'done';
-        const dashed = status === 'skipped';
-        return (
-          <path
-            key={fixture.id}
-            d={ringArc(index)}
-            stroke={solid || dashed ? BRAND_ACCENT : CHECK_BORDER}
-            strokeOpacity={status === 'removed' ? 0.35 : 1}
-            strokeWidth={3}
-            strokeLinecap="round"
-            strokeDasharray={dashed ? '1.5 2.5' : undefined}
-            className="fsm-fade"
-          />
-        );
-      })}
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden {...stylex.props(styles.block)}>
+      <path d="M4 14h24v13a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z" fill="var(--color-accent)" />
+      <path d="M3 3h26l3 9a4 4 0 0 1-8 0 4 4 0 0 1-8 0 4 4 0 0 1-8 0 4 4 0 0 1-8 0Z" fill="#E4B23A" />
+      <path d="M9.500 3h6.500v9a4 4 0 0 1-8 0ZM22.500 3H29l3 9a4 4 0 0 1-8 0Z" fill="#F7DD93" />
+      <path d="M13 30v-9h6v9Z" fill="var(--color-background-surface)" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// AISLE STRIP MAP — pure SVG plan view, viewBox '0 0 358 268'. Pins and
-// path are aria-hidden decoration; the PickPathRail below is the
-// interactive surface (gesture-with-button-path law). A visually hidden
-// sentence derived from the same store summarizes the route for AT.
-// ---------------------------------------------------------------------------
-
-interface AisleStripMapProps {
-  items: GroceryItem[];
-  loading: boolean;
-  tickingIds: ReadonlySet<string>;
-  onTickEnd: (id: string) => void;
-  reducedMotion: boolean;
+function Stock({stock}: {stock: number}) {
+  if (stock === 0) return <Badge variant="error" label="Sold out" />;
+  if (stock < 5) return <Badge variant="warning" label={`${stock} left`} />;
+  return null;
 }
 
-function AisleStripMap({items, loading, tickingIds, onTickEnd, reducedMotion}: AisleStripMapProps) {
-  const points = routePoints(items);
-  return (
-    <svg viewBox="0 0 358 268" style={styles.mapSvg} aria-hidden>
-      {/* Walkway band y=228–260. */}
-      <rect x={0} y={228} width={358} height={32} rx={12} fill={STRIP_FILL} opacity={0.55} />
-      {/* Five aisle strips — meaningful rest fills with ≥3:1 strokes. */}
-      {AISLES.map(aisle => (
-        <rect
-          key={aisle.num}
-          x={aisle.x}
-          y={16}
-          width={46}
-          height={200}
-          rx={12}
-          fill={STRIP_FILL}
-          stroke={loading ? 'transparent' : STRIP_STROKE}
-          strokeWidth={1}
-        />
-      ))}
-      {!loading ? (
-        <>
-          {/* Entrance dot — bottom-left of the walkway, nudged off the
-              aisle-2 numeral (the polyline still starts at 23,244). */}
-          <circle cx={8} cy={252} r={5} fill="var(--color-text-secondary)" />
-          {/* Dotted pick path — marching ants removed under reduced
-              motion (static dots still encode the route); keyed by its
-              points so a re-route crossfades in via fsm-path-in. */}
-          {points !== '' ? (
-            <polyline
-              key={points}
-              points={points}
-              fill="none"
-              stroke={BRAND_ACCENT}
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeDasharray="2 6"
-              className="fsm-ants fsm-path-in"
-            />
-          ) : null}
-          {/* One pin per todo item; done pins play a 200ms scale-to-0
-              tick then unmount (instant under reduced motion); skipped
-              pins render hollow dashed. */}
-          {items.map(item => {
-            const ticking = tickingIds.has(item.id);
-            if (item.status === 'removed' || item.status === 'done') {
-              if (!ticking || reducedMotion) return null;
-            }
-            const cx = AISLE_BY_NUM[item.aisle].cx;
-            const cy = pinCy(item.slot);
-            if (item.status === 'skipped' && !ticking) {
-              return (
-                <circle
-                  key={item.id}
-                  cx={cx}
-                  cy={cy}
-                  r={8}
-                  fill="none"
-                  stroke={BRAND_ACCENT}
-                  strokeWidth={2}
-                  strokeDasharray="3 3"
-                />
-              );
-            }
-            return (
-              <g
-                key={item.id}
-                className={ticking ? 'fsm-tick' : undefined}
-                style={{transformOrigin: `${cx}px ${cy}px`, transformBox: 'view-box'}}
-                onAnimationEnd={ticking ? () => onTickEnd(item.id) : undefined}>
-                <circle cx={cx} cy={cy} r={8} fill={BRAND_ACCENT} stroke="var(--color-background-card)" strokeWidth={2} />
-                {ticking ? (
-                  <path
-                    d={`M ${cx - 3.5} ${cy} l 2.5 2.5 l 4.5 -5`}
-                    stroke={BRAND_FILL_TEXT}
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    fill="none"
-                  />
-                ) : null}
-              </g>
-            );
-          })}
-        </>
-      ) : null}
-      {/* Aisle numerals paint LAST so the walkway path never strikes
-          through them; they aria-hidden-duplicate the sectionHeaders. */}
-      {AISLES.map(aisle => (
-        <text
-          key={aisle.num}
-          x={aisle.cx}
-          y={248}
-          textAnchor="middle"
-          fontSize={11}
-          fontWeight={600}
-          fill="var(--color-text-primary)">
-          {aisle.num}
-        </text>
-      ))}
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SHELF LOCATOR DIAGRAM — in-sheet SVG elevation of one bay, viewBox
-// '0 0 326 200'; 4 shelf slabs (shelf 1 = bottom at y=150, then 106/62/18);
-// the target slab + 56×34 product block are brand-filled. Values come
-// straight from the item record — no free text.
-// ---------------------------------------------------------------------------
-
-const SHELF_Y = [150, 106, 62, 18]; // index = shelf − 1
-
-function ShelfLocatorDiagram({item}: {item: GroceryItem}) {
-  const shelfY = SHELF_Y[item.shelf - 1];
-  return (
-    <div>
-      <svg viewBox="0 0 326 200" style={{width: '100%', display: 'block'}} aria-hidden>
-        <rect x={2} y={2} width={322} height={196} rx={8} fill={STRIP_FILL} stroke={STRIP_STROKE} strokeWidth={1} />
-        {SHELF_Y.map((y, index) => (
-          <rect
-            key={y}
-            x={14}
-            y={y}
-            width={298}
-            height={10}
-            rx={3}
-            fill={index === item.shelf - 1 ? BRAND_ACCENT : 'var(--color-background-card)'}
-            stroke={index === item.shelf - 1 ? 'none' : STRIP_STROKE}
-            strokeWidth={0.75}
-          />
-        ))}
-        <rect x={135} y={shelfY - 34} width={56} height={34} rx={4} fill={BRAND_ACCENT} />
-      </svg>
-      <div style={styles.shelfCaption}>
-        Aisle {item.aisle} · Bay {item.bay} · Shelf {item.shelf} ({shelfWords(item.shelf)})
-      </div>
-      <div style={styles.bayStrip} aria-hidden>
-        {[1, 2, 3, 4].map(bay => (
-          <span key={bay} style={{...styles.baySquare, ...(bay === item.bay ? styles.baySquareActive : null)}}>
-            {bay}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — Fieldstone Market · Aisle Finder.
-// ---------------------------------------------------------------------------
-
-const TABS: Array<{id: TabId; label: string; icon: typeof ListChecksIcon}> = [
-  {id: 'list', label: 'List', icon: ListChecksIcon},
-  {id: 'stores', label: 'Stores', icon: MapPinIcon},
-  {id: 'deals', label: 'Deals', icon: TagIcon},
-  {id: 'account', label: 'Account', icon: UserIcon},
-];
-
-const H1_BY_TAB: Record<TabId, string> = {
-  list: LIST_NAME,
-  stores: 'Stores',
-  deals: 'Deals',
-  account: 'Account',
-};
-
-// Fixed skeleton width pattern — never random.
-const SKELETON_WIDTHS: Array<[number, number]> = [
-  [60, 40],
-  [45, 55],
-  [70, 30],
-  [60, 40],
-];
-
-export default function MobileStoreAisleFinder() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheetCloseRef = useRef<HTMLButtonElement | null>(null);
-  const actionSheetRef = useRef<HTMLDivElement | null>(null);
-  const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const scrollByTabRef = useRef<Partial<Record<TabId, number>>>({});
-
-  const width = useElementWidth(wrapRef);
-  const viewportWide = useMediaQuery('(min-width: 900px)'); // first-frame fallback
-  const isDesktop = width > 0 ? width >= 720 : viewportWide;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const {items, ui, update, uiPatch, showToast, resetItems} = useShoppingApp();
-  const [tickingIds, setTickingIds] = useState<ReadonlySet<string>>(new Set());
-
-  // ---- Pure derives — the whole surface re-agrees from `items` alone.
-  const live = liveItems(items);
-  const todo = todoItems(items);
-  const stops = remainingAisles(items);
-  const eta = etaMinutes(items);
-  const rail = deriveRail(items);
-  const doneCount = live.filter(item => item.status === 'done').length;
-  const nextAisle = stops[0] ?? null;
-  const allPicked = live.length > 0 && live.every(item => item.status === 'done');
-  const overlayOpen = ui.sheetItemId != null || ui.actionSheetItemId != null;
-  const sheetItem = ui.sheetItemId != null ? items.find(item => item.id === ui.sheetItemId) ?? null : null;
-  const actionItem =
-    ui.actionSheetItemId != null ? items.find(item => item.id === ui.actionSheetItemId) ?? null : null;
-
-  const chipText = nextAisle != null ? `Next: Aisle ${nextAisle}` : allPicked ? 'Trip complete' : 'No stops left';
-  const chipA11y =
-    nextAisle != null
-      ? `Next stop Aisle ${nextAisle}, ${doneCount} of ${SEGMENT_COUNT} picked`
-      : `${doneCount} of ${SEGMENT_COUNT} picked`;
-  const footerText =
-    todo.length === 0
-      ? '0 stops · 0 items · done'
-      : `${stops.length} stops · ${todo.length} items · est. ${eta} min left`;
-
-  // FLIP over group order (aisle groups FLIP into SKIPPED/PICKED zones).
-  const orderKey = [
-    rail.activeGroups.map(group => `a${group.aisle.num}:${group.rows.length}`).join('|'),
-    rail.skipped.map(item => item.id).join('|'),
-    rail.picked.map(entry => `p${entry.aisle.num}`).join('|'),
-  ].join('~');
-  const registerFlip = useFlip(orderKey, !reducedMotion);
-
-  // ---- Scroll persistence (the demo's .preview-wrap owns page scroll).
-  const getScroller = useCallback((): HTMLElement | null => {
-    let el: HTMLElement | null = shellRef.current?.parentElement ?? null;
-    while (el != null) {
-      const css = window.getComputedStyle(el);
-      if ((css.overflowY === 'auto' || css.overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
-        return el;
-      }
-      el = el.parentElement;
-    }
-    return (document.scrollingElement as HTMLElement | null) ?? null;
-  }, []);
-
-  const switchTab = useCallback(
-    (next: TabId) => {
-      const scroller = getScroller();
-      if (next === ui.tab) {
-        // The one legal reset: re-tapping the active tab scrolls to top.
-        scroller?.scrollTo({top: 0, behavior: reducedMotion ? 'auto' : 'smooth'});
-        return;
-      }
-      if (scroller != null) {
-        scrollByTabRef.current[ui.tab] = scroller.scrollTop;
-      }
-      // Overlays close on tab switch; the toast dock persists.
-      uiPatch({tab: next, sheetItemId: null, actionSheetItemId: null});
-    },
-    [getScroller, reducedMotion, ui.tab, uiPatch],
-  );
-
+export default function MobileStoreAisleFinderTemplate() {
+  const [items, setItems] = useState(ITEMS);
+  const [picked, setPicked] = useState<string[]>(['spinach', 'lemons', 'basil']);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [isDone, setDone] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [lastOpen, setLastOpen] = useState('pasta');
+  const [isSwapping, setSwapping] = useState(false);
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   useEffect(() => {
-    const scroller = getScroller();
-    if (scroller != null) {
-      scroller.scrollTop = scrollByTabRef.current[ui.tab] ?? 0;
+    if (toast === null) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const left = items.filter(i => !picked.includes(i.id) && !skipped.includes(i.id));
+  const next = left[0] ?? null;
+  const last = items.find(i => i.id === picked[picked.length - 1]);
+  const you = last?.stand ?? ENTRANCE;
+  const distance = measure(walk(you, [...left.map(i => i.stand), CHECKOUT]));
+  // 260 plan units a minute on foot, 20 seconds at each shelf.
+  const minutes = Math.max(1, Math.round(distance / 260 + left.length / 3));
+  const spent = items.filter(i => picked.includes(i.id)).reduce((sum, i) => sum + i.cents, 0);
+  const shown = items.find(i => i.id === lastOpen) ?? items[0];
+  const isShownPicked = picked.includes(shown.id);
+  const outItem = next !== null && next.stock === 0 ? next : (items.find(i => i.swaps != null) ?? items[0]);
+
+  const toggle = (item: Item) => {
+    const before = {picked, skipped};
+    const undo = () => {
+      setPicked(before.picked);
+      setSkipped(before.skipped);
+    };
+    if (picked.includes(item.id)) {
+      setPicked(picked.filter(id => id !== item.id));
+      setToast({text: `${item.name} back on the list`, undo});
+    } else if (skipped.includes(item.id)) {
+      setSkipped(skipped.filter(id => id !== item.id));
+      setToast({text: `${item.name} back on the list`, undo});
+    } else {
+      setPicked([...picked, item.id]);
+      setToast({text: `${item.name} in the basket`, undo});
     }
-  }, [getScroller, ui.tab]);
+  };
+  const skip = (item: Item) => {
+    const before = skipped;
+    setSkipped([...skipped, item.id]);
+    setSwapping(false);
+    setToast({text: `Skipped ${item.name.toLowerCase()}`, undo: () => setSkipped(before)});
+  };
+  const swap = (item: Item, to: {name: string; cents: number; stock: number}) => {
+    const before = items;
+    setItems(items.map(i => (i.id === item.id ? {...i, ...to} : i)));
+    setSwapping(false);
+    setToast({text: `Swapped for ${to.name.toLowerCase()}`, undo: () => setItems(before)});
+  };
+  const show = (id: string) => {
+    setLastOpen(id);
+    setOpen(id);
+  };
+  const restart = () => {
+    setItems(ITEMS);
+    setPicked([]);
+    setSkipped([]);
+    setDone(false);
+    setToast(null);
+  };
 
-  const onTabKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
-    const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
-    if (index < 0) return;
-    event.preventDefault();
-    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : (index + tabs.length - 1) % tabs.length;
-    tabs[next].focus();
-  }, []);
-
-  // ---- Mutations (all through the one update + one toast dock).
-  const onTickEnd = useCallback((id: string) => {
-    setTickingIds(prev => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-  }, []);
-
-  const checkItem = useCallback(
-    (item: GroceryItem) => {
-      if (item.status === 'done') {
-        // role='checkbox' toggles honestly: unchecking returns the item.
-        update(item.id, {status: 'todo'});
-        showToast(`${item.name} moved back to the list`, item.id, 'done');
-        return;
-      }
-      update(item.id, {status: 'done'});
-      if (!reducedMotion) {
-        setTickingIds(prev => new Set(prev).add(item.id));
-      }
-      showToast(`${item.name} picked`, item.id, item.status);
-    },
-    [reducedMotion, showToast, update],
-  );
-
-  const closeActionSheet = useCallback(
-    (restoreFocus = true) => {
-      uiPatch({actionSheetItemId: null});
-      if (restoreFocus) {
-        openerRef.current?.focus({preventScroll: true});
-      }
-    },
-    [uiPatch],
-  );
-
-  const closeSheet = useCallback(() => {
-    uiPatch({sheetItemId: null, sheetDetent: 'medium'});
-    openerRef.current?.focus({preventScroll: true});
-  }, [uiPatch]);
-
-  const openSheet = useCallback(
-    (item: GroceryItem, opener: HTMLElement | null) => {
-      if (opener != null) {
-        openerRef.current = opener;
-      }
-      // Never two sheets: the action sheet closes before the item sheet opens.
-      uiPatch({actionSheetItemId: null, sheetItemId: item.id, sheetDetent: 'medium'});
-    },
-    [uiPatch],
-  );
-
-  const openActionSheet = useCallback(
-    (item: GroceryItem, opener: HTMLElement) => {
-      openerRef.current = opener;
-      uiPatch({actionSheetItemId: item.id});
-    },
-    [uiPatch],
-  );
-
-  const skipItem = useCallback(
-    (item: GroceryItem) => {
-      update(item.id, {status: 'skipped'});
-      closeActionSheet();
-      showToast(`Skipped ${item.name} — route updated`, item.id, item.status);
-    },
-    [closeActionSheet, showToast, update],
-  );
-
-  // Remove is REVERSIBLE → executes immediately + Undo (undoOverConfirm;
-  // no alert). The base array keeps its slot, so Undo restores the exact
-  // walk-order position (stress fixture 4).
-  const removeItem = useCallback(
-    (item: GroceryItem) => {
-      update(item.id, {status: 'removed'});
-      closeActionSheet();
-      showToast(`Removed ${item.name}`, item.id, item.status);
-    },
-    [closeActionSheet, showToast, update],
-  );
-
-  const addBack = useCallback(
-    (item: GroceryItem) => {
-      update(item.id, {status: 'todo'});
-      showToast(`${item.name} added back to the route`, item.id, 'skipped');
-    },
-    [showToast, update],
-  );
-
-  const undo = useCallback(() => {
-    const toast = ui.toast;
-    if (toast?.undoId == null || toast.undoPrev == null) return;
-    update(toast.undoId, {status: toast.undoPrev});
-    showToast('Restored');
-  }, [showToast, ui.toast, update]);
-
-  const markPickedFromSheet = useCallback(() => {
-    if (sheetItem == null) return;
-    checkItem(sheetItem);
-    closeSheet();
-  }, [checkItem, closeSheet, sheetItem]);
-
-  // ---- Refresh → skeleton; the NEXT user tap (captured) resolves it.
-  const refresh = useCallback(() => {
-    uiPatch({loading: true});
-    showToast('Loading');
-  }, [showToast, uiPatch]);
-
-  const onShellClickCapture = useCallback(
-    (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (!ui.loading) return;
-      event.preventDefault();
-      event.stopPropagation();
-      uiPatch({loading: false, refreshed: true});
-      showToast(UPDATED);
-    },
-    [showToast, ui.loading, uiPatch],
-  );
-
-  // ---- Overlay focus: into the opening layer with preventScroll (the
-  // amendment — plain .focus() beaches the animating sheet), restored to
-  // the opener on every close path.
-  useEffect(() => {
-    if (ui.actionSheetItemId != null) {
-      cancelRef.current?.focus({preventScroll: true});
-    } else if (ui.sheetItemId != null) {
-      sheetCloseRef.current?.focus({preventScroll: true});
-    }
-  }, [ui.actionSheetItemId, ui.sheetItemId]);
-
-  const onShellKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'Escape') return;
-      // Escape closes the TOPMOST overlay only (action sheet > sheet).
-      if (ui.actionSheetItemId != null) {
-        event.stopPropagation();
-        closeActionSheet();
-      } else if (ui.sheetItemId != null) {
-        event.stopPropagation();
-        closeSheet();
-      }
-    },
-    [closeActionSheet, closeSheet, ui.actionSheetItemId, ui.sheetItemId],
-  );
-
-  // ---- Row renderer (active aisle groups).
-  const renderRow = (item: GroceryItem, isLast: boolean) => {
-    const done = item.status === 'done';
+  const row = (item: Item) => {
+    const isPicked = picked.includes(item.id);
+    const isSkipped = skipped.includes(item.id);
     return (
-      <div key={item.id}>
-        <div style={styles.row}>
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={done}
-            aria-label={`${item.name}, aisle ${item.aisle}`}
-            className="fsm-btn fsm-focusable"
-            style={styles.checkHit}
-            onClick={() => checkItem(item)}>
-            <span style={{...styles.checkCircle, ...(done ? styles.checkCircleDone : null)}} aria-hidden>
-              {done ? <Icon icon={CheckIcon} size="sm" /> : null}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="fsm-btn fsm-focusable"
-            style={styles.rowMain}
-            aria-label={`${item.name}, ${item.metaLabel} — view shelf location`}
-            onClick={event => openSheet(item, event.currentTarget)}>
-            <span style={{...styles.rowName, ...(done ? styles.rowNameDone : null)}}>{item.name}</span>
-            <span style={styles.rowMeta}>{item.metaLabel}</span>
-          </button>
-          <button
-            type="button"
-            className="fsm-btn fsm-focusable"
-            style={styles.ellipsisBtn}
-            aria-label={`More options, ${item.name}`}
-            aria-haspopup="dialog"
-            onClick={event => openActionSheet(item, event.currentTarget)}>
-            <Icon icon={MoreHorizontalIcon} size="sm" />
-          </button>
-        </div>
-        {!isLast ? <div style={styles.rowDivider} /> : null}
-      </div>
+      <li key={item.id} {...stylex.props(styles.row)}>
+        <button type="button" role="checkbox" aria-checked={isPicked} aria-label={item.name} disabled={item.stock === 0 && !isSkipped} {...stylex.props(styles.press, styles.tick)} onClick={() => toggle(item)}>
+          <span {...stylex.props(styles.box, isPicked && styles.boxOn)}>
+            <Icon icon={CheckIcon} size="sm" color="inherit" />
+          </span>
+        </button>
+        <button type="button" {...stylex.props(styles.press, styles.rowMain, (isPicked || isSkipped) && styles.off)} onClick={() => show(item.id)}>
+          <Picture id={item.id} size={42} />
+          <span {...stylex.props(styles.grow)}>
+            <p {...stylex.props(styles.title, isPicked && styles.struck)}>{item.name}</p>
+            <p {...stylex.props(styles.sub)}>{isSkipped ? 'Skipped' : `${item.zone}, ${item.amount}`}</p>
+          </span>
+        </button>
+        {isPicked || isSkipped ? <span {...stylex.props(styles.price, styles.off)}>{isPicked ? money(item.cents) : ''}</span> : item.stock < 5 ? <Stock stock={item.stock} /> : <span {...stylex.props(styles.price)}>{money(item.cents)}</span>}
+      </li>
     );
   };
 
-  // ---- Screens.
-  const listScreen = (
-    <>
-      {/* MAP DOCK — sticky under the navBar; list scrolls under it. */}
-      <div style={styles.mapDock}>
-        <AisleStripMap
-          items={items}
-          loading={ui.loading}
-          tickingIds={tickingIds}
-          onTickEnd={onTickEnd}
-          reducedMotion={reducedMotion}
-        />
-        <div style={styles.routeFooter} aria-hidden={ui.loading || undefined}>
-          {ui.loading ? <span style={styles.footerSkeletonBar} /> : footerText}
-        </div>
-        {ui.refreshed && !ui.loading ? <div style={styles.updatedCaption}>{UPDATED}</div> : null}
-        {/* AT summary for the aria-hidden map — same derive as the path. */}
-        <p className="fsm-vh">
-          {stops.length > 0 ? `Route visits aisles ${stops.join(', ')}` : 'No stops remaining'}
-        </p>
-      </div>
-
-      {ui.loading ? (
-        <div aria-busy="true">
-          <h2 style={styles.sectionHeader} aria-hidden>
-            Loading list
-          </h2>
-          <div style={{...styles.listCard, ...styles.skeletonShimmerHost}} aria-hidden>
-            {SKELETON_WIDTHS.map(([primary, secondary], index) => (
-              <div key={primary * 100 + secondary}>
-                <div style={styles.skeletonRow}>
-                  <span style={styles.skeletonCircle} />
-                  <span style={styles.skeletonLines}>
-                    <span style={{...styles.skeletonBar, width: `${primary}%`}} />
-                    <span style={{...styles.skeletonBar, width: `${secondary}%`}} />
-                  </span>
-                </div>
-                {index < SKELETON_WIDTHS.length - 1 ? <div style={styles.rowDivider} /> : null}
-              </div>
-            ))}
-            <span style={styles.skeletonShimmer} className="fsm-shimmer" />
-          </div>
-        </div>
-      ) : allPicked ? (
-        <div style={styles.emptyState}>
-          <span style={styles.emptyCircle}>
-            <Icon icon={CheckCircle2Icon} size="lg" />
-          </span>
-          <h2 style={styles.emptyTitle}>Trip complete</h2>
-          <p style={styles.emptyBody}>All {live.length} items picked. Nice run.</p>
-          <button type="button" className="fsm-btn fsm-focusable" style={styles.secondaryBtn} onClick={() => {
-            resetItems();
-            showToast('Demo list reset');
-          }}>
-            Reset demo list
-          </button>
-        </div>
-      ) : (
-        <>
-          {rail.activeGroups.map(group => (
-            <section key={group.aisle.num} ref={registerFlip(`g${group.aisle.num}`)}>
-              <h2 style={styles.sectionHeader}>
-                Aisle {group.aisle.num} · {group.aisle.dept}
-                {group.skippedCount > 0 ? ` · ${group.skippedCount} skipped` : ''}
-              </h2>
-              <div style={styles.listCard}>
-                {group.rows.map((item, index) => renderRow(item, index === group.rows.length - 1))}
-              </div>
-            </section>
-          ))}
-
-          {rail.skipped.length > 0 ? (
-            <section ref={registerFlip('skipped')}>
-              <h2 style={styles.sectionHeader}>Skipped — end of trip</h2>
-              <div style={styles.listCardDashed}>
-                {rail.skipped.map((item, index) => (
-                  <div key={item.id}>
-                    <div style={{...styles.row, paddingInlineEnd: 16}}>
-                      <span style={styles.checkHit} aria-hidden>
-                        <span style={{...styles.checkCircle, ...styles.checkCircleSkipped}} />
-                      </span>
-                      <span style={{...styles.rowMain, pointerEvents: 'none'}}>
-                        <span style={styles.rowName}>{item.name}</span>
-                        <span style={styles.rowMeta}>
-                          Aisle {item.aisle} · {item.metaLabel}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        className="fsm-btn fsm-focusable"
-                        style={styles.addBackBtn}
-                        onClick={() => addBack(item)}>
-                        Add back
-                      </button>
-                    </div>
-                    {index < rail.skipped.length - 1 ? <div style={styles.rowDivider} /> : null}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {rail.picked.length > 0 ? (
-            <section ref={registerFlip('picked')}>
-              <h2 style={styles.sectionHeader}>Picked</h2>
-              <div style={styles.listCard}>
-                {rail.picked.map((entry, index) => (
-                  <div key={entry.aisle.num}>
-                    <div style={styles.doneRow}>
-                      <span style={styles.doneRowIcon} aria-hidden>
-                        <Icon icon={CheckCircle2Icon} size="sm" />
-                      </span>
-                      Aisle {entry.aisle.num} · {entry.count} of {entry.count} picked
-                    </div>
-                    {index < rail.picked.length - 1 ? <div style={styles.rowDivider} /> : null}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-        </>
-      )}
-      <div style={styles.bottomSpacer} />
-    </>
-  );
-
-  const storesScreen = (
-    <>
-      <h2 style={styles.sectionHeader}>Nearby stores</h2>
-      <div style={styles.listCard}>
-        {STORES.map((store, index) => {
-          const active = store.id === ui.storeId;
-          return (
-            <div key={store.id}>
-              <button
-                type="button"
-                className="fsm-btn fsm-focusable"
-                style={styles.storeRow}
-                aria-pressed={active}
-                onClick={() => {
-                  uiPatch({storeId: store.id});
-                  showToast(`${store.name} set as your store`);
-                }}>
-                <span style={styles.storeText}>
-                  <span style={styles.rowName}>{store.name}</span>
-                  <span style={styles.rowMeta}>
-                    {store.distance} · {store.hours}
-                  </span>
-                </span>
-                {active ? (
-                  <span style={styles.doneRowIcon} aria-hidden>
-                    <Icon icon={CheckIcon} size="sm" />
-                  </span>
-                ) : null}
-              </button>
-              {index < STORES.length - 1 ? <div style={{...styles.rowDivider, marginInlineStart: 16}} /> : null}
-            </div>
-          );
-        })}
-      </div>
-      <div style={styles.bottomSpacer} />
-    </>
-  );
-
-  const visibleDeals = ui.dealChip == null ? DEALS : DEALS.filter(deal => deal.tag === ui.dealChip);
-  const dealsScreen = (
-    <>
-      <div style={styles.chipRow}>
-        {DEAL_CHIPS.map(chipLabel => {
-          const on = ui.dealChip === chipLabel;
-          return (
-            <button
-              key={chipLabel}
-              type="button"
-              className="fsm-btn fsm-focusable"
-              style={{...styles.chip, ...(on ? styles.chipOn : null)}}
-              aria-pressed={on}
-              onClick={() => uiPatch({dealChip: on ? null : chipLabel})}>
-              {chipLabel}
-            </button>
-          );
-        })}
-      </div>
-      <h2 style={styles.sectionHeader}>This week</h2>
-      <div style={styles.listCard}>
-        {visibleDeals.map((deal, index) => (
-          <div key={deal.id}>
-            <div style={styles.dealRow}>
-              {/* Stylized deterministic thumb — no photos by law. */}
-              <span style={{...styles.dealThumb, background: BRAND_ACCENT}} aria-hidden>
-                {deal.mark}
-              </span>
-              <span style={styles.storeText}>
-                <span style={styles.rowName}>{deal.title}</span>
-                <span style={{...styles.rowMeta, color: BRAND_ACCENT, fontWeight: 600}}>{deal.save}</span>
-              </span>
-            </div>
-            {index < visibleDeals.length - 1 ? <div style={{...styles.rowDivider, marginInlineStart: 76}} /> : null}
-          </div>
-        ))}
-      </div>
-      <div style={styles.bottomSpacer} />
-    </>
-  );
-
-  const accountScreen = (
-    <>
-      <h2 style={styles.sectionHeader}>Account</h2>
-      <div style={styles.listCard}>
-        {ACCOUNT_ROWS.map(label => (
-          <div key={label}>
-            <button
-              type="button"
-              className="fsm-btn fsm-focusable"
-              style={styles.utilityRow}
-              onClick={() => showToast(`${label} — not part of this demo`)}>
-              <span style={styles.utilityLabel}>{label}</span>
-              <span style={styles.chevron} aria-hidden>
-                <Icon icon={ChevronRightIcon} size="sm" />
-              </span>
-            </button>
-            <div style={{...styles.rowDivider, marginInlineStart: 16}} />
-          </div>
-        ))}
-        {/* Full-row switch — the ENTIRE 44px row is the role='switch'. */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={ui.routeFromProduce}
-          className="fsm-btn fsm-focusable"
-          style={styles.utilityRow}
-          onClick={() => {
-            uiPatch({routeFromProduce: !ui.routeFromProduce});
-            showToast('Route preference saved');
-          }}>
-          <span style={styles.utilityLabel}>Route from produce first</span>
-          <span
-            style={{...styles.switchTrack, ...(ui.routeFromProduce ? styles.switchTrackOn : null)}}
-            aria-hidden>
-            <span
-              style={{
-                ...styles.switchThumb,
-                transform: ui.routeFromProduce ? 'translateX(20px)' : 'none',
-                transition: reducedMotion ? 'none' : styles.switchThumb.transition,
-              }}
-            />
-          </span>
-        </button>
-      </div>
-      <div style={styles.bottomSpacer} />
-    </>
-  );
-
-  const screenByTab: Record<TabId, ReactNode> = {
-    list: listScreen,
-    stores: storesScreen,
-    deals: dealsScreen,
-    account: accountScreen,
-  };
-
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{FSM_CSS}</style>
-      <div
-        ref={shellRef}
-        style={{
-          ...styles.shell,
-          ...(overlayOpen ? styles.shellLocked : null),
-          ...(isDesktop ? styles.shellDesktop : null),
-        }}
-        onKeyDown={onShellKeyDown}
-        onClickCapture={onShellClickCapture}>
-        {/* One h1 per screen — compact-title layout, so it is visually
-            hidden (largeTitle-free by contract; noted). */}
-        <h1 className="fsm-vh">{H1_BY_TAB[ui.tab]}</h1>
-        <p className="fsm-vh">{STORE}</p>
-
-        {/* NAV BAR */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
+    <div {...stylex.props(styles.page)} style={THEME}>
+      <main {...stylex.props(styles.phone)}>
+        <header {...stylex.props(styles.header)}>
+          <span {...stylex.props(styles.brand)}>
             <FieldstoneMark />
-          </div>
-          {/* role='status' names the route state for AT, but count
-              mutations announce ONLY via the toastDock — aria-live is
-              explicitly off here to avoid double announcements. */}
-          <div style={styles.routeChip} role="status" aria-live="off">
-            <ProgressRingChip items={items} />
-            <span style={styles.routeChipLabel} aria-hidden>
-              {chipText}
-            </span>
-            <span className="fsm-vh">{chipA11y}</span>
-          </div>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="fsm-btn fsm-focusable"
-              style={styles.iconBtn}
-              aria-label="Refresh list"
-              onClick={refresh}>
-              <Icon icon={RefreshCwIcon} size="sm" />
-            </button>
-          </div>
+            <Heading level={1}>Weeknight run</Heading>
+          </span>
+          <span {...stylex.props(styles.left)}>{isDone ? 'Done' : `${minutes} min`}</span>
         </header>
+        <FloorPlan you={isDone ? CHECKOUT : you} left={left} next={next} onOpen={show} />
 
-        <main style={styles.main}>{screenByTab[ui.tab]}</main>
-
-        {/* TOAST DOCK — the ONE polite live region; sticky-in-flow above
-            the tabBar, absolute only while the shell is scroll-locked. */}
-        <div
-          style={overlayOpen ? styles.toastAnchorLocked : styles.toastAnchor}
-          role="status"
-          aria-live="polite">
-          {ui.toast != null ? (
-            <div style={styles.toast} key={ui.toast.seq}>
-              <span style={styles.toastMsg}>{ui.toast.text}</span>
-              {ui.toast.undoId != null ? (
-                <>
-                  <span style={styles.toastRule} aria-hidden />
-                  <button type="button" className="fsm-btn fsm-focusable" style={styles.undoBtn} onClick={undo}>
-                    Undo
-                  </button>
-                </>
+        <div {...stylex.props(styles.scroll)}>
+          {left.length > 1 ? (
+            <ul aria-label="Still to get" {...stylex.props(styles.list)}>
+              {left.slice(1).map(row)}
+            </ul>
+          ) : null}
+          {picked.length + skipped.length > 0 ? (
+            <>
+              <div {...stylex.props(styles.basket)}>
+                <Heading level={2}>In your basket</Heading>
+                <span {...stylex.props(styles.price)}>{money(spent)}</span>
+              </div>
+              <ul aria-label="In your basket" {...stylex.props(styles.list)}>
+                {items.filter(i => picked.includes(i.id)).map(row)}
+                {items.filter(i => skipped.includes(i.id)).map(row)}
+              </ul>
+            </>
+          ) : null}
+        </div>
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div key={toast.text} {...stylex.props(styles.toast)}>
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? (
+                <button
+                  type="button"
+                  {...stylex.props(styles.toastButton)}
+                  onClick={() => {
+                    toast.undo?.();
+                    setToast(null);
+                  }}>
+                  Undo
+                </button>
               ) : null}
             </div>
           ) : null}
         </div>
 
-        {/* TAB BAR */}
-        <nav style={styles.tabBar} role="tablist" aria-label="Fieldstone sections" onKeyDown={onTabKeyDown}>
-          {TABS.map(tab => {
-            const active = ui.tab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className="fsm-btn fsm-focusable"
-                style={{...styles.tabItem, ...(active ? styles.tabItemActive : null)}}
-                onClick={() => switchTab(tab.id)}>
-                <span style={styles.tabIconWrap}>
-                  <Icon icon={tab.icon} size="md" />
-                  {tab.id === 'list' && todo.length > 0 ? (
-                    <span style={styles.tabBadge} aria-hidden>
-                      {todo.length}
-                    </span>
-                  ) : null}
+        <footer {...stylex.props(styles.dock)}>
+          {next === null ? (
+            <>
+              <div {...stylex.props(styles.next)}>
+                <span {...stylex.props(styles.grow)}>
+                  <p {...stylex.props(styles.nextName)}>{isDone ? 'Enjoy the pasta' : 'Checkout 2 has no line'}</p>
+                  <p {...stylex.props(styles.sub)}>
+                    {picked.length} items, about {money(spent)}
+                  </p>
                 </span>
-                <span style={{...styles.tabLabel, ...(active ? styles.tabLabelActive : null)}}>{tab.label}</span>
+              </div>
+              <Button label={isDone ? 'Shop this list again' : 'I’ve paid'} variant="primary" width="100%" style={{height: 54, fontSize: 17}} onClick={
+                  isDone
+                    ? restart
+                    : () => {
+                        setDone(true);
+                        setToast(null);
+                      }
+                } />
+            </>
+          ) : (
+            <>
+              <button type="button" {...stylex.props(styles.press, styles.next)} onClick={() => show(next.id)}>
+                <span key={next.id} {...stylex.props(styles.tile)}>
+                  <Picture id={next.id} size={52} />
+                </span>
+                <span {...stylex.props(styles.grow)}>
+                  <p {...stylex.props(styles.nextName)}>{next.name}</p>
+                  <p {...stylex.props(styles.sub)}>
+                    {next.zone}, shelf {next.shelf}, {next.amount}
+                  </p>
+                </span>
+                {next.stock < 5 ? <Stock stock={next.stock} /> : <Badge variant="success" label={`${next.stock} here`} />}
               </button>
-            );
-          })}
-        </nav>
-
-        {/* ITEM SHEET — medium 55% ↔ large calc(100% − 56px); the sheet
-            body is the ONE legal inner scroller. */}
-        {sheetItem != null && actionItem == null ? (
-          <>
-            <button
-              type="button"
-              className="fsm-btn"
-              style={styles.sheetScrim}
-              aria-label="Close shelf location"
-              onClick={closeSheet}
-            />
-            <div
-              ref={sheetRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={`${sheetItem.name} shelf location`}
-              className="fsm-sheet-in"
-              style={{...styles.sheet, ...(ui.sheetDetent === 'large' ? styles.sheetLarge : styles.sheetMedium)}}
-              onKeyDown={event => trapTabKey(event, sheetRef.current)}>
-              <div style={styles.grabberZone}>
-                <button
-                  type="button"
-                  className="fsm-btn fsm-focusable"
-                  aria-label="Resize sheet"
-                  aria-expanded={ui.sheetDetent === 'large'}
-                  style={{height: 24, paddingInline: 16, display: 'grid', placeItems: 'center'}}
-                  onClick={() => uiPatch({sheetDetent: ui.sheetDetent === 'medium' ? 'large' : 'medium'})}>
-                  <span style={styles.grabberPill} aria-hidden />
-                </button>
-              </div>
-              <div style={styles.sheetHeader}>
-                <span aria-hidden />
-                <h2 style={styles.sheetTitle}>{sheetItem.name}</h2>
-                <button
-                  ref={sheetCloseRef}
-                  type="button"
-                  className="fsm-btn fsm-focusable"
-                  style={styles.iconBtn}
-                  aria-label="Close"
-                  onClick={closeSheet}>
-                  <Icon icon={XIcon} size="sm" />
-                </button>
-              </div>
-              <div style={styles.sheetBody}>
-                <ShelfLocatorDiagram item={sheetItem} />
-              </div>
-              <div style={styles.sheetFooter}>
-                <button
-                  type="button"
-                  className="fsm-btn fsm-focusable"
-                  style={styles.markPickedBtn}
-                  onClick={markPickedFromSheet}>
-                  {sheetItem.status === 'done' ? 'Move back to list' : 'Mark as picked'}
-                </button>
-              </div>
-            </div>
-          </>
-        ) : null}
-
-        {/* ACTION SHEET (SkipActionSheet) — two cards, Cancel always the
-            bottommost element, first focus on Cancel. */}
-        {actionItem != null ? (
-          <>
-            <button
-              type="button"
-              className="fsm-btn"
-              style={styles.sheetScrim}
-              aria-label="Close options"
-              onClick={() => closeActionSheet()}
-            />
-            <div
-              ref={actionSheetRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Options for ${actionItem.name}`}
-              className="fsm-sheet-in"
-              style={styles.actionSheetWrap}
-              onKeyDown={event => trapTabKey(event, actionSheetRef.current)}>
-              <div style={styles.actionCard}>
-                <div style={styles.actionHeader}>
-                  {actionItem.name} · Aisle {actionItem.aisle}
-                </div>
-                <button
-                  type="button"
-                  className="fsm-btn fsm-focusable"
-                  style={styles.actionRow}
-                  onClick={() => openSheet(actionItem, null)}>
-                  View shelf location
-                </button>
-                <div style={styles.actionRowRule} />
-                {actionItem.status === 'todo' ? (
-                  <button
-                    type="button"
-                    className="fsm-btn fsm-focusable"
-                    style={styles.actionRow}
-                    onClick={() => skipItem(actionItem)}>
-                    Skip for now
-                  </button>
+              <div {...stylex.props(styles.pair)}>
+                <Button label="Skip" variant="secondary" style={{height: 54, fontSize: 17}} onClick={() => skip(next)} />
+                {next.stock === 0 ? (
+                  <Button label="Find a swap" variant="primary" icon={<Icon icon={RepeatIcon} size="md" color="inherit" />} style={{height: 54, fontSize: 17}} onClick={() => setSwapping(true)} />
                 ) : (
-                  <button
-                    type="button"
-                    className="fsm-btn fsm-focusable"
-                    style={styles.actionRow}
-                    onClick={() => {
-                      checkItem(actionItem);
-                      closeActionSheet();
-                    }}>
-                    Move back to list
-                  </button>
+                  <Button label="Got it" variant="primary" icon={<Icon icon={CheckIcon} size="md" color="inherit" />} style={{height: 54, fontSize: 17}} onClick={() => toggle(next)} />
                 )}
-                <div style={styles.actionRowRule} />
-                <button
-                  type="button"
-                  className="fsm-btn fsm-focusable"
-                  style={{...styles.actionRow, ...styles.actionRowDestructive}}
-                  onClick={() => removeItem(actionItem)}>
-                  Remove from list
-                </button>
               </div>
-              <div style={styles.actionCard}>
-                <button
-                  ref={cancelRef}
-                  type="button"
-                  className="fsm-btn fsm-focusable"
-                  style={styles.cancelRow}
-                  onClick={() => closeActionSheet()}>
-                  Cancel
-                </button>
+            </>
+          )}
+        </footer>
+
+        <BottomSheet label={shown.name} isOpen={open !== null} onOpenChange={isOpen => setOpen(isOpen ? lastOpen : null)} height="hug" style={{maxWidth: 430}}>
+          <div {...stylex.props(styles.sheet)}>
+            <div>
+              <div {...stylex.props(styles.sheetHead)}>
+                <Heading level={2}>{shown.name}</Heading>
+                <span {...stylex.props(styles.price)}>{money(shown.cents)}</span>
               </div>
+              <p {...stylex.props(styles.sub)}>
+                {shown.zone}, shelf {shown.shelf} from the floor, beside the {shown.beside}
+              </p>
             </div>
-          </>
-        ) : null}
-      </div>
+            <Shelf item={shown} />
+            <div {...stylex.props(styles.facts)}>
+              <span {...stylex.props(styles.title)}>{shown.stock === 0 ? 'More arrive Thursday' : `${shown.stock} on the shelf`}</span>
+              {shown.stock < 5 ? <Stock stock={shown.stock} /> : <Badge variant="success" label="In stock" />}
+            </div>
+            <Button
+              label={isShownPicked ? 'Put it back' : shown.stock === 0 ? 'Find a swap' : 'Got it'}
+              variant={isShownPicked ? 'secondary' : 'primary'}
+              width="100%"
+              style={{height: 54, fontSize: 17}}
+              onClick={() => {
+                setOpen(null);
+                if (!isShownPicked && shown.stock === 0) setSwapping(true);
+                else toggle(shown);
+              }}
+            />
+          </div>
+        </BottomSheet>
+
+        <BottomSheet label="Swaps" isOpen={isSwapping} onOpenChange={setSwapping} height="hug" style={{maxWidth: 430}}>
+          <div {...stylex.props(styles.sheetHead)}>
+            <Heading level={2}>Instead of {outItem.name.toLowerCase()}</Heading>
+          </div>
+          {(outItem.swaps ?? []).map(s => (
+            <button key={s.name} type="button" {...stylex.props(styles.press, styles.swap)} onClick={() => swap(outItem, s)}>
+              <Picture id={outItem.id} size={48} />
+              <span {...stylex.props(styles.grow)}>
+                <p {...stylex.props(styles.title)}>{s.name}</p>
+                <p {...stylex.props(styles.sub)}>
+                  Same shelf, {s.stock} here, {money(Math.abs(s.cents - 279))} {s.cents > 279 ? 'more' : 'less'}
+                </p>
+              </span>
+              <span {...stylex.props(styles.price)}>{money(s.cents)}</span>
+            </button>
+          ))}
+          <Button label="Skip it this time" variant="secondary" width="100%" style={{height: 52, fontSize: 17, marginTop: 12}} onClick={() => skip(outItem)} />
+        </BottomSheet>
+      </main>
     </div>
   );
 }
-
-
