@@ -1,0 +1,1 @@
+import{t as e}from"./Tooltip-z4luf-f3.js";import{t}from"./jsx-runtime-C3cWAN_r.js";var n=t();function r({content:t,children:r}){return(0,n.jsx)(e,{content:t,placement:`above`,focusTrigger:`always`,children:r})}export{r as default};

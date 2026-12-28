@@ -1,1 +1,0 @@
-import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t}from"./jsx-runtime-C3cWAN_r.js";import{n}from"./useTranslator-Gsq1gWQb.js";var r=e(t(),1);function i(){return(0,r.use)(n).locale}export{i as t};

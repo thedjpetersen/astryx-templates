@@ -1,1 +1,0 @@
-import{M as e}from"./index-xBIC50nw.js";var t={name:`redo-2`,size:24,node:[[`path`,{d:`m15 14 5-5-5-5`,key:`12vg1m`}],[`path`,{d:`M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13`,key:`6uklza`}]]};t.node;var n=e(t);export{n as t};
