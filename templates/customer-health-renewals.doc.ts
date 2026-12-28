@@ -4,17 +4,21 @@ const template = {
   type: 'page',
   name: 'Customer Health Renewals',
   description:
-    'Evergreen renewal desk: a date-sorted renewal pipeline with sticky month headers, 40px SVG health-score dials, signal chips, and tier chips under a proportional five-bucket forecast strip with a weighted-vs-plan meter; a 340px account panel holds subscore bars, risk signals, a save-play composer, and the account timeline. Applying a save play lifts one subscore and re-derives the dial, tier, bucket dollars, weighted forecast, and timeline from a single applied-plays map — with undo. Deterministic Q3 FY26 fixtures.',
+    'Six months of renewals as stacked bricks: each brick is one customer, as tall as the contract is big and as red as the customer is unhappy, with a dashed line for what is likely to stay. A total runs against the goal, and the list below gives each customer a ring of four signals and one plain reason. The side panel shows the signals with their trend and one thing to do next; starting it lifts the signal, and the ring, brick, line and total follow, with undo. Filter by month, mood or name. Choose over kpi-dashboard when the numbers are customers someone has to call.',
   category: 'SaaS - Customer Health Renewals',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Heading',
-    'Text',
+    'Avatar',
     'Button',
+    'Drawer',
+    'EmptyState',
+    'Heading',
     'Icon',
-    'Tooltip',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

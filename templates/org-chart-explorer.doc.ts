@@ -4,23 +4,21 @@ const template = {
   type: 'page',
   name: 'Org Chart Explorer',
   description:
-    'Pannable org-tree canvas for a 40-person company — employee node cards with Avatars, titles, span-of-control and team-headcount badges, department color rails, and open-req placeholder tiles, connected by simple SVG elbow edges — with per-node collapse toggles showing hidden-descendant Badges, a header search that highlights and centers matches with previous/next cycling, a docked detail rail (single-pane on phones) of inline-editable title / manager / location / cost-center fields, and drag / MoreMenu / Selector re-parenting behind a confirm Dialog with an undo Toast.',
+    'A 40-person company on a canvas you can push around: cards with portraits, curved lines colored by department, teams that fold, open roles as dashed cards, and a dot for each direct report that turns red after the eighth. Drag to move, scroll to pan, zoom at the pointer, or use the small map. Search jumps to a person and opens the teams above them. Dragging a card onto someone, or picking a manager in the side panel, moves that person and their whole team, with undo. The panel shows the title, manager, team and chain up, or the whole company when no one is chosen. Choose over a tree list when the shape of the company is the point.',
   category: 'Business - Org Chart Explorer',
   componentsUsed: [
     'Avatar',
-    'Badge',
     'Button',
-    'Dialog',
-    'Divider',
-    'EmptyState',
+    'Drawer',
+    'Heading',
     'Icon',
     'IconButton',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
     'LayoutPanel',
-    'MoreMenu',
     'Selector',
     'TextInput',
-    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 
