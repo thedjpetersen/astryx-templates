@@ -3,1858 +3,883 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one project-management domain: the
- *   "Atlas Mobile Relaunch" project — sprints, tasks, members, contacts,
- *   project facts — reused across every demo so the gallery reads as one
- *   product)
- * @output Five-panel gallery of content-structure patterns: page headings
- *   (title+meta+actions, avatar+status, breadcrumb eyebrow+button group,
- *   banner with cover strip), card headings (inline action link,
- *   description+icon menu, attached tab row), section headings (simple
- *   rule, action buttons, inline tabs, filter Selector), description lists
- *   (two-column striped, narrow stacked, dark card, inline-edit rows), and
- *   stacked lists (avatar+chevron rows, status+menu rows, checkbox rows
- *   with a bulk bar, alphabet-grouped contacts) — all indexed by a
- *   scroll-spying rail
- * @position Page template; emitted by `astryx template headings-lists-gallery`
+ * Headings & Lists Gallery: a type sheet for every heading, then the page
+ * headings, section headings, lists and detail lists that are made from them.
  *
- * Frame: Layout height="auto" owns the page. LayoutHeader carries the
- * gallery title plus, on <=768px viewports, a horizontally scrolling
- * subnav of panel pills; LayoutContent hosts the five panels inside a
- * contentWidth={1040} column and opts out of its own scroll
- * (isScrollable={false}) so the rail's position:sticky tracks the page
- * scroll. On wider viewports the subnav renders as a 200px sticky rail
- * to the left of the panel column instead.
+ * Frame: LayoutHeader (name, links to the five sheets) | LayoutContent: one
+ * 1120 column. Each sheet has a 208 column with its name and settings that
+ * stays in view while the specimen beside it scrolls past.
  *
- * Interaction contract (every affordance works — no dead buttons):
- * - Rail/subnav pills scroll their panel into view; an
- *   IntersectionObserver highlights the pill for the panel crossing the
- *   reading band (click-driven highlight is the no-observer fallback).
- * - Page headings: the Watch button toggles Watching and moves the
- *   watcher count; the sprint button group pages Prev/Next through three
- *   sprints and rewrites the breadcrumb + title.
- * - Card headings: the icon MoreMenu pins/unpins the card (Badge appears)
- *   and announces copy/download actions; the attached tab row switches
- *   Overview / Tasks / Files demo content.
- * - Section headings: inline tabs filter the shared sprint-task list by
- *   status; "Add task" appends queued fixture tasks (disables when the
- *   queue empties); the Filter toggle narrows to high-priority tasks; the
- *   role Selector filters the members list.
- * - Description lists: three rows carry inline-edit affordances that flip
- *   the row into a TextInput with Save/Cancel (Enter saves, Escape
- *   cancels); saves land in an aria-live region.
- * - Stacked lists: avatar rows select on tap/Enter and report the opened
- *   contact; each status row's MoreMenu approves, requests changes, or
- *   removes the row (Reset restores); checkbox rows drive a bulk bar with
- *   select-all, Archive (removes), and Clear, plus Restore afterwards.
+ * Everything is about one play, and the task list is shared: mark a task done
+ * in the lists and the counts and filters in the section headings change too.
+ * On the type sheet the lines are measured from the rendered letters.
  *
  * Responsive contract:
- * - >768px: 200px sticky rail on the left; panel column fills the rest
- *   (minWidth 0 so wide rows truncate instead of pushing the rail).
- * - <=768px: the rail moves into LayoutHeader as one horizontally
- *   scrolling pill row (width max-content inside an overflowX scroller);
- *   panels stack full width. The page itself scrolls (height="auto") so
- *   the rail's sticky positioning works against the page scroll.
- * - <=640px: page-heading action clusters and meta rows wrap below the
- *   title instead of squeezing it; description-list grids collapse from
- *   220px-label/value columns to stacked label-over-value; card-heading
- *   rows keep the menu pinned top-right while titles wrap.
- * - Tap targets: subnav pills raise --size-element-sm to 40px; list rows,
- *   checkboxes, and menus are md-sized; nothing is hover-only — MoreMenu
- *   and all toggles open with tap and keyboard alike.
- * - Long titles and descriptions truncate with maxLines inside
- *   minWidth:0 cells; the alphabet list and striped rows wrap values
- *   rather than forcing horizontal scroll.
+ * - >=900px: settings beside the specimen.
+ * - <900px: settings above it.
+ * - <=600px: list rows drop their second column; type sizes stay true and long
+ *   words are cut with an ellipsis.
  *
- * Container policy (pattern-gallery archetype): the page chrome is
- * frame-first; each panel is a titled group of Cards, one Card per
- * pattern variant, with an eyebrow label naming the variant. Demos use
- * rows and Lists inside their Cards — no nested page frames.
+ * Container policy: each specimen is one sheet of paper. No cards inside it.
  *
- * Fixture policy: fixed data only; no Date.now, no randomness, no network
- * assets. The banner cover strip is a layered CSS gradient.
+ * Color policy: tokens for chrome. One curtain red, for the mark and the
+ * letter lines.
  *
- * Color policy: everything reads from Astryx tokens except two
- * deliberately scheme-locked surfaces that must render identically in
- * light and dark: (1) the banner cover strip — brand gradient hero art
- * (`bannerCover`) — and (2) the "Dark card" description-list variant
- * (`darkCard`/`darkLabel`/`darkValue`/`darkDivider`), whose entire point
- * is demonstrating a dark panel; its text uses literals (not tokens) so
- * it stays readable on the locked surface. Both styles pin `colorScheme`.
+ * Fixture policy: one theater company. No clocks, randomness, or network assets.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import {useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
 import {Badge} from '@astryxdesign/core/Badge';
-import {Breadcrumbs, BreadcrumbItem} from '@astryxdesign/core/Breadcrumbs';
+import {BreadcrumbItem, Breadcrumbs} from '@astryxdesign/core/Breadcrumbs';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading, type HeadingLevel, type HeadingType} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {List, ListItem, type ListDensity} from '@astryxdesign/core/List';
+import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {TabList, Tab} from '@astryxdesign/core/TabList';
+import {Switch} from '@astryxdesign/core/Switch';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArchiveIcon,
-  CalendarIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  EyeIcon,
-  FileTextIcon,
-  ListFilterIcon,
-  PlusIcon,
-  Share2Icon,
-  SquarePenIcon,
-  TargetIcon,
-  UsersIcon,
-} from 'lucide-react';
+import {ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, PlusIcon, Trash2Icon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type TaskState = 'todo' | 'doing' | 'done';
+
+interface Task {
+  id: string;
+  title: string;
+  who: string;
+  due: string;
+  state: TaskState;
+}
+
+const START_TASKS: Task[] = [
+  {id: 't1', title: 'Paint the harbor backdrop', who: 'Ines Faria', due: 'Tuesday', state: 'doing'},
+  {id: 't2', title: 'Rent two fog machines', who: 'Kofi Mensah', due: 'Wednesday', state: 'todo'},
+  {id: 't3', title: 'Fix the squeaky trapdoor', who: 'Ines Faria', due: 'Thursday', state: 'todo'},
+  {id: 't4', title: 'Print 400 programs', who: 'Maren Dahl', due: 'Thursday', state: 'done'},
+  {id: 't5', title: "Sew the captain's coat", who: 'Tove Strand', due: 'Friday', state: 'doing'},
+  {id: 't6', title: 'Focus the lights', who: 'Kofi Mensah', due: 'Friday', state: 'todo'},
+];
+
+const PEOPLE = [
+  {name: 'Anders Holm', role: 'The captain'},
+  {name: 'Astrid Lie', role: 'Director'},
+  {name: 'Birgit Moe', role: 'Stage manager'},
+  {name: 'Ines Faria', role: 'Sets'},
+  {name: 'Kofi Mensah', role: 'Lights'},
+  {name: 'Maren Dahl', role: 'Front of house'},
+  {name: 'Mikkel Berg', role: 'The sailor'},
+  {name: 'Tove Strand', role: 'Costumes'},
+];
+
+const SCENES = [
+  {name: 'The harbor at night', minutes: 12},
+  {name: 'A ticket for one', minutes: 9},
+  {name: 'Ice on the deck', minutes: 17},
+  {name: 'What the captain knew', minutes: 14},
+  {name: 'Lights on the far shore', minutes: 21},
+];
+
+const STATE_NAMES: Record<TaskState, string> = {todo: 'To do', doing: 'Started', done: 'Done'};
+const NEXT_STATE: Record<TaskState, TaskState> = {todo: 'doing', doing: 'done', done: 'todo'};
+
+const SHEETS = [
+  {id: 'type', name: 'Sizes'},
+  {id: 'page', name: 'Page headings'},
+  {id: 'section', name: 'Section headings'},
+  {id: 'lists', name: 'Lists'},
+  {id: 'details', name: 'Details'},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Wide layout: sticky rail + fluid panel column.
-  bodyRow: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    alignItems: 'flex-start',
+const PALETTE = {
+  '--hl-red': 'light-dark(#B4232F, #FF8E8E)',
+  '--hl-line': 'light-dark(rgba(180, 35, 47, 0.42), rgba(255, 142, 142, 0.45))',
+  '--color-background-body': 'light-dark(#F3F1EE, #131212)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1D1C1B)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1D1C1B)',
+  '--color-border': 'light-dark(#DEDAD4, #35322F)',
+  '--color-text-secondary': 'light-dark(#66615A, #ABA59B)',
+  '--color-neutral': 'light-dark(rgba(70, 58, 34, 0.1), rgba(255, 246, 228, 0.16))',
+  '--color-background-muted': 'light-dark(rgba(70, 58, 34, 0.06), rgba(255, 246, 228, 0.07))',
+  '--color-border-emphasized': 'light-dark(#CFCAC0, #4C4841)',
+  '--color-track': 'light-dark(#D6D1C6, #514D45)',
+  // Switches that are off use this, so it has to stand out from the page.
+  '--color-background-gray': 'light-dark(#0A131733, rgba(160, 166, 178, 0.36))',
+} as CSSProperties;
+
+const STACKED = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 600px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  rail: {
-    position: 'sticky',
-    top: 'var(--spacing-2)',
-    width: 200,
+  header: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, rowGap: 8, minHeight: 36},
+  title: {display: 'flex', alignItems: 'center', gap: 11},
+  titleText: {fontSize: 16, lineHeight: '22px'},
+  jumps: {display: 'flex', gap: 2, maxWidth: '100%', overflowX: 'auto', marginInline: {default: 0, [STACKED]: -10}},
+  jump: {
     flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
+    height: 32,
+    paddingInline: 11,
+    borderWidth: 0,
+    borderRadius: 999,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  // Vertical rail pills fill the rail width with left-aligned labels so
-  // the nav reads as a column, not a stack of centered chips.
-  railPill: {width: '100%', justifyContent: 'flex-start'},
-  panelColumn: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-8)',
-  },
-  // Narrow layout: the rail becomes a horizontal pill scroller in the
-  // header; padding keeps the focus ring from clipping.
-  subnavScroller: {
-    overflowX: 'auto',
-    WebkitOverflowScrolling: 'touch',
-    padding: '2px 0',
-  },
-  subnavRow: {
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    width: 'max-content',
-  },
-  // Button height derives from --size-element-sm; raising the token gives
-  // the pills ~40px tap targets while keeping size="sm" padding.
-  subnavTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
-  // Variant eyebrow above each demo Card.
-  variantEyebrow: {letterSpacing: '0.08em', textTransform: 'uppercase'},
-  // Banner page heading — plain bordered shell so the cover strip can run
-  // full-bleed above the padded content row.
-  bannerShell: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  // Scheme-locked: brand gradient hero art — identical in light and dark,
-  // so literal colors are intentional (see "Color policy" above).
-  bannerCover: {
-    height: 88,
-    background:
-      'linear-gradient(120deg, #1d4ed8 0%, #7c3aed 45%, #db2777 100%)',
-    colorScheme: 'dark',
-  },
-  bannerBody: {
-    padding: 'var(--spacing-4)',
-    paddingTop: 0,
-  },
-  bannerAvatarRow: {
-    marginTop: -32,
-  },
-  bannerAvatarRing: {
-    display: 'inline-flex',
-    borderRadius: '50%',
-    padding: 3,
-    backgroundColor: 'var(--color-background-body)',
-    // Keeps the circle legible where it overlaps the card body (the ring
-    // color matches the card surface, so the avatar dissolves without it).
-    border: '1px solid var(--color-border)',
-  },
-  // Description-list grids.
-  dlRowWide: {
+
+  column: {maxWidth: 1120, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 12}, paddingBlockEnd: 72},
+  sheet: {display: 'grid', gridTemplateColumns: {default: '208px minmax(0, 1fr)', [STACKED]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 14, alignItems: 'start', paddingBlockStart: {default: 40, [PHONE]: 28}, scrollMarginTop: 0},
+  side: {position: {default: 'sticky', [STACKED]: 'static'}, top: 28, paddingInline: {default: 0, [PHONE]: 4}},
+  sheetName: {margin: 0, fontSize: 22, lineHeight: '30px', fontWeight: 600, letterSpacing: '-0.015em'},
+  settings: {display: {default: 'grid', [STACKED]: 'flex'}, gridTemplateColumns: 'minmax(0, 1fr)', flexWrap: 'wrap', rowGap: 14, columnGap: 20, marginBlockStart: 14, alignItems: 'center'},
+  settingWide: {width: {default: '100%', [STACKED]: 200, [PHONE]: '100%'}},
+  paper: {minWidth: 0, boxSizing: 'border-box', borderRadius: 20, backgroundColor: 'var(--color-background-card)', boxShadow: 'var(--shadow-low)', overflow: 'hidden'},
+  pad: {padding: {default: 32, [PHONE]: 18}},
+
+  // ---- type sheet ----
+  typeRow: {
     display: 'grid',
-    gridTemplateColumns: '220px 1fr',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3) var(--spacing-3)',
-    borderRadius: 8,
+    gridTemplateColumns: {default: '124px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 24,
+    rowGap: 4,
+    alignItems: 'center',
+    paddingInline: {default: 32, [PHONE]: 18},
+    paddingBlock: {default: 15, [PHONE]: 13},
+    borderBlockStartWidth: {default: '1px', ':first-child': '0px'},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
   },
-  dlRowNarrow: {
+  typeName: {fontSize: 14, lineHeight: '20px'},
+  typeSpec: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  typeSample: {position: 'relative', minWidth: 0},
+  typeWords: {whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0},
+  cap: {display: 'inline-block', width: 0, height: '1cap', verticalAlign: 'baseline'},
+  letterLine: {position: 'absolute', insetInline: {default: '-24px -32px', [PHONE]: '-18px'}, height: 1, backgroundColor: 'var(--hl-line)', pointerEvents: 'none'},
+  lineAt: (top: number) => ({top}),
+
+  // ---- page headings ----
+  cover: {display: 'block', width: '100%', height: {default: 196, [PHONE]: 132}},
+  crumbs: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockEnd: 14, minHeight: 28},
+  pager: {display: 'flex', alignItems: 'center', gap: 2, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  headRow: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 18, rowGap: 16},
+  headWords: {flexGrow: 1, flexBasis: 0, minWidth: {default: 260, [PHONE]: 220}},
+  headTitle: {display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap'},
+  h1: {margin: 0, fontSize: {default: 34, [PHONE]: 28}, lineHeight: {default: '42px', [PHONE]: '34px'}, fontWeight: 600, letterSpacing: '-0.025em'},
+  meta: {display: 'flex', flexWrap: 'wrap', columnGap: 18, rowGap: 2, marginBlockStart: 6, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  actions: {display: 'flex', gap: 8},
+  body: {marginBlockStart: 26, display: 'grid', gap: 10},
+  bodyLine: {height: 10, borderRadius: 5, backgroundColor: 'var(--color-overlay-pressed)'},
+  bodyWidth: (width: string) => ({width}),
+
+  // ---- section headings ----
+  secHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap', minHeight: 36, paddingBlockEnd: 10},
+  secRule: {borderBlockEndWidth: '1px', borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border-emphasized)'},
+  secTitle: {margin: 0, fontSize: 20, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.01em'},
+  secNote: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  secTabs: {marginBlockEnd: 8},
+  secFilter: {width: 176},
+
+  // ---- rows ----
+  task: {display: 'grid', gridTemplateColumns: {default: '26px minmax(0, 1fr) 132px 92px', [PHONE]: '26px minmax(0, 1fr) auto'}, columnGap: 12, alignItems: 'center', minHeight: 44, fontSize: 15, lineHeight: '22px'},
+  taskLine: {borderBlockStartWidth: {default: '1px', ':first-child': '0px'}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  taskName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  taskDone: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through'},
+  taskWho: {display: {default: 'block', [PHONE]: 'none'}, fontSize: 14, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  taskDue: {fontSize: 14, color: 'var(--color-text-secondary)', textAlign: 'end'},
+  glyph: {
     display: 'grid',
-    gridTemplateColumns: '1fr',
-    gap: 'var(--spacing-1)',
-    padding: 'var(--spacing-3) var(--spacing-3)',
-    borderRadius: 8,
-  },
-  dlStripe: {backgroundColor: 'var(--color-background-muted)'},
-  // Scheme-locked: the "Dark card" pattern demo stays dark in both color
-  // schemes, so the surface and its text keep literal colors — tokens
-  // would flip in light mode and break the demo (see "Color policy").
-  darkCard: {
-    backgroundColor: '#141a24',
-    border: '1px solid #2a3342',
-    borderRadius: 12,
-    padding: 'var(--spacing-5)',
-    colorScheme: 'dark',
-  },
-  darkLabel: {
-    color: '#8b95a7',
-    fontSize: 12,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-  },
-  darkValue: {color: '#e6eaf2', fontSize: 14, lineHeight: 1.5},
-  darkDivider: {borderTop: '1px solid #2a3342'},
-  // Alphabet-group header row.
-  alphaHeader: {
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 6,
-  },
-  // Bulk bar above the selectable list.
-  bulkBar: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 8,
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
+    placeItems: 'center',
+    width: 26,
+    height: 26,
     padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
+    borderWidth: 0,
+    borderRadius: 13,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  metaNoWrap: {whiteSpace: 'nowrap'},
-};
+  glyphDone: {color: 'var(--color-success)'},
 
-// ============= DATA =============
+  // ---- list specimens ----
+  listPad: {paddingBlock: 14, paddingInline: {default: 20, [PHONE]: 8}},
+  end: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  endRow: {display: 'flex', alignItems: 'center', gap: 4},
+  bulk: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, paddingInline: 12, marginBlockEnd: 6, borderRadius: 12, backgroundColor: 'var(--color-background-muted)', fontSize: 14, lineHeight: '20px'},
+  bulkWords: {flexGrow: 1},
+  roster: {position: 'relative', height: 384, overflowY: 'auto'},
+  letter: {position: 'sticky', top: 0, zIndex: 1, paddingInline: {default: 32, [PHONE]: 20}, paddingBlock: 5, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--hl-red)', backgroundColor: 'var(--color-background-card)', borderBlockEndWidth: '1px', borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  rosterGroup: {paddingInline: {default: 23, [PHONE]: 8}, paddingBlock: 4},
 
-// One consistent domain: the Atlas Mobile Relaunch project inside the
-// fictional Fieldstone project-management product.
-const PROJECT = {
-  name: 'Atlas Mobile Relaunch',
-  team: 'Mobile Platform',
-  due: 'Due Aug 22, 2026',
-  members: '8 members',
-  milestone: 'Milestone 3 of 5',
-  lead: {name: 'Priya Raman', role: 'Project lead · Mobile Platform'},
-};
+  // ---- details ----
+  detailHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockEnd: 18},
+  edit: {display: 'grid', gap: 16, maxWidth: 420},
+});
 
-const WATCHER_BASE = 18;
+// ============= DRAWINGS =============
 
-const SPRINTS = ['Sprint 23', 'Sprint 24', 'Sprint 25'] as const;
-
-const PANELS: ReadonlyArray<{id: string; label: string}> = [
-  {id: 'page-headings', label: 'Page headings'},
-  {id: 'card-headings', label: 'Card headings'},
-  {id: 'section-headings', label: 'Section headings'},
-  {id: 'description-lists', label: 'Description lists'},
-  {id: 'stacked-lists', label: 'Stacked lists'},
-];
-
-// Shared sprint-task fixture: section-heading tabs filter by status, the
-// Filter toggle narrows by priority, and "Add task" appends from the queue.
-interface SprintTask {
-  id: string;
-  title: string;
-  status: 'active' | 'done';
-  priority: 'high' | 'normal';
-  owner: string;
-}
-
-const BASE_TASKS: readonly SprintTask[] = [
-  {
-    id: 'task-1',
-    title: 'Rebuild onboarding carousel with native gestures',
-    status: 'active',
-    priority: 'high',
-    owner: 'Elena Sorokin',
-  },
-  {
-    id: 'task-2',
-    title: 'Migrate push-notification opt-in to the new prompt',
-    status: 'active',
-    priority: 'normal',
-    owner: 'Felix Nguyen',
-  },
-  {
-    id: 'task-3',
-    title: 'Ship dark-mode audit fixes for settings screens',
-    status: 'done',
-    priority: 'high',
-    owner: 'Amara Diallo',
-  },
-  {
-    id: 'task-4',
-    title: 'Instrument cold-start timing on Android',
-    status: 'done',
-    priority: 'normal',
-    owner: 'Carlos Vega',
-  },
-];
-
-const QUEUED_TASKS: readonly SprintTask[] = [
-  {
-    id: 'task-5',
-    title: 'Draft App Store screenshots for the relaunch listing',
-    status: 'active',
-    priority: 'normal',
-    owner: 'Bianca Reyes',
-  },
-  {
-    id: 'task-6',
-    title: 'Cut the beta 4 build and open TestFlight slots',
-    status: 'active',
-    priority: 'high',
-    owner: 'Priya Raman',
-  },
-  {
-    id: 'task-7',
-    title: 'Localize the paywall copy for DE and JP',
-    status: 'active',
-    priority: 'normal',
-    owner: 'Tomas Lindqvist',
-  },
-];
-
-// Members list for the filter-Selector section heading.
-const MEMBERS: ReadonlyArray<{
-  id: string;
-  name: string;
-  title: string;
-  role: 'design' | 'engineering' | 'qa';
-}> = [
-  {
-    id: 'mem-1',
-    name: 'Priya Raman',
-    title: 'Project lead',
-    role: 'engineering',
-  },
-  {
-    id: 'mem-2',
-    name: 'Amara Diallo',
-    title: 'Product designer',
-    role: 'design',
-  },
-  {
-    id: 'mem-3',
-    name: 'Elena Sorokin',
-    title: 'iOS engineer',
-    role: 'engineering',
-  },
-  {
-    id: 'mem-4',
-    name: 'Felix Nguyen',
-    title: 'Android engineer',
-    role: 'engineering',
-  },
-  {
-    id: 'mem-5',
-    name: 'Bianca Reyes',
-    title: 'Brand designer',
-    role: 'design',
-  },
-  {id: 'mem-6', name: 'Carlos Vega', title: 'QA engineer', role: 'qa'},
-  {
-    id: 'mem-7',
-    name: 'Dana Whitfield',
-    title: 'Accessibility QA',
-    role: 'qa',
-  },
-  {
-    id: 'mem-8',
-    name: 'Tomas Lindqvist',
-    title: 'Design engineer',
-    role: 'design',
-  },
-];
-
-const ROLE_OPTIONS = [
-  {value: 'all', label: 'All roles'},
-  {value: 'design', label: 'Design'},
-  {value: 'engineering', label: 'Engineering'},
-  {value: 'qa', label: 'QA'},
-];
-
-const ROLE_LABELS: Record<string, string> = {
-  design: 'Design',
-  engineering: 'Engineering',
-  qa: 'QA',
-};
-
-// Project facts for the description-list panel.
-const PROJECT_FACTS: ReadonlyArray<{label: string; value: string}> = [
-  {label: 'Sponsor', value: 'Nadia Osei, VP Product'},
-  {label: 'Workstream', value: 'Mobile Platform · Consumer apps'},
-  {label: 'Kickoff', value: 'March 3, 2026'},
-  {label: 'Target launch', value: 'August 22, 2026'},
-  {label: 'Budget', value: '$420,000 approved · $268,300 spent'},
-  {label: 'Status cadence', value: 'Weekly digest, Fridays 15:00 PT'},
-];
-
-const NARROW_FACTS: ReadonlyArray<{label: string; value: string}> = [
-  {label: 'Repository', value: 'fieldstone/atlas-mobile'},
-  {label: 'Staging build', value: 'atlas-beta.fieldstone.app'},
-  {label: 'Tracking board', value: 'Atlas Relaunch · 5 columns'},
-  {label: 'Support channel', value: '#atlas-relaunch'},
-];
-
-const DARK_FACTS: ReadonlyArray<{label: string; value: string}> = [
-  {label: 'Environment', value: 'Production — locked'},
-  {label: 'Release train', value: 'v4.0.0-rc.2 · cut June 27'},
-  {label: 'Rollout', value: 'Staged 10% → 50% → 100% over 6 days'},
-  {label: 'Kill switch', value: 'atlas_relaunch_enabled (feature flag)'},
-];
-
-// Inline-editable description rows (values seed state).
-type EditableFactId = 'codename' | 'summary' | 'channel';
-
-const EDITABLE_FACTS: ReadonlyArray<{
-  id: EditableFactId;
-  label: string;
-  description: string;
-}> = [
-  {
-    id: 'codename',
-    label: 'Codename',
-    description: 'Shown on internal dashboards and build banners.',
-  },
-  {
-    id: 'summary',
-    label: 'One-line summary',
-    description: 'Appears in the weekly portfolio digest.',
-  },
-  {
-    id: 'channel',
-    label: 'Escalation channel',
-    description: 'Where launch-week incidents get raised first.',
-  },
-];
-
-const SAVED_EDITABLE: Record<EditableFactId, string> = {
-  codename: 'Atlas',
-  summary: 'Rebuild the mobile app shell for speed and retention.',
-  channel: '#atlas-launch-room',
-};
-
-// Stacked-list fixtures.
-const CONTACT_ROWS: ReadonlyArray<{
-  id: string;
-  name: string;
-  title: string;
-}> = [
-  {id: 'ct-1', name: 'Priya Raman', title: 'Project lead · Mobile Platform'},
-  {id: 'ct-2', name: 'Amara Diallo', title: 'Product designer · Core UX'},
-  {id: 'ct-3', name: 'Elena Sorokin', title: 'iOS engineer · App shell'},
-  {id: 'ct-4', name: 'Carlos Vega', title: 'QA engineer · Release train'},
-];
-
-interface ReviewRow {
-  id: string;
-  title: string;
-  owner: string;
-  status: 'in-review' | 'approved' | 'changes';
-}
-
-const REVIEW_ROWS: readonly ReviewRow[] = [
-  {
-    id: 'rev-1',
-    title: 'Onboarding carousel — final visuals',
-    owner: 'Amara Diallo',
-    status: 'in-review',
-  },
-  {
-    id: 'rev-2',
-    title: 'Paywall copy — pricing experiment B',
-    owner: 'Bianca Reyes',
-    status: 'in-review',
-  },
-  {
-    id: 'rev-3',
-    title: 'Settings dark-mode sweep',
-    owner: 'Elena Sorokin',
-    status: 'approved',
-  },
-  {
-    id: 'rev-4',
-    title: 'Push-permission prompt flow',
-    owner: 'Felix Nguyen',
-    status: 'in-review',
-  },
-];
-
-const REVIEW_STATUS_META: Record<
-  ReviewRow['status'],
-  {label: string; variant: 'info' | 'success' | 'warning'}
-> = {
-  'in-review': {label: 'In review', variant: 'info'},
-  approved: {label: 'Approved', variant: 'success'},
-  changes: {label: 'Changes requested', variant: 'warning'},
-};
-
-const DELIVERABLES: ReadonlyArray<{
-  id: string;
-  title: string;
-  detail: string;
-}> = [
-  {
-    id: 'del-1',
-    title: 'Launch announcement blog post',
-    detail: 'Marketing · draft 2 in review',
-  },
-  {
-    id: 'del-2',
-    title: 'App Store listing refresh',
-    detail: 'Brand · screenshots pending',
-  },
-  {
-    id: 'del-3',
-    title: 'Support macros for launch week',
-    detail: 'Support · 12 macros drafted',
-  },
-  {
-    id: 'del-4',
-    title: 'Press kit and media assets',
-    detail: 'Comms · final sign-off Friday',
-  },
-];
-
-// Alphabet-grouped contact directory (already sorted by name).
-const DIRECTORY: ReadonlyArray<{id: string; name: string; title: string}> = [
-  {id: 'dir-1', name: 'Amara Diallo', title: 'Product designer'},
-  {id: 'dir-2', name: 'Ben Okafor', title: 'Data analyst'},
-  {id: 'dir-3', name: 'Bianca Reyes', title: 'Brand designer'},
-  {id: 'dir-4', name: 'Carlos Vega', title: 'QA engineer'},
-  {id: 'dir-5', name: 'Dana Whitfield', title: 'Accessibility QA'},
-  {id: 'dir-6', name: 'Elena Sorokin', title: 'iOS engineer'},
-  {id: 'dir-7', name: 'Felix Nguyen', title: 'Android engineer'},
-  {id: 'dir-8', name: 'Priya Raman', title: 'Project lead'},
-  {id: 'dir-9', name: 'Rosa Jimenez', title: 'Engineering manager'},
-  {id: 'dir-10', name: 'Tomas Lindqvist', title: 'Design engineer'},
-];
-
-const DIRECTORY_GROUPS: ReadonlyArray<{
-  letter: string;
-  people: typeof DIRECTORY;
-}> = (() => {
-  const groups = new Map<string, Array<(typeof DIRECTORY)[number]>>();
-  for (const person of DIRECTORY) {
-    const letter = person.name.charAt(0).toUpperCase();
-    const bucket = groups.get(letter) ?? [];
-    bucket.push(person);
-    groups.set(letter, bucket);
-  }
-  return Array.from(groups.entries()).map(([letter, people]) => ({
-    letter,
-    people,
-  }));
-})();
-
-// Card-heading tab demo content.
-const CARD_TAB_TASKS = [
-  {id: 'cardtask-1', label: 'Finalize beta 4 release notes', due: 'Jul 8'},
-  {id: 'cardtask-2', label: 'Review crash-free session target', due: 'Jul 10'},
-];
-
-const CARD_TAB_FILES = [
-  {id: 'file-1', label: 'atlas-relaunch-brief.pdf', meta: '1.2 MB · Jun 12'},
-  {id: 'file-2', label: 'sprint-24-demo.mp4', meta: '48 MB · Jun 30'},
-  {id: 'file-3', label: 'store-listing-copy.docx', meta: '86 KB · Jul 1'},
-];
-
-// ============= HELPERS =============
-
-/** Eyebrow label + demo Card, the repeating unit inside every panel. */
-function VariantBlock({
-  label,
-  children,
-  isBare = false,
-}: {
-  label: string;
-  children: ReactNode;
-  /** Skip the Card wrapper when the demo brings its own shell. */
-  isBare?: boolean;
-}) {
+function Mark() {
   return (
-    <VStack gap={2}>
-      <span style={styles.variantEyebrow}>
-        <Text type="supporting" color="secondary">
-          {label}
-        </Text>
-      </span>
-      {isBare ? children : <Card>{children}</Card>}
-    </VStack>
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <rect width="34" height="34" rx="9" fill="var(--color-accent)" />
+      <path d="M10 9v16M20 9v16M10 17h10" stroke="var(--color-on-accent)" strokeWidth="2.8" strokeLinecap="round" />
+      <path d="M25 9.5v0M25 17v0M25 24.5v0" stroke="var(--hl-red)" strokeWidth="3.2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-/** Panel shell: anchor target for the rail plus the panel intro. */
-function PanelShell({
-  id,
-  title,
-  description,
-  registerRef,
-  children,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  registerRef: (id: string) => (node: HTMLElement | null) => void;
-  children: ReactNode;
-}) {
+const SNOW = Array.from({length: 46}, (_, i) => ({x: (i * 173) % 900, y: (i * 61) % 150, r: 1 + ((i * 7) % 3) * 0.5}));
+
+function Cover() {
   return (
-    <section data-panel-id={id} ref={registerRef(id)}>
-      <VStack gap={4}>
-        <VStack gap={1}>
-          <Heading level={2}>{title}</Heading>
-          <Text type="supporting" color="secondary">
-            {description}
-          </Text>
-        </VStack>
-        {children}
-      </VStack>
+    <svg viewBox="0 0 900 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.cover)}>
+      <defs>
+        <linearGradient id="hl-night" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#101B34" />
+          <stop offset="1" stopColor="#3B5678" />
+        </linearGradient>
+        {/* The light is strongest at the lamp and gone before either end. */}
+        <radialGradient id="hl-beam" gradientUnits="userSpaceOnUse" cx="690" cy="63" r="240">
+          <stop offset="0" stopColor="#FFE7A3" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#FFE7A3" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="900" height="200" fill="url(#hl-night)" />
+      <path d="M0 132 90 104l80 22 96-40 110 46 90-26 130 30 120-34 184 34v64H0Z" fill="#1B2A44" />
+      <path d="M690 60 900 26v52L690 66Z" fill="url(#hl-beam)" />
+      <path d="M690 60 440 38v40L690 66Z" fill="url(#hl-beam)" />
+      <path d="M682 74h16l5 66h-26Z" fill="#E9E4DA" />
+      <path d="M680.5 96h19l1.5 16h-22Z" fill="#B4232F" />
+      <rect x="681" y="56" width="18" height="16" rx="2" fill="#FFD766" />
+      <path d="M678 56h24l-12-11Z" fill="#B4232F" />
+      <rect y="146" width="900" height="54" fill="#0D1830" />
+      <g transform="translate(300 98)">
+        <path d="M0 40h196l-18 22H18Z" fill="#B4232F" />
+        <rect x="26" y="20" width="140" height="21" rx="3" fill="#F1ECE2" />
+        <rect x="44" y="4" width="92" height="17" rx="3" fill="#F1ECE2" />
+        <rect x="102" y="-16" width="18" height="21" rx="2" fill="#B4232F" />
+        <g fill="#FFD766">
+          {[34, 52, 70, 88, 106, 124, 142].map(x => (
+            <rect key={x} x={x} y="26" width="10" height="8" rx="2" />
+          ))}
+          {[52, 70, 88, 106].map(x => (
+            <rect key={x} x={x} y="9" width="10" height="7" rx="2" />
+          ))}
+        </g>
+      </g>
+      <g stroke="#FFD766" strokeOpacity="0.45" strokeWidth="2.5" strokeLinecap="round">
+        <path d="M336 168h40M396 176h60M352 186h30M430 164h26M676 160h28M684 172h14" />
+      </g>
+      <g fill="#FFFFFF" opacity="0.8">
+        {SNOW.map((flake, index) => (
+          <circle key={index} cx={flake.x} cy={flake.y} r={flake.r} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+function StateGlyph({state}: {state: TaskState}) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      {state === 'done' ? (
+        <>
+          <circle cx="9" cy="9" r="8" fill="currentColor" />
+          <path d="m5.5 9.3 2.3 2.3 4.7-5" fill="none" stroke="var(--color-background-card)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : (
+        <circle cx="9" cy="9" r="7.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      )}
+      {state === 'doing' && <path d="M9 4.600a4.4 4.4 0 0 1 0 8.800Z" fill="var(--color-text-primary)" />}
+    </svg>
+  );
+}
+
+// ============= SHEET FRAME =============
+
+function Sheet({id, name, settings, children}: {id: string; name: string; settings: ReactNode; children: ReactNode}) {
+  return (
+    <section id={`hl-${id}`} aria-labelledby={`hl-${id}-name`} {...stylex.props(s.sheet)}>
+      <div {...stylex.props(s.side)}>
+        <Heading level={2} id={`hl-${id}-name`} xstyle={s.sheetName}>
+          {name}
+        </Heading>
+        <div {...stylex.props(s.settings)}>{settings}</div>
+      </div>
+      <div {...stylex.props(s.paper)}>{children}</div>
     </section>
   );
 }
 
-function statusBadge(status: SprintTask['status']) {
-  return status === 'done' ? (
-    <Badge variant="success" label="Done" />
-  ) : (
-    // Tinted blue (not solid "info") so Active sits at the same visual
-    // weight as the tinted High/Done badges beside it.
-    <Badge variant="blue" label="Active" />
+function Choose({label, value, options, onChange}: {label: string; value: string; options: [string, string][]; onChange: (value: string) => void}) {
+  return (
+    <div {...stylex.props(s.settingWide)}>
+      <Selector label={label} width="100%" value={value} onChange={onChange} options={options.map(option => ({value: option[0], label: option[1]}))} />
+    </div>
+  );
+}
+
+// ============= SIZES =============
+
+const SIZES: {name: string; level: HeadingLevel; type?: HeadingType}[] = [
+  {name: 'Display 1', level: 1, type: 'display-1'},
+  {name: 'Display 2', level: 1, type: 'display-2'},
+  {name: 'Display 3', level: 1, type: 'display-3'},
+  {name: 'Heading 1', level: 1},
+  {name: 'Heading 2', level: 2},
+  {name: 'Heading 3', level: 3},
+  {name: 'Heading 4', level: 4},
+  {name: 'Heading 5', level: 5},
+  {name: 'Heading 6', level: 6},
+];
+
+const WEIGHTS: Record<string, string> = {'400': 'regular', '500': 'medium', '600': 'semibold', '700': 'bold'};
+
+interface Letters {
+  cap: number;
+  base: number;
+  spec: string;
+}
+
+function TypeRow({name, level, type, words, hasLines}: {name: string; level: HeadingLevel; type?: HeadingType; words: string; hasLines: boolean}) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const capRef = useRef<HTMLSpanElement>(null);
+  const [letters, setLetters] = useState<Letters | null>(null);
+
+  useLayoutEffect(() => {
+    const read = () => {
+      const heading = capRef.current?.parentElement;
+      if (!boxRef.current || !capRef.current || !heading) return;
+      const box = boxRef.current.getBoundingClientRect();
+      const cap = capRef.current.getBoundingClientRect();
+      const style = getComputedStyle(heading);
+      const px = (value: string) => Math.round(parseFloat(value) * 10) / 10;
+      const next = {cap: cap.top - box.top, base: cap.bottom - box.top, spec: `${px(style.fontSize)} / ${px(style.lineHeight)} ${WEIGHTS[style.fontWeight] ?? style.fontWeight}`};
+      setLetters(current => (current && current.cap === next.cap && current.base === next.base && current.spec === next.spec ? current : next));
+    };
+    read();
+    // Letters move when the web font arrives.
+    let isLive = true;
+    void document.fonts.ready.then(() => isLive && read());
+    return () => {
+      isLive = false;
+    };
+  }, [words]);
+
+  return (
+    <div {...stylex.props(s.typeRow)}>
+      <div>
+        <div {...stylex.props(s.typeName)}>{name}</div>
+        <div {...stylex.props(s.typeSpec)}>{letters?.spec}</div>
+      </div>
+      <div ref={boxRef} {...stylex.props(s.typeSample)}>
+        {hasLines && letters && (
+          <>
+            <span {...stylex.props(s.letterLine, s.lineAt(letters.cap))} />
+            <span {...stylex.props(s.letterLine, s.lineAt(letters.base))} />
+          </>
+        )}
+        <Heading level={level} type={type} accessibilityLevel={3} xstyle={s.typeWords}>
+          <span ref={capRef} {...stylex.props(s.cap)} />
+          {words}
+        </Heading>
+      </div>
+    </div>
+  );
+}
+
+function TypeSheet() {
+  const [words, setWords] = useState('Winter Ferry opens Friday');
+  const [hasLines, setHasLines] = useState(true);
+  return (
+    <Sheet
+      id="type"
+      name="Sizes"
+      settings={
+        <>
+          <div {...stylex.props(s.settingWide)}>
+            <TextInput label="Your words" width="100%" value={words} onChange={setWords} />
+          </div>
+          <Switch label="Letter lines" value={hasLines} onChange={setHasLines} />
+        </>
+      }>
+      {SIZES.map(size => (
+        <TypeRow key={size.name} name={size.name} level={size.level} type={size.type} words={words || 'Winter Ferry'} hasLines={hasLines} />
+      ))}
+    </Sheet>
+  );
+}
+
+// ============= PAGE HEADINGS =============
+
+type HeadKind = 'plain' | 'person' | 'trail' | 'cover';
+
+const FILLER = ['92%', '100%', '64%'];
+
+function PageHeadings() {
+  const [kind, setKind] = useState<HeadKind>('cover');
+  const [hasMeta, setHasMeta] = useState(true);
+  const [hasActions, setHasActions] = useState(true);
+  const [scene, setScene] = useState(1);
+  const title = kind === 'person' ? 'Astrid Lie' : kind === 'trail' ? SCENES[scene].name : 'Winter Ferry';
+  const meta = kind === 'person' ? ['Joined in 2019', 'Five plays', 'astrid@lanternhouse.no'] : kind === 'trail' ? [`Scene ${scene + 1}`, `${SCENES[scene].minutes} minutes`] : ['Opens January 15', '14 shows', '212 seats'];
+  const actions = kind === 'person' ? ['Call', 'Message'] : kind === 'trail' ? ['Print', 'Edit scene'] : ['Share', 'Sell tickets'];
+  return (
+    <Sheet
+      id="page"
+      name="Page headings"
+      settings={
+        <>
+          <Choose
+            label="Kind"
+            value={kind}
+            onChange={value => setKind(value as HeadKind)}
+            options={[
+              ['cover', 'With a cover'],
+              ['plain', 'Plain'],
+              ['person', 'A person'],
+              ['trail', 'Inside something'],
+            ]}
+          />
+          <Switch label="Facts" value={hasMeta} onChange={setHasMeta} />
+          <Switch label="Buttons" value={hasActions} onChange={setHasActions} />
+        </>
+      }>
+      {kind === 'cover' && <Cover />}
+      <div {...stylex.props(s.pad)}>
+        {kind === 'trail' && (
+          <div {...stylex.props(s.crumbs)}>
+            <Breadcrumbs>
+              <BreadcrumbItem onClick={() => setKind('cover')}>Winter Ferry</BreadcrumbItem>
+              <BreadcrumbItem isCurrent>Scenes</BreadcrumbItem>
+            </Breadcrumbs>
+            <div {...stylex.props(s.pager)}>
+              {scene + 1} of {SCENES.length}
+              <IconButton label="Scene before" size="sm" variant="ghost" icon={<Icon icon={ChevronLeftIcon} size="sm" />} isDisabled={scene === 0} onClick={() => setScene(scene - 1)} />
+              <IconButton label="Next scene" size="sm" variant="ghost" icon={<Icon icon={ChevronRightIcon} size="sm" />} isDisabled={scene === SCENES.length - 1} onClick={() => setScene(scene + 1)} />
+            </div>
+          </div>
+        )}
+        <div {...stylex.props(s.headRow)}>
+          {kind === 'person' && <Avatar name="Astrid Lie" size={72} />}
+          <div {...stylex.props(s.headWords)}>
+            <div {...stylex.props(s.headTitle)}>
+              <Heading level={1} accessibilityLevel={3} xstyle={s.h1}>
+                {title}
+              </Heading>
+              {kind === 'person' && <Badge label="Director" />}
+            </div>
+            {hasMeta && (
+              <div {...stylex.props(s.meta)}>
+                {meta.map(fact => (
+                  <span key={fact}>{fact}</span>
+                ))}
+              </div>
+            )}
+          </div>
+          {hasActions && (
+            <div {...stylex.props(s.actions)}>
+              <Button label={actions[0]} />
+              <Button label={actions[1]} variant="primary" />
+            </div>
+          )}
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.body)}>
+          {FILLER.map(width => (
+            <span key={width} {...stylex.props(s.bodyLine, s.bodyWidth(width))} />
+          ))}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+// ============= SECTION HEADINGS =============
+
+interface TaskProps {
+  tasks: Task[];
+  onTasks: (next: Task[]) => void;
+}
+
+function TaskRow({task, onState}: {task: Task; onState: () => void}) {
+  return (
+    <div {...stylex.props(s.task, s.taskLine)}>
+      <button type="button" aria-label={`${STATE_NAMES[task.state]}. Change ${task.title}`} title={STATE_NAMES[task.state]} onClick={onState} {...stylex.props(s.glyph, task.state === 'done' && s.glyphDone)}>
+        <StateGlyph state={task.state} />
+      </button>
+      <span {...stylex.props(s.taskName, task.state === 'done' && s.taskDone)}>{task.title}</span>
+      <span {...stylex.props(s.taskWho)}>{task.who}</span>
+      <span {...stylex.props(s.taskDue)}>{task.due}</span>
+    </div>
+  );
+}
+
+const cycle = (tasks: Task[], id: string) => tasks.map(task => (task.id === id ? {...task, state: NEXT_STATE[task.state]} : task));
+
+type SecKind = 'rule' | 'buttons' | 'tabs' | 'filter';
+const EXTRA_TASKS = ['Call the ferry company', 'Tape the stage edges', 'Order cough drops', 'Test the ship horn'];
+
+function SectionHeadings({tasks, onTasks}: TaskProps) {
+  const [kind, setKind] = useState<SecKind>('tabs');
+  const [tab, setTab] = useState('all');
+  const [who, setWho] = useState('all');
+  const open = tasks.filter(task => task.state !== 'done').length;
+  const shown = tasks.filter(task => (kind === 'tabs' && tab !== 'all' ? (tab === 'done') === (task.state === 'done') : true)).filter(task => (kind === 'filter' && who !== 'all' ? task.who === who : true));
+  const added = tasks.length - START_TASKS.length;
+  const people = Array.from(new Set(tasks.map(task => task.who)));
+  return (
+    <Sheet
+      id="section"
+      name="Section headings"
+      settings={
+        <Choose
+          label="Kind"
+          value={kind}
+          onChange={value => setKind(value as SecKind)}
+          options={[
+            ['tabs', 'With tabs'],
+            ['buttons', 'With a button'],
+            ['filter', 'With a filter'],
+            ['rule', 'With a line'],
+          ]}
+        />
+      }>
+      <div {...stylex.props(s.pad)}>
+        <div {...stylex.props(s.secHead, kind === 'rule' && s.secRule)}>
+          <Heading level={3} xstyle={s.secTitle}>
+            Before opening night
+          </Heading>
+          {kind === 'rule' && <span {...stylex.props(s.secNote)}>{open} left</span>}
+          {kind === 'buttons' && (
+            <Button
+              label="Add task"
+              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
+              isDisabled={added >= EXTRA_TASKS.length}
+              onClick={() => onTasks([...tasks, {id: `new${added}`, title: EXTRA_TASKS[added], who: 'Birgit Moe', due: 'Friday', state: 'todo'}])}
+            />
+          )}
+          {kind === 'filter' && (
+            <div {...stylex.props(s.secFilter)}>
+              <Selector label="Whose tasks" isLabelHidden width="100%" value={who} onChange={setWho} options={[{value: 'all', label: 'Everyone'}, ...people.map(name => ({value: name, label: name}))]} />
+            </div>
+          )}
+        </div>
+        {kind === 'tabs' && (
+          <TabList value={tab} onChange={setTab} hasDivider xstyle={s.secTabs} aria-label="Tasks">
+            <Tab value="all" label="All" endContent={<Badge label={tasks.length} />} />
+            <Tab value="left" label="Left to do" endContent={<Badge label={open} />} />
+            <Tab value="done" label="Done" endContent={<Badge label={tasks.length - open} />} />
+          </TabList>
+        )}
+        {shown.length === 0 ? (
+          <EmptyState isCompact title={tab === 'done' ? 'Nothing done yet' : 'Nothing left to do'} description="Click a circle in All to change a task." />
+        ) : (
+          <div>
+            {shown.map(task => (
+              <TaskRow key={task.id} task={task} onState={() => onTasks(cycle(tasks, task.id))} />
+            ))}
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+// ============= LISTS =============
+
+type ListKind = 'people' | 'checks' | 'letters' | 'order';
+
+function Lists({tasks, onTasks}: TaskProps) {
+  const [kind, setKind] = useState<ListKind>('checks');
+  const [density, setDensity] = useState<ListDensity>('balanced');
+  const [hasLines, setHasLines] = useState(true);
+  const [picked, setPicked] = useState<string[]>(['t2', 't3']);
+  const [scenes, setScenes] = useState(SCENES);
+  const [person, setPerson] = useState('Astrid Lie');
+
+  const letters = useMemo(() => {
+    const groups = new Map<string, typeof PEOPLE>();
+    for (const entry of PEOPLE) groups.set(entry.name[0], [...(groups.get(entry.name[0]) ?? []), entry]);
+    return Array.from(groups);
+  }, []);
+
+  const move = (from: number, to: number) => {
+    const next = [...scenes];
+    const [taken] = next.splice(from, 1);
+    next.splice(to, 0, taken);
+    setScenes(next);
+  };
+  const live = picked.filter(id => tasks.some(task => task.id === id));
+  const allPicked = live.length === tasks.length;
+
+  return (
+    <Sheet
+      id="lists"
+      name="Lists"
+      settings={
+        <>
+          <Choose
+            label="Kind"
+            value={kind}
+            onChange={value => setKind(value as ListKind)}
+            options={[
+              ['checks', 'Choose several'],
+              ['people', 'Open one'],
+              ['letters', 'A to Z'],
+              ['order', 'In order'],
+            ]}
+          />
+          <div {...stylex.props(s.settingWide)}>
+            <SegmentedControl label="Row height" layout="fill" value={density} onChange={value => setDensity(value as ListDensity)}>
+              <SegmentedControlItem value="compact" label="S" aria-label="Compact" />
+              <SegmentedControlItem value="balanced" label="M" aria-label="Balanced" />
+              <SegmentedControlItem value="spacious" label="L" aria-label="Spacious" />
+            </SegmentedControl>
+          </div>
+          <Switch label="Lines" value={hasLines} onChange={setHasLines} />
+        </>
+      }>
+      {kind === 'checks' && (
+        <div {...stylex.props(s.listPad)}>
+          <div {...stylex.props(s.bulk)}>
+            <CheckboxInput label="Choose all" isLabelHidden value={allPicked ? true : live.length > 0 ? 'indeterminate' : false} onChange={isOn => setPicked(isOn ? tasks.map(task => task.id) : [])} />
+            <span aria-live="polite" {...stylex.props(s.bulkWords)}>
+              {live.length > 0 ? `${live.length} chosen` : 'Choose some tasks'}
+            </span>
+            <Button
+              label="Mark done"
+              size="sm"
+              isDisabled={live.length === 0}
+              onClick={() => {
+                onTasks(tasks.map(task => (live.includes(task.id) ? {...task, state: 'done'} : task)));
+                setPicked([]);
+              }}
+            />
+          </div>
+          <List density={density} hasDividers={hasLines}>
+            {tasks.map(task => {
+              const isOn = live.includes(task.id);
+              const flip = () => setPicked(isOn ? live.filter(id => id !== task.id) : [...live, task.id]);
+              return (
+                <ListItem
+                  key={task.id}
+                  startContent={<CheckboxInput label={task.title} isLabelHidden value={isOn} onChange={flip} />}
+                  label={<span {...stylex.props(task.state === 'done' && s.taskDone)}>{task.title}</span>}
+                  description={density === 'compact' ? undefined : task.who}
+                  endContent={<span {...stylex.props(s.end)}>{task.state === 'done' ? 'Done' : task.due}</span>}
+                />
+              );
+            })}
+          </List>
+        </div>
+      )}
+      {kind === 'people' && (
+        <div {...stylex.props(s.listPad)}>
+          <List density={density} hasDividers={hasLines}>
+            {PEOPLE.map(entry => (
+              <ListItem
+                key={entry.name}
+                startContent={<Avatar name={entry.name} size={density === 'compact' ? 24 : density === 'balanced' ? 36 : 40} />}
+                label={entry.name}
+                description={entry.role}
+                endContent={<Icon icon={ChevronRightIcon} size="sm" color="secondary" />}
+                isSelected={person === entry.name}
+                onClick={() => setPerson(entry.name)}
+              />
+            ))}
+          </List>
+        </div>
+      )}
+      {kind === 'letters' && (
+        <div role="region" aria-label="Company, A to Z" tabIndex={0} {...stylex.props(s.roster)}>
+          {letters.map(([letter, entries]) => (
+            <div key={letter}>
+              <div {...stylex.props(s.letter)}>{letter}</div>
+              <div {...stylex.props(s.rosterGroup)}>
+                <List density={density} hasDividers={hasLines}>
+                  {entries.map(entry => (
+                    <ListItem key={entry.name} label={entry.name} endContent={<span {...stylex.props(s.end)}>{entry.role}</span>} />
+                  ))}
+                </List>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {kind === 'order' && (
+        <div {...stylex.props(s.listPad)}>
+          <List density={density} hasDividers={hasLines} listStyle="decimal">
+            {scenes.map((scene, index) => (
+              <ListItem
+                key={scene.name}
+                align="first-line"
+                label={scene.name}
+                endContent={
+                  <span {...stylex.props(s.endRow)}>
+                    <span {...stylex.props(s.end)}>{scene.minutes} min</span>
+                    <MoreMenu
+                      label={`Move ${scene.name}`}
+                      size="sm"
+                      items={[
+                        {label: 'Move up', icon: ArrowUpIcon, isDisabled: index === 0, onClick: () => move(index, index - 1)},
+                        {label: 'Move down', icon: ArrowDownIcon, isDisabled: index === scenes.length - 1, onClick: () => move(index, index + 1)},
+                        {type: 'divider'},
+                        {label: 'Cut this scene', icon: Trash2Icon, variant: 'destructive', isDisabled: scenes.length === 1, onClick: () => setScenes(scenes.filter(entry => entry !== scene))},
+                      ]}
+                    />
+                  </span>
+                }
+              />
+            ))}
+          </List>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+// ============= DETAILS =============
+
+const START_FACTS = {Venue: 'Lantern House, Bergen', Director: 'Astrid Lie', Opens: 'Friday, January 15', Length: '1 hour 13 minutes', Seats: '212', Tickets: 'From 180 kr'};
+type FactName = keyof typeof START_FACTS;
+const FACT_NAMES = Object.keys(START_FACTS) as FactName[];
+
+function Details() {
+  const [columns, setColumns] = useState('2');
+  const [place, setPlace] = useState<'start' | 'top'>('top');
+  const [facts, setFacts] = useState<Record<FactName, string>>(START_FACTS);
+  const [draft, setDraft] = useState<Record<FactName, string> | null>(null);
+  return (
+    <Sheet
+      id="details"
+      name="Details"
+      settings={
+        <>
+          <Choose
+            label="Columns"
+            value={columns}
+            onChange={setColumns}
+            options={[
+              ['1', 'One'],
+              ['2', 'Two'],
+              ['3', 'Three'],
+            ]}
+          />
+          <Choose
+            label="Names go"
+            value={place}
+            onChange={value => setPlace(value as 'start' | 'top')}
+            options={[
+              ['top', 'Above'],
+              ['start', 'Beside'],
+            ]}
+          />
+        </>
+      }>
+      <div {...stylex.props(s.pad)}>
+        <div {...stylex.props(s.detailHead)}>
+          <Heading level={3} xstyle={s.secTitle}>
+            About the play
+          </Heading>
+          {!draft && <Button label="Edit" variant="ghost" icon={<Icon icon={PencilIcon} size="sm" color="inherit" />} onClick={() => setDraft(facts)} />}
+        </div>
+        {draft ? (
+          <form
+            {...stylex.props(s.edit)}
+            onSubmit={event => {
+              event.preventDefault();
+              setFacts(draft);
+              setDraft(null);
+            }}>
+            {FACT_NAMES.map(name => (
+              <TextInput key={name} label={name} width="100%" value={draft[name]} onChange={value => setDraft({...draft, [name]: value})} />
+            ))}
+            <div {...stylex.props(s.actions)}>
+              <Button label="Save" type="submit" variant="primary" />
+              <Button label="Cancel" variant="ghost" onClick={() => setDraft(null)} />
+            </div>
+          </form>
+        ) : (
+          <MetadataList columns={Number(columns)} label={{position: place, width: 96}}>
+            {FACT_NAMES.map(name => (
+              <MetadataListItem key={name} label={name}>
+                {facts[name] || 'Not set'}
+              </MetadataListItem>
+            ))}
+          </MetadataList>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
 // ============= PAGE =============
 
-export default function HeadingsListsGalleryTemplate() {
-  const isNarrow = useMediaQuery('(max-width: 640px)');
-  const isCompactRail = useMediaQuery('(max-width: 768px)');
-
-  // ---- scroll-spy rail ----
-  const panelNodes = useRef(new Map<string, HTMLElement>());
-  const visiblePanels = useRef(new Set<string>());
-  const [activePanel, setActivePanel] = useState<string>('page-headings');
-
-  const registerPanel = (id: string) => (node: HTMLElement | null) => {
-    if (node) {
-      panelNodes.current.set(id, node);
-    } else {
-      panelNodes.current.delete(id);
-    }
+export default function HeadingsListsGallery() {
+  const [tasks, setTasks] = useState(START_TASKS);
+  const jump = (id: string) => {
+    const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(`hl-${id}`)?.scrollIntoView({block: 'start', behavior: isCalm ? 'auto' : 'smooth'});
   };
-
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') {
-      return; // fall back to click-driven highlighting
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        for (const entry of entries) {
-          const id = (entry.target as HTMLElement).dataset.panelId;
-          if (!id) {
-            continue;
-          }
-          if (entry.isIntersecting) {
-            visiblePanels.current.add(id);
-          } else {
-            visiblePanels.current.delete(id);
-          }
-        }
-        // Highest panel (rail order) inside the viewport band wins.
-        const next = PANELS.find(panel =>
-          visiblePanels.current.has(panel.id),
-        );
-        if (next) {
-          setActivePanel(next.id);
-        }
-      },
-      // Band across the upper-middle of the viewport: a panel becomes
-      // "current" as its content crosses reading height.
-      {rootMargin: '-15% 0px -60% 0px', threshold: 0},
-    );
-    for (const node of panelNodes.current.values()) {
-      observer.observe(node);
-    }
-    return () => observer.disconnect();
-  }, []);
-
-  const jumpToPanel = (id: string) => {
-    setActivePanel(id);
-    panelNodes.current
-      .get(id)
-      ?.scrollIntoView({behavior: 'smooth', block: 'start'});
-  };
-
-  // ---- aria-live announcements ----
-  const [announcement, setAnnouncement] = useState('');
-
-  // ---- panel 1: page headings ----
-  const [isWatching, setIsWatching] = useState(false);
-  const watcherCount = WATCHER_BASE + (isWatching ? 1 : 0);
-  const [sprintIndex, setSprintIndex] = useState(1);
-  const sprint = SPRINTS[sprintIndex];
-
-  // ---- panel 2: card headings ----
-  const [isVelocityPinned, setIsVelocityPinned] = useState(false);
-  const [cardTab, setCardTab] = useState('overview');
-
-  // ---- panel 3: section headings ----
-  const [taskTab, setTaskTab] = useState('all');
-  const [addedCount, setAddedCount] = useState(0);
-  const [isHighPriorityOnly, setIsHighPriorityOnly] = useState(false);
-  const [roleFilter, setRoleFilter] = useState('all');
-
-  const sprintTasks: SprintTask[] = [
-    ...BASE_TASKS,
-    ...QUEUED_TASKS.slice(0, addedCount),
-  ];
-  const backlogTasks = isHighPriorityOnly
-    ? sprintTasks.filter(task => task.priority === 'high')
-    : sprintTasks;
-  const tabbedTasks =
-    taskTab === 'all'
-      ? sprintTasks
-      : sprintTasks.filter(task => task.status === taskTab);
-  const filteredMembers =
-    roleFilter === 'all'
-      ? MEMBERS
-      : MEMBERS.filter(member => member.role === roleFilter);
-
-  const addQueuedTask = () => {
-    if (addedCount >= QUEUED_TASKS.length) {
-      return;
-    }
-    const nextTask = QUEUED_TASKS[addedCount];
-    setAddedCount(prev => prev + 1);
-    setAnnouncement(`Added task: ${nextTask.title}`);
-  };
-
-  // ---- panel 4: inline-edit description list ----
-  const [factValues, setFactValues] =
-    useState<Record<EditableFactId, string>>(SAVED_EDITABLE);
-  const [factDrafts, setFactDrafts] = useState<
-    Partial<Record<EditableFactId, string>>
-  >({});
-
-  const startFactEdit = (id: EditableFactId) => {
-    setFactDrafts(prev => ({...prev, [id]: factValues[id]}));
-  };
-  const cancelFactEdit = (id: EditableFactId) => {
-    setFactDrafts(prev => {
-      const {[id]: _removed, ...rest} = prev;
-      return rest;
-    });
-  };
-  const saveFactEdit = (id: EditableFactId) => {
-    const draft = factDrafts[id];
-    if (draft === undefined || draft.trim() === '') {
-      return;
-    }
-    setFactValues(prev => ({...prev, [id]: draft.trim()}));
-    cancelFactEdit(id);
-    const fact = EDITABLE_FACTS.find(item => item.id === id);
-    setAnnouncement(fact ? `${fact.label} saved.` : 'Field saved.');
-  };
-
-  // ---- panel 5: stacked lists ----
-  const [openedContactId, setOpenedContactId] = useState<string | null>(
-    null,
-  );
-  const [reviewRows, setReviewRows] = useState<ReviewRow[]>([
-    ...REVIEW_ROWS,
-  ]);
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-    new Set(),
-  );
-  const [archivedIds, setArchivedIds] = useState<ReadonlySet<string>>(
-    new Set(),
-  );
-
-  const setReviewStatus = (id: string, status: ReviewRow['status']) => {
-    setReviewRows(prev =>
-      prev.map(row => (row.id === id ? {...row, status} : row)),
-    );
-    const row = reviewRows.find(item => item.id === id);
-    if (row) {
-      setAnnouncement(
-        `${row.title}: ${REVIEW_STATUS_META[status].label.toLowerCase()}.`,
-      );
-    }
-  };
-  const removeReviewRow = (id: string) => {
-    const row = reviewRows.find(item => item.id === id);
-    setReviewRows(prev => prev.filter(item => item.id !== id));
-    if (row) {
-      setAnnouncement(`${row.title} removed from the review queue.`);
-    }
-  };
-  const resetReviewQueue = () => {
-    setReviewRows([...REVIEW_ROWS]);
-    setAnnouncement('Review queue reset.');
-  };
-
-  const visibleDeliverables = DELIVERABLES.filter(
-    item => !archivedIds.has(item.id),
-  );
-  const areAllSelected =
-    visibleDeliverables.length > 0 &&
-    visibleDeliverables.every(item => selectedIds.has(item.id));
-
-  const toggleDeliverable = (id: string, checked: boolean) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
-  const toggleSelectAll = (checked: boolean) => {
-    setSelectedIds(
-      checked ? new Set(visibleDeliverables.map(item => item.id)) : new Set(),
-    );
-  };
-  const archiveSelected = () => {
-    const count = selectedIds.size;
-    setArchivedIds(prev => new Set([...prev, ...selectedIds]));
-    setSelectedIds(new Set());
-    setAnnouncement(
-      `${count} deliverable${count === 1 ? '' : 's'} archived.`,
-    );
-  };
-  const restoreArchived = () => {
-    setArchivedIds(new Set());
-    setAnnouncement('Archived deliverables restored.');
-  };
-
-  // ---- shared chrome ----
-  // Vertical rail pills get full-width, left-aligned labels; the
-  // horizontal header subnav keeps content-hugging centered pills.
-  const renderRailPills = (isVerticalRail: boolean) =>
-    PANELS.map(panel => (
-      <Button
-        key={panel.id}
-        label={panel.label}
-        size="sm"
-        variant={activePanel === panel.id ? 'secondary' : 'ghost'}
-        style={
-          isVerticalRail
-            ? {...styles.subnavTapTarget, ...styles.railPill}
-            : styles.subnavTapTarget
-        }
-        onClick={() => jumpToPanel(panel.id)}
-      />
-    ));
-
-  const pageHeadingActions = (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <Button
-        label="Edit"
-        variant="secondary"
-        size="sm"
-        icon={<Icon icon={SquarePenIcon} size="sm" />}
-        onClick={() => setAnnouncement('Edit project opened.')}
-      />
-      <Button
-        label="Share"
-        variant="secondary"
-        size="sm"
-        icon={<Icon icon={Share2Icon} size="sm" />}
-        onClick={() => setAnnouncement('Share link copied.')}
-      />
-      <Button
-        label="Publish update"
-        variant="primary"
-        size="sm"
-        onClick={() => setAnnouncement('Status update published.')}
-      />
-    </HStack>
-  );
-
-  const dlRowStyle = (isStriped: boolean): CSSProperties => ({
-    ...(isNarrow ? styles.dlRowNarrow : styles.dlRowWide),
-    ...(isStriped ? styles.dlStripe : undefined),
-  });
-
   return (
-    <Layout
-      height="auto"
-      contentWidth={1040}
-      header={
-        <LayoutHeader hasDivider>
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Heading level={1}>Headings & list patterns</Heading>
-                  <Text type="supporting" color="secondary">
-                    Page, card, and section headings plus description and
-                    stacked lists, staged on one project.
-                  </Text>
-                </VStack>
-              </StackItem>
-              {!isNarrow && (
-                <Badge variant="neutral" label={`${PANELS.length} panels`} />
-              )}
-            </HStack>
-            {isCompactRail && (
-              <nav aria-label="Gallery panels" style={styles.subnavScroller}>
-                <div style={styles.subnavRow}>{renderRailPills(false)}</div>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={4}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.title)}>
+                <Mark />
+                <Heading level={1} xstyle={s.titleText}>
+                  Headings and lists
+                </Heading>
+              </div>
+              <nav aria-label="Jump to" {...stylex.props(s.jumps)}>
+                {SHEETS.map(sheet => (
+                  <button key={sheet.id} type="button" onClick={() => jump(sheet.id)} {...stylex.props(s.jump)}>
+                    {sheet.name}
+                  </button>
+                ))}
               </nav>
-            )}
-          </VStack>
-        </LayoutHeader>
-      }
-      content={
-        // isScrollable={false}: the page scrolls (height="auto"), so the
-        // rail's position:sticky must scope to the page scroller — an
-        // overflow:auto LayoutContent would capture it and never scroll.
-        <LayoutContent padding={6} isScrollable={false}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          <div style={styles.bodyRow}>
-            {!isCompactRail && (
-              <nav aria-label="Gallery panels" style={styles.rail}>
-                {renderRailPills(true)}
-              </nav>
-            )}
-            <div style={styles.panelColumn}>
-              {/* ================= PANEL 1: PAGE HEADINGS ================= */}
-              <PanelShell
-                id="page-headings"
-                title="Page headings"
-                description="Four ways to open a page: plain title with meta and actions, identity-led, breadcrumb-led with a pager group, and a banner with a cover strip."
-                registerRef={registerPanel}>
-                <VStack gap={5}>
-                  <VariantBlock label="Title + meta + action bar">
-                    <VStack gap={3}>
-                      <HStack gap={3} vAlign="center" wrap="wrap">
-                        <StackItem size="fill">
-                          <Heading level={3}>{PROJECT.name}</Heading>
-                        </StackItem>
-                        {pageHeadingActions}
-                      </HStack>
-                      <HStack gap={4} vAlign="center" wrap="wrap">
-                        <span style={styles.metaNoWrap}>
-                          <HStack gap={1} vAlign="center">
-                            <Icon
-                              icon={CalendarIcon}
-                              size="sm"
-                              color="secondary"
-                            />
-                            <Text type="supporting" color="secondary">
-                              {PROJECT.due}
-                            </Text>
-                          </HStack>
-                        </span>
-                        <span style={styles.metaNoWrap}>
-                          <HStack gap={1} vAlign="center">
-                            <Icon
-                              icon={UsersIcon}
-                              size="sm"
-                              color="secondary"
-                            />
-                            <Text type="supporting" color="secondary">
-                              {PROJECT.members}
-                            </Text>
-                          </HStack>
-                        </span>
-                        <span style={styles.metaNoWrap}>
-                          <HStack gap={1} vAlign="center">
-                            <Icon
-                              icon={TargetIcon}
-                              size="sm"
-                              color="secondary"
-                            />
-                            <Text type="supporting" color="secondary">
-                              {PROJECT.milestone}
-                            </Text>
-                          </HStack>
-                        </span>
-                      </HStack>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With avatar and status badge">
-                    <HStack gap={3} vAlign="center" wrap="wrap">
-                      <Avatar name={PROJECT.lead.name} size={48} />
-                      <StackItem size="fill">
-                        <VStack gap={0}>
-                          <HStack gap={2} vAlign="center">
-                            <Heading level={3}>{PROJECT.name}</Heading>
-                            <Badge variant="green" label="On track" />
-                          </HStack>
-                          <Text type="supporting" color="secondary">
-                            {PROJECT.lead.name} · {PROJECT.lead.role}
-                          </Text>
-                        </VStack>
-                      </StackItem>
-                      <HStack gap={2} vAlign="center">
-                        <Button
-                          label={
-                            isWatching
-                              ? `Watching · ${watcherCount}`
-                              : `Watch · ${watcherCount}`
-                          }
-                          variant={isWatching ? 'secondary' : 'primary'}
-                          size="sm"
-                          icon={<Icon icon={EyeIcon} size="sm" />}
-                          onClick={() => setIsWatching(prev => !prev)}
-                        />
-                        <MoreMenu
-                          label="Project options"
-                          size="sm"
-                          items={[
-                            {
-                              label: 'Copy project link',
-                              onClick: () =>
-                                setAnnouncement('Project link copied.'),
-                            },
-                            {
-                              label: 'Export summary',
-                              onClick: () =>
-                                setAnnouncement('Summary export started.'),
-                            },
-                          ]}
-                        />
-                      </HStack>
-                    </HStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With breadcrumb eyebrow and button group">
-                    <VStack gap={2}>
-                      <Breadcrumbs label="Project location">
-                        <BreadcrumbItem href="#">Projects</BreadcrumbItem>
-                        <BreadcrumbItem href="#">
-                          {PROJECT.name}
-                        </BreadcrumbItem>
-                        <BreadcrumbItem isCurrent>{sprint}</BreadcrumbItem>
-                      </Breadcrumbs>
-                      <HStack gap={3} vAlign="center" wrap="wrap">
-                        <StackItem size="fill">
-                          <Heading level={3}>{sprint} planning</Heading>
-                        </StackItem>
-                        <HStack gap={1} vAlign="center">
-                          <IconButton
-                            label="Previous sprint"
-                            tooltip="Previous sprint"
-                            icon={
-                              <Icon
-                                icon={ChevronLeftIcon}
-                                size="sm"
-                                color="inherit"
-                              />
-                            }
-                            variant="secondary"
-                            size="sm"
-                            isDisabled={sprintIndex === 0}
-                            onClick={() =>
-                              setSprintIndex(prev => Math.max(0, prev - 1))
-                            }
-                          />
-                          <IconButton
-                            label="Next sprint"
-                            tooltip="Next sprint"
-                            icon={
-                              <Icon
-                                icon={ChevronRightIcon}
-                                size="sm"
-                                color="inherit"
-                              />
-                            }
-                            variant="secondary"
-                            size="sm"
-                            isDisabled={sprintIndex === SPRINTS.length - 1}
-                            onClick={() =>
-                              setSprintIndex(prev =>
-                                Math.min(SPRINTS.length - 1, prev + 1),
-                              )
-                            }
-                          />
-                          <Button
-                            label="Start sprint"
-                            variant="primary"
-                            size="sm"
-                            onClick={() =>
-                              setAnnouncement(`${sprint} started.`)
-                            }
-                          />
-                        </HStack>
-                      </HStack>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="Banner with cover strip" isBare>
-                    <div style={styles.bannerShell}>
-                      <div style={styles.bannerCover} aria-hidden="true" />
-                      <div style={styles.bannerBody}>
-                        <VStack gap={2}>
-                          <div style={styles.bannerAvatarRow}>
-                            <span style={styles.bannerAvatarRing}>
-                              <Avatar name={PROJECT.name} size={64} />
-                            </span>
-                          </div>
-                          <HStack gap={3} vAlign="center" wrap="wrap">
-                            <StackItem size="fill">
-                              <VStack gap={0}>
-                                <Heading level={3}>{PROJECT.name}</Heading>
-                                <Text type="supporting" color="secondary">
-                                  {PROJECT.team} · {PROJECT.due} ·{' '}
-                                  {PROJECT.members}
-                                </Text>
-                              </VStack>
-                            </StackItem>
-                            {pageHeadingActions}
-                          </HStack>
-                        </VStack>
-                      </div>
-                    </div>
-                  </VariantBlock>
-                </VStack>
-              </PanelShell>
-
-              {/* ================= PANEL 2: CARD HEADINGS ================= */}
-              <PanelShell
-                id="card-headings"
-                title="Card headings"
-                description="Headers that live inside a Card: an inline action link, a description with an icon menu, and an attached tab row."
-                registerRef={registerPanel}>
-                <VStack gap={5}>
-                  <VariantBlock label="Title with inline action link">
-                    <VStack gap={3}>
-                      <HStack gap={2} vAlign="center">
-                        <StackItem size="fill">
-                          <Heading level={3}>Recent activity</Heading>
-                        </StackItem>
-                        <Button
-                          label="View all"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setAnnouncement('Opening the full activity log.')
-                          }
-                        />
-                      </HStack>
-                      <List hasDividers density="compact">
-                        <ListItem
-                          label="Beta 3 build shipped to TestFlight"
-                          description="Elena Sorokin · Jun 30"
-                        />
-                        <ListItem
-                          label="Onboarding visuals moved to review"
-                          description="Amara Diallo · Jun 29"
-                        />
-                        <ListItem
-                          label="Crash-free sessions hit 99.4%"
-                          description="Release health · Jun 28"
-                        />
-                      </List>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With description and icon menu">
-                    <VStack gap={3}>
-                      <HStack gap={2} vAlign="start">
-                        <StackItem size="fill">
-                          <VStack gap={1}>
-                            <HStack gap={2} vAlign="center">
-                              <Heading level={3}>Sprint velocity</Heading>
-                              {isVelocityPinned && (
-                                <Badge variant="info" label="Pinned" />
-                              )}
-                            </HStack>
-                            <Text type="supporting" color="secondary">
-                              Completed points per sprint across the last
-                              six sprints, mobile squads only.
-                            </Text>
-                          </VStack>
-                        </StackItem>
-                        <MoreMenu
-                          label="Velocity card options"
-                          size="sm"
-                          items={[
-                            {
-                              label: isVelocityPinned
-                                ? 'Unpin from dashboard'
-                                : 'Pin to dashboard',
-                              onClick: () =>
-                                setIsVelocityPinned(prev => !prev),
-                            },
-                            {
-                              label: 'Copy card link',
-                              onClick: () =>
-                                setAnnouncement('Card link copied.'),
-                            },
-                            {
-                              label: 'Download CSV',
-                              onClick: () =>
-                                setAnnouncement(
-                                  'Velocity CSV download started.',
-                                ),
-                            },
-                          ]}
-                        />
-                      </HStack>
-                      <HStack gap={6} vAlign="center" wrap="wrap">
-                        <VStack gap={0}>
-                          <Text type="label">42 pts</Text>
-                          <Text type="supporting" color="secondary">
-                            {sprint} committed
-                          </Text>
-                        </VStack>
-                        <VStack gap={0}>
-                          <Text type="label">38 pts</Text>
-                          <Text type="supporting" color="secondary">
-                            Six-sprint average
-                          </Text>
-                        </VStack>
-                        <Badge variant="success" label="+10% vs average" />
-                      </HStack>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With attached tab row">
-                    <VStack gap={3}>
-                      <VStack gap={2}>
-                        <Heading level={3}>Milestone 3 — Beta</Heading>
-                        <TabList
-                          value={cardTab}
-                          onChange={setCardTab}
-                          hasDivider>
-                          <Tab value="overview" label="Overview" />
-                          <Tab
-                            value="tasks"
-                            label="Tasks"
-                            endContent={
-                              <Badge
-                                label={String(CARD_TAB_TASKS.length)}
-                              />
-                            }
-                          />
-                          <Tab
-                            value="files"
-                            label="Files"
-                            endContent={
-                              <Badge
-                                label={String(CARD_TAB_FILES.length)}
-                              />
-                            }
-                          />
-                        </TabList>
-                      </VStack>
-                      {cardTab === 'overview' && (
-                        <Text type="body" color="secondary">
-                          Beta hardening is the last milestone before the
-                          staged rollout: close the remaining launch
-                          blockers, hold crash-free sessions above 99.5%,
-                          and land store assets by July 15.
-                        </Text>
-                      )}
-                      {cardTab === 'tasks' && (
-                        <List hasDividers density="compact">
-                          {CARD_TAB_TASKS.map(task => (
-                            <ListItem
-                              key={task.id}
-                              label={task.label}
-                              description={`Due ${task.due}`}
-                              endContent={
-                                <Badge variant="blue" label="Active" />
-                              }
-                            />
-                          ))}
-                        </List>
-                      )}
-                      {cardTab === 'files' && (
-                        <List hasDividers density="compact">
-                          {CARD_TAB_FILES.map(file => (
-                            <ListItem
-                              key={file.id}
-                              label={file.label}
-                              description={file.meta}
-                              startContent={
-                                <Icon
-                                  icon={FileTextIcon}
-                                  size="sm"
-                                  color="secondary"
-                                />
-                              }
-                            />
-                          ))}
-                        </List>
-                      )}
-                    </VStack>
-                  </VariantBlock>
-                </VStack>
-              </PanelShell>
-
-              {/* =============== PANEL 3: SECTION HEADINGS =============== */}
-              <PanelShell
-                id="section-headings"
-                title="Section headings"
-                description="In-page dividers between content groups: a plain rule, an action cluster, inline tabs that filter the demo list, and a filter Selector."
-                registerRef={registerPanel}>
-                <VStack gap={5}>
-                  <VariantBlock label="Simple with rule">
-                    <VStack gap={3}>
-                      <VStack gap={2}>
-                        <Heading level={3}>Launch readiness</Heading>
-                        <Divider />
-                      </VStack>
-                      <Text type="body" color="secondary">
-                        Every workstream reports green except store assets,
-                        which is one review behind. The staged rollout plan
-                        was approved at the June 27 go/no-go.
-                      </Text>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With action buttons">
-                    <VStack gap={3}>
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <StackItem size="fill">
-                          <VStack gap={0}>
-                            <Heading level={3}>Sprint backlog</Heading>
-                            <Text type="supporting" color="secondary">
-                              {backlogTasks.length} of {sprintTasks.length}{' '}
-                              tasks shown
-                            </Text>
-                          </VStack>
-                        </StackItem>
-                        <HStack gap={2} vAlign="center">
-                          <Button
-                            label={
-                              isHighPriorityOnly
-                                ? 'High priority only'
-                                : 'Filter'
-                            }
-                            variant={
-                              isHighPriorityOnly ? 'primary' : 'secondary'
-                            }
-                            size="sm"
-                            icon={<Icon icon={ListFilterIcon} size="sm" />}
-                            onClick={() =>
-                              setIsHighPriorityOnly(prev => !prev)
-                            }
-                          />
-                          <Button
-                            label="Add task"
-                            variant="secondary"
-                            size="sm"
-                            icon={<Icon icon={PlusIcon} size="sm" />}
-                            isDisabled={addedCount >= QUEUED_TASKS.length}
-                            onClick={addQueuedTask}
-                          />
-                        </HStack>
-                      </HStack>
-                      <List hasDividers density="compact">
-                        {backlogTasks.map(task => (
-                          <ListItem
-                            key={task.id}
-                            label={task.title}
-                            description={task.owner}
-                            endContent={
-                              <HStack gap={1} vAlign="center">
-                                {task.priority === 'high' && (
-                                  <Badge variant="warning" label="High" />
-                                )}
-                                {statusBadge(task.status)}
-                              </HStack>
-                            }
-                          />
-                        ))}
-                      </List>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With inline tabs">
-                    <VStack gap={3}>
-                      <HStack gap={3} vAlign="center" wrap="wrap">
-                        <StackItem size="fill">
-                          <Heading level={3}>Sprint tasks</Heading>
-                        </StackItem>
-                        <TabList value={taskTab} onChange={setTaskTab}>
-                          <Tab value="all" label="All" />
-                          <Tab value="active" label="Active" />
-                          <Tab value="done" label="Done" />
-                        </TabList>
-                      </HStack>
-                      <List hasDividers density="compact">
-                        {tabbedTasks.map(task => (
-                          <ListItem
-                            key={task.id}
-                            label={task.title}
-                            description={task.owner}
-                            endContent={statusBadge(task.status)}
-                          />
-                        ))}
-                      </List>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="With filter select">
-                    <VStack gap={3}>
-                      <HStack gap={3} vAlign="center" wrap="wrap">
-                        <StackItem size="fill">
-                          <VStack gap={0}>
-                            <Heading level={3}>Project members</Heading>
-                            <Text type="supporting" color="secondary">
-                              {filteredMembers.length} shown
-                            </Text>
-                          </VStack>
-                        </StackItem>
-                        <Selector
-                          label="Filter members by role"
-                          isLabelHidden
-                          options={ROLE_OPTIONS}
-                          value={roleFilter}
-                          onChange={setRoleFilter}
-                          width={180}
-                        />
-                      </HStack>
-                      <List hasDividers density="compact">
-                        {filteredMembers.map(member => (
-                          <ListItem
-                            key={member.id}
-                            label={member.name}
-                            description={member.title}
-                            startContent={
-                              <Avatar name={member.name} size={32} />
-                            }
-                            endContent={
-                              <Badge
-                                variant="neutral"
-                                label={ROLE_LABELS[member.role]}
-                              />
-                            }
-                          />
-                        ))}
-                      </List>
-                    </VStack>
-                  </VariantBlock>
-                </VStack>
-              </PanelShell>
-
-              {/* ============== PANEL 4: DESCRIPTION LISTS ============== */}
-              <PanelShell
-                id="description-lists"
-                title="Description lists"
-                description="Label/value fact sheets: a striped two-column sheet, a narrow stacked variant, a dark release card, and rows with inline edit affordances."
-                registerRef={registerPanel}>
-                <VStack gap={5}>
-                  <VariantBlock label="Two-column striped">
-                    <VStack gap={0}>
-                      {PROJECT_FACTS.map((fact, index) => (
-                        <div
-                          key={fact.label}
-                          style={dlRowStyle(index % 2 === 0)}>
-                          <Text type="label" color="secondary">
-                            {fact.label}
-                          </Text>
-                          <Text type="body">{fact.value}</Text>
-                        </div>
-                      ))}
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="Left-aligned narrow">
-                    <VStack gap={4}>
-                      {NARROW_FACTS.map((fact, index) => (
-                        <VStack key={fact.label} gap={4}>
-                          {index > 0 && <Divider variant="subtle" />}
-                          <VStack gap={0}>
-                            <Text type="supporting" color="secondary">
-                              {fact.label}
-                            </Text>
-                            <Text type="body">{fact.value}</Text>
-                          </VStack>
-                        </VStack>
-                      ))}
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="Dark card variant" isBare>
-                    <div style={styles.darkCard}>
-                      <VStack gap={4}>
-                        {DARK_FACTS.map((fact, index) => (
-                          <VStack key={fact.label} gap={4}>
-                            {index > 0 && (
-                              <div
-                                style={styles.darkDivider}
-                                aria-hidden="true"
-                              />
-                            )}
-                            <VStack gap={1}>
-                              <span style={styles.darkLabel}>
-                                {fact.label}
-                              </span>
-                              <span style={styles.darkValue}>
-                                {fact.value}
-                              </span>
-                            </VStack>
-                          </VStack>
-                        ))}
-                      </VStack>
-                    </div>
-                  </VariantBlock>
-
-                  <VariantBlock label="With inline edit">
-                    <VStack gap={4}>
-                      {EDITABLE_FACTS.map((fact, index) => {
-                        const draft = factDrafts[fact.id];
-                        const isEditing = draft !== undefined;
-                        const isDraftEmpty =
-                          isEditing && draft.trim() === '';
-                        return (
-                          <VStack key={fact.id} gap={4}>
-                            {index > 0 && <Divider variant="subtle" />}
-                            <HStack gap={3} vAlign="start" wrap="wrap">
-                              <StackItem size="fill">
-                                <VStack gap={1}>
-                                  <Text type="label">{fact.label}</Text>
-                                  <Text type="supporting" color="secondary">
-                                    {fact.description}
-                                  </Text>
-                                  {isEditing ? (
-                                    <VStack gap={2}>
-                                      <TextInput
-                                        label={fact.label}
-                                        isLabelHidden
-                                        hasAutoFocus
-                                        value={draft}
-                                        onChange={next =>
-                                          setFactDrafts(prev => ({
-                                            ...prev,
-                                            [fact.id]: next,
-                                          }))
-                                        }
-                                        onEnter={() =>
-                                          saveFactEdit(fact.id)
-                                        }
-                                        onKeyDown={event => {
-                                          if (event.key === 'Escape') {
-                                            cancelFactEdit(fact.id);
-                                          }
-                                        }}
-                                        status={
-                                          isDraftEmpty
-                                            ? {
-                                                type: 'error',
-                                                message: `${fact.label} is required.`,
-                                              }
-                                            : undefined
-                                        }
-                                        width="100%"
-                                      />
-                                      <HStack gap={2}>
-                                        <Button
-                                          label="Save"
-                                          variant="primary"
-                                          size="sm"
-                                          isDisabled={isDraftEmpty}
-                                          onClick={() =>
-                                            saveFactEdit(fact.id)
-                                          }
-                                        />
-                                        <Button
-                                          label="Cancel"
-                                          variant="secondary"
-                                          size="sm"
-                                          onClick={() =>
-                                            cancelFactEdit(fact.id)
-                                          }
-                                        />
-                                      </HStack>
-                                    </VStack>
-                                  ) : (
-                                    <Text type="body">
-                                      {factValues[fact.id]}
-                                    </Text>
-                                  )}
-                                </VStack>
-                              </StackItem>
-                              {!isEditing && (
-                                <Button
-                                  label="Edit"
-                                  variant="ghost"
-                                  size="sm"
-                                  icon={
-                                    <Icon icon={SquarePenIcon} size="sm" />
-                                  }
-                                  onClick={() => startFactEdit(fact.id)}
-                                />
-                              )}
-                            </HStack>
-                          </VStack>
-                        );
-                      })}
-                    </VStack>
-                  </VariantBlock>
-                </VStack>
-              </PanelShell>
-
-              {/* ================ PANEL 5: STACKED LISTS ================ */}
-              <PanelShell
-                id="stacked-lists"
-                title="Stacked lists"
-                description="Row patterns for people and work items: avatar rows with chevrons, status rows with action menus, checkbox rows with a bulk bar, and an alphabet-grouped directory."
-                registerRef={registerPanel}>
-                <VStack gap={5}>
-                  <VariantBlock label="Two-line rows with avatars and chevrons">
-                    <VStack gap={2}>
-                      <List hasDividers density="balanced">
-                        {CONTACT_ROWS.map(contact => (
-                          <ListItem
-                            key={contact.id}
-                            label={contact.name}
-                            description={contact.title}
-                            isSelected={openedContactId === contact.id}
-                            onClick={() => setOpenedContactId(contact.id)}
-                            startContent={
-                              <Avatar name={contact.name} size={40} />
-                            }
-                            endContent={
-                              <Icon
-                                icon={ChevronRightIcon}
-                                size="sm"
-                                color="secondary"
-                              />
-                            }
-                          />
-                        ))}
-                      </List>
-                      <Text type="supporting" color="secondary">
-                        {openedContactId
-                          ? `Viewing profile: ${
-                              CONTACT_ROWS.find(
-                                contact => contact.id === openedContactId,
-                              )?.name ?? ''
-                            }`
-                          : 'Tap a row to open a profile.'}
-                      </Text>
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="Rows with status badges and action menus">
-                    <VStack gap={2}>
-                      {reviewRows.length > 0 ? (
-                        <List hasDividers density="balanced">
-                          {reviewRows.map(row => {
-                            const meta = REVIEW_STATUS_META[row.status];
-                            return (
-                              <ListItem
-                                key={row.id}
-                                label={row.title}
-                                description={`Owner: ${row.owner}`}
-                                endContent={
-                                  <HStack gap={2} vAlign="center">
-                                    <Badge
-                                      variant={meta.variant}
-                                      label={meta.label}
-                                    />
-                                    <MoreMenu
-                                      label={`Actions for ${row.title}`}
-                                      size="sm"
-                                      items={[
-                                        {
-                                          label: 'Approve',
-                                          onClick: () =>
-                                            setReviewStatus(
-                                              row.id,
-                                              'approved',
-                                            ),
-                                        },
-                                        {
-                                          label: 'Request changes',
-                                          onClick: () =>
-                                            setReviewStatus(
-                                              row.id,
-                                              'changes',
-                                            ),
-                                        },
-                                        {
-                                          label: 'Remove from queue',
-                                          onClick: () =>
-                                            removeReviewRow(row.id),
-                                        },
-                                      ]}
-                                    />
-                                  </HStack>
-                                }
-                              />
-                            );
-                          })}
-                        </List>
-                      ) : (
-                        <Text type="body" color="secondary">
-                          The review queue is empty.
-                        </Text>
-                      )}
-                      {reviewRows.length < REVIEW_ROWS.length && (
-                        <HStack gap={2}>
-                          <Button
-                            label="Reset queue"
-                            variant="ghost"
-                            size="sm"
-                            onClick={resetReviewQueue}
-                          />
-                        </HStack>
-                      )}
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="Checkbox-selectable rows with bulk bar">
-                    <VStack gap={2}>
-                      <div style={styles.bulkBar}>
-                        <HStack gap={2} vAlign="center" wrap="wrap">
-                          <CheckboxInput
-                            label="Select all deliverables"
-                            isLabelHidden
-                            size="md"
-                            value={areAllSelected}
-                            onChange={toggleSelectAll}
-                          />
-                          <StackItem size="fill">
-                            <Text type="supporting" color="secondary">
-                              {selectedIds.size > 0
-                                ? `${selectedIds.size} selected`
-                                : `${visibleDeliverables.length} deliverables`}
-                            </Text>
-                          </StackItem>
-                          {selectedIds.size > 0 && (
-                            <HStack gap={2} vAlign="center">
-                              <Button
-                                label="Archive"
-                                variant="secondary"
-                                size="sm"
-                                icon={<Icon icon={ArchiveIcon} size="sm" />}
-                                onClick={archiveSelected}
-                              />
-                              <Button
-                                label="Clear"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => toggleSelectAll(false)}
-                              />
-                            </HStack>
-                          )}
-                        </HStack>
-                      </div>
-                      {visibleDeliverables.length > 0 ? (
-                        <List hasDividers density="balanced">
-                          {visibleDeliverables.map(item => (
-                            <ListItem
-                              key={item.id}
-                              label={item.title}
-                              description={item.detail}
-                              isSelected={selectedIds.has(item.id)}
-                              startContent={
-                                <CheckboxInput
-                                  label={`Select ${item.title}`}
-                                  isLabelHidden
-                                  size="md"
-                                  value={selectedIds.has(item.id)}
-                                  onChange={checked =>
-                                    toggleDeliverable(item.id, checked)
-                                  }
-                                />
-                              }
-                            />
-                          ))}
-                        </List>
-                      ) : (
-                        <Text type="body" color="secondary">
-                          All deliverables archived.
-                        </Text>
-                      )}
-                      {archivedIds.size > 0 && (
-                        <HStack gap={2}>
-                          <Button
-                            label={`Restore archived (${archivedIds.size})`}
-                            variant="ghost"
-                            size="sm"
-                            onClick={restoreArchived}
-                          />
-                        </HStack>
-                      )}
-                    </VStack>
-                  </VariantBlock>
-
-                  <VariantBlock label="Alphabet-indexed contact list">
-                    <VStack gap={3}>
-                      {DIRECTORY_GROUPS.map(group => (
-                        <VStack key={group.letter} gap={1}>
-                          <div style={styles.alphaHeader}>
-                            <Text type="label" color="secondary">
-                              {group.letter}
-                            </Text>
-                          </div>
-                          <List hasDividers density="compact">
-                            {group.people.map(person => (
-                              <ListItem
-                                key={person.id}
-                                label={person.name}
-                                description={person.title}
-                                startContent={
-                                  <Avatar name={person.name} size={32} />
-                                }
-                              />
-                            ))}
-                          </List>
-                        </VStack>
-                      ))}
-                    </VStack>
-                  </VariantBlock>
-                </VStack>
-              </PanelShell>
             </div>
-          </div>
-        </LayoutContent>
-      }
-    />
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.column)}>
+              <TypeSheet />
+              <PageHeadings />
+              <SectionHeadings tasks={tasks} onTasks={setTasks} />
+              <Lists tasks={tasks} onTasks={setTasks} />
+              <Details />
+            </div>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }

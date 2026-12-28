@@ -3,1533 +3,1091 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (eight control-family panel specs, a
- *   30-person user directory backing the comboboxes, plan/region/assignee
- *   option lists, four sync-surface checkbox rows, three pricing radio
- *   tiers, and the "Delete workspace" AlertDialog copy)
- * @output Form-controls gallery: a section rail plus eight labeled panels,
- *   each showing 3-5 live variants of one control family — input groups
- *   (leading icon, https://-prefix/.astryx.app-suffix add-on, inline
- *   validation that clears on fix, pill search with clear), select menus
- *   (native-styled Selector, custom Popover listbox with descriptions,
- *   avatar option rows), textareas (basic, autogrow with a 280-char
- *   counter, toolbar-attached with Bold/Italic/List toggles), radio groups
- *   (stacked with descriptions, card selector, pricing-table radios),
- *   checkboxes (indeterminate parent derived from four children, card
- *   checkboxes), toggles (simple, Monthly/Annual flanked labels, per-row
- *   settings list), comboboxes (Typeahead over 30 users with keyboard
- *   navigation and an empty-result message, multi-select Tokenizer chips),
- *   and action panels (enable/disable, destructive with confirm dialog and
- *   undo Banner, input-embedded invite). A mono state readout strip at the
- *   bottom of each panel prints the panel's current values as JSON, and a
- *   header Reset-all control returns every panel to its fixture state.
- * @position Page template; emitted by `astryx template form-controls-gallery`
+ * Form Controls Gallery: twelve Astryx inputs on a measuring bench, and the
+ * same twelve put together as one working booking form.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title
- * 'Form controls — 8 panels', panel-count Badge, Reset all Button).
- * LayoutContent hosts an HStack: a 200px sticky section rail (Buttons that
- * scrollIntoView the matching panel) beside a single scroll column of
- * eight Section panels (maxWidth 760). Every panel is a Card with a
- * numbered mono Token caption, a variant grid, and the state readout
- * strip. This is a control-anatomy reference sheet, not a submit flow:
- * choose form-page when the deliverable is one real form with a footer.
+ * Frame: LayoutHeader (name, bench / form switch, reset) | LayoutContent: a
+ * 212 list of controls, the bench, and a 304 column of settings. The bench
+ * measures the real rendered control, so the red lines and the numbers beside
+ * them always tell the truth about what is on screen.
+ *
+ * One `values` object holds what every control contains and one `look` object
+ * holds how they are drawn. The bench, the size sheet, the code and the form
+ * all read those two, so typing in any of them types in all of them.
  *
  * Responsive contract:
- * - Panel column: maxWidth 760; the rail (200px, sticky inside the
- *   LayoutContent scroll region) sits to its left on wide viewports.
- * - <=900px: the rail hides entirely and a "Jump to section" Selector
- *   takes its place above the column — no hover-only navigation.
- * - Variant rows (tier cards, card checkboxes) are flexWrap grids that
- *   fall from three-up to one-per-row; nothing truncates or hides.
- * - <=640px: sm Buttons/IconButtons grow to 40px tap targets via a style
- *   override; Switch rows keep their full-width hit area; the readout
- *   strip scrolls horizontally (deliberate overflowX) instead of wrapping
- *   JSON mid-token.
- * - All interactions are click/tap + keyboard (Typeahead arrows/Enter);
- *   nothing requires hover.
+ * - >=1180px: list | bench | settings, each scrolling on its own.
+ * - 820-1179px: list | bench, with the settings under the bench.
+ * - <820px: one column. The list becomes a Selector at the top.
  *
- * Container policy (control-gallery archetype): each family is one Card
- * panel so focus rings and add-on borders read against the page
- * background; variants inside a panel are separated by labeled sub-blocks
- * and Dividers, never nested cards. Accent and error color arrive via
- * component status props, Badges, and the destructive Button — no raw hex.
+ * Container policy: the bench is the only drawn surface. Settings and lists sit
+ * on the page.
  *
- * Fixture policy: fixed strings and lists only; no clocks, randomness, or
- * network assets. Avatars are initials-only.
+ * Color policy: tokens for chrome. One red, used only for measurements.
+ *
+ * Fixture policy: one pottery studio. No clocks, randomness, or network assets.
  */
 
-import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {AlertDialog} from '@astryxdesign/core/AlertDialog';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
+import type {ISODateString} from '@astryxdesign/core/Calendar';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Code} from '@astryxdesign/core/Code';
-import {Divider} from '@astryxdesign/core/Divider';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
+import {CodeBlock} from '@astryxdesign/core/CodeBlock';
+import {DateInput} from '@astryxdesign/core/DateInput';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Popover} from '@astryxdesign/core/Popover';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {MultiSelector} from '@astryxdesign/core/MultiSelector';
+import {NumberInput} from '@astryxdesign/core/NumberInput';
 import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import {Section} from '@astryxdesign/core/Section';
-import {SelectableCard} from '@astryxdesign/core/SelectableCard';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
 import {Switch} from '@astryxdesign/core/Switch';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
 import {Tokenizer} from '@astryxdesign/core/Tokenizer';
-import {Toolbar} from '@astryxdesign/core/Toolbar';
-import {
-  Typeahead,
-  TypeaheadItem,
-  type SearchableItem,
-  type SearchSource,
-} from '@astryxdesign/core/Typeahead';
-import {
-  BoldIcon,
-  BuildingIcon,
-  ChevronDownIcon,
-  DownloadIcon,
-  HistoryIcon,
-  ItalicIcon,
-  ListIcon,
-  MailIcon,
-  RocketIcon,
-  RotateCcwIcon,
-  SearchIcon,
-  SendIcon,
-  ShieldCheckIcon,
-  Trash2Icon,
-  ZapIcon,
-} from 'lucide-react';
+import {createStaticSource, Typeahead, type SearchableItem} from '@astryxdesign/core/Typeahead';
+import {CheckIcon, RotateCcwIcon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type ControlId =
+  | 'TextInput'
+  | 'TextArea'
+  | 'NumberInput'
+  | 'Selector'
+  | 'RadioList'
+  | 'Typeahead'
+  | 'MultiSelector'
+  | 'Tokenizer'
+  | 'CheckboxInput'
+  | 'Switch'
+  | 'Slider'
+  | 'DateInput';
+type Size = 'sm' | 'md' | 'lg';
+type Status = 'none' | 'success' | 'warning' | 'error';
+type Prop = 'description' | 'isRequired' | 'isOptional' | 'isDisabled' | 'isReadOnly' | 'isLoading' | 'hasClear';
+
+const PEOPLE: SearchableItem[] = [
+  'Ines Duarte',
+  'Ivo Petrov',
+  'Hana Sato',
+  'Marcus Bell',
+  'Nadia Rahman',
+  'Oskar Lind',
+  'Priya Raman',
+  'Ruth Okafor',
+].map(name => ({id: name, label: name}));
+
+const TOPICS: SearchableItem[] = ['Bowls', 'Cylinders', 'Glazing', 'Handles', 'Lids', 'Plates', 'Raku', 'Trimming'].map(name => ({
+  id: name,
+  label: name,
+}));
+
+const ROOMS = [
+  {value: 'wheel', label: 'Wheel room', description: '8 wheels'},
+  {value: 'hand', label: 'Hand-building room', description: '14 seats'},
+  {value: 'yard', label: 'Yard', description: 'Raku only, dry days'},
+];
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+interface Values {
+  title: string;
+  notes: string;
+  seats: number;
+  room: string;
+  level: string;
+  teacher: SearchableItem | null;
+  days: string[];
+  topics: SearchableItem[];
+  agree: boolean;
+  remind: boolean;
+  hours: number;
+  start: ISODateString | undefined;
+}
+
+const START: Values = {
+  title: 'Throwing for beginners',
+  notes: 'Please put wheel 3 by the window. Clara needs the low stool.',
+  seats: 8,
+  room: 'wheel',
+  level: 'new',
+  teacher: PEOPLE[0],
+  days: ['Tuesday', 'Thursday'],
+  topics: [TOPICS[1], TOPICS[0]],
+  agree: true,
+  remind: true,
+  hours: 2.5,
+  start: '2027-03-09',
+};
+
+interface Look {
+  size: Size;
+  status: Status;
+  props: Prop[];
+  width: number;
+}
+
+const START_LOOK: Look = {size: 'md', status: 'none', props: ['description'], width: 320};
+
+interface Meta {
+  key: keyof Values;
+  label: string;
+  use: string;
+  help: string;
+  /** What the message says when the field is not right. */
+  messages: Record<Exclude<Status, 'none'>, string>;
+  sizes: Size[];
+  supports: Prop[];
+}
+
+const ALL_SIZES: Size[] = ['sm', 'md', 'lg'];
+const TWO_SIZES: Size[] = ['sm', 'md'];
+
+const META: Record<ControlId, Meta> = {
+  TextInput: {
+    key: 'title',
+    label: 'Class name',
+    use: 'One line of text.',
+    help: 'This is what people see on the calendar.',
+    messages: {success: 'Nobody else is using this name.', warning: 'There is a class with a similar name.', error: 'Give the class a name.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isReadOnly', 'isLoading', 'hasClear'],
+  },
+  TextArea: {
+    key: 'notes',
+    label: 'Notes for the teacher',
+    use: 'More than one line of text.',
+    help: 'Only the teacher sees this.',
+    messages: {success: 'Sent to Ines.', warning: 'Ines may not see this before class.', error: 'Keep it under 300 characters.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isReadOnly', 'isLoading'],
+  },
+  NumberInput: {
+    key: 'seats',
+    label: 'Seats',
+    use: 'A number people know by heart.',
+    help: 'The wheel room has 8 wheels.',
+    messages: {success: 'That fits the room.', warning: 'The room will be full.', error: 'The wheel room only seats 8.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isReadOnly'],
+  },
+  Selector: {
+    key: 'room',
+    label: 'Room',
+    use: 'One choice from a list of about 4 to 15.',
+    help: 'Rooms already taken that day are left out.',
+    messages: {success: 'The room is free.', warning: 'Another class ends 10 minutes before.', error: 'Someone booked this room first.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isReadOnly', 'isLoading'],
+  },
+  RadioList: {
+    key: 'level',
+    label: 'Who is it for?',
+    use: 'One choice from 2 to 5, all worth seeing.',
+    help: 'We show this next to the class name.',
+    messages: {success: 'Good match for the topics.', warning: 'Most people who come are new.', error: 'Choose a level.'},
+    sizes: TWO_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled'],
+  },
+  Typeahead: {
+    key: 'teacher',
+    label: 'Teacher',
+    use: 'One choice from a list too long to scroll.',
+    help: 'Start typing a name.',
+    messages: {success: 'Ines is free on both days.', warning: 'Ines teaches until 5 PM.', error: 'Ines is away that week.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'hasClear'],
+  },
+  MultiSelector: {
+    key: 'days',
+    label: 'Days',
+    use: 'Several choices from a short, fixed list.',
+    help: 'The class repeats every week.',
+    messages: {success: 'The room is free on both days.', warning: 'March 25 is a holiday.', error: 'Choose at least one day.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isReadOnly', 'isLoading', 'hasClear'],
+  },
+  Tokenizer: {
+    key: 'topics',
+    label: 'Topics',
+    use: 'Several choices from a list too long to scroll.',
+    help: 'People can search classes by topic.',
+    messages: {success: 'Three people are waiting for this.', warning: 'Glazing needs the kiln booked too.', error: 'Add at least one topic.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'hasClear'],
+  },
+  CheckboxInput: {
+    key: 'agree',
+    label: 'I will clean the wheels after class',
+    use: 'A yes that is sent with the form.',
+    help: 'Allow about 15 minutes.',
+    messages: {success: 'Thank you.', warning: 'The next class starts right after.', error: 'We need this before you can book.'},
+    sizes: TWO_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isReadOnly', 'isLoading'],
+  },
+  Switch: {
+    key: 'remind',
+    label: 'Remind people the day before',
+    use: 'On or off, right away.',
+    help: 'Sent by email at 9 AM.',
+    messages: {success: 'The first one goes out March 8.', warning: 'Two people have no email address.', error: 'We could not turn this on.'},
+    sizes: TWO_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isLoading'],
+  },
+  Slider: {
+    key: 'hours',
+    label: 'Length',
+    use: 'A rough amount, easier to feel than to type.',
+    help: 'Most classes run 2 to 3 hours.',
+    messages: {success: 'That leaves time to clean.', warning: 'This runs into the evening class.', error: 'The studio closes at 9 PM.'},
+    sizes: ['md'],
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled'],
+  },
+  DateInput: {
+    key: 'start',
+    label: 'First class',
+    use: 'One day on the calendar.',
+    help: 'We are open from March 1.',
+    messages: {success: 'The room is free that day.', warning: 'That is only 5 days away.', error: 'The studio is closed that day.'},
+    sizes: ALL_SIZES,
+    supports: ['description', 'isRequired', 'isOptional', 'isDisabled', 'isLoading', 'hasClear'],
+  },
+};
+
+const GROUPS: {title: string; ids: ControlId[]}[] = [
+  {title: 'Type it', ids: ['TextInput', 'TextArea', 'NumberInput']},
+  {title: 'Pick one', ids: ['Selector', 'RadioList', 'Typeahead']},
+  {title: 'Pick several', ids: ['MultiSelector', 'Tokenizer']},
+  {title: 'Set it', ids: ['CheckboxInput', 'Switch', 'Slider', 'DateInput']},
+];
+
+const IDS: ControlId[] = GROUPS.flatMap(group => group.ids);
+
+const PROP_NAMES: Record<Prop, string> = {
+  description: 'Help text',
+  isRequired: 'Required',
+  isOptional: 'Optional',
+  isDisabled: 'Disabled',
+  isReadOnly: 'Read only',
+  isLoading: 'Loading',
+  hasClear: 'Clear button',
+};
+
+const SIZE_NAMES: Record<Size, string> = {sm: 'Small', md: 'Medium', lg: 'Large'};
+const SIZE_LETTERS: Record<Size, string> = {sm: 'S', md: 'M', lg: 'L'};
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Rail + column share the LayoutContent scroll region; the rail is
-  // sticky so it stays visible while the panels scroll past.
-  contentRow: {alignItems: 'flex-start'},
-  rail: {
-    position: 'sticky',
-    top: 'var(--spacing-4)',
-    width: 200,
-    flexShrink: 0,
-  },
-  railButton: {width: '100%', justifyContent: 'flex-start'},
-  column: {
+const PALETTE = {
+  '--fc-red': 'light-dark(#D4145A, #FF7FA9)',
+  '--fc-bench': 'light-dark(#F4F6F9, #17181B)',
+  '--fc-dot': 'light-dark(#CBD3DE, #34373D)',
+  '--color-background-body': 'light-dark(#FFFFFF, #0F1012)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #0F1012)',
+  // The stock dark value is darker than this page, which hides empty tracks.
+  '--color-background-muted': 'light-dark(#0536590C, rgba(255, 255, 255, 0.1))',
+  // Switches that are off use this, so it has to stand out from the page.
+  '--color-background-gray': 'light-dark(#0A131733, rgba(160, 166, 178, 0.36))',
+} as CSSProperties;
+
+const NO_SETTINGS = '@media (max-width: 1179px)';
+const PHONE = '@media (max-width: 819px)';
+const HOVER = '@media (hover: hover)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    maxWidth: 760,
-    marginInline: 'auto',
-    paddingBlock: 'var(--spacing-4)',
-    minWidth: 0,
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  // Variant sub-blocks inside a panel; the label row sits above each.
-  variantBlock: {minWidth: 0},
-  // Add-on input group: flat boxes fused to the input's start and end.
-  addonBox: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  addonInput: {minWidth: 0},
-  // Pill search: rounded input; style lands on the input element.
-  pillInput: {borderRadius: 999},
-  // Card grids (tier radios, card checkboxes) wrap instead of squeezing.
-  cardGrid: {flexWrap: 'wrap'},
-  cardGridItem: {flexGrow: 1, flexBasis: 200, minWidth: 0},
-  // Toolbar-attached textarea: toolbar and field fused in one Card.
-  toolbarField: {
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  toolbarRow: {
-    paddingInline: 'var(--spacing-1)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  // Custom listbox rows live inside a Popover body.
-  listboxBody: {padding: 'var(--spacing-1)'},
-  // Settings-list toggle rows.
-  settingsRow: {paddingBlock: 'var(--spacing-2)'},
-  // State readout strip: mono JSON, scrolls sideways on narrow screens
-  // (deliberate overflowX; JSON should never wrap mid-token).
-  readout: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
-    overflowX: 'auto',
-    whiteSpace: 'nowrap',
-  },
-  // <=640px: grow sm tap controls to ~40px targets; glyphs stay sm.
-  buttonTapTarget: {height: 40},
-  chipWrap: {flexWrap: 'wrap'},
-  priceText: {flexShrink: 0},
-};
 
-// ============= SECTION SPECS =============
+  // ---- header ----
+  header: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, rowGap: 10, minHeight: 36},
+  title: {display: 'flex', alignItems: 'center', gap: 11, flexGrow: 1, flexBasis: 0, minWidth: 190},
+  titleText: {fontSize: 16, lineHeight: '22px'},
+  views: {order: {default: 0, [PHONE]: 3}, width: {default: 'auto', [PHONE]: '100%'}},
+  headEnd: {display: 'flex', justifyContent: 'flex-end', flexGrow: {default: 1, [PHONE]: 0}, flexBasis: {default: 0, [PHONE]: 'auto'}},
 
-interface PanelSpec {
-  id: string;
-  index: string;
-  title: string;
-  blurb: string;
-}
+  // ---- frame ----
+  frame: {
+    display: 'grid',
+    height: {default: '100%', [PHONE]: 'auto'},
+    gridTemplateColumns: {default: '212px minmax(0, 1fr) 304px', [NO_SETTINGS]: '212px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+  },
+  rail: {
+    display: {default: 'block', [PHONE]: 'none'},
+    height: '100%',
+    overflowY: 'auto',
+    boxSizing: 'border-box',
+    paddingBlock: 20,
+    paddingInline: 12,
+    borderInlineEndWidth: '1px',
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+  },
+  group: {marginBlockEnd: 18},
+  groupTitle: {paddingInline: 10, paddingBlockEnd: 4, fontSize: 13, lineHeight: '20px', fontWeight: 400, color: 'var(--color-text-secondary)'},
+  item: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    height: 34,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 9,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  itemOn: {backgroundColor: 'var(--color-overlay-pressed)', fontWeight: 600},
+  glyph: {flexShrink: 0, color: 'var(--color-text-secondary)'},
+  glyphOn: {color: 'var(--color-text-primary)'},
 
-const PANELS: PanelSpec[] = [
-  {
-    id: 'input-groups',
-    index: '01',
-    title: 'Input groups',
-    blurb:
-      'Leading icon, add-on prefix/suffix, inline validation that clears on fix, and a pill search.',
-  },
-  {
-    id: 'select-menus',
-    index: '02',
-    title: 'Select menus',
-    blurb:
-      'Native-styled Selector, a custom listbox with descriptions, and avatar option rows.',
-  },
-  {
-    id: 'textareas',
-    index: '03',
-    title: 'Textareas',
-    blurb:
-      'Basic field, autogrow with a 280-character counter, and a toolbar-attached editor.',
-  },
-  {
-    id: 'radio-groups',
-    index: '04',
-    title: 'Radio groups',
-    blurb:
-      'Stacked with descriptions, card selector, and small-table pricing radios.',
-  },
-  {
-    id: 'checkboxes',
-    index: '05',
-    title: 'Checkboxes',
-    blurb:
-      'A list under an indeterminate parent derived from its children, plus card checkboxes.',
-  },
-  {
-    id: 'toggles',
-    index: '06',
-    title: 'Toggles',
-    blurb:
-      'Simple switch, Monthly/Annual flanked labels, and a per-row settings list.',
-  },
-  {
-    id: 'comboboxes',
-    index: '07',
-    title: 'Comboboxes',
-    blurb:
-      'Typeahead over 30 users with keyboard navigation and an empty-result state; multi-select chips.',
-  },
-  {
-    id: 'action-panels',
-    index: '08',
-    title: 'Action panels',
-    blurb:
-      'Title + description + button, destructive with confirm, and an input-embedded panel.',
-  },
-];
+  main: {height: {default: '100%', [PHONE]: 'auto'}, overflowY: {default: 'auto', [PHONE]: 'visible'}, minWidth: 0},
+  jump: {display: {default: 'none', [PHONE]: 'block'}, paddingInline: 16, paddingBlockStart: 16},
 
-// ============= FIXTURES =============
-// Deterministic fixtures: fixed strings and lists, no clocks or randomness.
+  // ---- intro ----
+  intro: {paddingInline: {default: 32, [PHONE]: 16}, paddingBlockStart: {default: 26, [PHONE]: 18}, paddingBlockEnd: 18},
+  introName: {margin: 0, fontSize: {default: 28, [PHONE]: 24}, lineHeight: {default: '34px', [PHONE]: '30px'}, fontWeight: 600, letterSpacing: '-0.02em'},
+  introUse: {margin: 0, marginBlockStart: 4, fontSize: 16, lineHeight: '24px', color: 'var(--color-text-secondary)'},
 
-// Deliberately simple: catches "no @" and "no domain" while typing. Real
-// submission validation belongs server-side.
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SUBDOMAIN_PATTERN = /^[a-z0-9-]+$/;
+  // ---- bench ----
+  bench: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    minHeight: {default: 264, [PHONE]: 240},
+    marginInline: {default: 32, [PHONE]: 0},
+    paddingBlock: 64,
+    paddingInlineStart: {default: 72, [PHONE]: 50},
+    paddingInlineEnd: {default: 72, [PHONE]: 20},
+    borderRadius: {default: 18, [PHONE]: 0},
+    backgroundColor: 'var(--fc-bench)',
+    backgroundImage: 'radial-gradient(circle, var(--fc-dot) 1px, transparent 1.2px)',
+    backgroundSize: '16px 16px',
+    backgroundPosition: 'center',
+  },
+  // A plain halo keeps the dots from running through the label.
+  specimen: {position: 'relative', maxWidth: '100%', backgroundColor: 'var(--fc-bench)', boxShadow: '0 0 0 10px var(--fc-bench)'},
+  specimenWidth: (width: number) => ({width}),
+  redlines: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible', color: 'var(--fc-red)'},
+  redText: {fill: 'var(--fc-red)', fontSize: 12, fontWeight: 600, fontFamily: 'var(--font-family-body)', fontVariantNumeric: 'tabular-nums'},
 
-const REGION_OPTIONS = [
-  {value: 'us-east-1', label: 'US East (N. Virginia)'},
-  {value: 'us-west-2', label: 'US West (Oregon)'},
-  {value: 'eu-central-1', label: 'EU Central (Frankfurt)'},
-  {value: 'ap-southeast-2', label: 'Asia Pacific (Sydney)'},
-];
+  // ---- lower sections ----
+  section: {paddingInline: {default: 32, [PHONE]: 16}, paddingBlockStart: 32},
+  sectionLast: {paddingBlockEnd: 56},
+  sectionTitle: {margin: 0, marginBlockEnd: 12, fontSize: 17, lineHeight: '24px', fontWeight: 600},
 
-const ENVIRONMENT_OPTIONS = [
-  {
-    id: 'production',
-    label: 'Production',
-    description: 'Live traffic. Deploys require an approval.',
-  },
-  {
-    id: 'staging',
-    label: 'Staging',
-    description: 'Mirrors production data nightly.',
-  },
-  {
-    id: 'preview',
-    label: 'Preview',
-    description: 'One environment per open pull request.',
-  },
-  {
-    id: 'local',
-    label: 'Local',
-    description: 'Runs against seeded fixture data only.',
-  },
-];
+  sheet: {display: 'grid', columnGap: 24, rowGap: {default: 22, [PHONE]: 6}, alignItems: 'start'},
+  sheetThree: {gridTemplateColumns: {default: '84px repeat(3, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}},
+  sheetTwo: {gridTemplateColumns: {default: '84px repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}},
+  sheetOne: {gridTemplateColumns: {default: '84px minmax(0, 420px)', [PHONE]: 'minmax(0, 1fr)'}},
+  sheetHead: {display: {default: 'block', [PHONE]: 'none'}, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  sheetRow: {fontSize: 14, lineHeight: '20px', paddingBlockStart: {default: 5, [PHONE]: 12}, color: 'var(--color-text-secondary)'},
+  sheetCell: {display: {default: 'block', [PHONE]: 'none'}, minWidth: 0},
+  sheetCellOn: {display: 'block'},
 
-const ASSIGNEE_OPTIONS = [
-  {id: 'priya', name: 'Priya Raman', role: 'Dispatch operations lead'},
-  {id: 'sam', name: 'Sam Okafor', role: 'Infrastructure engineer'},
-  {id: 'noor', name: 'Noor Haddad', role: 'Product designer'},
-  {id: 'felix', name: 'Felix Grant', role: 'Support engineer'},
-];
+  // ---- settings ----
+  settings: {
+    boxSizing: 'border-box',
+    height: {default: '100%', [NO_SETTINGS]: 'auto'},
+    overflowY: {default: 'auto', [NO_SETTINGS]: 'visible'},
+    gridColumn: {default: 'auto', [NO_SETTINGS]: '1 / -1'},
+    paddingBlock: 24,
+    paddingInline: {default: 24, [PHONE]: 16},
+    borderInlineStartWidth: {default: '1px', [NO_SETTINGS]: '0px'},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+  },
+  settingsInline: {paddingBlockStart: 24, paddingBlockEnd: 0, paddingInline: {default: 32, [PHONE]: 16}, borderInlineStartWidth: '0px', height: 'auto'},
+  setting: {marginBlockEnd: 22},
+  settingLabel: {marginBlockEnd: 8, fontSize: 14, lineHeight: '20px', fontWeight: 500},
+  switches: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr)', [NO_SETTINGS]: 'repeat(auto-fill, minmax(150px, 1fr))'}, rowGap: 12, columnGap: 28},
+  facts: {margin: 0, paddingBlockStart: 18, borderBlockStartWidth: '1px', borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  fact: {display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingBlock: 5, fontSize: 14, lineHeight: '20px'},
+  factName: {color: 'var(--color-text-secondary)'},
+  factValue: {display: 'inline-flex', alignItems: 'center', gap: 7, margin: 0, color: 'var(--color-text-primary)'},
+  factRed: {color: 'var(--fc-red)', fontWeight: 600},
+  swatch: {width: 14, height: 14, borderRadius: 4, borderWidth: '1px', borderStyle: 'solid', borderColor: 'var(--color-border)'},
+  swatchColor: (backgroundColor: string) => ({backgroundColor}),
 
-const NOTIFY_OPTIONS = [
-  {
-    value: 'all',
-    label: 'All activity',
-    description: 'Every comment, mention, and status change.',
-  },
-  {
-    value: 'mentions',
-    label: 'Mentions only',
-    description: 'Only when someone @mentions you directly.',
-  },
-  {
-    value: 'none',
-    label: 'Nothing',
-    description: 'Mute this project — the digest still arrives weekly.',
-  },
-];
-
-const TIER_CARDS = [
-  {
-    id: 'starter',
-    label: 'Starter',
-    description: 'For side projects. 1 environment, community support.',
-    icon: ZapIcon,
-  },
-  {
-    id: 'growth',
-    label: 'Growth',
-    description: 'For small teams. 3 environments, email support.',
-    icon: RocketIcon,
-  },
-  {
-    id: 'scale',
-    label: 'Scale',
-    description: 'For orgs. Unlimited environments, SSO, 99.9% SLA.',
-    icon: BuildingIcon,
-  },
-];
-
-const PRICING_RADIOS = [
-  {value: 'hobby', label: 'Hobby', seats: '1 seat', price: '$0/mo'},
-  {value: 'pro', label: 'Pro', seats: 'Up to 5 seats', price: '$20/mo'},
-  {value: 'team', label: 'Team', seats: 'Up to 25 seats', price: '$45/mo'},
-];
-
-const SYNC_SURFACES = [
-  {id: 'issues', label: 'Issues', description: 'Two-way sync with the tracker.'},
-  {id: 'docs', label: 'Docs', description: 'Published pages only.'},
-  {id: 'deploys', label: 'Deploys', description: 'Status events and rollbacks.'},
-  {id: 'alerts', label: 'Alerts', description: 'Paging and incident timelines.'},
-];
-
-// Initial fixture: a mixed state so the parent renders indeterminate.
-const INITIAL_SURFACES: Record<string, boolean> = {
-  issues: true,
-  docs: true,
-  deploys: false,
-  alerts: false,
-};
-
-const ADDON_CARDS = [
-  {
-    id: 'audit-log',
-    label: 'Audit log',
-    description: '90-day trail of every admin action.',
-    icon: HistoryIcon,
-  },
-  {
-    id: 'sso',
-    label: 'SSO enforcement',
-    description: 'Require SAML sign-in for all members.',
-    icon: ShieldCheckIcon,
-  },
-  {
-    id: 'data-export',
-    label: 'Data export',
-    description: 'Nightly snapshots to your own bucket.',
-    icon: DownloadIcon,
-  },
-];
-
-const SETTINGS_TOGGLES = [
-  {
-    id: 'autosave',
-    label: 'Autosave drafts',
-    description: 'Persist edits every few seconds while you type.',
-    initial: true,
-  },
-  {
-    id: 'compact',
-    label: 'Compact density',
-    description: 'Tighter rows in tables and lists.',
-    initial: false,
-  },
-  {
-    id: 'previews',
-    label: 'Link previews',
-    description: 'Unfurl pasted links into rich cards.',
-    initial: true,
-  },
-];
-
-// 30-person directory backing both comboboxes. Built from two fixed name
-// pools so the list is deterministic and reads naturally.
-interface UserMeta {
-  email: string;
-  team: string;
-}
-type UserItem = SearchableItem<UserMeta>;
-
-const USER_FIRST = [
-  'Priya', 'Sam', 'Noor', 'Felix', 'Maya', 'Dana', 'Joey', 'Amara', 'Lucas',
-  'Ines', 'Theo', 'Zoe', 'Ravi', 'Elif', 'Marcus', 'Hana', 'Diego', 'Wren',
-  'Kofi', 'Lena', 'Omar', 'Sana', 'Nils', 'Ada', 'Bram', 'Chloe', 'Yuki',
-  'Ezra', 'Tessa', 'Iker',
-] as const;
-const USER_LAST = [
-  'Raman', 'Okafor', 'Haddad', 'Grant', 'Lindqvist', 'Reyes', 'Yu', 'Diallo',
-  'Moreau', 'Costa', 'Novak', 'Marsh', 'Iyer', 'Demir', 'Bell', 'Sato',
-  'Alvarez', 'Holloway', 'Mensah', 'Fischer', 'Nasser', 'Qureshi', 'Berg',
-  'Osei', 'Visser', 'Dubois', 'Tanaka', 'Klein', 'Vance', 'Etxeberria',
-] as const;
-const USER_TEAMS = ['Platform', 'Design', 'Support', 'Growth', 'Infra'] as const;
-
-const USERS: UserItem[] = USER_FIRST.map((first, index) => {
-  const last = USER_LAST[index];
-  return {
-    id: `user-${index + 1}`,
-    label: `${first} ${last}`,
-    auxiliaryData: {
-      email: `${first.toLowerCase()}.${last.toLowerCase()}@lumenlabs.io`,
-      team: USER_TEAMS[index % USER_TEAMS.length],
-    },
-  };
+  // ---- the form ----
+  formPage: {height: '100%', overflowY: 'auto', boxSizing: 'border-box', paddingBlock: {default: 40, [PHONE]: 20}, paddingInline: {default: 32, [PHONE]: 16}},
+  form: {display: 'grid', gridTemplateColumns: {default: '1fr 1fr', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 24, maxWidth: 720, marginInline: 'auto'},
+  wide: {gridColumn: '1 / -1'},
+  formTitle: {margin: 0, fontSize: 28, lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.02em'},
+  formSizes: {display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap'},
+  formEnd: {display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', paddingBlockEnd: 32},
+  formNote: {fontSize: 14, lineHeight: '20px'},
+  formNoteBad: {color: 'var(--color-text-error)'},
+  formNoteGood: {display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--color-text-success)'},
 });
 
-const USER_SOURCE: SearchSource<UserItem> = {
-  search: (query: string) => {
-    const lowered = query.toLowerCase();
-    return USERS.filter(user =>
-      `${user.label} ${user.auxiliaryData?.email ?? ''}`
-        .toLowerCase()
-        .includes(lowered),
-    );
-  },
-  bootstrap: () => USERS,
+// ============= MARKS AND GLYPHS =============
+
+function Mark() {
+  return (
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="34" height="34" rx="9" fill="var(--color-accent)" />
+      <rect x="8" y="12" width="18" height="10" rx="4" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" />
+      <path d="M13 15v4" stroke="var(--fc-red)" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const box = {fill: 'none', stroke: 'currentColor', strokeWidth: 1.6} as const;
+const line = {...box, strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
+
+/** Each control drawn at 18px, so the list can be read by shape. */
+const GLYPHS: Record<ControlId, ReactNode> = {
+  TextInput: (
+    <>
+      <rect x="1" y="4.5" width="16" height="9" rx="2.5" {...box} />
+      <path d="M4.5 7.5v3" {...line} />
+    </>
+  ),
+  TextArea: (
+    <>
+      <rect x="1" y="2" width="16" height="14" rx="2.5" {...box} />
+      <path d="M4.5 6h9M4.5 9h5" {...line} />
+    </>
+  ),
+  NumberInput: (
+    <>
+      <rect x="1" y="4.5" width="16" height="9" rx="2.5" {...box} />
+      <path d="m10.8 8 1.7-1.6L14.2 8M10.8 10.2l1.7 1.6 1.7-1.6" {...line} strokeWidth="1.3" />
+    </>
+  ),
+  Selector: (
+    <>
+      <rect x="1" y="4.5" width="16" height="9" rx="2.5" {...box} />
+      <path d="m10 8 2 2 2-2" {...line} />
+    </>
+  ),
+  RadioList: (
+    <>
+      <circle cx="4.5" cy="5" r="3" {...box} />
+      <circle cx="4.5" cy="5" r="1" fill="currentColor" />
+      <circle cx="4.5" cy="13.5" r="3" {...box} />
+      <path d="M10.5 5H17M10.5 13.5H17" {...line} />
+    </>
+  ),
+  Typeahead: (
+    <>
+      <circle cx="7.5" cy="7.5" r="5" {...box} />
+      <path d="m11.5 11.5 4.5 4.5" {...line} />
+    </>
+  ),
+  MultiSelector: (
+    <>
+      <path d="m1.5 5 1.8 1.8L6.5 3M1.5 12.8l1.8 1.8 3.2-3.8" {...line} />
+      <path d="M10 5h7M10 13h7" {...line} />
+    </>
+  ),
+  Tokenizer: (
+    <>
+      <rect x="1" y="4.5" width="7" height="9" rx="4" {...box} />
+      <rect x="10" y="4.5" width="7" height="9" rx="4" {...box} />
+    </>
+  ),
+  CheckboxInput: (
+    <>
+      <rect x="2" y="2" width="14" height="14" rx="3.5" {...box} />
+      <path d="m5.5 9.2 2.4 2.4 4.6-5" {...line} />
+    </>
+  ),
+  Switch: (
+    <>
+      <rect x="1" y="4" width="16" height="10" rx="5" {...box} />
+      <circle cx="12" cy="9" r="2.4" fill="currentColor" />
+    </>
+  ),
+  Slider: (
+    <>
+      <path d="M1.5 9h15" {...line} />
+      <circle cx="11" cy="9" r="3.2" fill="currentColor" />
+    </>
+  ),
+  DateInput: (
+    <>
+      <rect x="1.5" y="3" width="15" height="13" rx="2.5" {...box} />
+      <path d="M1.5 7.2h15M5.5 1.4v3M12.5 1.4v3" {...line} />
+    </>
+  ),
 };
 
-// Reviewers seeded into the multi-select chip combobox.
-const INITIAL_REVIEWERS: UserItem[] = [USERS[0], USERS[4]];
-
-// ============= SHARED PANEL BITS =============
-
-/**
- * One control-family panel: numbered mono Token + title + blurb caption
- * over a Card of variant blocks, closed by the state readout strip.
- */
-function GalleryPanel({
-  spec,
-  readout,
-  registerRef,
-  children,
-}: {
-  spec: PanelSpec;
-  readout: Record<string, unknown>;
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-  children: ReactNode;
-}) {
+function Glyph({id, isOn}: {id: ControlId; isOn: boolean}) {
   return (
-    <div ref={node => registerRef(spec.id, node)}>
-      <Section variant="transparent" padding={0}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Token label={spec.index} size="sm" color="gray" />
-            <Heading level={2}>{spec.title}</Heading>
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {spec.blurb}
-          </Text>
-          <Card padding={4}>
-            <VStack gap={4}>
-              {children}
-              <Divider />
-              <HStack gap={2} vAlign="center">
-                <Token label="state" size="sm" color="gray" />
-                <StackItem size="fill" style={styles.variantBlock}>
-                  <div style={styles.readout}>
-                    <Code>{JSON.stringify(readout)}</Code>
-                  </div>
-                </StackItem>
-              </HStack>
-            </VStack>
-          </Card>
-        </VStack>
-      </Section>
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" {...stylex.props(s.glyph, isOn && s.glyphOn)}>
+      {GLYPHS[id]}
+    </svg>
+  );
+}
+
+// ============= THE CONTROLS =============
+
+const PERSON_SOURCE = createStaticSource(PEOPLE);
+const TOPIC_SOURCE = createStaticSource(TOPICS);
+const hoursText = (hours: number) => `${hours} h`;
+
+type SetValue = <K extends keyof Values>(key: K, value: Values[K]) => void;
+
+interface ControlProps {
+  id: ControlId;
+  values: Values;
+  onValue: SetValue;
+  size: Size;
+  status: Status;
+  props: Prop[];
+  isLabelHidden?: boolean;
+  /** Shown in place of the stock message for this status. */
+  message?: string;
+}
+
+/** One of the twelve, drawn with the shared settings it supports. */
+function Control({id, values, onValue, size, status, props, isLabelHidden, message}: ControlProps) {
+  const meta = META[id];
+  const has = (prop: Prop) => props.includes(prop) && meta.supports.includes(prop);
+  const base = {
+    label: meta.label,
+    isLabelHidden,
+    description: has('description') ? meta.help : undefined,
+    isRequired: has('isRequired'),
+    isOptional: has('isOptional'),
+    isDisabled: has('isDisabled'),
+    status: status === 'none' ? undefined : {type: status, message: message ?? meta.messages[status]},
+  };
+  const boxed = {...base, controlClassName: 'fc-control', width: '100%'} as const;
+  const small = size === 'sm' ? 'sm' : 'md';
+
+  switch (id) {
+    case 'TextInput':
+      return (
+        <TextInput {...boxed} size={size} value={values.title} onChange={value => onValue('title', value)} placeholder="Name the class" isReadOnly={has('isReadOnly')} isLoading={has('isLoading')} hasClear={has('hasClear')} />
+      );
+    case 'TextArea':
+      return (
+        <TextArea {...boxed} size={size} rows={3} value={values.notes} onChange={value => onValue('notes', value)} placeholder="Anything they should know" isReadOnly={has('isReadOnly')} isLoading={has('isLoading')} />
+      );
+    case 'NumberInput':
+      return <NumberInput {...boxed} size={size} min={1} max={20} hasNumberSteppers value={values.seats} onChange={value => onValue('seats', value)} isReadOnly={has('isReadOnly')} />;
+    case 'Selector':
+      return <Selector {...boxed} size={size} options={ROOMS} value={values.room} onChange={value => onValue('room', value)} isReadOnly={has('isReadOnly')} isLoading={has('isLoading')} />;
+    case 'RadioList':
+      return (
+        <RadioList {...boxed} size={small} value={values.level} onChange={value => onValue('level', value)}>
+          <RadioListItem value="new" label="New to clay" />
+          <RadioListItem value="some" label="Has thrown before" />
+          <RadioListItem value="any" label="Anyone" />
+        </RadioList>
+      );
+    case 'Typeahead':
+      return <Typeahead {...boxed} size={size} searchSource={PERSON_SOURCE} hasEntriesOnFocus value={values.teacher} onChange={value => onValue('teacher', value)} placeholder="Search people" hasClear={has('hasClear')} />;
+    case 'MultiSelector':
+      return (
+        <MultiSelector {...boxed} size={size} triggerDisplay="labels" options={DAYS} value={values.days} onChange={value => onValue('days', value)} placeholder="Choose days" isReadOnly={has('isReadOnly')} isLoading={has('isLoading')} hasClear={has('hasClear')} />
+      );
+    case 'Tokenizer':
+      return <Tokenizer {...boxed} size={size} searchSource={TOPIC_SOURCE} hasEntriesOnFocus value={values.topics} onChange={value => onValue('topics', value)} placeholder="Add a topic" hasClear={has('hasClear')} />;
+    case 'CheckboxInput':
+      return <CheckboxInput {...base} className="fc-control" isLabelHidden={false} size={small} value={values.agree} onChange={value => onValue('agree', value)} isReadOnly={has('isReadOnly')} isLoading={has('isLoading')} />;
+    case 'Switch':
+      return <Switch {...base} className="fc-control" isLabelHidden={false} labelPosition="start" labelSpacing="spread" width="100%" size={small} value={values.remind} onChange={value => onValue('remind', value)} isLoading={has('isLoading')} />;
+    case 'Slider':
+      return <Slider {...boxed} min={1} max={5} step={0.5} valueDisplay="text" formatValue={hoursText} value={values.hours} onChange={(value: number) => onValue('hours', value)} />;
+    case 'DateInput':
+      return (
+        <DateInput {...boxed} size={size} min="2027-03-01" value={values.start} onChange={value => onValue('start', value)} isLoading={has('isLoading')} hasClear={has('hasClear')} />
+      );
+  }
+}
+
+/** The JSX for what is on the bench, and which line the last change touched. */
+function codeFor(id: ControlId, look: Look, values: Values, last: string | null): {code: string; hit: number[]} {
+  const meta = META[id];
+  const value = values[meta.key];
+  const rows: [string, string][] = [['label', `label="${meta.label}"`]];
+  if (id === 'Selector') rows.push(['options', 'options={rooms}']);
+  if (id === 'MultiSelector') rows.push(['options', 'options={days}']);
+  if (id === 'Typeahead') rows.push(['options', 'searchSource={people}']);
+  if (id === 'Tokenizer') rows.push(['options', 'searchSource={topics}']);
+  const shown =
+    typeof value === 'string'
+      ? `"${value.length > 34 ? `${value.slice(0, 33)}…` : value}"`
+      : Array.isArray(value)
+        ? `{[${value.map(entry => (typeof entry === 'string' ? `'${entry}'` : entry.label.toLowerCase())).join(', ')}]}`
+        : value !== null && typeof value === 'object'
+          ? `{${value.label.split(' ')[0].toLowerCase()}}`
+          : `{${String(value)}}`;
+  rows.push(['value', `value=${shown}`]);
+  if (meta.sizes.length > 1) rows.push(['size', `size="${effectiveSize(id, look.size)}"`]);
+  for (const prop of meta.supports) {
+    if (look.props.includes(prop)) rows.push([prop, prop === 'description' ? `description="${meta.help}"` : prop]);
+  }
+  if (look.status !== 'none') rows.push(['status', `status={{type: '${look.status}', message: '${meta.messages[look.status]}'}}`]);
+  const lines = [`<${id}`, ...rows.map(row => `  ${row[1]}`), id === 'RadioList' ? '>' : '/>'];
+  if (id === 'RadioList') lines.push('  <RadioListItem value="new" label="New to clay" />', '  …', '</RadioList>');
+  const at = rows.findIndex(row => row[0] === last);
+  return {code: lines.join('\n'), hit: at < 0 ? [] : [at + 2]};
+}
+
+function effectiveSize(id: ControlId, size: Size): Size {
+  const sizes = META[id].sizes;
+  return sizes.includes(size) ? size : sizes[sizes.length - 1];
+}
+
+// ============= THE BENCH =============
+
+interface Measure {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  frameX: number;
+  frameY: number;
+  frameW: number;
+  radius: string;
+  text: string;
+  border: string;
+}
+
+function readMeasure(stage: HTMLElement, frame: HTMLElement): Measure | null {
+  const control = frame.querySelector<HTMLElement>('.fc-control');
+  if (!control) return null;
+  const a = stage.getBoundingClientRect();
+  const b = control.getBoundingClientRect();
+  const c = frame.getBoundingClientRect();
+  const style = getComputedStyle(control);
+  const words = control.querySelector<HTMLElement>('input:not([type=checkbox]):not([type=radio]), textarea, span') ?? control;
+  const wordStyle = getComputedStyle(words);
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return {
+    x: round(b.left - a.left),
+    y: round(b.top - a.top),
+    w: round(b.width),
+    h: round(b.height),
+    frameX: round(c.left - a.left),
+    frameY: round(c.top - a.top),
+    frameW: round(c.width),
+    radius: style.borderTopLeftRadius,
+    text: `${Math.round(parseFloat(wordStyle.fontSize) * 10) / 10}px`,
+    border: parseFloat(style.borderTopWidth) > 0 ? style.borderTopColor : 'none',
+  };
+}
+
+function Redlines({m}: {m: Measure}) {
+  const left = m.frameX - 26;
+  const top = m.frameY - 24;
+  const y2 = m.y + m.h;
+  const x2 = m.frameX + m.frameW;
+  return (
+    <svg aria-hidden="true" {...stylex.props(s.redlines)}>
+      <g stroke="currentColor" strokeWidth="1" fill="none" shapeRendering="crispEdges">
+        <path d={`M${left} ${m.y}V${y2}M${left - 5} ${m.y}H${left + 5}M${left - 5} ${y2}H${left + 5}`} />
+        <path d={`M${left + 8} ${m.y}H${m.x - 3}M${left + 8} ${y2}H${m.x - 3}`} strokeDasharray="2 3" />
+        <path d={`M${m.frameX} ${top}H${x2}M${m.frameX} ${top - 5}V${top + 5}M${x2} ${top - 5}V${top + 5}`} />
+      </g>
+      <text x={left - 9} y={m.y + m.h / 2 + 4} textAnchor="end" {...stylex.props(s.redText)}>
+        {Math.round(m.h)}
+      </text>
+      <text x={m.frameX + m.frameW / 2} y={top - 8} textAnchor="middle" {...stylex.props(s.redText)}>
+        {Math.round(m.frameW)}
+      </text>
+    </svg>
+  );
+}
+
+// ============= SHEET: EVERY STATE AT EVERY SIZE =============
+
+const SHEET_ROWS: {name: string; status: Status; props: Prop[]}[] = [
+  {name: 'Normal', status: 'none', props: []},
+  {name: 'Success', status: 'success', props: []},
+  {name: 'Warning', status: 'warning', props: []},
+  {name: 'Error', status: 'error', props: []},
+  {name: 'Disabled', status: 'none', props: ['isDisabled']},
+];
+
+function Sheet({id, values, onValue, size}: {id: ControlId; values: Values; onValue: SetValue; size: Size}) {
+  const sizes = META[id].sizes;
+  return (
+    <div {...stylex.props(s.sheet, sizes.length === 3 && s.sheetThree, sizes.length === 2 && s.sheetTwo, sizes.length === 1 && s.sheetOne)}>
+      {sizes.length > 1 && (
+        <>
+          <span {...stylex.props(s.sheetHead)} />
+          {sizes.map(name => (
+            <span key={name} {...stylex.props(s.sheetHead)}>
+              {SIZE_NAMES[name]}
+            </span>
+          ))}
+        </>
+      )}
+      {SHEET_ROWS.map(row => (
+        <SheetRow key={row.name} id={id} row={row} sizes={sizes} active={effectiveSize(id, size)} values={values} onValue={onValue} />
+      ))}
     </div>
   );
 }
 
-/** Labeled variant sub-block inside a panel. */
-function VariantBlock({
-  label,
-  note,
-  children,
-}: {
-  label: string;
-  note?: string;
-  children: ReactNode;
-}) {
-  return (
-    <VStack gap={2} style={styles.variantBlock}>
-      <HStack gap={2} vAlign="center">
-        <Text type="label" size="sm">
-          {label}
-        </Text>
-        {note != null && (
-          <Text type="supporting" color="secondary">
-            {note}
-          </Text>
-        )}
-      </HStack>
-      {children}
-    </VStack>
-  );
+interface SheetRowProps {
+  id: ControlId;
+  row: (typeof SHEET_ROWS)[number];
+  sizes: Size[];
+  active: Size;
+  values: Values;
+  onValue: SetValue;
 }
 
-// ============= PANEL 01 · INPUT GROUPS =============
-
-function InputGroupsPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [email, setEmail] = useState('priya.raman@lumenlabs.io');
-  const [subdomain, setSubdomain] = useState('lumen-labs');
-  const [billingEmail, setBillingEmail] = useState('billing@lumenlabs');
-  const [search, setSearch] = useState('');
-
-  // Inline validation: the error clears the moment the value is fixed.
-  const billingError =
-    billingEmail.trim() === ''
-      ? 'Billing email is required.'
-      : EMAIL_PATTERN.test(billingEmail.trim())
-        ? null
-        : 'Enter a valid email address, like ap@company.com.';
-  const subdomainError =
-    subdomain === ''
-      ? 'Workspace URL is required.'
-      : SUBDOMAIN_PATTERN.test(subdomain)
-        ? null
-        : 'Lowercase letters, numbers, and hyphens only.';
-
+function SheetRow({id, row, sizes, active, values, onValue}: SheetRowProps) {
   return (
-    <GalleryPanel
-      spec={PANELS[0]}
-      registerRef={registerRef}
-      readout={{
-        email,
-        workspace: `${subdomain}.astryx.app`,
-        billingEmail,
-        billingValid: billingError === null,
-        search,
-      }}>
-      <VariantBlock label="Leading icon">
-        <TextInput
-          type="email"
-          label="Work email"
-          startIcon={<Icon icon={MailIcon} size="sm" color="secondary" />}
-          value={email}
-          onChange={setEmail}
-        />
-      </VariantBlock>
-
-      <VariantBlock label="Add-on prefix and suffix" note="fixed scheme and domain">
-        <VStack gap={1}>
-          <Text type="label" size="sm">
-            Workspace URL
-          </Text>
-          <HStack gap={1} vAlign="center">
-            <div style={styles.addonBox}>
-              <Text type="supporting" color="secondary">
-                https://
-              </Text>
-            </div>
-            <StackItem size="fill" style={styles.addonInput}>
-              <TextInput
-                label="Workspace subdomain"
-                isLabelHidden
-                width="100%"
-                value={subdomain}
-                onChange={setSubdomain}
-                status={
-                  subdomainError != null
-                    ? {type: 'error', message: subdomainError}
-                    : undefined
-                }
-              />
-            </StackItem>
-            <div style={styles.addonBox}>
-              <Text type="supporting" color="secondary">
-                .astryx.app
-              </Text>
-            </div>
-          </HStack>
-        </VStack>
-      </VariantBlock>
-
-      <VariantBlock label="Inline validation" note="error clears on fix">
-        <TextInput
-          type="email"
-          label="Billing email"
-          isRequired
-          description="Invoices and payment reminders go here."
-          value={billingEmail}
-          onChange={setBillingEmail}
-          status={
-            billingError != null
-              ? {type: 'error', message: billingError}
-              : {type: 'success', message: 'Looks good.'}
-          }
-        />
-      </VariantBlock>
-
-      <VariantBlock label="Pill search" note="clear button included">
-        <TextInput
-          label="Search components"
-          isLabelHidden
-          placeholder="Search components…"
-          startIcon={<Icon icon={SearchIcon} size="sm" color="secondary" />}
-          hasClear
-          value={search}
-          onChange={setSearch}
-          controlStyle={styles.pillInput}
-        />
-      </VariantBlock>
-    </GalleryPanel>
-  );
-}
-
-// ============= PANEL 02 · SELECT MENUS =============
-
-/**
- * Custom listbox trigger + Popover. Rows are SelectableCards so selection
- * is a real click/tap affordance with a visible selected state.
- */
-function ListboxSelect({
-  label,
-  triggerLabel,
-  isOpen,
-  onOpenChange,
-  children,
-}: {
-  label: string;
-  triggerLabel: string;
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Popover
-      label={label}
-      placement="below"
-      alignment="start"
-      width={320}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      content={
-        <div style={styles.listboxBody}>
-          <VStack gap={1}>{children}</VStack>
+    <>
+      <span {...stylex.props(s.sheetRow)}>{row.name}</span>
+      {sizes.map(size => (
+        <div key={size} {...stylex.props(s.sheetCell, size === active && s.sheetCellOn)}>
+          <Control id={id} values={values} onValue={onValue} size={size} status={row.status} props={row.props} isLabelHidden />
         </div>
-      }>
-      <Button
-        label={triggerLabel}
-        variant="secondary"
-        icon={<Icon icon={ChevronDownIcon} size="sm" color="inherit" />}
-        onClick={() => onOpenChange(!isOpen)}
-      />
-    </Popover>
+      ))}
+    </>
   );
 }
 
-function SelectMenusPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [region, setRegion] = useState('us-west-2');
-  const [environment, setEnvironment] = useState('staging');
-  const [assignee, setAssignee] = useState('priya');
-  const [isEnvOpen, setIsEnvOpen] = useState(false);
-  const [isAssigneeOpen, setIsAssigneeOpen] = useState(false);
+// ============= SETTINGS =============
 
-  const envLabel =
-    ENVIRONMENT_OPTIONS.find(option => option.id === environment)?.label ??
-    'Choose environment';
-  const assigneeName =
-    ASSIGNEE_OPTIONS.find(option => option.id === assignee)?.name ??
-    'Choose assignee';
-
-  return (
-    <GalleryPanel
-      spec={PANELS[1]}
-      registerRef={registerRef}
-      readout={{region, environment, assignee}}>
-      <VariantBlock label="Native-styled select">
-        <Selector
-          label="Deploy region"
-          description="Latency is lowest in the region closest to your users."
-          options={REGION_OPTIONS}
-          value={region}
-          onChange={setRegion}
-        />
-      </VariantBlock>
-
-      <VariantBlock label="Custom listbox" note="options carry descriptions">
-        <ListboxSelect
-          label="Environment"
-          triggerLabel={envLabel}
-          isOpen={isEnvOpen}
-          onOpenChange={setIsEnvOpen}>
-          {ENVIRONMENT_OPTIONS.map(option => (
-            <SelectableCard
-              key={option.id}
-              label={option.label}
-              isSelected={environment === option.id}
-              onChange={() => {
-                setEnvironment(option.id);
-                setIsEnvOpen(false);
-              }}
-              padding={2}
-              width="100%">
-              <VStack gap={0.5}>
-                <Text type="body" weight="semibold">
-                  {option.label}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  {option.description}
-                </Text>
-              </VStack>
-            </SelectableCard>
-          ))}
-        </ListboxSelect>
-      </VariantBlock>
-
-      <VariantBlock label="Avatar option rows" note="initials only, no images">
-        <ListboxSelect
-          label="Assignee"
-          triggerLabel={assigneeName}
-          isOpen={isAssigneeOpen}
-          onOpenChange={setIsAssigneeOpen}>
-          {ASSIGNEE_OPTIONS.map(option => (
-            <SelectableCard
-              key={option.id}
-              label={option.name}
-              isSelected={assignee === option.id}
-              onChange={() => {
-                setAssignee(option.id);
-                setIsAssigneeOpen(false);
-              }}
-              padding={2}
-              width="100%">
-              <HStack gap={2} vAlign="center">
-                <Avatar name={option.name} size="sm" />
-                <VStack gap={0}>
-                  <Text type="body" weight="semibold">
-                    {option.name}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    {option.role}
-                  </Text>
-                </VStack>
-              </HStack>
-            </SelectableCard>
-          ))}
-        </ListboxSelect>
-      </VariantBlock>
-    </GalleryPanel>
-  );
+interface SettingsProps {
+  id: ControlId;
+  look: Look;
+  measure: Measure | null;
+  onLook: (patch: Partial<Look>, changed: string) => void;
+  isInline: boolean;
 }
 
-// ============= PANEL 03 · TEXTAREAS =============
-
-const UPDATE_MAX = 280;
-
-function TextareasPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [notes, setNotes] = useState('');
-  const [update, setUpdate] = useState(
-    'Shipped the new dispatch board to staging. Rollout to production is planned for Thursday.',
-  );
-  const [reply, setReply] = useState('');
-  const [formats, setFormats] = useState<string[]>(['bold']);
-
-  // Autogrow: 2 rows minimum, one extra row per line break or ~60 chars,
-  // capped at 8 so the panel never runs away.
-  const newlineCount = update.split('\n').length - 1;
-  const updateRows = Math.min(
-    8,
-    Math.max(2, 1 + newlineCount + Math.ceil(update.length / 60)),
-  );
-  const overBy = update.length - UPDATE_MAX;
-
-  const toggleFormat = (format: string) => (pressed: boolean) =>
-    setFormats(prev =>
-      pressed ? [...prev, format] : prev.filter(item => item !== format),
-    );
-
-  return (
-    <GalleryPanel
-      spec={PANELS[2]}
-      registerRef={registerRef}
-      readout={{
-        notesChars: notes.length,
-        updateChars: update.length,
-        updateRows,
-        replyChars: reply.length,
-        formats,
-      }}>
-      <VariantBlock label="Basic">
-        <TextArea
-          label="Internal notes"
-          isOptional
-          rows={3}
-          placeholder="Visible to your team only."
-          value={notes}
-          onChange={setNotes}
-        />
-      </VariantBlock>
-
-      <VariantBlock label="Autogrow with counter" note={`${UPDATE_MAX} characters max`}>
-        <VStack gap={1}>
-          <TextArea
-            label="Status update"
-            rows={updateRows}
-            value={update}
-            onChange={setUpdate}
-          />
-          {overBy > 0 ? (
-            <FieldStatus
-              type="error"
-              variant="detached"
-              message={`${overBy} characters over the ${UPDATE_MAX} limit.`}
-            />
-          ) : (
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {update.length} / {UPDATE_MAX}
-            </Text>
-          )}
-        </VStack>
-      </VariantBlock>
-
-      <VariantBlock label="Toolbar-attached" note="formatting toggles hold state">
-        <Card padding={0}>
-          <VStack gap={0}>
-            <div style={styles.toolbarRow}>
-              <Toolbar
-                label="Formatting"
-                size="sm"
-                gap={1}
-                startContent={
-                  <>
-                    <ToggleButton
-                      label="Bold"
-                      isIconOnly
-                      size="sm"
-                      icon={<Icon icon={BoldIcon} size="sm" color="inherit" />}
-                      isPressed={formats.includes('bold')}
-                      onPressedChange={toggleFormat('bold')}
-                    />
-                    <ToggleButton
-                      label="Italic"
-                      isIconOnly
-                      size="sm"
-                      icon={<Icon icon={ItalicIcon} size="sm" color="inherit" />}
-                      isPressed={formats.includes('italic')}
-                      onPressedChange={toggleFormat('italic')}
-                    />
-                    <ToggleButton
-                      label="Bulleted list"
-                      isIconOnly
-                      size="sm"
-                      icon={<Icon icon={ListIcon} size="sm" color="inherit" />}
-                      isPressed={formats.includes('list')}
-                      onPressedChange={toggleFormat('list')}
-                    />
-                  </>
-                }
-              />
-            </div>
-            <Divider />
-            <div style={styles.toolbarField}>
-              <TextArea
-                label="Reply"
-                isLabelHidden
-                rows={3}
-                placeholder="Write a reply…"
-                value={reply}
-                onChange={setReply}
-              />
-            </div>
-          </VStack>
-        </Card>
-      </VariantBlock>
-    </GalleryPanel>
-  );
-}
-
-// ============= PANEL 04 · RADIO GROUPS =============
-
-function RadioGroupsPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [notify, setNotify] = useState('mentions');
-  const [tier, setTier] = useState('growth');
-  const [pricing, setPricing] = useState('pro');
-
-  return (
-    <GalleryPanel
-      spec={PANELS[3]}
-      registerRef={registerRef}
-      readout={{notify, tier, pricing}}>
-      <VariantBlock label="Stacked with descriptions">
-        <RadioList label="Notify me about" value={notify} onChange={setNotify}>
-          {NOTIFY_OPTIONS.map(option => (
-            <RadioListItem
-              key={option.value}
-              label={option.label}
-              value={option.value}
-              description={option.description}
-            />
-          ))}
-        </RadioList>
-      </VariantBlock>
-
-      <VariantBlock label="Card selector" note="one tier at a time">
-        <HStack gap={2} style={styles.cardGrid}>
-          {TIER_CARDS.map(card => (
-            <div key={card.id} style={styles.cardGridItem}>
-              <SelectableCard
-                label={`Choose the ${card.label} tier`}
-                isSelected={tier === card.id}
-                onChange={() => setTier(card.id)}
-                padding={3}
-                width="100%">
-                <VStack gap={1}>
-                  <HStack gap={2} vAlign="center">
-                    <Icon icon={card.icon} size="sm" color="secondary" />
-                    <Text type="body" weight="semibold">
-                      {card.label}
-                    </Text>
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {card.description}
-                  </Text>
-                </VStack>
-              </SelectableCard>
-            </div>
-          ))}
-        </HStack>
-      </VariantBlock>
-
-      <VariantBlock label="Pricing table radios" note="price pinned to the row end">
-        <RadioList
-          label="Plan"
-          isLabelHidden
-          value={pricing}
-          onChange={setPricing}>
-          {PRICING_RADIOS.map(row => (
-            <RadioListItem
-              key={row.value}
-              label={row.label}
-              value={row.value}
-              description={row.seats}
-              endContent={
-                <Text
-                  type="body"
-                  weight="semibold"
-                  hasTabularNumbers
-                  style={styles.priceText}>
-                  {row.price}
-                </Text>
-              }
-            />
-          ))}
-        </RadioList>
-      </VariantBlock>
-    </GalleryPanel>
-  );
-}
-
-// ============= PANEL 05 · CHECKBOXES =============
-
-function CheckboxesPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [surfaces, setSurfaces] =
-    useState<Record<string, boolean>>(INITIAL_SURFACES);
-  const [addons, setAddons] = useState<string[]>(['audit-log']);
-
-  // The parent derives from its children: all → checked, none → unchecked,
-  // otherwise indeterminate. Clicking it settles the whole group.
-  const checkedCount = SYNC_SURFACES.filter(
-    surface => surfaces[surface.id],
-  ).length;
-  const parentValue: boolean | 'indeterminate' =
-    checkedCount === SYNC_SURFACES.length
-      ? true
-      : checkedCount === 0
-        ? false
-        : 'indeterminate';
-
-  const setAll = (checked: boolean) =>
-    setSurfaces(
-      Object.fromEntries(SYNC_SURFACES.map(surface => [surface.id, checked])),
-    );
-
-  const toggleAddon = (id: string) => () =>
-    setAddons(prev =>
-      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id],
-    );
-
-  return (
-    <GalleryPanel
-      spec={PANELS[4]}
-      registerRef={registerRef}
-      readout={{
-        parent: parentValue,
-        surfaces: SYNC_SURFACES.filter(s => surfaces[s.id]).map(s => s.id),
-        addons,
-      }}>
-      <VariantBlock
-        label="List with indeterminate parent"
-        note="parent state derives from the children">
-        <VStack gap={2}>
-          <CheckboxInput
-            label="Sync all surfaces"
-            description={`${checkedCount} of ${SYNC_SURFACES.length} selected`}
-            size="md"
-            value={parentValue}
-            onChange={setAll}
-          />
-          <Divider />
-          {SYNC_SURFACES.map(surface => (
-            <CheckboxInput
-              key={surface.id}
-              label={surface.label}
-              description={surface.description}
-              size="md"
-              value={surfaces[surface.id]}
-              onChange={checked =>
-                setSurfaces(prev => ({...prev, [surface.id]: checked}))
-              }
-            />
-          ))}
-        </VStack>
-      </VariantBlock>
-
-      <VariantBlock label="Card checkboxes" note="independent multi-select">
-        <HStack gap={2} style={styles.cardGrid}>
-          {ADDON_CARDS.map(card => (
-            <div key={card.id} style={styles.cardGridItem}>
-              <SelectableCard
-                label={
-                  addons.includes(card.id)
-                    ? `Remove ${card.label}`
-                    : `Add ${card.label}`
-                }
-                isSelected={addons.includes(card.id)}
-                onChange={toggleAddon(card.id)}
-                padding={3}
-                width="100%">
-                <VStack gap={1}>
-                  <HStack gap={2} vAlign="center">
-                    <Icon icon={card.icon} size="sm" color="secondary" />
-                    <Text type="body" weight="semibold">
-                      {card.label}
-                    </Text>
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {card.description}
-                  </Text>
-                </VStack>
-              </SelectableCard>
-            </div>
-          ))}
-        </HStack>
-      </VariantBlock>
-    </GalleryPanel>
-  );
-}
-
-// ============= PANEL 06 · TOGGLES =============
-
-function TogglesPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [maintenance, setMaintenance] = useState(false);
-  const [isAnnual, setIsAnnual] = useState(true);
-  const [settings, setSettings] = useState<Record<string, boolean>>(
-    Object.fromEntries(SETTINGS_TOGGLES.map(row => [row.id, row.initial])),
-  );
-
-  return (
-    <GalleryPanel
-      spec={PANELS[5]}
-      registerRef={registerRef}
-      readout={{
-        maintenance,
-        billing: isAnnual ? 'annual' : 'monthly',
-        settings,
-      }}>
-      <VariantBlock label="Simple">
-        <Switch
-          label="Maintenance mode"
-          description="Serve the holding page to all visitors."
-          value={maintenance}
-          onChange={setMaintenance}
-        />
-      </VariantBlock>
-
-      <VariantBlock label="Left/right labels" note="either side names a state">
-        <HStack gap={2} vAlign="center">
-          <Text
-            type="body"
-            weight={isAnnual ? 'normal' : 'semibold'}
-            color={isAnnual ? 'secondary' : undefined}>
-            Monthly
-          </Text>
-          <Switch
-            label="Bill annually"
-            isLabelHidden
-            value={isAnnual}
-            onChange={setIsAnnual}
-          />
-          <Text
-            type="body"
-            weight={isAnnual ? 'semibold' : 'normal'}
-            color={isAnnual ? undefined : 'secondary'}>
-            Annual
-          </Text>
-          {isAnnual && <Badge label="2 months free" variant="success" />}
-        </HStack>
-      </VariantBlock>
-
-      <VariantBlock label="Settings list" note="one toggle per row">
-        <VStack gap={0}>
-          {SETTINGS_TOGGLES.map((row, index) => (
-            <VStack gap={0} key={row.id}>
-              <div style={styles.settingsRow}>
-                <Switch
-                  label={row.label}
-                  description={row.description}
-                  value={settings[row.id]}
-                  onChange={checked =>
-                    setSettings(prev => ({...prev, [row.id]: checked}))
-                  }
-                />
-              </div>
-              {index < SETTINGS_TOGGLES.length - 1 && <Divider />}
-            </VStack>
-          ))}
-        </VStack>
-      </VariantBlock>
-    </GalleryPanel>
-  );
-}
-
-// ============= PANEL 07 · COMBOBOXES =============
-
-function ComboboxesPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [owner, setOwner] = useState<UserItem | null>(USERS[2]);
-  const [reviewers, setReviewers] = useState<UserItem[]>(INITIAL_REVIEWERS);
-
-  return (
-    <GalleryPanel
-      spec={PANELS[6]}
-      registerRef={registerRef}
-      readout={{
-        owner: owner === null ? null : (owner.auxiliaryData?.email ?? owner.label),
-        reviewers: reviewers.map(item => item.auxiliaryData?.email ?? item.label),
-      }}>
-      <VariantBlock
-        label="Typeahead"
-        note="30 users · arrows/Enter to pick · try a name that does not exist">
-        <Typeahead<UserItem>
-          label="Project owner"
-          placeholder="Search 30 people…"
-          searchSource={USER_SOURCE}
-          value={owner}
-          onChange={setOwner}
-          renderItem={item => (
-            <TypeaheadItem item={item} description={item.auxiliaryData?.email} />
-          )}
-          emptySearchText="No people match — try a different name."
-          hasEntriesOnFocus
-          hasClear
-          maxMenuItems={8}
-          debounceMs={0}
-          startIcon={SearchIcon}
-        />
-      </VariantBlock>
-
-      <VariantBlock label="Multi-select chips" note="each pick becomes a removable chip">
-        <Tokenizer<UserItem>
-          label="Reviewers"
-          placeholder="Add reviewers…"
-          searchSource={USER_SOURCE}
-          value={reviewers}
-          onChange={items => setReviewers(items)}
-          renderItem={item => (
-            <TypeaheadItem item={item} description={item.auxiliaryData?.team} />
-          )}
-          hasEntriesOnFocus
-          debounceMs={0}
-        />
-      </VariantBlock>
-    </GalleryPanel>
-  );
-}
-
-// ============= PANEL 08 · ACTION PANELS =============
-
-function ActionPanelsPanel({
-  registerRef,
-}: {
-  registerRef: (id: string, node: HTMLDivElement | null) => void;
-}) {
-  const [reportsEnabled, setReportsEnabled] = useState(false);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [isDeleteScheduled, setIsDeleteScheduled] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  const [invited, setInvited] = useState<string[]>([]);
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const tapTargetStyle = isCompact ? styles.buttonTapTarget : undefined;
-
-  const sendInvite = () => {
-    const trimmed = inviteEmail.trim();
-    if (!EMAIL_PATTERN.test(trimmed)) {
-      setInviteError('Enter a valid email address to send an invite.');
-      return;
-    }
-    if (invited.includes(trimmed)) {
-      setInviteError('That address has already been invited.');
-      return;
-    }
-    setInvited(prev => [...prev, trimmed]);
-    setInviteEmail('');
-    setInviteError(null);
+function Settings({id, look, measure, onLook, isInline}: SettingsProps) {
+  const meta = META[id];
+  const toggle = (prop: Prop, isOn: boolean) => {
+    // A field cannot be both required and optional, so one switches the other off.
+    const clash: Prop | null = prop === 'isRequired' ? 'isOptional' : prop === 'isOptional' ? 'isRequired' : null;
+    const rest = look.props.filter(entry => entry !== prop && !(isOn && entry === clash));
+    onLook({props: isOn ? [...rest, prop] : rest}, prop);
   };
-
   return (
-    <GalleryPanel
-      spec={PANELS[7]}
-      registerRef={registerRef}
-      readout={{
-        weeklyReports: reportsEnabled,
-        deleteScheduled: isDeleteScheduled,
-        invited,
-      }}>
-      <VariantBlock label="Title + description + button">
-        <Card padding={3}>
-          <HStack gap={3} vAlign="center">
-            <StackItem size="fill" style={styles.variantBlock}>
-              <VStack gap={0.5}>
-                <HStack gap={2} vAlign="center">
-                  <Text type="body" weight="semibold">
-                    Weekly usage reports
-                  </Text>
-                  {reportsEnabled && <Badge label="On" variant="success" />}
-                </HStack>
-                <Text type="supporting" color="secondary">
-                  A summary of seats, deploys, and API usage every Monday.
-                </Text>
-              </VStack>
-            </StackItem>
-            <Button
-              label={reportsEnabled ? 'Disable' : 'Enable'}
-              variant="secondary"
-              size="sm"
-              style={tapTargetStyle}
-              onClick={() => setReportsEnabled(prev => !prev)}
-            />
-          </HStack>
-        </Card>
-      </VariantBlock>
-
-      <VariantBlock label="Destructive with confirm" note="AlertDialog gates the action">
-        <VStack gap={2}>
-          {isDeleteScheduled && (
-            <Banner
-              status="warning"
-              title="Deletion scheduled"
-              description="lumen-labs.astryx.app will be deleted in 7 days. You can still undo."
-            />
+    <aside aria-label="Settings" {...stylex.props(s.settings, isInline && s.settingsInline)}>
+      {meta.sizes.length > 1 && (
+        <div {...stylex.props(s.setting)}>
+          <div {...stylex.props(s.settingLabel)}>Size</div>
+          <SegmentedControl label="Size" layout="fill" value={effectiveSize(id, look.size)} onChange={value => onLook({size: value as Size}, 'size')}>
+            {meta.sizes.map(size => (
+              <SegmentedControlItem key={size} value={size} label={SIZE_LETTERS[size]} aria-label={SIZE_NAMES[size]} />
+            ))}
+          </SegmentedControl>
+        </div>
+      )}
+      <div {...stylex.props(s.setting)}>
+        <Selector
+          label="Message"
+          value={look.status}
+          onChange={value => onLook({status: value as Status}, 'status')}
+          width="100%"
+          options={[
+            {value: 'none', label: 'None'},
+            {value: 'success', label: 'Success'},
+            {value: 'warning', label: 'Warning'},
+            {value: 'error', label: 'Error'},
+          ]}
+        />
+      </div>
+      <div {...stylex.props(s.setting)}>
+        <Slider label="Width" min={200} max={480} step={8} valueDisplay="text" formatValue={(value: number) => `${value}px`} value={look.width} onChange={(value: number) => onLook({width: value}, 'width')} />
+      </div>
+      <div {...stylex.props(s.setting, s.switches)}>
+        {meta.supports.map(prop => (
+          <Switch key={prop} label={PROP_NAMES[prop]} labelPosition="start" labelSpacing="spread" width="100%" size="sm" value={look.props.includes(prop)} onChange={isOn => toggle(prop, isOn)} />
+        ))}
+      </div>
+      {measure && (
+        <dl {...stylex.props(s.facts)}>
+          <div {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factName)}>Height</dt>
+            <dd {...stylex.props(s.factValue, s.factRed)}>{Math.round(measure.h)}px</dd>
+          </div>
+          {measure.border !== 'none' && (
+            <>
+              <div {...stylex.props(s.fact)}>
+                <dt {...stylex.props(s.factName)}>Text</dt>
+                <dd {...stylex.props(s.factValue)}>{measure.text}</dd>
+              </div>
+              <div {...stylex.props(s.fact)}>
+                <dt {...stylex.props(s.factName)}>Corners</dt>
+                <dd {...stylex.props(s.factValue)}>{measure.radius}</dd>
+              </div>
+              <div {...stylex.props(s.fact)}>
+                <dt {...stylex.props(s.factName)}>Border</dt>
+                <dd {...stylex.props(s.factValue)}>
+                  <span {...stylex.props(s.swatch, s.swatchColor(measure.border))} />
+                  {look.status === 'none' ? 'emphasized' : look.status}
+                </dd>
+              </div>
+            </>
           )}
-          <Card padding={3}>
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill" style={styles.variantBlock}>
-                <VStack gap={0.5}>
-                  <Text type="body" weight="semibold">
-                    Delete workspace
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    Removes all environments, deploys, and member access.
-                  </Text>
-                </VStack>
-              </StackItem>
-              {isDeleteScheduled ? (
-                <Button
-                  label="Undo"
-                  variant="secondary"
-                  size="sm"
-                  style={tapTargetStyle}
-                  icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-                  onClick={() => setIsDeleteScheduled(false)}
-                />
-              ) : (
-                <Button
-                  label="Delete…"
-                  variant="destructive"
-                  size="sm"
-                  style={tapTargetStyle}
-                  icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-                  onClick={() => setIsDeleteOpen(true)}
-                />
-              )}
-            </HStack>
-          </Card>
-          <AlertDialog
-            isInline
-            isOpen={isDeleteOpen}
-            onOpenChange={setIsDeleteOpen}
-            title="Delete this workspace?"
-            description="All environments and deploy history are removed after a 7-day grace period. Members lose access immediately."
-            cancelLabel="Keep workspace"
-            actionLabel="Schedule deletion"
-            actionVariant="destructive"
-            onAction={() => {
-              setIsDeleteScheduled(true);
-              setIsDeleteOpen(false);
-            }}
-          />
-        </VStack>
-      </VariantBlock>
-
-      <VariantBlock label="Input-embedded" note="validates before sending">
-        <Card padding={3}>
-          <VStack gap={2}>
-            <VStack gap={0.5}>
-              <Text type="body" weight="semibold">
-                Invite a teammate
-              </Text>
-              <Text type="supporting" color="secondary">
-                They join with member access; you can promote them later.
-              </Text>
-            </VStack>
-            <HStack gap={2} vAlign="start">
-              <StackItem size="fill" style={styles.variantBlock}>
-                <TextInput
-                  type="email"
-                  label="Invite email"
-                  isLabelHidden
-                  width="100%"
-                  placeholder="name@company.com"
-                  value={inviteEmail}
-                  onChange={value => {
-                    setInviteEmail(value);
-                    setInviteError(null);
-                  }}
-                  onEnter={sendInvite}
-                  status={
-                    inviteError != null
-                      ? {type: 'error', message: inviteError}
-                      : undefined
-                  }
-                />
-              </StackItem>
-              <Button
-                label="Send invite"
-                size="sm"
-                style={tapTargetStyle}
-                icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-                onClick={sendInvite}
-              />
-            </HStack>
-            {invited.length > 0 && (
-              <HStack gap={1} style={styles.chipWrap}>
-                {invited.map(address => (
-                  <Token
-                    key={address}
-                    label={address}
-                    size="sm"
-                    onRemove={() =>
-                      setInvited(prev => prev.filter(item => item !== address))
-                    }
-                  />
-                ))}
-              </HStack>
-            )}
-          </VStack>
-        </Card>
-      </VariantBlock>
-    </GalleryPanel>
+        </dl>
+      )}
+    </aside>
   );
 }
 
-// ============= SECTION RAIL =============
+// ============= THE WHOLE FORM =============
 
-function SectionRail({
-  activeId,
-  onJump,
-}: {
-  activeId: string;
-  onJump: (id: string) => void;
-}) {
+/** What is wrong with the form right now, by control. */
+function problems(values: Values): Partial<Record<ControlId, string>> {
+  const found: Partial<Record<ControlId, string>> = {};
+  if (!values.title.trim()) found.TextInput = 'Give the class a name.';
+  const room = ROOMS.find(entry => entry.value === values.room);
+  if (values.room === 'wheel' && values.seats > 8) found.NumberInput = `The ${room?.label.toLowerCase()} only seats 8.`;
+  if (values.room === 'hand' && values.seats > 14) found.NumberInput = `The ${room?.label.toLowerCase()} only seats 14.`;
+  if (!values.teacher) found.Typeahead = 'Choose who is teaching.';
+  if (values.days.length === 0) found.MultiSelector = 'Choose at least one day.';
+  if (!values.start) found.DateInput = 'Choose the first day.';
+  if (!values.agree) found.CheckboxInput = 'We need this before you can book.';
+  return found;
+}
+
+const FORM_ORDER: ControlId[] = ['TextInput', 'Typeahead', 'Selector', 'NumberInput', 'DateInput', 'MultiSelector', 'Slider', 'RadioList', 'TextArea', 'Tokenizer', 'Switch', 'CheckboxInput'];
+const FORM_WIDE: ControlId[] = ['TextInput', 'Tokenizer', 'Switch', 'CheckboxInput'];
+const FORM_REQUIRED: ControlId[] = ['TextInput', 'Typeahead', 'MultiSelector', 'DateInput'];
+
+interface BookingFormProps {
+  values: Values;
+  onValue: SetValue;
+  size: Size;
+  onSize: (size: Size) => void;
+}
+
+function BookingForm({values, onValue, size, onSize}: BookingFormProps) {
+  const [phase, setPhase] = useState<'editing' | 'checked' | 'booked'>('editing');
+  const found = problems(values);
+  const count = Object.keys(found).length;
+  const change: SetValue = (key, value) => {
+    onValue(key, value);
+    setPhase(current => (current === 'booked' ? 'editing' : current));
+  };
   return (
-    <nav aria-label="Control families" style={styles.rail}>
-      <VStack gap={1}>
-        <Text type="label" size="sm" color="secondary">
-          Control families
-        </Text>
-        {PANELS.map(panel => (
-          <Button
-            key={panel.id}
-            label={`${panel.index} · ${panel.title}`}
-            variant={activeId === panel.id ? 'secondary' : 'ghost'}
-            size="sm"
-            style={styles.railButton}
-            onClick={() => onJump(panel.id)}
-          />
-        ))}
-      </VStack>
-    </nav>
+    <div {...stylex.props(s.formPage)}>
+      <form
+        {...stylex.props(s.form)}
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          setPhase(count === 0 ? 'booked' : 'checked');
+        }}>
+        <div {...stylex.props(s.wide, s.formSizes)}>
+          <Heading level={2} xstyle={s.formTitle}>
+            Add a class
+          </Heading>
+          <SegmentedControl label="Size of every field" value={size} onChange={value => onSize(value as Size)}>
+            {ALL_SIZES.map(entry => (
+              <SegmentedControlItem key={entry} value={entry} label={SIZE_NAMES[entry]} />
+            ))}
+          </SegmentedControl>
+        </div>
+        {FORM_ORDER.map(id => {
+          const problem = phase === 'checked' ? found[id] : undefined;
+          return (
+            <div key={id} {...stylex.props(FORM_WIDE.includes(id) && s.wide)}>
+              <Control id={id} values={values} onValue={change} size={size} status={problem ? 'error' : 'none'} message={problem} props={FORM_REQUIRED.includes(id) ? ['isRequired'] : []} />
+            </div>
+          );
+        })}
+        <div {...stylex.props(s.wide, s.formEnd)}>
+          <Button label="Add class" variant="primary" type="submit" size={size} />
+          <span role="status" {...stylex.props(s.formNote, phase === 'checked' && count > 0 && s.formNoteBad)}>
+            {phase === 'checked' && count > 0 && (count === 1 ? '1 thing to fix' : `${count} things to fix`)}
+            {phase === 'booked' && (
+              <span {...stylex.props(s.formNoteGood)}>
+                <Icon icon={CheckIcon} size="sm" color="inherit" />
+                Added. {values.seats} seats are open.
+              </span>
+            )}
+          </span>
+        </div>
+      </form>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function FormControlsGalleryTemplate() {
-  // Remounting the panel column via key returns every control to its
-  // initial fixture state — the whole gallery's Reset all.
-  const [resetKey, setResetKey] = useState(0);
-  const [activeId, setActiveId] = useState(PANELS[0].id);
-  const panelRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const hasRail = useMediaQuery('(min-width: 901px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+export default function FormControlsGallery() {
+  const [view, setView] = useState<'bench' | 'form'>('bench');
+  const [id, setId] = useState<ControlId>('TextInput');
+  const [values, setValues] = useState<Values>(START);
+  const [look, setLook] = useState<Look>(START_LOOK);
+  const [last, setLast] = useState<string | null>(null);
+  const [measure, setMeasure] = useState<Measure | null>(null);
+  const isNarrow = useMediaQuery('(max-width: 1179px)');
+  const isPhone = useMediaQuery('(max-width: 819px)');
+  const stageRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
 
-  const registerRef = (id: string, node: HTMLDivElement | null) => {
-    panelRefs.current[id] = node;
+  const onValue: SetValue = useCallback((key, value) => {
+    setValues(current => ({...current, [key]: value}));
+    setLast('value');
+  }, []);
+
+  const onLook = useCallback((patch: Partial<Look>, changed: string) => {
+    setLook(current => ({...current, ...patch}));
+    setLast(changed);
+  }, []);
+
+  const pick = (next: ControlId) => {
+    setId(next);
+    setLast(null);
   };
 
-  const jumpTo = (id: string) => {
-    setActiveId(id);
-    panelRefs.current[id]?.scrollIntoView({behavior: 'smooth', block: 'start'});
-  };
+  const remeasure = useCallback(() => {
+    if (!stageRef.current || !frameRef.current) return;
+    const next = readMeasure(stageRef.current, frameRef.current);
+    setMeasure(current => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+  }, []);
 
-  const panelColumn = (
-    <VStack gap={6} key={resetKey}>
-      <InputGroupsPanel registerRef={registerRef} />
-      <SelectMenusPanel registerRef={registerRef} />
-      <TextareasPanel registerRef={registerRef} />
-      <RadioGroupsPanel registerRef={registerRef} />
-      <CheckboxesPanel registerRef={registerRef} />
-      <TogglesPanel registerRef={registerRef} />
-      <ComboboxesPanel registerRef={registerRef} />
-      <ActionPanelsPanel registerRef={registerRef} />
-    </VStack>
-  );
+  useLayoutEffect(remeasure, [remeasure, id, look, values, view]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    const frame = frameRef.current;
+    if (!stage || !frame) return;
+    const observer = new ResizeObserver(remeasure);
+    observer.observe(stage);
+    observer.observe(frame);
+    // Border colors ease between states, so read them again once they settle.
+    frame.addEventListener('transitionend', remeasure);
+    return () => {
+      observer.disconnect();
+      frame.removeEventListener('transitionend', remeasure);
+    };
+  }, [remeasure, view]);
+
+  const code = useMemo(() => codeFor(id, look, values, last), [id, look, values, last]);
+  const meta = META[id];
+  const settings = <Settings id={id} look={look} measure={measure} onLook={onLook} isInline={isNarrow} />;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Heading level={1}>Form controls — 8 panels</Heading>
-                <Badge label="reference sheet" variant="neutral" />
-              </HStack>
-            </StackItem>
-            <Button
-              label="Reset all"
-              variant="secondary"
-              size="sm"
-              style={isCompact ? styles.buttonTapTarget : undefined}
-              icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-              onClick={() => setResetKey(prev => prev + 1)}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <HStack gap={5} style={styles.contentRow}>
-            {hasRail && <SectionRail activeId={activeId} onJump={jumpTo} />}
-            <StackItem size="fill" style={styles.variantBlock}>
-              <div style={styles.column}>
-                <VStack gap={4}>
-                  {!hasRail && (
-                    <Selector
-                      label="Jump to section"
-                      isLabelHidden
-                      options={PANELS.map(panel => ({
-                        value: panel.id,
-                        label: `${panel.index} · ${panel.title}`,
-                      }))}
-                      value={activeId}
-                      onChange={jumpTo}
-                    />
-                  )}
-                  {panelColumn}
-                </VStack>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={4}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.title)}>
+                <Mark />
+                <Heading level={1} xstyle={s.titleText}>
+                  Form controls
+                </Heading>
               </div>
-            </StackItem>
-          </HStack>
-        </LayoutContent>
-      }
-    />
+              <div {...stylex.props(s.views)}>
+                <SegmentedControl label="View" layout={isPhone ? 'fill' : 'hug'} value={view} onChange={value => setView(value as 'bench' | 'form')}>
+                  <SegmentedControlItem value="bench" label="One at a time" />
+                  <SegmentedControlItem value="form" label="All in a form" />
+                </SegmentedControl>
+              </div>
+              <div {...stylex.props(s.headEnd)}>
+                <IconButton
+                  label="Start over"
+                  tooltip="Start over"
+                  variant="ghost"
+                  icon={<Icon icon={RotateCcwIcon} size="sm" />}
+                  isDisabled={values === START && look === START_LOOK}
+                  onClick={() => {
+                    setValues(START);
+                    setLook(START_LOOK);
+                    setLast(null);
+                  }}
+                />
+              </div>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            {view === 'form' ? (
+              <BookingForm values={values} onValue={onValue} size={look.size} onSize={size => onLook({size}, 'size')} />
+            ) : (
+              <div {...stylex.props(s.frame)}>
+                <nav aria-label="Controls" {...stylex.props(s.rail)}>
+                  {GROUPS.map(group => (
+                    <div key={group.title} {...stylex.props(s.group)}>
+                      <div {...stylex.props(s.groupTitle)}>{group.title}</div>
+                      {group.ids.map(entry => (
+                        <button key={entry} type="button" aria-current={entry === id} onClick={() => pick(entry)} {...stylex.props(s.item, entry === id && s.itemOn)}>
+                          <Glyph id={entry} isOn={entry === id} />
+                          {entry}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </nav>
+
+                <div {...stylex.props(s.main)}>
+                  <div {...stylex.props(s.jump)}>
+                    <Selector
+                      label="Control"
+                      isLabelHidden
+                      size="lg"
+                      width="100%"
+                      value={id}
+                      onChange={value => pick(value as ControlId)}
+                      options={IDS.map(entry => ({value: entry, label: entry, description: META[entry].use}))}
+                    />
+                  </div>
+                  <div {...stylex.props(s.intro)}>
+                    <Heading level={2} xstyle={s.introName}>
+                      {id}
+                    </Heading>
+                    <p {...stylex.props(s.introUse)}>{meta.use}</p>
+                  </div>
+
+                  <div ref={stageRef} {...stylex.props(s.bench)}>
+                    <div ref={frameRef} {...stylex.props(s.specimen, s.specimenWidth(look.width))}>
+                      <Control key={id} id={id} values={values} onValue={onValue} size={look.size} status={look.status} props={look.props} />
+                    </div>
+                    {measure && <Redlines m={measure} />}
+                  </div>
+
+                  {isNarrow && settings}
+
+                  <section {...stylex.props(s.section)}>
+                    <CodeBlock code={code.code} language="tsx" hasCopyButton hasLanguageLabel={false} highlightLines={code.hit} isWrapped width="100%" />
+                  </section>
+
+                  <section {...stylex.props(s.section, s.sectionLast)}>
+                    <Heading level={3} xstyle={s.sectionTitle}>
+                      Every state
+                    </Heading>
+                    <Sheet id={id} values={values} onValue={onValue} size={look.size} />
+                  </section>
+                </div>
+
+                {!isNarrow && settings}
+              </div>
+            )}
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }

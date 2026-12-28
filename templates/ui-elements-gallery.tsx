@@ -3,1472 +3,1028 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (eight named people with fixed gradient
- *   pairs for initials avatars, five removable tag chips, a three-row
- *   document set for the segmented preview pane, four dropdown menus'
- *   item copy with shortcuts and a danger zone, and a checkable
- *   view-options set with two defaults enabled)
- * @output Five-panel interactive UI-element gallery — a copy-ready
- *   reference sheet of core atoms. Panel 01 Avatars: the xs–xl size ramp,
- *   gradient-initials placeholders, status-dot avatars, and a stacked
- *   overlap group whose "+3" overflow opens a full-roster Popover. Panel
- *   02 Badges: the status-color row, dot-prefixed badges, dismissible tag
- *   Tokens that actually remove (with an Undo snackbar Toast), and count
- *   pills driven by a live +/- stepper that caps at "99+". Panel 03
- *   Buttons: the 4-variant x 3-size matrix, icon-leading buttons, a
- *   click-to-load button that spins for 1.5s, and the disabled row. Panel
- *   04 Button groups: a segmented view switcher that drives a small
- *   list/grid/table preview pane, a split Save button with an attached
- *   DropdownMenu, and an icon formatting toolbar with real pressed
- *   states. Panel 05 Dropdowns: a simple action menu, a menu with icons
- *   and Kbd shortcuts, a grouped menu with a destructive danger zone, and
- *   a checkable options menu that updates a visible Token readout. Every
- *   variant carries a mono props strip naming it for copy-ready reference.
- * @position Page template; emitted by `astryx template ui-elements-gallery`
+ * UI Elements Gallery: every small Astryx part on one sheet, with a loupe that
+ * enlarges and measures whichever one you click.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title
- * 'UI elements — 5 panels', a "reference sheet" Badge, and a supporting
- * caption). LayoutContent hosts a single centered scroll column (maxWidth
- * 880); each panel is a labeled Section — a mono panel-id Token beside the
- * panel Heading, a one-line note, then variant blocks. Each variant block
- * is a titled Card specimen with a mono Code props strip underneath. All
- * overlays (avatar roster Popover, the four DropdownMenus) open on click,
- * trap arrow-key focus in the menu, and close on Escape or outside click
- * via the Astryx Popover/DropdownMenu primitives; the Undo snackbar is a
- * fixed bottom-right Toast.
+ * Frame: LayoutHeader (name, jump tabs) | LayoutContent: the sheet, five rows
+ * with a 148 name column, and a 392 loupe that stays put while the sheet
+ * scrolls.
+ *
+ * The loupe holds one `spec`: the kind of part and its props. Pieces on the
+ * sheet are specs too, so the ring on the sheet is simply the piece whose spec
+ * matches. Change a button from small to large in the loupe and the ring walks
+ * across the sheet to the large one. Words typed in the loupe go to every
+ * button, badge or tag on the sheet.
  *
  * Responsive contract:
- * - Specimen column: maxWidth 880, centered; the page scrolls vertically
- *   as one region — header stays fixed chrome.
- * - Every specimen row (size ramps, badge rows, button matrix rows, chip
- *   rows, toolbar clusters) uses wrap="wrap", so at 375px rows fold to
- *   multiple lines instead of clipping; props strips get overflowX auto
- *   with their own scrollbar rather than wrapping mid-token.
- * - <=640px: tap controls grow to 40px hit targets via style overrides
- *   (stepper IconButtons, toolbar IconButtons, chip-adjacent buttons);
- *   glyphs stay "sm" so desktop renders identically. All interactions are
- *   click/tap-driven — nothing is hover-only (tooltips only annotate).
- * - The segmented preview pane's grid uses minWidth 140 tracks so it
- *   collapses to a single column on phones; the roster Popover keeps
- *   width 260 (anchored to the avatar stack). The snackbar Toast keeps
- *   width 352 but clamps to the viewport with maxWidth.
+ * - >=1100px: sheet | loupe.
+ * - <1100px: the loupe docks along the bottom, and its settings open in a
+ *   BottomSheet.
+ * - <=640px: row names sit above their pieces; the button table scrolls
+ *   sideways inside its own row.
  *
- * Container policy (element-gallery archetype): each variant is a Card
- * (rounded, soft border) so states and rings read against the page
- * background; panels are transparent Sections with Token + Heading
- * captions. Accent, status, and error color arrive via Badge/StatusDot
- * variants, Button variants, and semantic tokens — raw hex appears only
- * inside the deliberately decorative avatar gradient fixtures.
+ * Container policy: hairline rows, no cards. The loupe is the only surface.
  *
- * Color policy: the eight avatar gradient fixtures and the white initials
- * text sitting on them are deliberately scheme-locked decorative brand
- * art — they render identically in light and dark mode, so they keep raw
- * literals with colorScheme locked to 'light' on the gradientAvatar
- * surface. Every other color on the page arrives via Astryx
- * light-dark() tokens and semantic component variants.
+ * Color policy: tokens for chrome. One violet, used only for the ring and the
+ * measurements.
  *
- * Fixture policy: fixed data only; no clocks, no randomness, no network
- * assets or real images — avatars are initials or gradient placeholders.
- * The only timer is the explicit 1.5s loading-button demo.
+ * Fixture policy: fixed people and labels, faces drawn as inline SVG.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import {useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
+import {Avatar, AvatarStatusDot, type AvatarShape, type AvatarSize} from '@astryxdesign/core/Avatar';
 import {AvatarGroup, AvatarGroupOverflow} from '@astryxdesign/core/AvatarGroup';
 import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button, type ButtonSize, type ButtonVariant} from '@astryxdesign/core/Button';
 import {ButtonGroup} from '@astryxdesign/core/ButtonGroup';
-import {Card} from '@astryxdesign/core/Card';
-import {Code} from '@astryxdesign/core/Code';
-import {Divider} from '@astryxdesign/core/Divider';
-import {DropdownMenu, DropdownMenuItem} from '@astryxdesign/core/DropdownMenu';
-import {Grid} from '@astryxdesign/core/Grid';
+import {DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup} from '@astryxdesign/core/DropdownMenu';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {Kbd} from '@astryxdesign/core/Kbd';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {Popover} from '@astryxdesign/core/Popover';
-import {Section} from '@astryxdesign/core/Section';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
 import {StatusDot, type StatusDotVariant} from '@astryxdesign/core/StatusDot';
-import {Toast} from '@astryxdesign/core/Toast';
+import {Switch} from '@astryxdesign/core/Switch';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {Token, type TokenColor} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
 import {
   ArchiveIcon,
   BoldIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
   ItalicIcon,
   LayoutGridIcon,
-  Link2Icon,
   ListIcon,
   MinusIcon,
   PencilIcon,
   PlusIcon,
-  SendIcon,
-  Share2Icon,
-  StarIcon,
-  TableIcon,
+  RowsIcon,
+  SlidersHorizontalIcon,
   Trash2Icon,
   UnderlineIcon,
-  UserPlusIcon,
+  UploadIcon,
 } from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type Presence = 'none' | 'success' | 'neutral' | 'error';
+
+/** One part and the props it is drawn with. */
+type Spec =
+  | {kind: 'button'; label: string; variant: ButtonVariant; size: ButtonSize; hasIcon: boolean; isLoading: boolean; isDisabled: boolean}
+  | {kind: 'avatar'; name: string; size: AvatarSize; shape: AvatarShape; presence: Presence}
+  | {kind: 'badge'; label: string; variant: BadgeVariant; hasIcon: boolean}
+  | {kind: 'dot'; variant: StatusDotVariant; isPulsing: boolean}
+  | {kind: 'token'; label: string; color: TokenColor; isRemovable: boolean};
+
+type SpecOf<K extends Spec['kind']> = Extract<Spec, {kind: K}>;
+
+interface Face {
+  back: string;
+  skin: string;
+  hair: string;
+  shirt: string;
+  cut: 'long' | 'short' | 'bun' | 'curly';
+}
+
+const FACES: Record<string, Face> = {
+  'Amara Osei': {back: '#F6C453', skin: '#7A4B2F', hair: '#22160F', shirt: '#0F5E56', cut: 'curly'},
+  'Theo Brandt': {back: '#9CC9E8', skin: '#EBC09C', hair: '#8A4B22', shirt: '#24405E', cut: 'short'},
+  'Mei Tanaka': {back: '#F2A5A0', skin: '#F0CBA8', hair: '#1D1A1F', shirt: '#FFFFFF', cut: 'long'},
+  'Lucia Marin': {back: '#BFD8A8', skin: '#D59F75', hair: '#3A2318', shirt: '#C2502E', cut: 'bun'},
+};
+
+const HAIR: Record<Face['cut'], string> = {
+  short: '<path d="M30 45c-2-22 11-29 21-29 13 0 22 8 19 29-3-7-6-12-10-14-9 3-19 2-24 1-3 3-5 7-6 13Z"/>',
+  long: '<path d="M27 72c-4-40 4-57 23-57s27 17 23 57l-9 3V42c-6-2-11-5-14-9-3 4-8 7-14 9v33Z"/>',
+  bun: '<circle cx="50" cy="13" r="9"/><path d="M29 47c-2-20 8-29 21-29s23 9 21 29c-3-8-9-13-21-13s-18 5-21 13Z"/>',
+  curly: '<circle cx="34" cy="32" r="11"/><circle cx="50" cy="24" r="13"/><circle cx="66" cy="32" r="11"/><circle cx="29" cy="44" r="8"/><circle cx="71" cy="44" r="8"/>',
+};
+
+function faceSrc(name: string): string | undefined {
+  const face = FACES[name];
+  if (!face) return undefined;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="${face.back}"/>${
+    face.cut === 'long' || face.cut === 'curly' ? `<g fill="${face.hair}">${HAIR[face.cut]}</g>` : ''
+  }<path d="M14 104c2-22 16-30 36-30s34 8 36 30Z" fill="${face.shirt}"/><path d="M42 62h16v14c-4 6-12 6-16 0Z" fill="${face.skin}"/><ellipse cx="50" cy="48" rx="18" ry="21" fill="${face.skin}"/><g fill="${face.hair}">${
+    face.cut === 'long' ? '<path d="M31 46c1-16 9-22 19-22s18 6 19 22c-8-2-15-6-19-12-4 6-11 10-19 12Z"/>' : face.cut === 'curly' ? '<path d="M32 42c2-12 9-17 18-17s16 5 18 17c-5-5-11-7-18-7s-13 2-18 7Z"/>' : HAIR[face.cut]
+  }</g><circle cx="43" cy="50" r="2" fill="#1C1512"/><circle cx="57" cy="50" r="2" fill="#1C1512"/><path d="M44 59c3 3 9 3 12 0" stroke="#1C1512" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const TEAM = ['Amara Osei', 'Theo Brandt', 'Mei Tanaka', 'Lucia Marin', 'Jonas Weber', 'Farah Aziz', 'Sam Whitlock', 'Noor Haddad'];
+
+const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'destructive'];
+const VARIANT_NAMES: Record<ButtonVariant, string> = {primary: 'Primary', secondary: 'Secondary', ghost: 'Ghost', destructive: 'Destructive'};
+const SIZES: ButtonSize[] = ['sm', 'md', 'lg'];
+const SIZE_LETTERS: Record<ButtonSize, string> = {sm: 'S', md: 'M', lg: 'L'};
+const AVATAR_SIZES = [20, 24, 32, 40, 48, 64, 96] as const;
+const BADGE_MEANINGS: {variant: BadgeVariant; label: string}[] = [
+  {variant: 'success', label: 'Paid'},
+  {variant: 'info', label: 'New'},
+  {variant: 'warning', label: 'Due today'},
+  {variant: 'error', label: 'Overdue'},
+  {variant: 'neutral', label: 'Draft'},
+];
+const BADGE_COLORS: BadgeVariant[] = ['blue', 'cyan', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple'];
+const DOTS: {variant: StatusDotVariant; label: string}[] = [
+  {variant: 'success', label: 'Working'},
+  {variant: 'warning', label: 'Slow'},
+  {variant: 'error', label: 'Down'},
+  {variant: 'accent', label: 'Starting'},
+  {variant: 'neutral', label: 'Off'},
+];
+const START_TAGS: {label: string; color: TokenColor}[] = [
+  {label: 'Invoices', color: 'default'},
+  {label: 'Brand', color: 'purple'},
+  {label: 'Print', color: 'orange'},
+  {label: 'Berlin office', color: 'teal'},
+  {label: 'Q3', color: 'blue'},
+];
+const PRESENCE_NAMES: Record<Presence, string> = {none: 'None', success: 'Online', neutral: 'Away', error: 'Busy'};
+
+const SECTIONS = ['Buttons', 'Groups', 'Avatars', 'Badges', 'Menus'] as const;
+type SectionName = (typeof SECTIONS)[number];
+
+const plainButton = (label: string, variant: ButtonVariant, patch: Partial<SpecOf<'button'>> = {}): Spec => ({
+  kind: 'button',
+  label,
+  variant,
+  size: 'md',
+  hasIcon: false,
+  isLoading: false,
+  isDisabled: false,
+  ...patch,
+});
+const plainAvatar = (name: string, size: AvatarSize, presence: Presence = 'none', shape: AvatarShape = 'circle'): Spec => ({kind: 'avatar', name, size, shape, presence});
+const same = (a: Spec, b: Spec) => {
+  const left = a as unknown as Record<string, unknown>;
+  const right = b as unknown as Record<string, unknown>;
+  return Object.keys(left).length === Object.keys(right).length && Object.keys(left).every(key => left[key] === right[key]);
+};
+
+/** The JSX for a spec, leaving out anything at its default. */
+function codeOf(spec: Spec): string {
+  switch (spec.kind) {
+    case 'button':
+      return `<Button label="${spec.label}" variant="${spec.variant}"${spec.size === 'md' ? '' : ` size="${spec.size}"`}${spec.hasIcon ? ' icon={upload}' : ''}${spec.isLoading ? ' isLoading' : ''}${spec.isDisabled ? ' isDisabled' : ''} />`;
+    case 'avatar':
+      return `<Avatar name="${spec.name}" size={${String(spec.size)}}${spec.shape === 'circle' ? '' : ` shape="${spec.shape}"`}${spec.presence === 'none' ? '' : ` status={<AvatarStatusDot variant="${spec.presence}" />}`} />`;
+    case 'badge':
+      return `<Badge label="${spec.label}" variant="${spec.variant}"${spec.hasIcon ? ' icon={check}' : ''} />`;
+    case 'dot':
+      return `<StatusDot variant="${spec.variant}"${spec.isPulsing ? ' isPulsing' : ''} />`;
+    case 'token':
+      return `<Token label="${spec.label}"${spec.color === 'default' ? '' : ` color="${spec.color}"`}${spec.isRemovable ? ' onRemove={remove}' : ''} />`;
+  }
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Single centered scroll column; header is fixed chrome above it.
-  column: {
+const PALETTE = {
+  '--ue-mark': 'light-dark(#5A35F0, #B0A1FF)',
+  '--ue-mark-soft': 'light-dark(rgba(90, 53, 240, 0.16), rgba(176, 161, 255, 0.26))',
+  '--ue-loupe': 'light-dark(#F3F2FA, #1A1922)',
+  '--ue-grid': 'light-dark(rgba(60, 48, 130, 0.07), rgba(200, 190, 255, 0.06))',
+  '--color-background-body': 'light-dark(#FFFFFF, #0F0F12)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #0F0F12)',
+  // The stock dark value is darker than this page, which hides empty tracks.
+  '--color-background-muted': 'light-dark(#0536590C, rgba(255, 255, 255, 0.1))',
+  // Switches that are off use this, so it has to stand out from the page.
+  '--color-background-gray': 'light-dark(#0A131733, rgba(160, 166, 178, 0.36))',
+} as CSSProperties;
+
+const DOCKED = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 640px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    maxWidth: 880,
-    marginInline: 'auto',
-    paddingBlock: 'var(--spacing-4)',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  // Props strips scroll sideways on phones instead of wrapping mid-token.
-  propsStrip: {
-    overflowX: 'auto',
-    paddingBlock: 2,
-  },
-  propsCode: {whiteSpace: 'pre'},
-  // <=640px: grow touch controls to 40px hit targets; glyphs stay "sm".
-  iconTapTarget: {width: 40, height: 40},
-  buttonTapTarget: {height: 40},
-  // Gradient-initials avatar placeholders (decorative fixture gradients).
-  // Scheme-locked surface (see Color policy above): the vivid gradients do
-  // not adapt to dark mode, so colorScheme is pinned and the initials text
-  // stays a literal white — a token here would flip against the fixed art.
-  gradientAvatar: {
+  header: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, rowGap: 10, minHeight: 36},
+  title: {display: 'flex', alignItems: 'center', gap: 11},
+  titleText: {fontSize: 16, lineHeight: '22px'},
+  jumps: {display: 'flex', gap: 2, maxWidth: '100%', overflowX: 'auto', marginInline: {default: 0, [PHONE]: -8}},
+  jump: {
+    height: 32,
+    paddingInline: 11,
+    borderWidth: 0,
     borderRadius: 999,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+
+  frame: {display: 'grid', height: '100%', gridTemplateColumns: {default: 'minmax(0, 1fr) 392px', [DOCKED]: 'minmax(0, 1fr)'}, gridTemplateRows: {default: 'minmax(0, 1fr)', [DOCKED]: 'minmax(0, 1fr) auto'}},
+  sheet: {position: 'relative', height: '100%', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', paddingInline: {default: 32, [PHONE]: 16}, paddingBlockEnd: 48, scrollBehavior: {default: 'smooth', '@media (prefers-reduced-motion: reduce)': 'auto'}},
+
+  // ---- rows ----
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: '148px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 24,
+    rowGap: 16,
+    paddingBlock: {default: 34, [PHONE]: 26},
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  rowLast: {borderBlockEndWidth: '0px'},
+  rowName: {margin: 0, fontSize: 20, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.01em'},
+  stack: {display: 'grid', rowGap: 28, minWidth: 0},
+  line: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 14},
+  tight: {columnGap: 8, rowGap: 8},
+  baseline: {alignItems: 'flex-end'},
+  small: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  between: {justifyContent: 'space-between'},
+
+  // ---- button table ----
+  table: {display: 'grid', gridTemplateColumns: 'repeat(6, max-content)', columnGap: 'clamp(14px, 2vw, 30px)', rowGap: 14, alignItems: 'center', justifyItems: 'start', overflowX: 'auto', paddingBlock: 6, paddingInline: 6, marginInline: -6},
+  tableHead: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', paddingBlockEnd: 2},
+
+  // ---- a piece on the sheet ----
+  piece: {
+    position: 'relative',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    colorScheme: 'light',
-    color: '#fff',
-    fontWeight: 600,
-    flexShrink: 0,
+    borderWidth: 0,
+    padding: 0,
+    margin: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    borderRadius: 6,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-  // Size-ramp caption under each avatar specimen.
-  rampCell: {textAlign: 'center'},
-  // Roster popover rows.
-  rosterBody: {padding: 'var(--spacing-2)'},
-  rosterRow: {
-    paddingInline: 'var(--spacing-1)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  // Danger-zone menu item reads destructive without a raw hex.
-  dangerItem: {color: 'var(--color-error)'},
-  // Checkable menu keeps a fixed end-slot so labels stay aligned.
-  checkSlot: {
-    width: 20,
-    display: 'inline-flex',
-    justifyContent: 'flex-end',
-  },
-  // Segmented preview pane: a small bounded canvas under the switcher.
-  previewPane: {
-    minHeight: 148,
-    borderRadius: 'var(--radius-container)',
-    border: '1px solid var(--color-border)',
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  previewRow: {
-    paddingBlock: 'var(--spacing-1)',
-    minWidth: 0,
-  },
-  previewText: {minWidth: 0},
-  // Snackbar: fixed bottom-right, clamped to the viewport on phones.
-  snackbarWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 40,
-  },
-  // State readouts under interactive specimens.
-  readoutRow: {minHeight: 28},
-  // Fixed-width row label so the button matrix columns align.
-  matrixRowLabel: {width: 88, flexShrink: 0},
-};
+  inert: {pointerEvents: 'none', display: 'inline-flex'},
+  ring: {position: 'absolute', inset: -6, width: 'calc(100% + 12px)', height: 'calc(100% + 12px)', pointerEvents: 'none', color: 'var(--ue-mark)', overflow: 'visible'},
+  phoneHidden: {display: {default: 'flex', [PHONE]: 'none'}},
+  under: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10},
+  named: {display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14, lineHeight: '20px'},
 
-// ============= DATA =============
-// Deterministic fixtures: fixed names, gradients, and menu copy. No
-// clocks, no randomness, no network assets.
+  // ---- groups ----
+  demo: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 36, rowGap: 28},
+  demoItem: {display: 'grid', rowGap: 14, alignContent: 'start', justifyItems: 'start', minWidth: 0},
+  files: {display: 'grid', width: '100%', gap: 2},
+  filesGrid: {gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10},
+  file: {display: 'flex', alignItems: 'center', gap: 10, height: 32, fontSize: 14, lineHeight: '20px', minWidth: 0},
+  fileTile: {flexDirection: 'column', alignItems: 'stretch', height: 'auto', gap: 6},
+  fileArt: {width: 22, height: 22, flexShrink: 0, borderRadius: 5},
+  fileArtTile: {width: '100%', height: 46, borderRadius: 8},
+  fileColor: (backgroundColor: string) => ({backgroundColor}),
+  fileName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexGrow: 1},
+  sample: {margin: 0, fontSize: 18, lineHeight: '27px'},
+  bold: {fontWeight: 700},
+  italic: {fontStyle: 'italic'},
+  underline: {textDecorationLine: 'underline', textUnderlineOffset: '3px'},
+  // The pill theme squares off grouped buttons, so the outer corners are set here.
+  splitStart: {borderStartStartRadius: 999, borderEndStartRadius: 999},
+  splitEnd: {borderStartEndRadius: 999, borderEndEndRadius: 999, boxShadow: 'inset 1px 0 0 var(--color-border-emphasized)'},
+  joined: {display: 'inline-flex', gap: 2},
 
-interface Person {
-  id: string;
-  name: string;
-  role: string;
-  gradient: string;
-  presence: StatusDotVariant;
-  presenceLabel: string;
+  // ---- roster ----
+  roster: {display: 'grid', gap: 10, margin: 0, padding: 0, listStyle: 'none'},
+  rosterRow: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, lineHeight: '20px'},
+
+  count: {display: 'inline-flex', alignItems: 'center', gap: 4},
+  said: {display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 20, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+
+  // ---- loupe ----
+  side: {
+    height: '100%',
+    overflowY: 'auto',
+    boxSizing: 'border-box',
+    padding: 24,
+    borderInlineStartWidth: '1px',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+  },
+  loupe: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 272,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: 'var(--ue-loupe)',
+    backgroundImage: 'linear-gradient(var(--ue-grid) 1px, transparent 1px), linear-gradient(90deg, var(--ue-grid) 1px, transparent 1px)',
+    backgroundSize: '24px 24px',
+    backgroundPosition: 'center',
+  },
+  loupeDock: {height: 144, borderRadius: 14, flexGrow: 1, minWidth: 0},
+  lensBox: {display: 'inline-flex', flexShrink: 0, transformOrigin: 'center'},
+  lensScale: (scale: number) => ({transform: `scale(${scale})`}),
+  marks: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', color: 'var(--ue-mark)', overflow: 'visible'},
+  markText: {fill: 'var(--ue-mark)', fontSize: 13, fontWeight: 600, fontFamily: 'var(--font-family-body)', fontVariantNumeric: 'tabular-nums'},
+  zoom: {position: 'absolute', insetBlockStart: 12, insetInlineEnd: 14, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  loupeName: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBlockStart: 18, marginBlockEnd: 14},
+  loupeTitle: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 600},
+  settings: {display: 'grid', rowGap: 16},
+  setting: {display: 'grid', rowGap: 7},
+  settingName: {fontSize: 14, lineHeight: '20px', fontWeight: 500, color: 'var(--color-text-secondary)'},
+  swatches: {display: 'flex', flexWrap: 'wrap', gap: 8},
+  swatch: {
+    width: 28,
+    height: 28,
+    padding: 0,
+    borderRadius: 999,
+    borderWidth: '3px',
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-surface)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    boxShadow: '0 0 0 1px var(--color-border-emphasized)',
+  },
+  swatchOn: {boxShadow: '0 0 0 2px var(--color-text-primary)'},
+  swatchFill: (backgroundColor: string) => ({backgroundColor}),
+  code: {
+    marginBlockStart: 20,
+    paddingBlockStart: 18,
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    lineHeight: '20px',
+    overflowWrap: 'anywhere',
+  },
+
+  dock: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  dockEnd: {display: 'grid', justifyItems: 'start', gap: 8},
+  dockSheet: {paddingBlockEnd: 24},
+});
+
+// ============= DRAWING ONE PART =============
+
+function Part({spec, onPress, onRemove}: {spec: Spec; onPress?: () => void; onRemove?: () => void}) {
+  switch (spec.kind) {
+    case 'button':
+      return (
+        <Button
+          label={spec.label || 'Button'}
+          variant={spec.variant}
+          size={spec.size}
+          icon={spec.hasIcon ? <Icon icon={UploadIcon} size="sm" color="inherit" /> : undefined}
+          isLoading={spec.isLoading}
+          isDisabled={spec.isDisabled}
+          onClick={onPress}
+        />
+      );
+    case 'avatar':
+      return (
+        <Avatar
+          name={spec.name}
+          src={faceSrc(spec.name)}
+          size={spec.size}
+          shape={spec.shape}
+          status={spec.presence === 'none' ? undefined : <AvatarStatusDot variant={spec.presence} label={PRESENCE_NAMES[spec.presence]} />}
+        />
+      );
+    case 'badge':
+      return <Badge label={spec.label || 'Badge'} variant={spec.variant} icon={spec.hasIcon ? <Icon icon={CheckIcon} size="xsm" color="inherit" /> : undefined} />;
+    case 'dot':
+      return <StatusDot variant={spec.variant} label={spec.variant} isPulsing={spec.isPulsing} />;
+    case 'token':
+      return <Token label={spec.label || 'Tag'} color={spec.color} onRemove={spec.isRemovable ? (onRemove ?? noop) : undefined} />;
+  }
 }
 
-// Fixed, hand-picked gradient pairs (decorative placeholders — the one
-// sanctioned use of raw hex on this page; scheme-locked, see the header
-// Color policy — these render identically in light and dark mode).
-const PEOPLE: Person[] = [
-  {
-    id: 'p-1',
-    name: 'Amara Diallo',
-    role: 'Design lead',
-    gradient: 'linear-gradient(135deg, #6366f1, #a855f7)',
-    presence: 'success',
-    presenceLabel: 'Online',
-  },
-  {
-    id: 'p-2',
-    name: 'Jonas Weber',
-    role: 'Frontend',
-    gradient: 'linear-gradient(135deg, #0ea5e9, #22d3ee)',
-    presence: 'warning',
-    presenceLabel: 'Away',
-  },
-  {
-    id: 'p-3',
-    name: 'Priya Natarajan',
-    role: 'Platform',
-    gradient: 'linear-gradient(135deg, #f59e0b, #f97316)',
-    presence: 'neutral',
-    presenceLabel: 'Offline',
-  },
-  {
-    id: 'p-4',
-    name: 'Dana Reyes',
-    role: 'Product',
-    gradient: 'linear-gradient(135deg, #10b981, #14b8a6)',
-    presence: 'error',
-    presenceLabel: 'Do not disturb',
-  },
-  {
-    id: 'p-5',
-    name: 'Marcus Chen',
-    role: 'Infra',
-    gradient: 'linear-gradient(135deg, #ec4899, #f43f5e)',
-    presence: 'success',
-    presenceLabel: 'Online',
-  },
-  {
-    id: 'p-6',
-    name: 'Sofia Almeida',
-    role: 'Research',
-    gradient: 'linear-gradient(135deg, #8b5cf6, #6366f1)',
-    presence: 'accent',
-    presenceLabel: 'In a meeting',
-  },
-  {
-    id: 'p-7',
-    name: 'Tomás Herrera',
-    role: 'Data',
-    gradient: 'linear-gradient(135deg, #14b8a6, #0ea5e9)',
-    presence: 'success',
-    presenceLabel: 'Online',
-  },
-  {
-    id: 'p-8',
-    name: 'Lena Fischer',
-    role: 'QA',
-    gradient: 'linear-gradient(135deg, #f97316, #ef4444)',
-    presence: 'neutral',
-    presenceLabel: 'Offline',
-  },
-];
+function noop() {}
 
-const STACK_VISIBLE_COUNT = 5;
-
-// xs–xl ramp mapped onto the Avatar named sizes.
-const AVATAR_RAMP = [
-  {label: 'xsm', size: 'xsm', px: 20},
-  {label: 'sm', size: 'sm', px: 24},
-  {label: 'md', size: 'md', px: 36},
-  {label: 'lg', size: 'lg', px: 48},
-  {label: 'xl', size: 'xl', px: 128},
-] as const;
-
-// Badge status row: one badge per semantic variant.
-const STATUS_BADGES: Array<{label: string; variant: BadgeVariant}> = [
-  {label: 'Neutral', variant: 'neutral'},
-  {label: 'Info', variant: 'info'},
-  {label: 'Success', variant: 'success'},
-  {label: 'Warning', variant: 'warning'},
-  {label: 'Error', variant: 'error'},
-  {label: 'Purple', variant: 'purple'},
-];
-
-// Dot-prefixed badges pair a StatusDot glyph with environment copy.
-const DOT_BADGES: Array<{
-  label: string;
-  variant: BadgeVariant;
-  dot: StatusDotVariant;
-}> = [
-  {label: 'Operational', variant: 'success', dot: 'success'},
-  {label: 'Degraded', variant: 'warning', dot: 'warning'},
-  {label: 'Outage', variant: 'error', dot: 'error'},
-  {label: 'Maintenance', variant: 'neutral', dot: 'neutral'},
-];
-
-interface TagChip {
-  id: string;
-  label: string;
-  color: TokenColor;
-}
-
-const INITIAL_CHIPS: TagChip[] = [
-  {id: 'tag-1', label: 'Design system', color: 'blue'},
-  {id: 'tag-2', label: 'Beta', color: 'purple'},
-  {id: 'tag-3', label: 'Docs', color: 'teal'},
-  {id: 'tag-4', label: 'Q3 launch', color: 'orange'},
-  {id: 'tag-5', label: 'A11y', color: 'green'},
-];
-
-// Count pills cap at 99+ (matches the props strip).
-function formatCount(count: number): string {
-  return count > 99 ? '99+' : String(count);
-}
-
-const BUTTON_VARIANTS = [
-  'primary',
-  'secondary',
-  'ghost',
-  'destructive',
-] as const;
-const BUTTON_SIZES = ['sm', 'md', 'lg'] as const;
-
-// Segmented preview pane fixture: three documents, three renderings.
-const PREVIEW_DOCS = [
-  {id: 'doc-1', name: 'Q3 roadmap', owner: 'Amara Diallo', status: 'Draft'},
-  {id: 'doc-2', name: 'Design tokens v4', owner: 'Jonas Weber', status: 'In review'},
-  {id: 'doc-3', name: 'A11y audit notes', owner: 'Lena Fischer', status: 'Final'},
-] as const;
-
-type PreviewView = 'list' | 'grid' | 'table';
-
-// Checkable options menu: two enabled by default.
-const VIEW_OPTIONS = [
-  {id: 'opt-comments', label: 'Show comments'},
-  {id: 'opt-authors', label: 'Show authors'},
-  {id: 'opt-line-numbers', label: 'Line numbers'},
-  {id: 'opt-whitespace', label: 'Whitespace changes'},
-] as const;
-
-const DEFAULT_ENABLED_OPTIONS = ['opt-comments', 'opt-authors'];
-
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .map(part => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
-// ============= SHARED GALLERY BITS =============
-
-/**
- * Panel wrapper: mono panel-id Token beside the Heading, one-line note,
- * then the variant blocks.
- */
-function Panel({
-  panelId,
-  title,
-  note,
-  children,
-}: {
-  panelId: string;
-  title: string;
-  note: string;
-  children: ReactNode;
-}) {
+/** Four corner marks around the piece that is under the loupe. */
+function Ring() {
   return (
-    <Section variant="transparent" padding={0}>
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <Token label={panelId} size="sm" color="gray" />
-            <Heading level={2}>{title}</Heading>
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {note}
-          </Text>
-        </VStack>
-        {children}
-      </VStack>
-    </Section>
+    <svg aria-hidden="true" {...stylex.props(s.ring)}>
+      <rect x="0.75" y="0.75" width="calc(100% - 1.5px)" height="calc(100% - 1.5px)" rx="9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 3" />
+    </svg>
   );
 }
 
-/**
- * Variant block: title + optional note, the specimen Card, and the mono
- * props strip underneath for copy-ready reference.
- */
-function VariantBlock({
-  title,
-  note,
-  propsStrip,
-  children,
-}: {
-  title: string;
-  note?: string;
-  propsStrip: string;
-  children: ReactNode;
-}) {
-  return (
-    <VStack gap={2}>
-      <VStack gap={0.5}>
-        <Text type="label" size="sm">
-          {title}
-        </Text>
-        {note != null && (
-          <Text type="supporting" color="secondary">
-            {note}
-          </Text>
-        )}
-      </VStack>
-      <Card padding={4}>{children}</Card>
-      <div style={styles.propsStrip}>
-        <Code style={styles.propsCode}>{propsStrip}</Code>
-      </div>
-    </VStack>
-  );
+interface PieceProps {
+  spec: Spec;
+  current: Spec;
+  onPick: (spec: Spec) => void;
+  onRemove?: () => void;
+  name?: string;
 }
 
-/** Gradient-initials avatar placeholder (no network images). */
-function GradientAvatar({person, px}: {person: Person; px: number}) {
+/**
+ * A part on the sheet. Working buttons and tags keep their own behaviour and
+ * the click also reaches this wrapper; everything else becomes one button.
+ */
+function Piece({spec, current, onPick, onRemove, name}: PieceProps) {
+  const isCurrent = same(spec, current);
+  const isLive = (spec.kind === 'button' && !spec.isDisabled && !spec.isLoading) || spec.kind === 'token';
+  if (isLive) {
+    return (
+      <span {...stylex.props(s.piece)} onClick={() => onPick(spec)}>
+        <Part spec={spec} onRemove={onRemove} />
+        {isCurrent && <Ring />}
+      </span>
+    );
+  }
+  const label = name ?? ('label' in spec ? spec.label : spec.kind === 'avatar' ? `${spec.name}, ${String(spec.size)}` : spec.variant);
   return (
+    // Not a <button>: a disabled Button inside it would be a button in a button.
     <span
-      role="img"
-      aria-label={person.name}
-      style={{
-        ...styles.gradientAvatar,
-        width: px,
-        height: px,
-        fontSize: Math.max(10, Math.round(px * 0.34)),
-        background: person.gradient,
-      }}>
-      {initials(person.name)}
+      role="button"
+      tabIndex={0}
+      aria-label={`Look closer: ${label}`}
+      aria-pressed={isCurrent}
+      onClick={() => onPick(spec)}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onPick(spec);
+      }}
+      {...stylex.props(s.piece)}>
+      <span aria-hidden="true" {...stylex.props(s.inert)} inert>
+        <Part spec={spec} />
+      </span>
+      {isCurrent && <Ring />}
     </span>
   );
 }
 
-// ============= PANEL 01 · AVATARS =============
+// ============= THE LOUPE =============
 
-function AvatarSizeRamp() {
-  return (
-    <VariantBlock
-      title="Size ramp"
-      note="Five steps, xsm through xl; initials derive from the name."
-      propsStrip={`<Avatar name="Amara Diallo" size="xsm | sm | md | lg | xl" />`}>
-      <HStack gap={4} vAlign="end" wrap="wrap">
-        {AVATAR_RAMP.map(step => (
-          <VStack key={step.label} gap={1} hAlign="center" style={styles.rampCell}>
-            <Avatar name={PEOPLE[0].name} size={step.size} />
-            <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-              {step.label} · {step.px}px
-            </Text>
-          </VStack>
-        ))}
-      </HStack>
-    </VariantBlock>
-  );
+interface Lens {
+  w: number;
+  h: number;
+  pad: number;
+  stageW: number;
+  stageH: number;
 }
 
-function GradientAvatarRow() {
-  return (
-    <VariantBlock
-      title="Gradient initials"
-      note="Deterministic gradient placeholders for people without photos."
-      propsStrip={`<GradientAvatar name="Jonas Weber" gradient="fixture" size={40} />`}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        {PEOPLE.slice(0, 6).map(person => (
-          <Tooltip key={person.id} content={`${person.name} · ${person.role}`}>
-            <GradientAvatar person={person} px={40} />
-          </Tooltip>
-        ))}
-      </HStack>
-    </VariantBlock>
-  );
-}
+/** Enlarges a part as far as it fits and draws its real size around it. */
+function Loupe({spec, isDocked}: {spec: Spec; isDocked: boolean}) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const [lens, setLens] = useState<Lens | null>(null);
 
-function StatusAvatarRow() {
-  return (
-    <VariantBlock
-      title="Status dots"
-      note="Presence renders in the Avatar status slot; the dot names its state."
-      propsStrip={`<Avatar name="Dana Reyes" size="lg" status={<StatusDot variant="error" label="Do not disturb" />} />`}>
-      <HStack gap={4} vAlign="center" wrap="wrap">
-        {PEOPLE.slice(0, 4).map(person => (
-          <VStack key={person.id} gap={1} hAlign="center" style={styles.rampCell}>
-            <Avatar
-              name={person.name}
-              size="lg"
-              status={
-                <StatusDot variant={person.presence} label={person.presenceLabel} />
-              }
-            />
-            <Text type="supporting" size="xsm" color="secondary">
-              {person.presenceLabel}
-            </Text>
-          </VStack>
-        ))}
-      </HStack>
-    </VariantBlock>
-  );
-}
+  const read = useCallback(() => {
+    const stage = stageRef.current;
+    const box = boxRef.current;
+    const part = box?.firstElementChild;
+    if (!stage || !box || !part) return;
+    const pad = parseFloat(getComputedStyle(part).paddingInlineStart) || 0;
+    // offsetWidth ignores the zoom, so this is the size at 1x.
+    const next = {w: box.offsetWidth, h: box.offsetHeight, pad, stageW: stage.clientWidth, stageH: stage.clientHeight};
+    setLens(current => (current && Object.entries(next).every(([key, value]) => current[key as keyof Lens] === value) ? current : next));
+  }, []);
 
-function StackedAvatarGroup() {
-  const [isRosterOpen, setIsRosterOpen] = useState(false);
-  const visible = PEOPLE.slice(0, STACK_VISIBLE_COUNT);
-  const overflowCount = PEOPLE.length - STACK_VISIBLE_COUNT;
+  useLayoutEffect(read, [read, spec]);
+  useLayoutEffect(() => {
+    if (!stageRef.current || !boxRef.current) return;
+    const observer = new ResizeObserver(read);
+    observer.observe(stageRef.current);
+    observer.observe(boxRef.current);
+    return () => observer.disconnect();
+  }, [read]);
+
+  const sideRoom = isDocked ? 86 : 104;
+  const topRoom = isDocked ? 78 : 110;
+  const raw = lens ? Math.min(6, (lens.stageW - sideRoom) / lens.w, (lens.stageH - topRoom) / lens.h) : 1;
+  const scale = Math.max(1, Math.floor(raw * 4) / 4);
+  const marks = lens && {
+    left: (lens.stageW - lens.w * scale) / 2,
+    top: (lens.stageH - lens.h * scale) / 2,
+    right: (lens.stageW + lens.w * scale) / 2,
+    bottom: (lens.stageH + lens.h * scale) / 2,
+    pad: lens.pad * scale,
+  };
 
   return (
-    <VariantBlock
-      title="Stacked overlap group"
-      note="Tap the stack (or its +N chip) to open the full-roster popover; Escape or outside click closes it."
-      propsStrip={`<AvatarGroup size="md"><Avatar ×${STACK_VISIBLE_COUNT} /><AvatarGroupOverflow count={${overflowCount}} /></AvatarGroup>`}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <Popover
-          label="Full reviewer roster"
-          placement="below"
-          alignment="start"
-          width={260}
-          isOpen={isRosterOpen}
-          onOpenChange={setIsRosterOpen}
-          hasAutoFocus={false}
-          content={
-            <div style={styles.rosterBody}>
-              <VStack gap={0}>
-                <div style={styles.rosterRow}>
-                  <Text type="label" size="sm" color="secondary">
-                    Reviewers · {PEOPLE.length}
-                  </Text>
-                </div>
-                {PEOPLE.map(person => (
-                  <HStack
-                    key={person.id}
-                    gap={2}
-                    vAlign="center"
-                    style={styles.rosterRow}>
-                    <GradientAvatar person={person} px={24} />
-                    <StackItem size="fill" style={styles.previewText}>
-                      <Text size="sm" maxLines={1}>
-                        {person.name}
-                      </Text>
-                    </StackItem>
-                    <Text type="supporting" size="xsm" color="secondary">
-                      {person.role}
-                    </Text>
-                  </HStack>
-                ))}
-              </VStack>
-            </div>
-          }>
-          <AvatarGroup size="md" aria-label={`${PEOPLE.length} reviewers`}>
-            {visible.map(person => (
-              <Avatar key={person.id} name={person.name} />
-            ))}
-            <AvatarGroupOverflow count={overflowCount} />
-          </AvatarGroup>
-        </Popover>
-        <Text type="supporting" color="secondary">
-          {isRosterOpen
-            ? 'Roster open — Escape or click away to dismiss.'
-            : `${STACK_VISIBLE_COUNT} shown, +${overflowCount} in the overflow popover.`}
-        </Text>
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-function AvatarsPanel() {
-  return (
-    <Panel
-      panelId="01 · avatars"
-      title="Avatars"
-      note="Size ramp, gradient-initials placeholders, presence status dots, and a stacked group with +N overflow.">
-      <AvatarSizeRamp />
-      <GradientAvatarRow />
-      <StatusAvatarRow />
-      <StackedAvatarGroup />
-    </Panel>
-  );
-}
-
-// ============= PANEL 02 · BADGES =============
-
-function StatusBadgeRow() {
-  return (
-    <VariantBlock
-      title="Status colors"
-      note="One badge per semantic variant."
-      propsStrip={`<Badge variant="neutral | info | success | warning | error | purple" label="…" />`}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        {STATUS_BADGES.map(badge => (
-          <Badge key={badge.variant} variant={badge.variant} label={badge.label} />
-        ))}
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-function DotBadgeRow() {
-  return (
-    <VariantBlock
-      title="Dot-prefixed"
-      note="A StatusDot in the icon slot for system-health copy."
-      propsStrip={`<Badge variant="success" icon={<StatusDot variant="success" label="" aria-hidden />} label="Operational" />`}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        {DOT_BADGES.map(badge => (
-          <Badge
-            key={badge.label}
-            variant={badge.variant}
-            icon={<StatusDot variant={badge.dot} label="" aria-hidden />}
-            label={badge.label}
-          />
-        ))}
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-function DismissibleChips({
-  chips,
-  onRemove,
-  onReset,
-  isCompact,
-}: {
-  chips: TagChip[];
-  onRemove: (chip: TagChip) => void;
-  onReset: () => void;
-  isCompact: boolean;
-}) {
-  return (
-    <VariantBlock
-      title="Dismissible tag chips"
-      note="The X actually removes the chip; an Undo snackbar restores it in place."
-      propsStrip={`<Token label="Design system" color="blue" onRemove={() => removeTag(id)} />`}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          {chips.map(chip => (
-            <Token
-              key={chip.id}
-              label={chip.label}
-              color={chip.color}
-              onRemove={() => onRemove(chip)}
-            />
-          ))}
-          {chips.length === 0 && (
-            <Text type="supporting" color="secondary">
-              All tags removed.
-            </Text>
+    <div ref={stageRef} {...stylex.props(s.loupe, isDocked && s.loupeDock)}>
+      <span ref={boxRef} inert {...stylex.props(s.lensBox, s.lensScale(scale))}>
+        <Part spec={spec} />
+      </span>
+      {lens && marks && (
+        <svg aria-hidden="true" {...stylex.props(s.marks)}>
+          {marks.pad > 0 && (
+            <g fill="var(--ue-mark-soft)">
+              <rect x={marks.left} y={marks.top} width={marks.pad} height={marks.bottom - marks.top} />
+              <rect x={marks.right - marks.pad} y={marks.top} width={marks.pad} height={marks.bottom - marks.top} />
+            </g>
           )}
-        </HStack>
-        {chips.length < INITIAL_CHIPS.length && (
-          <HStack gap={2} vAlign="center">
-            <Button
-              label="Restore all tags"
-              variant="ghost"
-              size="sm"
-              style={isCompact ? styles.buttonTapTarget : undefined}
-              onClick={onReset}
-            />
-            <Text type="supporting" color="secondary">
-              {INITIAL_CHIPS.length - chips.length} removed
-            </Text>
-          </HStack>
-        )}
-      </VStack>
-    </VariantBlock>
+          <g stroke="currentColor" strokeWidth="1" fill="none" shapeRendering="crispEdges">
+            <path d={`M${marks.left - 16} ${marks.top}V${marks.bottom}M${marks.left - 21} ${marks.top}h10M${marks.left - 21} ${marks.bottom}h10`} />
+            <path d={`M${marks.left} ${marks.bottom + 14}H${marks.right}M${marks.left} ${marks.bottom + 9}v10M${marks.right} ${marks.bottom + 9}v10`} />
+          </g>
+          <text x={marks.left - 24} y={(marks.top + marks.bottom) / 2 + 5} textAnchor="end" {...stylex.props(s.markText)}>
+            {lens.h}
+          </text>
+          <text x={(marks.left + marks.right) / 2} y={marks.bottom + 32} textAnchor="middle" {...stylex.props(s.markText)}>
+            {lens.w}
+          </text>
+          {marks.pad > 0 && !isDocked && (
+            <text x={marks.left + marks.pad / 2} y={marks.top - 8} textAnchor="middle" {...stylex.props(s.markText)}>
+              {Math.round(lens.pad)}
+            </text>
+          )}
+        </svg>
+      )}
+      <span {...stylex.props(s.zoom)}>{scale}×</span>
+    </div>
   );
 }
 
-function CountPills({isCompact}: {isCompact: boolean}) {
-  const [count, setCount] = useState(4);
-  const tapTargetStyle = isCompact ? styles.iconTapTarget : undefined;
+// ============= LOUPE SETTINGS =============
 
+const KIND_NAMES: Record<Spec['kind'], string> = {button: 'Button', avatar: 'Avatar', badge: 'Badge', dot: 'StatusDot', token: 'Token'};
+
+/** Solid color for each named tint, so the swatches can be told apart. */
+const TINT: Record<string, string> = {
+  neutral: 'var(--color-border-gray)',
+  default: 'var(--color-border-gray)',
+  gray: 'var(--color-data-gray-4)',
+  info: 'var(--color-info)',
+  accent: 'var(--color-accent)',
+  success: 'var(--color-success)',
+  warning: 'var(--color-warning)',
+  error: 'var(--color-error)',
+  blue: 'var(--color-border-blue)',
+  cyan: 'var(--color-border-cyan)',
+  teal: 'var(--color-border-teal)',
+  green: 'var(--color-border-green)',
+  yellow: 'var(--color-border-yellow)',
+  orange: 'var(--color-border-orange)',
+  red: 'var(--color-border-red)',
+  pink: 'var(--color-border-pink)',
+  purple: 'var(--color-border-purple)',
+};
+
+function Swatches({label, value, options, onChange}: {label: string; value: string; options: string[]; onChange: (value: string) => void}) {
   return (
-    <VariantBlock
-      title="Count pills"
-      note="Live counter: step it past 99 to see the cap."
-      propsStrip={`<Badge variant="error" label={count > 99 ? '99+' : String(count)} />`}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Text size="sm">Inbox</Text>
-          <Badge variant="error" label={formatCount(count)} />
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Text size="sm">Drafts</Text>
-          <Badge variant="neutral" label={formatCount(count + 3)} />
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Text size="sm">Mentions</Text>
-          <Badge variant="info" label={formatCount(Math.max(0, count - 2))} />
-        </HStack>
-        <StackItem size="fill" />
-        <ButtonGroup label="Adjust unread count" size="sm">
-          <IconButton
-            label="Decrease count"
-            tooltip="-1"
-            icon={<Icon icon={MinusIcon} size="sm" color="inherit" />}
-            variant="secondary"
-            size="sm"
-            style={tapTargetStyle}
-            isDisabled={count === 0}
-            onClick={() => setCount(prev => Math.max(0, prev - 1))}
-          />
-          <IconButton
-            label="Increase count"
-            tooltip="+1"
-            icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            variant="secondary"
-            size="sm"
-            style={tapTargetStyle}
-            onClick={() => setCount(prev => prev + 1)}
-          />
-          <Button
-            label="+100"
-            variant="secondary"
-            size="sm"
-            style={isCompact ? styles.buttonTapTarget : undefined}
-            onClick={() => setCount(prev => prev + 100)}
-          />
-        </ButtonGroup>
-      </HStack>
-    </VariantBlock>
+    <div {...stylex.props(s.setting)}>
+      <span {...stylex.props(s.settingName)}>{label}</span>
+      <div role="group" aria-label={label} {...stylex.props(s.swatches)}>
+        {options.map(option => (
+          <button key={option} type="button" aria-label={option} title={option} aria-pressed={option === value} onClick={() => onChange(option)} {...stylex.props(s.swatch, s.swatchFill(TINT[option]), option === value && s.swatchOn)} />
+        ))}
+      </div>
+    </div>
   );
 }
 
-function BadgesPanel({isCompact}: {isCompact: boolean}) {
-  const [chips, setChips] = useState(INITIAL_CHIPS);
-  // Undo snackbar: remembers the removed chip and its original index.
-  const [removedChip, setRemovedChip] = useState<{
-    chip: TagChip;
-    index: number;
-  } | null>(null);
+function Segments({label, value, options, onChange}: {label: string; value: string; options: {value: string; label: string}[]; onChange: (value: string) => void}) {
+  return (
+    <div {...stylex.props(s.setting)}>
+      <span {...stylex.props(s.settingName)}>{label}</span>
+      <SegmentedControl label={label} layout="fill" value={value} onChange={onChange}>
+        {options.map(option => (
+          <SegmentedControlItem key={option.value} value={option.value} label={option.label} />
+        ))}
+      </SegmentedControl>
+    </div>
+  );
+}
 
-  const removeChip = (chip: TagChip) => {
-    setChips(prev => {
-      const index = prev.findIndex(item => item.id === chip.id);
-      setRemovedChip({chip, index});
-      return prev.filter(item => item.id !== chip.id);
-    });
-  };
+const TOKEN_COLORS: TokenColor[] = ['default', 'blue', 'cyan', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple'];
 
-  const undoRemove = () => {
-    if (removedChip == null) {
-      return;
-    }
-    setChips(prev => {
-      const next = [...prev];
-      next.splice(Math.min(removedChip.index, next.length), 0, removedChip.chip);
-      return next;
-    });
-    setRemovedChip(null);
-  };
+function LoupeSettings({spec, onSpec}: {spec: Spec; onSpec: (spec: Spec) => void}) {
+  switch (spec.kind) {
+    case 'button':
+      return (
+        <div {...stylex.props(s.settings)}>
+          <TextInput label="Label" width="100%" value={spec.label} onChange={label => onSpec({...spec, label})} />
+          <Selector label="Variant" width="100%" value={spec.variant} onChange={value => onSpec({...spec, variant: value as ButtonVariant})} options={VARIANTS.map(value => ({value, label: VARIANT_NAMES[value]}))} />
+          <Segments label="Size" value={spec.size} onChange={value => onSpec({...spec, size: value as ButtonSize})} options={SIZES.map(value => ({value, label: SIZE_LETTERS[value]}))} />
+          <Switch label="Icon" size="sm" labelPosition="start" labelSpacing="spread" width="100%" value={spec.hasIcon} onChange={hasIcon => onSpec({...spec, hasIcon})} />
+          <Switch label="Loading" size="sm" labelPosition="start" labelSpacing="spread" width="100%" value={spec.isLoading} onChange={isLoading => onSpec({...spec, isLoading})} />
+          <Switch label="Disabled" size="sm" labelPosition="start" labelSpacing="spread" width="100%" value={spec.isDisabled} onChange={isDisabled => onSpec({...spec, isDisabled})} />
+        </div>
+      );
+    case 'avatar':
+      return (
+        <div {...stylex.props(s.settings)}>
+          <TextInput label="Name" width="100%" value={spec.name} onChange={name => onSpec({...spec, name})} description="No photo for a name? It shows initials." />
+          <Selector label="Size" width="100%" value={String(spec.size)} onChange={value => onSpec({...spec, size: Number(value) as AvatarSize})} options={AVATAR_SIZES.map(value => ({value: String(value), label: `${value}px`}))} />
+          <Segments
+            label="Shape"
+            value={spec.shape}
+            onChange={value => onSpec({...spec, shape: value as AvatarShape})}
+            options={[
+              {value: 'circle', label: 'Circle'},
+              {value: 'rounded', label: 'Rounded'},
+              {value: 'square', label: 'Square'},
+            ]}
+          />
+          <Selector label="Status" width="100%" value={spec.presence} onChange={value => onSpec({...spec, presence: value as Presence})} options={(Object.keys(PRESENCE_NAMES) as Presence[]).map(value => ({value, label: PRESENCE_NAMES[value]}))} />
+        </div>
+      );
+    case 'badge':
+      return (
+        <div {...stylex.props(s.settings)}>
+          <TextInput label="Label" width="100%" value={spec.label} onChange={label => onSpec({...spec, label})} />
+          <Swatches label="Meaning" value={spec.variant} options={BADGE_MEANINGS.map(entry => entry.variant)} onChange={value => onSpec({...spec, variant: value as BadgeVariant})} />
+          <Swatches label="Color" value={spec.variant} options={BADGE_COLORS} onChange={value => onSpec({...spec, variant: value as BadgeVariant})} />
+          <Switch label="Icon" size="sm" labelPosition="start" labelSpacing="spread" width="100%" value={spec.hasIcon} onChange={hasIcon => onSpec({...spec, hasIcon})} />
+        </div>
+      );
+    case 'dot':
+      return (
+        <div {...stylex.props(s.settings)}>
+          <Swatches label="Meaning" value={spec.variant} options={DOTS.map(entry => entry.variant)} onChange={value => onSpec({...spec, variant: value as StatusDotVariant})} />
+          <Switch label="Pulse" size="sm" labelPosition="start" labelSpacing="spread" width="100%" value={spec.isPulsing} onChange={isPulsing => onSpec({...spec, isPulsing})} />
+        </div>
+      );
+    case 'token':
+      return (
+        <div {...stylex.props(s.settings)}>
+          <TextInput label="Label" width="100%" value={spec.label} onChange={label => onSpec({...spec, label})} />
+          <Swatches label="Color" value={spec.color} options={TOKEN_COLORS} onChange={value => onSpec({...spec, color: value as TokenColor})} />
+          <Switch label="Can be removed" size="sm" labelPosition="start" labelSpacing="spread" width="100%" value={spec.isRemovable} onChange={isRemovable => onSpec({...spec, isRemovable})} />
+        </div>
+      );
+  }
+}
 
+function LoupeDetails({spec, onSpec}: {spec: Spec; onSpec: (spec: Spec) => void}) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const code = codeOf(spec);
   return (
     <>
-      <Panel
-        panelId="02 · badges"
-        title="Badges"
-        note="Status colors, dot-prefixed system badges, removable tag chips with undo, and capped count pills.">
-        <StatusBadgeRow />
-        <DotBadgeRow />
-        <DismissibleChips
-          chips={chips}
-          onRemove={removeChip}
-          onReset={() => {
-            setChips(INITIAL_CHIPS);
-            setRemovedChip(null);
+      <div {...stylex.props(s.loupeName)}>
+        <Heading level={2} xstyle={s.loupeTitle}>
+          {KIND_NAMES[spec.kind]}
+        </Heading>
+        <Button
+          label={copied === code ? 'Copied' : 'Copy code'}
+          size="sm"
+          variant="secondary"
+          icon={<Icon icon={copied === code ? CheckIcon : CopyIcon} size="sm" color="inherit" />}
+          onClick={() => {
+            void navigator.clipboard?.writeText(code).catch(noop);
+            setCopied(code);
           }}
-          isCompact={isCompact}
         />
-        <CountPills isCompact={isCompact} />
-      </Panel>
-
-      {/* Undo snackbar: fixed bottom-right; stays until dismissed or undone. */}
-      {removedChip != null && (
-        <div style={styles.snackbarWrap}>
-          <Toast
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={8000}
-            onDismiss={() => setRemovedChip(null)}
-            endContent={
-              <Button label="Undo" variant="ghost" size="sm" onClick={undoRemove} />
-            }
-            body={<Text weight="semibold">Removed “{removedChip.chip.label}”</Text>}
-          />
-        </div>
-      )}
+      </div>
+      <LoupeSettings spec={spec} onSpec={onSpec} />
+      <div {...stylex.props(s.code)}>{code}</div>
     </>
   );
 }
 
-// ============= PANEL 03 · BUTTONS =============
+// ============= SHEET ROWS =============
 
-function ButtonMatrix() {
+interface RowProps {
+  name: SectionName;
+  isLast?: boolean;
+  children: ReactNode;
+}
+
+function Row({name, isLast, children}: RowProps) {
   return (
-    <VariantBlock
-      title="Variant × size matrix"
-      note="Four variants across three sizes; rows wrap on narrow screens."
-      propsStrip={`<Button variant="primary | secondary | ghost | destructive" size="sm | md | lg" label="…" />`}>
-      <VStack gap={3}>
-        {BUTTON_VARIANTS.map(variant => (
-          <HStack key={variant} gap={2} vAlign="center" wrap="wrap">
-            <div style={styles.matrixRowLabel}>
-              <Text type="supporting" color="secondary">
-                {variant}
-              </Text>
-            </div>
-            {BUTTON_SIZES.map(size => (
-              <Button
-                key={size}
-                label={size === 'sm' ? 'Small' : size === 'md' ? 'Medium' : 'Large'}
-                variant={variant}
-                size={size}
-                onClick={() => {}}
-              />
+    <section id={`ue-${name}`} aria-labelledby={`ue-${name}-name`} {...stylex.props(s.row, isLast && s.rowLast)}>
+      <Heading level={2} id={`ue-${name}-name`} xstyle={s.rowName}>
+        {name}
+      </Heading>
+      <div {...stylex.props(s.stack)}>{children}</div>
+    </section>
+  );
+}
+
+interface PickProps {
+  current: Spec;
+  onPick: (spec: Spec) => void;
+}
+
+const BUTTON_COLUMNS: {name: string; patch: Partial<SpecOf<'button'>>}[] = [
+  {name: 'Small', patch: {size: 'sm'}},
+  {name: 'Medium', patch: {}},
+  {name: 'Large', patch: {size: 'lg'}},
+  {name: 'Icon', patch: {hasIcon: true}},
+  {name: 'Loading', patch: {isLoading: true}},
+  {name: 'Disabled', patch: {isDisabled: true}},
+];
+
+function ButtonRow({label, current, onPick}: PickProps & {label: string}) {
+  return (
+    <Row name="Buttons">
+      <div {...stylex.props(s.table)}>
+        {BUTTON_COLUMNS.map(column => (
+          <span key={column.name} {...stylex.props(s.tableHead)}>
+            {column.name}
+          </span>
+        ))}
+        {VARIANTS.map(variant => BUTTON_COLUMNS.map(column => <Piece key={`${variant}-${column.name}`} spec={plainButton(label, variant, column.patch)} current={current} onPick={onPick} name={`${VARIANT_NAMES[variant]}, ${column.name}`} />))}
+      </div>
+    </Row>
+  );
+}
+
+const FILES = [
+  {name: 'Cover', color: '#E4572E', when: 'Today'},
+  {name: 'Contents', color: '#2E86AB', when: 'Mon'},
+  {name: 'Back page', color: '#F2B134', when: 'Mar 2'},
+];
+
+function GroupRow() {
+  const [view, setView] = useState('list');
+  const [marks, setMarks] = useState<string[]>(['bold']);
+  const [saved, setSaved] = useState('Nothing saved yet');
+  const isGrid = view === 'grid';
+  const flip = (mark: string) => setMarks(current => (current.includes(mark) ? current.filter(entry => entry !== mark) : [...current, mark]));
+  return (
+    <Row name="Groups">
+      <div {...stylex.props(s.demo)}>
+        <div {...stylex.props(s.demoItem)}>
+          <SegmentedControl label="View" value={view} onChange={setView}>
+            <SegmentedControlItem value="list" label="List" icon={<Icon icon={ListIcon} size="sm" color="inherit" />} />
+            <SegmentedControlItem value="grid" label="Grid" icon={<Icon icon={LayoutGridIcon} size="sm" color="inherit" />} />
+          </SegmentedControl>
+          <div {...stylex.props(s.files, isGrid && s.filesGrid)}>
+            {FILES.map(file => (
+              <div key={file.name} {...stylex.props(s.file, isGrid && s.fileTile)}>
+                <span {...stylex.props(s.fileArt, isGrid && s.fileArtTile, s.fileColor(file.color))} />
+                <span {...stylex.props(s.fileName)}>{file.name}</span>
+                {!isGrid && <span {...stylex.props(s.small)}>{file.when}</span>}
+              </div>
             ))}
-          </HStack>
-        ))}
-      </VStack>
-    </VariantBlock>
-  );
-}
-
-function IconLeadingButtons({isCompact}: {isCompact: boolean}) {
-  const tapStyle = isCompact ? styles.buttonTapTarget : undefined;
-  return (
-    <VariantBlock
-      title="Icon-leading"
-      note="Glyph in the icon slot; the label still carries the meaning."
-      propsStrip={`<Button icon={<Icon icon={SendIcon} size="sm" color="inherit" />} label="Send" />`}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Button
-          label="Send"
-          variant="primary"
-          size="sm"
-          style={tapStyle}
-          icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-          onClick={() => {}}
-        />
-        <Button
-          label="Duplicate"
-          variant="secondary"
-          size="sm"
-          style={tapStyle}
-          icon={<Icon icon={CopyIcon} size="sm" color="inherit" />}
-          onClick={() => {}}
-        />
-        <Button
-          label="Download"
-          variant="ghost"
-          size="sm"
-          style={tapStyle}
-          icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-          onClick={() => {}}
-        />
-        <Button
-          label="Delete"
-          variant="destructive"
-          size="sm"
-          style={tapStyle}
-          icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-          onClick={() => {}}
-        />
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-/** Click-to-load button: spins for exactly 1.5s, then settles back. */
-function LoadingButtons({isCompact}: {isCompact: boolean}) {
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveCount, setSaveCount] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current != null) {
-        clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  const startSave = () => {
-    setIsSaving(true);
-    timerRef.current = setTimeout(() => {
-      setIsSaving(false);
-      setSaveCount(prev => prev + 1);
-      timerRef.current = null;
-    }, 1500);
-  };
-
-  return (
-    <VariantBlock
-      title="Loading state"
-      note="Click Save — the spinner runs for 1.5s, then the readout increments. The second specimen is frozen in isLoading."
-      propsStrip={`<Button label="Save changes" isLoading={isSaving} onClick={save} />`}>
-      <HStack gap={3} vAlign="center" wrap="wrap" style={styles.readoutRow}>
-        <Button
-          label="Save changes"
-          variant="primary"
-          size="md"
-          style={isCompact ? styles.buttonTapTarget : undefined}
-          isLoading={isSaving}
-          onClick={startSave}
-        />
-        <Button label="Publishing…" variant="secondary" size="md" isLoading />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {isSaving
-            ? 'Saving…'
-            : saveCount === 0
-              ? 'Not saved yet'
-              : `Saved ${saveCount} time${saveCount === 1 ? '' : 's'}`}
-        </Text>
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-function DisabledButtons() {
-  return (
-    <VariantBlock
-      title="Disabled"
-      note="Every variant in its disabled state — none respond to clicks."
-      propsStrip={`<Button variant="primary" label="…" isDisabled />`}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        {BUTTON_VARIANTS.map(variant => (
-          <Button
-            key={variant}
-            label={variant.charAt(0).toUpperCase() + variant.slice(1)}
-            variant={variant}
-            size="sm"
-            isDisabled
-          />
-        ))}
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-function ButtonsPanel({isCompact}: {isCompact: boolean}) {
-  return (
-    <Panel
-      panelId="03 · buttons"
-      title="Buttons"
-      note="The full variant/size matrix, icon-leading buttons, a real 1.5s loading demo, and the disabled row.">
-      <ButtonMatrix />
-      <IconLeadingButtons isCompact={isCompact} />
-      <LoadingButtons isCompact={isCompact} />
-      <DisabledButtons />
-    </Panel>
-  );
-}
-
-// ============= PANEL 04 · BUTTON GROUPS =============
-
-function SegmentedSwitcher({isCompact}: {isCompact: boolean}) {
-  const [view, setView] = useState<PreviewView>('list');
-
-  const previewPane =
-    view === 'list' ? (
-      <VStack gap={0}>
-        {PREVIEW_DOCS.map((doc, index) => (
-          <VStack gap={0} key={doc.id}>
-            <HStack gap={2} vAlign="center" style={styles.previewRow}>
-              <Icon icon={ListIcon} size="sm" color="secondary" />
-              <StackItem size="fill" style={styles.previewText}>
-                <Text size="sm" maxLines={1}>
-                  {doc.name}
-                </Text>
-              </StackItem>
-              <Text type="supporting" size="xsm" color="secondary">
-                {doc.owner}
-              </Text>
-            </HStack>
-            {index < PREVIEW_DOCS.length - 1 && <Divider />}
-          </VStack>
-        ))}
-      </VStack>
-    ) : view === 'grid' ? (
-      <Grid columns={{minWidth: 140}} gap={2}>
-        {PREVIEW_DOCS.map(doc => (
-          <Card key={doc.id} padding={3}>
-            <VStack gap={1}>
-              <Icon icon={LayoutGridIcon} size="sm" color="secondary" />
-              <Text size="sm" weight="semibold" maxLines={1}>
-                {doc.name}
-              </Text>
-              <Text type="supporting" size="xsm" color="secondary">
-                {doc.owner}
-              </Text>
-            </VStack>
-          </Card>
-        ))}
-      </Grid>
-    ) : (
-      <VStack gap={0}>
-        {PREVIEW_DOCS.map((doc, index) => (
-          <VStack gap={0} key={doc.id}>
-            <HStack gap={2} vAlign="center" style={styles.previewRow}>
-              <StackItem size="fill" style={styles.previewText}>
-                <Text size="sm" maxLines={1}>
-                  {doc.name}
-                </Text>
-              </StackItem>
-              <Badge
-                variant={
-                  doc.status === 'Final'
-                    ? 'success'
-                    : doc.status === 'In review'
-                      ? 'info'
-                      : 'neutral'
-                }
-                label={doc.status}
+          </div>
+        </div>
+        <div {...stylex.props(s.demoItem)}>
+          <div role="group" aria-label="Text style" {...stylex.props(s.joined)}>
+            <ToggleButton label="Bold" isIconOnly icon={<Icon icon={BoldIcon} size="sm" color="inherit" />} isPressed={marks.includes('bold')} onPressedChange={() => flip('bold')} />
+            <ToggleButton label="Italic" isIconOnly icon={<Icon icon={ItalicIcon} size="sm" color="inherit" />} isPressed={marks.includes('italic')} onPressedChange={() => flip('italic')} />
+            <ToggleButton label="Underline" isIconOnly icon={<Icon icon={UnderlineIcon} size="sm" color="inherit" />} isPressed={marks.includes('underline')} onPressedChange={() => flip('underline')} />
+          </div>
+          <p {...stylex.props(s.sample, marks.includes('bold') && s.bold, marks.includes('italic') && s.italic, marks.includes('underline') && s.underline)}>The spring issue goes to print on Friday.</p>
+          <div {...stylex.props(s.line)}>
+            <ButtonGroup label="Save">
+              <Button label="Save" xstyle={s.splitStart} onClick={() => setSaved('Saved')} />
+              <DropdownMenu
+                hasChevron={false}
+                button={{label: 'More ways to save', isIconOnly: true, xstyle: s.splitEnd, icon: <Icon icon={ChevronDownIcon} size="sm" />}}
+                alignment="end"
+                items={[
+                  {label: 'Save as a copy', onClick: () => setSaved('Saved as a copy')},
+                  {label: 'Save and close', onClick: () => setSaved('Saved and closed')},
+                ]}
               />
-            </HStack>
-            {index < PREVIEW_DOCS.length - 1 && <Divider />}
-          </VStack>
-        ))}
-      </VStack>
-    );
-
-  return (
-    <VariantBlock
-      title="Segmented view switcher"
-      note="The control drives the preview pane below it — List, Grid, and Table are three real renderings of the same fixture."
-      propsStrip={`<SegmentedControl label="Preview view" value={view} onChange={setView}> <SegmentedControlItem value="list | grid | table" … /> </SegmentedControl>`}>
-      <VStack gap={3}>
-        <SegmentedControl
-          label="Preview view"
-          value={view}
-          onChange={value => setView(value as PreviewView)}
-          size={isCompact ? 'md' : 'sm'}>
-          <SegmentedControlItem
-            value="list"
-            label="List"
-            icon={<Icon icon={ListIcon} size="sm" color="inherit" />}
-          />
-          <SegmentedControlItem
-            value="grid"
-            label="Grid"
-            icon={<Icon icon={LayoutGridIcon} size="sm" color="inherit" />}
-          />
-          <SegmentedControlItem
-            value="table"
-            label="Table"
-            icon={<Icon icon={TableIcon} size="sm" color="inherit" />}
-          />
-        </SegmentedControl>
-        <div style={styles.previewPane}>{previewPane}</div>
-      </VStack>
-    </VariantBlock>
+            </ButtonGroup>
+            <span role="status" {...stylex.props(s.said)}>
+              {saved}
+            </span>
+          </div>
+        </div>
+      </div>
+    </Row>
   );
 }
 
-function SplitButton({isCompact}: {isCompact: boolean}) {
-  const [lastAction, setLastAction] = useState('none yet');
-
+function AvatarRow({person, current, onPick}: PickProps & {person: string}) {
   return (
-    <VariantBlock
-      title="Split button"
-      note="Primary action plus an attached chevron DropdownMenu; the readout records what fired."
-      propsStrip={`<ButtonGroup label="Save"><Button label="Save" /><DropdownMenu button={{isIconOnly: true, icon: <ChevronDown/>}} items={…} /></ButtonGroup>`}>
-      <HStack gap={3} vAlign="center" wrap="wrap" style={styles.readoutRow}>
-        <ButtonGroup label="Save actions" size={isCompact ? 'md' : 'sm'}>
-          <Button
-            label="Save"
-            variant="primary"
-            size={isCompact ? 'md' : 'sm'}
-            onClick={() => setLastAction('Save')}
-          />
+    <Row name="Avatars">
+      <div {...stylex.props(s.line, s.baseline)}>
+        {AVATAR_SIZES.map(size => (
+          <div key={size} {...stylex.props(s.under, (size === 24 || size === 40) && s.phoneHidden)}>
+            <Piece spec={plainAvatar(person, size)} current={current} onPick={onPick} />
+            <span {...stylex.props(s.small)}>{size}</span>
+          </div>
+        ))}
+      </div>
+      <div {...stylex.props(s.line, s.between)}>
+        <div {...stylex.props(s.line)}>
+          <Piece spec={plainAvatar('Theo Brandt', 48, 'success')} current={current} onPick={onPick} />
+          <Piece spec={plainAvatar('Mei Tanaka', 48, 'neutral')} current={current} onPick={onPick} />
+          <Piece spec={plainAvatar('Lucia Marin', 48, 'error')} current={current} onPick={onPick} />
+          <Piece spec={plainAvatar('Jonas Weber', 48, 'none', 'rounded')} current={current} onPick={onPick} />
+          <Piece spec={plainAvatar('Farah Aziz', 48, 'none', 'square')} current={current} onPick={onPick} />
+        </div>
+        <Popover
+          label="Everyone"
+          alignment="end"
+          width={248}
+          content={
+            <ul {...stylex.props(s.roster)}>
+              {TEAM.map(name => (
+                <li key={name} {...stylex.props(s.rosterRow)}>
+                  <Avatar name={name} src={faceSrc(name)} size={24} />
+                  {name}
+                </li>
+              ))}
+            </ul>
+          }>
+          {trigger => (
+            <AvatarGroup size={40} aria-label="Team">
+              {TEAM.slice(0, 4).map(name => (
+                <Avatar key={name} name={name} src={faceSrc(name)} />
+              ))}
+              <AvatarGroupOverflow ref={trigger.ref} count={TEAM.length - 4} onClick={() => trigger.onClick()} aria-haspopup="dialog" aria-expanded={trigger['aria-expanded']} />
+            </AvatarGroup>
+          )}
+        </Popover>
+      </div>
+    </Row>
+  );
+}
+
+interface BadgeRowProps extends PickProps {
+  word: string | null;
+  tags: {label: string; color: TokenColor}[];
+  onTags: (tags: {label: string; color: TokenColor}[]) => void;
+}
+
+function BadgeRow({word, tags, onTags, current, onPick}: BadgeRowProps) {
+  const [unread, setUnread] = useState(7);
+  return (
+    <Row name="Badges">
+      <div {...stylex.props(s.line)}>
+        {BADGE_MEANINGS.map(entry => (
+          <Piece key={entry.variant} spec={{kind: 'badge', variant: entry.variant, label: word ?? entry.label, hasIcon: false}} current={current} onPick={onPick} />
+        ))}
+        <span {...stylex.props(s.count)}>
+          <IconButton label="One fewer" size="sm" variant="ghost" icon={<Icon icon={MinusIcon} size="sm" />} isDisabled={unread === 0} onClick={() => setUnread(value => value - 1)} />
+          <Badge variant={unread > 0 ? 'info' : 'neutral'} label={unread > 9 ? '9+' : unread} aria-label={`${unread} unread`} />
+          <IconButton label="One more" size="sm" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setUnread(value => value + 1)} />
+        </span>
+      </div>
+      <div {...stylex.props(s.line)}>
+        {BADGE_COLORS.map(variant => (
+          <Piece key={variant} spec={{kind: 'badge', variant, label: word ?? variant[0].toUpperCase() + variant.slice(1), hasIcon: false}} current={current} onPick={onPick} />
+        ))}
+      </div>
+      <div {...stylex.props(s.line)}>
+        {DOTS.map(dot => (
+          <span key={dot.variant} {...stylex.props(s.named)}>
+            <Piece spec={{kind: 'dot', variant: dot.variant, isPulsing: false}} current={current} onPick={onPick} name={dot.label} />
+            {dot.label}
+          </span>
+        ))}
+      </div>
+      <div {...stylex.props(s.line)}>
+        {tags.map(tag => (
+          <Piece key={tag.label} spec={{kind: 'token', label: tag.label, color: tag.color, isRemovable: true}} current={current} onPick={onPick} onRemove={() => onTags(tags.filter(entry => entry !== tag))} />
+        ))}
+        {tags.length < START_TAGS.length && <Button label="Put them back" size="sm" variant="ghost" onClick={() => onTags(START_TAGS)} />}
+      </div>
+    </Row>
+  );
+}
+
+function MenuRow() {
+  const [said, setSaid] = useState('Pick something');
+  const [columns, setColumns] = useState<string[]>(['Owner', 'Updated']);
+  const flip = (column: string, isOn: boolean) => setColumns(current => (isOn ? [...current, column] : current.filter(entry => entry !== column)));
+  return (
+    <Row name="Menus" isLast>
+      <div {...stylex.props(s.demo)}>
+        <div {...stylex.props(s.demoItem)}>
           <DropdownMenu
-            button={{
-              label: 'More save options',
-              variant: 'primary',
-              size: isCompact ? 'md' : 'sm',
-              isIconOnly: true,
-              icon: <Icon icon={ChevronDownIcon} size="sm" color="inherit" />,
-            }}
-            hasChevron={false}
-            menuWidth={240}
+            button={{label: 'Actions'}}
+            menuWidth={232}
             items={[
-              {
-                label: 'Save and publish',
-                icon: <Icon icon={SendIcon} size="sm" color="inherit" />,
-                onClick: () => setLastAction('Save and publish'),
-              },
-              {
-                label: 'Save as draft',
-                icon: <Icon icon={PencilIcon} size="sm" color="inherit" />,
-                onClick: () => setLastAction('Save as draft'),
-              },
-              {type: 'divider' as const},
-              {
-                label: 'Save as template…',
-                icon: <Icon icon={CopyIcon} size="sm" color="inherit" />,
-                onClick: () => setLastAction('Save as template'),
-              },
+              {label: 'Rename', icon: PencilIcon, endContent: <Kbd keys="r" />, onClick: () => setSaid('Renamed')},
+              {label: 'Duplicate', icon: CopyIcon, endContent: <Kbd keys="mod+d" />, onClick: () => setSaid('Duplicated')},
+              {label: 'Archive', icon: ArchiveIcon, endContent: <Kbd keys="e" />, onClick: () => setSaid('Archived')},
+              {type: 'divider'},
+              {label: 'Delete', icon: Trash2Icon, variant: 'destructive', onClick: () => setSaid('Deleted')},
             ]}
           />
-        </ButtonGroup>
-        <Text type="supporting" color="secondary">
-          Last action: {lastAction}
-        </Text>
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-const TOOLBAR_MARKS = [
-  {id: 'bold', label: 'Bold', icon: BoldIcon, kbd: 'mod+b'},
-  {id: 'italic', label: 'Italic', icon: ItalicIcon, kbd: 'mod+i'},
-  {id: 'underline', label: 'Underline', icon: UnderlineIcon, kbd: 'mod+u'},
-  {id: 'link', label: 'Link', icon: Link2Icon, kbd: 'mod+k'},
-] as const;
-
-function IconToolbar({isCompact}: {isCompact: boolean}) {
-  const [pressed, setPressed] = useState<ReadonlySet<string>>(
-    new Set(['bold']),
-  );
-  const tapTargetStyle = isCompact ? styles.iconTapTarget : undefined;
-
-  const toggleMark = (id: string) => {
-    setPressed(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const activeLabels = TOOLBAR_MARKS.filter(mark => pressed.has(mark.id)).map(
-    mark => mark.label,
-  );
-
-  return (
-    <VariantBlock
-      title="Icon toolbar group"
-      note="Formatting toggles with real pressed states — the filled variant marks the active ones."
-      propsStrip={`<ButtonGroup label="Formatting"><IconButton variant={isPressed ? 'secondary' : 'ghost'} onClick={toggle} /></ButtonGroup>`}>
-      <HStack gap={3} vAlign="center" wrap="wrap" style={styles.readoutRow}>
-        <ButtonGroup label="Text formatting" size="sm">
-          {TOOLBAR_MARKS.map(mark => {
-            const isPressed = pressed.has(mark.id);
-            return (
-              <IconButton
-                key={mark.id}
-                label={`${mark.label}${isPressed ? ' (on)' : ''}`}
-                tooltip={mark.label}
-                icon={<Icon icon={mark.icon} size="sm" color="inherit" />}
-                variant={isPressed ? 'secondary' : 'ghost'}
-                size="sm"
-                style={tapTargetStyle}
-                onClick={() => toggleMark(mark.id)}
-              />
-            );
-          })}
-        </ButtonGroup>
-        <Text type="supporting" color="secondary">
-          {activeLabels.length > 0
-            ? `Active: ${activeLabels.join(', ')}`
-            : 'No marks active'}
-        </Text>
-      </HStack>
-    </VariantBlock>
-  );
-}
-
-function ButtonGroupsPanel({isCompact}: {isCompact: boolean}) {
-  return (
-    <Panel
-      panelId="04 · button-groups"
-      title="Button groups"
-      note="A segmented switcher wired to a preview pane, a split button with attached menu, and a pressed-state icon toolbar.">
-      <SegmentedSwitcher isCompact={isCompact} />
-      <SplitButton isCompact={isCompact} />
-      <IconToolbar isCompact={isCompact} />
-    </Panel>
-  );
-}
-
-// ============= PANEL 05 · DROPDOWNS =============
-
-function SimpleActionMenu({
-  onAction,
-  size,
-}: {
-  onAction: (label: string) => void;
-  size: 'sm' | 'md';
-}) {
-  return (
-    <VariantBlock
-      title="Simple action menu"
-      note="Data-driven items; arrow keys move focus, Escape and outside click close."
-      propsStrip={`<DropdownMenu button={{label: 'Actions'}} items={[{label, onClick}, …]} />`}>
-      <DropdownMenu
-        button={{label: 'Actions', variant: 'secondary', size}}
-        menuWidth={200}
-        items={[
-          {label: 'Open', onClick: () => onAction('Open')},
-          {label: 'Rename', onClick: () => onAction('Rename')},
-          {label: 'Duplicate', onClick: () => onAction('Duplicate')},
-          {label: 'Move to…', onClick: () => onAction('Move to…')},
-        ]}
-      />
-    </VariantBlock>
-  );
-}
-
-function IconShortcutMenu({
-  onAction,
-  size,
-}: {
-  onAction: (label: string) => void;
-  size: 'sm' | 'md';
-}) {
-  return (
-    <VariantBlock
-      title="Icons + shortcuts"
-      note="Compound items pair a leading glyph with a Kbd shortcut in the end slot."
-      propsStrip={`<DropdownMenuItem icon={<Icon icon={CopyIcon}/>} label="Copy" endContent={<Kbd keys="mod+c" />} />`}>
-      <DropdownMenu
-        button={{label: 'Edit', variant: 'secondary', size}}
-        menuWidth={240}>
-        <DropdownMenuItem
-          icon={<Icon icon={CopyIcon} size="sm" color="inherit" />}
-          label="Copy"
-          endContent={<Kbd keys="mod+c" />}
-          onClick={() => onAction('Copy')}
-        />
-        <DropdownMenuItem
-          icon={<Icon icon={PencilIcon} size="sm" color="inherit" />}
-          label="Rename"
-          endContent={<Kbd keys="enter" />}
-          onClick={() => onAction('Rename')}
-        />
-        <DropdownMenuItem
-          icon={<Icon icon={StarIcon} size="sm" color="inherit" />}
-          label="Add to favorites"
-          endContent={<Kbd keys="mod+d" />}
-          onClick={() => onAction('Add to favorites')}
-        />
-        <DropdownMenuItem
-          icon={<Icon icon={ExternalLinkIcon} size="sm" color="inherit" />}
-          label="Open in new tab"
-          endContent={<Kbd keys="mod+enter" />}
-          onClick={() => onAction('Open in new tab')}
-        />
-      </DropdownMenu>
-    </VariantBlock>
-  );
-}
-
-function DangerZoneMenu({
-  onAction,
-  size,
-}: {
-  onAction: (label: string) => void;
-  size: 'sm' | 'md';
-}) {
-  return (
-    <VariantBlock
-      title="Grouped + danger zone"
-      note="Sectioned items with a divider before the destructive tail action."
-      propsStrip={`<DropdownMenuItem label="Delete project" style={{color: 'var(--color-error)'}} icon={<Icon icon={Trash2Icon}/>} />`}>
-      <DropdownMenu
-        button={{label: 'Project', variant: 'secondary', size}}
-        menuWidth={256}>
-        <DropdownMenuItem
-          icon={<Icon icon={Share2Icon} size="sm" color="inherit" />}
-          label="Share"
-          description="Anyone with the link can view"
-          onClick={() => onAction('Share')}
-        />
-        <DropdownMenuItem
-          icon={<Icon icon={UserPlusIcon} size="sm" color="inherit" />}
-          label="Invite members"
-          onClick={() => onAction('Invite members')}
-        />
-        <DropdownMenuItem
-          icon={<Icon icon={ArchiveIcon} size="sm" color="inherit" />}
-          label="Archive"
-          description="Hidden from the sidebar, kept forever"
-          onClick={() => onAction('Archive')}
-        />
-        <Divider />
-        <DropdownMenuItem
-          icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-          label="Delete project"
-          description="Cannot be undone"
-          style={styles.dangerItem}
-          onClick={() => onAction('Delete project')}
-        />
-      </DropdownMenu>
-    </VariantBlock>
-  );
-}
-
-function CheckableOptionsMenu({size}: {size: 'sm' | 'md'}) {
-  const [enabled, setEnabled] = useState<ReadonlySet<string>>(
-    new Set(DEFAULT_ENABLED_OPTIONS),
-  );
-
-  const toggleOption = (id: string) => {
-    setEnabled(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const enabledOptions = VIEW_OPTIONS.filter(option => enabled.has(option.id));
-
-  return (
-    <VariantBlock
-      title="Checkable options"
-      note="Each pick toggles a check and updates the readout below — reopen the menu to keep adjusting."
-      propsStrip={`<DropdownMenuItem label="Show comments" endContent={enabled ? <Icon icon={CheckIcon}/> : <span/>} onClick={toggle} />`}>
-      <VStack gap={2}>
-        <DropdownMenu
-          button={{label: 'View options', variant: 'secondary', size}}
-          menuWidth={232}>
-          {VIEW_OPTIONS.map(option => {
-            const isEnabled = enabled.has(option.id);
-            return (
-              <DropdownMenuItem
-                key={option.id}
-                label={`${option.label}${isEnabled ? ' — on' : ''}`}
-                endContent={
-                  <span style={styles.checkSlot}>
-                    {isEnabled && (
-                      <Icon icon={CheckIcon} size="sm" color="inherit" />
-                    )}
-                  </span>
-                }
-                onClick={() => toggleOption(option.id)}
-              />
-            );
-          })}
-        </DropdownMenu>
-        <HStack gap={2} vAlign="center" wrap="wrap" style={styles.readoutRow}>
-          <Text type="supporting" color="secondary">
-            Enabled:
-          </Text>
-          {enabledOptions.length > 0 ? (
-            enabledOptions.map(option => (
-              <Token key={option.id} label={option.label} size="sm" color="blue" />
-            ))
-          ) : (
-            <Text type="supporting" color="secondary">
-              nothing — all options off
-            </Text>
-          )}
-        </HStack>
-      </VStack>
-    </VariantBlock>
-  );
-}
-
-function DropdownsPanel({isCompact}: {isCompact: boolean}) {
-  const [lastAction, setLastAction] = useState('none yet');
-  const buttonSize = isCompact ? 'md' : 'sm';
-
-  return (
-    <Panel
-      panelId="05 · dropdowns"
-      title="Dropdown menus"
-      note="Simple actions, icons with shortcuts, a grouped danger zone, and a checkable options menu. The shared readout logs the last action.">
-      <Grid columns={{minWidth: 320}} gap={4}>
-        <SimpleActionMenu onAction={setLastAction} size={buttonSize} />
-        <IconShortcutMenu onAction={setLastAction} size={buttonSize} />
-        <DangerZoneMenu onAction={setLastAction} size={buttonSize} />
-        <CheckableOptionsMenu size={buttonSize} />
-      </Grid>
-      <Card padding={3}>
-        <HStack gap={2} vAlign="center">
-          <Text type="label" size="sm">
-            Last menu action
-          </Text>
-          <Badge
-            variant={lastAction === 'Delete project' ? 'error' : 'neutral'}
-            label={lastAction}
-          />
-        </HStack>
-      </Card>
-    </Panel>
+          <span role="status" {...stylex.props(s.said)}>
+            {said}
+          </span>
+        </div>
+        <div {...stylex.props(s.demoItem)}>
+          <DropdownMenu button={{label: 'Columns', icon: <Icon icon={RowsIcon} size="sm" color="inherit" />}} menuWidth={220}>
+            <DropdownMenuGroup title="Show">
+              {['Owner', 'Updated', 'Size', 'Status'].map(column => (
+                <DropdownMenuCheckboxItem key={column} label={column} value={columns.includes(column)} onChange={isOn => flip(column, isOn)} />
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenu>
+          <span role="status" {...stylex.props(s.said)}>
+            {columns.length ? ['Name', ...columns].join(', ') : 'Name only'}
+          </span>
+        </div>
+      </div>
+    </Row>
   );
 }
 
 // ============= PAGE =============
 
-export default function UiElementsGalleryTemplate() {
-  const isCompact = useMediaQuery('(max-width: 640px)');
+function Mark() {
+  return (
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <rect width="34" height="34" rx="9" fill="var(--color-accent)" />
+      <circle cx="15" cy="15" r="6.5" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" />
+      <path d="m20 20 5.5 5.5" stroke="var(--color-on-accent)" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export default function UiElementsGallery() {
+  const [spec, setSpec] = useState<Spec>(plainButton('Publish', 'primary'));
+  const [buttonWord, setButtonWord] = useState('Publish');
+  const [badgeWord, setBadgeWord] = useState<string | null>(null);
+  const [person, setPerson] = useState('Amara Osei');
+  const [tags, setTags] = useState(START_TAGS);
+  const [isEditing, setIsEditing] = useState(false);
+  const isDocked = useMediaQuery('(max-width: 1099px)');
+
+  /** An edit in the loupe. Words also go to the matching pieces on the sheet. */
+  const edit = (next: Spec) => {
+    if (next.kind === 'button' && spec.kind === 'button' && next.label !== spec.label) setButtonWord(next.label);
+    if (next.kind === 'badge' && spec.kind === 'badge' && next.label !== spec.label) setBadgeWord(next.label);
+    if (next.kind === 'avatar' && spec.kind === 'avatar' && next.name !== spec.name && spec.name === person) setPerson(next.name);
+    if (next.kind === 'token' && spec.kind === 'token') setTags(current => current.map(tag => (tag.label === spec.label ? {label: next.label, color: next.color} : tag)));
+    setSpec(next);
+  };
+
+  const jump = (name: SectionName) => document.getElementById(`ue-${name}`)?.scrollIntoView({block: 'start'});
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Heading level={1}>UI elements — 5 panels</Heading>
-                <Badge label="reference sheet" variant="neutral" />
-              </HStack>
-            </StackItem>
-            <Text type="supporting" color="secondary">
-              avatars · badges · buttons · groups · menus
-            </Text>
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent role="main" label="UI elements gallery">
-          <div style={styles.column}>
-            <VStack gap={6}>
-              <AvatarsPanel />
-              <Divider />
-              <BadgesPanel isCompact={isCompact} />
-              <Divider />
-              <ButtonsPanel isCompact={isCompact} />
-              <Divider />
-              <ButtonGroupsPanel isCompact={isCompact} />
-              <Divider />
-              <DropdownsPanel isCompact={isCompact} />
-            </VStack>
-          </div>
-        </LayoutContent>
-      }
-    />
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={4}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.title)}>
+                <Mark />
+                <Heading level={1} xstyle={s.titleText}>
+                  UI elements
+                </Heading>
+              </div>
+              <nav aria-label="Jump to" {...stylex.props(s.jumps)}>
+                {SECTIONS.map(name => (
+                  <button key={name} type="button" onClick={() => jump(name)} {...stylex.props(s.jump)}>
+                    {name}
+                  </button>
+                ))}
+              </nav>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.frame)}>
+              <div {...stylex.props(s.sheet)}>
+                <ButtonRow label={buttonWord} current={spec} onPick={setSpec} />
+                <GroupRow />
+                <AvatarRow person={person} current={spec} onPick={setSpec} />
+                <BadgeRow word={badgeWord} tags={tags} onTags={setTags} current={spec} onPick={setSpec} />
+                <MenuRow />
+              </div>
+              {isDocked ? (
+                <div {...stylex.props(s.dock)}>
+                  <Loupe spec={spec} isDocked />
+                  <div {...stylex.props(s.dockEnd)}>
+                    <strong>{KIND_NAMES[spec.kind]}</strong>
+                    <Button label="Change" icon={<Icon icon={SlidersHorizontalIcon} size="sm" color="inherit" />} onClick={() => setIsEditing(true)} />
+                  </div>
+                  <BottomSheet label={KIND_NAMES[spec.kind]} isOpen={isEditing} onOpenChange={setIsEditing}>
+                    <div {...stylex.props(s.dockSheet)}>
+                      <Loupe spec={spec} isDocked />
+                      <LoupeDetails spec={spec} onSpec={edit} />
+                    </div>
+                  </BottomSheet>
+                </div>
+              ) : (
+                <aside aria-label="Loupe" {...stylex.props(s.side)}>
+                  <Loupe spec={spec} isDocked={false} />
+                  <LoupeDetails spec={spec} onSpec={edit} />
+                </aside>
+              )}
+            </div>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }
