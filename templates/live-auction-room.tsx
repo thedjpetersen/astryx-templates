@@ -3,1686 +3,872 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one live auction lot — 'Harbor Dusk at
- *   Kestrel Bay', Lot 217 of the Kestrel & Gray Evening Sale, estimate
- *   $12,000–18,000, opening bid $9,500 at $250 increments; a 12-entry
- *   scripted bid tape across four fixture paddles with per-bidder colors and
- *   in-room / phone / online channels; an 8-entry watcher-join tape; a
- *   tick-counter auction clock with a 60-tick base countdown, a 10-tick
- *   anti-snipe window that extends the close to bid-tick + 15, and a hard
- *   close at tick 100. No Date.now, no Math.random, no network assets)
- * @output Live auction room on a replayable bid tape: a LayoutHeader with
- *   the sale title, LIVE Badge, and EyeIcon watcher count; a lot hero with a
- *   scheme-locked SVG "painting", catalog details, a hero price that pops
- *   with a tween on every ratchet, and a countdown chip that flips to
- *   urgency red inside 10 ticks and pulses '+15s anti-snipe' on extensions;
- *   a personal-state strip that flips between highest-bidder green and an
- *   outbid red strip with a one-tap rebid; bid controls (ZapIcon quick bid
- *   at the ask, a +/- increment stepper for jump bids, and a BotIcon proxy
- *   card whose max-stepper + arm ToggleButton auto-counters incoming bids as
- *   visible 'Proxy for you' ladder rows until the max is exhausted); a
- *   per-bidder-colored bid-history ladder with opening / proxy / extended
- *   tags; a presence row of paddle avatars plus watchers who join on
- *   scripted ticks; a going-once / going-twice / hammer three-tick finale
- *   ending in a celebratory (confetti-free) SOLD panel that knows whether
- *   you won; and a bottom transport (restart / step / play / step, tick
- *   clock, scrub Slider, 0.5–2x speed). The countdown freezes on pause
- *   because the clock IS the tick counter — auction state is a pure fold of
- *   (bid tape + your recorded bids + proxy setting) up to the tick, so
- *   scrubbing backward un-bids cleanly
- * @position Page template; emitted by `astryx template live-auction-room`
+ * Live Auction Room: a seat in the saleroom, with a paddle.
  *
- * Frame: Layout height="fill". LayoutHeader carries the sale crumb, lot
- * title, LIVE/SOLD Badge, and watcher chip. LayoutContent (padding 0) is a
- * column: a scrolling lot column (hero, price block, state strip, finale
- * strip or SOLD panel, bid controls, and — under 1024px — the inline ladder
- * and presence sections) above a compact sticky bid bar at <=640px.
- * LayoutPanel end 320 hosts the ladder, presence, and catalog details.
- * LayoutFooter is the transport. Choose over live-event-chat when the live
- * surface is a contested price state machine rather than message flow, and
- * over subscription-billing-portal when money moves by competitive bidding,
- * not plan management.
+ * Frame: LayoutHeader (house name, the evening's five lots) | LayoutContent:
+ * the room, then a bidding column. The room is a wall with the lot hung or
+ * stood in front of you, its label beside it, and the backs of everyone's
+ * heads. Whoever holds the highest bid has their paddle in the air.
  *
- * Interaction contract:
- * - Transport: play/pause (Space), step back/forward (J/K or buttons),
- *   restart, scrub Slider, 0.5x/1x/2x speed. Only the tick advances on the
- *   playback interval; every ladder row, price, countdown, presence avatar,
- *   and phase is re-derived from the fixtures at that tick.
- * - Bidding: quick bid (button or B key) records a bid at the current tick;
- *   the stepper composes ask + N increments for jump bids; both feed the
- *   same placeBid commit path. Your rows apply in the fold only while they
- *   still beat the ladder, so rewinding past a bid removes it cleanly.
- * - Proxy: arming records the arm tick; from then on every incoming bid
- *   that beats you is auto-countered at +1 increment up to your max, as
- *   system rows in the ladder. Exhaustion is called out in the proxy card
- *   and the outbid strip.
- * - Anti-snipe: any applied bid landing within 10 ticks of the close pushes
- *   the close to bid-tick + 15 (hard cap tick 100); the countdown chip
- *   pulses and shows an 'Extended' token for 3 ticks after.
- * - Finale: remaining 3/2/1 render going-once / going-twice / hammer strips;
- *   remaining 0 is SOLD. Playback auto-pauses two ticks after the hammer.
+ * The auction runs. Every second the room moves: other bidders answer after a
+ * fixed wait until the price passes what they can pay, a limit you set bids
+ * for you, and when nobody answers the gavel ring drains through going once
+ * and going twice to the hammer. Any bid fills the ring again. Lots still to
+ * come can be looked at, and can be left a limit ahead of time.
  *
  * Responsive contract:
- * - >1024px: header | lot column (scrolls) + ladder/presence panel 320 |
- *   transport footer.
- * - <=1024px: the panel hides; the ladder, presence row, and catalog
- *   details render inline below the bid controls so nothing is lost.
- * - <=640px: the hero stacks (artwork above the catalog block); the desktop
- *   bid controls collapse and a sticky bid bar docks above the transport
- *   with a -/+ quick-bid stepper and Bid button at >=40px targets; the
- *   header drops the sale crumb; the catalog token row is the one
- *   deliberate overflow-x scroller. No hover-only interactions — tooltips
- *   only restate visible text and every action is a button.
- * - Motion (price pop, countdown pulse, finale pulse, join pop, SOLD
- *   scale-in) is JS-gated on prefers-reduced-motion; reduced motion gets
- *   instant state flips with the same colors and tokens.
+ * - >=1080px: room and bidding column side by side, both full height.
+ * - <1080px: the room is a fixed-height stage above the bidding column.
+ * - <=640px: lots shrink to pictures only, and the label goes under the stage.
  *
- * Container policy (bidding-floor archetype): frame-first rows, strips, and
- * panels — the ladder is hand-rolled rows, the state strip and finale strip
- * are tinted divs, catalog details are a List. No Cards.
- *
- * Color policy: token-pure. Every color is a var(--color-*) token, a
- * color-mix() over tokens, or an explicit light-dark() pair — bidder
- * identities, urgency reds, and winning greens are all light-dark() pairs
- * audited in dark mode. The one exception is the lot artwork SVG: a
- * painting's pigments do not follow the UI scheme, so its hex fills are a
- * documented scheme-locked surface (framed by token-derived chrome).
+ * Fixture policy: five drawn lots, authored bidders, waits and limits. The
+ * only clock is a one second tick. No randomness, no network assets.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useReducer, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  BotIcon,
-  CrownIcon,
-  EyeIcon,
-  GavelIcon,
-  MinusIcon,
-  PauseIcon,
-  PlayIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SkipBackIcon,
-  SkipForwardIcon,
-  SparklesIcon,
-  TimerIcon,
-  UsersIcon,
-  ZapIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Slider} from '@astryxdesign/core/Slider';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {MinusIcon, PlusIcon} from 'lucide-react';
 
-// ============= AUCTION CONSTANTS =============
-// The clock is the tick counter: 1 tick = 1 auction second. Pausing the
-// transport freezes the countdown because nothing else advances time.
+// ============= FIXTURES =============
 
-const OPENING_BID = 9500;
-const INCREMENT = 250;
-/** Countdown base: the lot closes at tick 60 unless a bid extends it. */
-const BASE_CLOSE_TICK = 60;
-/** Bids landing within this many ticks of the close trigger anti-snipe. */
-const SNIPE_WINDOW = 10;
-/** An anti-snipe bid pushes the close to bid-tick + this. */
-const EXTEND_TICKS = 15;
-/** Extensions never push the close past this tick. */
-const HARD_CLOSE_TICK = 100;
-const TOTAL_TICKS = 104;
-/** 1x playback cadence (ms per tick) — the interval only advances the tick. */
-const BASE_TICK_MS = 700;
-const WATCHER_BASE = 214;
-/** Each landed bid draws this many extra watchers (derived, deterministic). */
-const WATCHERS_PER_BID = 3;
-/** Jump-bid stepper range: ask + (1..MAX_JUMP_STEPS) increments. */
-const MAX_JUMP_STEPS = 8;
-const PROXY_MIN = 10000;
-const PROXY_MAX_CAP = 20000;
-const PROXY_DEFAULT = 12500;
+type Bidder = 'you' | 'p118' | 'p204' | 'p331' | 'p87';
 
-// ============= EXPLICIT LIGHT-DARK PAIRS =============
-// Urgency reds and winning greens are the spec's headline pairs: saturated
-// on light surfaces, lifted on dark so they read over dark backgrounds.
+const PADDLES: Record<Bidder, number> = {you: 412, p118: 118, p204: 204, p331: 331, p87: 87};
 
-const URGENT_RED = 'light-dark(#B91C1C, #F87171)';
-const WIN_GREEN = 'light-dark(#15803D, #4ADE80)';
-
-// ============= KEYFRAMES =============
-// All animation is presentational and JS-gated on prefers-reduced-motion;
-// the underlying values are always the pure per-tick derivation.
-
-const KEYFRAME_CSS = `
-@keyframes lar-price-pop {
-  from { transform: translateY(10px) scale(0.96); opacity: 0.2; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
-}
-@keyframes lar-extend-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  50% { box-shadow: 0 0 0 6px color-mix(in srgb, ${URGENT_RED} 35%, transparent); }
-}
-@keyframes lar-finale-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
-}
-@keyframes lar-sold-in {
-  from { transform: scale(0.92); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
-}
-@keyframes lar-join-pop {
-  from { transform: scale(0.5); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
-}
-`;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  // Content column: scrolling lot column above the (mobile) sticky bid bar.
-  contentRoot: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // Lot hero: artwork beside the catalog block; wraps to a stack <=640px.
-  heroRow: {
-    display: 'flex',
-    gap: 'var(--spacing-4)',
-    flexWrap: 'wrap',
-  },
-  heroInfo: {flex: 1, minWidth: 240},
-  // Artwork chrome is token-derived; only the painting inside is hex.
-  artworkFrame: {
-    width: 260,
-    maxWidth: '100%',
-    padding: 8,
-    borderRadius: 'var(--radius-element)',
-    border: '1px solid color-mix(in srgb, var(--color-border) 70%, var(--color-text-secondary))',
-    backgroundColor: 'var(--color-background-secondary)',
-    boxShadow: 'var(--shadow-low)',
-    alignSelf: 'flex-start',
-  },
-  artworkSvg: {display: 'block', width: '100%', height: 'auto', borderRadius: 4},
-  // <=640px: the catalog token row is the one deliberate overflow-x lane.
-  catalogTokens: {
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    overflowX: 'auto',
-    whiteSpace: 'nowrap',
-    paddingBottom: 2,
-  },
-  // Price block: hero amount + countdown chip.
-  priceRow: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 'var(--spacing-4)',
-    flexWrap: 'wrap',
-    rowGap: 'var(--spacing-2)',
-  },
-  priceValue: {
-    display: 'inline-block',
-    fontSize: 40,
-    lineHeight: 1.05,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    letterSpacing: '-0.01em',
-  },
-  countdownChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '6px 12px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  countdownUrgent: {
-    border: `1px solid color-mix(in srgb, ${URGENT_RED} 60%, var(--color-border))`,
-    backgroundColor: `color-mix(in srgb, ${URGENT_RED} 12%, var(--color-background-muted))`,
-  },
-  // Personal-state strip: highest-bidder green vs outbid red.
-  stateStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    rowGap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-element)',
-  },
-  stateWinning: {
-    border: `1px solid color-mix(in srgb, ${WIN_GREEN} 45%, var(--color-border))`,
-    backgroundColor: `color-mix(in srgb, ${WIN_GREEN} 12%, var(--color-background-primary))`,
-  },
-  stateOutbid: {
-    border: `1px solid color-mix(in srgb, ${URGENT_RED} 45%, var(--color-border))`,
-    backgroundColor: `color-mix(in srgb, ${URGENT_RED} 10%, var(--color-background-primary))`,
-  },
-  stateIdle: {
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Going once / twice / hammer finale strip.
-  finaleStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-element)',
-    border: `1px solid color-mix(in srgb, ${URGENT_RED} 55%, var(--color-border))`,
-    backgroundColor: `color-mix(in srgb, ${URGENT_RED} 14%, var(--color-background-primary))`,
-  },
-  // Celebratory (confetti-free) SOLD panel.
-  soldPanel: {
-    padding: 'var(--spacing-4)',
-    borderRadius: 'var(--radius-element)',
-    textAlign: 'center',
-  },
-  soldWon: {
-    border: `1.5px solid color-mix(in srgb, ${WIN_GREEN} 55%, var(--color-border))`,
-    backgroundColor: `color-mix(in srgb, ${WIN_GREEN} 14%, var(--color-background-primary))`,
-  },
-  soldLost: {
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Bid controls: quick bid + jump stepper + proxy card.
-  controlsRow: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-    alignItems: 'stretch',
-  },
-  controlCard: {
-    flex: 1,
-    minWidth: 250,
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-element)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-primary)',
-  },
-  stepperRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-  },
-  stepperValue: {
-    minWidth: 92,
-    textAlign: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Ladder rows: hand-rolled, newest on top, leader tinted green.
-  ladderRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: '6px var(--spacing-2)',
-    borderRadius: 'var(--radius-element)',
-  },
-  ladderLeading: {
-    backgroundColor: `color-mix(in srgb, ${WIN_GREEN} 12%, transparent)`,
-  },
-  paddleDot: {width: 10, height: 10, borderRadius: '50%', flexShrink: 0},
-  ladderAmount: {
-    marginLeft: 'auto',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // Presence: avatar row with join pop-ins.
-  presenceRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-    flexWrap: 'wrap',
-  },
-  presenceSeat: {display: 'inline-flex'},
-  presenceRing: {
-    display: 'inline-flex',
-    borderRadius: '50%',
-    padding: 2,
-  },
-  // Sticky mobile bid bar (rendered in-frame above the transport).
-  bidBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    backgroundColor: 'var(--color-background-primary)',
-  },
-  // Panel + transport plumbing.
-  panelScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  transportRow: {flexWrap: 'wrap', rowGap: 8},
-  // paddingInline reserves room for the thumb's overhang at 0/max so it
-  // never overlaps the timecode text or the speed control.
-  scrubItem: {minWidth: 180, paddingInline: 10},
-  clockText: {whiteSpace: 'nowrap'},
-  headerChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  touchTarget: {width: 40, height: 40},
-  touchWide: {height: 40},
-};
-
-// ============= BIDDER FIXTURES =============
-// Identity colors are explicit light-dark() pairs so the ladder stays
-// legible in both schemes; 'you' rides the accent token.
-
-type BidderId = 'p108' | 'p221' | 'p354' | 'p077' | 'you';
-
-interface Bidder {
-  id: BidderId;
-  name: string;
-  paddle: string;
-  channel: 'In room' | 'Phone' | 'Online';
-  color: string;
+interface Lot {
+  no: number;
+  title: string;
+  maker: string;
+  made: string;
+  size: string;
+  story: string;
+  estimate: [number, number];
+  opens: number;
+  /** What each of the others will go to. */
+  limits: Partial<Record<Bidder, number>>;
+  isHung: boolean;
+  art: ReactNode;
 }
 
-const BIDDERS: Record<BidderId, Bidder> = {
-  p108: {
-    id: 'p108',
-    name: 'Mara Okafor',
-    paddle: 'Paddle 108',
-    channel: 'In room',
-    color: 'light-dark(#7C3AED, #C4B5FD)',
-  },
-  p221: {
-    id: 'p221',
-    name: 'Devon Reyes',
-    paddle: 'Paddle 221',
-    channel: 'Phone',
-    color: 'light-dark(#0F766E, #5EEAD4)',
-  },
-  p354: {
-    id: 'p354',
-    name: 'Ines Kovac',
-    paddle: 'Paddle 354',
-    channel: 'Online',
-    color: 'light-dark(#B45309, #FBBF24)',
-  },
-  p077: {
-    id: 'p077',
-    name: 'Felix Aldana',
-    paddle: 'Paddle 077',
-    channel: 'In room',
-    color: 'light-dark(#BE185D, #F9A8D4)',
-  },
-  you: {
-    id: 'you',
-    name: 'You',
-    paddle: 'Paddle 512',
-    channel: 'Online',
-    color: 'var(--color-accent)',
-  },
-};
-
-const RIVAL_IDS: BidderId[] = ['p108', 'p221', 'p354', 'p077'];
-
-// ============= THE BID TAPE =============
-// The scripted spine of the room. With no local input, Paddle 108 wins at
-// $12,250 after three anti-snipe extensions (ticks 53, 61, 70). Your manual
-// and proxy bids interleave deterministically at their recorded ticks.
-
-interface TapeBid {
-  tick: number;
-  bidder: Exclude<BidderId, 'you'>;
-  amount: number;
-}
-
-const BID_TAPE: TapeBid[] = [
-  {tick: 2, bidder: 'p108', amount: 9500},
-  {tick: 6, bidder: 'p221', amount: 9750},
-  {tick: 10, bidder: 'p354', amount: 10000},
-  {tick: 15, bidder: 'p108', amount: 10250},
-  {tick: 21, bidder: 'p221', amount: 10500},
-  {tick: 27, bidder: 'p077', amount: 10750},
-  {tick: 33, bidder: 'p354', amount: 11000},
-  {tick: 40, bidder: 'p108', amount: 11250},
-  {tick: 47, bidder: 'p221', amount: 11500},
-  {tick: 53, bidder: 'p354', amount: 11750},
-  {tick: 61, bidder: 'p077', amount: 12000},
-  {tick: 70, bidder: 'p108', amount: 12250},
-];
-
-/** Watchers who join the room on scripted ticks (presence pop-ins). */
-const JOIN_TAPE: Array<{tick: number; name: string}> = [
-  {tick: 4, name: 'Priya Shah'},
-  {tick: 9, name: 'Danish Rowe'},
-  {tick: 17, name: 'Lena Marsh'},
-  {tick: 29, name: 'Theo Brandt'},
-  {tick: 44, name: 'Ivy Calder'},
-  {tick: 57, name: 'Noor Amari'},
-  {tick: 66, name: 'Gus Pell'},
-  {tick: 74, name: 'Rae Lindqvist'},
-];
-
-const LOT = {
-  sale: 'Kestrel & Gray · Evening Sale',
-  lotNumber: 'Lot 217',
-  title: 'Harbor Dusk at Kestrel Bay',
-  artist: 'Edda Voss (1918–1989)',
-  year: 'Oil on canvas, 1962',
-  size: '61 × 46 cm, signed lower right',
-  provenance: 'Private collection, Oslo; acquired directly from the artist',
-  estimate: 'Estimate $12,000–18,000',
-  premium: "Buyer's premium 12%",
-};
-
-// ============= PURE AUCTION DERIVATION =============
-// Auction state at tick T is a fold of the bid tape, your recorded bids,
-// and the proxy setting, applied in deterministic order. Nothing mutates
-// outside this function, so scrubbing backward un-bids cleanly.
-
-interface LocalBid {
-  id: number;
-  tick: number;
-  amount: number;
-}
-
-interface LadderRow {
-  key: string;
-  tick: number;
-  bidder: BidderId;
-  amount: number;
-  isProxy: boolean;
-  isOpening: boolean;
-  /** This bid landed inside the snipe window and pushed the close out. */
-  extendedTo: number | null;
-}
-
-type Phase = 'open' | 'once' | 'twice' | 'hammer' | 'sold';
-
-interface AuctionState {
-  rows: LadderRow[];
-  leader: BidderId | null;
-  leaderAmount: number;
-  /** Next valid bid: the opening bid, or leader + one increment. */
-  ask: number;
-  closeAt: number;
-  remaining: number;
-  phase: Phase;
-  lastExtendTick: number | null;
-  extensionCount: number;
-  joined: string[];
-  watcherCount: number;
-  proxyExhausted: boolean;
-}
-
-interface MergedBid {
-  tick: number;
-  /** Scripted bids sort before local bids on the same tick. */
-  isLocal: boolean;
-  order: number;
-  bidder: BidderId;
-  amount: number;
-}
-
-function deriveAuction(
-  tick: number,
-  localBids: LocalBid[],
-  proxyArmedAt: number | null,
-  proxyMax: number,
-): AuctionState {
-  const merged: MergedBid[] = [
-    ...BID_TAPE.map((bid, index) => ({
-      tick: bid.tick,
-      isLocal: false,
-      order: index,
-      bidder: bid.bidder as BidderId,
-      amount: bid.amount,
-    })),
-    ...localBids.map(bid => ({
-      tick: bid.tick,
-      isLocal: true,
-      order: bid.id,
-      bidder: 'you' as BidderId,
-      amount: bid.amount,
-    })),
-  ].sort(
-    (a, b) =>
-      a.tick - b.tick ||
-      Number(a.isLocal) - Number(b.isLocal) ||
-      a.order - b.order,
-  );
-
-  const rows: LadderRow[] = [];
-  let leader: BidderId | null = null;
-  let leaderAmount = 0;
-  let closeAt = BASE_CLOSE_TICK;
-  let lastExtendTick: number | null = null;
-  let extensionCount = 0;
-
-  const applyBid = (
-    bidder: BidderId,
-    amount: number,
-    atTick: number,
-    isProxy: boolean,
-    key: string,
-  ) => {
-    let extendedTo: number | null = null;
-    if (closeAt - atTick <= SNIPE_WINDOW) {
-      const pushed = Math.min(atTick + EXTEND_TICKS, HARD_CLOSE_TICK);
-      if (pushed > closeAt) {
-        closeAt = pushed;
-        extendedTo = pushed;
-        lastExtendTick = atTick;
-        extensionCount += 1;
-      }
-    }
-    rows.push({
-      key,
-      tick: atTick,
-      bidder,
-      amount,
-      isProxy,
-      isOpening: rows.length === 0,
-      extendedTo,
-    });
-    leader = bidder;
-    leaderAmount = amount;
-  };
-
-  for (const event of merged) {
-    if (event.tick > tick) {
-      break;
-    }
-    // The hammer has fallen by this event's tick — late bids never apply.
-    if (event.tick >= closeAt) {
-      continue;
-    }
-    // A bid only applies while it still beats the ladder; a local bid never
-    // outbids yourself (can happen after a rewind re-orders the ladder).
-    if (event.amount <= leaderAmount) {
-      continue;
-    }
-    if (event.isLocal && leader === 'you') {
-      continue;
-    }
-    applyBid(
-      event.bidder,
-      event.amount,
-      event.tick,
-      false,
-      `${event.isLocal ? 'local' : 'tape'}-${event.order}`,
-    );
-    // Proxy auto-counter: a visible system row at the same tick, +1
-    // increment over the incoming bid, capped by your max.
-    if (
-      !event.isLocal &&
-      proxyArmedAt != null &&
-      event.tick >= proxyArmedAt &&
-      event.tick < closeAt
-    ) {
-      const counter = event.amount + INCREMENT;
-      if (counter <= proxyMax) {
-        applyBid('you', counter, event.tick, true, `proxy-${event.order}`);
-      }
-    }
-  }
-
-  const remaining = Math.max(0, closeAt - tick);
-  const phase: Phase =
-    remaining === 0
-      ? 'sold'
-      : remaining === 1
-        ? 'hammer'
-        : remaining === 2
-          ? 'twice'
-          : remaining === 3
-            ? 'once'
-            : 'open';
-
-  const joined = JOIN_TAPE.filter(join => join.tick <= tick).map(
-    join => join.name,
-  );
-
-  return {
-    rows,
-    leader,
-    leaderAmount,
-    ask: leaderAmount === 0 ? OPENING_BID : leaderAmount + INCREMENT,
-    closeAt,
-    remaining,
-    phase,
-    lastExtendTick,
-    extensionCount,
-    joined,
-    watcherCount: WATCHER_BASE + joined.length + rows.length * WATCHERS_PER_BID,
-    proxyExhausted:
-      proxyArmedAt != null &&
-      leader != null &&
-      leader !== 'you' &&
-      leaderAmount + INCREMENT > proxyMax,
-  };
-}
-
-// ============= HELPERS =============
-
-function formatMoney(amount: number): string {
-  return `$${amount.toLocaleString('en-US')}`;
-}
-
-/** Ticks render as an auction clock, m:ss. */
-function formatClock(ticks: number): string {
-  const minutes = Math.floor(ticks / 60);
-  const seconds = ticks % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-// ============= LOT ARTWORK =============
-
-/**
- * The lot itself: a small dusk-harbor "painting" as inline SVG. This is the
- * file's one documented scheme-locked surface — pigments on canvas do not
- * respond to the UI color scheme, so these hex fills intentionally render
- * identically in light and dark mode. All surrounding chrome is tokens.
- */
-function LotArtwork() {
-  return (
-    <div style={styles.artworkFrame}>
-      <svg
-        viewBox="0 0 244 176"
-        style={styles.artworkSvg}
-        role="img"
-        aria-label="Harbor Dusk at Kestrel Bay — oil painting of sailboats at dusk">
-        <defs>
-          <linearGradient id="lar-sky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2E2A4F" />
-            <stop offset="45%" stopColor="#8A4B6B" />
-            <stop offset="75%" stopColor="#D98A56" />
-            <stop offset="100%" stopColor="#EFC177" />
-          </linearGradient>
-          <linearGradient id="lar-sea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#C98A63" />
-            <stop offset="40%" stopColor="#6E5B7B" />
-            <stop offset="100%" stopColor="#33304F" />
-          </linearGradient>
-        </defs>
-        <rect width="244" height="104" fill="url(#lar-sky)" />
-        <circle cx="176" cy="86" r="16" fill="#F6DA9C" />
-        <rect y="104" width="244" height="72" fill="url(#lar-sea)" />
-        <path d="M168 104 h16 l-2 40 h-12 Z" fill="#E8B87F" opacity="0.5" />
-        {/* Sailboats */}
-        <path d="M58 104 l14 -30 l3 30 Z" fill="#3B3358" />
-        <path d="M78 104 l-2 -22 l10 22 Z" fill="#4A3B52" />
-        <rect x="52" y="103" width="34" height="5" rx="2" fill="#2B2542" />
-        <path d="M126 104 l10 -20 l2 20 Z" fill="#43385C" />
-        <rect x="122" y="103" width="22" height="4" rx="2" fill="#2B2542" />
-        {/* Breakwater and gulls */}
-        <path d="M0 120 q40 -8 84 -4 l0 8 q-44 -3 -84 4 Z" fill="#2C2846" />
-        <path d="M196 60 q4 -4 8 0 M208 66 q4 -4 8 0" stroke="#2E2A4F" strokeWidth="1.6" fill="none" />
+const LOTS: Lot[] = [
+  {
+    no: 215,
+    title: 'Jar with swallows',
+    maker: 'Unknown potter, Delft',
+    made: 'About 1690',
+    size: 'Glazed earthenware, 41 cm',
+    story: 'The potter painted seven swallows. Six face left. Nobody has ever explained the seventh.',
+    estimate: [3000, 5000],
+    opens: 2400,
+    limits: {},
+    isHung: false,
+    art: (
+      <svg viewBox="0 0 300 380" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden>
+        <path d="M112 34h76v26c0 16 6 24 24 36 38 26 60 62 60 112 0 66-32 122-66 150H94c-34-28-66-84-66-150 0-50 22-86 60-112 18-12 24-20 24-36Z" fill="#F4F6F5" />
+        <path d="M188 34v26c0 16 6 24 24 36 38 26 60 62 60 112 0 66-32 122-66 150h-32c34-34 56-88 56-148 0-46-14-80-40-108-14-15-18-24-18-44V34Z" fill="#CBD8E2" />
+        <path d="M106 26h88v14h-88z" fill="#24509B" />
+        <path d="M88 96c40 12 84 12 124 0l8 7c-44 16-96 16-140 0ZM40 254c70 22 150 22 220 0l-5 14c-68 20-142 20-210 0ZM92 354h116l-4 10H96Z" fill="#24509B" />
+        <g fill="none" stroke="#24509B" strokeWidth="5" strokeLinecap="round">
+          <path d="M78 214c24-10 34-34 30-60M108 154c10 14 26 20 42 18M94 190c-14-2-24-12-26-26M228 214c-26-8-40-30-36-56M206 188c14 0 24-8 28-20" />
+        </g>
+        <g fill="#24509B">
+          <path d="M120 206c22-20 40-22 58-14 10-10 24-12 36-8-10 4-16 10-20 18-4 14-18 22-34 20l-18 16 2-20c-8-2-16-6-24-12Z" />
+          <path d="M88 142c12-12 24-14 36-8 6-6 14-8 22-4-6 2-10 6-12 12-4 8-12 12-22 10l-10 8 2-10c-6-2-12-4-16-8Z" />
+          <circle cx="68" cy="222" r="9" />
+          <circle cx="236" cy="222" r="9" />
+          <circle cx="62" cy="158" r="8" />
+          <circle cx="240" cy="162" r="8" />
+          <path d="M58 290c14 14 28 14 42 0 14 14 28 14 42 0 14 14 28 14 42 0 14 14 28 14 42 0l-4 14c-14 10-26 10-38 0-14 10-28 10-42 0-14 10-28 10-42 0-12 10-24 10-38 0Z" />
+        </g>
+        <path d="M58 180c4-26 16-46 36-62" fill="none" stroke="#FFFFFF" strokeWidth="9" strokeLinecap="round" />
       </svg>
-    </div>
-  );
+    ),
+  },
+  {
+    no: 216,
+    title: 'Lounge chair no. 4',
+    maker: 'Ingrid Hallström',
+    made: '1956',
+    size: 'Bent ash and wool, 78 cm',
+    story: 'Made for a ferry waiting room in Visby. Four were built. This is the one that didn’t get wet.',
+    estimate: [6000, 9000],
+    opens: 5000,
+    limits: {},
+    isHung: false,
+    art: (
+      <svg viewBox="0 0 380 340" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden>
+        <path d="M70 326 118 206M300 326l-28-108" stroke="#7A431C" strokeWidth="13" strokeLinecap="round" />
+        <path d="M112 330 150 214M340 330l-46-116" stroke="#C07A3A" strokeWidth="15" strokeLinecap="round" />
+        <path d="M46 22c30-12 54 0 64 30l42 130c4 12 12 18 24 18h148c20 0 34 12 34 30 0 16-12 26-30 26H140c-26 0-42-12-50-36L36 60c-6-18-4-32 10-38Z" fill="#C4472B" />
+        <path d="M62 40c14-4 24 4 30 20l42 134c6 18 18 28 38 28h148" fill="none" stroke="#E57452" strokeWidth="11" strokeLinecap="round" />
+        <path d="M130 232h206" stroke="#9B3119" strokeWidth="9" strokeLinecap="round" />
+        <path d="M108 148c40-24 110-26 168-12 26 6 38 22 36 40l-2 34" fill="none" stroke="#C07A3A" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    no: 217,
+    title: 'Harbour, last light',
+    maker: 'Marguerite Oyelaran',
+    made: '1931',
+    size: 'Oil on canvas, 92 by 122 cm',
+    story: 'Painted in one evening from the harbour wall. The sand in the lower left corner is real.',
+    estimate: [12000, 18000],
+    opens: 9500,
+    limits: {p118: 16500, p204: 19000, p331: 13500, p87: 17500},
+    isHung: true,
+    art: (
+      <svg viewBox="0 0 480 360" width="100%" height="100%" preserveAspectRatio="none" aria-hidden>
+        <path d="M0 0h480v360H0z" fill="#F2A65A" />
+        <path d="M0 0h480v58c-80 26-150-8-240 12S80 88 0 66Z" fill="#6C4A7E" />
+        <path d="M0 62c90 26 160-10 240-8s160 22 240-2v44c-70 18-140-6-230 4S80 122 0 104Z" fill="#B65C7A" />
+        <path d="M0 102c80 20 160-6 250-10s160 12 230 0v36c-80 10-150-2-230 4S80 150 0 140Z" fill="#E57A5B" />
+        <circle cx="318" cy="150" r="34" fill="#FFE9A8" />
+        <path d="M0 176c40-30 84-40 130-26 30 10 46 24 74 32H0Z" fill="#3E3560" />
+        <path d="M360 184c30-28 74-40 120-38v40Z" fill="#54407A" />
+        <path d="M0 180h480v180H0z" fill="#27557A" />
+        <path d="M0 182c120 8 240-6 480 4v22c-140 8-300-10-480 4Z" fill="#7E6A92" />
+        <g strokeLinecap="round" fill="none">
+          <path d="M284 196h70M296 210h48M276 226h84M300 242h40M288 260h64M306 278h26M292 298h52" stroke="#FFD98A" strokeWidth="7" />
+          <path d="M20 224h70M130 216h80M40 250h50M180 250h70M380 222h72M400 254h54M20 286h90M150 296h80M370 290h90M60 326h110M230 334h100M384 330h70" stroke="#3F7FA6" strokeWidth="7" />
+          <path d="M60 238h50M200 230h40M110 272h60M392 238h40M240 312h40M20 310h40M420 310h44" stroke="#1B3F63" strokeWidth="7" />
+        </g>
+        <path d="M112 90 114 252 52 238c10-60 30-110 60-148Z" fill="#FFF1D6" />
+        <path d="M122 76c34 46 54 104 58 164l-60 12Z" fill="#E9563A" />
+        <path d="M34 252h170c-10 24-28 36-52 36H84c-26 0-42-12-50-36Z" fill="#2A1E33" />
+        <path d="M46 262h144" stroke="#F2A65A" strokeWidth="5" />
+        <path d="M400 132v64h-28c4-26 12-46 28-64Z" fill="#FFF1D6" />
+        <path d="M406 126c18 22 26 46 28 70h-28Z" fill="#FFD98A" />
+        <path d="M362 200h82c-6 12-14 16-26 16h-32c-12 0-20-6-24-16Z" fill="#2A1E33" />
+        <path d="M0 340c60-16 100-10 150 4s110 10 160 16H0Z" fill="#1B2B45" />
+        <path d="M22 344v-44M54 344v-34M92 350v-40" stroke="#1B2B45" strokeWidth="9" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    no: 218,
+    title: 'Singing bird, clockwork',
+    maker: 'Bontemps workshop, Paris',
+    made: 'About 1880',
+    size: 'Brass, enamel and feather, 34 cm',
+    story: 'Wind it nine turns and it sings for forty seconds. The last owner used it as an alarm clock.',
+    estimate: [8000, 12000],
+    opens: 6500,
+    limits: {p118: 9000, p204: 11500, p331: 12500, p87: 8000},
+    isHung: false,
+    art: (
+      <svg viewBox="0 0 300 380" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden>
+        <path d="M150 30v18" stroke="#A87A22" strokeWidth="8" />
+        <circle cx="150" cy="24" r="14" fill="none" stroke="#D9A63A" strokeWidth="8" />
+        <g fill="none" stroke="#D9A63A" strokeWidth="6">
+          <path d="M42 286V160C42 92 92 46 150 46s108 46 108 114v126" />
+          <path d="M80 286V160c0-60 28-112 70-112s70 52 70 112v126M118 286V160c0-62 12-110 32-110s32 48 32 110v126M42 168h216" strokeWidth="4" stroke="#C08F2C" />
+        </g>
+        <path d="M96 234h108" stroke="#8A5A2B" strokeWidth="9" strokeLinecap="round" />
+        <path d="M88 212c-22 4-40 14-52 30 24 2 46-4 66-16Z" fill="#0F7E78" />
+        <path d="M92 206c4-36 34-58 62-54 4-18 20-28 36-24 16 4 24 18 20 34-4 40-34 66-68 66-22 0-40-8-50-22Z" fill="#18A39B" />
+        <path d="M112 206c18 8 44-2 52-30-26-8-50 6-52 30Z" fill="#F2B632" />
+        <path d="M150 222c24-4 46-26 50-54-20 6-40 26-50 54Z" fill="#E9563A" />
+        <circle cx="190" cy="150" r="5.500" fill="#1B1B1B" />
+        <path d="M208 146l24 8-24 8Z" fill="#D9A63A" />
+        <path d="M140 226v10M156 225v10" stroke="#8A5A2B" strokeWidth="5" strokeLinecap="round" />
+        <path d="M28 286h244v18H28z" fill="#D9A63A" />
+        <path d="M40 304h220l12 54H28Z" fill="#2B3F87" />
+        <path d="M58 330c20-16 40 16 60 0s40 16 60 0 40 16 64 0" fill="none" stroke="#F2C860" strokeWidth="5" strokeLinecap="round" />
+        <path d="M18 356h264v16H18z" fill="#C08F2C" />
+        <path d="M270 326h18m0-14v28" stroke="#D9A63A" strokeWidth="8" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    no: 219,
+    title: 'Five rooms',
+    maker: 'Teodor Vance',
+    made: '1964',
+    size: 'Acrylic on linen, 150 by 120 cm',
+    story: 'Vance said it was a plan of the flat he grew up in. The black room is the one he shared.',
+    estimate: [20000, 30000],
+    opens: 16000,
+    limits: {p118: 24000, p204: 22000, p331: 19000, p87: 29000},
+    isHung: true,
+    art: (
+      <svg viewBox="0 0 400 320" width="100%" height="100%" preserveAspectRatio="none" aria-hidden>
+        <path d="M0 0h400v320H0z" fill="#EFE3CC" />
+        <path d="M18 20h150v176H18z" fill="#D8412F" />
+        <path d="M182 20h84v96h-84z" fill="#F0B429" />
+        <path d="M280 18h102v178H280z" fill="#23407E" />
+        <path d="M182 130h84v66h-84z" fill="#1D1D1F" />
+        <path d="M18 210h364v92H18z" fill="#E8A5A0" />
+        <circle cx="93" cy="108" r="46" fill="#EFE3CC" />
+        <path d="M280 196V96a51 51 0 0 1 102 0v100Z" fill="#6FA8C9" />
+        <path d="M60 302v-46h46v46ZM170 302v-60h60v60Z" fill="#D8412F" />
+        <circle cx="318" cy="256" r="28" fill="#F0B429" />
+      </svg>
+    ),
+  },
+];
+
+/** Seconds the ring takes to drain, and how long the room thinks before each answer. */
+const RING = 12;
+const WAITS = [3, 5, 8, 4, 2, 9, 5, 3, 7, 10, 4, 6];
+/** The house adds this to the hammer price. */
+const FEE = 0.26;
+
+const raiseFrom = (price: number) => (price < 5000 ? 200 : price < 20000 ? 500 : 1000);
+const money = (amount: number) => `$${Math.round(amount).toLocaleString('en-US')}`;
+
+// ============= SALE =============
+
+interface Bid {
+  who: Bidder;
+  amount: number;
+  isAuto?: boolean;
 }
 
-// ============= COUNTDOWN CHIP =============
-
-function CountdownChip({
-  remaining,
-  isUrgent,
-  justExtended,
-  isSold,
-  isReducedMotion,
-}: {
-  remaining: number;
-  isUrgent: boolean;
-  justExtended: boolean;
+interface Sale {
+  at: number;
+  bids: Bid[];
+  left: number;
   isSold: boolean;
-  isReducedMotion: boolean;
-}) {
-  return (
-    <span
-      style={{
-        ...styles.countdownChip,
-        ...(isUrgent && !isSold ? styles.countdownUrgent : undefined),
-        animation:
-          justExtended && !isReducedMotion
-            ? 'lar-extend-pulse 900ms ease-in-out 2'
-            : undefined,
-      }}>
-      <Icon
-        icon={isSold ? GavelIcon : TimerIcon}
-        size="sm"
-        color={isUrgent && !isSold ? 'error' : 'secondary'}
-      />
-      {isSold ? (
-        <Text type="supporting" weight="semibold">
-          Hammer down
-        </Text>
-      ) : (
-        <Text
-          type="supporting"
-          weight="semibold"
-          hasTabularNumbers
-          style={isUrgent ? {color: URGENT_RED} : undefined}>
-          {formatClock(remaining)}
-        </Text>
-      )}
-      {justExtended && !isSold && (
-        <Token label={`+${EXTEND_TICKS}s anti-snipe`} size="sm" color="orange" />
-      )}
-    </span>
-  );
+  /** What you will let the house bid for you, per lot. */
+  limits: Record<number, number>;
+  results: Record<number, Bid>;
 }
 
-// ============= BID LADDER =============
+const FIRST: Sale = {
+  at: 2,
+  bids: [
+    {who: 'p331', amount: 9500},
+    {who: 'p118', amount: 10000},
+    {who: 'p87', amount: 10500},
+    {who: 'you', amount: 11000},
+    {who: 'p331', amount: 11500},
+    {who: 'you', amount: 12000},
+    {who: 'p204', amount: 12500},
+  ],
+  left: 9,
+  isSold: false,
+  limits: {},
+  results: {215: {who: 'p87', amount: 4200}, 216: {who: 'you', amount: 7500}},
+};
 
-function BidLadder({rows, leader}: {rows: LadderRow[]; leader: BidderId | null}) {
-  if (rows.length === 0) {
-    return (
-      <Text type="supporting" color="secondary">
-        No bids yet — the room opens at {formatMoney(OPENING_BID)}.
-      </Text>
-    );
+type Action = {type: 'tick'} | {type: 'bid'; amount: number} | {type: 'limit'; no: number; amount: number} | {type: 'next'};
+
+const topOf = (sale: Sale): Bid | undefined => sale.bids[sale.bids.length - 1];
+
+function askOf(sale: Sale): number {
+  const top = topOf(sale);
+  return top ? top.amount + raiseFrom(top.amount) : LOTS[sale.at].opens;
+}
+
+const withBid = (sale: Sale, bid: Bid): Sale => ({...sale, bids: [...sale.bids, bid], left: RING});
+
+function run(sale: Sale, action: Action): Sale {
+  const lot = LOTS[sale.at];
+  const top = topOf(sale);
+  const ask = askOf(sale);
+  switch (action.type) {
+    case 'limit':
+      return {...sale, limits: {...sale.limits, [action.no]: action.amount}};
+    case 'next':
+      return sale.at + 1 < LOTS.length ? {...sale, at: sale.at + 1, bids: [], left: RING, isSold: false} : FIRST;
+    case 'bid':
+      return sale.isSold || action.amount < ask || top?.who === 'you' ? sale : withBid(sale, {who: 'you', amount: action.amount});
+    default: {
+      if (sale.isSold) return sale;
+      if (top?.who !== 'you' && (sale.limits[lot.no] ?? 0) >= ask) return withBid(sale, {who: 'you', amount: ask, isAuto: true});
+      const keen = (Object.keys(lot.limits) as Bidder[]).filter(who => who !== top?.who && (lot.limits[who] ?? 0) >= ask);
+      const waited = RING - sale.left;
+      if (keen.length && waited >= WAITS[sale.bids.length % WAITS.length]) return withBid(sale, {who: keen[(sale.bids.length * 2 + 1) % keen.length], amount: ask});
+      if (sale.left > 1) return {...sale, left: sale.left - 1};
+      return {...sale, left: 0, isSold: true, results: top ? {...sale.results, [lot.no]: top} : sale.results};
+    }
   }
-  const newestFirst = [...rows].reverse();
-  return (
-    <VStack gap={0}>
-      {newestFirst.map((row, index) => {
-        const bidder = BIDDERS[row.bidder];
-        const isLeadingRow = index === 0 && leader === row.bidder;
-        return (
-          <div
-            key={row.key}
-            style={{
-              ...styles.ladderRow,
-              ...(isLeadingRow ? styles.ladderLeading : undefined),
-            }}>
-            <span
-              style={{...styles.paddleDot, backgroundColor: bidder.color}}
-              aria-hidden
-            />
-            <VStack gap={0}>
-              <HStack gap={1} vAlign="center">
-                <Text type="supporting" weight="semibold" style={{color: bidder.color}}>
-                  {bidder.paddle}
-                </Text>
-                {row.bidder === 'you' && !row.isProxy && (
-                  <Token label="You" size="sm" color="blue" />
-                )}
-                {row.isProxy && (
-                  <Tooltip content="Placed automatically by your proxy max">
-                    <span style={{display: 'inline-flex'}}>
-                      <Token label="Proxy for you" size="sm" color="purple" />
-                    </span>
-                  </Tooltip>
-                )}
-                {row.isOpening && <Token label="Opening" size="sm" color="gray" />}
-                {row.extendedTo != null && (
-                  <Token label={`+${EXTEND_TICKS}s`} size="sm" color="orange" />
-                )}
-                {isLeadingRow && (
-                  <Icon icon={CrownIcon} size="xsm" color="warning" />
-                )}
-              </HStack>
-              <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                {row.isProxy ? 'Auto-counter' : bidder.channel} · {formatClock(row.tick)}
-              </Text>
-            </VStack>
-            <div style={styles.ladderAmount}>
-              <Text
-                type="supporting"
-                weight="semibold"
-                hasTabularNumbers
-                style={isLeadingRow ? {color: WIN_GREEN} : undefined}>
-                {formatMoney(row.amount)}
-              </Text>
-            </div>
-          </div>
-        );
-      })}
-    </VStack>
-  );
 }
 
-// ============= PRESENCE =============
+// ============= ROOM =============
 
-function PresenceSection({
-  joined,
-  watcherCount,
-  isReducedMotion,
-}: {
-  joined: string[];
-  watcherCount: number;
-  isReducedMotion: boolean;
-}) {
-  return (
-    <VStack gap={2}>
-      <HStack gap={1} vAlign="center">
-        <Icon icon={UsersIcon} size="sm" color="secondary" />
-        <Heading level={6} accessibilityLevel={2}>
-          In the room
-        </Heading>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-          {watcherCount.toLocaleString('en-US')} watching
-        </Text>
-      </HStack>
-      <div style={styles.presenceRow}>
-        {RIVAL_IDS.map(id => {
-          const bidder = BIDDERS[id];
-          return (
-            <Tooltip key={id} content={`${bidder.paddle} · ${bidder.channel}`}>
-              <span
-                style={{
-                  ...styles.presenceRing,
-                  border: `2px solid ${bidder.color}`,
-                }}>
-                <Avatar name={bidder.name} size="sm" />
-              </span>
-            </Tooltip>
-          );
-        })}
-        <Tooltip content={`${BIDDERS.you.paddle} · that is you`}>
-          <span
-            style={{
-              ...styles.presenceRing,
-              border: '2px solid var(--color-accent)',
-            }}>
-            <Avatar name="You" size="sm" />
-          </span>
-        </Tooltip>
-        {joined.map(name => (
-          <Tooltip key={name} content={`${name} joined`}>
-            <span
-              style={{
-                ...styles.presenceSeat,
-                animation: isReducedMotion
-                  ? undefined
-                  : 'lar-join-pop 260ms ease-out',
-              }}>
-              <Avatar name={name} size="sm" />
-            </span>
-          </Tooltip>
-        ))}
-      </div>
-    </VStack>
-  );
+interface Seat {
+  who?: Bidder;
+  x: number;
+  hair: string;
+  coat: string;
+  cut: 'short' | 'bob' | 'bun' | 'curls' | 'bald';
 }
 
-// ============= CATALOG DETAILS =============
+const FRONT: Seat[] = [
+  {who: 'p118', x: 100, hair: '#8A4B2A', coat: '#2F4A6B', cut: 'bob'},
+  {who: 'p331', x: 288, hair: '#C9C3BA', coat: '#6B2F3A', cut: 'short'},
+  {who: 'you', x: 476, hair: '#2B2320', coat: '#0F5A45', cut: 'curls'},
+  {who: 'p204', x: 664, hair: '#D7A95B', coat: '#3B3344', cut: 'bun'},
+];
+const BACK: Seat[] = [
+  {x: 30, hair: '#40332C', coat: '#4C5A55', cut: 'short'},
+  {x: 194, hair: '#B98A4E', coat: '#54445A', cut: 'bun'},
+  {x: 382, hair: '#E0C9A6', coat: '#4A4F66', cut: 'bald'},
+  {x: 570, hair: '#5A3A28', coat: '#5C4A3E', cut: 'bob'},
+  {x: 756, hair: '#2F2A31', coat: '#46586A', cut: 'short'},
+  {x: 944, hair: '#A9683A', coat: '#5A4B52', cut: 'bob'},
+];
 
-function CatalogDetails() {
+/** Someone seen from behind, 160 wide, standing on y 260. */
+function Sitter({hair, coat, cut}: Seat) {
   return (
-    <VStack gap={2}>
-      <Heading level={6} accessibilityLevel={2}>
-        Catalog notes
-      </Heading>
-      <List density="compact" hasDividers={false}>
-        <ListItem label={LOT.artist} description="Artist" />
-        <ListItem label={LOT.year} description="Medium" />
-        <ListItem label={LOT.size} description="Dimensions" />
-        <ListItem label={LOT.provenance} description="Provenance" />
-        <ListItem label={LOT.premium} description="Terms" />
-      </List>
-    </VStack>
-  );
-}
-
-// ============= TRANSPORT =============
-
-function TransportBar({
-  tick,
-  isPlaying,
-  speed,
-  isCompact,
-  onScrub,
-  onStep,
-  onRestart,
-  onPlayToggle,
-  onSpeedChange,
-}: {
-  tick: number;
-  isPlaying: boolean;
-  speed: number;
-  isCompact: boolean;
-  onScrub: (tick: number) => void;
-  onStep: (delta: number) => void;
-  onRestart: () => void;
-  onPlayToggle: () => void;
-  onSpeedChange: (speed: number) => void;
-}) {
-  const atStart = tick <= 0;
-  const atEnd = tick >= TOTAL_TICKS;
-  const tapTarget = isCompact ? styles.touchTarget : undefined;
-
-  return (
-    <HStack gap={2} vAlign="center" style={styles.transportRow}>
-      <IconButton
-        label="Restart the bid tape"
-        tooltip="Restart"
-        icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atStart}
-        onClick={onRestart}
-      />
-      <IconButton
-        label="Step back one tick"
-        tooltip="Step back (J)"
-        icon={<Icon icon={SkipBackIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atStart}
-        onClick={() => onStep(-1)}
-      />
-      <IconButton
-        label={isPlaying ? 'Pause the auction clock' : 'Play the auction clock'}
-        tooltip={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-        icon={
-          <Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" color="inherit" />
-        }
-        variant="primary"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atEnd && !isPlaying}
-        onClick={onPlayToggle}
-      />
-      <IconButton
-        label="Step forward one tick"
-        tooltip="Step forward (K)"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atEnd}
-        onClick={() => onStep(1)}
-      />
-      <Text
-        type="supporting"
-        color="secondary"
-        hasTabularNumbers
-        style={styles.clockText}>
-        {formatClock(tick)} / {formatClock(TOTAL_TICKS)}
-      </Text>
-      <StackItem size="fill" style={styles.scrubItem}>
-        <Slider
-          label="Scrub the auction clock"
-          isLabelHidden
-          min={0}
-          max={TOTAL_TICKS}
-          step={1}
-          value={tick}
-          onChange={onScrub}
-          valueDisplay="none"
-        />
-      </StackItem>
-      <SegmentedControl
-        label="Playback speed"
-        value={String(speed)}
-        onChange={value => onSpeedChange(Number(value))}>
-        <SegmentedControlItem value="0.5" label="0.5x" />
-        <SegmentedControlItem value="1" label="1x" />
-        <SegmentedControlItem value="2" label="2x" />
-      </SegmentedControl>
-      {!isCompact && (
-        <HStack gap={1} vAlign="center">
-          <Kbd keys="space" />
-          <Kbd keys="j" />
-          <Kbd keys="k" />
-          <Kbd keys="b" />
-        </HStack>
+    <>
+      <path d="M-82 264c0-54 22-82 60-90h44c38 8 60 36 60 90Z" fill={coat} />
+      <path d="M-15 150h30v34c-8 8-22 8-30 0Z" fill="#C98F6B" />
+      {cut === 'bald' ? (
+        <>
+          <ellipse cx="0" cy="120" rx="37" ry="43" fill="#DDA982" />
+          <path d="M-37 120c0 28 14 44 37 44s37-16 37-44c-8 18-20 24-37 24s-29-6-37-24Z" fill={hair} />
+        </>
+      ) : (
+        <>
+          <ellipse cx="-38" cy="128" rx="7" ry="11" fill="#C98F6B" />
+          <ellipse cx="38" cy="128" rx="7" ry="11" fill="#C98F6B" />
+          {cut === 'short' && <path d="M-38 124c0-32 14-48 38-48s38 16 38 48c-2 26-12 40-22 44h-32c-10-4-20-18-22-44Z" fill={hair} />}
+          {cut === 'bob' && <path d="M-46 176c-6-60 2-102 46-102s52 42 46 102c-28 12-64 12-92 0Z" fill={hair} />}
+          {cut === 'bun' && (
+            <>
+              <circle cx="0" cy="66" r="21" fill={hair} />
+              <path d="M-39 126c0-32 14-46 39-46s39 14 39 46c-2 26-16 40-39 40s-37-14-39-40Z" fill={hair} />
+            </>
+          )}
+          {cut === 'curls' && (
+            <g fill={hair}>
+              <circle cx="0" cy="118" r="42" />
+              <circle cx="-34" cy="104" r="18" />
+              <circle cx="34" cy="104" r="18" />
+              <circle cx="-20" cy="80" r="18" />
+              <circle cx="20" cy="80" r="18" />
+              <circle cx="-34" cy="136" r="17" />
+              <circle cx="34" cy="136" r="17" />
+              <circle cx="0" cy="152" r="20" />
+            </g>
+          )}
+        </>
       )}
-    </HStack>
+    </>
+  );
+}
+
+function Paddle({who, coat, isUp}: {who: Bidder; coat: string; isUp: boolean}) {
+  return (
+    <g {...stylex.props(s.arm, isUp && s.armUp)}>
+      <path d="M62 262c2-52 6-86 10-120" stroke={coat} strokeWidth="30" strokeLinecap="round" fill="none" />
+      <path d="M70 128 76 74" stroke="#B8894A" strokeWidth="9" strokeLinecap="round" />
+      <circle cx="71" cy="124" r="14" fill={who === 'p87' ? '#A56C4C' : '#DDA982'} />
+      <rect x="38" y="4" width="78" height="76" rx="14" fill={who === 'you' ? 'var(--you)' : '#FFFFFF'} transform="rotate(6 77 42)" />
+      <text x="77" y="53" textAnchor="middle" transform="rotate(6 77 42)" {...stylex.props(s.paddleNo, who === 'you' && s.paddleYou)}>
+        {PADDLES[who]}
+      </text>
+    </g>
+  );
+}
+
+function Room({leader}: {leader?: Bidder}) {
+  return (
+    <svg viewBox="0 0 960 262" preserveAspectRatio="xMidYMax slice" {...stylex.props(s.crowd)} aria-hidden>
+      {BACK.map(seat => (
+        <g key={seat.x} transform={`translate(${seat.x} 40) scale(0.86)`} opacity="0.92">
+          <Sitter {...seat} />
+        </g>
+      ))}
+      <g transform="translate(842 0)">
+        <Paddle who="p87" coat="#23262E" isUp={leader === 'p87'} />
+        <path d="M-74 264c0-56 20-84 56-92h36c36 8 56 36 56 92Z" fill="#23262E" />
+        <path d="M-14 172 0 214l14-42Z" fill="#FFFFFF" />
+        <path d="M-13 146h26v30L0 188l-13-12Z" fill="#8C5A3E" />
+        <ellipse cx="0" cy="122" rx="31" ry="38" fill="#A56C4C" />
+        <path d="M-34 122c-4-34 10-50 34-50s38 14 34 48c-6-16-14-22-20-26-14 10-32 10-42 8-4 6-6 12-6 20Z" fill="#1C1720" />
+        <circle cx="-11" cy="124" r="3.500" fill="#1C1720" />
+        <circle cx="13" cy="124" r="3.500" fill="#1C1720" />
+        <path d="M-7 143c5 4 11 4 16 0" stroke="#5C3222" strokeWidth="3.500" fill="none" strokeLinecap="round" />
+        <path d="M-48 262c-14-46-12-88 6-114" stroke="#23262E" strokeWidth="27" strokeLinecap="round" fill="none" />
+        <rect x="-50" y="104" width="17" height="48" rx="8" fill="#F2F0EA" transform="rotate(8 -42 128)" />
+        <circle cx="-42" cy="142" r="12" fill="#A56C4C" />
+      </g>
+      {FRONT.map(seat => (
+        <g key={seat.x} transform={`translate(${seat.x} 0)`}>
+          {seat.who && <Paddle who={seat.who} coat={seat.coat} isUp={leader === seat.who} />}
+          <Sitter {...seat} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// ============= GAVEL =============
+
+function Gavel({left, isSold}: {left: number; isSold: boolean}) {
+  const share = left / RING;
+  const isClose = left <= 6;
+  return (
+    <svg viewBox="0 0 104 104" {...stylex.props(s.gavel)} aria-hidden>
+      <circle cx="52" cy="52" r="46" {...stylex.props(s.ringTrack)} />
+      <circle cx="52" cy="52" r="46" pathLength={1} strokeDashoffset={1 - share} transform="rotate(-90 52 52)" {...stylex.props(s.ring, isClose && s.ringClose, isSold && s.ringEmpty)} />
+      <path d="M30 76h40" {...stylex.props(s.block)} />
+      <g {...stylex.props(s.hammer, left <= 3 && s.hammerUp, isSold && s.hammerDown)}>
+        <path d="M54 48 78 34" stroke="#9A6A34" strokeWidth="7" strokeLinecap="round" />
+        <rect x="32" y="34" width="24" height="33" rx="5" fill="#7A4A22" transform="rotate(-30 44 50)" />
+        <path d="M31 47l21-12M37 65l21-12" stroke="#D9A63A" strokeWidth="4" />
+      </g>
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-export default function LiveAuctionRoomTemplate() {
-  // ---- the only clock: the tick counter ----
-  const [tick, setTick] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
+export default function LiveAuctionRoom() {
+  const [sale, send] = useReducer(run, FIRST);
+  const [looking, setLooking] = useState<number | null>(null);
+  const [draft, setDraft] = useState<Record<number, number>>({});
 
-  // ---- your recorded inputs (folded with the tape; never mutated) ----
-  const [localBids, setLocalBids] = useState<LocalBid[]>([]);
-  const [proxyMax, setProxyMax] = useState(PROXY_DEFAULT);
-  const [proxyArmedAt, setProxyArmedAt] = useState<number | null>(null);
-  /** Jump-bid stepper: ask + (steps) increments. */
-  const [jumpSteps, setJumpSteps] = useState(2);
-
-  const nextBidId = useRef(0);
-
-  const isSinglePane = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const isReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  // ---- pure derivation: the room at this tick ----
-  const auction = useMemo(
-    () => deriveAuction(tick, localBids, proxyArmedAt, proxyMax),
-    [tick, localBids, proxyArmedAt, proxyMax],
-  );
-
-  const {phase, remaining, leader, leaderAmount, ask} = auction;
-  const isSold = phase === 'sold';
-  const youLead = leader === 'you';
-  const youHaveBid = auction.rows.some(row => row.bidder === 'you');
-  const isUrgent = !isSold && remaining <= SNIPE_WINDOW;
-  const justExtended =
-    auction.lastExtendTick != null && tick - auction.lastExtendTick <= 3;
-  const jumpAmount = ask + (jumpSteps - 1) * INCREMENT;
-  const canBid = !isSold && !youLead;
-
-  // ---- playback interval: advances the tick, nothing else ----
   useEffect(() => {
-    if (!isPlaying) {
-      return undefined;
-    }
-    const timer = setInterval(
-      () => setTick(prev => Math.min(TOTAL_TICKS, prev + 1)),
-      Math.round(BASE_TICK_MS / speed),
-    );
+    const timer = setInterval(() => send({type: 'tick'}), 1000);
     return () => clearInterval(timer);
-  }, [isPlaying, speed]);
+  }, []);
 
-  // Auto-pause at the end of the tape, and two beats after the hammer so
-  // the SOLD state lands and holds without running out the dead tail.
-  useEffect(() => {
-    if (!isPlaying) {
-      return;
-    }
-    if (tick >= TOTAL_TICKS || (isSold && tick >= auction.closeAt + 2)) {
-      setIsPlaying(false);
-    }
-  }, [tick, isPlaying, isSold, auction.closeAt]);
+  const lot = LOTS[sale.at];
+  const seen = LOTS[looking ?? sale.at];
+  const isLive = seen.no === lot.no;
+  const top = topOf(sale);
+  const ask = askOf(sale);
+  const raise = raiseFrom(ask);
+  const isYours = top?.who === 'you';
+  const wasIn = sale.bids.some(({who}) => who === 'you');
+  const limit = sale.limits[seen.no] ?? 0;
+  const floor = isLive ? ask : seen.opens;
+  const wish = Math.max(draft[seen.no] ?? Math.round(((seen.estimate[0] + seen.estimate[1]) / 2 + 500) / 1000) * 1000, floor);
+  const isLimitOn = limit >= floor && !sale.isSold;
+  const result = sale.results[seen.no];
+  const isPast = !isLive && result !== undefined;
 
-  // ---- bid commit path: quick bid, jump bid, and B key all land here ----
-  const placeBid = (amount: number) => {
-    if (isSold || amount <= leaderAmount || leader === 'you') {
-      return;
-    }
-    const id = nextBidId.current++;
-    setLocalBids(prev => [...prev, {id, tick, amount}]);
-  };
+  let call = `${sale.left} seconds`;
+  if (sale.isSold) call = 'Sold';
+  else if (sale.left <= 3) call = 'Going twice';
+  else if (sale.left <= 6) call = 'Going once';
+  else if (!top) call = 'Who will start?';
+  else call = 'Any more?';
 
-  const handleJump = (nextTick: number) => {
-    setIsPlaying(false);
-    setTick(Math.min(TOTAL_TICKS, Math.max(0, nextTick)));
-  };
+  let state = `Paddle ${top ? PADDLES[top.who] : ''} has it`;
+  if (top?.who === 'p87') state = 'Paddle 87 has it, by phone';
+  if (!top) state = `Opening at ${money(lot.opens)}`;
+  if (wasIn && !isYours) state = `You were outbid by paddle ${top ? PADDLES[top.who] : ''}`;
+  if (isYours) state = 'You have it';
+  if (sale.isSold) state = isYours ? 'It’s yours' : top ? `It goes to paddle ${PADDLES[top.who]}` : 'No bids. It goes home.';
 
-  // ---- global transport + bid keys (Space, J, K, B) ----
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.closest(
-          'input, textarea, select, [role="slider"], [contenteditable="true"]',
-        ) != null
-      ) {
-        return;
-      }
-      if (event.key === ' ') {
-        if (target?.closest('button') != null) {
-          return;
-        }
-        event.preventDefault();
-        setIsPlaying(prev => (tick >= TOTAL_TICKS ? prev : !prev));
-      } else if (event.key === 'j' || event.key === 'k') {
-        setIsPlaying(false);
-        setTick(prev =>
-          Math.min(TOTAL_TICKS, Math.max(0, prev + (event.key === 'j' ? -1 : 1))),
-        );
-      } else if (event.key === 'b') {
-        placeBid(ask);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-    // placeBid closes over the same derived values listed here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, ask, leaderAmount, isSold, leader]);
-
-  // ---- shared fragments ----
-
-  const leaderLine =
-    leader == null ? (
-      <Text type="supporting" color="secondary">
-        Awaiting the opening bid of {formatMoney(OPENING_BID)}
-      </Text>
-    ) : (
-      <HStack gap={1} vAlign="center">
-        <span
-          style={{...styles.paddleDot, backgroundColor: BIDDERS[leader].color}}
-          aria-hidden
-        />
-        <Text type="supporting" color="secondary">
-          {youLead ? 'You lead' : `${BIDDERS[leader].paddle} leads`} at{' '}
-          {formatMoney(leaderAmount)}
-        </Text>
-        {youLead && <Icon icon={CrownIcon} size="xsm" color="warning" />}
-      </HStack>
-    );
-
-  const stateStrip = isSold ? null : youLead ? (
-    <div style={{...styles.stateStrip, ...styles.stateWinning}}>
-      <Icon icon={CrownIcon} size="sm" color="success" />
-      <StackItem size="fill">
-        <Text type="supporting" weight="semibold" style={{color: WIN_GREEN}}>
-          You are the highest bidder at {formatMoney(leaderAmount)}
-        </Text>
-      </StackItem>
-      {proxyArmedAt != null && (
-        <Token label={`Proxy armed to ${formatMoney(proxyMax)}`} size="sm" color="purple" />
-      )}
-    </div>
-  ) : youHaveBid ? (
-    <div style={{...styles.stateStrip, ...styles.stateOutbid}}>
-      <Icon icon={GavelIcon} size="sm" color="error" />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="supporting" weight="semibold" style={{color: URGENT_RED}}>
-            You have been outbid — {leader != null ? BIDDERS[leader].paddle : 'the room'}{' '}
-            holds {formatMoney(leaderAmount)}
-          </Text>
-          {auction.proxyExhausted && (
-            <Text type="supporting" color="secondary" size="xsm">
-              Your proxy max of {formatMoney(proxyMax)} is exhausted — raise it or
-              bid manually.
-            </Text>
-          )}
-        </VStack>
-      </StackItem>
-      <Button
-        label={`Rebid ${formatMoney(ask)}`}
-        variant="primary"
-        size="sm"
-        icon={<Icon icon={ZapIcon} size="sm" color="inherit" />}
-        onClick={() => placeBid(ask)}
-        style={isCompact ? styles.touchWide : undefined}
-      />
-    </div>
-  ) : (
-    <div style={{...styles.stateStrip, ...styles.stateIdle}}>
-      <Icon icon={GavelIcon} size="sm" color="secondary" />
-      <Text type="supporting" color="secondary">
-        You are watching as {BIDDERS.you.paddle}. Bid {formatMoney(ask)} to join —
-        or arm a proxy max and let the room bid for you.
-      </Text>
-    </div>
-  );
-
-  const finaleStrip =
-    phase === 'once' || phase === 'twice' || phase === 'hammer' ? (
-      <div
-        style={{
-          ...styles.finaleStrip,
-          animation: isReducedMotion
-            ? undefined
-            : 'lar-finale-pulse 700ms ease-in-out infinite',
-        }}
-        role="status">
-        <Icon icon={GavelIcon} size="sm" color="error" />
-        <Text type="supporting" weight="semibold" style={{color: URGENT_RED}}>
-          {phase === 'once'
-            ? 'Going once…'
-            : phase === 'twice'
-              ? 'Going twice…'
-              : 'Final call — hammer is up!'}
-        </Text>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Text type="supporting" color="secondary" size="xsm">
-          Any bid now extends the clock
-        </Text>
-      </div>
-    ) : null;
-
-  const soldPanel = isSold ? (
-    <div
-      style={{
-        ...styles.soldPanel,
-        ...(youLead ? styles.soldWon : styles.soldLost),
-        animation: isReducedMotion ? undefined : 'lar-sold-in 360ms ease-out',
-      }}
-      role="status">
-      <VStack gap={2} hAlign="center">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={GavelIcon} size="lg" color={youLead ? 'success' : 'secondary'} />
-          <Heading level={3} accessibilityLevel={2}>
-            {youLead ? 'Sold — to you!' : 'Sold'}
-          </Heading>
-          <Icon
-            icon={SparklesIcon}
-            size="sm"
-            color={youLead ? 'success' : 'secondary'}
-          />
-        </HStack>
-        <Text
-          type="body"
-          weight="semibold"
-          hasTabularNumbers
-          style={{color: youLead ? WIN_GREEN : undefined}}>
-          {formatMoney(leaderAmount)}
-          {leader != null && !youLead ? ` to ${BIDDERS[leader].paddle}` : ''}
-        </Text>
-        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-          Hammer at {formatClock(auction.closeAt)} on the room clock ·{' '}
-          {auction.extensionCount} anti-snipe extension
-          {auction.extensionCount === 1 ? '' : 's'} ·{' '}
-          {auction.rows.length} bids
-        </Text>
-        {youLead && (
-          <Text type="supporting" color="secondary" size="xsm">
-            {LOT.premium} applies. The lot heads to shipping under your paddle.
-          </Text>
-        )}
-        <Button
-          label="Replay the sale"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-          onClick={() => handleJump(0)}
-          style={isCompact ? styles.touchWide : undefined}
-        />
-      </VStack>
-    </div>
-  ) : null;
-
-  // Desktop bid controls: quick bid + jump stepper + proxy card. On <=640px
-  // the sticky bid bar carries quick bidding; the proxy card stays here.
-  const bidControls = isSold ? null : (
-    <div style={styles.controlsRow}>
-      {!isCompact && (
-        <div style={styles.controlCard}>
-          <VStack gap={2}>
-            <HStack gap={1} vAlign="center">
-              <Icon icon={ZapIcon} size="sm" color="secondary" />
-              <Heading level={6} accessibilityLevel={3}>
-                Place a bid
-              </Heading>
-            </HStack>
-            <Button
-              label={youLead ? 'You hold the high bid' : `Bid ${formatMoney(ask)}`}
-              variant="primary"
-              size="md"
-              icon={<Icon icon={GavelIcon} size="sm" color="inherit" />}
-              isDisabled={!canBid}
-              onClick={() => placeBid(ask)}
-            />
-            <Divider />
-            <Text type="supporting" color="secondary" size="xsm">
-              Jump bid — outrun the increments:
-            </Text>
-            <div style={styles.stepperRow}>
-              <IconButton
-                label="Lower jump bid one increment"
-                tooltip={`-${formatMoney(INCREMENT)}`}
-                icon={<Icon icon={MinusIcon} size="sm" color="inherit" />}
-                variant="secondary"
-                size="sm"
-                isDisabled={jumpSteps <= 1}
-                onClick={() => setJumpSteps(steps => Math.max(1, steps - 1))}
-              />
-              <div style={styles.stepperValue}>
-                <Text type="supporting" weight="semibold" hasTabularNumbers>
-                  {formatMoney(jumpAmount)}
-                </Text>
-              </div>
-              <IconButton
-                label="Raise jump bid one increment"
-                tooltip={`+${formatMoney(INCREMENT)}`}
-                icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-                variant="secondary"
-                size="sm"
-                isDisabled={jumpSteps >= MAX_JUMP_STEPS}
-                onClick={() =>
-                  setJumpSteps(steps => Math.min(MAX_JUMP_STEPS, steps + 1))
-                }
-              />
-              <Button
-                label="Place jump bid"
-                variant="secondary"
-                size="sm"
-                isDisabled={!canBid}
-                onClick={() => placeBid(jumpAmount)}
-              />
-            </div>
-          </VStack>
-        </div>
-      )}
-
-      <div style={styles.controlCard}>
-        <VStack gap={2}>
-          <HStack gap={1} vAlign="center">
-            <Icon icon={BotIcon} size="sm" color="secondary" />
-            <Heading level={6} accessibilityLevel={3}>
-              Proxy bidding
-            </Heading>
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            <ToggleButton
-              label={proxyArmedAt == null ? 'Arm proxy' : 'Proxy armed'}
-              size="sm"
-              icon={<Icon icon={BotIcon} size="sm" color="inherit" />}
-              isPressed={proxyArmedAt != null}
-              onPressedChange={pressed => setProxyArmedAt(pressed ? tick : null)}
-              tooltip={
-                proxyArmedAt == null
-                  ? 'Auto-counter incoming bids up to your max'
-                  : 'Disarm the proxy'
-              }
-              style={isCompact ? styles.touchWide : undefined}
-            />
-          </HStack>
-          <div style={styles.stepperRow}>
-            <IconButton
-              label="Lower proxy max one increment"
-              tooltip={`-${formatMoney(INCREMENT)}`}
-              icon={<Icon icon={MinusIcon} size="sm" color="inherit" />}
-              variant="secondary"
-              size="sm"
-              style={isCompact ? styles.touchTarget : undefined}
-              isDisabled={proxyMax <= PROXY_MIN}
-              onClick={() => setProxyMax(max => Math.max(PROXY_MIN, max - INCREMENT))}
-            />
-            <div style={styles.stepperValue}>
-              <Text type="supporting" weight="semibold" hasTabularNumbers>
-                {formatMoney(proxyMax)}
-              </Text>
-            </div>
-            <IconButton
-              label="Raise proxy max one increment"
-              tooltip={`+${formatMoney(INCREMENT)}`}
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              variant="secondary"
-              size="sm"
-              style={isCompact ? styles.touchTarget : undefined}
-              isDisabled={proxyMax >= PROXY_MAX_CAP}
-              onClick={() =>
-                setProxyMax(max => Math.min(PROXY_MAX_CAP, max + INCREMENT))
-              }
-            />
-          </div>
-          <Text type="supporting" color="secondary" size="xsm">
-            {proxyArmedAt == null
-              ? 'Armed proxies counter every incoming bid by one increment, as visible system rows in the ladder.'
-              : auction.proxyExhausted
-                ? `Exhausted — the room is past ${formatMoney(proxyMax)}. Raise the max to keep countering.`
-                : `Armed since ${formatClock(proxyArmedAt)} — countering up to ${formatMoney(proxyMax)}.`}
-          </Text>
-        </VStack>
-      </div>
-    </div>
-  );
-
-  const ladderSection = (
-    <VStack gap={2}>
-      <HStack gap={1} vAlign="center">
-        <Icon icon={GavelIcon} size="sm" color="secondary" />
-        <Heading level={6} accessibilityLevel={2}>
-          Bid history
-        </Heading>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-          {auction.rows.length} bids
-        </Text>
-      </HStack>
-      <BidLadder rows={auction.rows} leader={leader} />
-    </VStack>
-  );
-
-  const panelBody = (
-    <div style={styles.panelScroll}>
-      <VStack gap={4}>
-        {ladderSection}
-        <Divider />
-        <PresenceSection
-          joined={auction.joined}
-          watcherCount={auction.watcherCount}
-          isReducedMotion={isReducedMotion}
-        />
-        <Divider />
-        <CatalogDetails />
-      </VStack>
-    </div>
-  );
-
-  // ---- lot column ----
-  const lotColumn = (
-    <div style={styles.contentRoot}>
-      <style>{KEYFRAME_CSS}</style>
-      <div style={styles.contentScroll}>
-        <VStack gap={4}>
-          <div style={styles.heroRow}>
-            <LotArtwork />
-            <div style={styles.heroInfo}>
-              <VStack gap={2}>
-                <HStack gap={2} vAlign="center">
-                  <Text type="supporting" color="secondary" weight="semibold">
-                    {LOT.lotNumber}
-                  </Text>
-                  <Token label={LOT.estimate} size="sm" color="gray" />
-                </HStack>
-                <Heading level={2} accessibilityLevel={2}>
-                  {LOT.title}
-                </Heading>
-                <div style={styles.catalogTokens}>
-                  <Token label={LOT.artist} size="sm" color="gray" />
-                  <Token label={LOT.year} size="sm" color="gray" />
-                  <Token label={LOT.size} size="sm" color="gray" />
-                </div>
-                <div style={styles.priceRow}>
-                  <VStack gap={0}>
-                    <Text type="supporting" color="secondary" size="xsm">
-                      {leader == null ? 'Opening bid' : 'Current bid'}
-                    </Text>
-                    {/* Keyed on the amount so each ratchet replays the tween;
-                        reduced motion renders the new value in place. */}
-                    <span
-                      key={leaderAmount}
-                      style={{
-                        ...styles.priceValue,
-                        color: youLead ? WIN_GREEN : 'var(--color-text-primary)',
-                        animation: isReducedMotion
-                          ? undefined
-                          : 'lar-price-pop 340ms ease-out',
-                      }}>
-                      {formatMoney(leader == null ? OPENING_BID : leaderAmount)}
-                    </span>
-                    {leaderLine}
-                  </VStack>
-                  <CountdownChip
-                    remaining={remaining}
-                    isUrgent={isUrgent}
-                    justExtended={justExtended}
-                    isSold={isSold}
-                    isReducedMotion={isReducedMotion}
-                  />
-                </div>
-              </VStack>
-            </div>
-          </div>
-
-          {stateStrip}
-          {finaleStrip}
-          {soldPanel}
-          {bidControls}
-
-          {/* <=1024px: the panel is hidden, so its sections render inline. */}
-          {isSinglePane && (
-            <>
-              <Divider />
-              {ladderSection}
-              <Divider />
-              <PresenceSection
-                joined={auction.joined}
-                watcherCount={auction.watcherCount}
-                isReducedMotion={isReducedMotion}
-              />
-              <Divider />
-              <CatalogDetails />
-            </>
-          )}
-        </VStack>
-      </div>
-
-      {/* <=640px: sticky quick-bid bar docks above the transport. */}
-      {isCompact && !isSold && (
-        <>
-          <Divider />
-          <div style={styles.bidBar}>
-            <IconButton
-              label="Lower jump bid one increment"
-              tooltip={`-${formatMoney(INCREMENT)}`}
-              icon={<Icon icon={MinusIcon} size="sm" color="inherit" />}
-              variant="secondary"
-              size="sm"
-              style={styles.touchTarget}
-              isDisabled={jumpSteps <= 1}
-              onClick={() => setJumpSteps(steps => Math.max(1, steps - 1))}
-            />
-            <StackItem size="fill">
-              <VStack gap={0} hAlign="center">
-                <Text type="supporting" weight="semibold" hasTabularNumbers>
-                  {formatMoney(jumpSteps === 1 ? ask : jumpAmount)}
-                </Text>
-                <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-                  {youLead
-                    ? 'You hold the high bid'
-                    : `ask ${formatMoney(ask)} · ${formatClock(remaining)} left`}
-                </Text>
-              </VStack>
-            </StackItem>
-            <IconButton
-              label="Raise jump bid one increment"
-              tooltip={`+${formatMoney(INCREMENT)}`}
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              variant="secondary"
-              size="sm"
-              style={styles.touchTarget}
-              isDisabled={jumpSteps >= MAX_JUMP_STEPS}
-              onClick={() =>
-                setJumpSteps(steps => Math.min(MAX_JUMP_STEPS, steps + 1))
-              }
-            />
-            <Button
-              label="Bid"
-              variant="primary"
-              size="md"
-              icon={<Icon icon={GavelIcon} size="sm" color="inherit" />}
-              isDisabled={!canBid}
-              onClick={() => placeBid(jumpSteps === 1 ? ask : jumpAmount)}
-              style={styles.touchWide}
-            />
-          </div>
-        </>
-      )}
-    </div>
-  );
+  const setLimit = (amount: number) => send({type: 'limit', no: seen.no, amount});
+  const stepWish = (by: number) => setDraft({...draft, [seen.no]: Math.max(floor, wish + by * raiseFrom(wish) * 2)});
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={GavelIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    {LOT.sale} /
-                  </Text>
-                )}
-                <Heading level={1}>{LOT.lotNumber}</Heading>
-                <Badge
-                  label={isSold ? 'SOLD' : 'LIVE'}
-                  variant={isSold ? 'success' : 'error'}
-                />
-              </HStack>
-            </StackItem>
-            <div style={styles.headerChip}>
-              <Icon icon={EyeIcon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {auction.watcherCount.toLocaleString('en-US')}
-              </Text>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader padding={0}>
+            <div {...stylex.props(s.header)}>
+              <p {...stylex.props(s.house)}>
+                Kestrel <span {...stylex.props(s.amp)}>&amp;</span> Gray
+              </p>
+              <nav {...stylex.props(s.lots)} aria-label="Lots this evening">
+                {LOTS.map((item, index) => {
+                  const sold = sale.results[item.no];
+                  const isNow = index === sale.at;
+                  return (
+                    <button
+                      key={item.no}
+                      type="button"
+                      aria-current={item.no === seen.no}
+                      aria-label={`Lot ${item.no}, ${item.title}, ${isNow && !sale.isSold ? 'on now' : sold ? `sold for ${money(sold.amount)}` : 'to come'}`}
+                      onClick={() => setLooking(isNow ? null : index)}
+                      {...stylex.props(s.lot, item.no === seen.no && s.lotOn)}>
+                      <span {...stylex.props(s.thumb)}>
+                        <span {...stylex.props(item.isHung ? s.thumbHung : s.thumbStood)}>{item.art}</span>
+                      </span>
+                      <span {...stylex.props(s.lotText)}>
+                        <span {...stylex.props(s.lotNo)}>{item.no}</span>
+                        <span {...stylex.props(s.lotState, isNow && !sale.isSold && s.lotNow, sold?.who === 'you' && s.lotYours)}>
+                          {isNow && !sale.isSold ? 'Now' : sold ? (sold.who === 'you' ? 'Yours' : money(sold.amount)) : 'To come'}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
-          </HStack>
-        </LayoutHeader>
-      }
-      content={<LayoutContent padding={0}>{lotColumn}</LayoutContent>}
-      end={
-        isSinglePane ? undefined : (
-          <LayoutPanel width={320} padding={0} label="Bid history and room">
-            {panelBody}
-          </LayoutPanel>
-        )
-      }
-      footer={
-        <LayoutFooter hasDivider>
-          <TransportBar
-            tick={tick}
-            isPlaying={isPlaying}
-            speed={speed}
-            isCompact={isCompact}
-            onScrub={handleJump}
-            onStep={delta => handleJump(tick + delta)}
-            onRestart={() => handleJump(0)}
-            onPlayToggle={() => setIsPlaying(prev => !prev)}
-            onSpeedChange={setSpeed}
-          />
-        </LayoutFooter>
-      }
-    />
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <main {...stylex.props(s.body)}>
+              <section {...stylex.props(s.room)} aria-label={`Lot ${seen.no}`}>
+                <div {...stylex.props(s.light)} />
+                <div {...stylex.props(s.show)}>
+                  {seen.isHung ? (
+                    <div key={seen.no} {...stylex.props(s.frame)}>
+                      <div {...stylex.props(s.mat)}>{seen.art}</div>
+                    </div>
+                  ) : (
+                    <div key={seen.no} {...stylex.props(s.stand)}>
+                      <div {...stylex.props(s.object)}>{seen.art}</div>
+                      <div {...stylex.props(s.plinth)} />
+                    </div>
+                  )}
+                  <div {...stylex.props(s.label)}>
+                    <h1 {...stylex.props(s.title)}>{seen.title}</h1>
+                    <p {...stylex.props(s.labelLine)}>{seen.maker}</p>
+                    <p {...stylex.props(s.labelLine)}>{seen.made}</p>
+                    <p {...stylex.props(s.labelLine, s.labelSize)}>{seen.size}</p>
+                    <p {...stylex.props(s.labelLine, s.labelGuess)}>
+                      Estimate {money(seen.estimate[0])} to {money(seen.estimate[1])}
+                    </p>
+                  </div>
+                </div>
+                <Room leader={isLive ? top?.who : undefined} />
+              </section>
+
+              <aside {...stylex.props(s.side)} aria-label="Bidding">
+                {isLive ? (
+                  <>
+                    <div {...stylex.props(s.callRow)}>
+                      <Gavel left={sale.left} isSold={sale.isSold} />
+                      <div>
+                        <p {...stylex.props(s.call, !sale.isSold && sale.left <= 6 && s.callClose)} aria-live="polite">
+                          {call}
+                        </p>
+                        <p {...stylex.props(s.state, isYours && s.stateYours, wasIn && !isYours && s.stateLost)} aria-live="polite">
+                          {state}
+                        </p>
+                      </div>
+                    </div>
+                    <p key={top?.amount ?? 0} {...stylex.props(s.price)}>
+                      {money(top?.amount ?? lot.opens)}
+                    </p>
+
+                    {sale.isSold ? (
+                      <div {...stylex.props(s.after)}>
+                        {isYours && top && (
+                          <p {...stylex.props(s.fees)}>
+                            {money(top.amount * (1 + FEE))} with the house’s 26%. We’ll write to you tonight.
+                          </p>
+                        )}
+                        <button type="button" onClick={() => send({type: 'next'})} {...stylex.props(s.bid)}>
+                          {sale.at + 1 < LOTS.length ? `On to lot ${LOTS[sale.at + 1].no}` : 'Sit through it again'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div {...stylex.props(s.after)}>
+                        <button type="button" disabled={isYours} onClick={() => send({type: 'bid', amount: ask})} {...stylex.props(s.bid)}>
+                          {isYours ? 'The bid is with you' : `Bid ${money(ask)}`}
+                        </button>
+                        <div {...stylex.props(s.jumps)}>
+                          {[2, 4, 8].map(times => (
+                            <button key={times} type="button" disabled={isYours} aria-label={`Bid ${money(ask + raise * times)}`} onClick={() => send({type: 'bid', amount: ask + raise * times})} {...stylex.props(s.jump)}>
+                              {money(ask + raise * times)}
+                            </button>
+                          ))}
+                        </div>
+                        <p {...stylex.props(s.fees)}>
+                          {isYours && top ? `You would pay ${money(top.amount * (1 + FEE))}` : `${money(ask)} comes to ${money(ask * (1 + FEE))}`} with the house’s 26%.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : isPast ? (
+                  <>
+                    <p {...stylex.props(s.state, result.who === 'you' && s.stateYours)}>{result.who === 'you' ? 'You bought this' : `Sold to paddle ${PADDLES[result.who]}`}</p>
+                    <p {...stylex.props(s.price)}>{money(result.amount)}</p>
+                  </>
+                ) : (
+                  <>
+                    <p {...stylex.props(s.state)}>Lot {seen.no} opens at</p>
+                    <p {...stylex.props(s.price)}>{money(seen.opens)}</p>
+                  </>
+                )}
+
+                {!isPast && !(isLive && sale.isSold) && (
+                  <section {...stylex.props(s.auto, isLimitOn && s.autoOn)} aria-label="Bid for me">
+                    <h2 {...stylex.props(s.h2)}>{isLimitOn ? `Bidding for you up to ${money(limit)}` : 'Bid for me, up to'}</h2>
+                    {isLimitOn ? (
+                      <Button label="Stop" variant="secondary" onClick={() => setLimit(0)} />
+                    ) : (
+                      <div {...stylex.props(s.autoRow)}>
+                        <IconButton label="Less" variant="secondary" icon={<Icon icon={MinusIcon} size="sm" />} isDisabled={wish <= floor} onClick={() => stepWish(-1)} />
+                        <output {...stylex.props(s.wish)}>{money(wish)}</output>
+                        <IconButton label="More" variant="secondary" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => stepWish(1)} />
+                        <span {...stylex.props(s.push)} />
+                        <Button label="Set" variant="primary" onClick={() => setLimit(wish)} />
+                      </div>
+                    )}
+                    {limit > 0 && !isLimitOn && <p {...stylex.props(s.passed)}>The price went past your {money(limit)}.</p>}
+                  </section>
+                )}
+
+                {isLive ? (
+                  <ol {...stylex.props(s.history)} aria-label="Bids so far">
+                    {[...sale.bids].reverse().map((bid, i) => (
+                      <li key={bid.amount} {...stylex.props(s.row, i === 0 && s.rowTop)}>
+                        <span {...stylex.props(s.chip, bid.who === 'you' && s.chipYou)}>{PADDLES[bid.who]}</span>
+                        <span {...stylex.props(s.who)}>{bid.who === 'you' ? (bid.isAuto ? 'You, by limit' : 'You') : bid.who === 'p87' ? 'By phone' : 'In the room'}</span>
+                        <span {...stylex.props(s.amount)}>{money(bid.amount)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <>
+                    <p {...stylex.props(s.story)}>{seen.story}</p>
+                    <Button label={`Back to lot ${lot.no}, on now`} variant="secondary" onClick={() => setLooking(null)} />
+                  </>
+                )}
+              </aside>
+            </main>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const STACK = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const SERIF = '"Hoefler Text", "Iowan Old Style", "Palatino Linotype", Palatino, "Bitstream Charter", Charter, Georgia, serif';
+
+const land = stylex.keyframes({from: {transform: 'translateY(14px)', opacity: 0}, to: {transform: 'none', opacity: 1}});
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'scale(0.97)'}, to: {opacity: 1, transform: 'none'}});
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--wall': 'light-dark(#D9DCCF, #16302A)',
+  '--wall-low': 'light-dark(#BFC5B4, #0E211D)',
+  '--lamp': 'light-dark(rgba(255, 253, 240, 0.95), rgba(255, 240, 200, 0.2))',
+  '--paper': 'light-dark(#FFFFFF, #14181A)',
+  '--ink': 'light-dark(#17211E, #F1EFE8)',
+  '--ink-soft': 'light-dark(#57635E, #A9B0AB)',
+  '--rule': 'light-dark(#E1E4DD, #2A3133)',
+  '--wash': 'light-dark(#F1F3ED, #1F2527)',
+  '--you': 'light-dark(#0F6B4F, #55D6A4)',
+  '--on-you': 'light-dark(#FFFFFF, #08241A)',
+  '--lost': 'light-dark(#B5341C, #FF9C7E)',
+  '--you-wash': 'light-dark(#DFF1E8, #14362A)',
+  '--plinth': 'light-dark(#F6F6F1, #C9CEC4)',
+  '--plinth-side': 'light-dark(#D5D9CC, #8F978C)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #14181A)',
+  '--color-accent': 'light-dark(#17211E, #F1EFE8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #17211E)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--paper)', color: 'var(--ink)', fontFamily: 'var(--font-family-body)'},
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 24,
+    height: {default: 76, [PHONE]: 'auto'},
+    flexDirection: {default: 'row', [PHONE]: 'column'},
+    rowGap: 6,
+    boxSizing: 'border-box',
+    paddingInline: {default: 28, [PHONE]: 14},
+    paddingBlock: {default: 0, [PHONE]: 10},
+    backgroundColor: 'var(--paper)',
+  },
+  house: {margin: 0, fontFamily: SERIF, fontSize: {default: 28, [PHONE]: 22}, lineHeight: '32px', letterSpacing: '-0.01em', color: 'var(--ink)', whiteSpace: 'nowrap'},
+  amp: {fontStyle: 'italic', color: 'var(--you)'},
+  lots: {display: 'flex', gap: {default: 6, [PHONE]: 4}, minWidth: 0},
+  lot: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    padding: {default: '6px 14px 6px 6px', [STACK]: 6, [PHONE]: 5},
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--wash)'}},
+    color: 'var(--ink)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--ink)'},
+  },
+  lotOn: {backgroundColor: 'var(--wash)', boxShadow: 'inset 0 0 0 2px var(--ink)'},
+  thumb: {display: 'grid', placeItems: 'center', width: {default: 50, [PHONE]: 46}, height: {default: 46, [PHONE]: 40}, borderRadius: 9, backgroundColor: 'var(--wall)', overflow: 'hidden', flexShrink: 0},
+  thumbHung: {display: 'block', width: '100%', height: '100%'},
+  thumbStood: {display: 'block', width: '74%', height: '84%'},
+  lotText: {display: {default: 'flex', '@media (max-width: 900px)': 'none'}, flexDirection: 'column'},
+  lotNo: {fontSize: 15, lineHeight: '19px', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+  lotState: {fontSize: 13, lineHeight: '17px', color: 'var(--ink-soft)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
+  lotNow: {color: 'var(--lost)', fontWeight: 650},
+  lotYours: {color: 'var(--you)', fontWeight: 650},
+
+  body: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 432px', [STACK]: 'minmax(0, 1fr)'},
+    gridTemplateRows: {default: 'minmax(0, 1fr)', [STACK]: 'auto auto'},
+    alignContent: {default: 'stretch', [STACK]: 'start'},
+    height: '100%',
+    overflowY: {default: 'hidden', [STACK]: 'auto'},
+  },
+
+  // ---- room ----
+  room: {position: 'relative', minHeight: 0, height: {default: 'auto', [STACK]: 560, [PHONE]: 352}, overflow: 'hidden', backgroundImage: 'linear-gradient(var(--wall) 62%, var(--wall-low))'},
+  light: {position: 'absolute', insetInline: 0, insetBlockStart: 0, height: '80%', backgroundImage: 'radial-gradient(ellipse 46% 74% at 42% 30%, var(--lamp), transparent)', pointerEvents: 'none'},
+  show: {
+    position: 'absolute',
+    insetInline: {default: 40, [PHONE]: 12},
+    insetBlockStart: {default: 40, [PHONE]: 18},
+    height: {default: 'calc(100% - 250px)', [STACK]: 'calc(100% - 210px)', [PHONE]: 'calc(100% - 128px)'},
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: {default: 44, [PHONE]: 14},
+  },
+  frame: {
+    height: '100%',
+    maxHeight: 520,
+    maxWidth: {default: 'calc(100% - 290px)', [PHONE]: 'calc(100% - 134px)'},
+    aspectRatio: '4 / 3',
+    boxSizing: 'border-box',
+    padding: {default: 16, [PHONE]: 8},
+    backgroundImage: 'linear-gradient(135deg, #E9C878, #A87A2E 38%, #D9B25C 60%, #8A6122)',
+    boxShadow: '0 30px 50px rgba(10, 20, 15, 0.38), 0 4px 8px rgba(10, 20, 15, 0.3), inset 0 0 0 3px rgba(80, 50, 10, 0.35)',
+    animationName: {default: arrive, [REDUCED]: 'none'},
+    animationDuration: '420ms',
+  },
+  mat: {width: '100%', height: '100%', boxShadow: '0 0 0 3px #5E4116, inset 0 3px 8px rgba(0, 0, 0, 0.4)', overflow: 'hidden'},
+  stand: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    height: {default: 'calc(100% + 84px)', [PHONE]: 'calc(100% + 50px)'},
+    alignSelf: 'flex-start',
+    width: {default: 400, [PHONE]: 180},
+    animationName: {default: arrive, [REDUCED]: 'none'},
+    animationDuration: '420ms',
+  },
+  object: {flexGrow: 1, minHeight: 0, maxHeight: 440, width: '88%', marginBlockEnd: -6, position: 'relative', zIndex: 1, filter: 'drop-shadow(0 8px 10px rgba(10, 20, 15, 0.3))'},
+  plinth: {width: '100%', height: '30%', flexShrink: 0, backgroundImage: 'linear-gradient(90deg, var(--plinth) 74%, var(--plinth-side) 74%)', boxShadow: '0 -1px 0 rgba(10, 20, 15, 0.1)'},
+  label: {
+    boxSizing: 'border-box',
+    width: {default: 226, [PHONE]: 120},
+    flexShrink: 0,
+    alignSelf: 'center',
+    padding: {default: 18, [PHONE]: 9},
+    backgroundColor: '#FFFFFF',
+    color: '#17211E',
+    boxShadow: '0 1px 2px rgba(10, 20, 15, 0.2), 0 8px 16px rgba(10, 20, 15, 0.14)',
+  },
+  title: {margin: 0, marginBlockEnd: {default: 10, [PHONE]: 5}, fontFamily: SERIF, fontSize: {default: 25, [PHONE]: 17}, lineHeight: {default: '29px', [PHONE]: '20px'}, fontWeight: 400, letterSpacing: '-0.01em', color: '#17211E', textWrap: 'balance'},
+  labelLine: {margin: 0, fontSize: {default: 15, [PHONE]: 13}, lineHeight: {default: '21px', [PHONE]: '17px'}, color: '#4E5A55'},
+  labelSize: {display: {default: 'block', [PHONE]: 'none'}},
+  labelGuess: {marginBlockStart: {default: 10, [PHONE]: 5}, color: '#17211E', fontVariantNumeric: 'tabular-nums'},
+  crowd: {position: 'absolute', overflow: 'visible', insetInline: 0, insetBlockEnd: 0, width: '100%', height: {default: 262, [STACK]: 220, [PHONE]: 116}},
+  arm: {transform: 'translateY(150px)', transitionProperty: 'transform', transitionDuration: {default: '320ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 1.4, 0.5, 1)'},
+  armUp: {transform: 'translateY(8px)'},
+  paddleNo: {fontSize: 34, fontWeight: 750, letterSpacing: '-0.03em', fill: '#17211E', fontFamily: 'var(--font-family-body)'},
+  paddleYou: {fill: 'var(--on-you)'},
+
+  // ---- bidding ----
+  side: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+    minHeight: 0,
+    boxSizing: 'border-box',
+    padding: {default: '24px 28px 0', [PHONE]: '16px 14px 24px'},
+    backgroundColor: 'var(--paper)',
+  },
+  callRow: {display: 'flex', alignItems: 'center', gap: 16},
+  gavel: {width: {default: 92, [PHONE]: 74}, height: {default: 92, [PHONE]: 74}, flexShrink: 0},
+  ringTrack: {fill: 'none', stroke: 'var(--rule)', strokeWidth: 8},
+  ring: {fill: 'none', stroke: 'var(--ink)', strokeWidth: 8, strokeLinecap: 'butt', strokeDasharray: 1, transitionProperty: 'stroke-dashoffset, stroke', transitionDuration: {default: '1000ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'linear'},
+  ringClose: {stroke: 'var(--lost)'},
+  ringEmpty: {opacity: 0},
+  block: {stroke: 'var(--ink)', strokeWidth: 6, strokeLinecap: 'round'},
+  hammer: {transformOrigin: '80px 34px', transitionProperty: 'transform', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.5, 0, 0.9, 0.4)'},
+  hammerUp: {transform: 'rotate(26deg)'},
+  hammerDown: {transform: 'rotate(-10deg)', transitionDuration: '110ms'},
+  call: {margin: 0, fontFamily: SERIF, fontSize: {default: 30, [PHONE]: 25}, lineHeight: {default: '34px', [PHONE]: '29px'}, letterSpacing: '-0.01em', color: 'var(--ink)'},
+  callClose: {color: 'var(--lost)', fontStyle: 'italic'},
+  state: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 550, color: 'var(--ink-soft)', textWrap: 'balance'},
+  stateYours: {color: 'var(--you)'},
+  stateLost: {color: 'var(--lost)'},
+  price: {
+    margin: 0,
+    fontFamily: SERIF,
+    fontSize: {default: 92, [PHONE]: 72},
+    lineHeight: 1,
+    letterSpacing: '-0.035em',
+    fontVariantNumeric: 'tabular-nums lining-nums',
+    color: 'var(--ink)',
+    animationName: {default: land, [REDUCED]: 'none'},
+    animationDuration: '260ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+  },
+  after: {display: 'flex', flexDirection: 'column', gap: 10},
+  bid: {
+    height: 66,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: {default: 'var(--you)', ':disabled': 'var(--you-wash)'},
+    color: {default: 'var(--on-you)', ':disabled': 'var(--you)'},
+    fontFamily: 'inherit',
+    fontSize: 23,
+    fontWeight: 700,
+    letterSpacing: '-0.01em',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    transform: {default: 'none', ':active': 'scale(0.985)'},
+    filter: {default: 'none', ':hover': {default: 'none', [HOVER]: 'brightness(1.08)'}},
+    outline: {default: 'none', ':focus-visible': '3px solid var(--ink)'},
+    outlineOffset: 2,
+  },
+  jumps: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8},
+  jump: {
+    height: 44,
+    padding: 0,
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--rule)',
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--wash)'}},
+    color: 'var(--ink)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    opacity: {default: 1, ':disabled': 0.45},
+    outline: {default: 'none', ':focus-visible': '3px solid var(--ink)'},
+    outlineOffset: 2,
+  },
+  fees: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--ink-soft)', fontVariantNumeric: 'tabular-nums'},
+
+  auto: {display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'stretch', padding: 16, borderRadius: 18, backgroundColor: 'var(--wash)'},
+  autoOn: {backgroundColor: 'var(--you-wash)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  h2: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums'},
+  autoRow: {display: 'flex', alignItems: 'center', gap: 8},
+  wish: {minWidth: 92, textAlign: 'center', fontSize: 22, lineHeight: '28px', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+  push: {flexGrow: 1},
+  passed: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--lost)', fontVariantNumeric: 'tabular-nums'},
+
+  story: {margin: 0, paddingBlock: 6, fontFamily: SERIF, fontSize: 20, lineHeight: '29px', color: 'var(--ink)', textWrap: 'pretty'},
+
+  history: {listStyle: 'none', margin: 0, padding: 0, flexGrow: 1, minHeight: 0, overflowY: {default: 'auto', [STACK]: 'visible'}, paddingBlockEnd: 16},
+  row: {display: 'flex', alignItems: 'center', gap: 12, height: 44, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--rule)', color: 'var(--ink-soft)'},
+  rowTop: {color: 'var(--ink)', fontWeight: 650},
+  chip: {display: 'grid', placeItems: 'center', width: 42, height: 28, borderRadius: 7, boxShadow: 'inset 0 0 0 1.5px var(--ink-soft)', color: 'var(--ink)', fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  chipYou: {backgroundColor: 'var(--you)', color: 'var(--on-you)', boxShadow: 'none'},
+  who: {flexGrow: 1, fontSize: 15, lineHeight: '20px'},
+  amount: {fontSize: 16, lineHeight: '20px', fontVariantNumeric: 'tabular-nums'},
+});

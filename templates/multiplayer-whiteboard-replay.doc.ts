@@ -4,23 +4,17 @@ const template = {
   type: 'page',
   name: 'Multiplayer Whiteboard Replay',
   description:
-    "Figma-style whiteboard replay where four named collaborators' cursors glide along interpolated keyframe paths while frames, sticky notes, connectors, and comment pins appear under their hands — board state is a pure function of (fixture, tick), so the bottom-docked transport (restart / step / play, scrub Slider, 0.5-2x speed SegmentedControl, Space/J/K keys) rewinds cleanly with zero accumulated state. Header presence chips toggle a Follow mode that pans the transformed canvas to track the chosen collaborator, mirrored as a moving viewport rectangle on a corner minimap; colored selection halos mark whatever each collaborator is manipulating, and an event-log LayoutPanel jumps the replay to any recorded beat. The viewer can drag (or arrow-key nudge) their own two notes between ticks, and a scripted remote edit landing on a locally-moved note triggers a conflict flash plus a who-wins Toast. The only template that renders third-party presence on a touchable canvas — choose over browser-session-replay when the story is collaborators working on a spatial board, not screenshot frames; over org-chart-explorer when objects arrive over time via a replay transport rather than living in an editable tree.",
+    'Twenty-four minutes of four people planning a roof garden on one board, played back in under one. Lines draw themselves, notes type themselves, a garden bed is dragged out of the shade, hearts land, and four named cursors do all of it. The dock has a big play key, the session clock, speed, and one lane per person showing when each was busy; drag anywhere across the lanes and the board un-draws or re-draws to that moment. Press a person and the camera follows their hand, or drag and zoom the board yourself. Say something at a moment and it becomes a pin on the board and a dot in your own lane. Everything, cursors included, is worked out from one list of things people did, so any time can be shown at once. On phones it opens following the busiest person. Choose over browser-session-replay when the story is several people on one spatial board, and over brainstorm-whiteboard when the board is being watched rather than edited.',
   category: 'Collaboration - Multiplayer Whiteboard Replay',
   componentsUsed: [
-    'Avatar',
-    'Badge',
+    'Button',
     'Icon',
     'IconButton',
-    'Kbd',
     'Layout',
-    'LayoutFooter',
-    'LayoutPanel',
-    'List',
+    'LayoutContent',
     'SegmentedControl',
-    'Slider',
-    'Text',
-    'Toast',
-    'Tooltip',
+    'SegmentedControlItem',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

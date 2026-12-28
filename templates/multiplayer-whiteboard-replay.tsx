@@ -3,2002 +3,731 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one recorded whiteboard session — a
- *   sprint-retro board for the Delivery squad, 120 replay ticks long: four
- *   named remote collaborators each with a color and a cursor keyframe path,
- *   plus a 30-entry board event log of frame adds, sticky-note adds / moves /
- *   text edits, connector adds, comment pins, and select / deselect beats.
- *   Two notes belong to the local viewer ("You") so the canvas is touchable,
- *   not just watchable. No clocks, randomness, or network assets)
- * @output Multiplayer whiteboard REPLAY: a LayoutHeader with the board title,
- *   a "Replay" Badge, and a presence avatar stack whose collaborator chips
- *   toggle Follow mode (the canvas pans via CSS transform interpolation to
- *   track the followed collaborator's viewport, mirrored as a moving
- *   rectangle on a corner minimap); a pannable / zoomable stage of
- *   absolutely-positioned frames, sticky notes, and comment pins over one
- *   SVG connector layer, with remote cursors gliding along interpolated
- *   keyframe paths carrying name tags, and colored selection halos on
- *   whatever object each collaborator is manipulating; a bottom-docked
- *   transport (restart / step / play / step, tick counter, scrub Slider,
- *   0.5–2x speed SegmentedControl); and an event-log LayoutPanel whose rows
- *   jump the replay to any recorded beat. Board state is a PURE FUNCTION of
- *   (fixture, tick) — scrubbing backward rewinds cleanly with zero
- *   accumulated state. The viewer can drag (or arrow-key nudge) their own
- *   two notes between ticks through the same transform system; when Mira's
- *   scripted tick-74 edit lands on a note the viewer has moved, the note
- *   flashes a conflict ring and a who-wins Toast explains that the replayed
- *   edit overrode the local move
- * @position Page template; emitted by `astryx template multiplayer-whiteboard-replay`
+ * Multiplayer Whiteboard Replay: twenty-four minutes of four people planning a
+ * roof garden, played back in under one.
  *
- * Frame: Layout height="fill". LayoutHeader carries title + Badge + presence
- * stack + follow caption. LayoutContent (padding 0) is the stage: an
- * overflow-hidden viewport holding one transformed board surface (1600x1000
- * virtual units) with an SVG connector layer under absolutely positioned
- * object divs, plus floating zoom controls and the minimap overlay.
- * LayoutPanel end 312 is the event log (List rows that scrub the replay).
- * LayoutFooter is the transport. Choose over browser-session-replay when the
- * exhibit is third-party presence on a spatial canvas (cursors, halos,
- * follow mode), not frame-by-frame screenshot playback; over
- * org-chart-explorer when objects arrive over time via a replay transport
- * rather than living in an editable tree.
+ * Frame: LayoutContent only. The board fills the screen; a dock at the bottom
+ * holds the play key, the clock and one lane per person.
  *
- * Container policy (canvas archetype): page chrome is frame-first rows and
- * panels; the board's objects are hand-rolled absolutely positioned divs
- * (notes are plain buttons so each sticky is one focusable tap target) plus
- * exactly one SVG layer for connectors. No Cards on the canvas.
+ * The recording is one list of things people did: drew a line, wrote a note,
+ * dragged a bed, left a heart. Everything on screen is worked out from that
+ * list and the time, so scrubbing backwards un-draws. Cursors are not stored
+ * either: while someone is doing something their cursor is on it, and between
+ * two things it travels. The lanes are the same list again, so you can see who
+ * was busy when, and drag anywhere across them to go there.
  *
- * Interaction contract:
- * - Replay: play/pause (Space), step back/forward (J/K or buttons), restart,
- *   scrub Slider, and 0.5x/1x/2x speed. Only the tick advances on the
- *   playback interval — every object, halo, cursor position, and comment is
- *   re-derived from the fixture at that tick, so stepping backward is exact.
- * - Cursors: remote cursor positions linearly interpolate between fixture
- *   keyframes per tick, and a short CSS transform transition smooths the
- *   inter-tick hop so motion reads as human gliding (reduced-motion drops
- *   the transition and steps discretely).
- * - Follow: pressing a presence chip pans the board (CSS transform
- *   transition) to keep that collaborator's cursor centered; the minimap's
- *   viewport rectangle tracks the pan. Manually panning the background
- *   releases Follow without a jump.
- * - Local touch: the viewer's two notes drag with pointer capture (deltas
- *   divided by zoom so grabs stay 1:1 at any scale); the identical commit
- *   path (commitNoteOffset) is driven by arrow keys when a note has focus,
- *   so the surface is fully operable without a pointer.
- * - Conflict: if the replay crosses a scripted remote move of a note the
- *   viewer has locally moved, the remote edit wins — the local offset is
- *   discarded, the note flashes an error ring (static ring under
- *   reduced-motion), and a Toast names the winner.
- * - Event log rows and comment pins are click targets: rows jump the tick,
- *   pins toggle their comment bubble.
+ * Press a person to follow them. Drag the board to look around. Say something
+ * at a moment and it joins the replay, in your own lane.
+ *
+ * Keys: Space plays, left and right step, C leaves a comment.
  *
  * Responsive contract:
- * - >1024px: header | stage (fill) + event-log panel 312 | transport footer.
- * - <=1024px: the event-log panel hides (single-pane fallback — the stage
- *   owns the width); the transport keeps the full scrub row.
- * - <=640px: the canvas is the full stage with floating >=40px zoom buttons
- *   and the bottom-docked transport wraps to two rows (buttons + counter,
- *   then the full-width scrub Slider with the speed control); presence
- *   chips stay >=40px; the follow caption and Kbd hints hide. No
- *   hover-only interactions — every affordance is a click/tap or key.
- * - The stage is the page's one deliberate pan surface: the board is
- *   transform-positioned, panned by pointer drag with capture, never by
- *   page scroll, so 375px keeps the chrome fixed while the canvas moves.
+ * - >760px: the whole board fits; dock is one row, controls beside lanes.
+ * - <=760px: the camera follows whoever is chosen, and the dock stacks with
+ *   initials instead of names.
  *
- * Color policy: token-pure. Every color is a var(--color-*) token, a
- * color-mix() over tokens, or an explicit light-dark() pair (collaborator
- * identities and cursor-tag text are light-dark() pairs audited in dark
- * mode); no raw hex or rgb() outside light-dark().
+ * Fixture policy: one authored recording. The only clock is the frame clock
+ * while playing. No randomness, no network assets.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  MessageSquareIcon,
-  MousePointer2Icon,
-  MoveIcon,
-  PauseIcon,
-  PenLineIcon,
-  PlayIcon,
-  RotateCcwIcon,
-  SkipBackIcon,
-  SkipForwardIcon,
-  SplineIcon,
-  SquareDashedIcon,
-  StickyNoteIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Slider} from '@astryxdesign/core/Slider';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {MaximizeIcon, MessageCircleIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
-// ============= BOARD GEOMETRY =============
+// ============= SHAPES =============
 
-/** Virtual board units — every fixture coordinate lives on this plane. */
-const BOARD_W = 1600;
-const BOARD_H = 1000;
-const NOTE_W = 200;
-const NOTE_H = 110;
+type Point = [number, number];
 
-const ZOOM_MIN = 0.4;
-const ZOOM_MAX = 1.6;
-const ZOOM_STEP = 0.2;
+/** Nobody draws a straight line. The same shake every time. */
+const shake = (i: number, seed: number) => Math.sin(i * 2.1 + seed) * 1.7 + Math.sin(i * 0.9 + seed * 3) * 1.3;
 
-/** Minimap: 0.1 scale of the board → 160 x 100. */
-const MINI_SCALE = 0.1;
-const MINI_W = BOARD_W * MINI_SCALE;
-const MINI_H = BOARD_H * MINI_SCALE;
+function box(x: number, y: number, w: number, h: number): Point[] {
+  const corners: Point[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
+  return corners.slice(1).flatMap((to, side) => {
+    const from = corners[side];
+    const count = Math.max(4, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / 34));
+    return Array.from({length: count + (side === 3 ? 1 : 0)}, (_, i): Point => [from[0] + ((to[0] - from[0]) * i) / count + shake(i, side + x), from[1] + ((to[1] - from[1]) * i) / count + shake(i, side + y)]);
+  });
+}
 
-/** Replay length and 1x cadence (interval only advances the tick). */
-const TOTAL_TICKS = 120;
-const BASE_TICK_MS = 200;
+/** A round shape; bumps make it a tree, spikes make it a sun. */
+function round(cx: number, cy: number, r: number, bumps = 0, depth = 0, squash = 1): Point[] {
+  const count = bumps ? bumps * 6 : 40;
+  return Array.from({length: count + 2}, (_, i): Point => {
+    const turn = (i / count) * Math.PI * 2 - 1.4;
+    const reach = r + (bumps ? Math.abs(Math.sin((turn * bumps) / 2)) * depth : shake(i * 0.4, cx) * 0.6);
+    return [cx + Math.cos(turn) * reach, cy + Math.sin(turn) * reach * squash];
+  });
+}
 
-/** Arrow-key nudge, in board units — same commit path as pointer drag. */
-const NUDGE_STEP = 12;
+/** Up and down across a bed: leaves. */
+function leaves(x: number, y: number, w: number, h: number): Point[] {
+  return Array.from({length: 25}, (_, i): Point => [x + (w * i) / 24, y + (i % 2 ? 0 : h) + shake(i, x) * 2]);
+}
 
-// ============= STYLES =============
+const cross = (x: number, y: number, w: number, h: number): Point[] => Array.from({length: 13}, (_, i): Point => [x + (w * i) / 12, y + (i % 2 ? 0 : h) + shake(i, y)]);
 
-const styles: Record<string, CSSProperties> = {
-  // Stage: overflow-hidden viewport; the board pans under it via transform.
-  stage: {
-    position: 'relative',
-    height: '100%',
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-    cursor: 'grab',
-    touchAction: 'none',
-  },
-  stagePanning: {cursor: 'grabbing', userSelect: 'none'},
-  // Board surface: fixed virtual size, transformed from the top-left corner
-  // so pan/zoom math stays plain multiply-and-add.
-  board: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: BOARD_W,
-    height: BOARD_H,
-    transformOrigin: '0 0',
-    borderRadius: 12,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-primary)',
-    backgroundImage:
-      'radial-gradient(color-mix(in srgb, var(--color-border) 75%, transparent) 1px, transparent 1.5px)',
-    backgroundSize: '32px 32px',
-  },
-  connectorLayer: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-  },
-  frame: {
-    position: 'absolute',
-    borderRadius: 10,
-    border: '1.5px solid color-mix(in srgb, var(--color-border) 80%, var(--color-text-secondary))',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-secondary) 55%, transparent)',
-  },
-  frameLabel: {
-    position: 'absolute',
-    top: -26,
-    left: 0,
-    padding: '2px 8px',
-    borderRadius: 6,
-    backgroundColor: 'var(--color-background-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // Sticky notes are plain buttons: one focusable, draggable tap target
-  // each. Fill and border tint from the owner's collaborator color.
-  note: {
-    position: 'absolute',
-    width: NOTE_W,
-    height: NOTE_H,
-    boxSizing: 'border-box',
-    display: 'block',
-    padding: '10px 12px',
-    borderRadius: 8,
-    font: 'inherit',
-    textAlign: 'start',
-    color: 'var(--color-text-primary)',
-    boxShadow:
-      '0 2px 6px color-mix(in srgb, var(--color-text-primary) 18%, transparent)',
-    cursor: 'default',
-  },
-  noteOwn: {cursor: 'grab'},
-  noteDragging: {cursor: 'grabbing'},
-  noteOwnerRow: {
-    position: 'absolute',
-    left: 12,
-    bottom: 8,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
-  ownerDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // Comment pins: 28px disc with a 40px transparent hit pad around it.
-  commentPin: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-  },
-  commentDisc: {
-    width: 28,
-    height: 28,
-    borderRadius: '50% 50% 50% 4px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow:
-      '0 2px 5px color-mix(in srgb, var(--color-text-primary) 25%, transparent)',
-  },
-  commentBubble: {
-    position: 'absolute',
-    bottom: 44,
-    left: 0,
-    width: 240,
-    padding: '8px 10px',
-    borderRadius: 8,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-primary)',
-    boxShadow:
-      '0 4px 14px color-mix(in srgb, var(--color-text-primary) 20%, transparent)',
-    textAlign: 'start',
-    zIndex: 6,
-  },
-  // Remote cursors: pointer-transparent sprites gliding over everything.
-  cursor: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    zIndex: 30,
-    pointerEvents: 'none',
-  },
-  cursorTag: {
-    marginLeft: 12,
-    marginTop: -4,
-    padding: '2px 8px',
-    borderRadius: 999,
-    whiteSpace: 'nowrap',
-    width: 'fit-content',
-  },
-  // Floating stage overlays.
-  zoomOverlay: {
-    position: 'absolute',
-    top: 'var(--spacing-3)',
-    right: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    padding: 4,
-    borderRadius: 10,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-primary) 88%, transparent)',
-    zIndex: 40,
-  },
-  zoomButton: {width: 40, height: 40},
-  minimap: {
-    position: 'absolute',
-    left: 'var(--spacing-3)',
-    bottom: 'var(--spacing-3)',
-    width: MINI_W,
-    height: MINI_H,
-    borderRadius: 8,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-primary) 86%, transparent)',
-    overflow: 'hidden',
-    zIndex: 40,
-    pointerEvents: 'none',
-  },
-  minimapRect: {position: 'absolute', borderRadius: 2},
-  minimapViewport: {
-    position: 'absolute',
-    border: '1.5px solid var(--color-accent)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-accent) 12%, transparent)',
-    borderRadius: 3,
-  },
-  // Presence chips: hand-rolled 40px buttons ringing an Avatar with the
-  // collaborator color; aria-pressed carries the Follow state.
-  presenceChip: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    padding: 0,
-    borderRadius: '50%',
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-  },
-  presenceRing: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 34,
-    height: 34,
-    borderRadius: '50%',
-  },
-  transportRow: {flexWrap: 'wrap', rowGap: 8},
-  transportTapTarget: {width: 40, height: 40},
-  // paddingInline reserves room for the thumb's overhang at 0/max so it
-  // never overlaps the tick counter or the speed control.
-  scrubItem: {minWidth: 200, paddingInline: 10},
-  tickCounter: {whiteSpace: 'nowrap'},
-  panelScroll: {height: '100%', overflowY: 'auto'},
-  eventDot: {width: 10, height: 10, borderRadius: '50%', flexShrink: 0},
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 360,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
+// ============= FIXTURES =============
+
+type Who = 'mina' | 'jonas' | 'ada' | 'rui';
+
+const PEOPLE: Record<Who, {name: string; color: string}> = {
+  mina: {name: 'Mina', color: '#E8472B'},
+  jonas: {name: 'Jonas', color: '#2563EB'},
+  ada: {name: 'Adaeze', color: '#0B8457'},
+  rui: {name: 'Rui', color: '#8B3FD9'},
 };
+const CREW: Who[] = ['mina', 'jonas', 'ada', 'rui'];
 
-/**
- * Pop-in for freshly replayed objects and the conflict flash. Both are
- * applied inline ONLY when prefers-reduced-motion is not set (JS-gated via
- * useMediaQuery), so reduced-motion gets instant placement and a static
- * error ring instead.
- */
-const KEYFRAME_CSS = `
-@keyframes mwr-pop {
-  from { transform: scale(0.9); opacity: 0.3; }
-  to { transform: scale(1); opacity: 1; }
+interface Common {
+  id: string;
+  who: Who;
+  from: number;
+  to: number;
+  /** Things in one group move together. */
+  group?: string;
+  /** Rubbed out at this time. */
+  gone?: number;
 }
-@keyframes mwr-conflict {
-  0%, 100% { box-shadow: 0 0 0 2px var(--color-error); }
-  50% {
-    box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-error) 40%, transparent);
-  }
-}
-`;
+type Deed = Common &
+  (
+    | {kind: 'line'; points: Point[]; ink: string; width?: number; fill?: string; hasTip?: boolean}
+    | {kind: 'dots'; points: Point[]; ink: string; size: number}
+    | {kind: 'note'; x: number; y: number; paper: string; text: string}
+    | {kind: 'words'; x: number; y: number; size: number; text: string}
+    | {kind: 'heart'; x: number; y: number}
+    | {kind: 'move'; moves: string; start: Point; by: Point}
+  );
 
-// ============= COLLABORATOR FIXTURES =============
-// Identity colors are explicit light-dark() pairs: saturated for light
-// surfaces, lifted pastels for dark, so presence stays legible both ways.
-
-type ActorId = 'you' | 'ana' | 'luis' | 'mira' | 'tom';
-
-interface Collaborator {
-  id: ActorId;
-  name: string;
-  short: string;
-  color: string;
-}
-
-const COLLABORATORS: Collaborator[] = [
-  {id: 'you', name: 'You', short: 'You', color: 'var(--color-accent)'},
-  {
-    id: 'ana',
-    name: 'Ana Flores',
-    short: 'Ana',
-    color: 'light-dark(#7C3AED, #C4B5FD)',
-  },
-  {
-    id: 'luis',
-    name: 'Luis Ortega',
-    short: 'Luis',
-    color: 'light-dark(#0F766E, #5EEAD4)',
-  },
-  {
-    id: 'mira',
-    name: 'Mira Chen',
-    short: 'Mira',
-    color: 'light-dark(#B45309, #FBBF24)',
-  },
-  {
-    id: 'tom',
-    name: 'Tom Novak',
-    short: 'Tom',
-    color: 'light-dark(#BE185D, #F9A8D4)',
-  },
+/** The whole recording runs from 0 to 100. */
+const DEEDS: Deed[] = [
+  {id: 'roof', who: 'mina', from: 2, to: 9, kind: 'line', points: box(400, 140, 800, 610), ink: 'var(--pen)', width: 7, fill: 'var(--roof)'},
+  {id: 'door', who: 'jonas', from: 9, to: 12, kind: 'line', points: [[680, 750], [680, 716], [681, 680], [706, 688], [728, 702], [744, 724], [750, 750]], ink: 'var(--pen)', width: 6},
+  {id: 'title', who: 'mina', from: 9.500, to: 12, kind: 'words', x: 404, y: 112, size: 34, text: 'The roof, from above'},
+  {id: 'sun', who: 'ada', from: 10, to: 15, kind: 'line', points: round(1376, 142, 44, 11, 24), ink: '#E59A00', width: 6, fill: '#FFC83D'},
+  {id: 'weight', who: 'mina', from: 13, to: 16, kind: 'note', x: 110, y: 140, paper: '#FFE27A', text: 'Nothing over 200 kilos near the edge'},
+  {id: 'tree', who: 'rui', from: 14, to: 20, kind: 'line', points: round(1070, 440, 84, 9, 20), ink: '#23804F', width: 6, fill: '#8FD6A4'},
+  {id: 'trunk', who: 'rui', from: 20.500, to: 21.500, kind: 'dots', points: [[1070, 440]], ink: '#7A4B2A', size: 15},
+  {id: 'bed-1', who: 'jonas', from: 13, to: 17, kind: 'line', points: box(460, 186, 310, 92), ink: '#8A5A33', width: 6, fill: '#D9B08C'},
+  {id: 'bed-2', who: 'jonas', from: 18, to: 22, kind: 'line', points: box(460, 316, 310, 92), ink: '#8A5A33', width: 6, fill: '#D9B08C'},
+  {id: 'lie', who: 'rui', from: 23, to: 26, kind: 'note', x: 110, y: 312, paper: '#FFB9CC', text: 'Somewhere to lie down. I insist.'},
+  {id: 'bed-3', who: 'jonas', from: 24, to: 28, kind: 'line', group: 'swap', points: box(840, 602, 310, 92), ink: '#8A5A33', width: 6, fill: '#D9B08C'},
+  {id: 'leaf-1', who: 'ada', from: 19, to: 24, kind: 'line', points: leaves(484, 208, 262, 46), ink: '#23804F', width: 6},
+  {id: 'leaf-2', who: 'ada', from: 25, to: 29, kind: 'line', points: leaves(484, 338, 262, 46), ink: '#23804F', width: 6},
+  {id: 'table', who: 'mina', from: 27, to: 31, kind: 'line', points: round(600, 580, 58), ink: '#8A5A33', width: 6, fill: '#F0C48F'},
+  {id: 'stools', who: 'mina', from: 32, to: 36, kind: 'dots', points: [[600, 488], [690, 552], [656, 658], [544, 658], [510, 552]], ink: '#E8472B', size: 17},
+  {id: 'six', who: 'ada', from: 30, to: 33, kind: 'note', x: 1286, y: 262, paper: '#B9EBC4', text: 'Tomatoes want six hours of sun'},
+  {id: 'leaf-3', who: 'ada', from: 34, to: 38, kind: 'line', group: 'swap', points: leaves(864, 624, 262, 46), ink: '#23804F', width: 6},
+  {id: 'fruit', who: 'ada', from: 38.500, to: 43, kind: 'dots', group: 'swap', points: [[890, 640], [934, 660], [980, 636], [1026, 662], [1072, 638], [1110, 660]], ink: '#E8472B', size: 11},
+  {id: 'august', who: 'jonas', from: 40, to: 43, kind: 'note', x: 110, y: 500, paper: '#B5DAFF', text: 'Who waters it all in August?'},
+  {id: 'me', who: 'ada', from: 45, to: 48, kind: 'note', x: 164, y: 636, paper: '#B9EBC4', text: 'Me. Pay me in tomatoes.'},
+  {id: 'barrel', who: 'jonas', from: 46, to: 50, kind: 'line', points: round(456, 470, 32), ink: '#2563EB', width: 6, fill: '#9CC6FF'},
+  {id: 'hose', who: 'jonas', from: 50.500, to: 54, kind: 'line', points: [[490, 464], [516, 438], [548, 452], [582, 440], [618, 454], [654, 436], [690, 446], [716, 414]], ink: '#2563EB', width: 6},
+  {id: 'none', who: 'jonas', from: 55, to: 58, kind: 'note', x: 1286, y: 436, paper: '#B5DAFF', text: 'That bed gets none. Can we swap?'},
+  {id: 'way', who: 'jonas', from: 58.500, to: 60.500, kind: 'line', points: [[880, 590], [866, 540], [858, 490], [862, 430], [880, 370], [908, 312]], ink: '#2563EB', width: 7, hasTip: true, gone: 67},
+  {id: 'swap', who: 'jonas', from: 61.500, to: 66, kind: 'move', moves: 'swap', start: [1060, 676], by: [-20, -416]},
+  {id: 'heart-1', who: 'ada', from: 62.500, to: 63.200, kind: 'heart', x: 1462, y: 556},
+  {id: 'heart-2', who: 'mina', from: 63.500, to: 64.200, kind: 'heart', x: 1430, y: 578},
+  {id: 'posts', who: 'rui', from: 67, to: 68.500, kind: 'dots', points: [[846, 660], [1040, 560]], ink: '#7A4B2A', size: 12},
+  {id: 'hammock', who: 'rui', from: 69, to: 73, kind: 'line', points: [[846, 660], [880, 676], [920, 676], [964, 654], [1004, 616], [1040, 560], [1000, 574], [956, 588], [910, 608], [874, 632], [846, 660]], ink: '#8B3FD9', width: 6, fill: '#D3B3F5'},
+  {id: 'grill', who: 'mina', from: 71, to: 73.500, kind: 'note', x: 1286, y: 612, paper: '#FFE27A', text: 'And a grill, obviously'},
+  {id: 'no', who: 'jonas', from: 75, to: 77.500, kind: 'line', points: cross(1300, 654, 176, 44), ink: '#E8472B', width: 8},
+  {id: 'heart-3', who: 'rui', from: 78, to: 79, kind: 'heart', x: 262, y: 770},
+  {id: 'heart-4', who: 'ada', from: 80, to: 81, kind: 'heart', x: 966, y: 622},
+  {id: 'heart-5', who: 'mina', from: 82, to: 83, kind: 'heart', x: 300, y: 442},
+  {id: 'when', who: 'mina', from: 85, to: 92, kind: 'words', x: 482, y: 836, size: 46, text: 'Saturday at ten. Bring gloves.'},
+  {id: 'ring', who: 'ada', from: 93, to: 97, kind: 'line', points: round(806, 822, 372, 0, 0, 0.115), ink: '#0B8457', width: 7},
 ];
 
-const COLLAB: Record<ActorId, Collaborator> = Object.fromEntries(
-  COLLABORATORS.map(collaborator => [collaborator.id, collaborator]),
-) as Record<ActorId, Collaborator>;
-
-/** Remote actors — the four cursors that glide over the board. */
-const REMOTE_ACTORS: ActorId[] = ['ana', 'luis', 'mira', 'tom'];
-
-/** Cursor-tag text sits on the saturated identity color in both schemes. */
-const TAG_TEXT = 'light-dark(#FFFFFF, #16181D)';
-
-/**
- * Cursor keyframes per remote actor: [tick, x, y] in board units, sorted by
- * tick and spanning the whole replay. Positions between keyframes are
- * linearly interpolated per tick, so cursors hover over the objects they
- * create at the moment the event lands.
- */
-const CURSOR_PATHS: Record<ActorId, Array<[number, number, number]>> = {
-  you: [],
-  ana: [
-    [0, 120, 170],
-    [6, 1150, 170],
-    [10, 1130, 220],
-    [16, 150, 370],
-    [20, 190, 400],
-    [32, 300, 300],
-    [42, 150, 370],
-    [48, 210, 410],
-    [58, 260, 520],
-    [66, 140, 510],
-    [74, 260, 560],
-    [88, 165, 830],
-    [96, 190, 810],
-    [106, 320, 700],
-    [120, 360, 640],
-  ],
-  luis: [
-    [0, 700, 300],
-    [4, 610, 150],
-    [12, 700, 260],
-    [22, 650, 360],
-    [28, 680, 390],
-    [40, 720, 300],
-    [50, 660, 370],
-    [54, 845, 635],
-    [64, 760, 700],
-    [84, 630, 645],
-    [88, 1175, 375],
-    [100, 900, 500],
-    [120, 760, 420],
-  ],
-  mira: [
-    [0, 900, 900],
-    [16, 760, 560],
-    [28, 655, 500],
-    [34, 700, 530],
-    [48, 800, 760],
-    [58, 680, 800],
-    [64, 672, 822],
-    [68, 660, 240],
-    [74, 625, 635],
-    [80, 640, 660],
-    [96, 1000, 560],
-    [102, 1170, 500],
-    [106, 1180, 520],
-    [112, 1160, 560],
-    [120, 1100, 620],
-  ],
-  tom: [
-    [0, 1300, 500],
-    [20, 1250, 300],
-    [36, 1170, 230],
-    [42, 1200, 260],
-    [54, 700, 540],
-    [58, 1180, 240],
-    [70, 1240, 400],
-    [78, 1175, 365],
-    [84, 1195, 385],
-    [100, 1210, 520],
-    [108, 1180, 380],
-    [112, 1190, 820],
-    [120, 1260, 760],
-  ],
+const END = 100;
+const BOARD: Point = [1600, 900];
+/** Replay time to minutes and seconds of the real session. */
+const clock = (t: number) => {
+  const seconds = Math.round(t * 14.4);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
-/** Pure per-tick cursor position: lerp between surrounding keyframes. */
-function cursorAt(actor: ActorId, tick: number): {x: number; y: number} {
-  const path = CURSOR_PATHS[actor];
-  if (path.length === 0) {
-    return {x: 0, y: 0};
-  }
-  if (tick <= path[0][0]) {
-    return {x: path[0][1], y: path[0][2]};
-  }
-  for (let i = 1; i < path.length; i++) {
-    const [t1, x1, y1] = path[i];
-    if (tick <= t1) {
-      const [t0, x0, y0] = path[i - 1];
-      const f = t1 === t0 ? 1 : (tick - t0) / (t1 - t0);
-      return {x: x0 + (x1 - x0) * f, y: y0 + (y1 - y0) * f};
-    }
-  }
-  const last = path[path.length - 1];
-  return {x: last[1], y: last[2]};
-}
-
-// ============= EVENT LOG FIXTURE =============
-// The single source of truth: board state at tick T is the fold of every
-// event with event.tick <= T, in order. Nothing else mutates the board.
-
-type BoardEvent =
-  | {
-      tick: number;
-      actor: ActorId;
-      kind: 'frame-add';
-      id: string;
-      x: number;
-      y: number;
-      w: number;
-      h: number;
-      label: string;
-    }
-  | {
-      tick: number;
-      actor: ActorId;
-      kind: 'note-add';
-      id: string;
-      x: number;
-      y: number;
-      text: string;
-    }
-  | {tick: number; actor: ActorId; kind: 'note-move'; id: string; x: number; y: number}
-  | {tick: number; actor: ActorId; kind: 'note-text'; id: string; text: string}
-  | {
-      tick: number;
-      actor: ActorId;
-      kind: 'connector-add';
-      id: string;
-      from: string;
-      to: string;
-    }
-  | {
-      tick: number;
-      actor: ActorId;
-      kind: 'comment-add';
-      id: string;
-      x: number;
-      y: number;
-      text: string;
-    }
-  | {tick: number; actor: ActorId; kind: 'select'; id: string}
-  | {tick: number; actor: ActorId; kind: 'deselect'};
-
-const EVENTS: BoardEvent[] = [
-  {tick: 0, actor: 'ana', kind: 'frame-add', id: 'f-well', x: 80, y: 140, w: 440, h: 640, label: 'Went well'},
-  {tick: 0, actor: 'you', kind: 'note-add', id: 'n-y1', x: 120, y: 210, text: 'Pairing sessions kept us unblocked'},
-  {tick: 2, actor: 'you', kind: 'note-add', id: 'n-y2', x: 640, y: 210, text: 'Runbook docs are stale again'},
-  {tick: 4, actor: 'luis', kind: 'frame-add', id: 'f-work', x: 600, y: 140, w: 440, h: 640, label: 'Needs work'},
-  {tick: 8, actor: 'ana', kind: 'frame-add', id: 'f-act', x: 1120, y: 140, w: 400, h: 640, label: 'Action items'},
-  {tick: 18, actor: 'ana', kind: 'note-add', id: 'n-a1', x: 120, y: 350, text: 'Launch shipped on time'},
-  {tick: 24, actor: 'luis', kind: 'note-add', id: 'n-l1', x: 640, y: 350, text: 'Standups ran 25 minutes long'},
-  {tick: 30, actor: 'mira', kind: 'note-add', id: 'n-m1', x: 640, y: 490, text: 'Flaky CI on the mobile lane'},
-  {tick: 38, actor: 'tom', kind: 'note-add', id: 'n-t1', x: 1160, y: 210, text: 'Adopt a merge queue'},
-  {tick: 44, actor: 'ana', kind: 'select', id: 'n-a1'},
-  {tick: 46, actor: 'ana', kind: 'note-text', id: 'n-a1', text: 'Launch shipped two days early'},
-  {tick: 50, actor: 'ana', kind: 'deselect'},
-  {tick: 50, actor: 'luis', kind: 'select', id: 'n-l1'},
-  {tick: 52, actor: 'luis', kind: 'note-move', id: 'n-l1', x: 830, y: 620},
-  {tick: 56, actor: 'luis', kind: 'deselect'},
-  {tick: 56, actor: 'tom', kind: 'select', id: 'n-t1'},
-  {tick: 58, actor: 'tom', kind: 'connector-add', id: 'c1', from: 'n-m1', to: 'n-t1'},
-  {tick: 60, actor: 'tom', kind: 'deselect'},
-  {tick: 62, actor: 'mira', kind: 'comment-add', id: 'cm1', x: 660, y: 815, text: 'Can we get the CI owners into this retro?'},
-  {tick: 68, actor: 'ana', kind: 'note-add', id: 'n-a2', x: 120, y: 490, text: 'Design reviews were tight and fast'},
-  {tick: 70, actor: 'mira', kind: 'select', id: 'n-y2'},
-  {tick: 74, actor: 'mira', kind: 'note-move', id: 'n-y2', x: 610, y: 620},
-  {tick: 78, actor: 'mira', kind: 'deselect'},
-  {tick: 80, actor: 'tom', kind: 'note-add', id: 'n-t2', x: 1160, y: 350, text: 'Write the retro doc by Friday'},
-  {tick: 86, actor: 'luis', kind: 'connector-add', id: 'c2', from: 'n-y2', to: 'n-t2'},
-  {tick: 92, actor: 'ana', kind: 'comment-add', id: 'cm2', x: 150, y: 815, text: 'Love this — keep the pairing rotation'},
-  {tick: 104, actor: 'mira', kind: 'note-add', id: 'n-m2', x: 1160, y: 490, text: 'Rotate the retro facilitator'},
-  {tick: 106, actor: 'mira', kind: 'select', id: 'n-m2'},
-  {tick: 108, actor: 'tom', kind: 'connector-add', id: 'c3', from: 'n-m2', to: 'n-t2'},
-  {tick: 110, actor: 'mira', kind: 'deselect'},
-  {tick: 112, actor: 'tom', kind: 'comment-add', id: 'cm3', x: 1180, y: 815, text: "I'll own the merge-queue rollout"},
-];
-
-const BOARD_TITLE = 'Q2 retro — Delivery squad';
-
-/** Owner of every note, straight from its note-add event. */
-const NOTE_OWNER: Record<string, ActorId> = Object.fromEntries(
-  EVENTS.flatMap(event =>
-    event.kind === 'note-add' ? [[event.id, event.actor]] : [],
-  ),
-);
-
-// ============= PURE BOARD DERIVATION =============
-
-interface NoteState {
-  id: string;
-  owner: ActorId;
-  x: number;
-  y: number;
-  text: string;
-  /** Tick the note appeared — keys the pop-in when the replay crosses it. */
-  addedAt: number;
-}
-
-interface FrameState {
-  id: string;
-  owner: ActorId;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  label: string;
-}
-
-interface ConnectorState {
-  id: string;
-  owner: ActorId;
-  from: string;
-  to: string;
-}
-
-interface CommentState {
-  id: string;
-  owner: ActorId;
+interface Remark {
+  id: number;
+  at: number;
   x: number;
   y: number;
   text: string;
 }
 
-interface BoardState {
-  frames: FrameState[];
-  notes: NoteState[];
-  connectors: ConnectorState[];
-  comments: CommentState[];
-  /** Remote selection halos: actor -> selected object id. */
-  selections: Partial<Record<ActorId, string>>;
-  /** Count of events applied so far (event-log highlight). */
-  appliedCount: number;
-}
+// ============= REPLAY =============
 
-/**
- * The whole point: board state is a pure fold of the fixture up to `tick`.
- * No mutation survives outside this function, so any scrub — forward or
- * backward — lands on exactly the recorded board.
- */
-function buildBoard(tick: number): BoardState {
-  const frames: FrameState[] = [];
-  const notes = new Map<string, NoteState>();
-  const connectors: ConnectorState[] = [];
-  const comments: CommentState[] = [];
-  const selections: Partial<Record<ActorId, string>> = {};
-  let appliedCount = 0;
+const share = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
+const ease = (p: number) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
 
-  for (const event of EVENTS) {
-    if (event.tick > tick) {
-      break;
+/** Where a pen is, part way along what it is drawing. */
+function along(points: Point[], p: number): Point {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point[0] - points[i][0], point[1] - points[i][1]));
+  let left = p * lengths.reduce((sum, length) => sum + length, 0);
+  for (let i = 0; i < lengths.length; i++) {
+    if (left <= lengths[i]) {
+      const q = lengths[i] ? left / lengths[i] : 0;
+      return [points[i][0] + (points[i + 1][0] - points[i][0]) * q, points[i][1] + (points[i + 1][1] - points[i][1]) * q];
     }
-    appliedCount += 1;
-    switch (event.kind) {
-      case 'frame-add':
-        frames.push({
-          id: event.id,
-          owner: event.actor,
-          x: event.x,
-          y: event.y,
-          w: event.w,
-          h: event.h,
-          label: event.label,
-        });
-        break;
-      case 'note-add':
-        notes.set(event.id, {
-          id: event.id,
-          owner: event.actor,
-          x: event.x,
-          y: event.y,
-          text: event.text,
-          addedAt: event.tick,
-        });
-        break;
-      case 'note-move': {
-        const note = notes.get(event.id);
-        if (note != null) {
-          notes.set(event.id, {...note, x: event.x, y: event.y});
-        }
-        break;
-      }
-      case 'note-text': {
-        const note = notes.get(event.id);
-        if (note != null) {
-          notes.set(event.id, {...note, text: event.text});
-        }
-        break;
-      }
-      case 'connector-add':
-        connectors.push({
-          id: event.id,
-          owner: event.actor,
-          from: event.from,
-          to: event.to,
-        });
-        break;
-      case 'comment-add':
-        comments.push({
-          id: event.id,
-          owner: event.actor,
-          x: event.x,
-          y: event.y,
-          text: event.text,
-        });
-        break;
-      case 'select':
-        selections[event.actor] = event.id;
-        break;
-      case 'deselect':
-        delete selections[event.actor];
-        break;
-    }
+    left -= lengths[i];
   }
-
-  return {
-    frames,
-    notes: Array.from(notes.values()),
-    connectors,
-    comments,
-    selections,
-    appliedCount,
-  };
+  return points[points.length - 1];
 }
 
-// ============= EVENT-LOG ROWS =============
-
-const EVENT_VERB: Partial<Record<BoardEvent['kind'], string>> = {
-  'frame-add': 'added a frame',
-  'note-add': 'added a sticky note',
-  'note-move': 'moved a note',
-  'note-text': 'edited a note',
-  'connector-add': 'drew a connector',
-  'comment-add': 'left a comment',
-};
-
-const EVENT_ICON: Partial<Record<BoardEvent['kind'], typeof StickyNoteIcon>> = {
-  'frame-add': SquareDashedIcon,
-  'note-add': StickyNoteIcon,
-  'note-move': MoveIcon,
-  'note-text': PenLineIcon,
-  'connector-add': SplineIcon,
-  'comment-add': MessageSquareIcon,
-};
-
-interface LogRow {
-  key: string;
-  tick: number;
-  actor: ActorId;
-  verb: string;
-  detail: string;
-  icon: typeof StickyNoteIcon;
-  /** Index into EVENTS — used to highlight the latest applied row. */
-  eventIndex: number;
+function smooth(points: Point[]): string {
+  const mid = (a: Point, b: Point) => `${((a[0] + b[0]) / 2).toFixed(1)} ${((a[1] + b[1]) / 2).toFixed(1)}`;
+  const turns = points.slice(1, -1).map((point, i) => `Q${point[0].toFixed(1)} ${point[1].toFixed(1)} ${mid(point, points[i + 2])}`);
+  const last = points[points.length - 1];
+  return `M${points[0][0].toFixed(1)} ${points[0][1].toFixed(1)}L${mid(points[0], points[1])}${turns.join('')}L${last[0].toFixed(1)} ${last[1].toFixed(1)}`;
 }
 
-/** Visible log rows: creation/edit beats only (select/deselect are halos). */
-const LOG_ROWS: LogRow[] = EVENTS.flatMap((event, eventIndex) => {
-  const verb = EVENT_VERB[event.kind];
-  const icon = EVENT_ICON[event.kind];
-  if (verb == null || icon == null) {
-    return [];
+const PATHS = new Map(DEEDS.flatMap(deed => (deed.kind === 'line' ? [[deed.id, smooth(deed.points)] as const] : [])));
+const PER_PERSON = new Map(CREW.map(who => [who, DEEDS.filter(deed => deed.who === who).sort((a, b) => a.from - b.from)]));
+
+/** How far a group has been dragged by time t. */
+function shiftOf(group: string | undefined, t: number): Point {
+  const move = DEEDS.find(deed => deed.kind === 'move' && deed.moves === group);
+  if (!group || move?.kind !== 'move') return [0, 0];
+  const p = ease(share(t, move.from, move.to));
+  return [move.by[0] * p, move.by[1] * p];
+}
+
+function handAt(deed: Deed, p: number): Point {
+  switch (deed.kind) {
+    case 'line':
+      return along(deed.points, p);
+    case 'dots':
+      return along(deed.points.length > 1 ? deed.points : [deed.points[0], deed.points[0]], p);
+    case 'note':
+      return [deed.x + 60 + 110 * p, deed.y + 96];
+    case 'words':
+      return [deed.x + deed.text.length * deed.size * 0.52 * p, deed.y + 8];
+    case 'heart':
+      return [deed.x, deed.y + 6];
+    default:
+      return [deed.start[0] + deed.by[0] * ease(p), deed.start[1] + deed.by[1] * ease(p)];
   }
-  let detail = '';
-  if (event.kind === 'frame-add') {
-    detail = `"${event.label}"`;
-  } else if (event.kind === 'note-add' || event.kind === 'note-text') {
-    detail = `"${event.text}"`;
-  } else if (event.kind === 'note-move') {
-    const owner = NOTE_OWNER[event.id];
-    detail =
-      owner === 'you' ? 'your note — the conflict beat' : `${COLLAB[owner].short}'s note`;
-  } else if (event.kind === 'connector-add') {
-    detail = 'between two notes';
-  } else if (event.kind === 'comment-add') {
-    detail = `"${event.text}"`;
+}
+
+/** On the job while busy, travelling while not. */
+function cursorAt(who: Who, t: number): {at: Point; busy?: Deed} | null {
+  const deeds = PER_PERSON.get(who) ?? [];
+  const busy = deeds.find(deed => t >= deed.from && t <= deed.to);
+  if (busy) return {at: handAt(busy, share(t, busy.from, busy.to)), busy};
+  const next = deeds.find(deed => deed.from > t);
+  const last = [...deeds].reverse().find(deed => deed.to < t);
+  if (!last) return next && next.from - t < 2 ? {at: handAt(next, 0)} : null;
+  const from = handAt(last, 1);
+  if (!next) return {at: [from[0] + 40, from[1] - 6]};
+  const p = ease(share(t, last.to, next.from));
+  const to = handAt(next, 0);
+  const bow = Math.sin(p * Math.PI) * 34;
+  return {at: [from[0] + (to[0] - from[0]) * p, from[1] + (to[1] - from[1]) * p + bow]};
+}
+
+// ============= BOARD =============
+
+function Thing({deed, t}: {deed: Deed; t: number}) {
+  if (t < deed.from || (deed.gone !== undefined && t > deed.gone) || deed.kind === 'move') return null;
+  const p = share(t, deed.from, deed.to);
+  const isBusy = p < 1;
+  const {color} = PEOPLE[deed.who];
+  const [dx, dy] = shiftOf(deed.group, t);
+  const place = `translate(${dx} ${dy})`;
+  switch (deed.kind) {
+    case 'line': {
+      const d = PATHS.get(deed.id);
+      const [x, y] = deed.points[deed.points.length - 1];
+      return (
+        <g transform={place}>
+          {deed.fill && <path d={d} fill={deed.fill} opacity={share(t, deed.to - 0.6, deed.to + 0.8)} />}
+          <path d={d} fill="none" stroke={deed.ink} strokeWidth={deed.width ?? 5} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - p} />
+          {deed.hasTip && p === 1 && <path d={`M${x - 26} ${y + 12}L${x} ${y}L${x + 4} ${y + 29}`} fill="none" stroke={deed.ink} strokeWidth={deed.width} strokeLinecap="round" strokeLinejoin="round" />}
+        </g>
+      );
+    }
+    case 'dots':
+      return (
+        <g transform={place} fill={deed.ink}>
+          {deed.points.map(([x, y], i) => (p >= i / deed.points.length ? <circle key={i} cx={x} cy={y} r={deed.size} /> : null))}
+        </g>
+      );
+    case 'note':
+      return (
+        <g transform={`translate(${deed.x} ${deed.y}) rotate(${((deed.x + deed.y) % 5) - 2} 100 70)`}>
+          <rect x="3" y="7" width="204" height="142" rx="6" fill="#000000" opacity="0.13" />
+          <rect width="204" height="142" rx="6" fill={deed.paper} stroke={isBusy ? color : 'none'} strokeWidth="5" />
+          <foreignObject width="204" height="142">
+            <p {...stylex.props(s.noteText)}>{deed.text.slice(0, Math.ceil(deed.text.length * p))}</p>
+          </foreignObject>
+        </g>
+      );
+    case 'words':
+      return (
+        <text x={deed.x} y={deed.y} fontSize={deed.size} {...stylex.props(s.words)}>
+          {deed.text.slice(0, Math.ceil(deed.text.length * p))}
+        </text>
+      );
+    default:
+      return (
+        <g transform={`translate(${deed.x} ${deed.y}) scale(${0.6 + 0.4 * ease(p)})`}>
+          <circle r="21" fill={color} stroke="var(--board)" strokeWidth="4" />
+          <path d="M0 10C-12 2-11-8-5-8-2-8 0-5 0-4 0-5 2-8 5-8c6 0 7 10-5 18Z" fill="#FFFFFF" />
+        </g>
+      );
   }
-  return [
-    {
-      key: `${event.kind}-${eventIndex}`,
-      tick: event.tick,
-      actor: event.actor,
-      verb,
-      detail,
-      icon,
-      eventIndex,
-    },
-  ];
-});
-
-// ============= SMALL HELPERS =============
-
-interface Size {
-  width: number;
-  height: number;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
-
-/** Observe an element's box so pan math can center on the real stage. */
-function useElementSize(ref: RefObject<HTMLDivElement | null>): Size {
-  const [size, setSize] = useState<Size>({width: 0, height: 0});
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setSize({width: rect.width, height: rect.height});
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return size;
-}
-
-/** Keep the board from panning fully off-stage (80px of it stays visible). */
-function clampPan(pan: Point, zoom: number, stage: Size): Point {
-  const margin = 80;
-  const clampAxis = (value: number, stageSpan: number, boardSpan: number) => {
-    const min = margin - boardSpan;
-    const max = stageSpan - margin;
-    if (min > max) {
-      return (stageSpan - boardSpan) / 2;
-    }
-    return Math.min(max, Math.max(min, value));
-  };
-  return {
-    x: clampAxis(pan.x, stage.width, BOARD_W * zoom),
-    y: clampAxis(pan.y, stage.height, BOARD_H * zoom),
-  };
-}
-
-/** Pan that centers `actor`'s cursor — the Follow-mode camera. */
-function followPanFor(
-  actor: ActorId,
-  tick: number,
-  zoom: number,
-  stage: Size,
-): Point {
-  const cursor = cursorAt(actor, tick);
-  return clampPan(
-    {
-      x: stage.width / 2 - cursor.x * zoom,
-      y: stage.height / 2 - cursor.y * zoom,
-    },
-    zoom,
-    stage,
-  );
-}
-
-/** Note fill/border derive from the owner color via color-mix over tokens. */
-function noteFill(owner: ActorId): string {
-  return `color-mix(in srgb, ${COLLAB[owner].color} 16%, var(--color-background-primary))`;
-}
-
-function noteBorder(owner: ActorId): string {
-  return `color-mix(in srgb, ${COLLAB[owner].color} 45%, var(--color-border))`;
-}
-
-// ============= BOARD PIECES =============
-
-function CursorSprite({
-  actor,
-  tick,
-  isReducedMotion,
-}: {
-  actor: ActorId;
-  tick: number;
-  isReducedMotion: boolean;
-}) {
-  const {x, y} = cursorAt(actor, tick);
-  const collaborator = COLLAB[actor];
+function Cursor({who, t, zoom}: {who: Who; t: number; zoom: number}) {
+  const now = cursorAt(who, t);
+  if (!now) return null;
+  const {name, color} = PEOPLE[who];
+  const width = name.length * 12 + 26;
   return (
-    <div
-      style={{
-        ...styles.cursor,
-        transform: `translate(${x}px, ${y}px)`,
-        // Smooths the per-tick hop into a glide; reduced-motion steps.
-        transition: isReducedMotion ? undefined : 'transform 180ms linear',
-      }}
-      aria-hidden="true">
-      <svg width={20} height={20} viewBox="0 0 20 20">
-        <path
-          d="M2 1 L18 9 L10.5 11 L7 19 Z"
-          fill={collaborator.color}
-          stroke="var(--color-background-primary)"
-          strokeWidth={1.2}
-        />
-      </svg>
-      <div style={{...styles.cursorTag, backgroundColor: collaborator.color}}>
-        <Text type="supporting" size="sm" weight="semibold" style={{color: TAG_TEXT}}>
-          {collaborator.short}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-function BoardFrame({frame}: {frame: FrameState}) {
-  return (
-    <div
-      style={{
-        ...styles.frame,
-        left: frame.x,
-        top: frame.y,
-        width: frame.w,
-        height: frame.h,
-      }}>
-      <div style={styles.frameLabel}>
-        <Text type="supporting" size="sm" weight="semibold" color="secondary">
-          {frame.label}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-function StickyNote({
-  note,
-  displayX,
-  displayY,
-  haloActor,
-  isLocallySelected,
-  isConflictFlash,
-  isDragging,
-  isReducedMotion,
-  onPointerDown,
-  onPointerMove,
-  onPointerUp,
-  onKeyDown,
-  onClick,
-}: {
-  note: NoteState;
-  displayX: number;
-  displayY: number;
-  haloActor: ActorId | null;
-  isLocallySelected: boolean;
-  isConflictFlash: boolean;
-  isDragging: boolean;
-  isReducedMotion: boolean;
-  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
-  onClick: () => void;
-}) {
-  const isOwn = note.owner === 'you';
-  const halo =
-    haloActor != null
-      ? `0 0 0 2.5px ${COLLAB[haloActor].color}, 0 0 0 7px color-mix(in srgb, ${COLLAB[haloActor].color} 22%, transparent)`
-      : isLocallySelected
-        ? '0 0 0 2px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 20%, transparent)'
-        : undefined;
-
-  const style: CSSProperties = {
-    ...styles.note,
-    ...(isOwn ? styles.noteOwn : undefined),
-    ...(isDragging ? styles.noteDragging : undefined),
-    left: displayX,
-    top: displayY,
-    backgroundColor: noteFill(note.owner),
-    border: `1.5px solid ${noteBorder(note.owner)}`,
-    ...(halo != null ? {boxShadow: halo} : undefined),
-    // Pop-in when the replay crosses the add tick (mount = appearance);
-    // conflict flash pulses an error ring. Both JS-gated for reduced motion.
-    animation: isConflictFlash
-      ? isReducedMotion
-        ? undefined
-        : 'mwr-conflict 800ms ease-in-out 2'
-      : isReducedMotion
-        ? undefined
-        : 'mwr-pop 220ms ease-out',
-    ...(isConflictFlash && isReducedMotion
-      ? {boxShadow: '0 0 0 3px var(--color-error)'}
-      : undefined),
-  };
-
-  return (
-    <button
-      type="button"
-      data-board-object
-      style={style}
-      aria-label={
-        isOwn
-          ? `Your note: ${note.text}. Drag or use arrow keys to move.`
-          : `Note by ${COLLAB[note.owner].name}: ${note.text}`
-      }
-      aria-pressed={isLocallySelected}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onKeyDown={onKeyDown}
-      onClick={onClick}>
-      <Text type="body" size="sm" maxLines={3}>
-        {note.text}
-      </Text>
-      <span style={styles.noteOwnerRow}>
-        <span
-          style={{...styles.ownerDot, backgroundColor: COLLAB[note.owner].color}}
-        />
-        <Text type="supporting" size="sm" color="secondary">
-          {COLLAB[note.owner].short}
-        </Text>
-      </span>
-    </button>
-  );
-}
-
-function CommentPin({
-  comment,
-  isOpen,
-  onToggle,
-}: {
-  comment: CommentState;
-  isOpen: boolean;
-  onToggle: () => void;
-}) {
-  const collaborator = COLLAB[comment.owner];
-  return (
-    <div
-      style={{position: 'absolute', left: comment.x, top: comment.y, zIndex: 5}}>
-      <button
-        type="button"
-        data-board-object
-        style={styles.commentPin}
-        aria-expanded={isOpen}
-        aria-label={`Comment by ${collaborator.name}: ${comment.text}`}
-        onClick={onToggle}>
-        <span
-          style={{...styles.commentDisc, backgroundColor: collaborator.color}}>
-          <Text
-            type="supporting"
-            size="sm"
-            weight="semibold"
-            style={{color: TAG_TEXT}}>
-            {collaborator.short.charAt(0)}
-          </Text>
-        </span>
-      </button>
-      {isOpen && (
-        <div style={styles.commentBubble}>
-          <VStack gap={1}>
-            <Text type="supporting" size="sm" weight="semibold">
-              {collaborator.name}
-            </Text>
-            <Text type="body" size="sm">
-              {comment.text}
-            </Text>
-          </VStack>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** One SVG layer for connectors: gentle curves between live note centers. */
-function ConnectorLayer({
-  connectors,
-  notePosition,
-}: {
-  connectors: ConnectorState[];
-  notePosition: (id: string) => Point | null;
-}) {
-  return (
-    <svg
-      width={BOARD_W}
-      height={BOARD_H}
-      style={styles.connectorLayer}
-      aria-hidden="true">
-      {connectors.map(connector => {
-        const from = notePosition(connector.from);
-        const to = notePosition(connector.to);
-        if (from == null || to == null) {
-          return null;
-        }
-        const x1 = from.x + NOTE_W / 2;
-        const y1 = from.y + NOTE_H / 2;
-        const x2 = to.x + NOTE_W / 2;
-        const y2 = to.y + NOTE_H / 2;
-        const midX = (x1 + x2) / 2;
-        const stroke = `color-mix(in srgb, ${COLLAB[connector.owner].color} 70%, var(--color-border))`;
-        return (
-          <g key={connector.id}>
-            <path
-              d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-              fill="none"
-              stroke={stroke}
-              strokeWidth={2}
-            />
-            <circle cx={x1} cy={y1} r={4} fill={stroke} />
-            <circle cx={x2} cy={y2} r={4} fill={stroke} />
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-/** Corner minimap: object footprints + the moving viewport rectangle. */
-function Minimap({
-  board,
-  notePosition,
-  pan,
-  zoom,
-  stage,
-}: {
-  board: BoardState;
-  notePosition: (id: string) => Point | null;
-  pan: Point;
-  zoom: number;
-  stage: Size;
-}) {
-  const viewX = Math.max(0, (-pan.x / zoom) * MINI_SCALE);
-  const viewY = Math.max(0, (-pan.y / zoom) * MINI_SCALE);
-  const viewW = Math.min(MINI_W - viewX, (stage.width / zoom) * MINI_SCALE);
-  const viewH = Math.min(MINI_H - viewY, (stage.height / zoom) * MINI_SCALE);
-
-  return (
-    <div style={styles.minimap} aria-hidden="true">
-      {board.frames.map(frame => (
-        <div
-          key={frame.id}
-          style={{
-            ...styles.minimapRect,
-            left: frame.x * MINI_SCALE,
-            top: frame.y * MINI_SCALE,
-            width: frame.w * MINI_SCALE,
-            height: frame.h * MINI_SCALE,
-            border:
-              '1px solid color-mix(in srgb, var(--color-border) 80%, var(--color-text-secondary))',
-          }}
-        />
-      ))}
-      {board.notes.map(note => {
-        const position = notePosition(note.id);
-        if (position == null) {
-          return null;
-        }
-        return (
-          <div
-            key={note.id}
-            style={{
-              ...styles.minimapRect,
-              left: position.x * MINI_SCALE,
-              top: position.y * MINI_SCALE,
-              width: NOTE_W * MINI_SCALE,
-              height: NOTE_H * MINI_SCALE,
-              backgroundColor: COLLAB[note.owner].color,
-            }}
-          />
-        );
-      })}
-      {viewW > 0 && viewH > 0 && (
-        <div
-          style={{
-            ...styles.minimapViewport,
-            left: viewX,
-            top: viewY,
-            width: viewW,
-            height: viewH,
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-// ============= HEADER PRESENCE STACK =============
-
-function PresenceStack({
-  followId,
-  onFollowToggle,
-}: {
-  followId: ActorId | null;
-  onFollowToggle: (actor: ActorId) => void;
-}) {
-  return (
-    <HStack gap={1} vAlign="center">
-      {COLLABORATORS.map(collaborator => {
-        const isYou = collaborator.id === 'you';
-        const isFollowing = followId === collaborator.id;
-        const chip = (
-          <button
-            key={collaborator.id}
-            type="button"
-            style={styles.presenceChip}
-            aria-pressed={isYou ? undefined : isFollowing}
-            aria-label={
-              isYou
-                ? 'You (local viewer)'
-                : isFollowing
-                  ? `Stop following ${collaborator.name}`
-                  : `Follow ${collaborator.name}`
-            }
-            disabled={isYou}
-            onClick={() => {
-              if (!isYou) {
-                onFollowToggle(collaborator.id);
-              }
-            }}>
-            <span
-              style={{
-                ...styles.presenceRing,
-                border: `2px solid ${collaborator.color}`,
-                backgroundColor: isFollowing
-                  ? `color-mix(in srgb, ${collaborator.color} 25%, transparent)`
-                  : 'transparent',
-              }}>
-              <Avatar name={collaborator.name} size="md" />
-            </span>
-          </button>
-        );
-        return (
-          <Tooltip
-            key={collaborator.id}
-            content={
-              isYou
-                ? 'You'
-                : isFollowing
-                  ? `Following ${collaborator.short} — click to release`
-                  : `Follow ${collaborator.short}`
-            }>
-            {chip}
-          </Tooltip>
-        );
-      })}
-    </HStack>
-  );
-}
-
-// ============= TRANSPORT =============
-
-function TransportBar({
-  tick,
-  isPlaying,
-  speed,
-  isCompact,
-  onTickChange,
-  onStep,
-  onRestart,
-  onPlayToggle,
-  onSpeedChange,
-}: {
-  tick: number;
-  isPlaying: boolean;
-  speed: number;
-  isCompact: boolean;
-  onTickChange: (tick: number) => void;
-  onStep: (delta: number) => void;
-  onRestart: () => void;
-  onPlayToggle: () => void;
-  onSpeedChange: (speed: number) => void;
-}) {
-  const atStart = tick <= 0;
-  const atEnd = tick >= TOTAL_TICKS;
-  const tapTarget = isCompact ? styles.transportTapTarget : undefined;
-
-  return (
-    <HStack gap={2} vAlign="center" style={styles.transportRow}>
-      <IconButton
-        label="Restart replay"
-        tooltip="Restart"
-        icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atStart}
-        onClick={onRestart}
-      />
-      <IconButton
-        label="Step back one tick"
-        tooltip="Step back (J)"
-        icon={<Icon icon={SkipBackIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atStart}
-        onClick={() => onStep(-1)}
-      />
-      <IconButton
-        label={isPlaying ? 'Pause replay' : 'Play replay'}
-        tooltip={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-        icon={
-          <Icon
-            icon={isPlaying ? PauseIcon : PlayIcon}
-            size="sm"
-            color="inherit"
-          />
-        }
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atEnd && !isPlaying}
-        onClick={onPlayToggle}
-      />
-      <IconButton
-        label="Step forward one tick"
-        tooltip="Step forward (K)"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={tapTarget}
-        isDisabled={atEnd}
-        onClick={() => onStep(1)}
-      />
-      <Text
-        type="supporting"
-        color="secondary"
-        hasTabularNumbers
-        style={styles.tickCounter}>
-        t {tick} / {TOTAL_TICKS}
-      </Text>
-      <StackItem size="fill" style={styles.scrubItem}>
-        <Slider
-          label="Scrub replay tick"
-          isLabelHidden
-          min={0}
-          max={TOTAL_TICKS}
-          step={1}
-          value={tick}
-          onChange={onTickChange}
-          valueDisplay="none"
-        />
-      </StackItem>
-      <SegmentedControl
-        label="Playback speed"
-        value={String(speed)}
-        onChange={value => onSpeedChange(Number(value))}>
-        <SegmentedControlItem value="0.5" label="0.5x" />
-        <SegmentedControlItem value="1" label="1x" />
-        <SegmentedControlItem value="2" label="2x" />
-      </SegmentedControl>
-      {!isCompact && (
-        <HStack gap={1} vAlign="center">
-          <Kbd keys="space" />
-          <Kbd keys="j" />
-          <Kbd keys="k" />
-        </HStack>
-      )}
-    </HStack>
-  );
-}
-
-// ============= EVENT LOG PANEL =============
-
-function EventLogPanel({
-  appliedCount,
-  onJump,
-}: {
-  appliedCount: number;
-  onJump: (tick: number) => void;
-}) {
-  // The latest applied loggable row gets the highlight.
-  let currentKey: string | null = null;
-  for (const row of LOG_ROWS) {
-    if (row.eventIndex < appliedCount) {
-      currentKey = row.key;
-    }
-  }
-
-  return (
-    <div style={styles.panelScroll}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Event log</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {LOG_ROWS.length} beats
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Click a beat to jump the replay to that tick.
-        </Text>
-        <List density="compact" hasDividers>
-          {LOG_ROWS.map(row => (
-            <ListItem
-              key={row.key}
-              label={`${COLLAB[row.actor].short} ${row.verb}`}
-              description={row.detail}
-              startContent={
-                <HStack gap={2} vAlign="center">
-                  <span
-                    style={{
-                      ...styles.eventDot,
-                      backgroundColor: COLLAB[row.actor].color,
-                    }}
-                  />
-                  <Icon icon={row.icon} size="sm" color="secondary" />
-                </HStack>
-              }
-              endContent={
-                <Badge label={`t ${row.tick}`} variant="neutral" />
-              }
-              onClick={() => onJump(row.tick)}
-              isSelected={row.key === currentKey}
-            />
-          ))}
-        </List>
-      </VStack>
-    </div>
+    <g transform={`translate(${now.at[0]} ${now.at[1]}) scale(${1 / Math.sqrt(zoom)})`} opacity={now.busy ? 1 : 0.72}>
+      <path d="M0 0 9 27 15 16 27 11Z" fill={color} stroke="var(--board)" strokeWidth="3" strokeLinejoin="round" />
+      <rect x="18" y="22" width={width} height="32" rx="16" fill={color} />
+      <text x={18 + width / 2} y="44" textAnchor="middle" {...stylex.props(s.tag)}>
+        {name}
+      </text>
+    </g>
   );
 }
 
 // ============= PAGE =============
 
-export default function MultiplayerWhiteboardReplayTemplate() {
-  // ---- replay transport (the only clock is this tick) ----
-  const [tick, setTick] = useState(0);
+const START = 63.9;
+const SPEEDS = ['1', '2', '4'];
+type Camera = {x: number; y: number; zoom: number};
+
+export default function MultiplayerWhiteboardReplay() {
+  const isPhone = useMediaQuery('(max-width: 760px)');
+  const [t, setT] = useState(START);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState('1');
+  const [chosen, setChosen] = useState<Who | null | undefined>(undefined);
+  const [camera, setCamera] = useState<Camera | null>(null);
+  const [remarks, setRemarks] = useState<Remark[]>([{id: 1, at: 52, x: 456, y: 470, text: 'A full barrel is 180 kilos. Just fits!'}]);
+  const [openRemark, setOpenRemark] = useState<number | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
+  const [draft, setDraft] = useState<{x: number; y: number; text: string} | null>(null);
+  const stage = useRef<SVGSVGElement>(null);
+  const lanes = useRef<HTMLDivElement>(null);
+  const drag = useRef<{x: number; y: number; camera: Camera; moved: boolean} | null>(null);
 
-  // ---- camera ----
-  const [zoom, setZoom] = useState(0.6);
-  const [pan, setPan] = useState<Point>({x: 0, y: 0});
-  const [followId, setFollowId] = useState<ActorId | null>(null);
-  const [isPanningStage, setIsPanningStage] = useState(false);
+  // On a phone the board is too wide to read, so it opens on whoever is busy.
+  const follow = chosen === undefined ? (isPhone ? 'jonas' : null) : chosen;
+  const view: Point = isPhone ? [720, 900] : BOARD;
+  const fit = isPhone ? view[0] / BOARD[0] : 1;
 
-  // ---- local touch layer (viewer's sandbox offsets on their own notes) ----
-  const [noteOffsets, setNoteOffsets] = useState<Record<string, Point>>({});
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [openCommentId, setOpenCommentId] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<{
-    noteId: string;
-    actor: ActorId;
-  } | null>(null);
-  const [flashNoteId, setFlashNoteId] = useState<string | null>(null);
-
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const stageSize = useElementSize(stageRef);
-  const didFitRef = useRef(false);
-  const panDragRef = useRef<{start: Point; base: Point} | null>(null);
-  const noteDragRef = useRef<{
-    noteId: string;
-    start: Point;
-    base: Point;
-  } | null>(null);
-  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
-  const noteOffsetsRef = useRef(noteOffsets);
-  noteOffsetsRef.current = noteOffsets;
-  const prevTickRef = useRef(tick);
-
-  const isSinglePane = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const isReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  // ---- pure derivation: the board at this tick ----
-  const board = useMemo(() => buildBoard(tick), [tick]);
-  const notesById = useMemo(
-    () => new Map(board.notes.map(note => [note.id, note])),
-    [board],
-  );
-
-  /** Rendered position = replayed position + the viewer's local offset. */
-  const notePosition = useCallback(
-    (id: string): Point | null => {
-      const note = notesById.get(id);
-      if (note == null) {
-        return null;
-      }
-      const offset = noteOffsets[id];
-      return offset == null
-        ? {x: note.x, y: note.y}
-        : {x: note.x + offset.x, y: note.y + offset.y};
-    },
-    [notesById, noteOffsets],
-  );
-
-  /** Remote halo lookup: which collaborator has this object selected? */
-  const haloFor = useCallback(
-    (objectId: string): ActorId | null => {
-      for (const actor of REMOTE_ACTORS) {
-        if (board.selections[actor] === objectId) {
-          return actor;
-        }
-      }
-      return null;
-    },
-    [board.selections],
-  );
-
-  // ---- playback interval: advances the tick, nothing else ----
   useEffect(() => {
-    if (!isPlaying) {
-      return undefined;
-    }
-    const timer = setInterval(
-      () => setTick(prev => Math.min(TOTAL_TICKS, prev + 1)),
-      Math.round(BASE_TICK_MS / speed),
-    );
-    return () => clearInterval(timer);
+    if (!isPlaying) return;
+    let frame = 0;
+    let before: number | null = null;
+    const step = (now: number) => {
+      const passed = before === null ? 0 : (now - before) / 1000;
+      before = now;
+      setT(was => Math.min(END, was + passed * 2 * Number(speed)));
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
   }, [isPlaying, speed]);
 
-  useEffect(() => {
-    if (tick >= TOTAL_TICKS) {
-      setIsPlaying(false);
-    }
-  }, [tick]);
+  const isOver = t >= END;
+  const isRunning = isPlaying && !isOver;
 
-  // ---- conflict: a replayed move lands on a note the viewer has moved ----
-  useEffect(() => {
-    const prev = prevTickRef.current;
-    prevTickRef.current = tick;
-    if (tick <= prev) {
-      return;
-    }
-    for (const event of EVENTS) {
-      if (
-        event.kind === 'note-move' &&
-        event.tick > prev &&
-        event.tick <= tick &&
-        NOTE_OWNER[event.id] === 'you' &&
-        noteOffsetsRef.current[event.id] != null
-      ) {
-        // Remote wins: drop the local offset, cancel any live drag, flash.
-        setNoteOffsets(current => {
-          const next = {...current};
-          delete next[event.id];
-          return next;
-        });
-        if (noteDragRef.current?.noteId === event.id) {
-          noteDragRef.current = null;
-          setDraggingNoteId(null);
-        }
-        setConflict({noteId: event.id, actor: event.actor});
-        setFlashNoteId(event.id);
-      }
-    }
-  }, [tick]);
+  let look: Camera = camera ?? {x: BOARD[0] / 2, y: BOARD[1] / 2, zoom: fit};
+  if (follow && !camera) {
+    // Averaging a moment either side keeps the camera calm while the hand is not.
+    const near = [-3, -2, -1, 0, 1, 2, 3].flatMap(by => cursorAt(follow, Math.min(END, Math.max(0, t + by)))?.at ?? []);
+    const xs = near.filter((_, i) => i % 2 === 0);
+    const ys = near.filter((_, i) => i % 2 === 1);
+    if (xs.length) look = {x: xs.reduce((a, b) => a + b, 0) / xs.length, y: ys.reduce((a, b) => a + b, 0) / ys.length, zoom: isPhone ? 1.1 : 1.7};
+  }
 
-  // Flash ring clears itself after the pulse (UI timing, not content).
-  useEffect(() => {
-    if (flashNoteId == null) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setFlashNoteId(null), 1700);
-    return () => clearTimeout(timer);
-  }, [flashNoteId]);
-
-  // ---- first measure: fit the board to the stage and center it ----
-  useEffect(() => {
-    if (didFitRef.current || stageSize.width === 0 || stageSize.height === 0) {
-      return;
-    }
-    didFitRef.current = true;
-    const fitted = Math.min(
-      ZOOM_MAX,
-      Math.max(
-        ZOOM_MIN,
-        Math.min(
-          (stageSize.width - 48) / BOARD_W,
-          (stageSize.height - 48) / BOARD_H,
-        ),
-      ),
-    );
-    const snapped = Math.max(ZOOM_MIN, Math.round(fitted / 0.05) * 0.05);
-    setZoom(snapped);
-    setPan({
-      x: (stageSize.width - BOARD_W * snapped) / 2,
-      y: (stageSize.height - BOARD_H * snapped) / 2,
-    });
-  }, [stageSize]);
-
-  // ---- global transport keys (Space, J, K) ----
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.closest(
-          'input, textarea, select, [role="slider"], [contenteditable="true"]',
-        ) != null
-      ) {
-        return;
-      }
-      if (event.key === ' ') {
-        // Buttons already toggle on Space; only claim it on the background.
-        if (target?.closest('button') != null) {
-          return;
-        }
-        event.preventDefault();
-        setIsPlaying(prev => (tick >= TOTAL_TICKS ? prev : !prev));
-      } else if (event.key === 'j' || event.key === 'k') {
-        setIsPlaying(false);
-        setTick(prev =>
-          Math.min(
-            TOTAL_TICKS,
-            Math.max(0, prev + (event.key === 'j' ? -1 : 1)),
-          ),
-        );
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [tick]);
-
-  // ---- camera math ----
-  const effectivePan =
-    followId != null && !isPanningStage
-      ? followPanFor(followId, tick, zoom, stageSize)
-      : clampPan(pan, zoom, stageSize);
-
-  const setZoomAroundCenter = (nextZoomRaw: number) => {
-    const nextZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, nextZoomRaw));
-    if (nextZoom === zoom) {
-      return;
-    }
-    const centerX = stageSize.width / 2;
-    const centerY = stageSize.height / 2;
-    setPan(
-      clampPan(
-        {
-          x: centerX - ((centerX - effectivePan.x) / zoom) * nextZoom,
-          y: centerY - ((centerY - effectivePan.y) / zoom) * nextZoom,
-        },
-        nextZoom,
-        stageSize,
-      ),
-    );
-    setZoom(nextZoom);
+  const goTo = (next: number) => setT(Math.min(END, Math.max(0, next)));
+  const play = () => {
+    if (isOver) setT(0);
+    setIsPlaying(isOver || !isPlaying);
+  };
+  const pick = (who: Who) => {
+    setChosen(follow === who && !camera ? null : who);
+    setCamera(null);
+  };
+  const zoomBy = (by: number) => {
+    setCamera({...look, zoom: Math.min(3.2, Math.max(fit * 0.8, look.zoom * by))});
   };
 
-  // ---- background pan (pointer capture); releases Follow with no jump ----
-  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('[data-board-object]') != null) {
-      return;
-    }
-    // Seed manual pan from the current camera so Follow releases smoothly.
-    setPan(effectivePan);
-    setFollowId(null);
-    setOpenCommentId(null);
-    panDragRef.current = {
-      start: {x: event.clientX, y: event.clientY},
-      base: effectivePan,
-    };
-    setIsPanningStage(true);
+  const toBoard = (x: number, y: number): Point => {
+    const matrix = stage.current?.getScreenCTM();
+    if (!matrix) return [0, 0];
+    return [((x - matrix.e) / matrix.a - view[0] / 2) / look.zoom + look.x, ((y - matrix.f) / matrix.d - view[1] / 2) / look.zoom + look.y];
+  };
+
+  const onDown = (event: PointerEvent<SVGSVGElement>) => {
+    if ((event.target as Element).closest('[data-pin]')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {x: event.clientX, y: event.clientY, camera: look, moved: false};
+  };
+  const onMove = (event: PointerEvent<SVGSVGElement>) => {
+    const from = drag.current;
+    const matrix = stage.current?.getScreenCTM();
+    if (!from || !matrix || isAsking) return;
+    const dx = event.clientX - from.x;
+    const dy = event.clientY - from.y;
+    if (!from.moved && Math.hypot(dx, dy) < 5) return;
+    from.moved = true;
+    setCamera({zoom: from.camera.zoom, x: from.camera.x - dx / matrix.a / from.camera.zoom, y: from.camera.y - dy / matrix.d / from.camera.zoom});
+  };
+  const onUp = (event: PointerEvent<SVGSVGElement>) => {
+    const from = drag.current;
+    drag.current = null;
+    if (!from || from.moved) return;
+    if (isAsking) {
+      const [x, y] = toBoard(event.clientX, event.clientY);
+      setDraft({x, y, text: ''});
+      setIsAsking(false);
+    } else setOpenRemark(null);
   };
 
-  const handleStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = panDragRef.current;
-    if (drag == null) {
-      return;
-    }
-    setPan(
-      clampPan(
-        {
-          x: drag.base.x + (event.clientX - drag.start.x),
-          y: drag.base.y + (event.clientY - drag.start.y),
-        },
-        zoom,
-        stageSize,
-      ),
-    );
-  };
-
-  const handleStagePointerUp = () => {
-    panDragRef.current = null;
-    setIsPanningStage(false);
-  };
-
-  // ---- local note commits: ONE path for pointer drag and arrow keys ----
-  const commitNoteOffset = useCallback((noteId: string, offset: Point) => {
-    setNoteOffsets(current => ({...current, [noteId]: offset}));
-  }, []);
-
-  const handleNotePointerDown = (
-    note: NoteState,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    setSelectedNoteId(note.id);
-    if (note.owner !== 'you') {
-      return;
-    }
-    const base = noteOffsets[note.id] ?? {x: 0, y: 0};
-    noteDragRef.current = {
-      noteId: note.id,
-      start: {x: event.clientX, y: event.clientY},
-      base,
-    };
-    setDraggingNoteId(note.id);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleNotePointerMove = (
-    note: NoteState,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    const drag = noteDragRef.current;
-    if (drag == null || drag.noteId !== note.id) {
-      return;
-    }
-    // Divide by zoom so the note tracks the pointer 1:1 at any scale.
-    commitNoteOffset(note.id, {
-      x: drag.base.x + (event.clientX - drag.start.x) / zoom,
-      y: drag.base.y + (event.clientY - drag.start.y) / zoom,
-    });
-  };
-
-  const handleNotePointerUp = () => {
-    noteDragRef.current = null;
-    setDraggingNoteId(null);
-  };
-
-  const handleNoteKeyDown = (
-    note: NoteState,
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-  ) => {
-    if (event.key === 'Escape') {
-      setSelectedNoteId(null);
-      return;
-    }
-    if (note.owner !== 'you') {
-      return;
-    }
-    const deltas: Record<string, Point> = {
-      ArrowUp: {x: 0, y: -NUDGE_STEP},
-      ArrowDown: {x: 0, y: NUDGE_STEP},
-      ArrowLeft: {x: -NUDGE_STEP, y: 0},
-      ArrowRight: {x: NUDGE_STEP, y: 0},
-    };
-    const delta = deltas[event.key];
-    if (delta == null) {
-      return;
-    }
-    event.preventDefault();
-    const base = noteOffsets[note.id] ?? {x: 0, y: 0};
-    // Identical commit path as pointer drag.
-    commitNoteOffset(note.id, {x: base.x + delta.x, y: base.y + delta.y});
-  };
-
-  const handleJumpToTick = (nextTick: number) => {
+  const ask = () => {
     setIsPlaying(false);
-    setTick(nextTick);
+    setDraft(null);
+    setIsAsking(!isAsking);
+  };
+  const say = () => {
+    if (!draft?.text.trim()) return;
+    const id = remarks.length + 1;
+    setRemarks([...remarks, {id, at: t, x: draft.x, y: draft.y, text: draft.text.trim()}]);
+    setOpenRemark(id);
+    setDraft(null);
   };
 
-  const followedName = followId != null ? COLLAB[followId].name : null;
+  const scrub = (event: PointerEvent<HTMLDivElement>) => {
+    const track = lanes.current?.getBoundingClientRect();
+    if (track) goTo(((event.clientX - track.left) / track.width) * END);
+  };
 
-  const boardTransition =
-    isReducedMotion || isPanningStage
-      ? undefined
-      : followId != null
-        ? 'transform 320ms ease-out'
-        : undefined;
+  const onKey = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement;
+    if (target.tagName === 'INPUT') {
+      if (event.key === 'Enter') say();
+      if (event.key === 'Escape') setDraft(null);
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === ' ' && target.tagName !== 'BUTTON') {
+      event.preventDefault();
+      play();
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (target.getAttribute('role') === 'radio') return;
+      event.preventDefault();
+      goTo(t + (event.key === 'ArrowLeft' ? -1 : 1));
+    } else if (event.key === 'c') ask();
+    else if (event.key === 'Escape') setIsAsking(false);
+  };
 
-  // ---- stage ----
-  const stage = (
-    <div
-      ref={stageRef}
-      style={{
-        ...styles.stage,
-        ...(isPanningStage ? styles.stagePanning : undefined),
-      }}
-      onPointerDown={handleStagePointerDown}
-      onPointerMove={handleStagePointerMove}
-      onPointerUp={handleStagePointerUp}
-      onPointerCancel={handleStagePointerUp}>
-      <div
-        style={{
-          ...styles.board,
-          transform: `translate(${effectivePan.x}px, ${effectivePan.y}px) scale(${zoom})`,
-          transition: boardTransition,
-        }}>
-        <ConnectorLayer
-          connectors={board.connectors}
-          notePosition={notePosition}
-        />
-        {board.frames.map(frame => (
-          <BoardFrame key={frame.id} frame={frame} />
-        ))}
-        {board.notes.map(note => {
-          const position = notePosition(note.id);
-          if (position == null) {
-            return null;
-          }
-          return (
-            <StickyNote
-              key={`${note.id}-${note.addedAt}`}
-              note={note}
-              displayX={position.x}
-              displayY={position.y}
-              haloActor={haloFor(note.id)}
-              isLocallySelected={selectedNoteId === note.id}
-              isConflictFlash={flashNoteId === note.id}
-              isDragging={draggingNoteId === note.id}
-              isReducedMotion={isReducedMotion}
-              onPointerDown={event => handleNotePointerDown(note, event)}
-              onPointerMove={event => handleNotePointerMove(note, event)}
-              onPointerUp={handleNotePointerUp}
-              onKeyDown={event => handleNoteKeyDown(note, event)}
-              onClick={() => setSelectedNoteId(note.id)}
-            />
-          );
-        })}
-        {board.comments.map(comment => (
-          <CommentPin
-            key={comment.id}
-            comment={comment}
-            isOpen={openCommentId === comment.id}
-            onToggle={() =>
-              setOpenCommentId(prev =>
-                prev === comment.id ? null : comment.id,
-              )
-            }
-          />
-        ))}
-        {REMOTE_ACTORS.map(actor => (
-          <CursorSprite
-            key={actor}
-            actor={actor}
-            tick={tick}
-            isReducedMotion={isReducedMotion}
-          />
-        ))}
-      </div>
+  const pins = useMemo(() => remarks.filter(remark => remark.at <= t), [remarks, t]);
 
-      {/* Floating zoom controls: 40px targets at every width. */}
-      <div style={styles.zoomOverlay}>
-        <IconButton
-          label="Zoom in"
-          tooltip="Zoom in"
-          icon={<Icon icon={ZoomInIcon} size="sm" color="inherit" />}
-          variant="ghost"
-          size="sm"
-          style={styles.zoomButton}
-          isDisabled={zoom >= ZOOM_MAX}
-          onClick={() => setZoomAroundCenter(zoom + ZOOM_STEP)}
-        />
-        <IconButton
-          label="Zoom out"
-          tooltip="Zoom out"
-          icon={<Icon icon={ZoomOutIcon} size="sm" color="inherit" />}
-          variant="ghost"
-          size="sm"
-          style={styles.zoomButton}
-          isDisabled={zoom <= ZOOM_MIN}
-          onClick={() => setZoomAroundCenter(zoom - ZOOM_STEP)}
-        />
-      </div>
+  return (
+    <div {...stylex.props(s.page)} style={brandVars} onKeyDown={onKey}>
+      <Layout
+        height="fill"
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <main {...stylex.props(s.main)}>
+              <div {...stylex.props(s.stage)}>
+                <svg
+                  ref={stage}
+                  viewBox={`0 0 ${view[0]} ${view[1]}`}
+                  role="img"
+                  aria-label={`The board after ${clock(t)}`}
+                  onPointerDown={onDown}
+                  onPointerMove={onMove}
+                  onPointerUp={onUp}
+                  onPointerCancel={() => {
+                    drag.current = null;
+                  }}
+                  {...stylex.props(s.svg, isAsking && s.svgAsking)}>
+                  <defs>
+                    <pattern id="whiteboard-dots" width="32" height="32" patternUnits="userSpaceOnUse">
+                      <circle cx="16" cy="16" r="1.900" fill="var(--dot)" />
+                    </pattern>
+                  </defs>
+                  <g {...stylex.props(s.camera, camera !== null && s.cameraHeld)} style={{transform: `translate(${view[0] / 2 - look.x * look.zoom}px, ${view[1] / 2 - look.y * look.zoom}px) scale(${look.zoom})`}}>
+                    <rect x="-3200" y="-3200" width="8000" height="7300" fill="url(#whiteboard-dots)" />
+                    {DEEDS.map(deed => (
+                      <Thing key={deed.id} deed={deed} t={t} />
+                    ))}
+                    {pins.map(remark => (
+                      <g key={remark.id} data-pin role="button" tabIndex={0} aria-label={`Your comment: ${remark.text}`} transform={`translate(${remark.x} ${remark.y})`} onClick={() => setOpenRemark(openRemark === remark.id ? null : remark.id)} onKeyDown={event => event.key === 'Enter' && setOpenRemark(openRemark === remark.id ? null : remark.id)} {...stylex.props(s.pin)}>
+                        <path d="M0 0C-3-9-24-14-24-34a24 24 0 1 1 48 0C24-14 3-9 0 0Z" fill="var(--pen)" stroke="var(--board)" strokeWidth="4" />
+                        <path d="M-10-39h20M-10-30h12" stroke="var(--board)" strokeWidth="4" strokeLinecap="round" />
+                      </g>
+                    ))}
+                    {draft && <circle cx={draft.x} cy={draft.y} r="15" fill="var(--pen)" stroke="var(--board)" strokeWidth="5" />}
+                    {CREW.map(who => (
+                      <Cursor key={who} who={who} t={t} zoom={look.zoom} />
+                    ))}
+                    {pins
+                      .filter(remark => remark.id === openRemark)
+                      .map(remark => (
+                        <foreignObject key={remark.id} x={remark.x + 34} y={remark.y - 64} width="300" height="150" pointerEvents="none">
+                          <p {...stylex.props(s.bubble)}>{remark.text}</p>
+                        </foreignObject>
+                      ))}
+                  </g>
+                </svg>
 
-      <Minimap
-        board={board}
-        notePosition={notePosition}
-        pan={effectivePan}
-        zoom={zoom}
-        stage={stageSize}
+                <div {...stylex.props(s.title)}>
+                  <h1 {...stylex.props(s.h1)}>Roof garden</h1>
+                  <p {...stylex.props(s.sub)}>Tuesday’s board, 24 minutes</p>
+                </div>
+                <div {...stylex.props(s.tools)}>
+                  <IconButton label="Closer" tooltip="Closer" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => zoomBy(1.35)} />
+                  <IconButton label="Further" tooltip="Further" variant="ghost" icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => zoomBy(1 / 1.35)} />
+                  <IconButton
+                    label="Whole board"
+                    tooltip="Whole board"
+                    variant="ghost"
+                    icon={<Icon icon={MaximizeIcon} size="sm" />}
+                    onClick={() => {
+                      setChosen(null);
+                      setCamera(null);
+                    }}
+                  />
+                </div>
+                {(isAsking || draft) && (
+                  <div {...stylex.props(s.ask)}>
+                    {draft ? (
+                      <>
+                        <div {...stylex.props(s.askField)}>
+                          <TextInput label="Your comment" isLabelHidden placeholder={`Say something at ${clock(t)}`} value={draft.text} onChange={text => setDraft({...draft, text})} hasAutoFocus />
+                        </div>
+                        <Button label="Post" variant="primary" onClick={say} isDisabled={!draft.text.trim()} />
+                        <Button label="Cancel" variant="ghost" onClick={() => setDraft(null)} />
+                      </>
+                    ) : (
+                      <>
+                        <p {...stylex.props(s.askText)}>Tap where you want to say it</p>
+                        <Button label="Cancel" variant="ghost" onClick={() => setIsAsking(false)} />
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <section {...stylex.props(s.dock)} aria-label="Replay">
+                <div {...stylex.props(s.controls)}>
+                  <button type="button" aria-label={isRunning ? 'Pause' : 'Play'} onClick={play} {...stylex.props(s.play)}>
+                    <svg viewBox="0 0 32 32" {...stylex.props(s.playArt)} aria-hidden>
+                      {isRunning ? <path d="M9 7h5v18H9zM18 7h5v18h-5z" /> : <path d="M11 6.500 26 16 11 25.500Z" strokeLinejoin="round" stroke="currentColor" strokeWidth="2" />}
+                    </svg>
+                  </button>
+                  <div {...stylex.props(s.times)}>
+                    <p {...stylex.props(s.time)}>{clock(t)}</p>
+                    <SegmentedControl label="Speed" size="sm" value={speed} onChange={setSpeed}>
+                      {SPEEDS.map(value => (
+                        <SegmentedControlItem key={value} value={value} label={`${value}×`} />
+                      ))}
+                    </SegmentedControl>
+                  </div>
+                </div>
+
+                <div {...stylex.props(s.lanes)}>
+                  <div {...stylex.props(s.names)}>
+                    {CREW.map(who => {
+                      const isOn = follow === who && !camera;
+                      return (
+                        <button key={who} type="button" aria-pressed={isOn} aria-label={isOn ? `Stop following ${PEOPLE[who].name}` : `Follow ${PEOPLE[who].name}`} onClick={() => pick(who)} {...stylex.props(s.name, isOn && s.nameOn(PEOPLE[who].color))}>
+                          <span {...stylex.props(s.face, s.fill(PEOPLE[who].color))}>{PEOPLE[who].name[0]}</span>
+                          <span {...stylex.props(s.fullName)}>{PEOPLE[who].name}</span>
+                        </button>
+                      );
+                    })}
+                    <button type="button" aria-pressed={isAsking} aria-label="Say something here" onClick={ask} {...stylex.props(s.name, isAsking && s.nameOn('var(--pen)'))}>
+                      <span {...stylex.props(s.face, s.faceYou)}>
+                        <Icon icon={MessageCircleIcon} size="xsm" color="inherit" />
+                      </span>
+                      <span {...stylex.props(s.fullName)}>You</span>
+                    </button>
+                  </div>
+                  <div
+                    ref={lanes}
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Time"
+                    aria-valuemin={0}
+                    aria-valuemax={END}
+                    aria-valuenow={Math.round(t)}
+                    aria-valuetext={clock(t)}
+                    onPointerDown={event => {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      scrub(event);
+                    }}
+                    onPointerMove={event => {
+                      if (event.currentTarget.hasPointerCapture(event.pointerId)) scrub(event);
+                    }}
+                    {...stylex.props(s.track)}>
+                    {CREW.map(who => (
+                      <div key={who} {...stylex.props(s.lane)}>
+                        {(PER_PERSON.get(who) ?? []).map(deed => (
+                          <span key={deed.id} {...stylex.props(s.mark, s.span(`${deed.from}%`, `${deed.to - deed.from}%`, PEOPLE[who].color), deed.from > t && s.markAhead)} />
+                        ))}
+                      </div>
+                    ))}
+                    <div {...stylex.props(s.lane)}>
+                      {remarks.map(remark => (
+                        <span key={remark.id} {...stylex.props(s.mark, s.markRound, s.span(`calc(${remark.at}% - 6px)`, '12px', 'var(--pen)'), remark.at > t && s.markAhead)} />
+                      ))}
+                    </div>
+                    <span {...stylex.props(s.head, s.across(`${t}%`))}>
+                      <span {...stylex.props(s.headKnob)} />
+                    </span>
+                  </div>
+                </div>
+              </section>
+            </main>
+          </LayoutContent>
+        }
       />
     </div>
   );
-
-  return (
-    <>
-      <style>{KEYFRAME_CSS}</style>
-      <Layout
-        height="fill"
-        header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={MousePointer2Icon} size="sm" color="secondary" />
-                  <Heading level={1}>{BOARD_TITLE}</Heading>
-                  <Badge label="Replay" variant="info" />
-                  {!isCompact && (
-                    <Text type="supporting" color="secondary">
-                      {followedName != null
-                        ? `Following ${followedName}`
-                        : '4 collaborators recorded'}
-                    </Text>
-                  )}
-                </HStack>
-              </StackItem>
-              <PresenceStack
-                followId={followId}
-                onFollowToggle={actor =>
-                  setFollowId(prev => (prev === actor ? null : actor))
-                }
-              />
-            </HStack>
-          </LayoutHeader>
-        }
-        end={
-          isSinglePane ? undefined : (
-            <LayoutPanel width={312} label="Board event log">
-              <EventLogPanel
-                appliedCount={board.appliedCount}
-                onJump={handleJumpToTick}
-              />
-            </LayoutPanel>
-          )
-        }
-        content={<LayoutContent padding={0}>{stage}</LayoutContent>}
-        footer={
-          <LayoutFooter hasDivider>
-            <TransportBar
-              tick={tick}
-              isPlaying={isPlaying}
-              speed={speed}
-              isCompact={isCompact}
-              onTickChange={handleJumpToTick}
-              onStep={delta => {
-                setIsPlaying(false);
-                setTick(prev =>
-                  Math.min(TOTAL_TICKS, Math.max(0, prev + delta)),
-                );
-              }}
-              onRestart={() => handleJumpToTick(0)}
-              onPlayToggle={() => setIsPlaying(prev => !prev)}
-              onSpeedChange={setSpeed}
-            />
-          </LayoutFooter>
-        }
-      />
-
-      {/* Who-wins toast for the tick-74 conflict beat. */}
-      {conflict != null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={8000}
-            onDismiss={() => setConflict(null)}
-            body={
-              <VStack gap={1}>
-                <Text weight="semibold">
-                  {COLLAB[conflict.actor].name}&apos;s edit won
-                </Text>
-                <Text type="supporting" color="secondary">
-                  The replayed move landed on a note you had moved locally —
-                  your offset was discarded so the board matches the
-                  recording. You can drag it again from its replayed spot.
-                </Text>
-              </VStack>
-            }
-          />
-        </div>
-      )}
-    </>
-  );
 }
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 760px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--board': 'light-dark(#FBFAF7, #1B1D22)',
+  '--dot': 'light-dark(#DAD7CE, #353941)',
+  '--roof': 'light-dark(#F1EDE3, #282B32)',
+  '--pen': 'light-dark(#1E1F24, #F3F1EA)',
+  '--dock': 'light-dark(#FFFFFF, #101115)',
+  '--lane': 'light-dark(#F1F0EC, #1E2026)',
+  '--soft': 'light-dark(#5E6067, #A8AAB2)',
+  '--color-background-surface': 'light-dark(#FBFAF7, #1B1D22)',
+  '--color-accent': 'light-dark(#1E1F24, #F3F1EA)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1E1F24)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--board)', color: 'var(--pen)', fontFamily: 'var(--font-family-body)'},
+  main: {display: 'flex', flexDirection: 'column', height: '100%'},
+
+  // ---- board ----
+  stage: {position: 'relative', flexGrow: 1, minHeight: 0, backgroundColor: 'var(--board)', overflow: 'hidden'},
+  svg: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', touchAction: 'none', cursor: {default: 'grab', ':active': 'grabbing'}, userSelect: 'none', WebkitUserSelect: 'none'},
+  svgAsking: {cursor: 'crosshair'},
+  camera: {transitionProperty: 'transform', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.3, 1)'},
+  cameraHeld: {transitionDuration: '0ms'},
+  noteText: {margin: 0, padding: 16, fontSize: 23, lineHeight: '28px', fontWeight: 550, color: '#1E1F24', textWrap: 'pretty'},
+  words: {fontFamily: 'var(--font-family-body)', fontWeight: 700, letterSpacing: '-0.02em', fill: 'var(--pen)'},
+  tag: {fontFamily: 'var(--font-family-body)', fontSize: 19, fontWeight: 650, fill: '#FFFFFF'},
+  pin: {cursor: 'pointer', outline: 'none', filter: {default: 'none', ':focus-visible': 'drop-shadow(0 0 5px var(--pen))'}},
+  bubble: {display: 'inline-block', margin: 0, padding: '14px 18px', borderRadius: '6px 22px 22px 22px', backgroundColor: 'var(--pen)', color: 'var(--board)', fontSize: 22, lineHeight: '28px', fontWeight: 550},
+
+  title: {position: 'absolute', insetBlockStart: {default: 10, [PHONE]: 6}, insetInlineStart: {default: 12, [PHONE]: 6}, paddingBlock: 8, paddingInline: {default: 14, [PHONE]: 9}, borderRadius: 16, backgroundColor: 'var(--board)', pointerEvents: 'none'},
+  h1: {margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--pen)'},
+  sub: {margin: 0, fontSize: {default: 14, [PHONE]: 13}, lineHeight: '20px', color: 'var(--soft)'},
+  tools: {position: 'absolute', insetBlockStart: {default: 18, [PHONE]: 10}, insetInlineEnd: {default: 22, [PHONE]: 10}, display: 'flex', gap: 2, padding: 4, borderRadius: 22, backgroundColor: 'var(--dock)', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.1), 0 4px 14px rgba(0, 0, 0, 0.1)'},
+  ask: {
+    position: 'absolute',
+    insetInline: 0,
+    marginInline: 'auto',
+    insetBlockEnd: 16,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    width: 'fit-content',
+    maxWidth: 'calc(100% - 24px)',
+    boxSizing: 'border-box',
+    padding: 8,
+    borderRadius: 26,
+    backgroundColor: 'var(--dock)',
+    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.12), 0 12px 32px rgba(0, 0, 0, 0.2)',
+  },
+  askField: {width: {default: 320, [PHONE]: 170}},
+  askText: {margin: 0, paddingInlineStart: 14, fontSize: 15, lineHeight: '20px', fontWeight: 550},
+
+  // ---- dock ----
+  dock: {
+    display: 'flex',
+    flexDirection: {default: 'row', [PHONE]: 'column'},
+    alignItems: {default: 'center', [PHONE]: 'stretch'},
+    gap: {default: 32, [PHONE]: 12},
+    flexShrink: 0,
+    boxSizing: 'border-box',
+    padding: {default: '16px 28px 18px 24px', [PHONE]: '12px 14px 16px'},
+    backgroundColor: 'var(--dock)',
+    boxShadow: '0 -1px 0 rgba(120, 120, 130, 0.18)',
+  },
+  controls: {display: 'flex', alignItems: 'center', gap: 16},
+  play: {
+    display: 'grid',
+    placeItems: 'center',
+    width: {default: 76, [PHONE]: 56},
+    height: {default: 76, [PHONE]: 56},
+    flexShrink: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 38,
+    backgroundColor: 'var(--pen)',
+    color: 'var(--dock)',
+    cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.95)'},
+    outline: {default: 'none', ':focus-visible': '3px solid var(--pen)'},
+    outlineOffset: 3,
+  },
+  playArt: {width: 34, height: 34, fill: 'currentColor'},
+  times: {display: 'flex', flexDirection: {default: 'column', [PHONE]: 'row'}, alignItems: {default: 'flex-start', [PHONE]: 'center'}, justifyContent: 'space-between', gap: 6, flexGrow: 1},
+  time: {margin: 0, minWidth: 104, fontSize: 38, lineHeight: '42px', fontWeight: 700, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums', color: 'var(--pen)'},
+
+  lanes: {display: 'flex', gap: {default: 14, [PHONE]: 8}, flexGrow: 1, minWidth: 0},
+  names: {display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0},
+  name: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 28,
+    padding: {default: '0 14px 0 3px', [PHONE]: '0 3px'},
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--lane)'}},
+    color: 'var(--pen)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--pen)'},
+    outlineOffset: 1,
+  },
+  nameOn: (color: string) => ({backgroundColor: color, color: color === 'var(--pen)' ? 'var(--dock)' : '#FFFFFF'}),
+  face: {display: 'grid', placeItems: 'center', width: 22, height: 22, borderRadius: 11, color: '#FFFFFF', fontSize: 13, lineHeight: 1, fontWeight: 700, flexShrink: 0},
+  faceYou: {backgroundColor: 'var(--pen)', color: 'var(--dock)'},
+  fill: (color: string) => ({backgroundColor: color}),
+  fullName: {display: {default: 'inline', [PHONE]: 'none'}},
+  track: {position: 'relative', display: 'flex', flexDirection: 'column', gap: 4, flexGrow: 1, minWidth: 0, cursor: 'ew-resize', touchAction: 'none', borderRadius: 8, outline: {default: 'none', ':focus-visible': '2px solid var(--pen)'}, outlineOffset: 5},
+  lane: {position: 'relative', height: 28, borderRadius: 8, backgroundColor: 'var(--lane)', overflow: 'hidden', pointerEvents: 'none'},
+  mark: {position: 'absolute', insetBlock: 5, minWidth: 5, borderRadius: 5},
+  markRound: {insetBlock: 8, borderRadius: 6},
+  markAhead: {opacity: 0.28},
+  span: (left: string, width: string, color: string) => ({insetInlineStart: left, width, backgroundColor: color}),
+  head: {position: 'absolute', insetBlock: -4, width: 3, marginInlineStart: -1.5, borderRadius: 2, backgroundColor: 'var(--pen)', boxShadow: '0 0 0 2px var(--dock)', pointerEvents: 'none'},
+  headKnob: {position: 'absolute', insetBlockStart: -7, insetInlineStart: -6, width: 15, height: 15, borderRadius: 8, backgroundColor: 'var(--pen)', boxShadow: '0 0 0 2px var(--dock)'},
+  across: (left: string) => ({insetInlineStart: left}),
+});

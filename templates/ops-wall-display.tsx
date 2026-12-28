@@ -3,1255 +3,244 @@
 'use client';
 
 /**
- * @file ops-wall-display.tsx
- * @input Deterministic fixtures only (48-tick global series for latency p95,
- *   error rate, and throughput; 12 edge regions whose per-region series are
- *   pure phase/multiplier functions of the global tape; 8 scripted incidents
- *   with fixed start/end ticks including one SEV1 takeover window; 6 change
- *   log entries pinned to ticks; a fixture wall clock that is base time plus
- *   tick × 5s — no Date.now, no Math.random, no network assets)
- * @output Kiosk-grade NOC wall display meant to be read from across a room:
- *   three oversized metric panels whose numerals tween between tick values
- *   over EKG-style heartbeat polylines that advance one sample per tick; a
- *   region grid of pulsing status cells (pulse keyframes gated by play state
- *   so pause truly freezes the room) with a tap-to-inspect region detail
- *   strip; a spotlight panel that auto-cycles Open incidents / Slowest
- *   regions / Change log every 6 ticks behind a visible progress arc with
- *   prev/next and hold controls; a scrolling incident ticker along the
- *   bottom; and a full-bleed SEV1 takeover banner that slams the wall red
- *   when the fixture stream crosses its threshold tick, collapsing to an
- *   acknowledged alarm strip. Transport = Play / Pause / step back / step
- *   forward / restart / scrub Slider; every pulse, rotation, and clock digit
- *   derives from the tick index
- * @position Page template; emitted by `astryx template ops-wall-display`
+ * Ops Wall Display: the big screen at the end of the room.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title +
- * caption, worst-region StatusDot, fixture wall clock). LayoutContent
- * stacks the transport bar over the wall (a container-queried region that
- * scrolls vertically and hosts the takeover overlay) over the incident
- * ticker rail. No side panel — a wall display is a single broadcast surface.
+ * Frame: LayoutContent only, no chrome. Top to bottom: one sentence that says
+ * how things are, four numbers with their last hour, a grid of seven services
+ * in six cities, a ticker, and the hour itself.
+ *
+ * Meant to be read from thirty feet, so everything is sized in one unit that
+ * grows with the screen (a hundredth of its width), color is kept for trouble,
+ * and the top band is a sentence, not a code. Quiet squares are fine. Yellow is
+ * slow. Red is failing, and says so in words.
+ *
+ * The evening is a pure function of the second. It runs live, and the bar at
+ * the bottom is the last hour colored by how bad each minute was: drag it to
+ * look back and every number, square and sentence goes with it. Someone can
+ * take the problem, and a square can be opened for its own last hour.
  *
  * Responsive contract:
- * - The wall wrapper is an inline-size container; numerals scale with cqw
- *   units so the same markup reads as a kiosk at 1600px and a glance card
- *   at 375px.
- * - >980px container: metric panels 3-across; region grid beside the
- *   spotlight panel in a 1.6fr/1fr split.
- * - <=980px container: metrics stack 1-across and the mid band collapses
- *   to a single column (regions, then spotlight).
- * - <=640px container: region cells tighten to a 96px minimum while
- *   keeping >=64px tap heights; the phone view is a single-column glance
- *   feed. <=640px viewport drops the header caption so the clock fits.
- * - Transport buttons keep >=40px targets; no hover-only affordances —
- *   ticker hold has a ToggleButton equivalent, and every rotation gesture
- *   is a button. The wall column is the only vertical scroll region; the
- *   ticker rail deliberately overflows horizontally (it is a marquee).
+ * - >900px: fixed wall, no scrolling, scales from a laptop to a video wall.
+ * - <=900px: one scrolling column, numbers two by two, short city names.
  *
- * Container policy (broadcast-wall archetype): frame-first, no Cards —
- * hand-rolled bordered panels sized for distance reading. Heartbeats are
- * hand-rolled SVG polylines; pulses, marquee, and takeover flash are CSS
- * keyframes gated by data-live so pausing freezes them, and
- * prefers-reduced-motion disables them outright (Step remains the
- * non-animated path). All state is a pure function of the tick index;
- * setInterval only advances the tick, and the numeral tween is
- * presentation-only easing toward tick-pure targets (reduced motion snaps).
- *
- * Color policy: token-pure. Every color is a var(--color-*) token, a
- * color-mix() over tokens, or an explicit light-dark() pair (the three
- * metric trace colors are light-dark() pairs tuned dark-first and audited
- * light); no raw hex or rgb() outside light-dark().
+ * Fixture policy: an authored hour with three problems in it. The only clock
+ * is a one second tick. No randomness, no network assets.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import * as stylex from '@stylexjs/stylex';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Slider} from '@astryxdesign/core/Slider';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ActivityIcon,
-  AlertTriangleIcon,
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  HistoryIcon,
-  PauseIcon,
-  PinIcon,
-  PlayIcon,
-  RadioTowerIcon,
-  RotateCcwIcon,
-  SkipBackIcon,
-  SkipForwardIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent} from '@astryxdesign/core/Layout';
+import {PauseIcon, PlayIcon, XIcon} from 'lucide-react';
 
-// ============= CLOCK CONSTANTS =============
-// The wall clock is base time + tick × 5s — pure arithmetic, no Date.
+// ============= FIXTURES =============
 
-const TICK_COUNT = 48;
-const LAST_TICK = TICK_COUNT - 1;
-const TICK_SECONDS = 5;
-const TICK_INTERVAL_MS = 1000;
-const ROTATION_TICKS = 6; // spotlight rotates every 6 ticks (30 wall-seconds)
-const SPARK_WINDOW = 24; // heartbeat shows the trailing 24 samples
-const BASE_CLOCK_SECONDS = 21 * 3600 + 14 * 60; // 21:14:00 UTC
-const CLOCK_DAY = 'Wed · Jul 2';
+/** The hour runs from 20:45 to 21:45, in seconds from its start. */
+const HOUR = 3600;
+const DAY_START = 20 * 3600 + 45 * 60;
+const at = (clock: string) => {
+  const [hours, minutes] = clock.split(':').map(Number);
+  return hours * 3600 + minutes * 60 - DAY_START;
+};
+const NOW = at('21:14') + 22;
 
-// ============= KEYFRAMES =============
-// Every animation is gated twice: data-live="false" pauses it (so Pause
-// freezes the room), and prefers-reduced-motion removes it entirely — the
-// Step buttons are the non-animated equivalent of Play, and pulses fall
-// back to the static status dot color.
+const SERVICES = ['Sign in', 'Search', 'Basket', 'Checkout', 'Payments', 'Delivery', 'Messages'];
+/** Usual answer time in milliseconds. */
+const USUAL = [90, 140, 70, 210, 260, 120, 60];
+const CITIES: {name: string; short: string; far: number}[] = [
+  {name: 'London', short: 'Lon', far: 1},
+  {name: 'Frankfurt', short: 'Fra', far: 1.05},
+  {name: 'Virginia', short: 'Vir', far: 1.12},
+  {name: 'Oregon', short: 'Ore', far: 1.24},
+  {name: 'Tokyo', short: 'Tok', far: 1.18},
+  {name: 'Sydney', short: 'Syd', far: 1.46},
+];
 
-const GLOBAL_CSS = `
-.owd-wall {
-  container-type: inline-size;
-}
-.owd-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--spacing-3);
-}
-.owd-mid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: var(--spacing-3);
-  align-items: start;
-}
-.owd-regions {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-  gap: var(--spacing-2);
-}
-@container (max-width: 980px) {
-  .owd-metrics { grid-template-columns: minmax(0, 1fr); }
-  .owd-mid { grid-template-columns: minmax(0, 1fr); }
-}
-@container (max-width: 640px) {
-  .owd-regions { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
-}
-@keyframes owd-pulse {
-  0% { box-shadow: 0 0 0 0 var(--owd-pulse); }
-  70% { box-shadow: 0 0 0 10px transparent; }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-.owd-cell-pulse {
-  animation: owd-pulse 1.8s ease-out infinite;
-}
-@keyframes owd-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.owd-ticker-track {
-  animation: owd-marquee 44s linear infinite;
-}
-.owd-ticker-track:hover,
-.owd-ticker-track:focus-within {
-  animation-play-state: paused;
-}
-@keyframes owd-takeover-flash {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.74; }
-}
-.owd-takeover-flash {
-  animation: owd-takeover-flash 1.6s ease-in-out infinite;
-}
-.owd-wall[data-live='false'] .owd-cell-pulse,
-.owd-wall[data-live='false'] .owd-takeover-flash,
-[data-live='false'] .owd-ticker-track {
-  animation-play-state: paused;
-}
-@media (prefers-reduced-motion: reduce) {
-  .owd-cell-pulse,
-  .owd-ticker-track,
-  .owd-takeover-flash {
-    animation: none;
-  }
-}
-`;
+type Level = 'fine' | 'slow' | 'failing';
 
-// ============= STYLES =============
+interface Trouble {
+  id: string;
+  service: number;
+  city: number;
+  level: Level;
+  from: number;
+  /** When it starts to mend, and when it is over. */
+  mends: number;
+  to: number;
+  effect: string;
+}
 
-const styles: Record<string, CSSProperties> = {
-  contentFill: {height: '100%', minHeight: 0},
-  headerRow: {width: '100%', flexWrap: 'wrap'},
-  clockBlock: {textAlign: 'right'},
-  clockTime: {
-    fontSize: 26,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    fontVariantNumeric: 'tabular-nums',
-    letterSpacing: '0.04em',
-    color: 'var(--color-text-primary)',
-  },
-  toolbar: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  toolbarButton: {minHeight: 40},
-  scrubBox: {minWidth: 180, flexGrow: 1, maxWidth: 420},
-  // The wall: the only vertical scroll region; also the container-query
-  // root and the positioning context for the takeover overlay.
-  wallScroll: {
-    position: 'relative',
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 96%, var(--color-accent))',
-  },
-  wallInner: {
-    padding: 'var(--spacing-4)',
-    maxWidth: 1600,
-    marginInline: 'auto',
-    width: '100%',
-  },
-  // One broadcast panel: bordered, card-toned, sized for distance reading.
-  panel: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    padding: 'var(--spacing-3)',
-    minWidth: 0,
-  },
-  metricHead: {flexWrap: 'wrap'},
-  // Oversized numerals scale with the container: kiosk at 1600px, glance
-  // card at 375px, tabular so the tween never jitters horizontally.
-  numeral: {
-    fontSize: 'clamp(40px, 6.2cqw, 88px)',
-    fontWeight: 700,
-    lineHeight: 1,
-    fontVariantNumeric: 'tabular-nums',
-    letterSpacing: '-0.02em',
-  },
-  numeralUnit: {
-    fontSize: 'clamp(16px, 1.8cqw, 24px)',
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-  },
-  sparkBox: {width: '100%'},
-  spark: {width: '100%', height: 64, display: 'block'},
-  sparkMini: {width: '100%', height: 40, display: 'block'},
-  // Region cells: >=64px tall buttons at every breakpoint.
-  regionCell: {
-    minHeight: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    padding: 'var(--spacing-2)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    textAlign: 'left',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'var(--color-text-primary)',
-    minWidth: 0,
-  },
-  regionCellSelected: {
-    boxShadow: '0 0 0 2px var(--color-accent)',
-  },
-  pulseDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  regionValue: {
-    fontSize: 20,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  spotlightHead: {flexWrap: 'wrap'},
-  spotlightBody: {minHeight: 236},
-  leaderRow: {minWidth: 0},
-  leaderTrack: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-    width: '100%',
-  },
-  leaderFill: {height: '100%', borderRadius: 5},
-  incidentRow: {minWidth: 0, minHeight: 40},
-  changeTick: {
-    fontVariantNumeric: 'tabular-nums',
-    flexShrink: 0,
-  },
-  // Ticker rail: the deliberate horizontal-overflow region.
-  tickerRail: {
-    overflow: 'hidden',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 88%, var(--color-background-body))',
-  },
-  tickerTrack: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    width: 'max-content',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    alignItems: 'center',
-  },
-  tickerItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    whiteSpace: 'nowrap',
-  },
-  // SEV1 takeover: full-bleed over the wall, alarm-red mixed from tokens.
-  takeover: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 5,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 'var(--spacing-5)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-icon-red) 26%, var(--color-background-body))',
-  },
-  takeoverCard: {
-    maxWidth: 720,
-    width: '100%',
-    border: '2px solid var(--color-icon-red)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-icon-red) 12%, var(--color-background-card))',
-    padding: 'var(--spacing-5)',
-  },
-  takeoverTitle: {
-    fontSize: 'clamp(28px, 4.4cqw, 52px)',
-    fontWeight: 800,
-    lineHeight: 1.05,
-    letterSpacing: '-0.01em',
-  },
-  takeoverActions: {flexWrap: 'wrap'},
-  alarmStrip: {
-    border: 'var(--border-width) solid var(--color-icon-red)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-icon-red) 10%, var(--color-background-card))',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
+const TROUBLES: Trouble[] = [
+  {id: 'sydney', service: 1, city: 5, level: 'slow', from: at('20:52'), mends: at('20:56'), to: at('20:58'), effect: 'Pages take four seconds to load'},
+  {id: 'frankfurt', service: 3, city: 1, level: 'failing', from: at('21:02'), mends: at('21:21'), to: at('21:31'), effect: 'One in nine orders is lost'},
+  {id: 'cards', service: 4, city: 1, level: 'slow', from: at('21:05'), mends: at('21:21'), to: at('21:28'), effect: 'Cards take ten seconds to go through'},
+  {id: 'oregon', service: 5, city: 3, level: 'slow', from: at('21:36'), mends: at('21:39'), to: at('21:41'), effect: 'Drivers see old addresses'},
+];
+
+const NEWS: {at: number; text: string}[] = [
+  {at: at('20:45'), text: 'Evening shift started'},
+  {at: at('20:52'), text: 'Search slowed down in Sydney'},
+  {at: at('20:58'), text: 'Search is fine again. A cache was full'},
+  {at: at('21:00'), text: 'New checkout went out'},
+  {at: at('21:02'), text: 'Checkout started failing in Frankfurt'},
+  {at: at('21:05'), text: 'Payments slowed down there too'},
+  {at: at('21:09'), text: 'Sixty calls to the help desk in five minutes'},
+  {at: at('21:13'), text: 'Half of Frankfurt now goes through London'},
+  {at: at('21:20'), text: 'Old checkout put back'},
+  {at: at('21:31'), text: 'Checkout is fine again'},
+  {at: at('21:36'), text: 'Delivery slowed down in Oregon'},
+  {at: at('21:41'), text: 'Delivery is fine again'},
+];
+
+// ============= THE HOUR =============
+
+/** A wobble that is always the same for the same second. */
+const wobble = (t: number, seed: number) => (Math.sin(t / 41 + seed) + Math.sin(t / 97 + seed * 2.3) + Math.sin(t / 17 + seed * 5.1) * 0.6) / 2.6;
+
+/** 0 before and after, 1 at its worst, easing in and out. */
+function force(trouble: Trouble, t: number): number {
+  if (t < trouble.from || t >= trouble.to) return 0;
+  const arriving = Math.min(1, (t - trouble.from + 20) / 90);
+  const leaving = t < trouble.mends ? 1 : 1 - (t - trouble.mends) / (trouble.to - trouble.mends);
+  return arriving * (0.25 + 0.75 * leaving);
+}
+
+const forceOf = (id: string, t: number) => {
+  const trouble = TROUBLES.find(item => item.id === id);
+  return trouble ? force(trouble, t) : 0;
 };
 
-// ============= DATA =============
-// Deterministic fixtures: three 48-sample global tapes with a scripted
-// SEV1 window around ticks 32–41. Region series are pure phase/multiplier
-// transforms of the global latency tape — no randomness anywhere.
+const RANK: Record<Level, number> = {fine: 0, slow: 1, failing: 2};
 
-const LATENCY_MS: number[] = [
-  212, 208, 215, 221, 218, 224, 231, 226,
-  219, 214, 222, 228, 235, 241, 236, 229,
-  233, 238, 244, 239, 232, 236, 242, 248,
-  255, 251, 246, 252, 259, 264, 278, 301,
-  352, 441, 487, 512, 496, 463, 412, 368,
-  331, 302, 281, 266, 257, 249, 243, 238,
-];
+const activeAt = (t: number) => TROUBLES.filter(({from, to}) => t >= from && t < to).sort((a, b) => RANK[b.level] - RANK[a.level]);
 
-const ERROR_PCT: number[] = [
-  0.4, 0.3, 0.4, 0.5, 0.4, 0.4, 0.6, 0.5,
-  0.4, 0.3, 0.5, 0.6, 0.5, 0.7, 0.6, 0.5,
-  0.6, 0.7, 0.8, 0.6, 0.5, 0.6, 0.7, 0.9,
-  1.0, 0.9, 0.8, 1.1, 1.3, 1.6, 2.2, 3.1,
-  4.6, 5.8, 6.4, 6.1, 5.2, 4.3, 3.2, 2.4,
-  1.8, 1.4, 1.1, 0.9, 0.8, 0.7, 0.6, 0.5,
-];
-
-const THROUGHPUT_KRPS: number[] = [
-  118, 121, 124, 122, 126, 128, 125, 123,
-  121, 124, 127, 129, 126, 124, 122, 125,
-  128, 126, 123, 121, 124, 127, 125, 122,
-  120, 118, 116, 113, 109, 104, 97, 91,
-  84, 79, 76, 78, 83, 89, 96, 103,
-  108, 112, 115, 117, 119, 121, 122, 123,
-];
-
-type MetricId = 'latency' | 'errors' | 'throughput';
-
-interface MetricDef {
-  id: MetricId;
-  label: string;
-  unit: string;
-  series: number[];
-  decimals: number;
-  /** Which direction of change is healthy, for delta sentiment. */
-  goodDirection: 'down' | 'up';
-  /** Trace color: explicit light-dark() pair, dark-first. */
-  trace: string;
+function squareAt(service: number, city: number, t: number): {level: Level; ms: number} {
+  const calm = USUAL[service] * CITIES[city].far * (1 + 0.09 * wobble(t, service * 3.7 + city * 1.9));
+  const trouble = TROUBLES.find(item => item.service === service && item.city === city && t >= item.from && t < item.to);
+  if (!trouble) return {level: 'fine', ms: Math.round(calm)};
+  return {level: trouble.level, ms: Math.round(calm * (1 + force(trouble, t) * (trouble.level === 'failing' ? 26 : 18)))};
 }
 
-const METRICS: MetricDef[] = [
-  {
-    id: 'latency',
-    label: 'Latency p95',
-    unit: 'ms',
-    series: LATENCY_MS,
-    decimals: 0,
-    goodDirection: 'down',
-    trace: 'light-dark(#0E7490, #22D3EE)',
-  },
-  {
-    id: 'errors',
-    label: 'Error rate',
-    unit: '%',
-    series: ERROR_PCT,
-    decimals: 1,
-    goodDirection: 'down',
-    trace: 'light-dark(#B91C1C, #F87171)',
-  },
-  {
-    id: 'throughput',
-    label: 'Throughput',
-    unit: 'k rps',
-    series: THROUGHPUT_KRPS,
-    decimals: 0,
-    goodDirection: 'up',
-    trace: 'light-dark(#6D28D9, #A78BFA)',
-  },
-];
-
-interface Region {
-  id: string;
-  code: string;
+interface Measure {
   name: string;
-  /** Latency multiplier against the global tape. */
-  mult: number;
-  /** Phase shift into the global tape, in ticks. */
-  phase: number;
+  unit?: string;
+  value: (t: number) => number;
+  /** The same hour a week ago. */
+  usual: (t: number) => number;
+  show: (value: number) => string;
+  range: [number, number];
+  judge: (value: number) => Level;
 }
 
-const REGIONS: Region[] = [
-  {id: 'iad', code: 'IAD', name: 'US East (Ashburn)', mult: 0.92, phase: 0},
-  {id: 'sjc', code: 'SJC', name: 'US West (San Jose)', mult: 0.88, phase: 3},
-  {id: 'yyz', code: 'YYZ', name: 'Canada (Toronto)', mult: 0.95, phase: 5},
-  {id: 'gru', code: 'GRU', name: 'São Paulo', mult: 1.18, phase: 8},
-  {id: 'lhr', code: 'LHR', name: 'London', mult: 0.96, phase: 1},
-  {id: 'fra', code: 'FRA', name: 'Frankfurt', mult: 0.94, phase: 2},
-  {id: 'arn', code: 'ARN', name: 'Stockholm', mult: 0.9, phase: 6},
-  {id: 'jnb', code: 'JNB', name: 'Johannesburg', mult: 1.24, phase: 10},
-  {id: 'bom', code: 'BOM', name: 'Mumbai', mult: 1.12, phase: 4},
-  {id: 'sin', code: 'SIN', name: 'Singapore', mult: 1.05, phase: 7},
-  {id: 'nrt', code: 'NRT', name: 'Tokyo', mult: 1.02, phase: 9},
-  {id: 'syd', code: 'SYD', name: 'Sydney', mult: 1.15, phase: 11},
+const MEASURES: Measure[] = [
+  {
+    name: 'Orders a minute',
+    usual: t => 1310 - t * 0.028 + 34 * wobble(t, 8.4),
+    value: t => (1322 - t * 0.027 + 30 * wobble(t, 1.2)) * (1 - 0.24 * forceOf('frankfurt', t)),
+    show: value => Math.round(value).toLocaleString('en-US'),
+    range: [800, 1420],
+    judge: value => (value < 1080 ? 'slow' : 'fine'),
+  },
+  {
+    name: 'Orders lost',
+    unit: '%',
+    usual: t => 0.3 + 0.1 * wobble(t, 4.2),
+    value: t => 0.3 + 0.1 * wobble(t, 2.6) + 10.9 * forceOf('frankfurt', t) + 0.7 * forceOf('oregon', t),
+    show: value => value.toFixed(1),
+    range: [-0.4, 13],
+    judge: value => (value > 5 ? 'failing' : value > 1.5 ? 'slow' : 'fine'),
+  },
+  {
+    name: 'Page speed',
+    unit: 's',
+    usual: t => 0.82 + 0.05 * wobble(t, 9.1),
+    value: t => 0.84 + 0.05 * wobble(t, 3.3) + 0.52 * forceOf('sydney', t) + 0.24 * forceOf('cards', t) + 0.4 * forceOf('oregon', t),
+    show: value => value.toFixed(2),
+    range: [0.5, 1.6],
+    judge: value => (value > 1.2 ? 'slow' : 'fine'),
+  },
+  {
+    name: 'People shopping',
+    unit: 'k',
+    usual: t => 50.4 - t * 0.0011 + 0.7 * wobble(t, 6.6),
+    value: t => 51.6 - t * 0.001 + 0.7 * wobble(t, 5.5) + 1.8 * forceOf('frankfurt', t),
+    show: value => value.toFixed(1),
+    range: [40, 56],
+    judge: () => 'fine',
+  },
 ];
 
-const REGION_BY_ID = new Map(REGIONS.map(region => [region.id, region]));
-
-type Severity = 1 | 2 | 3;
-
-interface Incident {
-  id: string;
-  sev: Severity;
-  regionId: string;
-  title: string;
-  startTick: number;
-  /** Exclusive end tick; null = still open at the end of the tape. */
-  endTick: number | null;
+const pad = (n: number) => String(n).padStart(2, '0');
+function clockAt(t: number): {time: string; seconds: string} {
+  const all = DAY_START + t;
+  return {time: `${pad(Math.floor(all / 3600))}:${pad(Math.floor(all / 60) % 60)}`, seconds: pad(all % 60)};
 }
 
-// One SEV1 window (ticks 32–41) drives the takeover state; the rest feed
-// the ticker, the spotlight list, and region warn states.
-const INCIDENTS: Incident[] = [
-  {id: 'INC-4092', sev: 3, regionId: 'lhr', title: 'Scheduled failover drill', startTick: 0, endTick: 8},
-  {id: 'INC-4095', sev: 3, regionId: 'bom', title: 'BGP flap — carrier reroute', startTick: 4, endTick: 18},
-  {id: 'INC-4097', sev: 2, regionId: 'gru', title: 'Elevated 5xx from origin shield', startTick: 12, endTick: 26},
-  {id: 'INC-4099', sev: 2, regionId: 'fra', title: 'Cache-fill latency regression', startTick: 20, endTick: 36},
-  {id: 'INC-4102', sev: 1, regionId: 'iad', title: 'Edge POP packet loss — US East', startTick: 32, endTick: 41},
-  {id: 'INC-4103', sev: 2, regionId: 'sjc', title: 'Retry storm from SDK v3.2 clients', startTick: 34, endTick: 45},
-  {id: 'INC-4104', sev: 3, regionId: 'syd', title: 'Certificate rotation lag', startTick: 38, endTick: null},
-  {id: 'INC-4105', sev: 3, regionId: 'nrt', title: 'Log pipeline backlog', startTick: 42, endTick: null},
-];
+const MINUTES = Array.from({length: 60}, (_, i) => activeAt(i * 60 + 59)[0]?.level ?? 'fine');
+const TREND = Array.from({length: 61}, (_, i) => i);
 
-interface ChangeEntry {
-  tick: number;
-  service: string;
-  version: string;
-  note: string;
+/** The sixty minutes up to t, as a line in a 60 by 100 box. */
+function trace(read: (t: number) => number, t: number, [low, high]: [number, number]): string {
+  return TREND.map(i => `${i === 0 ? 'M' : 'L'}${i} ${(100 - ((read(t - (60 - i) * 60) - low) / (high - low)) * 100).toFixed(1)}`).join('');
 }
 
-const CHANGE_LOG: ChangeEntry[] = [
-  {tick: 2, service: 'edge-router', version: 'v2.41.0', note: 'Enable HTTP/3 on EU POPs'},
-  {tick: 9, service: 'origin-shield', version: 'v1.18.2', note: 'Raise coalescing window to 80ms'},
-  {tick: 17, service: 'waf-rules', version: 'r5124', note: 'Block malformed range headers'},
-  {tick: 27, service: 'edge-router', version: 'v2.41.1', note: 'Hotfix: POP drain race on reload'},
-  {tick: 36, service: 'dns-steering', version: 'v3.7.0', note: 'Shift IAD weight to YYZ + LHR'},
-  {tick: 44, service: 'origin-shield', version: 'v1.18.3', note: 'Revert coalescing window to 50ms'},
-];
+// ============= PIECES =============
 
-const SEV_META: Record<Severity, {label: string; badge: BadgeVariant}> = {
-  1: {label: 'SEV1', badge: 'error'},
-  2: {label: 'SEV2', badge: 'warning'},
-  3: {label: 'SEV3', badge: 'neutral'},
-};
-
-type RegionStatus = 'ok' | 'warn' | 'alert';
-
-const STATUS_COLOR: Record<RegionStatus, string> = {
-  ok: 'var(--color-icon-green)',
-  warn: 'var(--color-icon-orange)',
-  alert: 'var(--color-icon-red)',
-};
-
-const STATUS_LABEL: Record<RegionStatus, string> = {
-  ok: 'Nominal',
-  warn: 'Degraded',
-  alert: 'Incident',
-};
-
-const STATUS_DOT: Record<RegionStatus, 'success' | 'warning' | 'error'> = {
-  ok: 'success',
-  warn: 'warning',
-  alert: 'error',
-};
-
-const SPOTLIGHT_TITLES = ['Open incidents', 'Slowest regions', 'Change log'];
-
-// ============= PURE TICK FUNCTIONS =============
-// Everything the wall shows is one of these functions of the tick index.
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function pad2(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
-}
-
-/** Fixture wall clock: base 21:14:00 UTC + tick × 5s, pure arithmetic. */
-function clockAt(tick: number): string {
-  const total = (BASE_CLOCK_SECONDS + tick * TICK_SECONDS) % 86400;
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
-}
-
-function elapsedLabel(tick: number): string {
-  return `t+${tick * TICK_SECONDS}s`;
-}
-
-function regionLatencyAt(region: Region, tick: number): number {
-  const index = (tick + region.phase) % TICK_COUNT;
-  return Math.round(LATENCY_MS[index] * region.mult);
-}
-
-function openIncidentsAt(tick: number): Incident[] {
-  return INCIDENTS.filter(
-    incident =>
-      incident.startTick <= tick &&
-      (incident.endTick == null || tick < incident.endTick),
-  ).sort((a, b) => a.sev - b.sev || a.startTick - b.startTick);
-}
-
-function announcedIncidentsAt(tick: number): Incident[] {
-  return INCIDENTS.filter(incident => incident.startTick <= tick).sort(
-    (a, b) => b.startTick - a.startTick || a.sev - b.sev,
-  );
-}
-
-function regionStatusAt(regionId: string, tick: number): RegionStatus {
-  for (const incident of openIncidentsAt(tick)) {
-    if (incident.regionId === regionId) {
-      return incident.sev === 1 ? 'alert' : 'warn';
-    }
-  }
-  const region = REGION_BY_ID.get(regionId);
-  if (region != null && regionLatencyAt(region, tick) > 430) {
-    return 'warn';
-  }
-  return 'ok';
-}
-
-function worstStatusAt(tick: number): RegionStatus {
-  let worst: RegionStatus = 'ok';
-  for (const region of REGIONS) {
-    const status = regionStatusAt(region.id, tick);
-    if (status === 'alert') {
-      return 'alert';
-    }
-    if (status === 'warn') {
-      worst = 'warn';
-    }
-  }
-  return worst;
-}
-
-function sev1At(tick: number): Incident | null {
-  return openIncidentsAt(tick).find(incident => incident.sev === 1) ?? null;
-}
-
-function formatValue(value: number, decimals: number): string {
-  return value.toFixed(decimals);
-}
-
-// ============= NUMERAL TWEEN =============
-// The craft detail: numerals ease toward each tick's fixture value. The
-// tween is presentation-only (the target is always the pure tick value,
-// exactly like a CSS transition); reduced motion snaps instantly.
-
-const TWEEN_MS = 450;
-
-function useTweenedNumber(target: number, isAnimated: boolean): number {
-  const [display, setDisplay] = useState(target);
-  const displayRef = useRef(target);
-  useEffect(() => {
-    if (!isAnimated) {
-      displayRef.current = target;
-      setDisplay(target);
-      return undefined;
-    }
-    const from = displayRef.current;
-    if (from === target) {
-      return undefined;
-    }
-    let raf = 0;
-    let start: number | null = null;
-    const frame = (now: number) => {
-      if (start == null) {
-        start = now;
-      }
-      const t = Math.min(1, (now - start) / TWEEN_MS);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const value = from + (target - from) * eased;
-      displayRef.current = value;
-      setDisplay(value);
-      if (t < 1) {
-        raf = requestAnimationFrame(frame);
-      }
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [target, isAnimated]);
-  return isAnimated ? display : target;
-}
-
-// ============= HEARTBEAT SPARKLINE =============
-
-/**
- * EKG-style heartbeat: a hand-rolled SVG polyline over the trailing
- * SPARK_WINDOW samples ending at the current tick, so it advances exactly
- * one sample per tick. Normalization spans the whole tape, keeping the
- * vertical scale stable while the window slides. A soft under-stroke
- * (color-mix toward transparent) gives the phosphor glow.
- */
-function Heartbeat({
-  series,
-  tick,
-  trace,
-  height,
-  isMini,
-}: {
-  series: number[];
-  tick: number;
-  trace: string;
-  height: number;
-  isMini?: boolean;
-}) {
-  const width = 240;
-  const pad = 6;
-  let min = series[0];
-  let max = series[0];
-  for (const value of series) {
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  }
-  const span = max - min || 1;
-  const points: string[] = [];
-  let lastX = 0;
-  let lastY = 0;
-  for (let i = 0; i < SPARK_WINDOW; i++) {
-    const sample = series[clamp(tick - (SPARK_WINDOW - 1) + i, 0, LAST_TICK)];
-    const x = pad + (i / (SPARK_WINDOW - 1)) * (width - pad * 2);
-    const y = height - pad - ((sample - min) / span) * (height - pad * 2);
-    points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-    lastX = x;
-    lastY = y;
-  }
-  const joined = points.join(' ');
+function Trend({read, usual, t, range, level}: {read: (t: number) => number; usual?: (t: number) => number; t: number; range: [number, number]; level: Level}) {
+  const line = trace(read, t, range);
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      style={isMini ? styles.sparkMini : styles.spark}
-      aria-hidden
-      focusable={false}>
-      <polyline
-        points={joined}
-        fill="none"
-        stroke={`color-mix(in srgb, ${trace} 30%, transparent)`}
-        strokeWidth={6}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <polyline
-        points={joined}
-        fill="none"
-        stroke={trace}
-        strokeWidth={2}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <circle cx={lastX} cy={lastY} r={3.5} fill={trace} />
+    <svg viewBox="0 0 60 100" preserveAspectRatio="none" {...stylex.props(s.trend)} aria-hidden>
+      <path d={`${line}L60 100L0 100Z`} {...stylex.props(s.trendFill, level === 'fine' && s.trendFillFine)} />
+      {usual && <path d={trace(usual, t, range)} vectorEffect="non-scaling-stroke" {...stylex.props(s.trendUsual)} />}
+      <path d={line} vectorEffect="non-scaling-stroke" {...stylex.props(s.trendLine)} />
     </svg>
   );
 }
 
-// ============= PROGRESS ARC =============
-
-/**
- * The spotlight's visible rotation cadence: an SVG arc that fills over the
- * ROTATION_TICKS window. Pure function of the tick, so pausing freezes it
- * and stepping advances it in visible increments.
- */
-function ProgressArc({fraction, isHeld}: {fraction: number; isHeld: boolean}) {
-  const r = 8;
-  const c = 2 * Math.PI * r;
+/** The hour as a bar you can drag, one stripe a minute. */
+function HourBar({t, isLive, onLook}: {t: number; isLive: boolean; onLook: (t: number) => void}) {
+  const look = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    onLook(Math.round(Math.min(0.9999, Math.max(0, (event.clientX - box.left) / box.width)) * HOUR));
+  };
+  const onKey = (event: KeyboardEvent) => {
+    const by: Record<string, number> = {ArrowLeft: -60, ArrowRight: 60, PageDown: -300, PageUp: 300};
+    if (!(event.key in by)) return;
+    event.preventDefault();
+    onLook(Math.min(HOUR - 1, Math.max(0, t + by[event.key])));
+  };
   return (
-    <svg width={22} height={22} viewBox="0 0 22 22" aria-hidden focusable={false}>
-      <circle
-        cx={11}
-        cy={11}
-        r={r}
-        fill="none"
-        stroke="var(--color-border)"
-        strokeWidth={3}
-      />
-      <circle
-        cx={11}
-        cy={11}
-        r={r}
-        fill="none"
-        stroke={isHeld ? 'var(--color-icon-orange)' : 'var(--color-accent)'}
-        strokeWidth={3}
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={isHeld ? 0 : c * (1 - fraction)}
-        transform="rotate(-90 11 11)"
-      />
-    </svg>
-  );
-}
-
-// ============= METRIC PANEL =============
-
-function MetricPanel({
-  metric,
-  tick,
-  isTweened,
-}: {
-  metric: MetricDef;
-  tick: number;
-  isTweened: boolean;
-}) {
-  const target = metric.series[tick];
-  const display = useTweenedNumber(target, isTweened);
-  const previous = metric.series[Math.max(0, tick - 1)];
-  const delta = target - previous;
-  const isGood =
-    delta === 0
-      ? true
-      : metric.goodDirection === 'down'
-        ? delta < 0
-        : delta > 0;
-  const deltaLabel =
-    delta === 0
-      ? '±0'
-      : `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), metric.decimals)}`;
-  return (
-    <section style={styles.panel} aria-label={metric.label}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" style={styles.metricHead}>
-          <StackItem size="fill">
-            <Text type="label" color="secondary">
-              {metric.label}
-            </Text>
-          </StackItem>
-          <Badge
-            variant={delta === 0 ? 'neutral' : isGood ? 'success' : 'error'}
-            label={`${deltaLabel} ${metric.unit} / tick`}
-          />
-        </HStack>
-        <HStack gap={2} vAlign="end">
-          <span
-            style={{...styles.numeral, color: metric.trace}}
-            aria-label={`${formatValue(target, metric.decimals)} ${metric.unit}`}>
-            {formatValue(display, metric.decimals)}
+    <div {...stylex.props(s.hour)}>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Look back over the hour"
+        aria-valuemin={0}
+        aria-valuemax={HOUR}
+        aria-valuenow={t}
+        aria-valuetext={clockAt(t).time}
+        onPointerDown={event => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          look(event);
+        }}
+        onPointerMove={event => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) look(event);
+        }}
+        onKeyDown={onKey}
+        {...stylex.props(s.stripes)}>
+        {MINUTES.map((level, i) => (
+          <span key={i} {...stylex.props(s.stripe, level === 'slow' && s.stripeSlow, level === 'failing' && s.stripeFailing, i * 60 > t && s.stripeAhead)} />
+        ))}
+        <span {...stylex.props(s.needle, !isLive && s.needleBack, s.across(`${(t / HOUR) * 100}%`))} />
+      </div>
+      <div {...stylex.props(s.hourMarks)} aria-hidden>
+        {['20:45', '21:00', '21:15', '21:30', '21:45'].map((mark, i) => (
+          <span key={mark} {...stylex.props(i % 2 === 1 && s.wide)}>
+            {mark}
           </span>
-          <span style={styles.numeralUnit}>{metric.unit}</span>
-        </HStack>
-        <div style={styles.sparkBox}>
-          <Heartbeat
-            series={metric.series}
-            tick={tick}
-            trace={metric.trace}
-            height={64}
-          />
-        </div>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          trailing {SPARK_WINDOW} samples · one per tick
-        </Text>
-      </VStack>
-    </section>
-  );
-}
-
-// ============= REGION GRID =============
-
-function RegionCell({
-  region,
-  tick,
-  isSelected,
-  onSelect,
-}: {
-  region: Region;
-  tick: number;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const status = regionStatusAt(region.id, tick);
-  const latency = regionLatencyAt(region, tick);
-  const pulseStyle = {
-    ...styles.pulseDot,
-    backgroundColor: STATUS_COLOR[status],
-    '--owd-pulse': `color-mix(in srgb, ${STATUS_COLOR[status]} 45%, transparent)`,
-  } as CSSProperties;
-  return (
-    <button
-      type="button"
-      style={{
-        ...styles.regionCell,
-        ...(isSelected ? styles.regionCellSelected : undefined),
-      }}
-      aria-pressed={isSelected}
-      aria-label={`${region.name} — ${STATUS_LABEL[status]}, ${latency} ms p95`}
-      onClick={() => onSelect(region.id)}>
-      <HStack gap={2} vAlign="center">
-        <span
-          className={status === 'ok' ? undefined : 'owd-cell-pulse'}
-          style={pulseStyle}
-          aria-hidden
-        />
-        <StackItem size="fill">
-          <Text type="label">{region.code}</Text>
-        </StackItem>
-        <Text type="supporting" color="secondary">
-          {STATUS_LABEL[status]}
-        </Text>
-      </HStack>
-      <span style={{...styles.regionValue, color: STATUS_COLOR[status]}}>
-        {latency}
-        <Text type="supporting" color="secondary">
-          {' '}
-          ms
-        </Text>
-      </span>
-    </button>
-  );
-}
-
-function RegionDetail({
-  region,
-  tick,
-  onClear,
-}: {
-  region: Region;
-  tick: number;
-  onClear: () => void;
-}) {
-  const status = regionStatusAt(region.id, tick);
-  const latency = regionLatencyAt(region, tick);
-  // Per-region heartbeat: the same phase/multiplier transform applied to
-  // the whole tape, so the mini trace stays a pure function of the tick.
-  const regionSeries = useMemo(
-    () =>
-      LATENCY_MS.map((_, index) =>
-        regionLatencyAt(region, index),
-      ),
-    [region],
-  );
-  const incidents = openIncidentsAt(tick).filter(
-    incident => incident.regionId === region.id,
-  );
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center" style={styles.metricHead}>
-        <StatusDot variant={STATUS_DOT[status]} label={STATUS_LABEL[status]} />
-        <StackItem size="fill">
-          <Text type="label">{region.name}</Text>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {latency} ms p95 · {STATUS_LABEL[status].toLowerCase()}
-        </Text>
-        <Button label="Clear" variant="ghost" size="sm" onClick={onClear} />
-      </HStack>
-      <Heartbeat
-        series={regionSeries}
-        tick={tick}
-        trace={STATUS_COLOR[status]}
-        height={40}
-        isMini
-      />
-      {incidents.length === 0 ? (
-        <Text type="supporting" color="secondary">
-          No open incidents in this region at {elapsedLabel(tick)}.
-        </Text>
-      ) : (
-        incidents.map(incident => (
-          <HStack gap={2} vAlign="center" key={incident.id}>
-            <Badge
-              variant={SEV_META[incident.sev].badge}
-              label={SEV_META[incident.sev].label}
-            />
-            <StackItem size="fill">
-              <Text type="supporting">{incident.title}</Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              since {elapsedLabel(incident.startTick)}
-            </Text>
-          </HStack>
-        ))
-      )}
-    </VStack>
-  );
-}
-
-// ============= SPOTLIGHT PANEL =============
-
-function IncidentListView({tick}: {tick: number}) {
-  const open = openIncidentsAt(tick);
-  if (open.length === 0) {
-    return (
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CheckIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            No open incidents at {elapsedLabel(tick)}. The board is green.
-          </Text>
-        </HStack>
-      </VStack>
-    );
-  }
-  return (
-    <VStack gap={2}>
-      {open.map(incident => {
-        const region = REGION_BY_ID.get(incident.regionId);
-        return (
-          <HStack gap={2} vAlign="center" key={incident.id} style={styles.incidentRow}>
-            <Badge
-              variant={SEV_META[incident.sev].badge}
-              label={SEV_META[incident.sev].label}
-            />
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Text type="label" maxLines={1}>
-                  {incident.title}
-                </Text>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {region?.code ?? '—'} · opened {elapsedLabel(incident.startTick)} ·{' '}
-                  {incident.endTick == null || tick < incident.endTick
-                    ? `open ${(tick - incident.startTick) * TICK_SECONDS}s`
-                    : 'resolved'}
-                </Text>
-              </VStack>
-            </StackItem>
-            <Text type="code" size="sm">
-              {incident.id}
-            </Text>
-          </HStack>
-        );
-      })}
-    </VStack>
-  );
-}
-
-function SlowestRegionsView({tick}: {tick: number}) {
-  const ranked = REGIONS.map(region => ({
-    region,
-    latency: regionLatencyAt(region, tick),
-    status: regionStatusAt(region.id, tick),
-  }))
-    .sort((a, b) => b.latency - a.latency)
-    .slice(0, 5);
-  const worst = ranked[0].latency || 1;
-  return (
-    <VStack gap={2}>
-      {ranked.map(entry => (
-        <VStack gap={1} key={entry.region.id} style={styles.leaderRow}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label">{entry.region.code}</Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {entry.latency} ms
-            </Text>
-          </HStack>
-          <div style={styles.leaderTrack} aria-hidden>
-            <div
-              style={{
-                ...styles.leaderFill,
-                width: `${Math.round((entry.latency / worst) * 100)}%`,
-                backgroundColor: `color-mix(in srgb, ${
-                  STATUS_COLOR[entry.status]
-                } 70%, var(--color-background-muted))`,
-              }}
-            />
-          </div>
-        </VStack>
-      ))}
-    </VStack>
-  );
-}
-
-function ChangeLogView({tick}: {tick: number}) {
-  return (
-    <VStack gap={2}>
-      {CHANGE_LOG.map(entry => {
-        const isShipped = entry.tick <= tick;
-        return (
-          <HStack
-            gap={2}
-            vAlign="center"
-            key={`${entry.service}-${entry.tick}`}
-            style={{...styles.incidentRow, opacity: isShipped ? 1 : 0.45}}>
-            <Text type="code" size="sm" style={styles.changeTick}>
-              {elapsedLabel(entry.tick)}
-            </Text>
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Text type="label" maxLines={1}>
-                  {entry.service} {entry.version}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {entry.note}
-                </Text>
-              </VStack>
-            </StackItem>
-            <Badge
-              variant={isShipped ? 'success' : 'neutral'}
-              label={isShipped ? 'shipped' : 'queued'}
-            />
-          </HStack>
-        );
-      })}
-    </VStack>
-  );
-}
-
-function SpotlightPanel({
-  tick,
-  activeIndex,
-  isHeld,
-  onShift,
-  onToggleHold,
-}: {
-  tick: number;
-  activeIndex: number;
-  isHeld: boolean;
-  onShift: (delta: number) => void;
-  onToggleHold: (isOn: boolean) => void;
-}) {
-  const fraction = (tick % ROTATION_TICKS) / ROTATION_TICKS;
-  return (
-    <section style={styles.panel} aria-label="Spotlight panel">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" style={styles.spotlightHead}>
-          <ProgressArc fraction={fraction} isHeld={isHeld} />
-          <StackItem size="fill">
-            <Text type="label">{SPOTLIGHT_TITLES[activeIndex]}</Text>
-          </StackItem>
-          <IconButton
-            label="Previous spotlight panel"
-            tooltip="Previous panel"
-            icon={<Icon icon={ChevronLeftIcon} size="sm" color="inherit" />}
-            variant="secondary"
-            size="md"
-            onClick={() => onShift(-1)}
-          />
-          <IconButton
-            label="Next spotlight panel"
-            tooltip="Next panel"
-            icon={<Icon icon={ChevronRightIcon} size="sm" color="inherit" />}
-            variant="secondary"
-            size="md"
-            onClick={() => onShift(1)}
-          />
-          <ToggleButton
-            label={isHeld ? 'Release spotlight rotation' : 'Hold spotlight rotation'}
-            size="sm"
-            isPressed={isHeld}
-            onPressedChange={onToggleHold}>
-            <Icon icon={PinIcon} size="sm" color="inherit" />
-          </ToggleButton>
-        </HStack>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {isHeld
-            ? 'Held — rotation paused on this panel'
-            : `Rotates every ${ROTATION_TICKS} ticks (${
-                ROTATION_TICKS * TICK_SECONDS
-              }s wall time)`}
-        </Text>
-        <Divider />
-        <div style={styles.spotlightBody}>
-          {activeIndex === 0 ? (
-            <IncidentListView tick={tick} />
-          ) : activeIndex === 1 ? (
-            <SlowestRegionsView tick={tick} />
-          ) : (
-            <ChangeLogView tick={tick} />
-          )}
-        </div>
-      </VStack>
-    </section>
-  );
-}
-
-// ============= INCIDENT TICKER =============
-
-/**
- * The bottom marquee: every incident announced up to the current tick,
- * duplicated once so the 50% translate loops seamlessly. The keyframe is
- * gated by data-live (pause freezes it) and by hover/focus-within; the
- * "Hold ticker" ToggleButton in the transport bar is the non-hover path.
- */
-function IncidentTicker({
-  tick,
-  isLive,
-  isHeld,
-}: {
-  tick: number;
-  isLive: boolean;
-  isHeld: boolean;
-}) {
-  const items = announcedIncidentsAt(tick);
-  const renderItems = (keyPrefix: string, ariaHidden: boolean) =>
-    items.map(incident => {
-      const region = REGION_BY_ID.get(incident.regionId);
-      const isOpen = incident.endTick == null || tick < incident.endTick;
-      return (
-        <span
-          key={`${keyPrefix}-${incident.id}`}
-          style={styles.tickerItem}
-          aria-hidden={ariaHidden || undefined}>
-          <Badge
-            variant={SEV_META[incident.sev].badge}
-            label={SEV_META[incident.sev].label}
-          />
-          <Text type="supporting" hasTabularNumbers>
-            {region?.code ?? '—'} · {incident.title} ·{' '}
-            {isOpen ? `open since ${elapsedLabel(incident.startTick)}` : 'resolved'}
-          </Text>
-        </span>
-      );
-    });
-  return (
-    <div style={styles.tickerRail} data-live={isLive ? 'true' : 'false'}>
-      {items.length === 0 ? (
-        <div style={styles.tickerTrack}>
-          <span style={styles.tickerItem}>
-            <Icon icon={RadioTowerIcon} size="sm" color="secondary" />
-            <Text type="supporting" color="secondary">
-              Incident wire quiet — no announcements yet at {elapsedLabel(tick)}
-            </Text>
-          </span>
-        </div>
-      ) : (
-        <div
-          className="owd-ticker-track"
-          style={{
-            ...styles.tickerTrack,
-            animationPlayState: isHeld ? 'paused' : undefined,
-          }}>
-          {renderItems('a', false)}
-          {renderItems('b', true)}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ============= TAKEOVER =============
-
-function TakeoverBanner({
-  incident,
-  tick,
-  onAcknowledge,
-  onJumpToOnset,
-}: {
-  incident: Incident;
-  tick: number;
-  onAcknowledge: () => void;
-  onJumpToOnset: () => void;
-}) {
-  const region = REGION_BY_ID.get(incident.regionId);
-  return (
-    <div style={styles.takeover} role="alert">
-      <div className="owd-takeover-flash" style={styles.takeoverCard}>
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={AlertTriangleIcon} size="lg" color="error" />
-            <Badge variant="error" label="SEV1 · TAKEOVER" />
-            <StackItem size="fill" />
-            <Text type="code" size="sm">
-              {incident.id}
-            </Text>
-          </HStack>
-          <span style={{...styles.takeoverTitle, color: 'var(--color-text-primary)'}}>
-            {incident.title}
-          </span>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {region?.name ?? 'Unknown region'} · opened{' '}
-            {elapsedLabel(incident.startTick)} · running{' '}
-            {(tick - incident.startTick) * TICK_SECONDS}s · wall clock{' '}
-            {clockAt(tick)} UTC
-          </Text>
-          <HStack gap={2} vAlign="center" style={styles.takeoverActions}>
-            <Button
-              label="Acknowledge"
-              variant="primary"
-              icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-              onClick={onAcknowledge}
-            />
-            <Button
-              label="Jump to onset"
-              variant="secondary"
-              icon={<Icon icon={HistoryIcon} size="sm" color="inherit" />}
-              onClick={onJumpToOnset}
-            />
-          </HStack>
-        </VStack>
+        ))}
       </div>
     </div>
   );
@@ -1259,344 +248,392 @@ function TakeoverBanner({
 
 // ============= PAGE =============
 
-export default function OpsWallDisplayTemplate() {
-  // Boot mid-tape and playing: a wall display should be alive on first
-  // paint, a few ticks before the SEV1 threshold so the takeover lands as
-  // a story beat rather than a jump scare.
-  const [tick, setTick] = useState(28);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [selectedRegionId, setSelectedRegionId] = useState<string | null>('iad');
-  const [spotlightOffset, setSpotlightOffset] = useState(0);
-  const [heldSpotlight, setHeldSpotlight] = useState<number | null>(null);
-  const [isTickerHeld, setIsTickerHeld] = useState(false);
-  const [ackedIncidents, setAckedIncidents] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+export default function OpsWallDisplay() {
+  const [live, setLive] = useState(NOW);
+  const [back, setBack] = useState<number | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [taken, setTaken] = useState<Record<string, number>>({});
+  const [open, setOpen] = useState<{service: number; city: number} | null>(null);
 
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const prefersReducedMotion = useMediaQuery(
-    '(prefers-reduced-motion: reduce)',
-  );
-
-  // Playback cadence: the interval only advances the tick; the tape loops
-  // so the wall runs ambiently. Every rendered value is a pure function of
-  // the tick index.
   useEffect(() => {
-    if (!isPlaying) {
-      return undefined;
-    }
-    const timer = setInterval(() => {
-      setTick(prev => (prev + 1) % TICK_COUNT);
-    }, TICK_INTERVAL_MS);
+    const timer = setInterval(() => setLive(t => (t + 1) % HOUR), 1000);
     return () => clearInterval(timer);
-  }, [isPlaying]);
+  }, []);
 
-  const stepBy = (delta: number) => {
-    setIsPlaying(false);
-    setTick(prev => clamp(prev + delta, 0, LAST_TICK));
-  };
+  const isLive = back === null;
+  const t = back ?? live;
+  const active = activeAt(t);
+  const worst = active[0];
+  const level: Level = worst?.level ?? 'fine';
+  const clock = clockAt(t);
+  const isTaken = worst !== undefined && taken[worst.id] !== undefined && taken[worst.id] <= t;
+  const lastOver = Math.max(0, ...TROUBLES.filter(({to}) => to <= t).map(({to}) => to));
+  const minutes = Math.floor((t - (worst?.from ?? lastOver)) / 60);
 
-  const restart = () => {
-    setIsPlaying(false);
-    setTick(0);
-    setAckedIncidents(new Set());
-  };
+  const news = useMemo(() => {
+    const own = Object.entries(taken).map(([id, when]) => {
+      const trouble = TROUBLES.find(item => item.id === id);
+      return {at: when, text: `You took ${trouble ? SERVICES[trouble.service].toLowerCase() : 'it'}`};
+    });
+    return [...NEWS, ...own].sort((a, b) => b.at - a.at);
+  }, [taken]);
+  const known = news.filter(item => item.at <= t);
 
-  // Spotlight rotation: pure function of the tick plus a manual offset;
-  // holding pins the current panel without touching the clock.
-  const rotationIndex =
-    (Math.floor(tick / ROTATION_TICKS) + spotlightOffset) % SPOTLIGHT_TITLES.length;
-  const activeSpotlight =
-    heldSpotlight ??
-    ((rotationIndex + SPOTLIGHT_TITLES.length) % SPOTLIGHT_TITLES.length);
+  let headline = 'Everything is working';
+  if (worst) headline = `${SERVICES[worst.service]} is ${worst.level} in ${CITIES[worst.city].name}`;
+  let detail = lastOver ? `Quiet since ${clockAt(lastOver).time}` : 'A quiet evening so far';
+  if (worst) detail = t >= worst.mends ? 'Getting better' : worst.effect;
 
-  const shiftSpotlight = (delta: number) => {
-    if (heldSpotlight != null) {
-      setHeldSpotlight(
-        (heldSpotlight + delta + SPOTLIGHT_TITLES.length) %
-          SPOTLIGHT_TITLES.length,
-      );
-    } else {
-      setSpotlightOffset(prev => prev + delta);
-    }
-  };
-
-  const toggleHold = (isOn: boolean) => {
-    setHeldSpotlight(isOn ? activeSpotlight : null);
-  };
-
-  // Takeover: active whenever a SEV1 incident is open at this tick and has
-  // not been acknowledged. Scrubbing back into the window re-arms only if
-  // the ack is cleared (Restart clears it) — deterministic either way.
-  const sev1 = sev1At(tick);
-  const isTakeover = sev1 != null && !ackedIncidents.has(sev1.id);
-  const isAckedAlarm = sev1 != null && ackedIncidents.has(sev1.id);
-
-  const acknowledge = () => {
-    if (sev1 != null) {
-      setAckedIncidents(prev => new Set(prev).add(sev1.id));
-    }
-  };
-
-  const worst = worstStatusAt(tick);
-  const openCount = openIncidentsAt(tick).length;
-  const selectedRegion =
-    selectedRegionId != null ? (REGION_BY_ID.get(selectedRegionId) ?? null) : null;
-
-  const isTweened = !prefersReducedMotion;
-  const announcement =
-    `Tick ${tick} of ${LAST_TICK}, ${clockAt(tick)} UTC. ` +
-    `${STATUS_LABEL[worst]} board, ${openCount} open incident${
-      openCount === 1 ? '' : 's'
-    }.` +
-    (isTakeover ? ` SEV1 takeover active: ${sev1.title}.` : '');
-
-  const transport = (
-    <HStack gap={2} vAlign="center" style={styles.toolbar}>
-      <IconButton
-        label="Restart from tick zero"
-        tooltip="Restart"
-        icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-        variant="secondary"
-        size="md"
-        onClick={restart}
-      />
-      <IconButton
-        label="Step back one tick"
-        tooltip="Step back"
-        icon={<Icon icon={SkipBackIcon} size="sm" color="inherit" />}
-        variant="secondary"
-        size="md"
-        isDisabled={tick === 0}
-        onClick={() => stepBy(-1)}
-      />
-      <Button
-        label={isPlaying ? 'Pause' : 'Play'}
-        variant="primary"
-        size="sm"
-        style={styles.toolbarButton}
-        icon={<Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" />}
-        onClick={() => setIsPlaying(prev => !prev)}
-      />
-      <IconButton
-        label="Step forward one tick"
-        tooltip="Step forward"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        variant="secondary"
-        size="md"
-        isDisabled={tick === LAST_TICK}
-        onClick={() => stepBy(1)}
-      />
-      <div style={styles.scrubBox}>
-        <Slider
-          label="Scrub wall tick"
-          isLabelHidden
-          min={0}
-          max={LAST_TICK}
-          step={1}
-          value={tick}
-          onChange={(value: number) => {
-            setIsPlaying(false);
-            setTick(value);
-          }}
-          valueDisplay="none"
-        />
-      </div>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {elapsedLabel(tick)} · tick {tick}/{LAST_TICK}
-      </Text>
-      <StackItem size="fill" />
-      <ToggleButton
-        label={isTickerHeld ? 'Resume incident ticker' : 'Hold incident ticker'}
-        size="sm"
-        isPressed={isTickerHeld}
-        onPressedChange={setIsTickerHeld}>
-        {isTickerHeld ? 'Ticker held' : 'Hold ticker'}
-      </ToggleButton>
-    </HStack>
-  );
+  const opened = open && squareAt(open.service, open.city, t);
 
   return (
-    <>
-      <style>{GLOBAL_CSS}</style>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
-        header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" style={styles.headerRow}>
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={RadioTowerIcon} size="md" color="secondary" />
-                  <VStack gap={0}>
-                    <Heading level={1}>Global edge · NOC wall</Heading>
-                    {/* <=640px: the caption cedes width to the clock. */}
-                    {!isCompact && (
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {REGIONS.length} regions · {openCount} open incident
-                        {openCount === 1 ? '' : 's'} · fixture tape,{' '}
-                        {TICK_SECONDS}s per tick
-                      </Text>
-                    )}
-                  </VStack>
-                </HStack>
-              </StackItem>
-              <HStack gap={2} vAlign="center">
-                <StatusDot
-                  variant={STATUS_DOT[worst]}
-                  label={`Board ${STATUS_LABEL[worst].toLowerCase()}`}
-                />
-                {!isCompact && (
-                  <Badge
-                    variant={
-                      worst === 'ok'
-                        ? 'success'
-                        : worst === 'warn'
-                          ? 'warning'
-                          : 'error'
-                    }
-                    label={STATUS_LABEL[worst]}
-                  />
-                )}
-              </HStack>
-              <div style={styles.clockBlock}>
-                <div style={styles.clockTime}>{clockAt(tick)}</div>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {CLOCK_DAY} · UTC
-                </Text>
-              </div>
-            </HStack>
-          </LayoutHeader>
-        }
         content={
-          <LayoutContent padding={0} label="NOC wall display">
-            <VStack gap={0} style={styles.contentFill}>
-              {transport}
-              <Divider />
-              <StackItem size="fill" style={{position: 'relative', minHeight: 0}}>
-                <div
-                  className="owd-wall"
-                  data-live={isPlaying ? 'true' : 'false'}
-                  style={styles.wallScroll}>
-                  <div style={styles.wallInner}>
-                    <VStack gap={3}>
-                      {isAckedAlarm && sev1 != null && (
-                        <HStack gap={2} vAlign="center" style={styles.alarmStrip}>
-                          <Icon icon={AlertTriangleIcon} size="sm" color="error" />
-                          <Badge variant="error" label="SEV1" />
-                          <StackItem size="fill">
-                            <Text type="label" maxLines={1}>
-                              {sev1.title} — acknowledged, still open
-                            </Text>
-                          </StackItem>
-                          <Text
-                            type="supporting"
-                            color="secondary"
-                            hasTabularNumbers>
-                            running {(tick - sev1.startTick) * TICK_SECONDS}s
-                          </Text>
-                        </HStack>
-                      )}
-
-                      <div className="owd-metrics">
-                        {METRICS.map(metric => (
-                          <MetricPanel
-                            key={metric.id}
-                            metric={metric}
-                            tick={tick}
-                            isTweened={isTweened}
-                          />
-                        ))}
-                      </div>
-
-                      <div className="owd-mid">
-                        <section style={styles.panel} aria-label="Region status grid">
-                          <VStack gap={3}>
-                            <HStack gap={2} vAlign="center">
-                              <Icon icon={ActivityIcon} size="sm" color="secondary" />
-                              <StackItem size="fill">
-                                <Text type="label">Edge regions</Text>
-                              </StackItem>
-                              <Text
-                                type="supporting"
-                                color="secondary"
-                                hasTabularNumbers>
-                                {
-                                  REGIONS.filter(
-                                    region =>
-                                      regionStatusAt(region.id, tick) !== 'ok',
-                                  ).length
-                                }{' '}
-                                of {REGIONS.length} off-nominal
-                              </Text>
-                            </HStack>
-                            <div className="owd-regions">
-                              {REGIONS.map(region => (
-                                <RegionCell
-                                  key={region.id}
-                                  region={region}
-                                  tick={tick}
-                                  isSelected={region.id === selectedRegionId}
-                                  onSelect={id =>
-                                    setSelectedRegionId(prev =>
-                                      prev === id ? null : id,
-                                    )
-                                  }
-                                />
-                              ))}
-                            </div>
-                            <Divider />
-                            {selectedRegion == null ? (
-                              <Text type="supporting" color="secondary">
-                                Tap a region cell to pin its heartbeat and open
-                                incidents here.
-                              </Text>
-                            ) : (
-                              <RegionDetail
-                                region={selectedRegion}
-                                tick={tick}
-                                onClear={() => setSelectedRegionId(null)}
-                              />
-                            )}
-                          </VStack>
-                        </section>
-
-                        <SpotlightPanel
-                          tick={tick}
-                          activeIndex={activeSpotlight}
-                          isHeld={heldSpotlight != null}
-                          onShift={shiftSpotlight}
-                          onToggleHold={toggleHold}
-                        />
-                      </div>
-                    </VStack>
-                  </div>
-
-                  {isTakeover && sev1 != null && (
-                    <TakeoverBanner
-                      incident={sev1}
-                      tick={tick}
-                      onAcknowledge={acknowledge}
-                      onJumpToOnset={() => {
-                        setIsPlaying(false);
-                        setTick(sev1.startTick);
-                      }}
-                    />
-                  )}
+          <LayoutContent padding={0}>
+            <main {...stylex.props(s.wall)}>
+              <section {...stylex.props(s.band, level === 'slow' && s.bandSlow, level === 'failing' && s.bandFailing)} aria-live="polite">
+                {level === 'failing' && !isTaken && isLive && <span {...stylex.props(s.pulse)} />}
+                <div {...stylex.props(s.bandText)}>
+                  <h1 {...stylex.props(s.headline)}>{headline}</h1>
+                  <p {...stylex.props(s.detail)}>{detail}</p>
                 </div>
-              </StackItem>
-              <Divider />
-              <IncidentTicker
-                tick={tick}
-                isLive={isPlaying}
-                isHeld={isTickerHeld}
-              />
-            </VStack>
-            <div aria-live="polite" style={styles.visuallyHidden}>
-              {announcement}
-            </div>
+                <div {...stylex.props(s.bandSide)}>
+                  <p {...stylex.props(s.minutes)}>
+                    {minutes}
+                    <span {...stylex.props(s.minutesUnit)}> min</span>
+                  </p>
+                  {worst &&
+                    (isTaken ? (
+                      <p {...stylex.props(s.owner)}>You have it</p>
+                    ) : (
+                      <button type="button" onClick={() => setTaken({...taken, [worst.id]: t})} {...stylex.props(s.take, level === 'slow' && s.takeSlow)}>
+                        I’ve got it
+                      </button>
+                    ))}
+                </div>
+              </section>
+
+              <section {...stylex.props(s.measures)} aria-label="The last hour">
+                {MEASURES.map(measure => {
+                  const value = measure.value(t);
+                  const mood = measure.judge(value);
+                  return (
+                    <div key={measure.name} {...stylex.props(s.measure, mood === 'slow' && s.bandSlow, mood === 'failing' && s.bandFailing)}>
+                      <h2 {...stylex.props(s.measureName)}>{measure.name}</h2>
+                      <p {...stylex.props(s.value)}>
+                        {measure.show(value)}
+                        {measure.unit && <span {...stylex.props(s.unit)}>{measure.unit}</span>}
+                      </p>
+                      <Trend read={measure.value} usual={measure.usual} t={t} range={measure.range} level={mood} />
+                    </div>
+                  );
+                })}
+              </section>
+
+              <section {...stylex.props(s.middle)}>
+                <div {...stylex.props(s.grid)} role="grid" aria-label="Answer times by service and city, in milliseconds">
+                  <div role="row" {...stylex.props(s.flat)}>
+                    <span role="columnheader" aria-label="Service" />
+                    {CITIES.map(({name, short}) => (
+                      <span key={name} role="columnheader" aria-label={name} {...stylex.props(s.city)}>
+                        <span {...stylex.props(s.wide)}>{name}</span>
+                        <span {...stylex.props(s.narrow)}>{short}</span>
+                      </span>
+                    ))}
+                  </div>
+                  {SERVICES.map((service, row) => (
+                    <div key={service} role="row" {...stylex.props(s.flat)}>
+                      <span role="rowheader" {...stylex.props(s.service)}>
+                        {service}
+                      </span>
+                      {CITIES.map(({name}, column) => {
+                        const square = squareAt(row, column, t);
+                        const isOpen = open?.service === row && open.city === column;
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            role="gridcell"
+                            aria-selected={isOpen}
+                            aria-label={`${service} in ${name}, ${square.level}, ${square.ms} milliseconds`}
+                            onClick={() => setOpen(isOpen ? null : {service: row, city: column})}
+                            {...stylex.props(s.square, square.level === 'slow' && s.squareSlow, square.level === 'failing' && s.squareFailing, isOpen && s.squareOpen)}>
+                            {square.level === 'failing' ? (
+                              <span>
+                                Fail<span {...stylex.props(s.wide)}>ing</span>
+                              </span>
+                            ) : square.ms >= 1000 ? `${(square.ms / 1000).toFixed(1)}s` : (
+                              square.ms
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+
+                {open && opened ? (
+                  <section {...stylex.props(s.aside)} aria-label="Chosen square">
+                    <div {...stylex.props(s.asideHead)}>
+                      <h2 {...stylex.props(s.h2)}>
+                        {SERVICES[open.service]}, {CITIES[open.city].name}
+                      </h2>
+                      <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="md" />} onClick={() => setOpen(null)} />
+                    </div>
+                    <p {...stylex.props(s.big)}>
+                      {opened.ms.toLocaleString('en-US')}
+                      <span {...stylex.props(s.unit)}>ms</span>
+                    </p>
+                    <p {...stylex.props(s.note)}>Usually {Math.round(USUAL[open.service] * CITIES[open.city].far)} ms</p>
+                    <div {...stylex.props(s.asideTrend)}>
+                      <Trend read={then => squareAt(open.service, open.city, then).ms} t={t} range={[0, Math.max(USUAL[open.service] * 2.4, opened.ms * 1.15, ...TREND.map(i => squareAt(open.service, open.city, t - i * 60).ms * 1.1))]} level="fine" />
+                    </div>
+                  </section>
+                ) : (
+                  <ol {...stylex.props(s.aside, s.news)} aria-label="What happened">
+                    {known.slice(0, 5).map((item, i) => (
+                      <li key={item.at + item.text} {...stylex.props(s.item, i === 0 && s.itemNew)}>
+                        <span {...stylex.props(s.itemTime)}>{clockAt(item.at).time}</span>
+                        {item.text}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+
+              <div {...stylex.props(s.ticker)} role="marquee" aria-label="Notices">
+                <div {...stylex.props(s.belt, isPaused && s.beltStill)}>
+                  {[0, 1].map(copy => (
+                    <span key={copy} aria-hidden={copy === 1} {...stylex.props(s.notices)}>
+                      <span {...stylex.props(s.notice)}>Help desk: 14 waiting, about 6 minutes</span>
+                      <span {...stylex.props(s.notice)}>Tomorrow 02:00, Tokyo moves to new machines</span>
+                      <span {...stylex.props(s.notice)}>{active.length ? `${active.length === 1 ? 'One square needs' : `${active.length} squares need`} someone` : 'No squares need anyone'}</span>
+                      <span {...stylex.props(s.notice)}>On tonight: Priya, Tomás, Wen</span>
+                      <span {...stylex.props(s.notice)}>Whoever left soup in the server room, it is still warm</span>
+                    </span>
+                  ))}
+                </div>
+                <span {...stylex.props(s.tickerStop)}>
+                  <IconButton label={isPaused ? 'Move the ticker' : 'Hold the ticker'} variant="ghost" icon={<Icon icon={isPaused ? PlayIcon : PauseIcon} size="sm" />} onClick={() => setIsPaused(!isPaused)} />
+                </span>
+              </div>
+
+              <footer {...stylex.props(s.foot)}>
+                <p {...stylex.props(s.clock)}>
+                  {clock.time}
+                  <span {...stylex.props(s.seconds)}>:{clock.seconds}</span>
+                </p>
+                <HourBar t={t} isLive={isLive} onLook={setBack} />
+                <button type="button" disabled={isLive} onClick={() => setBack(null)} {...stylex.props(s.now, !isLive && s.nowBack)}>
+                  {isLive ? 'Live' : 'Back to live'}
+                </button>
+              </footer>
+            </main>
           </LayoutContent>
         }
       />
-    </>
+    </div>
   );
 }
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const SMALL = '@media (max-width: 900px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const throb = stylex.keyframes({'0%': {opacity: 0}, '50%': {opacity: 0.22}, '100%': {opacity: 0}});
+const slide = stylex.keyframes({from: {transform: 'translateX(0)'}, to: {transform: 'translateX(-50%)'}});
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--wall': 'light-dark(#ECEEF0, #08090A)',
+  '--tile': 'light-dark(#FFFFFF, #17191C)',
+  '--tile-lit': 'light-dark(#F5F7F8, #22252A)',
+  '--ink': 'light-dark(#0C0E10, #F5F6F7)',
+  '--ink-soft': 'light-dark(#58616A, #9BA3AB)',
+  '--calm': 'light-dark(#0C0E10, #F5F6F7)',
+  '--on-calm': 'light-dark(#FFFFFF, #0C0E10)',
+  '--slow': '#FFC61A',
+  '--on-slow': '#191300',
+  '--failing': 'light-dark(#DE1F1F, #E8302C)',
+  '--stripe': 'light-dark(#B9C0C6, #474D54)',
+  '--stripe-ahead': 'light-dark(#DADEE1, #1D2024)',
+  '--color-background-surface': 'light-dark(#ECEEF0, #08090A)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    // One unit for the whole wall: a hundredth of the width, or less if the screen is squat.
+    '--u': {default: 'min(1vw, 1.62vh)', [SMALL]: '9.6px'},
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--wall)',
+    color: 'var(--ink)',
+    fontFamily: 'var(--font-family-body)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  wall: {
+    display: 'grid',
+    gridTemplateRows: {default: 'auto minmax(0, 17fr) minmax(0, 25fr) auto auto', [SMALL]: 'none'},
+    gap: 'calc(var(--u) * 0.7)',
+    height: {default: '100%', [SMALL]: 'auto'},
+    boxSizing: 'border-box',
+    padding: {default: 'calc(var(--u) * 0.9)', [SMALL]: 8},
+    backgroundColor: 'var(--wall)',
+  },
+  wide: {display: {default: 'inline', [SMALL]: 'none'}},
+  narrow: {display: {default: 'none', [SMALL]: 'inline'}},
+
+  // ---- band ----
+  band: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: {default: 'row', [SMALL]: 'column'},
+    alignItems: {default: 'center', [SMALL]: 'stretch'},
+    justifyContent: 'space-between',
+    gap: 'calc(var(--u) * 2)',
+    paddingBlock: 'calc(var(--u) * 1.7)',
+    paddingInline: 'calc(var(--u) * 2.2)',
+    borderRadius: 'calc(var(--u) * 1.5)',
+    backgroundColor: 'var(--calm)',
+    color: 'var(--on-calm)',
+    overflow: 'hidden',
+  },
+  bandSlow: {backgroundColor: 'var(--slow)', color: 'var(--on-slow)'},
+  bandFailing: {backgroundColor: 'var(--failing)', color: '#FFFFFF'},
+  pulse: {position: 'absolute', inset: 0, backgroundColor: '#000000', opacity: 0, animationName: {default: throb, [REDUCED]: 'none'}, animationDuration: '2s', animationIterationCount: 'infinite', pointerEvents: 'none'},
+  bandText: {position: 'relative', minWidth: 0},
+  headline: {margin: 0, fontSize: 'calc(var(--u) * 4.5)', lineHeight: 1.08, fontWeight: 750, letterSpacing: '-0.035em', color: 'inherit', textWrap: 'balance'},
+  detail: {margin: 0, marginBlockStart: 'calc(var(--u) * 0.5)', fontSize: 'calc(var(--u) * 2)', lineHeight: 1.3, fontWeight: 550, color: 'inherit'},
+  bandSide: {position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'calc(var(--u) * 2)', flexShrink: 0},
+  minutes: {margin: 0, fontSize: 'calc(var(--u) * 6.4)', lineHeight: 1, fontWeight: 750, letterSpacing: '-0.04em', color: 'inherit', whiteSpace: 'nowrap'},
+  minutesUnit: {fontSize: 'calc(var(--u) * 2.4)', letterSpacing: '-0.01em'},
+  owner: {margin: 0, minWidth: 'calc(var(--u) * 11)', textAlign: 'center', fontSize: 'calc(var(--u) * 1.9)', lineHeight: 1.2, fontWeight: 700, color: 'inherit'},
+  take: {
+    minWidth: 'calc(var(--u) * 11)',
+    height: 'calc(var(--u) * 4.8)',
+    paddingInline: 'calc(var(--u) * 1.8)',
+    borderWidth: 0,
+    borderRadius: 'calc(var(--u) * 2.4)',
+    backgroundColor: '#FFFFFF',
+    color: '#B00F0F',
+    fontFamily: 'inherit',
+    fontSize: 'calc(var(--u) * 1.9)',
+    fontWeight: 750,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '4px solid var(--ink)'},
+    outlineOffset: 3,
+    transform: {default: 'none', ':active': 'scale(0.97)'},
+  },
+  takeSlow: {backgroundColor: '#191300', color: '#FFFFFF'},
+
+  // ---- numbers ----
+  measures: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [SMALL]: 'repeat(2, minmax(0, 1fr))'}, gap: 'calc(var(--u) * 0.7)', minHeight: 0},
+  measure: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: {default: 0, [SMALL]: 168},
+    boxSizing: 'border-box',
+    paddingBlockStart: 'calc(var(--u) * 1.2)',
+    borderRadius: 'calc(var(--u) * 1.5)',
+    backgroundColor: 'var(--tile)',
+    overflow: 'hidden',
+  },
+  measureName: {margin: 0, paddingInline: 'calc(var(--u) * 1.5)', fontSize: 'calc(var(--u) * 1.6)', lineHeight: 1.25, fontWeight: 600, color: 'inherit', whiteSpace: 'nowrap'},
+  value: {margin: 0, paddingInline: 'calc(var(--u) * 1.4)', fontSize: 'calc(var(--u) * 6)', lineHeight: 1.06, fontWeight: 700, letterSpacing: '-0.045em', color: 'inherit', whiteSpace: 'nowrap'},
+  unit: {fontSize: '0.42em', fontWeight: 650, letterSpacing: '-0.01em', marginInlineStart: '0.12em'},
+  trend: {display: 'block', width: '100%', flexGrow: 1, minHeight: 0, height: 0, overflow: 'visible'},
+  trendLine: {fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinejoin: 'round', strokeLinecap: 'round'},
+  trendUsual: {fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeDasharray: '2 6', strokeLinecap: 'round', opacity: 0.45},
+  trendFill: {fill: 'currentColor', opacity: 0.18},
+  trendFillFine: {opacity: 0.045},
+
+  // ---- grid ----
+  middle: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) calc(var(--u) * 28)', [SMALL]: 'minmax(0, 1fr)'}, gap: 'calc(var(--u) * 1.4)', minHeight: 0},
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'calc(var(--u) * 11) repeat(6, minmax(0, 1fr))', [SMALL]: '84px repeat(6, minmax(0, 1fr))'},
+    gridTemplateRows: {default: 'auto repeat(7, minmax(0, 1fr))', [SMALL]: 'auto repeat(7, 42px)'},
+    gap: {default: 'calc(var(--u) * 0.35)', [SMALL]: 4},
+    minHeight: 0,
+  },
+  flat: {display: 'contents'},
+  city: {textAlign: 'center', paddingBlock: 'calc(var(--u) * 0.2)', fontSize: 'calc(var(--u) * 1.45)', lineHeight: 1.3, fontWeight: 600, color: 'var(--ink-soft)'},
+  service: {display: 'flex', alignItems: 'center', paddingInlineStart: 'calc(var(--u) * 0.6)', fontSize: 'calc(var(--u) * 1.6)', lineHeight: 1.1, fontWeight: 650, whiteSpace: 'nowrap'},
+  square: {
+    display: 'grid',
+    placeItems: 'center',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'calc(var(--u) * 0.7)',
+    backgroundColor: {default: 'var(--tile)', ':hover': {default: 'var(--tile)', [HOVER]: 'var(--tile-lit)'}},
+    color: 'var(--ink-soft)',
+    fontFamily: 'inherit',
+    fontSize: {default: 'calc(var(--u) * 1.55)', [SMALL]: 14},
+    lineHeight: 1,
+    fontWeight: 550,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--ink)'},
+    outlineOffset: 2,
+  },
+  squareSlow: {backgroundColor: {default: 'var(--slow)', ':hover': 'var(--slow)'}, color: 'var(--on-slow)', fontWeight: 750},
+  squareFailing: {backgroundColor: {default: 'var(--failing)', ':hover': 'var(--failing)'}, color: '#FFFFFF', fontWeight: 750, fontSize: {default: 'calc(var(--u) * 1.55)', [SMALL]: 14}, letterSpacing: '-0.02em'},
+  squareOpen: {position: 'relative', zIndex: 1, boxShadow: '0 0 0 3px var(--wall), 0 0 0 7px var(--ink)'},
+
+  aside: {display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, margin: 0, padding: 0, boxSizing: 'border-box'},
+  news: {listStyle: 'none', gap: 'calc(var(--u) * 1.05)', justifyContent: 'flex-start', overflow: 'hidden', paddingBlockStart: 'calc(var(--u) * 0.4)', paddingInline: {default: 0, [SMALL]: 6}},
+  item: {display: 'grid', gridTemplateColumns: 'calc(var(--u) * 5.2) minmax(0, 1fr)', fontSize: 'calc(var(--u) * 1.6)', lineHeight: 1.3, color: 'var(--ink-soft)', textWrap: 'pretty'},
+  itemNew: {color: 'var(--ink)', fontWeight: 650},
+  itemTime: {color: 'inherit'},
+  asideHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  h2: {margin: 0, fontSize: 'calc(var(--u) * 1.8)', lineHeight: 1.3, fontWeight: 650, color: 'var(--ink)'},
+  big: {margin: 0, fontSize: 'calc(var(--u) * 5.4)', lineHeight: 1.1, fontWeight: 700, letterSpacing: '-0.045em', color: 'var(--ink)'},
+  note: {margin: 0, fontSize: 'calc(var(--u) * 1.6)', lineHeight: 1.3, color: 'var(--ink-soft)'},
+  asideTrend: {display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: {default: 0, [SMALL]: 110}, marginBlockStart: 'calc(var(--u) * 1)', paddingBlockStart: 4, borderRadius: 'calc(var(--u) * 1)', backgroundColor: 'var(--tile)', overflow: 'hidden'},
+
+  // ---- ticker ----
+  ticker: {position: 'relative', display: 'flex', alignItems: 'center', height: {default: 'calc(var(--u) * 3.2)', [SMALL]: 44}, borderRadius: 'calc(var(--u) * 1)', backgroundColor: 'var(--tile)', overflow: 'hidden'},
+  belt: {display: 'flex', flexShrink: 0, animationName: {default: slide, [REDUCED]: 'none'}, animationDuration: '70s', animationTimingFunction: 'linear', animationIterationCount: 'infinite', willChange: 'transform'},
+  beltStill: {animationPlayState: 'paused'},
+  notices: {display: 'flex', flexShrink: 0},
+  notice: {paddingInline: 'calc(var(--u) * 2.4)', borderInlineEndWidth: 2, borderInlineEndStyle: 'solid', borderInlineEndColor: 'var(--stripe)', fontSize: 'calc(var(--u) * 1.5)', lineHeight: 1.2, fontWeight: 550, whiteSpace: 'nowrap'},
+  tickerStop: {position: 'absolute', insetInlineEnd: 0, insetBlock: 0, display: 'flex', alignItems: 'center', paddingInline: 8, backgroundColor: 'var(--tile)'},
+
+  // ---- the hour ----
+  foot: {display: 'flex', alignItems: 'center', flexWrap: {default: 'nowrap', [SMALL]: 'wrap'}, justifyContent: 'space-between', gap: 'calc(var(--u) * 1.8)', paddingInline: 'calc(var(--u) * 0.6)', paddingBlockEnd: {default: 0, [SMALL]: 10}},
+  clock: {margin: 0, fontSize: 'calc(var(--u) * 4)', lineHeight: 1, fontWeight: 700, letterSpacing: '-0.04em', color: 'var(--ink)', whiteSpace: 'nowrap'},
+  seconds: {color: 'var(--ink-soft)', fontWeight: 500},
+  hour: {flexGrow: 1, minWidth: 0, order: {default: 0, [SMALL]: 3}, flexBasis: {default: 0, [SMALL]: '100%'}},
+  stripes: {position: 'relative', display: 'flex', gap: {default: 3, [SMALL]: 2}, height: 'calc(var(--u) * 2.3)', cursor: 'ew-resize', touchAction: 'none', outline: {default: 'none', ':focus-visible': '3px solid var(--ink)'}, outlineOffset: 5, borderRadius: 3},
+  stripe: {flexGrow: 1, flexBasis: 0, borderRadius: 2, backgroundColor: 'var(--stripe)', pointerEvents: 'none'},
+  stripeSlow: {backgroundColor: 'var(--slow)'},
+  stripeFailing: {backgroundColor: 'var(--failing)'},
+  stripeAhead: {backgroundColor: 'var(--stripe-ahead)'},
+  needle: {position: 'absolute', insetBlock: -7, width: 5, marginInlineStart: -2.5, borderRadius: 3, backgroundColor: 'var(--ink)', boxShadow: '0 0 0 3px var(--wall)', pointerEvents: 'none'},
+  needleBack: {width: 9, marginInlineStart: -4.5},
+  across: (left: string) => ({insetInlineStart: left}),
+  hourMarks: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 6, fontSize: {default: 'max(13px, calc(var(--u) * 0.95))', [SMALL]: 13}, lineHeight: 1.3, color: 'var(--ink-soft)'},
+  now: {
+    minWidth: 'calc(var(--u) * 9)',
+    height: {default: 'calc(var(--u) * 3.2)', [SMALL]: 44},
+    paddingInline: 'calc(var(--u) * 1.4)',
+    borderWidth: 0,
+    borderRadius: 'calc(var(--u) * 2.2)',
+    backgroundColor: 'transparent',
+    color: 'var(--ink-soft)',
+    fontFamily: 'inherit',
+    fontSize: 'calc(var(--u) * 1.5)',
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--ink)'},
+  },
+  nowBack: {backgroundColor: 'var(--ink)', color: 'var(--wall)', cursor: 'pointer'},
+});

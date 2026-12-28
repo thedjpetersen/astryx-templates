@@ -4,20 +4,13 @@ const template = {
   type: 'page',
   name: 'NOC Wall Display',
   description:
-    'Kiosk-grade network-operations wall meant to be read from across a room, running on a deterministic 48-tick fixture tape: three oversized metric panels (latency p95, error rate, throughput) whose numerals tween between tick values over hand-rolled EKG heartbeat SVG polylines that advance one sample per tick; a grid of 12 pulsing region status cells (pulse keyframes gated by play state so Pause truly freezes the room) with a tap-to-pin region detail strip; a spotlight panel auto-cycling Open incidents / Slowest regions / Change log every 6 ticks behind a visible progress arc with prev/next and hold Pin controls; a scrolling incident-ticker marquee along the bottom with a Hold ToggleButton; and a full-bleed SEV1 takeover banner that slams the wall red when the fixture stream crosses its threshold tick, collapsing to an acknowledged alarm strip. Transport = restart / step back / Play-Pause / step forward / scrub Slider, and the fixture wall clock is base time + tick × 5s — never Date.now. Container queries reflow 3-across kiosk to a single-column 375px glance view, and the dark-first palette resolves light via light-dark() trace pairs. Choose over operations-dashboard or fleet-node-status when the surface is an ambient large-format display for passive reading — auto-cycling panels, heartbeat motion, and an alarm takeover state — not an interactive console.',
+    'The big screen at the end of an operations room, made to be read from thirty feet. One huge sentence says how things are and turns yellow or red with the worst problem, with minutes elapsed and a button to say you have it. Under it, four giant numbers with their last hour against last week, a grid of seven services in six cities where only trouble has color, what happened with times, a ticker you can hold, and the wall clock. The bar at the bottom is the last hour, one stripe a minute, colored by how bad it was: drag it to look back and every number, square and sentence follows, then go back to live. Press a square for its own last hour. Everything is sized in one unit that grows with the screen; on phones it becomes one scrolling column. Choose over operations-dashboard or fleet-node-status when people read it from across a room, not work in it.',
   category: 'Collaboration - NOC Wall Display',
   componentsUsed: [
-    'Badge',
-    'Button',
-    'Divider',
-    'Heading',
     'Icon',
     'IconButton',
     'Layout',
-    'Slider',
-    'StatusDot',
-    'Text',
-    'ToggleButton',
+    'LayoutContent',
   ],
 } satisfies AstryxPageTemplate;
 
