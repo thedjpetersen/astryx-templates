@@ -3,1072 +3,1084 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one deck outline —
- *   'customer-onboarding-playbook.pptx' as a flat ordered list of 25 rows,
- *   each {id, level, text}: 7 level-0 slide titles with nested level-1
- *   bullets and three level-2 sub-bullets; stable string ids like 'row-3-2';
- *   initial selection seeded on slide 3's title row)
- * @output Text-first slide OUTLINE editor: the left fill pane is the
- *   hierarchical outline — bold numbered slide-title rows with bullet rows
- *   indented one or two levels, each row carrying a grip glyph, inline Text
- *   that swaps to a TextInput on a second click (or the Pencil button) and
- *   commits on Enter/blur, and hover-revealed IconButtons for
- *   promote/demote (Outdent/Indent), move up/down, and delete, each disabled
- *   where the structure makes the move illegal (collapsed into one per-row
- *   MoreMenu at phone width). The right 380px panel
- *   renders the SELECTED row's slide live as a mini 4:3 white SlideShape
- *   canvas (title shape + bullets shape derived from the outline children)
- *   above a MetadataList (slide n of 7, bullets, words, characters) and an
- *   EmptyState when the slide has no bullets. Demoting a title merges its
- *   slide into the previous one; promoting a bullet to level 0 splits a new
- *   slide — both renumber and repaint the preview; 'Add slide' appends an
- *   'Untitled slide' title and opens it in edit mode
- * @position Page template; emitted by `astryx template slide-outline-editor`
+ * Slide Outline Editor: write a deck as a list and watch it lay itself out.
  *
- * Frame: Layout height="fill". LayoutHeader carries the deck chrome
- * (ListTree icon, filename Heading, derived '7 slides · 22 bullets'
- * counter, compact-mode preview toggle, primary 'Add slide' Button).
- * LayoutContent (padding 0) is the scrollable outline. LayoutPanel end 380
- * hosts the live preview + metadata. Choose over slide-editor-canvas when
- * authoring happens in a TEXT hierarchy, not on a spatial canvas; choose
- * over slide-deck-viewer because the preview is a single derived miniature,
- * not a paged stage. Archetype: structured-list-plus-detail — closest to
- * table-tree but content-authoring.
+ * Frame: LayoutHeader (mark, deck, length, undo, new slide) | LayoutContent: the
+ * outline, with a small bar of moves above it | LayoutPanel end, half the width:
+ * every slide, drawn live.
+ *
+ * The top line of each group is a slide title and the lines under it are what is
+ * on the slide. Enter starts a line, Tab pushes it in, Shift Tab pulls it out,
+ * and pulling a point all the way out makes it a slide. Lines and whole slides
+ * drag by their handle. The layout is chosen from what you wrote: a line on its
+ * own is a statement, "40%: fewer calls" is a big number, points with details
+ * become columns. The part of the slide you are writing is outlined.
  *
  * Responsive contract:
- * - >900px: header | outline (fill, scrolls) | preview panel 380 fixed.
- * - <=900px: the preview panel collapses behind a header Eye toggle that
- *   overlays it as a bottom sheet-style block under the outline (max 46%
- *   height, its own scroll, raised shadow); the outline keeps the
- *   remaining height.
- * - <=640px: the six per-row action IconButtons (hover-revealed on
- *   desktop, but space-reserving even while hidden) collapse into one
- *   always-visible md MoreMenu per row — hover cannot reveal them on
- *   touch, and the ~168px cluster would leave the row text a sliver at
- *   375px. The menu fences the destructive Delete behind a divider.
- * - The mini slide canvas uses container-query (cqw) type sizing so the
- *   same shape fixtures paint correctly at any panel width.
+ * - >=1000px: outline and slides side by side, each scrolling on its own.
+ * - <1000px: the slide you are writing stays pinned above the outline, and the
+ *   bar of moves sits at the bottom, since phones have no Tab key.
  *
- * Container policy (structured-list-plus-detail archetype): frame-first
- * rows and panels; the only Card is the slide paper itself — white
- * regardless of theme (colorScheme locked to light, like real slide
- * paper). Fixtures are fixed strings; counters, numbering, the preview
- * shapes, and all metadata derive live from the edited row state — no
- * clocks, randomness, or network assets.
+ * Color: chrome is tokens with one navy accent. Slides keep the deck's colors in
+ * both schemes.
  *
- * Color policy: the mini slide canvas is deliberately scheme-locked —
- * real slide paper stays white in dark mode, so styles.canvas pins
- * colorScheme:'light' with a literal #FFFFFF background, and the paint
- * constants (SLIDE_TEXT / SLIDE_MUTED / SLIDE_ACCENT) are literals too so
- * the ink never flips against the locked paper. Everything outside the
- * canvas (row rails, hover washes, shadows) uses Astryx tokens and adapts
- * to dark mode automatically.
+ * Fixture policy: one onboarding playbook. No clocks, randomness, or network
+ * assets.
  */
 
-import {useState, type CSSProperties} from 'react';
-
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  EyeIcon,
-  EyeOffIcon,
-  GripVerticalIcon,
-  IndentIcon,
-  ListTreeIcon,
-  OutdentIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from 'lucide-react';
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AspectRatio} from '@astryxdesign/core/AspectRatio';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import type {DropdownMenuOption} from '@astryxdesign/core/DropdownMenu';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  GripVerticalIcon,
+  IndentDecreaseIcon,
+  IndentIncreaseIcon,
+  PlusIcon,
+  Redo2Icon,
+  Trash2Icon,
+  Undo2Icon,
+} from 'lucide-react';
 
-// ============= SLIDE PAINT CONSTANTS =============
-// The preview surface is "paper": literal light colors locked with
-// colorScheme:'light' so the miniature looks identical in dark mode.
+// ============= OUTLINE =============
 
-const SLIDE_TEXT = '#1C2733';
-const SLIDE_MUTED = '#6E7D8B';
-const SLIDE_ACCENT = '#0B5FAE';
+type Level = 0 | 1 | 2;
 
-// Canvas grid: classic 4:3 PowerPoint page, 960x720 virtual units.
-const CANVAS_W = 960;
-const CANVAS_H = 720;
-
-/** Horizontal canvas unit -> percentage of slide width. */
-const pctX = (v: number) => `${((v / CANVAS_W) * 100).toFixed(3)}%`;
-/** Vertical canvas unit -> percentage of slide height. */
-const pctY = (v: number) => `${((v / CANVAS_H) * 100).toFixed(3)}%`;
-/**
- * Canvas px -> container-query width units. The canvas div is a container
- * (inline-size), so 1cqw = 1% of the rendered slide width; the derived
- * shapes paint correctly at any preview width.
- */
-const cqw = (v: number) => `${((v / CANVAS_W) * 100).toFixed(3)}cqw`;
-
-// Outline indentation per level: 0 / 24 / 48 px.
-const INDENT_PER_LEVEL = 24;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  fill: {height: '100%', minHeight: 0},
-  outlineScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-2) var(--spacing-2) var(--spacing-6)',
-  },
-  // One outline row: flex line with a transparent left rail that turns
-  // blue when selected (literal blue tokens — the branded accent goes
-  // near-black and would read as a heavy meter); hover paints the muted
-  // wash. minHeight keeps the line stable whether the action cluster or
-  // the inline TextInput shows.
-  row: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 36,
-    padding: '2px var(--spacing-3) 2px var(--spacing-2)',
-    borderLeft: '3px solid transparent',
-    cursor: 'pointer',
-  },
-  numberBox: {
-    width: 24,
-    flexShrink: 0,
-    textAlign: 'right',
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-  },
-  previewCard: {
-    overflow: 'hidden',
-    boxShadow: 'var(--shadow-high)',
-  },
-  // Keeps the live preview in view while the outline scrolls; the panel
-  // itself opts out of scrolling (isScrollable={false}) so sticky works
-  // against the page scroll.
-  previewSticky: {
-    position: 'sticky',
-    top: 'var(--spacing-4)',
-  },
-  // The slide surface: white paper, container for cqw type sizing.
-  canvas: {
-    position: 'relative',
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#FFFFFF',
-    color: SLIDE_TEXT,
-    colorScheme: 'light',
-    containerType: 'inline-size',
-    overflow: 'hidden',
-  },
-  // <=900px: the preview overlays as a bottom sheet-style block under the
-  // outline — raised shadow, own scroll, capped height.
-  sheet: {
-    flex: '0 0 auto',
-    maxHeight: '46%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    boxShadow: 'var(--shadow-high)',
-  },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: one deck outline as a flat ordered row list.
-// Stable string ids ('row-3-2'); every counter derives from state.
-
-const DECK_FILE_NAME = 'customer-onboarding-playbook.pptx';
-const INITIAL_SELECTED_ROW_ID = 'row-3-0'; // slide 3's title row
-
-type OutlineLevel = 0 | 1 | 2;
-
-interface OutlineRow {
+interface Row {
   id: string;
-  level: OutlineLevel;
+  level: Level;
   text: string;
 }
 
-const INITIAL_ROWS: OutlineRow[] = [
-  // Slide 1 — title-only cover.
-  {id: 'row-1-0', level: 0, text: 'Customer Onboarding Playbook'},
-  // Slide 2 — 3 bullets, one with a level-2 child.
-  {id: 'row-2-0', level: 0, text: 'Why onboarding matters'},
-  {id: 'row-2-1', level: 1, text: 'Churn concentrates in the first 90 days'},
-  {id: 'row-2-2', level: 1, text: 'Activated accounts renew at 92%'},
-  {id: 'row-2-3', level: 2, text: 'NPS lift after day-30 check-in'},
-  {id: 'row-2-4', level: 1, text: 'Support load drops once setup is guided'},
-  // Slide 3 — 4 bullets; its title row is the initial selection.
-  {id: 'row-3-0', level: 0, text: 'The first 14 days'},
-  {id: 'row-3-1', level: 1, text: 'Day 0: provision workspace and invite admins'},
-  {id: 'row-3-2', level: 1, text: 'Day 3: data import validated with the champion'},
-  {id: 'row-3-3', level: 1, text: 'Day 7: first team workflow goes live'},
-  {id: 'row-3-4', level: 1, text: 'Day 14: exec readout and success criteria'},
-  // Slide 4 — 3 bullets + 2 level-2 children.
-  {id: 'row-4-0', level: 0, text: 'Kickoff call script'},
-  {id: 'row-4-1', level: 1, text: 'Confirm the business outcome, not the feature list'},
-  {id: 'row-4-2', level: 1, text: 'Map the rollout team'},
-  {id: 'row-4-3', level: 2, text: 'Champion owns weekly check-ins'},
-  {id: 'row-4-4', level: 2, text: 'IT sponsor owns SSO and provisioning'},
-  {id: 'row-4-5', level: 1, text: 'Book the day-14 exec readout before hanging up'},
-  // Slide 5 — 3 bullets.
-  {id: 'row-5-0', level: 0, text: 'Health scoring'},
-  {id: 'row-5-1', level: 1, text: 'Green: weekly active admins and one live workflow'},
-  {id: 'row-5-2', level: 1, text: 'Yellow: setup stalled for more than 5 days'},
-  {id: 'row-5-3', level: 1, text: 'Red: no login since kickoff'},
-  // Slide 6 — 2 bullets.
-  {id: 'row-6-0', level: 0, text: 'Escalation paths'},
-  {id: 'row-6-1', level: 1, text: 'Yellow accounts: CSM plays the stalled-setup runbook'},
-  {id: 'row-6-2', level: 1, text: 'Red accounts: AE + CSM joint call within 48 hours'},
-  // Slide 7 — 4 bullets.
-  {id: 'row-7-0', level: 0, text: 'Rollout checklist'},
-  {id: 'row-7-1', level: 1, text: 'Pilot with two CSMs through August'},
-  {id: 'row-7-2', level: 1, text: 'Template library shipped to the whole team'},
-  {id: 'row-7-3', level: 1, text: 'Health score wired into the CRM'},
-  {id: 'row-7-4', level: 1, text: 'Playbook review every quarter'},
+const OUTLINE: Row[] = [
+  {id: 'r1', level: 0, text: 'The first 30 days'},
+  {id: 'r2', level: 1, text: 'How a new customer gets to their first win'},
+  {id: 'r3', level: 0, text: 'What good looks like'},
+  {id: 'r4', level: 1, text: '2 days: to send the first invoice'},
+  {id: 'r5', level: 1, text: '9 in 10: finish setting up'},
+  {id: 'r6', level: 1, text: '40%: fewer calls to support'},
+  {id: 'r7', level: 0, text: 'Three people look after them'},
+  {id: 'r8', level: 1, text: 'Ana sets it up'},
+  {id: 'r9', level: 2, text: 'Calls within a day of signing'},
+  {id: 'r10', level: 2, text: 'Moves their old records over'},
+  {id: 'r11', level: 1, text: 'Theo teaches the team'},
+  {id: 'r12', level: 2, text: 'Two short sessions, recorded'},
+  {id: 'r13', level: 1, text: 'Ruth checks in'},
+  {id: 'r14', level: 2, text: 'On day 10 and day 30'},
+  {id: 'r15', level: 0, text: 'The first week'},
+  {id: 'r16', level: 1, text: 'Connect the bank account'},
+  {id: 'r17', level: 1, text: 'Invite two teammates'},
+  {id: 'r18', level: 1, text: 'Send one real invoice'},
+  {id: 'r19', level: 0, text: 'Nobody should have to wait for us'},
+  {id: 'r20', level: 0, text: 'When it goes quiet'},
+  {id: 'r21', level: 1, text: 'After three days'},
+  {id: 'r22', level: 2, text: 'Ana sends a two-minute video'},
+  {id: 'r23', level: 1, text: 'After ten days'},
+  {id: 'r24', level: 2, text: 'Ruth calls, and offers to do it with them'},
+  {id: 'r25', level: 0, text: 'Try it with the next five customers'},
+  {id: 'r26', level: 1, text: 'Pick them on Monday'},
+  {id: 'r27', level: 1, text: 'Compare with the last five in March'},
 ];
 
-// ============= OUTLINE STRUCTURE HELPERS =============
-// The outline is a flat array; a row's "block" is the row plus every
-// following row with a deeper level (its children).
+type LayoutId = 'cover' | 'statement' | 'numbers' | 'columns' | 'list';
+const LAYOUT_NAMES: Record<LayoutId, string> = {
+  cover: 'Cover',
+  statement: 'Statement',
+  numbers: 'Big numbers',
+  columns: 'Columns',
+  list: 'List',
+};
 
-/** Exclusive end index of the block rooted at `index`. */
-function blockEnd(rows: OutlineRow[], index: number): number {
-  const level = rows[index].level;
-  let end = index + 1;
-  while (end < rows.length && rows[end].level > level) {
-    end += 1;
-  }
-  return end;
+interface Point {
+  row: Row;
+  details: Row[];
 }
 
-/** Index of the previous sibling at the same level, or -1. */
-function prevSiblingIndex(rows: OutlineRow[], index: number): number {
-  const level = rows[index].level;
-  for (let i = index - 1; i >= 0; i -= 1) {
-    if (rows[i].level < level) {
-      return -1;
-    }
-    if (rows[i].level === level) {
-      return i;
-    }
-  }
-  return -1;
+interface Slide {
+  title: Row;
+  points: Point[];
+  /** Where this slide starts and stops in the outline. */
+  from: number;
+  to: number;
 }
 
-/** Whether the block at `index` has a following sibling at the same level. */
-function hasNextSibling(rows: OutlineRow[], index: number): boolean {
-  const end = blockEnd(rows, index);
-  return end < rows.length && rows[end].level === rows[index].level;
-}
-
-/**
- * Demote = indent one level. Titles may only demote when a previous slide
- * exists (the merge target); bullets may not indent past parent+1 — the
- * new level must not exceed the previous row's level + 1.
- */
-function canIndent(rows: OutlineRow[], index: number): boolean {
-  const row = rows[index];
-  if (row.level >= 2 || index === 0) {
-    return false;
-  }
-  return rows[index - 1].level >= row.level;
-}
-
-/** Promote = outdent one level; level-0 titles have nowhere to go. */
-function canOutdent(rows: OutlineRow[], index: number): boolean {
-  return rows[index].level > 0;
-}
-
-/**
- * Demote the row one level. Its children keep their levels, so demoting a
- * title merges the whole slide into the previous one: the title becomes a
- * bullet and its bullets append to the previous slide.
- */
-function indentRow(rows: OutlineRow[], index: number): OutlineRow[] {
-  return rows.map((row, i) =>
-    i === index ? {...row, level: (row.level + 1) as OutlineLevel} : row,
-  );
-}
-
-/**
- * Promote the row AND its children one level, so a promoted bullet becomes
- * a new slide (splitting the old one — following siblings fall under the
- * new title) and its sub-bullets become its bullets.
- */
-function outdentRow(rows: OutlineRow[], index: number): OutlineRow[] {
-  const end = blockEnd(rows, index);
-  return rows.map((row, i) =>
-    i >= index && i < end
-      ? {...row, level: (row.level - 1) as OutlineLevel}
-      : row,
-  );
-}
-
-/** Swap the row's block with the previous sibling's block. */
-function moveBlockUp(rows: OutlineRow[], index: number): OutlineRow[] {
-  const prev = prevSiblingIndex(rows, index);
-  if (prev < 0) {
-    return rows;
-  }
-  const end = blockEnd(rows, index);
-  return [
-    ...rows.slice(0, prev),
-    ...rows.slice(index, end),
-    ...rows.slice(prev, index),
-    ...rows.slice(end),
-  ];
-}
-
-/** Swap the row's block with the next sibling's block. */
-function moveBlockDown(rows: OutlineRow[], index: number): OutlineRow[] {
-  if (!hasNextSibling(rows, index)) {
-    return rows;
-  }
-  const end = blockEnd(rows, index);
-  const nextEnd = blockEnd(rows, end);
-  return [
-    ...rows.slice(0, index),
-    ...rows.slice(end, nextEnd),
-    ...rows.slice(index, end),
-    ...rows.slice(nextEnd),
-  ];
-}
-
-// ============= DERIVED SLIDES =============
-
-interface SlideBullet {
-  id: string;
-  level: 1 | 2;
-  text: string;
-}
-
-interface DerivedSlide {
-  key: string;
-  number: number; // 1-based
-  title: string;
-  titleRowId: string | null;
-  rowIds: string[];
-  bullets: SlideBullet[];
-}
-
-/** Group the flat outline into slides at every level-0 row. */
-function deriveSlides(rows: OutlineRow[]): DerivedSlide[] {
-  const slides: DerivedSlide[] = [];
-  for (const row of rows) {
-    if (row.level === 0 || slides.length === 0) {
-      slides.push({
-        key: row.level === 0 ? row.id : `orphan-${row.id}`,
-        number: slides.length + 1,
-        title: row.level === 0 ? row.text : '(untitled slide)',
-        titleRowId: row.level === 0 ? row.id : null,
-        rowIds: [],
-        bullets: [],
-      });
-    }
+function toSlides(rows: Row[]): Slide[] {
+  const slides: Slide[] = [];
+  rows.forEach((row, index) => {
     const slide = slides[slides.length - 1];
-    slide.rowIds.push(row.id);
-    if (row.level > 0) {
-      slide.bullets.push({id: row.id, level: row.level as 1 | 2, text: row.text});
+    if (row.level === 0 || !slide) {
+      slides.push({title: row, points: [], from: index, to: index + 1});
+      return;
     }
-  }
+    slide.to = index + 1;
+    const point = slide.points[slide.points.length - 1];
+    if (row.level === 2 && point) point.details.push(row);
+    else slide.points.push({row, details: []});
+  });
   return slides;
 }
 
-const countWords = (text: string) =>
-  text.split(/\s+/).filter(Boolean).length;
-
-// ============= SLIDE SHAPE RENDERER =============
-// Same model as the deck viewer: the slide is a list of positioned shapes
-// on a 960x720 grid; here the shapes are DERIVED from the outline rows.
-
-interface ShapeFrame {
-  x: number;
-  y: number;
-  w: number;
+/** "40%: fewer calls" is a number and what it means. */
+function asNumber(text: string): [string, string] | null {
+  const match = /^(.{1,12}?):\s+(.+)$/.exec(text);
+  return match && /\d/.test(match[1]) ? [match[1], match[2]] : null;
 }
 
-type SlideShape =
-  | (ShapeFrame & {kind: 'bar'; h: number})
-  | (ShapeFrame & {kind: 'title'; text: string; size: number})
-  | (ShapeFrame & {kind: 'bullets'; items: SlideBullet[]; size: number});
-
-/** Title shape + bullets shape generated from the outline slide. */
-function shapesForSlide(slide: DerivedSlide): SlideShape[] {
-  if (slide.bullets.length === 0) {
-    // Title-only cover layout, vertically centered.
-    return [
-      {kind: 'bar', x: 120, y: 252, w: 72, h: 10},
-      {kind: 'title', x: 120, y: 288, w: 720, text: slide.title, size: 52},
-    ];
-  }
-  // Shrink body type a little as the bullet list grows so it stays on the
-  // paper (pure derivation — no measurement).
-  const size = slide.bullets.length > 5 ? 22 : 26;
-  return [
-    {kind: 'title', x: 80, y: 64, w: 800, text: slide.title, size: 42},
-    {kind: 'bar', x: 80, y: 136, w: 64, h: 8},
-    {kind: 'bullets', x: 80, y: 196, w: 800, items: slide.bullets, size},
-  ];
+function pickLayout(slide: Slide, index: number): LayoutId {
+  const {points} = slide;
+  if (index === 0) return 'cover';
+  if (points.length === 0) return 'statement';
+  if (points.length <= 4 && points.every(point => asNumber(point.row.text))) return 'numbers';
+  if (points.length <= 4 && points.some(point => point.details.length > 0)) return 'columns';
+  return 'list';
 }
 
-function frameStyle(shape: ShapeFrame): CSSProperties {
-  return {
+/** A line can be at most one step deeper than the line above it. */
+function tidy(rows: Row[]): Row[] {
+  let above = -1;
+  return rows.map(row => {
+    const level = Math.min(row.level, above + 1) as Level;
+    above = level;
+    return level === row.level ? row : {...row, level};
+  });
+}
+
+/** A line and everything under it. */
+function blockEnd(rows: Row[], from: number): number {
+  let to = from + 1;
+  while (to < rows.length && rows[to].level > rows[from].level) to += 1;
+  return to;
+}
+
+function moveBlock(rows: Row[], from: number, gap: number): Row[] {
+  const to = blockEnd(rows, from);
+  if (gap >= from && gap <= to) return rows;
+  const block = rows.slice(from, to);
+  const rest = [...rows.slice(0, from), ...rows.slice(to)];
+  const spot = gap > from ? gap - block.length : gap;
+  return tidy([...rest.slice(0, spot), ...block, ...rest.slice(spot)]);
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 639px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const NAVY = '#12314A';
+const SUN = '#FFC83D';
+const MIST = '#E8F0F5';
+const SLATE = '#4B6577';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#17466B, #FFD05C)',
+  '--color-text-accent': 'light-dark(#17466B, #FFD978)',
+  '--color-icon-accent': 'light-dark(#17466B, #FFD978)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #14222E)',
+  '--color-accent-muted': 'light-dark(#E4EEF5, #2B3640)',
+  '--color-background-body': 'light-dark(#E7ECEF, #101418)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #191F24)',
+  '--color-border': 'light-dark(#DBE2E6, #2E373E)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+
+  // ---- header ----
+  header: {display: 'flex', alignItems: 'center', gap: 6, height: 60, paddingInline: {default: 16, [PHONE]: 12}},
+  mark: {width: 28, height: 28, flexShrink: 0, marginInlineEnd: 6},
+  titles: {flexGrow: 1, minWidth: 0},
+  h1: {
+    margin: 0,
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  sub: {
+    margin: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+  },
+
+  // ---- outline ----
+  tools: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: {default: 'flex-start', [NARROW]: 'space-around'},
+    gap: 2,
+    paddingInline: {default: 34, [NARROW]: 8},
+    height: 48,
+  },
+  toolsEnd: {marginInlineStart: 'auto', fontSize: 13, color: 'var(--color-text-secondary)', paddingInlineEnd: 8},
+  toolsTop: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 3,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  outline: {
+    position: 'relative',
+    maxWidth: 720,
+    marginInline: 'auto',
+    paddingInline: {default: 20, [NARROW]: 4},
+    paddingBlockStart: {default: 14, [NARROW]: 8},
+    paddingBlockEnd: {default: 200, [NARROW]: 120},
+  },
+  group: {
+    position: 'relative',
+    paddingBlock: 10,
+    paddingInlineStart: {default: 44, [NARROW]: 36},
+    paddingInlineEnd: 12,
+    borderRadius: 'var(--radius-container)',
+  },
+  groupOn: {backgroundColor: 'var(--color-accent-muted)'},
+  number: {
     position: 'absolute',
-    left: pctX(shape.x),
-    top: pctY(shape.y),
-    width: pctX(shape.w),
-  };
+    insetInlineStart: 0,
+    insetBlockStart: 16,
+    width: {default: 36, [NARROW]: 30},
+    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  numberOn: {color: 'var(--color-text-accent)', fontWeight: 700},
+  row: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'flex-start',
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '120ms', [REDUCED]: '0ms'},
+  },
+  rowIn: {paddingInlineStart: 0},
+  rowDeep: {paddingInlineStart: 26},
+  rowLifted: {opacity: 0.35},
+  dot: {
+    flexShrink: 0,
+    width: 6,
+    height: 6,
+    marginBlockStart: 11,
+    marginInlineEnd: 12,
+    marginInlineStart: 2,
+    borderRadius: 3,
+    backgroundColor: 'var(--color-text-secondary)',
+  },
+  dotDeep: {
+    backgroundColor: 'transparent',
+    boxShadow: 'inset 0 0 0 1.5px var(--color-text-secondary)',
+  },
+  // The hidden copy of the text gives the box its height, so lines can wrap.
+  field: {position: 'relative', flexGrow: 1, minWidth: 0, display: 'grid'},
+  ghost: {
+    gridArea: '1 / 1',
+    visibility: 'hidden',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'break-word',
+    minHeight: 28,
+  },
+  input: {
+    gridArea: '1 / 1',
+    width: '100%',
+    height: '100%',
+    boxSizing: 'border-box',
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    outline: 'none',
+    resize: 'none',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    caretColor: 'var(--color-accent)',
+    '::placeholder': {color: 'var(--color-text-disabled)'},
+  },
+  titleText: {fontSize: 19, lineHeight: '30px', fontWeight: 650, letterSpacing: '-0.01em'},
+  pointText: {fontSize: 16, lineHeight: '28px'},
+  deepText: {fontSize: 15, lineHeight: '28px', color: 'var(--color-text-secondary)'},
+  grip: {
+    flexShrink: 0,
+    display: 'grid',
+    placeItems: 'center',
+    width: 24,
+    height: 28,
+    marginInlineStart: 4,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-secondary)',
+    cursor: 'grab',
+    touchAction: 'none',
+    opacity: {default: 0.35, ':hover': 1, ':focus-visible': 1},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  drop: {
+    position: 'absolute',
+    insetInline: 16,
+    height: 3,
+    marginBlockStart: -1.5,
+    borderRadius: 2,
+    backgroundColor: 'var(--color-accent)',
+    pointerEvents: 'none',
+    zIndex: 2,
+  },
+  dropAt: (top: number) => ({insetBlockStart: top}),
+  addRow: {paddingInlineStart: {default: 36, [NARROW]: 28}, paddingBlockStart: 8},
+
+  // ---- slides ----
+  slides: {
+    listStyle: 'none',
+    margin: 0,
+    boxSizing: 'border-box',
+    minHeight: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 26,
+    paddingInline: 40,
+    paddingBlock: 24,
+    paddingBlockEnd: 80,
+    backgroundColor: 'var(--color-background-body)',
+  },
+  shot: {width: '100%', maxWidth: 640, marginInline: 'auto', scrollMarginBlock: 24},
+  open: {
+    display: 'block',
+    width: '100%',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    overflow: 'hidden',
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    boxShadow: {
+      default: '0 1px 2px rgba(10, 30, 45, 0.10), 0 6px 20px rgba(10, 30, 45, 0.08)',
+      ':hover': {
+        default: '0 1px 2px rgba(10, 30, 45, 0.10), 0 6px 20px rgba(10, 30, 45, 0.08)',
+        [HOVER]: '0 2px 4px rgba(10, 30, 45, 0.12), 0 12px 30px rgba(10, 30, 45, 0.16)',
+      },
+    },
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  openOn: {boxShadow: '0 0 0 3px var(--color-background-body), 0 0 0 5px var(--color-accent), 0 14px 40px rgba(10, 30, 45, 0.18)'},
+  shotFoot: {display: 'flex', alignItems: 'center', gap: 10, height: 32, marginBlockStart: 8, fontSize: 14},
+  shotNo: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  shotEnd: {marginInlineStart: 'auto'},
+  pinned: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 3,
+    paddingInline: {default: 24, [PHONE]: 12},
+    paddingBlock: 12,
+    paddingBlockEnd: 6,
+    backgroundColor: 'var(--color-background-body)',
+    boxShadow: '0 1px 0 var(--color-border)',
+  },
+  pinnedShot: {maxWidth: 520, marginInline: 'auto'},
+
+  // ---- a slide: every size is in slide units, 960 wide ----
+  paper: {
+    '--u': 'calc(100cqw / 960)',
+    containerType: 'inline-size',
+    position: 'relative',
+    display: 'block',
+    width: '100%',
+    aspectRatio: '16 / 9',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+    color: NAVY,
+    fontFamily: 'Figtree, "Helvetica Neue", Arial, sans-serif',
+    lineHeight: 1.25,
+  },
+  inner: {
+    position: 'absolute',
+    inset: 0,
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'calc(30 * var(--u))',
+    padding: 'calc(60 * var(--u))',
+  },
+  coverPaper: {backgroundColor: NAVY, color: '#FFFFFF', justifyContent: 'flex-end', gap: 'calc(18 * var(--u))'},
+  sunPaper: {backgroundColor: SUN, justifyContent: 'center'},
+  sky: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  type: (size: number) => ({fontSize: `calc(${size} * var(--u))`}),
+  head: {
+    position: 'relative',
+    display: 'block',
+    alignSelf: 'flex-start',
+    fontWeight: 700,
+    letterSpacing: '-0.025em',
+    lineHeight: 1.06,
+    textWrap: 'balance',
+    borderRadius: 'calc(6 * var(--u))',
+  },
+  coverHead: {maxWidth: '64%'},
+  coverSub: {position: 'relative', alignSelf: 'flex-start', maxWidth: '52%', textWrap: 'balance', color: '#BFD6E6', borderRadius: 'calc(6 * var(--u))'},
+  live: {boxShadow: '0 0 0 calc(4 * var(--u)) rgba(255, 255, 255, 0.9), 0 0 0 calc(8 * var(--u)) #2F86C9'},
+  empty: {opacity: 0.4},
+  body: {display: 'flex', flexGrow: 1, minHeight: 0, gap: 'calc(20 * var(--u))'},
+  bodyDown: {flexDirection: 'column', gap: 'calc(14 * var(--u))'},
+  bodyMid: {flexGrow: 0, marginBlock: 'auto'},
+  stat: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'calc(12 * var(--u))',
+    paddingBlock: 'calc(14 * var(--u))',
+    paddingInlineStart: 'calc(22 * var(--u))',
+    paddingInlineEnd: 'calc(8 * var(--u))',
+    borderInlineStartWidth: 'calc(6 * var(--u))',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: SUN,
+  },
+  big: {display: 'block', fontWeight: 700, letterSpacing: '-0.04em', lineHeight: 1, whiteSpace: 'nowrap'},
+  soft: {color: SLATE},
+  column: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'calc(12 * var(--u))',
+    padding: 'calc(24 * var(--u))',
+    borderRadius: 'calc(20 * var(--u))',
+    backgroundColor: MIST,
+    overflow: 'hidden',
+  },
+  strong: {display: 'block', fontWeight: 700, lineHeight: 1.15, borderRadius: 'calc(6 * var(--u))'},
+  detail: {display: 'block', color: SLATE, borderRadius: 'calc(6 * var(--u))'},
+  bar: {display: 'block', width: 'calc(44 * var(--u))', height: 'calc(8 * var(--u))', borderRadius: 'calc(4 * var(--u))', backgroundColor: SUN},
+  item: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'calc(24 * var(--u))',
+    paddingInline: 'calc(24 * var(--u))',
+    borderRadius: 'calc(18 * var(--u))',
+    backgroundColor: MIST,
+    fontWeight: 600,
+  },
+  itemNo: {
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: '1.9em',
+    height: '1.9em',
+    borderRadius: '50%',
+    backgroundColor: NAVY,
+    color: '#FFFFFF',
+    fontSize: '0.8em',
+    fontWeight: 700,
+  },
+});
+
+// ============= SLIDE =============
+
+function headSize(text: string, most: number): number {
+  if (text.length > 60) return most * 0.62;
+  return text.length > 34 ? most * 0.8 : most;
 }
 
-/** One positioned shape; all type sizes are cqw so the miniature scales. */
-function ShapeView({shape}: {shape: SlideShape}) {
-  switch (shape.kind) {
-    case 'title':
-      return (
-        <div
-          style={{
-            ...frameStyle(shape),
-            fontSize: cqw(shape.size),
-            fontWeight: 700,
-            lineHeight: 1.2,
-            letterSpacing: '-0.015em',
-          }}>
-          {shape.text}
-        </div>
-      );
-    case 'bullets':
-      return (
-        <div
-          style={{
-            ...frameStyle(shape),
-            display: 'flex',
-            flexDirection: 'column',
-            gap: cqw(shape.size * 0.7),
-            fontSize: cqw(shape.size),
-            lineHeight: 1.3,
-          }}>
-          {shape.items.map(item => (
-            <div
-              key={item.id}
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: cqw(shape.size * 0.55),
-                paddingLeft: item.level === 2 ? cqw(shape.size * 1.6) : 0,
-                fontSize: item.level === 2 ? cqw(shape.size * 0.85) : undefined,
-                color: item.level === 2 ? SLIDE_MUTED : undefined,
-              }}>
-              <span
-                aria-hidden
-                style={{
-                  width: cqw(shape.size * 0.32),
-                  height: cqw(shape.size * 0.32),
-                  marginTop: cqw(shape.size * 0.44),
-                  borderRadius: item.level === 2 ? 0 : '50%',
-                  backgroundColor: item.level === 2 ? SLIDE_MUTED : SLIDE_ACCENT,
-                  flexShrink: 0,
-                }}
-              />
-              <span>{item.text}</span>
-            </div>
+function SlideView({slide, layout, focus}: {slide: Slide; layout: LayoutId; focus: string | null}) {
+  const {title, points} = slide;
+  const titleText = title.text || 'Untitled';
+  const isTitleOn = title.id === focus;
+  const isEmpty = title.text === '';
+  if (layout === 'cover') {
+    return (
+      <span {...stylex.props(s.paper)}>
+        <span {...stylex.props(s.inner, s.coverPaper)}>
+          <svg viewBox="0 0 960 540" aria-hidden="true" {...stylex.props(s.sky)}>
+            <circle cx="730" cy="300" r="150" fill={SUN} />
+            {[300, 334, 368, 402, 436, 470, 504].map((y, i) => (
+              <rect key={y} x="540" y={y} width="420" height={8 + i * 3} fill={NAVY} />
+            ))}
+          </svg>
+          <span {...stylex.props(s.head, s.coverHead, s.type(headSize(titleText, 80)), isTitleOn && s.live, isEmpty && s.empty)}>
+            {titleText}
+          </span>
+          {points.map(point => (
+            <span key={point.row.id} {...stylex.props(s.coverSub, s.type(24), point.row.id === focus && s.live)}>
+              {point.row.text}
+            </span>
           ))}
-        </div>
-      );
-    case 'bar':
-      return (
-        <div
-          aria-hidden
-          style={{
-            ...frameStyle(shape),
-            height: pctY(shape.h),
-            backgroundColor: SLIDE_ACCENT,
-            borderRadius: cqw(4),
-          }}
-        />
-      );
+        </span>
+      </span>
+    );
   }
-}
-
-/** The mini slide paper, repainted live from the derived shapes. */
-function SlideCanvas({slide}: {slide: DerivedSlide}) {
+  if (layout === 'statement') {
+    return (
+      <span {...stylex.props(s.paper)}>
+        <span {...stylex.props(s.inner, s.sunPaper)}>
+          <span {...stylex.props(s.head, s.type(headSize(titleText, 88)), isTitleOn && s.live, isEmpty && s.empty)}>
+            {titleText}
+          </span>
+          {points.map(point => (
+            <span key={point.row.id} {...stylex.props(s.type(24), point.row.id === focus && s.live)}>
+              {point.row.text}
+            </span>
+          ))}
+        </span>
+      </span>
+    );
+  }
+  const longest = Math.max(1, ...points.map(point => (asNumber(point.row.text)?.[0] ?? point.row.text).length));
+  const bigSize = Math.min(96, (800 / Math.max(1, points.length) - 36) / (longest * 0.52));
+  const size = points.length <= 3 ? 28 : points.length <= 5 ? 23 : 17;
   return (
-    <div style={styles.canvas}>
-      {shapesForSlide(slide).map((shape, index) => (
-        <ShapeView key={`${slide.key}-shape-${index}`} shape={shape} />
-      ))}
-    </div>
+    <span {...stylex.props(s.paper)}>
+      <span {...stylex.props(s.inner)}>
+        <span {...stylex.props(s.head, s.type(headSize(titleText, 48)), isTitleOn && s.live, isEmpty && s.empty)}>
+          {titleText}
+        </span>
+        {layout === 'numbers' && (
+          <span {...stylex.props(s.body, s.bodyMid)}>
+            {points.map(point => {
+              const [big, small] = asNumber(point.row.text) ?? [point.row.text, ''];
+              return (
+                <span key={point.row.id} {...stylex.props(s.stat, point.row.id === focus && s.live)}>
+                  <span {...stylex.props(s.big, s.type(bigSize))}>{big}</span>
+                  <span {...stylex.props(s.soft, s.type(22))}>{small}</span>
+                </span>
+              );
+            })}
+          </span>
+        )}
+        {layout === 'columns' && (
+          <span {...stylex.props(s.body)}>
+            {points.map(point => (
+              <span key={point.row.id} {...stylex.props(s.column)}>
+                <span {...stylex.props(s.bar)} />
+                <span {...stylex.props(s.strong, s.type(points.length > 2 ? 29 : 36), point.row.id === focus && s.live)}>{point.row.text}</span>
+                {point.details.map(detail => (
+                  <span key={detail.id} {...stylex.props(s.detail, s.type(points.length > 2 ? 22 : 27), detail.id === focus && s.live)}>
+                    {detail.text}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </span>
+        )}
+        {layout === 'list' && (
+          <span {...stylex.props(s.body, s.bodyDown)}>
+            {points.map((point, i) => (
+              <span key={point.row.id} {...stylex.props(s.item, s.type(size), point.row.id === focus && s.live)}>
+                <span {...stylex.props(s.itemNo)}>{i + 1}</span>
+                {point.row.text}
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+    </span>
   );
 }
 
-// ============= OUTLINE ROW =============
+// ============= PIECES =============
 
-interface RowAbilities {
-  canIndent: boolean;
-  canOutdent: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
+function Mark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="#FFC83D" />
+      <path d="M7 8.5 h14 M11 14 h10 M11 19.5 h7" stroke="#12314A" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="7" cy="14" r="1.5" fill="#12314A" />
+      <circle cx="7" cy="19.5" r="1.5" fill="#12314A" />
+    </svg>
+  );
 }
 
-function OutlineRowView({
-  row,
-  slideNumber,
-  isSelected,
-  isEditing,
-  isPhone,
-  abilities,
-  onRowClick,
-  onStartEdit,
-  onCommitEdit,
-  onCancelEdit,
-  onIndent,
-  onOutdent,
-  onMoveUp,
-  onMoveDown,
-  onDelete,
-}: {
-  row: OutlineRow;
-  slideNumber: number | null; // set on level-0 rows only
-  isSelected: boolean;
-  isEditing: boolean;
-  isPhone: boolean; // <=640px: actions collapse into a MoreMenu
-  abilities: RowAbilities;
-  onRowClick: () => void;
-  onStartEdit: () => void;
-  onCommitEdit: (value: string) => void;
-  onCancelEdit: () => void;
-  onIndent: () => void;
-  onOutdent: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onDelete: () => void;
-}) {
-  const [isHovered, setIsHovered] = useState(false);
-  // Local draft while the inline TextInput is open; committed on Enter/blur.
-  // Reset during render whenever a new edit session begins so the input
-  // always opens with the row's current text.
-  const [draft, setDraft] = useState(row.text);
-  const [wasEditing, setWasEditing] = useState(isEditing);
-  if (isEditing !== wasEditing) {
-    setWasEditing(isEditing);
-    if (isEditing) {
-      setDraft(row.text);
-    }
-  }
-
-  const showActions = isHovered || isSelected;
-  const isTitle = row.level === 0;
-
-  // <=640px: the six 28px IconButtons would reserve ~168px per row and
-  // leave the outline text a few characters wide, and hover cannot reveal
-  // them on touch — so they collapse into one always-visible MoreMenu.
-  // The divider fences the destructive Delete off from the move actions.
-  const phoneMenuItems: DropdownMenuOption[] = [
-    {label: 'Edit text', icon: PencilIcon, onClick: onStartEdit},
-    {
-      label: isTitle ? 'Merge into previous slide' : 'Promote',
-      icon: OutdentIcon,
-      isDisabled: !abilities.canOutdent,
-      onClick: onOutdent,
-    },
-    {
-      label:
-        row.level === 1 && abilities.canIndent
-          ? 'Demote to sub-bullet'
-          : 'Demote',
-      icon: IndentIcon,
-      isDisabled: !abilities.canIndent,
-      onClick: onIndent,
-    },
-    {
-      label: 'Move up',
-      icon: ChevronUpIcon,
-      isDisabled: !abilities.canMoveUp,
-      onClick: onMoveUp,
-    },
-    {
-      label: 'Move down',
-      icon: ChevronDownIcon,
-      isDisabled: !abilities.canMoveDown,
-      onClick: onMoveDown,
-    },
-    {type: 'divider'},
-    {
-      label: isTitle ? 'Delete slide' : 'Delete row',
-      icon: Trash2Icon,
-      onClick: onDelete,
-    },
-  ];
-
-  return (
-    <div
-      style={{
-        ...styles.row,
-        borderLeftColor: isSelected ? 'var(--color-border-blue)' : 'transparent',
-        backgroundColor: isSelected
-          ? 'var(--color-background-blue)'
-          : isHovered
-            ? 'var(--color-background-muted)'
-            : undefined,
-      }}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      onClick={onRowClick}>
-      {/* Indent: 0 / 24 / 48px by level. */}
-      {row.level > 0 && (
-        <span
-          aria-hidden
-          style={{width: row.level * INDENT_PER_LEVEL, flexShrink: 0}}
-        />
-      )}
-      <Icon icon={GripVerticalIcon} size="sm" color="secondary" />
-      <span style={styles.numberBox}>
-        {slideNumber != null ? (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {slideNumber}
-          </Text>
-        ) : (
-          <Text type="supporting" color="secondary" aria-hidden>
-            {row.level === 2 ? '–' : '•'}
-          </Text>
-        )}
-      </span>
-      <span style={styles.rowText}>
-        {isEditing ? (
-          <TextInput
-            label={isTitle ? 'Edit slide title' : 'Edit bullet text'}
-            isLabelHidden
-            value={draft}
-            onChange={setDraft}
-            onEnter={() => onCommitEdit(draft)}
-            onBlur={() => onCommitEdit(draft)}
-            onKeyDown={event => {
-              if (event.key === 'Escape') {
-                onCancelEdit();
-              }
-            }}
-            hasAutoFocus
-            size="sm"
-            width="100%"
-          />
-        ) : (
-          <Text
-            type={isTitle ? 'body' : 'supporting'}
-            weight={isTitle ? 'bold' : 'normal'}
-            color={row.level === 2 ? 'secondary' : 'primary'}
-            maxLines={1}>
-            {row.text}
-          </Text>
-        )}
-      </span>
-      {/* Hover-revealed actions; rendered hidden so row height is stable.
-          stopPropagation keeps button clicks from re-selecting the row.
-          On phones the cluster collapses into one md MoreMenu instead. */}
-      {isPhone ? (
-        !isEditing && (
-          <div onClick={event => event.stopPropagation()}>
-            <MoreMenu
-              label={isTitle ? 'Slide actions' : 'Row actions'}
-              size="md"
-              items={phoneMenuItems}
-            />
-          </div>
-        )
-      ) : (
-        <div
-          style={{
-            visibility: showActions && !isEditing ? 'visible' : 'hidden',
-          }}
-          onClick={event => event.stopPropagation()}>
-          <HStack gap={0} vAlign="center">
-            <IconButton
-              label="Edit text"
-              tooltip="Edit text"
-              icon={<Icon icon={PencilIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={onStartEdit}
-            />
-            <IconButton
-              label={isTitle ? 'Merge into previous slide' : 'Promote'}
-              tooltip={
-                isTitle
-                  ? 'Demote — merge this slide into the previous one'
-                  : 'Promote'
-              }
-              icon={<Icon icon={OutdentIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              isDisabled={!abilities.canOutdent}
-              onClick={onOutdent}
-            />
-            <IconButton
-              label="Demote"
-              tooltip={
-                row.level === 1 && abilities.canIndent
-                  ? 'Demote to sub-bullet'
-                  : 'Demote'
-              }
-              icon={<Icon icon={IndentIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              isDisabled={!abilities.canIndent}
-              onClick={onIndent}
-            />
-            <IconButton
-              label="Move up"
-              tooltip="Move up"
-              icon={<Icon icon={ChevronUpIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              isDisabled={!abilities.canMoveUp}
-              onClick={onMoveUp}
-            />
-            <IconButton
-              label="Move down"
-              tooltip="Move down"
-              icon={<Icon icon={ChevronDownIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              isDisabled={!abilities.canMoveDown}
-              onClick={onMoveDown}
-            />
-            <IconButton
-              label={isTitle ? 'Delete slide' : 'Delete row'}
-              tooltip={
-                isTitle ? 'Delete slide (and its bullets)' : 'Delete row'
-              }
-              icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={onDelete}
-            />
-          </HStack>
-        </div>
-      )}
-    </div>
-  );
+function minutesFor(rows: Row[], slides: number): number {
+  const words = rows.reduce((sum, row) => sum + row.text.split(/\s+/).filter(Boolean).length, 0);
+  return Math.max(1, Math.round((slides * 30 + words * 1.6) / 60));
 }
 
 // ============= PAGE =============
 
-export default function SlideOutlineEditorTemplate() {
-  const [rows, setRows] = useState<OutlineRow[]>(INITIAL_ROWS);
-  const [selectedRowId, setSelectedRowId] = useState(INITIAL_SELECTED_ROW_ID);
-  const [editingRowId, setEditingRowId] = useState<string | null>(null);
-  // Monotonic id source for rows added after load ('row-new-1', …).
-  const [nextNewId, setNextNewId] = useState(1);
-  // <=900px: preview lives behind the header Eye toggle.
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+export default function SlideOutlineEditor() {
+  const [rows, setRows] = useState(OUTLINE);
+  const [past, setPast] = useState<Row[][]>([]);
+  const [future, setFuture] = useState<Row[][]>([]);
+  const [focus, setFocus] = useState('r4');
+  const [layouts, setLayouts] = useState<Record<string, LayoutId>>({});
+  const [lift, setLift] = useState<{from: number; gap: number | null; top: number} | null>(null);
+  const isWide = useMediaQuery('(min-width: 1000px)');
+  const lastKey = useRef('');
+  const made = useRef(0);
+  /** Where the caret goes once the next outline is on the page. */
+  const caret = useRef<{id: string; at: number} | null>(null);
+  const outlineRef = useRef<HTMLDivElement>(null);
+  const slidesRef = useRef<HTMLUListElement>(null);
 
-  const isCompact = useMediaQuery('(max-width: 900px)');
-  // <=640px: per-row actions collapse into a MoreMenu (see OutlineRowView).
-  const isPhone = useMediaQuery('(max-width: 640px)');
+  const slides = toSlides(rows);
+  const at = Math.max(0, rows.findIndex(row => row.id === focus));
+  const row = rows[at];
+  const activeIndex = Math.max(0, slides.findIndex(slide => at >= slide.from && at < slide.to));
 
-  // ---- derived state ----
-  const slides = deriveSlides(rows);
-  const slideCount = slides.length;
-  const bulletCount = rows.length - rows.filter(row => row.level === 0).length;
-
-  const selectedSlide =
-    slides.find(slide => slide.rowIds.includes(selectedRowId)) ??
-    slides[0] ??
-    null;
-
-  // Slide number by title-row id, for the numbered level-0 rows.
-  const numberByTitleRowId = new Map<string, number>();
-  for (const slide of slides) {
-    if (slide.titleRowId != null) {
-      numberByTitleRowId.set(slide.titleRowId, slide.number);
+  /** Edits that share a key, like typing in one line, undo together. */
+  function edit(key: string, next: Row[], goTo?: {id: string; at: number}) {
+    if (next === rows) return;
+    if (key !== lastKey.current) {
+      setPast(all => [...all, rows]);
+      lastKey.current = key;
+    }
+    setFuture([]);
+    setRows(next);
+    if (goTo) {
+      caret.current = goTo;
+      setFocus(goTo.id);
     }
   }
 
-  const slideWords =
-    selectedSlide == null
-      ? 0
-      : countWords(selectedSlide.title) +
-        selectedSlide.bullets.reduce(
-          (sum, bullet) => sum + countWords(bullet.text),
-          0,
-        );
-  const slideCharacters =
-    selectedSlide == null
-      ? 0
-      : selectedSlide.title.length +
-        selectedSlide.bullets.reduce(
-          (sum, bullet) => sum + bullet.text.length,
-          0,
-        );
+  function undo() {
+    const last = past[past.length - 1];
+    if (!last) return;
+    setPast(past.slice(0, -1));
+    setFuture([rows, ...future]);
+    setRows(last);
+    lastKey.current = '';
+  }
 
-  // ---- outline edits ----
-  const commitEdit = (id: string, value: string) => {
-    const text = value.trim();
-    setRows(prev =>
-      prev.map(row =>
-        row.id === id ? {...row, text: text === '' ? 'Untitled' : text} : row,
-      ),
-    );
-    setEditingRowId(null);
-  };
-
-  const handleRowClick = (id: string) => {
-    if (editingRowId === id) {
-      return; // clicks inside the open TextInput
-    }
-    if (selectedRowId === id) {
-      setEditingRowId(id); // second click starts editing
-    } else {
-      setSelectedRowId(id);
-    }
-  };
-
-  const applyStructureEdit = (
-    index: number,
-    edit: (current: OutlineRow[], i: number) => OutlineRow[],
-  ) => {
-    setEditingRowId(null);
-    setRows(prev => edit(prev, index));
-  };
-
-  const deleteBlock = (index: number) => {
-    setEditingRowId(null);
-    // Compute the next outline from render state so the selection fallback
-    // stays a plain event-handler update (state updaters remain pure).
-    const end = blockEnd(rows, index);
-    const next = [...rows.slice(0, index), ...rows.slice(end)];
+  function redo() {
+    const [next, ...rest] = future;
+    if (!next) return;
+    setFuture(rest);
+    setPast([...past, rows]);
     setRows(next);
-    if (next.length > 0 && !next.some(row => row.id === selectedRowId)) {
-      setSelectedRowId(next[Math.min(index, next.length - 1)].id);
+    lastKey.current = '';
+  }
+
+  function newId(): string {
+    made.current += 1;
+    return `new${made.current}`;
+  }
+
+  function indent(by: 1 | -1, caretAt?: number) {
+    const level = row.level + by;
+    if (level < 0 || level > 2 || at === 0 || (by === 1 && level > rows[at - 1].level + 1)) return;
+    const next = rows.map((item, i) => (i === at ? {...item, level: level as Level} : item));
+    edit(`indent-${past.length}`, tidy(next), {id: row.id, at: caretAt ?? row.text.length});
+  }
+
+  function shift(by: 1 | -1, caretAt?: number) {
+    const from = at;
+    const end = blockEnd(rows, from);
+    let gap: number;
+    if (by === 1) {
+      if (end >= rows.length) return;
+      gap = row.level === 0 ? blockEnd(rows, end) : end + 1;
+    } else {
+      gap = from - 1;
+      while (row.level === 0 && gap > 0 && rows[gap].level > 0) gap -= 1;
+      if (gap < 0 || (row.level > 0 && gap === 0)) return;
     }
-  };
+    edit(`shift-${past.length}`, moveBlock(rows, from, gap), {id: row.id, at: caretAt ?? row.text.length});
+  }
 
-  const addSlide = () => {
-    const id = `row-new-${nextNewId}`;
-    setNextNewId(prev => prev + 1);
-    setRows(prev => [...prev, {id, level: 0, text: 'Untitled slide'}]);
-    setSelectedRowId(id);
-    setEditingRowId(id); // opens in edit mode
-    if (isCompact) {
-      setIsPreviewOpen(true);
+  function removeRow() {
+    if (rows.length === 1) return;
+    const near = rows[at - 1] ?? rows[at + 1];
+    edit(
+      `remove-${row.id}`,
+      tidy(rows.filter(item => item.id !== row.id)),
+      {id: near.id, at: near.text.length},
+    );
+  }
+
+  function addSlide() {
+    const id = newId();
+    const {to} = slides[activeIndex];
+    edit(`add-${id}`, [...rows.slice(0, to), {id, level: 0, text: ''}, ...rows.slice(to)], {id, at: 0});
+  }
+
+  function onKey(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    const box = event.currentTarget;
+    const {selectionStart: start, selectionEnd: end} = box;
+    const isMod = event.metaKey || event.ctrlKey;
+    const isOneLine = box.clientHeight < 40;
+    if (isMod && event.key.toLowerCase() === 'z') {
+      if (event.shiftKey) redo();
+      else undo();
+    } else if (event.key === 'Enter') {
+      const id = newId();
+      const level = (row.level === 0 ? 1 : row.level) as Level;
+      const next = [...rows];
+      next.splice(at, 1, {...row, text: row.text.slice(0, start)}, {id, level, text: row.text.slice(end)});
+      edit(`enter-${id}`, next, {id, at: 0});
+    } else if (event.key === 'Tab') {
+      indent(event.shiftKey ? -1 : 1, start);
+    } else if (event.altKey && event.key === 'ArrowUp') {
+      shift(-1, start);
+    } else if (event.altKey && event.key === 'ArrowDown') {
+      shift(1, start);
+    } else if (event.key === 'Backspace' && start === 0 && end === 0 && at > 0) {
+      const above = rows[at - 1];
+      if (row.level > 1) {
+        indent(-1, 0);
+      } else {
+        // Joins this line onto the one above, and keeps the caret at the seam.
+        const next = rows
+          .map((item, i) => (i === at - 1 ? {...above, text: above.text + row.text} : item))
+          .filter(item => item.id !== row.id);
+        edit(`join-${row.id}`, tidy(next), {id: above.id, at: above.text.length});
+      }
+    } else if (event.key === 'ArrowUp' && isOneLine && at > 0) {
+      caret.current = {id: rows[at - 1].id, at: Math.min(start, rows[at - 1].text.length)};
+      setFocus(rows[at - 1].id);
+    } else if (event.key === 'ArrowDown' && isOneLine && at < rows.length - 1) {
+      caret.current = {id: rows[at + 1].id, at: Math.min(start, rows[at + 1].text.length)};
+      setFocus(rows[at + 1].id);
+    } else {
+      return;
     }
-  };
+    event.preventDefault();
+  }
 
-  // ---- preview panel body (shared by the side panel and the sheet) ----
-  const previewBody =
-    selectedSlide == null ? (
-      <EmptyState
-        title="Nothing to preview"
-        description="Add a slide to start the outline."
-        isCompact
-        actions={
-          <Button
-            label="Add slide"
-            variant="primary"
-            size="sm"
-            icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            onClick={addSlide}
-          />
-        }
-      />
-    ) : (
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Preview</Heading>
-          </StackItem>
-          <Badge
-            label={`Slide ${selectedSlide.number} of ${slideCount}`}
-            variant="neutral"
-          />
-        </HStack>
-        <Card padding={0} style={styles.previewCard}>
-          <AspectRatio ratio={4 / 3}>
-            <SlideCanvas slide={selectedSlide} />
-          </AspectRatio>
-        </Card>
-        {selectedSlide.bullets.length === 0 && (
-          <EmptyState
-            title="No bullets yet"
-            description="Body autogenerates as you add bullets."
-            isCompact
-          />
-        )}
-        <Divider />
-        <MetadataList columns="single">
-          <MetadataListItem label="Slide">
-            <Text type="body" hasTabularNumbers>
-              {selectedSlide.number} of {slideCount}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Bullets">
-            <Text type="body" hasTabularNumbers>
-              {selectedSlide.bullets.length}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Words">
-            <Text type="body" hasTabularNumbers>
-              {slideWords}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Characters">
-            <Text type="body" hasTabularNumbers>
-              {slideCharacters}
-            </Text>
-          </MetadataListItem>
-        </MetadataList>
-      </VStack>
-    );
+  useEffect(() => {
+    const goTo = caret.current;
+    if (!goTo) return;
+    caret.current = null;
+    const box = outlineRef.current?.querySelector<HTMLTextAreaElement>(`[data-row="${goTo.id}"] textarea`);
+    box?.focus();
+    box?.setSelectionRange(goTo.at, goTo.at);
+  }, [rows, focus]);
 
-  // ---- outline pane ----
-  const outline =
-    rows.length === 0 ? (
-      <EmptyState
-        title="Empty outline"
-        description="Every deck starts with one slide title."
-        actions={
-          <Button
-            label="Add slide"
-            variant="primary"
-            icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            onClick={addSlide}
-          />
-        }
+  useEffect(() => {
+    slidesRef.current?.children[activeIndex]?.scrollIntoView({block: 'nearest'});
+  }, [activeIndex, isWide]);
+
+  /** The gap closest to the pointer where this block is allowed to land. */
+  function findGap(from: number, clientY: number): {gap: number | null; top: number} {
+    const root = outlineRef.current;
+    if (!root) return {gap: null, top: 0};
+    const origin = root.getBoundingClientRect().top;
+    const end = blockEnd(rows, from);
+    const boxes = rows.map(item => root.querySelector(`[data-row="${item.id}"]`)?.getBoundingClientRect());
+    let best: {gap: number | null; top: number; far: number} = {gap: null, top: 0, far: Infinity};
+    for (let gap = 0; gap <= rows.length; gap += 1) {
+      const isSlide = rows[from].level === 0;
+      if (isSlide ? gap < rows.length && rows[gap].level !== 0 : gap === 0) continue;
+      const above = boxes[gap - 1];
+      const below = boxes[gap];
+      const y = above && below ? (above.bottom + below.top) / 2 : (above?.bottom ?? below?.top ?? 0);
+      const far = Math.abs(y - clientY);
+      if (far < best.far) best = {gap, top: y - origin, far};
+    }
+    const isHome = best.gap !== null && best.gap >= from && best.gap <= end;
+    return {gap: isHome ? null : best.gap, top: best.top};
+  }
+
+  function pickUp(event: ReactPointerEvent<HTMLButtonElement>, from: number) {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setFocus(rows[from].id);
+    setLift({from, gap: null, top: 0});
+  }
+
+  function putDown() {
+    if (lift && lift.gap !== null) {
+      edit(`drag-${past.length}`, moveBlock(rows, lift.from, lift.gap));
+    }
+    setLift(null);
+  }
+
+  const layoutOf = (index: number): LayoutId =>
+    layouts[slides[index].title.id] ?? pickLayout(slides[index], index);
+
+  function layoutMenu(index: number) {
+    const id = slides[index].title.id;
+    const chosen = layouts[id];
+    const auto = pickLayout(slides[index], index);
+    return (
+      <DropdownMenu
+        alignment="end"
+        button={{label: LAYOUT_NAMES[chosen ?? auto], variant: 'ghost', size: 'sm'}}
+        items={[
+          {
+            label: 'Match what I write',
+            description: LAYOUT_NAMES[auto],
+            endContent: chosen ? undefined : <Icon icon={CheckIcon} size="sm" />,
+            onClick: () => setLayouts(({[id]: _, ...rest}) => rest),
+          },
+          {type: 'divider'},
+          ...(Object.keys(LAYOUT_NAMES) as LayoutId[]).map(layout => ({
+            label: LAYOUT_NAMES[layout],
+            endContent: chosen === layout ? <Icon icon={CheckIcon} size="sm" /> : undefined,
+            onClick: () => setLayouts(all => ({...all, [id]: layout})),
+          })),
+        ]}
       />
-    ) : (
-      <VStack gap={0}>
-        {rows.map((row, index) => (
-          <OutlineRowView
-            key={row.id}
-            row={row}
-            slideNumber={numberByTitleRowId.get(row.id) ?? null}
-            isSelected={row.id === selectedRowId}
-            isEditing={row.id === editingRowId}
-            isPhone={isPhone}
-            abilities={{
-              canIndent: canIndent(rows, index),
-              canOutdent: canOutdent(rows, index),
-              canMoveUp: prevSiblingIndex(rows, index) >= 0,
-              canMoveDown: hasNextSibling(rows, index),
-            }}
-            onRowClick={() => handleRowClick(row.id)}
-            onStartEdit={() => {
-              setSelectedRowId(row.id);
-              setEditingRowId(row.id);
-            }}
-            onCommitEdit={value => commitEdit(row.id, value)}
-            onCancelEdit={() => setEditingRowId(null)}
-            onIndent={() => applyStructureEdit(index, (r, i) => indentRow(r, i))}
-            onOutdent={() =>
-              applyStructureEdit(index, (r, i) => outdentRow(r, i))
-            }
-            onMoveUp={() =>
-              applyStructureEdit(index, (r, i) => moveBlockUp(r, i))
-            }
-            onMoveDown={() =>
-              applyStructureEdit(index, (r, i) => moveBlockDown(r, i))
-            }
-            onDelete={() => deleteBlock(index)}
-          />
-        ))}
-      </VStack>
     );
+  }
+
+  const canIndent = at > 0 && row.level < 2 && row.level < rows[at - 1].level + 1;
+  const tools = (
+    <div role="toolbar" aria-label="Move this line" {...stylex.props(s.tools, isWide && s.toolsTop)}>
+      <IconButton
+        label="Pull out"
+        tooltip="Pull out (Shift Tab)"
+        variant="ghost"
+        isDisabled={at === 0 || row.level === 0}
+        icon={<Icon icon={IndentDecreaseIcon} size="sm" />}
+        onClick={() => indent(-1)}
+      />
+      <IconButton
+        label="Push in"
+        tooltip="Push in (Tab)"
+        variant="ghost"
+        isDisabled={!canIndent}
+        icon={<Icon icon={IndentIncreaseIcon} size="sm" />}
+        onClick={() => indent(1)}
+      />
+      <IconButton
+        label="Move up"
+        tooltip="Move up (Alt ↑)"
+        variant="ghost"
+        isDisabled={at === 0 || (row.level > 0 && at === 1)}
+        icon={<Icon icon={ArrowUpIcon} size="sm" />}
+        onClick={() => shift(-1)}
+      />
+      <IconButton
+        label="Move down"
+        tooltip="Move down (Alt ↓)"
+        variant="ghost"
+        isDisabled={blockEnd(rows, at) >= rows.length}
+        icon={<Icon icon={ArrowDownIcon} size="sm" />}
+        onClick={() => shift(1)}
+      />
+      <IconButton
+        label="Delete line"
+        tooltip="Delete line"
+        variant="ghost"
+        isDisabled={rows.length === 1}
+        icon={<Icon icon={Trash2Icon} size="sm" />}
+        onClick={removeRow}
+      />
+      {isWide && (
+        <span {...stylex.props(s.toolsEnd)}>
+          {row.level === 0 ? 'Slide title' : row.level === 1 ? 'Point' : 'Detail'}
+        </span>
+      )}
+    </div>
+  );
+
+  const liftEnd = lift ? blockEnd(rows, lift.from) : 0;
+
+  const outline = (
+    <div ref={outlineRef} {...stylex.props(s.outline)}>
+      {slides.map((slide, index) => {
+        const isOn = index === activeIndex;
+        return (
+          <section
+            key={slide.title.id}
+            aria-label={`Slide ${index + 1}`}
+            {...stylex.props(s.group, isOn && s.groupOn)}>
+            <span aria-hidden="true" {...stylex.props(s.number, isOn && s.numberOn)}>
+              {index + 1}
+            </span>
+            {rows.slice(slide.from, slide.to).map((item, offset) => {
+              const i = slide.from + offset;
+              const isLifted = lift !== null && i >= lift.from && i < liftEnd;
+              const isTitle = item.level === 0;
+              const isDeep = item.level === 2;
+              return (
+                <div
+                  key={item.id}
+                  data-row={item.id}
+                  {...stylex.props(s.row, isDeep && s.rowDeep, isLifted && s.rowLifted)}>
+                  {!isTitle && <span aria-hidden="true" {...stylex.props(s.dot, isDeep && s.dotDeep)} />}
+                  <div
+                    {...stylex.props(
+                      s.field,
+                      isTitle ? s.titleText : isDeep ? s.deepText : s.pointText,
+                    )}>
+                    <span aria-hidden="true" {...stylex.props(s.ghost)}>
+                      {item.text}{' '}
+                    </span>
+                    <textarea
+                      rows={1}
+                      aria-label={isTitle ? `Title of slide ${index + 1}` : isDeep ? 'Detail' : 'Point'}
+                      placeholder={isTitle ? 'Slide title' : 'Write a point'}
+                      value={item.text}
+                      onFocus={() => setFocus(item.id)}
+                      onChange={event => {
+                        const text = event.target.value.replace(/\n/g, ' ');
+                        edit(
+                          `type-${item.id}`,
+                          rows.map(one => (one.id === item.id ? {...one, text} : one)),
+                        );
+                      }}
+                      onKeyDown={onKey}
+                      {...stylex.props(
+                        s.input,
+                        isTitle ? s.titleText : isDeep ? s.deepText : s.pointText,
+                      )}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Drag ${item.text || 'empty line'}`}
+                    {...stylex.props(s.grip)}
+                    onPointerDown={event => pickUp(event, i)}
+                    onPointerMove={event => {
+                      if (lift) setLift({from: lift.from, ...findGap(lift.from, event.clientY)});
+                    }}
+                    onPointerUp={putDown}
+                    onPointerCancel={() => setLift(null)}>
+                    <Icon icon={GripVerticalIcon} size="sm" color="inherit" />
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+      {lift && lift.gap !== null && <span {...stylex.props(s.drop, s.dropAt(lift.top))} />}
+    </div>
+  );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Icon icon={ListTreeIcon} size="md" color="secondary" />
-                <Heading level={1}>{DECK_FILE_NAME}</Heading>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  · {slideCount} {slideCount === 1 ? 'slide' : 'slides'} ·{' '}
-                  {bulletCount} {bulletCount === 1 ? 'bullet' : 'bullets'}
-                </Text>
-              </HStack>
-            </StackItem>
-            {isCompact && (
-              <Tooltip
-                content={isPreviewOpen ? 'Hide preview' : 'Show preview'}>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.titles)}>
+                <h1 {...stylex.props(s.h1)}>New customer playbook</h1>
+                <p {...stylex.props(s.sub)}>
+                  {slides.length} {slides.length === 1 ? 'slide' : 'slides'}, about{' '}
+                  {minutesFor(rows, slides.length)} minutes
+                </p>
+              </div>
+              <IconButton
+                label="Undo"
+                tooltip="Undo"
+                variant="ghost"
+                isDisabled={past.length === 0}
+                icon={<Icon icon={Undo2Icon} size="sm" />}
+                onClick={undo}
+              />
+              {isWide && (
                 <IconButton
-                  label={isPreviewOpen ? 'Hide preview' : 'Show preview'}
-                  icon={
-                    <Icon
-                      icon={isPreviewOpen ? EyeOffIcon : EyeIcon}
-                      size="sm"
-                      color="inherit"
-                    />
-                  }
-                  variant={isPreviewOpen ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => setIsPreviewOpen(prev => !prev)}
+                  label="Redo"
+                  tooltip="Redo"
+                  variant="ghost"
+                  isDisabled={future.length === 0}
+                  icon={<Icon icon={Redo2Icon} size="sm" />}
+                  onClick={redo}
                 />
-              </Tooltip>
+              )}
+              <Button
+                label={isWide ? 'Add slide' : 'Slide'}
+                variant="primary"
+                icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
+                onClick={addSlide}
+              />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Outline">
+            {isWide ? (
+              tools
+            ) : (
+              <div {...stylex.props(s.pinned)}>
+                <div {...stylex.props(s.pinnedShot)}>
+                  <SlideView slide={slides[activeIndex]} layout={layoutOf(activeIndex)} focus={focus} />
+                  <div {...stylex.props(s.shotFoot)}>
+                    <span {...stylex.props(s.shotNo)}>
+                      Slide {activeIndex + 1} of {slides.length}
+                    </span>
+                    <span {...stylex.props(s.shotEnd)}>{layoutMenu(activeIndex)}</span>
+                  </div>
+                </div>
+              </div>
             )}
-            <Button
-              label="Add slide"
-              variant="primary"
-              size="sm"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              onClick={addSlide}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isCompact ? undefined : (
-          <LayoutPanel
-            width={380}
-            hasDivider
-            isScrollable={false}
-            label="Slide preview">
-            <div style={styles.previewSticky}>{previewBody}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          <VStack gap={0} style={styles.fill}>
-            <div style={styles.outlineScroll}>{outline}</div>
-            {isCompact && isPreviewOpen && (
-              <>
-                <Divider />
-                {/* Bottom sheet-style preview block under the outline. */}
-                <div style={styles.sheet}>{previewBody}</div>
-              </>
-            )}
-          </VStack>
-        </LayoutContent>
-      }
-    />
+            {outline}
+          </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel hasDivider width="50%" padding={0} role="complementary" label="Slides">
+              <ul ref={slidesRef} {...stylex.props(s.slides)}>
+                {slides.map((slide, index) => {
+                  const isOn = index === activeIndex;
+                  return (
+                    <li key={slide.title.id} {...stylex.props(s.shot)}>
+                      <button
+                        type="button"
+                        aria-label={`Write slide ${index + 1}`}
+                        aria-current={isOn ? 'true' : undefined}
+                        {...stylex.props(s.open, isOn && s.openOn)}
+                        onClick={() => {
+                          caret.current = {id: slide.title.id, at: slide.title.text.length};
+                          setFocus(slide.title.id);
+                        }}>
+                        <SlideView slide={slide} layout={layoutOf(index)} focus={isOn ? focus : null} />
+                      </button>
+                      <div {...stylex.props(s.shotFoot)}>
+                        <span {...stylex.props(s.shotNo)}>{index + 1}</span>
+                        <span {...stylex.props(s.shotEnd)}>{layoutMenu(index)}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </LayoutPanel>
+          ) : undefined
+        }
+        footer={
+          isWide ? undefined : (
+            <LayoutFooter hasDivider padding={0}>
+              {tools}
+            </LayoutFooter>
+          )
+        }
+      />
+    </div>
   );
 }

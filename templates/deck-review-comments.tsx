@@ -3,1307 +3,1348 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one deck under review —
- *   'pricing-refresh-proposal.pptx' with 6 positioned-SlideShape slides on a
- *   960x720 canvas grid, plus 7 comment threads with fixed ISO timestamps
- *   between 2026-06-28T15:12:00Z and 2026-06-30T09:41:00Z, slide-anchored at
- *   shape positions; threads 2 and 6 start resolved, two threads carry one
- *   reply each)
- * @output Deck REVIEW surface: a header (deck Heading + 'v14 · uploaded
- *   Jun 28 by Priya Nair' version note + 'In review' Badge + All/Open/Resolved
- *   filter SegmentedControl), a slim 112px left thumbnail rail whose tiles
- *   wear an open-comment-count Badge (hidden at zero), a centered 4:3 stage
- *   whose canvas overlays numbered 24px circular markers at fixed shape-anchor
- *   x/y positions (accent circles with white numerals; resolved markers flip
- *   to accent-muted with a CheckIcon), and a right 340px thread panel of
- *   Cards — Avatar + author + Timestamp, body text with @mentions rendered as
- *   Tokens, indented replies, a Resolve/Reopen Button per thread, and a reply
- *   TextArea + Send on the active thread. Clicking a canvas marker highlights
- *   and scrolls to its thread; clicking a thread highlights its marker
- * @position Page template; emitted by `astryx template deck-review-comments`
+ * Deck Review: one deck, the people reading it, and what they said about it,
+ * pinned to the exact spot they meant.
  *
- * Frame: Layout height="fill". LayoutHeader carries the review chrome (deck
- * icon + filename + version note + 'In review' Badge, filter
- * SegmentedControl). LayoutPanel start 112 hosts the thumbnail rail;
- * LayoutContent (padding 0) is a muted backdrop centering an 800px-max 4:3
- * stage Card with the marker overlay; LayoutPanel end 340 hosts the scrolling
- * thread list. Choose over slide-deck-viewer when the surface is
- * COLLABORATIVE REVIEW — markers, threads, resolve state — not plain paging;
- * choose over slide-editor-canvas when slides are immutable and only the
- * discussion mutates.
+ * Frame: LayoutHeader (mark, deck, who has approved, approve) | LayoutPanel
+ * start 188 (every slide, with its open comments) | LayoutContent: the slide
+ * with its pins, and the author's note under it | LayoutPanel end 376: every
+ * thread in the deck, in slide order.
+ *
+ * A pin and its thread are one thing. Choosing either opens both and outlines
+ * the part of the slide it is about. Resolving a thread turns its pin into a
+ * tick, and the counts on the slide, the filter, and the header follow. Press C
+ * and click the slide to start a thread of your own.
  *
  * Responsive contract:
- * - >1024px: header | rail 112 (fixed, scrolls vertically) | stage (fill) |
- *   thread panel 340 (fixed, scrolls vertically). Only the rail, stage
- *   backdrop, and panel scroll internally.
- * - <=1024px: the rail collapses into a horizontal thumbnail strip above the
- *   stage (tiles keep intrinsic 96px width, strip scrolls horizontally).
- * - <=768px: the thread panel leaves the right edge and stacks below the
- *   stage as a full-width section; the column flows at natural height and
- *   LayoutContent scrolls it as one page; the header drops the version note
- *   and canvas markers grow invisible 40px touch hit boxes (the painted
- *   circle stays 24px).
- * - Header rows are wrap="wrap", so on narrow widths the filter
- *   SegmentedControl drops below the filename instead of clipping.
- * - Slide canvases use container-query (cqw) type sizing so the identical
- *   shape fixtures paint at 96px thumbnails and the 800px stage; markers
- *   paint as fixed 24px circles at every stage width.
+ * - >=1080px: slides, stage, and threads side by side.
+ * - <1080px: slides become a strip above the stage and threads run below it,
+ *   all in one scroll.
  *
- * Color policy: the slide canvas is scheme-locked "paper" — presentation
- * slides render as white print surfaces in every color scheme, so
- * styles.canvas pins colorScheme:'light' and everything painted on the paper
- * (SLIDE_* constants: text, bullets, stat tiles, image placeholders, accent
- * bars) stays a raw literal, never a token. Comment markers overlay that same
- * white paper, so styles.markerDot also pins colorScheme:'light': its white
- * ring stays a literal and its accent/on-accent tokens resolve to their light
- * values in both schemes. All chrome outside the paper (rail, stage backdrop,
- * thread panel, header) is token-pure and follows the app scheme.
+ * Color: chrome is tokens with one evergreen accent. Slides keep the deck's own
+ * colors in both schemes, because that is what the audience will see.
  *
- * Container policy (review-workbench archetype): the page chrome is
- * frame-first rows and panels; Cards are reserved for the slide paper and the
- * comment threads. All counts (rail Badges, header totals) recompute live
- * from resolve state — no clocks, randomness, or network assets. Reply
- * submissions append with the fixed literal timestamp 2026-07-02T16:00:00Z.
+ * Fixture policy: one deck in June 2026. No clocks, randomness, or network
+ * images.
  */
 
-import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
-
 import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AspectRatio} from '@astryxdesign/core/AspectRatio';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {SelectableCard} from '@astryxdesign/core/SelectableCard';
+import {Kbd} from '@astryxdesign/core/Kbd';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {
   CheckIcon,
-  MessageSquareTextIcon,
-  PresentationIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  EyeIcon,
+  EyeOffIcon,
+  MessageCirclePlusIcon,
   RotateCcwIcon,
-  SendIcon,
+  XIcon,
 } from 'lucide-react';
 
-// Stage pager chevrons come from Icon's built-in semantic registry
-// ('chevronLeft' / 'chevronRight').
+// ============= FIXTURES =============
 
-// ============= SLIDE PAINT CONSTANTS =============
-// Slide surfaces are "paper": literal light colors locked with
-// colorScheme:'light' (styles.canvas) so the deck looks identical in dark
-// mode. Intentional raw literals — see the "Color policy" note in the header
-// doc comment; do not convert these to tokens.
+type PersonId = 'priya' | 'maya' | 'jordan' | 'sam' | 'you';
 
-const SLIDE_TEXT = '#1C2733';
-const SLIDE_MUTED = '#6E7D8B';
-const SLIDE_FAINT = '#9AA7B3';
-const SLIDE_ACCENT = '#0B5FAE';
-const SLIDE_ACCENT_SOFT = '#E8F1FA';
-const SLIDE_PLACEHOLDER_BG = '#EEF2F6';
-const SLIDE_PLACEHOLDER_BORDER = '#C4CFD9';
-
-// Canvas grid: classic 4:3 PowerPoint page, 960x720 virtual units.
-const CANVAS_W = 960;
-const CANVAS_H = 720;
-
-/** Horizontal canvas unit -> percentage of slide width. */
-const pctX = (v: number) => `${((v / CANVAS_W) * 100).toFixed(3)}%`;
-/** Vertical canvas unit -> percentage of slide height. */
-const pctY = (v: number) => `${((v / CANVAS_H) * 100).toFixed(3)}%`;
-/**
- * Canvas px -> container-query width units. The canvas div is a container
- * (inline-size), so 1cqw = 1% of the rendered slide width; the same fixture
- * paints the 800px stage and the 96px thumbnails.
- */
-const cqw = (v: number) => `${((v / CANVAS_W) * 100).toFixed(3)}cqw`;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  fill: {height: '100%', minHeight: 0},
-  // Thumbnail rail: the panel is fixed at 112px, only the tiles scroll.
-  railScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-2)',
-  },
-  // <=1024px: horizontal strip above the stage.
-  stripScroll: {
-    overflowX: 'auto',
-    padding: 'var(--spacing-2)',
-    flexShrink: 0,
-  },
-  stripTile: {width: 96, flexShrink: 0},
-  tileAnchor: {position: 'relative'},
-  tileBadge: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    zIndex: 1,
-    pointerEvents: 'none',
-  },
-  // Muted backdrop; the stage column centers and scrolls when short.
-  stageBackdrop: {
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  stageColumn: {
-    width: '100%',
-    maxWidth: 800,
-    marginInline: 'auto',
-    marginBlock: 'auto',
-  },
-  stageCard: {
-    boxShadow: 'var(--shadow-high)',
-    overflow: 'hidden',
-  },
-  // Marker host wraps the slide canvas so markers share its coordinate space.
-  markerHost: {position: 'relative', width: '100%', height: '100%'},
-  // The slide surface: white paper, container for cqw type sizing.
-  // Scheme-locked (see "Color policy" in the header doc): literal white
-  // paper in both schemes, colorScheme:'light' pinned below.
-  canvas: {
-    position: 'relative',
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#FFFFFF',
-    color: SLIDE_TEXT,
-    colorScheme: 'light',
-    containerType: 'inline-size',
-    overflow: 'hidden',
-  },
-  // Anchored comment marker: an unstyled button centered on its shape
-  // anchor. Desktop keeps the visible 24px circle as the hit box; <=768px
-  // the invisible hit box grows to 40px for touch (markerTouch) while the
-  // painted circle stays 24px.
-  marker: {
-    position: 'absolute',
-    width: 24,
-    height: 24,
-    marginLeft: -12,
-    marginTop: -12,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-  },
-  markerTouch: {
-    width: 40,
-    height: 40,
-    marginLeft: -20,
-    marginTop: -20,
-  },
-  // The visible 24px circle inside the marker button. It paints over the
-  // scheme-locked white paper, so it is locked too (see "Color policy" in
-  // the header doc): the ring stays literal white against the paper and the
-  // pinned colorScheme keeps its accent tokens on light values.
-  markerDot: {
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    border: '2px solid #FFFFFF',
-    colorScheme: 'light',
-    boxShadow: 'var(--shadow-med)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 12,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    lineHeight: 1,
-  },
-  // Thread panel: fixed 340px, only the thread list scrolls.
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  panelStacked: {
-    padding: 'var(--spacing-3)',
-  },
-  replyIndent: {
-    paddingLeft: 'var(--spacing-4)',
-    borderLeft: '2px solid var(--color-border)',
-  },
-  threadBody: {whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+const PEOPLE: Record<PersonId, {name: string; first: string; initials: string; color: string}> = {
+  priya: {name: 'Priya Nair', first: 'Priya', initials: 'PN', color: '#1F6F5B'},
+  maya: {name: 'Maya Chen', first: 'Maya', initials: 'MC', color: '#B4431C'},
+  jordan: {name: 'Jordan Ellis', first: 'Jordan', initials: 'JE', color: '#2C5AA8'},
+  sam: {name: 'Sam Okafor', first: 'Sam', initials: 'SO', color: '#7A4A12'},
+  you: {name: 'You', first: 'You', initials: 'You', color: '#8A2E5C'},
 };
 
-// ============= SLIDE DATA =============
-// Deterministic fixtures: fixed shape geometry on a 960x720 grid.
-// No parsing, no clocks, no randomness, no network assets.
+const REVIEWERS: PersonId[] = ['maya', 'jordan', 'sam', 'you'];
 
-const DECK_FILE_NAME = 'pricing-refresh-proposal.pptx';
-const VERSION_NOTE = 'v14 · uploaded Jun 28 by Priya Nair';
-const REPLY_TIMESTAMP = '2026-07-02T16:00:00Z'; // fixed literal for new replies
-const CURRENT_REVIEWER = 'Maya Chen';
-
-interface ShapeFrame {
-  x: number;
-  y: number;
-  w: number;
-  h?: number;
+interface Note {
+  by: PersonId;
+  at: string;
+  text: string;
 }
 
-type SlideShape =
-  | (ShapeFrame & {
-      kind: 'text';
-      text: string;
-      size: number; // canvas px
-      weight?: 400 | 600 | 700;
-      color?: 'default' | 'muted' | 'accent';
-      align?: 'left' | 'center';
-    })
-  | (ShapeFrame & {kind: 'bullets'; items: string[]; size: number})
-  | (ShapeFrame & {kind: 'image'; label: string})
-  | (ShapeFrame & {kind: 'stat'; value: string; caption: string})
-  | (ShapeFrame & {kind: 'bar'});
-
-interface Slide {
-  id: string;
-  title: string;
-  shapes: SlideShape[];
-}
-
-const SLIDES: Slide[] = [
-  {
-    id: 'slide-1',
-    title: 'Pricing Refresh Proposal',
-    shapes: [
-      {kind: 'bar', x: 120, y: 252, w: 72, h: 10},
-      {
-        kind: 'text',
-        x: 120,
-        y: 288,
-        w: 720,
-        text: 'Pricing Refresh Proposal',
-        size: 54,
-        weight: 700,
-      },
-      {
-        kind: 'text',
-        x: 120,
-        y: 372,
-        w: 720,
-        text: 'Growth & Monetization · June 2026',
-        size: 26,
-        color: 'muted',
-      },
-    ],
-  },
-  {
-    id: 'slide-2',
-    title: 'Current pricing',
-    shapes: [
-      {kind: 'text', x: 80, y: 70, w: 800, text: 'Current pricing', size: 42, weight: 700},
-      {kind: 'bar', x: 80, y: 142, w: 64, h: 8},
-      {
-        kind: 'bullets',
-        x: 80,
-        y: 208,
-        w: 780,
-        size: 27,
-        items: [
-          'Starter — $15/mo · 3 seats · community support',
-          'Pro — $39/mo · 10 seats · priority support',
-          'Scale — $99/mo · 25 seats · SSO + audit log',
-          'Annual discount — 10%, grandfathered accounts only',
-        ],
-      },
-    ],
-  },
-  {
-    id: 'slide-3',
-    title: 'Proposed tiers',
-    shapes: [
-      {kind: 'text', x: 80, y: 70, w: 800, text: 'Proposed tiers', size: 42, weight: 700},
-      {kind: 'bar', x: 80, y: 142, w: 64, h: 8},
-      {kind: 'stat', x: 80, y: 200, w: 240, h: 180, value: 'Starter $19', caption: 'entry · 3 seats'},
-      {kind: 'stat', x: 360, y: 200, w: 240, h: 180, value: 'Pro $49', caption: 'teams · 12 seats'},
-      {kind: 'stat', x: 640, y: 200, w: 240, h: 180, value: 'Scale $129', caption: 'per workspace · SSO'},
-      {
-        kind: 'bullets',
-        x: 80,
-        y: 440,
-        w: 780,
-        size: 24,
-        items: [
-          'Existing customers keep legacy pricing for 12 months',
-          'Annual plans move from 10% to 15% discount',
-        ],
-      },
-    ],
-  },
-  {
-    id: 'slide-4',
-    title: 'Migration plan',
-    shapes: [
-      {kind: 'text', x: 80, y: 70, w: 800, text: 'Migration plan', size: 42, weight: 700},
-      {kind: 'bar', x: 80, y: 142, w: 64, h: 8},
-      {
-        kind: 'bullets',
-        x: 80,
-        y: 208,
-        w: 780,
-        size: 27,
-        items: [
-          'Jul 15 — new tiers live for new signups',
-          'Aug 1 — in-app migration banner for legacy accounts',
-          'Sep 1 — email sequence to annual-plan admins',
-          'Jul 2027 — legacy pricing sunset completes',
-        ],
-      },
-    ],
-  },
-  {
-    id: 'slide-5',
-    title: 'Revenue impact',
-    shapes: [
-      {kind: 'text', x: 80, y: 70, w: 800, text: 'Revenue impact', size: 42, weight: 700},
-      {kind: 'bar', x: 80, y: 142, w: 64, h: 8},
-      {kind: 'image', x: 80, y: 180, w: 800, h: 450, label: 'impact-model.png'},
-    ],
-  },
-  {
-    id: 'slide-6',
-    title: 'Decision needed',
-    shapes: [
-      {
-        kind: 'text',
-        x: 120,
-        y: 260,
-        w: 720,
-        text: 'Decision needed',
-        size: 52,
-        weight: 700,
-        align: 'center',
-      },
-      {
-        kind: 'text',
-        x: 120,
-        y: 352,
-        w: 720,
-        text: 'Approve new tiers by July 10',
-        size: 28,
-        color: 'accent',
-        align: 'center',
-      },
-    ],
-  },
-];
-
-const SLIDE_COUNT = SLIDES.length;
-
-const TEXT_COLOR: Record<'default' | 'muted' | 'accent', string> = {
-  default: SLIDE_TEXT,
-  muted: SLIDE_MUTED,
-  accent: SLIDE_ACCENT,
-};
-
-// ============= THREAD DATA =============
-// 7 threads, fixed ISO timestamps between 2026-06-28T15:12:00Z and
-// 2026-06-30T09:41:00Z; anchors reference shape positions on the 960x720
-// grid (e.g. thread-3 sits at x 540 y 210 on the 'Pro $49' stat).
-
-interface Comment {
-  id: string;
-  author: string;
-  ts: string; // fixed ISO timestamp
-  body: string;
-}
-
+/** x, y, w, h are in slide units: every slide is 960 by 540. */
 interface Thread {
   id: string;
-  slideIndex: number; // 0-based
-  x: number; // canvas units — shape anchor
+  slide: number;
+  x: number;
   y: number;
-  root: Comment;
-  replies: Comment[];
+  about?: {x: number; y: number; w: number; h: number};
+  isResolved: boolean;
+  notes: Note[];
 }
 
 const THREADS: Thread[] = [
   {
-    id: 'thread-1',
-    slideIndex: 1, // 'Current pricing' — the annual-discount bullet
-    x: 690,
-    y: 400,
-    root: {
-      id: 'thread-1-root',
-      author: 'Maya Chen',
-      ts: '2026-06-28T15:12:00Z',
-      body: '@Priya can we footnote the annual discount here? "Grandfathered accounts only" reads ambiguous without the cutoff date.',
-    },
-    replies: [
-      {
-        id: 'thread-1-reply-1',
-        author: 'Priya Nair',
-        ts: '2026-06-29T08:05:00Z',
-        body: 'Good catch — adding a footnote with the Jan 2025 cutoff in v15. @Maya will tag you on the revision.',
-      },
-    ],
-  },
-  {
-    id: 'thread-2',
-    slideIndex: 1, // 'Current pricing' — the Pro bullet (starts resolved)
-    x: 96,
-    y: 268,
-    root: {
-      id: 'thread-2-root',
-      author: 'Jordan Ellis',
-      ts: '2026-06-28T16:40:00Z',
-      body: 'Seat count is stale — Pro moved from 10 to 12 seats in May. Fix before this goes to the pricing council.',
-    },
-    replies: [],
-  },
-  {
-    id: 'thread-3',
-    slideIndex: 2, // 'Proposed tiers' — the 'Pro $49' stat
-    x: 540,
-    y: 210,
-    root: {
-      id: 'thread-3-root',
-      author: 'Sam Okafor',
-      ts: '2026-06-29T10:22:00Z',
-      body: 'Pro at $49 is a 26% jump. @Jordan do we have churn modeling for existing Pro seats, or is this the flat-elasticity assumption?',
-    },
-    replies: [
-      {
-        id: 'thread-3-reply-1',
-        author: 'Jordan Ellis',
-        ts: '2026-06-29T14:48:00Z',
-        body: 'Cohort model says under 2% incremental churn at $49. Linking the workbook in the appendix slide.',
-      },
-    ],
-  },
-  {
-    id: 'thread-4',
-    slideIndex: 2, // 'Proposed tiers' — the 'Scale $129' stat
-    x: 760,
-    y: 250,
-    root: {
-      id: 'thread-4-root',
-      author: 'Priya Nair',
-      ts: '2026-06-29T11:03:00Z',
-      body: 'Scale caption must read "per workspace", never "per seat" — legal flagged the ambiguity in the last refresh.',
-    },
-    replies: [],
-  },
-  {
-    id: 'thread-5',
-    slideIndex: 3, // 'Migration plan' — the banner milestone bullet
-    x: 110,
+    id: 't1',
+    slide: 1,
+    x: 654,
     y: 300,
-    root: {
-      id: 'thread-5-root',
-      author: 'Maya Chen',
-      ts: '2026-06-29T17:30:00Z',
-      body: 'The Aug 1 banner milestone feels tight. @Sam can support absorb the ticket volume in a single quarter?',
-    },
-    replies: [],
+    about: {x: 540, y: 294, w: 114, h: 40},
+    isResolved: true,
+    notes: [
+      {by: 'jordan', at: 'Mon 10:20 AM', text: 'Pro has had 12 seats since May. This still says 10.'},
+      {by: 'priya', at: 'Mon 11:02 AM', text: 'Fixed.'},
+    ],
   },
   {
-    id: 'thread-6',
-    slideIndex: 4, // 'Revenue impact' — the image placeholder (starts resolved)
-    x: 480,
-    y: 400,
-    root: {
-      id: 'thread-6-root',
-      author: 'Jordan Ellis',
-      ts: '2026-06-30T08:15:00Z',
-      body: 'Swap impact-model.png for the v3 export — this one still shows the Q1 baseline, not the refreshed cohort.',
-    },
-    replies: [],
+    id: 't2',
+    slide: 2,
+    x: 520,
+    y: 200,
+    about: {x: 362, y: 196, w: 158, h: 62},
+    isResolved: false,
+    notes: [
+      {
+        by: 'sam',
+        at: 'Mon 2:36 PM',
+        text: '$49 is a 26% jump for people already on Pro. @Jordan do we know how many would leave?',
+      },
+      {
+        by: 'jordan',
+        at: 'Mon 3:10 PM',
+        text: 'Under 2% in the May test. I can put that number on the revenue slide.',
+      },
+    ],
   },
   {
-    id: 'thread-7',
-    slideIndex: 5, // 'Decision needed' — the headline
-    x: 480,
-    y: 268,
-    root: {
-      id: 'thread-7-root',
-      author: 'Sam Okafor',
-      ts: '2026-06-30T09:41:00Z',
-      body: '@Priya do we need a fallback date here if the pricing council pushes past July 10?',
-    },
-    replies: [],
+    id: 't3',
+    slide: 2,
+    x: 424,
+    y: 482,
+    about: {x: 46, y: 472, w: 378, h: 34},
+    isResolved: false,
+    notes: [
+      {
+        by: 'maya',
+        at: 'Tue 9:12 AM',
+        text: '@Priya say which accounts keep the old price. “Existing” could mean everyone.',
+      },
+    ],
+  },
+  {
+    id: 't4',
+    slide: 3,
+    x: 772,
+    y: 342,
+    about: {x: 566, y: 336, w: 206, h: 54},
+    isResolved: false,
+    notes: [
+      {
+        by: 'sam',
+        at: 'Tue 9:30 AM',
+        text: 'Annual moves in September, the same month as the new help center. Support cannot do both.',
+      },
+      {by: 'maya', at: 'Tue 9:41 AM', text: 'October works for me. It costs us about $300k this year.'},
+    ],
+  },
+  {
+    id: 't5',
+    slide: 4,
+    x: 880,
+    y: 158,
+    about: {x: 672, y: 130, w: 208, h: 68},
+    isResolved: false,
+    notes: [
+      {
+        by: 'jordan',
+        at: 'Tue 10:04 AM',
+        text: 'This line starts from the Q1 forecast. The June one is $1.1M lower at the end of the year.',
+      },
+    ],
+  },
+  {
+    id: 't6',
+    slide: 4,
+    x: 640,
+    y: 86,
+    isResolved: true,
+    notes: [
+      {by: 'maya', at: 'Mon 4:25 PM', text: 'Lead with the number, not “Revenue impact”.'},
+      {by: 'priya', at: 'Mon 5:40 PM', text: 'Done, the title is the number now.'},
+    ],
+  },
+  {
+    id: 't7',
+    slide: 5,
+    x: 700,
+    y: 204,
+    about: {x: 44, y: 116, w: 668, h: 172},
+    isResolved: false,
+    notes: [
+      {
+        by: 'maya',
+        at: 'Tue 11:15 AM',
+        text: '@Priya what happens if the council meets after July 10? Add a second date.',
+      },
+    ],
   },
 ];
 
-const INITIALLY_RESOLVED = ['thread-2', 'thread-6'];
-const INITIAL_SLIDE_INDEX = 2; // 'Proposed tiers'
-const INITIAL_THREAD_ID = 'thread-3';
+// ============= THE DECK =============
 
-type CommentFilter = 'all' | 'open' | 'resolved';
+const EVERGREEN = '#0F3D33';
+const CREAM = '#F7F1E3';
+const CORAL = '#EF6A3A';
+const INK = '#1B2A25';
+const FADED = '#5F6F68';
+const LEAF = '#8FC7A8';
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+const SANS = 'Figtree, "Helvetica Neue", Arial, sans-serif';
 
-// ============= @MENTION RENDERING =============
+function T({
+  x,
+  y,
+  size,
+  children,
+  fill = INK,
+  weight = 400,
+  serif = false,
+  anchor = 'start',
+}: {
+  x: number;
+  y: number;
+  size: number;
+  children: ReactNode;
+  fill?: string;
+  weight?: number;
+  serif?: boolean;
+  anchor?: 'start' | 'middle' | 'end';
+}) {
+  return (
+    <text
+      x={x}
+      y={y}
+      fontSize={size}
+      fill={fill}
+      fontWeight={weight}
+      fontFamily={serif ? SERIF : SANS}
+      letterSpacing={serif && size > 40 ? -size * 0.02 : 0}
+      textAnchor={anchor}>
+      {children}
+    </text>
+  );
+}
 
-/**
- * Splits a comment body on @mentions and renders each mention as an accent
- * Token so names read as entities, not prose.
- */
-function renderBody(body: string): ReactNode[] {
-  return body.split(/(@[A-Za-z]+)/g).map((part, index) =>
+function CoverSlide() {
+  return (
+    <>
+      <rect width="960" height="540" fill={EVERGREEN} />
+      <g transform="translate(748 270)">
+        <circle r="228" fill="#174C40" />
+        <circle r="164" fill="#1F5F50" />
+        <circle r="100" fill={LEAF} />
+        <circle r="40" fill={CORAL} />
+      </g>
+      <T x={64} y={252} size={84} fill={CREAM} serif>
+        Pricing
+      </T>
+      <T x={64} y={338} size={84} fill={CREAM} serif>
+        refresh
+      </T>
+      <T x={66} y={388} size={22} fill={LEAF}>
+        What we charge, and why it should change
+      </T>
+      <T x={66} y={480} size={16} fill={CREAM}>
+        Priya Nair, June 2026
+      </T>
+    </>
+  );
+}
+
+function TodaySlide() {
+  const rows = [
+    {plan: 'Starter', price: '$0', seats: '3 seats', share: 0.71},
+    {plan: 'Pro', price: '$39', seats: '12 seats', share: 0.24},
+    {plan: 'Team', price: '$99', seats: '50 seats', share: 0.05},
+  ];
+  return (
+    <>
+      <rect width="960" height="540" fill={CREAM} />
+      <T x={56} y={96} size={42} serif>
+        Most customers pay us nothing
+      </T>
+      {rows.map((row, i) => (
+        <g key={row.plan} transform={`translate(0 ${148 + i * 108})`}>
+          <line x1="56" x2="904" y1="0" y2="0" stroke={INK} strokeOpacity="0.18" />
+          <T x={56} y={66} size={26} weight={600}>
+            {row.plan}
+          </T>
+          <T x={256} y={70} size={42} serif>
+            {row.price}
+          </T>
+          <T x={552} y={64} size={20} fill={FADED} anchor="start">
+            {row.seats}
+          </T>
+          <rect x="700" y="46" width="140" height="18" rx="9" fill={INK} fillOpacity="0.1" />
+          <rect x="700" y="46" width={Math.max(18, 140 * row.share)} height="18" rx="9" fill={EVERGREEN} />
+          <T x={904} y={62} size={20} weight={600} anchor="end">
+            {Math.round(row.share * 100)}%
+          </T>
+        </g>
+      ))}
+    </>
+  );
+}
+
+function PlansSlide() {
+  const plans = [
+    {name: 'Starter', price: '$0', lines: ['3 seats', '1 workspace'], fill: '#FFFFFF', ink: INK},
+    {name: 'Pro', price: '$49', lines: ['15 seats', 'Unlimited history'], fill: EVERGREEN, ink: CREAM},
+    {name: 'Team', price: '$119', lines: ['60 seats', 'Single sign-on'], fill: '#FFFFFF', ink: INK},
+  ];
+  return (
+    <>
+      <rect width="960" height="540" fill={CREAM} />
+      <T x={56} y={96} size={42} serif>
+        Three plans, one clear middle
+      </T>
+      {plans.map((plan, i) => (
+        <g key={plan.name} transform={`translate(${56 + i * 290} ${i === 1 ? 132 : 150})`}>
+          <rect width="268" height={i === 1 ? 316 : 280} rx="14" fill={plan.fill} />
+          <T x={26} y={46} size={20} weight={600} fill={plan.ink}>
+            {plan.name}
+          </T>
+          <T x={24} y={118} size={62} serif fill={plan.ink}>
+            {plan.price}
+          </T>
+          <T x={26} y={146} size={15} fill={i === 1 ? LEAF : FADED}>
+            per workspace, per month
+          </T>
+          {plan.lines.map((line, n) => (
+            <g key={line} transform={`translate(26 ${196 + n * 34})`}>
+              <path d="M1 -6 L6 -1 L15 -11" stroke={CORAL} strokeWidth="3" fill="none" />
+              <T x={26} y={0} size={18} fill={plan.ink}>
+                {line}
+              </T>
+            </g>
+          ))}
+        </g>
+      ))}
+      <T x={56} y={494} size={16} fill={FADED}>
+        Existing accounts keep today’s price for a year.
+      </T>
+    </>
+  );
+}
+
+function MoveSlide() {
+  const rows = [
+    {name: 'New sign-ups', from: 0, to: 4, color: CORAL, label: 'From July 15'},
+    {name: 'Monthly', from: 1, to: 2.1, color: EVERGREEN, label: '6,100'},
+    {name: 'Annual', from: 2, to: 3.2, color: EVERGREEN, label: '2,300 workspaces'},
+    {name: 'Contracts', from: 3, to: 4, color: LEAF, label: 'By hand'},
+  ];
+  const months = ['July', 'August', 'September', 'October'];
+  return (
+    <>
+      <rect width="960" height="540" fill={CREAM} />
+      <T x={56} y={96} size={42} serif>
+        Everyone moves by the end of October
+      </T>
+      {months.map((month, i) => (
+        <g key={month}>
+          <T x={240 + i * 168} y={160} size={17} fill={FADED}>
+            {month}
+          </T>
+          <line x1={232 + i * 168} x2={232 + i * 168} y1="176" y2="480" stroke={INK} strokeOpacity="0.14" />
+        </g>
+      ))}
+      {rows.map((row, i) => (
+        <g key={row.name} transform={`translate(0 ${190 + i * 72})`}>
+          <T x={56} y={35} size={20} weight={600}>
+            {row.name}
+          </T>
+          <rect
+            x={236 + row.from * 168}
+            y="8"
+            width={(row.to - row.from) * 168 - 8}
+            height="42"
+            rx="8"
+            fill={row.color}
+          />
+          <T
+            x={252 + row.from * 168}
+            y={35}
+            size={17}
+            weight={600}
+            fill={row.color === EVERGREEN ? CREAM : INK}>
+            {row.label}
+          </T>
+        </g>
+      ))}
+    </>
+  );
+}
+
+function RevenueSlide() {
+  return (
+    <>
+      <rect width="960" height="540" fill={EVERGREEN} />
+      <T x={56} y={100} size={46} fill={CREAM} serif>
+        $7.4M more by next June
+      </T>
+      {[0, 1, 2, 3].map(i => (
+        <line key={i} x1="56" x2="904" y1={170 + i * 92} y2={170 + i * 92} stroke={CREAM} strokeOpacity="0.14" />
+      ))}
+      <path d="M56 420 C 240 404 420 384 560 360 S 800 312 860 296 L860 446 L56 446 Z" fill={CREAM} fillOpacity="0.1" />
+      <path d="M56 420 C 240 404 420 384 560 360 S 800 312 860 296" stroke={LEAF} strokeWidth="4" fill="none" />
+      <path d="M56 420 C 240 398 400 352 540 290 S 780 206 860 180" stroke={CORAL} strokeWidth="6" fill="none" />
+      <circle cx="860" cy="180" r="10" fill={CORAL} />
+      <circle cx="860" cy="296" r="8" fill={LEAF} />
+      <T x={842} y={160} size={24} fill={CREAM} weight={700} anchor="end">
+        New, $48.6M
+      </T>
+      <T x={842} y={384} size={20} fill={LEAF} anchor="end">
+        Today’s plans, $41.2M
+      </T>
+      {['Jul', 'Oct', 'Jan', 'Apr', 'Jun'].map((label, i) => (
+        <T key={label} x={56 + i * 201} y={486} size={16} fill={LEAF} anchor={i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}>
+          {label}
+        </T>
+      ))}
+    </>
+  );
+}
+
+function DecisionSlide() {
+  return (
+    <>
+      <rect width="960" height="540" fill={CORAL} />
+      <T x={56} y={186} size={68} fill="#2A0F05" serif>
+        Say yes to the new
+      </T>
+      <T x={56} y={262} size={68} fill="#2A0F05" serif>
+        plans by July 10
+      </T>
+      {['Pro at $49', 'Team at $119', 'A year of notice'].map((line, i) => (
+        <g key={line} transform={`translate(${56 + i * 286} 372)`}>
+          <rect width="266" height="96" rx="14" fill="#FFFFFF" fillOpacity="0.32" />
+          <T x={24} y={57} size={24} weight={650} fill="#2A0F05">
+            {line}
+          </T>
+        </g>
+      ))}
+    </>
+  );
+}
+
+const SLIDES: {title: string; note: string; Art: () => ReactNode}[] = [
+  {title: 'Pricing refresh', note: 'Thirty seconds. Say who is in the room and what we want from them.', Art: CoverSlide},
+  {
+    title: 'Most customers pay us nothing',
+    note: 'Seven in ten workspaces are on Starter. We are not trying to change that. The gap is between Starter and Pro.',
+    Art: TodaySlide,
+  },
+  {
+    title: 'Three plans, one clear middle',
+    note: 'Spend most of the time here. Pro gets three more seats and history that never expires, and that is what the extra $10 pays for.',
+    Art: PlansSlide,
+  },
+  {
+    title: 'Everyone moves by the end of October',
+    note: 'New sign-ups first, so we learn before anyone who already pays us sees a new bill.',
+    Art: MoveSlide,
+  },
+  {
+    title: '$7.4M more by next June',
+    note: 'Two lines only. If they ask about people leaving, Jordan has the May test.',
+    Art: RevenueSlide,
+  },
+  {
+    title: 'Say yes to the new plans by July 10',
+    note: 'Ask for the decision out loud and wait.',
+    Art: DecisionSlide,
+  },
+];
+
+function Slide({index}: {index: number}) {
+  const {Art, title} = SLIDES[index];
+  return (
+    <svg viewBox="0 0 960 540" role="img" aria-label={`Slide ${index + 1}: ${title}`} {...stylex.props(s.art)}>
+      <Art />
+    </svg>
+  );
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 639px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#12604D, #74D0AE)',
+  '--color-text-accent': 'light-dark(#12604D, #83D9BA)',
+  '--color-icon-accent': 'light-dark(#12604D, #83D9BA)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06261D)',
+  '--color-accent-muted': 'light-dark(#E2F0EA, #1C3A31)',
+  '--color-background-body': 'light-dark(#ECEFED, #121514)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1B1F1D)',
+  '--color-border': 'light-dark(#DDE2DF, #2F3633)',
+} as CSSProperties;
+
+const drop = stylex.keyframes({
+  from: {transform: 'translateY(-10px)', opacity: 0},
+  to: {transform: 'translateY(0)', opacity: 1},
+});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  art: {display: 'block', width: '100%', height: '100%'},
+
+  // ---- header ----
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    height: 60,
+    paddingInline: {default: 16, [PHONE]: 12},
+  },
+  mark: {width: 30, height: 30, flexShrink: 0},
+  deck: {flexGrow: 1, minWidth: 0},
+  h1: {
+    margin: 0,
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  sub: {
+    margin: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  reviewers: {display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', gap: 12},
+  faces: {display: 'flex', gap: 6, listStyle: 'none', margin: 0, padding: 0},
+  faceWrap: {position: 'relative', display: 'block'},
+  tick: {
+    position: 'absolute',
+    insetInlineEnd: -3,
+    insetBlockEnd: -3,
+    display: 'grid',
+    placeItems: 'center',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    color: 'var(--color-on-accent)',
+    backgroundColor: 'var(--color-accent)',
+    boxShadow: '0 0 0 2px var(--color-background-surface)',
+  },
+  face: (color: string, size: number) => ({
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: size,
+    height: size,
+    borderRadius: size,
+    backgroundColor: color,
+    color: '#FFFFFF',
+    fontSize: size > 26 ? 12 : 10,
+    fontWeight: 700,
+    lineHeight: 1,
+  }),
+  svgTick: {width: 9, height: 9},
+
+  // ---- slides ----
+  strip: {
+    listStyle: 'none',
+    margin: 0,
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: {default: 'column', [NARROW]: 'row'},
+    gap: {default: 14, [NARROW]: 10},
+    padding: {default: 14, [NARROW]: 12},
+    overflowX: {default: 'visible', [NARROW]: 'auto'},
+    scrollbarWidth: 'none',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  stripItem: {position: 'relative', flexShrink: 0, width: {default: 'auto', [NARROW]: 128}},
+  thumb: {
+    display: 'block',
+    width: '100%',
+    aspectRatio: '16 / 9',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 7,
+    overflow: 'hidden',
+    cursor: 'pointer',
+    backgroundColor: 'transparent',
+    boxShadow: {
+      default: '0 0 0 1px var(--color-border)',
+      ':hover': {default: '0 0 0 1px var(--color-border)', [HOVER]: '0 0 0 2px var(--color-border-emphasized)'},
+    },
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  thumbOn: {boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--color-accent)'},
+  thumbFoot: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    marginBlockStart: 6,
+    height: 18,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  thumbFootOn: {color: 'var(--color-text-primary)', fontWeight: 650},
+  bubble: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginInlineStart: 'auto',
+    minWidth: 18,
+    height: 18,
+    boxSizing: 'border-box',
+    paddingInline: 5,
+    borderRadius: '9px 9px 9px 2px',
+    fontSize: 12,
+    fontWeight: 700,
+    color: 'var(--color-on-accent)',
+    backgroundColor: 'var(--color-accent)',
+  },
+  bubbleDone: {backgroundColor: 'transparent', color: 'var(--color-text-secondary)', paddingInline: 0},
+
+  // ---- stage ----
+  stage: {
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: {default: '100%', [NARROW]: 0},
+    boxSizing: 'border-box',
+    paddingInline: {default: 32, [PHONE]: 12},
+    paddingBlock: {default: 16, [NARROW]: 12},
+    backgroundColor: 'var(--color-background-body)',
+  },
+  tools: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 36},
+  toolsEnd: {display: 'flex', alignItems: 'center', gap: 8, marginInlineStart: 'auto'},
+  count: {fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  center: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 1040,
+    marginInline: 'auto',
+    paddingBlock: {default: 16, [NARROW]: 12},
+  },
+  paperWrap: {position: 'relative', width: '100%', aspectRatio: '16 / 9'},
+  paper: {
+    position: 'absolute',
+    inset: 0,
+    overflow: 'hidden',
+    borderRadius: {default: 10, [PHONE]: 6},
+    boxShadow: '0 1px 2px rgba(10, 30, 24, 0.10), 0 18px 48px rgba(10, 30, 24, 0.16)',
+  },
+  paperAdding: {cursor: 'crosshair', boxShadow: '0 0 0 3px var(--color-accent)'},
+  at: (x: number, y: number) => ({insetInlineStart: `${(x / 960) * 100}%`, insetBlockStart: `${(y / 540) * 100}%`}),
+  box: (w: number, h: number) => ({width: `${(w / 960) * 100}%`, height: `${(h / 540) * 100}%`}),
+  about: {
+    position: 'absolute',
+    borderRadius: 6,
+    boxShadow: '0 0 0 2px #FFFFFF, 0 0 0 4px #12604D',
+    pointerEvents: 'none',
+  },
+  pinSpot: {position: 'absolute', width: 0, height: 0, zIndex: 1},
+  pinSpotOn: {zIndex: 3},
+  pin: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    insetBlockEnd: 0,
+    display: 'grid',
+    placeItems: 'center',
+    width: {default: 32, [PHONE]: 28},
+    height: {default: 32, [PHONE]: 28},
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: '16px 16px 16px 3px',
+    color: '#FFFFFF',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    fontWeight: 700,
+    cursor: 'pointer',
+    transformOrigin: '0 100%',
+    transform: {default: 'scale(1)', ':hover': {default: 'scale(1)', [HOVER]: 'scale(1.12)'}},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '140ms', [REDUCED]: '0ms'},
+    boxShadow: '0 0 0 2px #FFFFFF, 0 4px 12px rgba(0, 0, 0, 0.32)',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
+    '::after': {content: '""', position: 'absolute', inset: -8},
+  },
+  pinOn: {transform: 'scale(1.2)'},
+  pinDone: {backgroundColor: '#56655E'},
+  paint: (color: string) => ({backgroundColor: color}),
+  drop: {
+    animationName: {default: drop, [REDUCED]: 'none'},
+    animationDuration: '180ms',
+    animationTimingFunction: 'ease-out',
+  },
+  draft: {
+    position: 'absolute',
+    insetBlockStart: 10,
+    zIndex: 5,
+    boxSizing: 'border-box',
+    width: 288,
+    padding: 12,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high)',
+  },
+  draftRight: {insetInlineStart: 0},
+  draftLeft: {insetInlineEnd: 0},
+  draftUp: {insetBlockStart: 'auto', insetBlockEnd: 42},
+  acts: {display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginBlockStart: 8},
+  note: {
+    marginBlockStart: 20,
+    display: 'grid',
+    gridTemplateColumns: {default: '108px 1fr', [PHONE]: '1fr'},
+    gap: {default: 16, [PHONE]: 2},
+  },
+  noteLabel: {margin: 0, fontSize: 14, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  noteText: {margin: 0, fontSize: 15, lineHeight: '22px', maxWidth: '64ch', textWrap: 'pretty'},
+
+  // ---- threads ----
+  side: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: {default: '100%', [NARROW]: 'auto'},
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  sideTop: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+    paddingInline: 16,
+    paddingBlock: 14,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 650},
+  list: {flexGrow: 1, minHeight: 0, overflowY: {default: 'auto', [NARROW]: 'visible'}, paddingBlockEnd: 24},
+  group: {paddingBlockStart: 14},
+  groupName: {
+    margin: 0,
+    paddingInline: 16,
+    paddingBlockEnd: 4,
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  thread: {
+    position: 'relative',
+    marginInline: 8,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    scrollMarginBlock: 48,
+  },
+  threadOn: {backgroundColor: 'var(--color-accent-muted)'},
+  open: {
+    display: 'block',
+    width: '100%',
+    padding: 8,
+    borderWidth: 0,
+    borderRadius: 'inherit',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  say: {display: 'grid', gridTemplateColumns: '28px 1fr', gap: 10},
+  sayBelow: {paddingInline: 8, paddingBlockEnd: 10},
+  sayTop: {display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 14, lineHeight: '20px'},
+  sayName: {fontWeight: 650},
+  sayAt: {fontSize: 13, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  sayText: {display: 'block', fontSize: 15, lineHeight: '21px', textWrap: 'pretty'},
+  faded: {color: 'var(--color-text-secondary)'},
+  who: {color: 'var(--color-text-accent)', fontWeight: 600},
+  more: {display: 'block', marginBlockStart: 4, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  reply: {paddingInlineStart: 46, paddingInlineEnd: 8, paddingBlockEnd: 10},
+  replyActs: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBlockStart: 8},
+  tail: {paddingBlock: 40, paddingInline: 16},
+});
+
+// ============= PIECES =============
+
+const FILTERS = ['open', 'resolved', 'all'] as const;
+type Filter = (typeof FILTERS)[number];
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect x="1" y="4" width="28" height="18" rx="4" fill="var(--color-accent)" />
+      <path d="M10 14.5 a6 6 0 1 1 6 6 h-6 z" fill="#EF6A3A" transform="translate(4.5 6)" />
+    </svg>
+  );
+}
+
+function Face({id, size = 28}: {id: PersonId; size?: number}) {
+  const person = PEOPLE[id];
+  return (
+    <span aria-hidden="true" {...stylex.props(s.face(person.color, size))}>
+      {person.initials === 'You' ? 'Y' : person.initials}
+    </span>
+  );
+}
+
+/** Names after an @ are people, so they stand out from the sentence. */
+function Said({text}: {text: string}) {
+  return text.split(/(@[A-Z][a-z]+)/).map((part, i) =>
     part.startsWith('@') ? (
-      <Token
-        key={`mention-${index}`}
-        label={part}
-        size="sm"
-        color="blue"
-        description={`Mention of ${part.slice(1)}`}
-      />
+      <span key={i} {...stylex.props(s.who)}>
+        {part}
+      </span>
     ) : (
-      <span key={`text-${index}`}>{part}</span>
+      part
     ),
   );
 }
 
-// ============= SLIDE CANVAS =============
-
-function frameStyle(shape: ShapeFrame): CSSProperties {
-  return {
-    position: 'absolute',
-    left: pctX(shape.x),
-    top: pctY(shape.y),
-    width: pctX(shape.w),
-    ...(shape.h != null ? {height: pctY(shape.h)} : null),
-  };
-}
-
-/** One positioned shape; all type sizes are cqw so miniatures scale. */
-function ShapeView({shape}: {shape: SlideShape}) {
-  switch (shape.kind) {
-    case 'text':
-      return (
-        <div
-          style={{
-            ...frameStyle(shape),
-            fontSize: cqw(shape.size),
-            fontWeight: shape.weight ?? 400,
-            color: TEXT_COLOR[shape.color ?? 'default'],
-            lineHeight: 1.2,
-            letterSpacing: shape.size >= 40 ? '-0.015em' : undefined,
-            textAlign: shape.align ?? 'left',
-          }}>
-          {shape.text}
-        </div>
-      );
-    case 'bullets':
-      return (
-        <div
-          style={{
-            ...frameStyle(shape),
-            display: 'flex',
-            flexDirection: 'column',
-            gap: cqw(shape.size * 0.75),
-            fontSize: cqw(shape.size),
-            lineHeight: 1.3,
-          }}>
-          {shape.items.map(item => (
-            <div
-              key={item}
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: cqw(shape.size * 0.55),
-              }}>
-              <span
-                aria-hidden
-                style={{
-                  width: cqw(shape.size * 0.34),
-                  height: cqw(shape.size * 0.34),
-                  marginTop: cqw(shape.size * 0.42),
-                  borderRadius: '50%',
-                  backgroundColor: SLIDE_ACCENT,
-                  flexShrink: 0,
-                }}
-              />
-              <span>{item}</span>
-            </div>
-          ))}
-        </div>
-      );
-    case 'image':
-      return (
-        <div
-          style={{
-            ...frameStyle(shape),
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: cqw(10),
-            backgroundColor: SLIDE_PLACEHOLDER_BG,
-            border: `${cqw(2)} dashed ${SLIDE_PLACEHOLDER_BORDER}`,
-            borderRadius: cqw(10),
-          }}>
-          <span
-            style={{
-              fontSize: cqw(14),
-              letterSpacing: '0.18em',
-              color: SLIDE_FAINT,
-            }}>
-            IMAGE PLACEHOLDER
-          </span>
-          <span
-            style={{
-              fontSize: cqw(20),
-              fontFamily: 'var(--font-family-code, monospace)',
-              color: SLIDE_MUTED,
-            }}>
-            {shape.label}
-          </span>
-        </div>
-      );
-    case 'stat':
-      return (
-        <div
-          style={{
-            ...frameStyle(shape),
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            gap: cqw(6),
-            paddingInline: cqw(24),
-            backgroundColor: SLIDE_ACCENT_SOFT,
-            borderRadius: cqw(12),
-          }}>
-          <span
-            style={{
-              fontSize: cqw(36),
-              fontWeight: 700,
-              color: SLIDE_ACCENT,
-              fontVariantNumeric: 'tabular-nums',
-              lineHeight: 1.1,
-            }}>
-            {shape.value}
-          </span>
-          <span style={{fontSize: cqw(16), color: SLIDE_MUTED}}>
-            {shape.caption}
-          </span>
-        </div>
-      );
-    case 'bar':
-      return (
-        <div
-          aria-hidden
-          style={{
-            ...frameStyle(shape),
-            backgroundColor: SLIDE_ACCENT,
-            borderRadius: cqw(4),
-          }}
-        />
-      );
-  }
-}
-
-/**
- * The slide surface. One render path for both the stage and the rail:
- * positions are percentages of the canvas and font sizes are cqw, so the
- * identical fixture paints at 96px and 800px.
- */
-function SlideCanvas({slide}: {slide: Slide}) {
+function Say({note, isFaded = false}: {note: Note; isFaded?: boolean}) {
   return (
-    <div style={styles.canvas}>
-      {slide.shapes.map((shape, index) => (
-        <ShapeView key={`${slide.id}-shape-${index}`} shape={shape} />
-      ))}
-    </div>
-  );
-}
-
-// ============= COMMENT MARKER =============
-
-function CommentMarker({
-  thread,
-  number,
-  isResolved,
-  isActive,
-  hasTouchTarget,
-  onSelect,
-}: {
-  thread: Thread;
-  number: number;
-  isResolved: boolean;
-  isActive: boolean;
-  hasTouchTarget: boolean;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <Tooltip
-      content={`${thread.root.author}${isResolved ? ' · resolved' : ''} — ${
-        thread.root.body.length > 48
-          ? `${thread.root.body.slice(0, 48)}…`
-          : thread.root.body
-      }`}>
-      <button
-        type="button"
-        aria-label={`Comment ${number} by ${thread.root.author}${
-          isResolved ? ' (resolved)' : ''
-        }`}
-        onClick={() => onSelect(thread.id)}
-        style={{
-          ...styles.marker,
-          ...(hasTouchTarget ? styles.markerTouch : null),
-          left: pctX(thread.x),
-          top: pctY(thread.y),
-        }}>
-        <span
-          style={{
-            ...styles.markerDot,
-            backgroundColor: isResolved
-              ? 'var(--color-accent-muted)'
-              : 'var(--color-accent)',
-            color: isResolved
-              ? 'var(--color-accent)'
-              : 'var(--color-on-accent)',
-            outline: isActive ? '2px solid var(--color-accent)' : 'none',
-            outlineOffset: 2,
-          }}>
-          {isResolved ? (
-            <Icon icon={CheckIcon} size="xsm" color="inherit" />
-          ) : (
-            number
-          )}
+    <span {...stylex.props(s.say)}>
+      <Face id={note.by} />
+      <span>
+        <span {...stylex.props(s.sayTop)}>
+          <span {...stylex.props(s.sayName)}>{PEOPLE[note.by].name}</span>
+          <span {...stylex.props(s.sayAt)}>{note.at}</span>
         </span>
-      </button>
-    </Tooltip>
+        <span {...stylex.props(s.sayText, isFaded && s.faded)}>
+          <Said text={note.text} />
+        </span>
+      </span>
+    </span>
   );
 }
 
-// ============= THUMBNAIL TILE =============
-
-function ThumbnailTile({
-  slide,
-  index,
-  openCount,
-  isActive,
-  onSelect,
-  isStrip,
-}: {
-  slide: Slide;
-  index: number;
-  openCount: number;
-  isActive: boolean;
-  onSelect: (index: number) => void;
-  isStrip: boolean;
-}) {
-  return (
-    <Tooltip
-      content={`Slide ${index + 1} · ${slide.title}${
-        openCount > 0
-          ? ` · ${openCount} open ${openCount === 1 ? 'comment' : 'comments'}`
-          : ''
-      }`}>
-      <VStack gap={1} style={isStrip ? styles.stripTile : undefined}>
-        <div style={styles.tileAnchor}>
-          <SelectableCard
-            label={`Go to slide ${index + 1}: ${slide.title}`}
-            isSelected={isActive}
-            onChange={() => onSelect(index)}
-            padding={0.5}>
-            <AspectRatio ratio={4 / 3}>
-              <SlideCanvas slide={slide} />
-            </AspectRatio>
-          </SelectableCard>
-          {/* Open-comment count pinned top-right; hidden at zero. */}
-          {openCount > 0 && (
-            <span style={styles.tileBadge}>
-              <Badge label={String(openCount)} variant="info" />
-            </span>
-          )}
-        </div>
-        <HStack hAlign="center">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {index + 1}
-          </Text>
-        </HStack>
-      </VStack>
-    </Tooltip>
-  );
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
-// ============= THREAD CARD =============
-
-function ThreadCard({
-  thread,
-  number,
-  replies,
-  isResolved,
-  isActive,
-  draft,
-  onActivate,
-  onToggleResolved,
-  onDraftChange,
-  onSend,
-  cardRef,
-}: {
-  thread: Thread;
-  number: number;
-  replies: Comment[];
-  isResolved: boolean;
-  isActive: boolean;
-  draft: string;
-  onActivate: (id: string) => void;
-  onToggleResolved: (id: string) => void;
-  onDraftChange: (id: string, value: string) => void;
-  onSend: (id: string) => void;
-  cardRef: (node: HTMLDivElement | null) => void;
-}) {
-  // Resolved threads collapse to one summary line with a Reopen Button.
-  if (isResolved) {
-    return (
-      <div ref={cardRef}>
-        <Card
-          padding={3}
-          style={{
-            cursor: 'pointer',
-            boxShadow: isActive
-              ? '0 0 0 2px var(--color-accent)'
-              : undefined,
-          }}
-          onClick={() => onActivate(thread.id)}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={CheckIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" maxLines={1}>
-                #{number} · {thread.root.author} — {thread.root.body}
-              </Text>
-            </StackItem>
-            <Button
-              label="Reopen"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-              onClick={() => onToggleResolved(thread.id)}
-            />
-          </HStack>
-        </Card>
-      </div>
-    );
-  }
-
-  const canSend = draft.trim().length > 0;
-
-  return (
-    <div ref={cardRef}>
-      <Card
-        padding={3}
-        style={{
-          cursor: 'pointer',
-          boxShadow: isActive ? '0 0 0 2px var(--color-accent)' : undefined,
-        }}
-        onClick={() => onActivate(thread.id)}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Avatar name={thread.root.author} size="sm" />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Text type="body" weight="bold">
-                  {thread.root.author}
-                </Text>
-                <Timestamp value={thread.root.ts} format="date_time" />
-              </HStack>
-            </StackItem>
-            <Badge label={`#${number}`} variant="info" />
-          </HStack>
-
-          <Text type="body" style={styles.threadBody}>
-            {renderBody(thread.root.body)}
-          </Text>
-
-          {replies.length > 0 && (
-            <VStack gap={2} style={styles.replyIndent}>
-              {replies.map(reply => (
-                <VStack key={reply.id} gap={1}>
-                  <HStack gap={2} vAlign="center">
-                    <Avatar name={reply.author} size="sm" />
-                    <Text type="supporting" weight="bold">
-                      {reply.author}
-                    </Text>
-                    <Timestamp value={reply.ts} format="date_time" />
-                  </HStack>
-                  <Text type="supporting" style={styles.threadBody}>
-                    {renderBody(reply.body)}
-                  </Text>
-                </VStack>
-              ))}
-            </VStack>
-          )}
-
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {replies.length}{' '}
-                {replies.length === 1 ? 'reply' : 'replies'}
-              </Text>
-            </StackItem>
-            <Button
-              label="Resolve"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-              onClick={() => onToggleResolved(thread.id)}
-            />
-          </HStack>
-
-          {/* Reply composer only on the active thread. */}
-          {isActive && (
-            <>
-              <Divider />
-              <VStack gap={2}>
-                <TextArea
-                  label={`Reply to ${thread.root.author}`}
-                  isLabelHidden
-                  placeholder="Reply — use @ to mention"
-                  rows={2}
-                  value={draft}
-                  onChange={value => onDraftChange(thread.id, value)}
-                />
-                <HStack gap={2} vAlign="center">
-                  <StackItem size="fill">
-                    <Text type="supporting" color="secondary">
-                      Replying as {CURRENT_REVIEWER}
-                    </Text>
-                  </StackItem>
-                  <Button
-                    label="Send"
-                    variant="primary"
-                    size="sm"
-                    icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-                    isDisabled={!canSend}
-                    onClick={() => onSend(thread.id)}
-                  />
-                </HStack>
-              </VStack>
-            </>
-          )}
-        </VStack>
-      </Card>
-    </div>
-  );
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('input, textarea, [role="radio"], dialog') !== null;
 }
 
 // ============= PAGE =============
 
-export default function DeckReviewCommentsTemplate() {
-  const [activeSlideIndex, setActiveSlideIndex] = useState(INITIAL_SLIDE_INDEX);
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(
-    INITIAL_THREAD_ID,
-  );
-  const [resolvedIds, setResolvedIds] = useState<Set<string>>(
-    () => new Set(INITIALLY_RESOLVED),
-  );
-  const [filter, setFilter] = useState<CommentFilter>('all');
-  // Per-thread reply drafts and appended replies, keyed by thread id.
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [repliesById, setRepliesById] = useState<Record<string, Comment[]>>(
-    () => Object.fromEntries(THREADS.map(t => [t.id, t.replies])),
-  );
+export default function DeckReviewComments() {
+  const [threads, setThreads] = useState(THREADS);
+  const [slide, setSlide] = useState(2);
+  const [active, setActive] = useState<string | null>('t2');
+  const [filter, setFilter] = useState<Filter>('open');
+  const [approved, setApproved] = useState<PersonId[]>(['jordan']);
+  const [isAdding, setIsAdding] = useState(false);
+  const [hasPins, setHasPins] = useState(true);
+  const [draft, setDraft] = useState<{x: number; y: number; text: string} | null>(null);
+  const [reply, setReply] = useState('');
+  const isWide = useMediaQuery('(min-width: 1080px)');
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const threadRefs = useRef<Record<string, HTMLDivElement | null>>({});
-
-  // Responsive contract: <=1024px the rail becomes a strip; <=768px the
-  // thread panel stacks below the stage.
-  const isRailStrip = useMediaQuery('(max-width: 1024px)');
-  const isPanelStacked = useMediaQuery('(max-width: 768px)');
-
-  // ---- derived state ----
-  const activeSlide = SLIDES[activeSlideIndex];
-  // Threads for the active slide, numbered in fixture order per slide.
-  const slideThreads = THREADS.filter(t => t.slideIndex === activeSlideIndex);
-  const visibleThreads = slideThreads.filter(t =>
-    filter === 'all'
-      ? true
-      : filter === 'open'
-        ? !resolvedIds.has(t.id)
-        : resolvedIds.has(t.id),
-  );
-
-  const openCountForSlide = (index: number) =>
-    THREADS.filter(t => t.slideIndex === index && !resolvedIds.has(t.id))
-      .length;
-
-  const totalOpen = THREADS.filter(t => !resolvedIds.has(t.id)).length;
-  const totalResolved = THREADS.length - totalOpen;
-
-  // ---- interactions ----
-  /** Marker click: highlight the thread and scroll its card into view. */
-  const selectFromMarker = (id: string) => {
-    setActiveThreadId(id);
-    threadRefs.current[id]?.scrollIntoView({
-      block: 'nearest',
-      behavior: 'smooth',
-    });
+  const openCount = threads.filter(thread => !thread.isResolved).length;
+  const counts: Record<Filter, number> = {
+    open: openCount,
+    resolved: threads.length - openCount,
+    all: threads.length,
   };
+  const shown = threads.filter(
+    thread =>
+      filter === 'all' || thread.id === active || (filter === 'open' ? !thread.isResolved : thread.isResolved),
+  );
+  const here = threads.filter(thread => thread.slide === slide);
+  const activeHere = here.find(thread => thread.id === active);
+  const hasApproved = approved.includes('you');
 
-  const toggleResolved = (id: string) => {
-    setResolvedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-    setActiveThreadId(id);
-  };
+  function goTo(next: number) {
+    if (next < 0 || next >= SLIDES.length) return;
+    setSlide(next);
+    setDraft(null);
+    setActive(null);
+    setReply('');
+  }
 
-  const setDraft = (id: string, value: string) => {
-    setDrafts(prev => ({...prev, [id]: value}));
-  };
+  function choose(thread: Thread) {
+    setReply('');
+    setDraft(null);
+    setSlide(thread.slide);
+    setActive(current => (current === thread.id && thread.slide === slide ? null : thread.id));
+  }
 
-  /** Send appends a reply with the fixed literal timestamp, clears the draft. */
-  const sendReply = (id: string) => {
-    const body = (drafts[id] ?? '').trim();
-    if (body.length === 0) {
+  function toggleResolved(thread: Thread) {
+    setThreads(all =>
+      all.map(item => (item.id === thread.id ? {...item, isResolved: !item.isResolved} : item)),
+    );
+    // Resolving is the end of a thread, so move on to the next open one here.
+    if (!thread.isResolved) {
+      const next = here.find(item => item.id !== thread.id && !item.isResolved);
+      setActive(next?.id ?? null);
+    }
+  }
+
+  function send(id: string) {
+    const text = reply.trim();
+    if (!text) return;
+    setThreads(all =>
+      all.map(item =>
+        item.id === id
+          ? {...item, isResolved: false, notes: [...item.notes, {by: 'you', at: 'Just now', text}]}
+          : item,
+      ),
+    );
+    setReply('');
+  }
+
+  function drawAt(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!isAdding) {
+      setActive(null);
       return;
     }
-    setRepliesById(prev => ({
-      ...prev,
-      [id]: [
-        ...prev[id],
-        {
-          id: `${id}-reply-${prev[id].length + 1}`,
-          author: CURRENT_REVIEWER,
-          ts: REPLY_TIMESTAMP,
-          body,
-        },
-      ],
-    }));
-    setDrafts(prev => ({...prev, [id]: ''}));
-  };
+    const rect = event.currentTarget.getBoundingClientRect();
+    setActive(null);
+    setIsAdding(false);
+    setDraft({
+      x: Math.round(((event.clientX - rect.left) / rect.width) * 960),
+      y: Math.round(((event.clientY - rect.top) / rect.height) * 540),
+      text: '',
+    });
+  }
 
-  const goToSlide = (index: number) => {
-    setActiveSlideIndex(index);
-    // Land on the first thread of the new slide so the panel and markers
-    // stay in sync with the stage.
-    const first = THREADS.find(t => t.slideIndex === index);
-    setActiveThreadId(first?.id ?? null);
-  };
+  function post() {
+    const text = draft?.text.trim();
+    if (!draft || !text) return;
+    const id = `t${threads.length + 1}`;
+    const thread: Thread = {
+      id,
+      slide,
+      x: draft.x,
+      y: draft.y,
+      isResolved: false,
+      notes: [{by: 'you', at: 'Just now', text}],
+    };
+    setThreads(all => [...all, thread].sort((a, b) => a.slide - b.slide));
+    setDraft(null);
+    setActive(id);
+    if (filter === 'resolved') setFilter('open');
+  }
 
-  // ---- rail ----
-  const tiles = SLIDES.map((slide, index) => (
-    <ThumbnailTile
-      key={slide.id}
-      slide={slide}
-      index={index}
-      openCount={openCountForSlide(index)}
-      isActive={index === activeSlideIndex}
-      onSelect={goToSlide}
-      isStrip={isRailStrip}
-    />
-  ));
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsAdding(false);
+        setDraft(null);
+        return;
+      }
+      if (isTyping(event.target) || event.metaKey || event.ctrlKey) return;
+      if (event.key === 'c') {
+        setHasPins(true);
+        setIsAdding(value => !value);
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        goTo(slide + 1);
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        goTo(slide - 1);
+      } else {
+        return;
+      }
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
-  // ---- stage ----
-  const stage = (
-    <div style={styles.stageBackdrop}>
-      <div style={styles.stageColumn}>
-        <VStack gap={2}>
-          <Card padding={0} style={styles.stageCard}>
-            <AspectRatio ratio={4 / 3}>
-              <div style={styles.markerHost}>
-                <SlideCanvas slide={activeSlide} />
-                {slideThreads.map((thread, index) => (
-                  <CommentMarker
+  useEffect(() => {
+    if (!active || !isWide) return;
+    listRef.current
+      ?.querySelector(`[data-thread="${active}"]`)
+      ?.scrollIntoView({block: 'nearest'});
+  }, [active, isWide]);
+
+  const strip = (
+    <ul aria-label="Slides" {...stylex.props(s.strip)}>
+      {SLIDES.map((item, index) => {
+        const all = threads.filter(thread => thread.slide === index);
+        const open = all.filter(thread => !thread.isResolved).length;
+        const isOn = index === slide;
+        return (
+          <li key={item.title} {...stylex.props(s.stripItem)}>
+            <button
+              type="button"
+              aria-current={isOn ? 'true' : undefined}
+              aria-label={`Slide ${index + 1}, ${item.title}, ${open} open`}
+              {...stylex.props(s.thumb, isOn && s.thumbOn)}
+              onClick={() => goTo(index)}>
+              <Slide index={index} />
+            </button>
+            <div {...stylex.props(s.thumbFoot, isOn && s.thumbFootOn)}>
+              {index + 1}
+              {open > 0 && <span {...stylex.props(s.bubble)}>{open}</span>}
+              {open === 0 && all.length > 0 && (
+                <span {...stylex.props(s.bubble, s.bubbleDone)}>
+                  <Icon icon={CheckIcon} size="xsm" color="inherit" label="All resolved" />
+                </span>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const threadsPanel = (
+    <section aria-label="Comments" {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideTop)}>
+        <h2 {...stylex.props(s.h2)}>Comments</h2>
+        <SegmentedControl
+          label="Show comments"
+          layout="fill"
+          value={filter}
+          onChange={value => {
+            setFilter(value as Filter);
+            setActive(null);
+          }}>
+          <SegmentedControlItem value="open" label={`Open ${counts.open}`} />
+          <SegmentedControlItem value="resolved" label={`Resolved ${counts.resolved}`} />
+          <SegmentedControlItem value="all" label={`All ${counts.all}`} />
+        </SegmentedControl>
+      </div>
+      <div ref={listRef} {...stylex.props(s.list)}>
+        {shown.length === 0 && (
+          <div {...stylex.props(s.tail)}>
+            <EmptyState
+              isCompact
+              title={filter === 'open' ? 'Every comment is resolved' : 'Nothing resolved yet'}
+              description={
+                filter === 'open' ? 'The deck is ready for you to approve.' : 'Threads you resolve move here.'
+              }
+            />
+          </div>
+        )}
+        {SLIDES.map((item, index) => {
+          const group = shown.filter(thread => thread.slide === index);
+          if (group.length === 0) return null;
+          return (
+            <div key={item.title} {...stylex.props(s.group)}>
+              <h3 {...stylex.props(s.groupName)}>
+                {index + 1}. {item.title}
+              </h3>
+              {group.map(thread => {
+                const isOn = thread.id === active;
+                const [first, ...rest] = thread.notes;
+                return (
+                  <article
                     key={thread.id}
-                    thread={thread}
-                    number={index + 1}
-                    isResolved={resolvedIds.has(thread.id)}
-                    isActive={thread.id === activeThreadId}
-                    hasTouchTarget={isPanelStacked}
-                    onSelect={selectFromMarker}
+                    data-thread={thread.id}
+                    {...stylex.props(s.thread, isOn && s.threadOn)}>
+                    <button
+                      type="button"
+                      aria-expanded={isOn}
+                      {...stylex.props(s.open)}
+                      onClick={() => choose(thread)}>
+                      <Say note={first} isFaded={thread.isResolved && !isOn} />
+                      {!isOn && (rest.length > 0 || thread.isResolved) && (
+                        <span {...stylex.props(s.say)}>
+                          <span />
+                          <span {...stylex.props(s.more)}>
+                            {[
+                              thread.isResolved ? 'Resolved' : '',
+                              rest.length > 0 ? plural(rest.length, 'reply', 'replies') : '',
+                            ]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        </span>
+                      )}
+                    </button>
+                    {isOn && (
+                      <>
+                        {rest.map((note, i) => (
+                          <div key={i} {...stylex.props(s.sayBelow)}>
+                            <Say note={note} />
+                          </div>
+                        ))}
+                        <div {...stylex.props(s.reply)}>
+                          <TextArea
+                            label={`Reply to ${PEOPLE[first.by].first}`}
+                            isLabelHidden
+                            placeholder={`Reply to ${PEOPLE[first.by].first}`}
+                            rows={2}
+                            value={reply}
+                            onChange={setReply}
+                          />
+                          <div {...stylex.props(s.replyActs)}>
+                            <Button
+                              label={thread.isResolved ? 'Reopen' : 'Resolve'}
+                              icon={
+                                <Icon icon={thread.isResolved ? RotateCcwIcon : CheckIcon} size="sm" color="inherit" />
+                              }
+                              onClick={() => toggleResolved(thread)}
+                            />
+                            <Button
+                              label="Reply"
+                              variant="primary"
+                              isDisabled={reply.trim() === ''}
+                              onClick={() => send(thread.id)}
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
+  const stage = (
+    <div {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.tools)}>
+        <IconButton
+          label="Previous slide"
+          variant="ghost"
+          icon={<Icon icon={ChevronLeftIcon} size="sm" />}
+          isDisabled={slide === 0}
+          onClick={() => goTo(slide - 1)}
+        />
+        <span aria-live="polite" {...stylex.props(s.count)}>
+          Slide {slide + 1} of {SLIDES.length}
+        </span>
+        <IconButton
+          label="Next slide"
+          variant="ghost"
+          icon={<Icon icon={ChevronRightIcon} size="sm" />}
+          isDisabled={slide === SLIDES.length - 1}
+          onClick={() => goTo(slide + 1)}
+        />
+        <span {...stylex.props(s.toolsEnd)}>
+          <IconButton
+            label={hasPins ? 'Hide pins' : 'Show pins'}
+            tooltip={hasPins ? 'Hide pins' : 'Show pins'}
+            variant="ghost"
+            icon={<Icon icon={hasPins ? EyeIcon : EyeOffIcon} size="sm" />}
+            onClick={() => {
+              setHasPins(!hasPins);
+              setIsAdding(false);
+            }}
+          />
+          <ToggleButton
+            label="Add comment"
+            isPressed={isAdding}
+            icon={<Icon icon={MessageCirclePlusIcon} size="sm" color="inherit" />}
+            onPressedChange={value => {
+              setIsAdding(value);
+              setDraft(null);
+              setHasPins(true);
+            }}>
+            {isAdding ? 'Click the slide' : 'Add comment'}
+          </ToggleButton>
+          {isWide && <Kbd keys="c" />}
+        </span>
+      </div>
+      <div {...stylex.props(s.center)}>
+        <div {...stylex.props(s.paperWrap)}>
+          <div {...stylex.props(s.paper, isAdding && s.paperAdding)} onClick={drawAt}>
+            <Slide index={slide} />
+          </div>
+          {hasPins && activeHere?.about && (
+            <span
+              aria-hidden="true"
+              {...stylex.props(
+                s.about,
+                s.at(activeHere.about.x, activeHere.about.y),
+                s.box(activeHere.about.w, activeHere.about.h),
+              )}
+            />
+          )}
+          {hasPins &&
+            here.map(thread => {
+              const person = PEOPLE[thread.notes[0].by];
+              const isOn = thread.id === active;
+              return (
+                <span
+                  key={thread.id}
+                  {...stylex.props(s.pinSpot, s.at(thread.x, thread.y), isOn && s.pinSpotOn)}>
+                  <button
+                    type="button"
+                    aria-pressed={isOn}
+                    aria-label={`${thread.isResolved ? 'Resolved comment' : 'Comment'} from ${person.name}: ${thread.notes[0].text}`}
+                    title={`${person.name}: ${thread.notes[0].text}`}
+                    {...stylex.props(
+                      s.pin,
+                      s.paint(person.color),
+                      thread.isResolved && s.pinDone,
+                      isOn && s.pinOn,
+                    )}
+                    onClick={() => choose(thread)}>
+                    {thread.isResolved ? (
+                      <Icon icon={CheckIcon} size="sm" color="inherit" />
+                    ) : person.initials === 'You' ? (
+                      'Y'
+                    ) : (
+                      person.initials
+                    )}
+                  </button>
+                </span>
+              );
+            })}
+          {draft && (
+            <span {...stylex.props(s.pinSpot, s.pinSpotOn, s.at(draft.x, draft.y))}>
+              <span {...stylex.props(s.pin, s.paint(PEOPLE.you.color), s.drop)}>Y</span>
+              <span
+                {...stylex.props(
+                  s.draft,
+                  draft.x > 520 ? s.draftLeft : s.draftRight,
+                  draft.y > 330 && s.draftUp,
+                  s.drop,
+                )}>
+                <TextArea
+                  label="Your comment"
+                  isLabelHidden
+                  hasAutoFocus
+                  placeholder="What should change here?"
+                  rows={3}
+                  value={draft.text}
+                  onChange={text => setDraft({...draft, text})}
+                />
+                <span {...stylex.props(s.acts)}>
+                  <Button label="Cancel" variant="ghost" onClick={() => setDraft(null)} />
+                  <Button
+                    label="Comment"
+                    variant="primary"
+                    isDisabled={draft.text.trim() === ''}
+                    onClick={post}
                   />
-                ))}
-              </div>
-            </AspectRatio>
-          </Card>
-          <HStack gap={1} vAlign="center" hAlign="center">
-            <IconButton
-              label="Previous slide"
-              tooltip="Previous slide"
-              icon={<Icon icon="chevronLeft" size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              isDisabled={activeSlideIndex === 0}
-              onClick={() => goToSlide(activeSlideIndex - 1)}
-            />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              Slide {activeSlideIndex + 1} of {SLIDE_COUNT} ·{' '}
-              {activeSlide.title} · {slideThreads.length}{' '}
-              {slideThreads.length === 1 ? 'thread' : 'threads'} (
-              {openCountForSlide(activeSlideIndex)} open)
-            </Text>
-            <IconButton
-              label="Next slide"
-              tooltip="Next slide"
-              icon={<Icon icon="chevronRight" size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              isDisabled={activeSlideIndex === SLIDE_COUNT - 1}
-              onClick={() => goToSlide(activeSlideIndex + 1)}
-            />
-          </HStack>
-        </VStack>
+                </span>
+              </span>
+            </span>
+          )}
+        </div>
+        <div {...stylex.props(s.note)}>
+          <p {...stylex.props(s.noteLabel)}>Priya’s note</p>
+          <p {...stylex.props(s.noteText)}>{SLIDES[slide].note}</p>
+        </div>
       </div>
     </div>
   );
 
-  // ---- thread panel ----
-  const emptyMessage =
-    filter === 'resolved'
-      ? 'No resolved comments on this slide'
-      : filter === 'open'
-        ? 'No open comments on this slide'
-        : 'No comments on this slide';
-
-  const threadList = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Heading level={2}>Comments</Heading>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {totalOpen} open · {totalResolved} resolved
-        </Text>
-      </HStack>
-      {visibleThreads.length === 0 ? (
-        <EmptyState
-          icon={<Icon icon={MessageSquareTextIcon} size="lg" />}
-          title={emptyMessage}
-          description="Switch the filter or pick another slide to keep reviewing."
-          isCompact
-        />
-      ) : (
-        visibleThreads.map(thread => (
-          <ThreadCard
-            key={thread.id}
-            thread={thread}
-            number={slideThreads.indexOf(thread) + 1}
-            replies={repliesById[thread.id]}
-            isResolved={resolvedIds.has(thread.id)}
-            isActive={thread.id === activeThreadId}
-            draft={drafts[thread.id] ?? ''}
-            onActivate={setActiveThreadId}
-            onToggleResolved={toggleResolved}
-            onDraftChange={setDraft}
-            onSend={sendReply}
-            cardRef={node => {
-              threadRefs.current[thread.id] = node;
-            }}
-          />
-        ))
-      )}
-    </VStack>
-  );
-
-  // ---- header ----
-  const filterControl = (
-    <SegmentedControl
-      label="Filter comments"
-      value={filter}
-      onChange={value => setFilter(value as CommentFilter)}
-      size="sm">
-      <SegmentedControlItem value="all" label="All" />
-      <SegmentedControlItem value="open" label="Open" />
-      <SegmentedControlItem value="resolved" label="Resolved" />
-    </SegmentedControl>
-  );
-
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Icon icon={PresentationIcon} size="md" color="secondary" />
-                <Heading level={1}>{DECK_FILE_NAME}</Heading>
-                {!isPanelStacked && (
-                  <Text type="supporting" color="secondary">
-                    {VERSION_NOTE}
-                  </Text>
-                )}
-                <Badge label="In review" variant="info" />
-              </HStack>
-            </StackItem>
-            {filterControl}
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isRailStrip ? undefined : (
-          <LayoutPanel width={112} padding={0} label="Slide thumbnails">
-            <div style={styles.railScroll}>
-              <VStack gap={3}>{tiles}</VStack>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.deck)}>
+                <h1 {...stylex.props(s.h1)}>Pricing refresh</h1>
+                <p {...stylex.props(s.sub)}>
+                  Version 14, {openCount === 0 ? 'nothing open' : plural(openCount, 'open comment', 'open comments')}
+                </p>
+              </div>
+              <div {...stylex.props(s.reviewers)}>
+                <span {...stylex.props(s.sub)}>
+                  {approved.length} of {REVIEWERS.length} approved
+                </span>
+                <ul aria-label="Reviewers" {...stylex.props(s.faces)}>
+                  {REVIEWERS.map(id => (
+                    <li
+                      key={id}
+                      title={`${PEOPLE[id].name}${approved.includes(id) ? ', approved' : ''}`}
+                      {...stylex.props(s.faceWrap)}>
+                      <Face id={id} size={30} />
+                      {approved.includes(id) && (
+                        <span {...stylex.props(s.tick)}>
+                          <svg viewBox="0 0 9 9" role="img" aria-label="Approved" {...stylex.props(s.svgTick)}>
+                            <path d="M1.5 4.8 L3.6 7 L7.6 2.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                          </svg>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <Button
+                label={hasApproved ? 'Take back approval' : 'Approve'}
+                variant={hasApproved ? 'secondary' : 'primary'}
+                icon={<Icon icon={hasApproved ? XIcon : CheckIcon} size="sm" color="inherit" />}
+                onClick={() =>
+                  setApproved(all => (hasApproved ? all.filter(id => id !== 'you') : [...all, 'you']))
+                }
+              />
             </div>
-          </LayoutPanel>
-        )
-      }
-      end={
-        isPanelStacked ? undefined : (
-          <LayoutPanel width={340} padding={0} label="Comment threads">
-            <div style={styles.panelScroll}>{threadList}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          {/* When the thread panel stacks below the stage the column flows at
-              natural height and LayoutContent scrolls the whole page; the
-              height-locked fill frame would otherwise crush the stage to make
-              room for the thread list. */}
-          <VStack gap={0} style={isPanelStacked ? undefined : styles.fill}>
-            {isRailStrip && (
-              <>
-                <div style={styles.stripScroll}>
-                  <HStack gap={2}>{tiles}</HStack>
-                </div>
-                <Divider />
-              </>
-            )}
-            <StackItem
-              size="fill"
-              style={isPanelStacked ? undefined : styles.fill}>
-              {stage}
-            </StackItem>
-            {isPanelStacked && (
-              <>
-                <Divider />
-                <div style={styles.panelStacked}>{threadList}</div>
-              </>
-            )}
-          </VStack>
-        </LayoutContent>
-      }
-    />
+          </LayoutHeader>
+        }
+        start={
+          isWide ? (
+            <LayoutPanel hasDivider width={188} padding={0} role="navigation" label="Slides">
+              {strip}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Slide">
+            {!isWide && strip}
+            {stage}
+            {!isWide && threadsPanel}
+          </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel
+              hasDivider
+              width={376}
+              padding={0}
+              isScrollable={false}
+              role="complementary"
+              label="Comments">
+              {threadsPanel}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }
