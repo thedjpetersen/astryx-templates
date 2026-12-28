@@ -3,720 +3,682 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (the fictional fintech brand
- *   'Northbeam', one masked recipient d•••a@brightfield.co, a partially
- *   entered code 7-2-4-9 with the caret parked on the fifth box, a fixed
- *   0:24 resend countdown chip, an expired-code fixture 8-3-1-4-0-6, and
- *   the verified code readout 724 913)
- * @output Phone-width OTP verification state sheet for Northbeam email
- *   sign-in, presented as three captioned specimens on one muted stage:
- *   the default screen ('Check your email' header over the masked
- *   address, six code boxes with four digits entered and a steel-blue
- *   focus ring + static caret on the fifth, a resend row gated by a
- *   0:24 countdown chip, an 'Open mail app' secondary button, and a
- *   change-address / support help footer); an error screen with a 'code
- *   expired' Banner above six red boxes frozen mid-shake and an ACTIVE
- *   resend link that swaps in a 'new code sent' info Banner and clears
- *   the boxes; and a compact success card where the box row has morphed
- *   into an accent checkmark disc above a verified-code chip and a
- *   'Signing you in' progress-dots line.
- * @position Page template; emitted by `astryx template otp-verification-screen`
+ * OTP Verification Screen: Northbeam, a fictional bank whose mark is a
+ * lighthouse. The light on the shore points at the digit you are typing.
  *
- * Frame: no app shell. One natural-height stage div (minHeight 100dvh,
- * muted wash + faint steel-blue tint) opens with a centered sheet title
- * + 'state sheet' Badge, then the specimens sit side by side in a
- * wrapping row at their natural phone width (390px frames), each under
- * a mono state-id Token caption — the specimen idiom from
- * composer-state-gallery. This is a SMALL experience: no app chrome, no
- * page-width regions; the phone frames are the entire product surface.
- * The stage grows with its content (no fixed-height wrapper), so nothing
- * scrolls internally or clips.
+ * Frame: one centered column over a full-page sea. Six 64px boxes sit on top of
+ * a single real input, so paste, autofill, and the arrow keys all work. The boat
+ * comes one length closer to shore with every digit.
+ *
+ * States, all reachable by typing: entering, checking (the light sweeps), wrong
+ * (three tries), locked (ask for a new code), and in (the light fills the sky).
+ * Resend waits out a 24-second countdown and makes the old code useless. Change
+ * the address in place without losing the page.
  *
  * Responsive contract:
- * - Stage row wraps: three frames across >=1280px, two, then a single
- *   centered column at phone widths; frames keep width 390 until the
- *   viewport is narrower, where they shrink to 100% (maxWidth 390).
- * - The six code boxes are fixed 46px squares with a 10px gap + a group
- *   separator — 6 boxes always fit a 375px screen minus frame padding;
- *   the row never wraps.
- * - Resend row and help footer wrap (flexWrap) instead of clipping.
- * - Nothing is hover-only: the active resend link, 'Open mail app', and
- *   footer links are plain click targets >=40px tall on touch.
+ * - >560px: 64px boxes; 330px of shore.
+ * - <=560px: 48px boxes; 250px of shore. Nothing is removed.
  *
- * Container policy (state-gallery archetype): each phone frame is one
- * custom bordered div (device bezel + status bar) so the screen surface
- * reads as a product screen, not a dashboard Card; captions live outside
- * the frames. No Cards anywhere — the frames are the only containers.
- *
- * Color policy: ONE brand accent — Northbeam steel blue
- * light-dark(#31648C, #7CB3E0) — used for the brand mark, the focused
- * box ring + caret, the active resend link, the verified checkmark disc,
- * and the stage tint. Error paint rides the semantic error tokens.
- * Everything else is token-pure; no scheme-locked surfaces.
- *
- * Fixture policy: fixed strings only — no Date.now, no Math.random, no
- * timers. The countdown chip is a frozen 0:24 readout; the only state
- * transition is the error specimen's resend click, which swaps
- * pre-written banner copy and clears the boxes.
+ * Fixture policy: codes and the countdown are fixed; no real clock or network.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties} from 'react';
 
-import {HStack, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Link} from '@astryxdesign/core/Link';
-import {Token} from '@astryxdesign/core/Token';
-import {
-  CheckIcon,
-  LifeBuoyIcon,
-  MailIcon,
-  MailOpenIcon,
-  NavigationIcon,
-  TimerIcon,
-} from 'lucide-react';
-
-// ============= BRAND =============
-// Northbeam steel blue — the ONE brand accent (§5.1): 600-700 weight on
-// the light side, 300-400 weight on the dark side. Verified AA where it
-// touches text (link + digits on surface backgrounds in both schemes).
-const BRAND_ACCENT = 'light-dark(#31648C, #7CB3E0)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(49,100,140,0.12), rgba(124,179,224,0.16))';
-// Focus-ring halo: a touch stronger than SOFT so the ring reads on the
-// muted stage in both schemes.
-const BRAND_RING = 'light-dark(rgba(49,100,140,0.28), rgba(124,179,224,0.32))';
+import {TextInput} from '@astryxdesign/core/TextInput';
 
 // ============= FIXTURES =============
-// Deterministic: fixed strings, no clocks, no randomness.
-const MASKED_EMAIL = 'd•••a@brightfield.co';
-const RESEND_COUNTDOWN = '0:24';
-// Default specimen: four digits entered, caret parked on box 5.
-const ENTERED_DIGITS = ['7', '2', '4', '9', '', ''];
-const FOCUS_INDEX = 4;
-// Error specimen: the full expired code, every box rejected.
-const EXPIRED_DIGITS = ['8', '3', '1', '4', '0', '6'];
-// Success specimen: the code that verified (724 913 — same 7-2-4-9 head
-// the default specimen shows mid-entry, so the sheet reads as one story).
-const VERIFIED_CODE = '724 913';
 
-type BoxTone = 'idle' | 'filled' | 'focused' | 'error';
+const CODES = ['724913', '308651', '591204'];
+const SIZE = 6;
+const TRIES = 3;
+const WAIT = 24;
+const ADDRESS = 'dana@brightfield.co';
+
+type Phase = 'typing' | 'checking' | 'wrong' | 'locked' | 'in';
+
+const isAddress = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
+const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // The stage: natural-height (minHeight 100dvh, grows with content so
-  // nothing clips), muted wash + a faint steel-blue tint so the phone
-  // frames float; specimens wrap into a centered row below the header.
-  stage: {
-    minHeight: '100dvh',
-    width: '100%',
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 560px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#23557F, #93C6EE)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06243B)',
+  '--color-text-accent': 'light-dark(#1D4D75, #A5D1F3)',
+  '--color-background-body': 'light-dark(#E6F0F6, #0B1826)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #16283B)',
+  '--color-text-primary': 'light-dark(#10273A, #EDF5FB)',
+  '--color-text-secondary': 'light-dark(#43596B, #A9BDCE)',
+  '--color-neutral': 'light-dark(rgba(35, 85, 127, 0.1), rgba(147, 198, 238, 0.14))',
+  '--nb-sky-1': 'light-dark(#DCEAF3, #081320)',
+  '--nb-sky-2': 'light-dark(#F7EADB, #17304A)',
+  '--nb-sky-in': 'light-dark(#FFE9B8, #4A4632)',
+  '--nb-box': 'light-dark(#FFFFFF, #14273A)',
+  '--nb-edge': 'light-dark(#B8CBD9, #35506A)',
+  '--nb-bad': 'light-dark(#B3303A, #FF9AA0)',
+  '--nb-bad-box': 'light-dark(#FFF1F0, #3A1F2A)',
+  '--nb-beam': 'light-dark(#FFCB57, rgba(255, 227, 160, 0.62))',
+  '--nb-lamp': 'light-dark(#FFC23D, #FFF0C4)',
+  '--nb-far': 'light-dark(#B9CFDC, #14283C)',
+  '--nb-sea-1': 'light-dark(#7FAAC3, #12304A)',
+  '--nb-sea-2': 'light-dark(#578CAB, #0E263C)',
+  '--nb-sea-3': 'light-dark(#38708F, #0A1D2F)',
+  '--nb-rock-1': 'light-dark(#3C5262, #263C50)',
+  '--nb-rock-2': 'light-dark(#2B3D4B, #1A2C3D)',
+  '--nb-tower': 'light-dark(#FFFDF8, #D8E4EE)',
+  '--nb-band': 'light-dark(#C8443F, #C2504C)',
+  '--nb-cap': 'light-dark(#2B3D4B, #0A1826)',
+  '--nb-sail': 'light-dark(#FFFFFF, #C9D8E4)',
+  '--nb-hull': 'light-dark(#C8443F, #C2504C)',
+} as CSSProperties;
+
+const shake = stylex.keyframes({
+  '0%, 100%': {transform: 'translateX(0)'},
+  '20%': {transform: 'translateX(-9px)'},
+  '45%': {transform: 'translateX(8px)'},
+  '70%': {transform: 'translateX(-4px)'},
+});
+const blink = stylex.keyframes({'0%, 55%': {opacity: 1}, '60%, 100%': {opacity: 0}});
+const sweep = stylex.keyframes({
+  '0%, 100%': {rotate: '-34deg'},
+  '50%': {rotate: '34deg'},
+});
+const rise = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(12px)'},
+  to: {opacity: 1, transform: 'translateY(0)'},
+});
+
+const s = stylex.create({
+  page: {
+    position: 'relative',
+    isolation: 'isolate',
+    overflow: 'hidden',
     boxSizing: 'border-box',
-    paddingBlock: 'var(--spacing-6)',
-    paddingInline: 'var(--spacing-4)',
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: '100dvh',
+    paddingBlockEnd: {default: 330, [PHONE]: 250},
+    backgroundColor: 'var(--color-background-body)',
+    backgroundImage: 'linear-gradient(180deg, var(--nb-sky-1), var(--nb-sky-2) 78%)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  flood: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: -3,
+    backgroundImage: 'radial-gradient(120% 90% at 50% 78%, var(--nb-sky-in), transparent)',
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '700ms', [REDUCED]: '0ms'},
+  },
+  floodOn: {opacity: 1},
+
+  brand: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    height: 72,
+    paddingInline: {default: 28, [PHONE]: 16},
+    fontSize: 19,
+    lineHeight: '26px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+  },
+  column: {
+    flexGrow: 1,
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 'var(--spacing-6)',
-    background:
-      `radial-gradient(120% 90% at 50% 0%, ${BRAND_ACCENT_SOFT} 0%, transparent 55%),` +
-      ' var(--color-background-muted)',
-  },
-  stageHeader: {textAlign: 'center', maxWidth: 640},
-  specimenRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-6)',
-    maxWidth: 1360,
-    marginInline: 'auto',
-  },
-  specimen: {width: '100%', maxWidth: 390},
-  // Phone frame: bezel + screen. The frame IS the container (no Cards).
-  phoneFrame: {
+    justifyContent: {default: 'center', [PHONE]: 'flex-start'},
+    boxSizing: 'border-box',
     width: '100%',
-    borderRadius: 28,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: 'var(--shadow-high)',
-    overflow: 'hidden',
+    paddingInline: 16,
+    paddingBlockStart: {default: 0, [PHONE]: 20},
+    textAlign: 'center',
   },
-  statusBar: {
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-2)',
+  title: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 44, [PHONE]: 32},
+    lineHeight: {default: '52px', [PHONE]: '38px'},
+    fontWeight: 700,
+    letterSpacing: '-0.035em',
+    textWrap: 'balance',
+    outline: 'none',
   },
-  statusDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-text-secondary)',
+  line: {
+    margin: 0,
+    marginBlockStart: 10,
+    maxWidth: 440,
+    fontSize: 17,
+    lineHeight: '26px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'balance',
   },
-  statusBattery: {
-    width: 18,
-    height: 9,
-    borderRadius: 3,
-    border: '1px solid var(--color-text-secondary)',
-    padding: 1,
-  },
-  statusBatteryFill: {
-    width: '72%',
-    height: '100%',
-    borderRadius: 1,
-    backgroundColor: 'var(--color-text-secondary)',
-  },
-  screenBody: {
-    paddingInline: 'var(--spacing-5)',
-    paddingBlock: 'var(--spacing-5)',
-  },
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-  },
-  brandName: {fontWeight: 650, letterSpacing: '-0.01em'},
-  // Hero glyph above the heading: soft accent disc + mail icon.
-  heroDisc: {
-    width: 56,
-    height: 56,
-    borderRadius: 999,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-  },
-  maskedEmail: {fontWeight: 600},
-  // ---- OTP boxes ----
-  // 46px squares, 10px gap, wider gap after box 3 (3+3 grouping).
-  // 6*46 + 5*10 + 8 extra = 334px — fits a 375px screen minus padding.
-  boxRow: {
-    display: 'flex',
-    gap: 10,
-    justifyContent: 'center',
-    flexWrap: 'nowrap',
-  },
-  groupGap: {marginInlineStart: 8},
-  box: {
-    width: 46,
-    height: 54,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 20,
+  strong: {fontWeight: 600, color: 'var(--color-text-primary)', whiteSpace: 'nowrap'},
+  link: {
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
     fontWeight: 600,
-    color: 'var(--color-text)',
+    cursor: 'pointer',
+    textDecorationLine: {default: 'none', [HOVER]: {default: 'none', ':hover': 'underline'}},
+    textUnderlineOffset: 3,
+    outlineOffset: 2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  change: {
+    display: 'flex',
+    gap: 8,
+    width: '100%',
+    maxWidth: 440,
+    marginBlockStart: 16,
+    textAlign: 'start',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+
+  // ---- code ----
+  code: {
     position: 'relative',
-    flexShrink: 0,
+    display: 'flex',
+    gap: {default: 10, [PHONE]: 8},
+    marginBlockStart: {default: 32, [PHONE]: 28},
   },
-  boxFilled: {
-    borderColor: 'var(--color-text-secondary)',
+  codeBad: {animationName: {default: shake, [REDUCED]: 'none'}, animationDuration: '380ms'},
+  box: {
+    display: 'grid',
+    placeItems: 'center',
+    width: {default: 64, [PHONE]: 48},
+    height: {default: 76, [PHONE]: 62},
+    boxSizing: 'border-box',
+    borderRadius: {default: 16, [PHONE]: 13},
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--nb-edge)',
+    backgroundColor: 'var(--nb-box)',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 34, [PHONE]: 28},
+    lineHeight: 1,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    transitionProperty: 'border-color, box-shadow',
+    transitionDuration: {default: '140ms', [REDUCED]: '0ms'},
   },
-  boxFocused: {
-    borderColor: BRAND_ACCENT,
-    boxShadow: `0 0 0 3px ${BRAND_RING}`,
+  boxMid: {marginInlineEnd: {default: 14, [PHONE]: 4}},
+  boxOn: {
+    borderColor: 'var(--color-accent)',
+    boxShadow: '0 0 0 3px color-mix(in srgb, var(--color-accent) 28%, transparent)',
   },
-  boxError: {
-    borderColor: 'var(--color-error)',
-    backgroundColor:
-      'light-dark(rgba(220,38,38,0.06), rgba(248,113,113,0.10))',
-    color: 'var(--color-error)',
-  },
-  // Static caret inside the focused box (no keyframes in this idiom).
+  boxBad: {borderColor: 'var(--nb-bad)', backgroundColor: 'var(--nb-bad-box)', color: 'var(--nb-bad)'},
   caret: {
     width: 2,
-    height: 22,
+    height: '44%',
     borderRadius: 1,
-    backgroundColor: BRAND_ACCENT,
+    backgroundColor: 'var(--color-accent)',
+    animationName: {default: blink, [REDUCED]: 'none'},
+    animationDuration: '1.1s',
+    animationIterationCount: 'infinite',
   },
-};
-
-const styles2: Record<string, CSSProperties> = {
-  // "Shaken-style": the rejected row is frozen mid-shake — alternating
-  // ±2px offsets, called out in the specimen caption so it reads as a
-  // deliberate snapshot of the reject animation.
-  shakeLeft: {transform: 'translateX(-2px)'},
-  shakeRight: {transform: 'translateX(2px)'},
-  // Resend row: link + countdown chip; wraps instead of clipping.
-  resendRow: {flexWrap: 'wrap', rowGap: 'var(--spacing-1)'},
-  countdownChip: {
+  real: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    boxSizing: 'border-box',
+    padding: 0,
+    borderWidth: 0,
+    opacity: 0,
+    // 16px keeps phones from zooming in on focus.
+    fontSize: 16,
+    cursor: 'text',
+  },
+  below: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 14,
+    minHeight: 92,
+    marginBlockStart: 20,
+    fontSize: 16,
+    lineHeight: '24px',
+  },
+  bad: {fontWeight: 600, color: 'var(--nb-bad)'},
+  quiet: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  fill: {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 4,
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 2,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    lineHeight: '16px',
-    whiteSpace: 'nowrap',
+    gap: 10,
+    height: 44,
+    paddingInlineStart: 12,
+    paddingInlineEnd: 18,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-low)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    lineHeight: '22px',
+    cursor: 'pointer',
+    outlineOffset: 2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    transform: {default: 'none', ':active': 'scale(0.97)'},
+    animationName: {default: rise, [REDUCED]: 'none'},
+    animationDuration: '320ms',
   },
-  resendMuted: {color: 'var(--color-text-secondary)'},
-  // Active resend link carries the brand accent (AA on surface in both
-  // schemes: #31648C on white 6.7:1, #7CB3E0 on the dark card 7.9:1).
-  resendActive: {color: BRAND_ACCENT, fontWeight: 600},
-  helpFooter: {flexWrap: 'wrap', rowGap: 'var(--spacing-1)'},
-  // ---- Success specimen ----
-  // Checkmark morph placeholder: the disc sits exactly where the box row
-  // was (same 54px band height) with a soft concentric halo.
-  morphBand: {
-    height: 54,
+  fillCode: {fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  in: {
     display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
-    justifyContent: 'center',
+    animationName: {default: rise, [REDUCED]: 'none'},
+    animationDuration: '520ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
   },
-  checkDisc: {
-    width: 54,
-    height: 54,
-    borderRadius: 999,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    boxShadow: `0 0 0 8px ${BRAND_ACCENT_SOFT}`,
-  },
-  verifiedChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-    borderRadius: 999,
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 14,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  progressDots: {display: 'flex', gap: 6, alignItems: 'center'},
-  progressDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-border)',
-  },
-  progressDotOn: {backgroundColor: BRAND_ACCENT},
-  fullWidth: {width: '100%'},
-};
+  again: {marginBlockStart: 24},
 
-// ============= SHARED BUILDING BLOCKS =============
+  // ---- shore ----
+  shore: {
+    position: 'absolute',
+    zIndex: -1,
+    insetInline: 0,
+    insetBlockEnd: 0,
+    width: '100%',
+    height: {default: 330, [PHONE]: 250},
+    display: 'block',
+  },
+  boat: {
+    transitionProperty: 'transform',
+    transitionDuration: {default: '900ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.3, 0.7, 0.3, 1)',
+  },
+  beam: {
+    position: 'absolute',
+    zIndex: -2,
+    width: 150,
+    marginInlineStart: -75,
+    transformOrigin: 'bottom center',
+    clipPath: 'polygon(46% 100%, 54% 100%, 100% 0, 0 0)',
+    backgroundImage:
+      'linear-gradient(0deg, var(--nb-beam), color-mix(in srgb, var(--nb-beam) 45%, transparent) 70%, transparent)',
+    opacity: 0.62,
+    transitionProperty: 'rotate, height, opacity',
+    transitionDuration: {default: '260ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+  },
+  beamSweep: {
+    animationName: {default: sweep, [REDUCED]: 'none'},
+    animationDuration: '1000ms',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+  },
+  beamIn: {opacity: 0},
+});
 
-/**
- * Specimen wrapper: mono state-id Token + one-line note above the phone
- * frame (the composer-state-gallery caption idiom).
- */
-function Specimen({
-  stateId,
-  note,
-  children,
+// ============= DRAWINGS =============
+
+function Logo() {
+  return (
+    <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="var(--color-accent)" />
+      <path d="M16 10 3 4.5v9z" fill="var(--color-on-accent)" opacity="0.45" />
+      <path d="m16 10 13-5.5v9z" fill="var(--color-on-accent)" opacity="0.45" />
+      <path d="M13.5 8h5v4h-5zM13 13.5h6L20.5 27h-9z" fill="var(--color-on-accent)" />
+    </svg>
+  );
+}
+
+function Mail() {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <rect x="1" y="4" width="22" height="16" rx="5" fill="var(--color-accent)" />
+      <path
+        d="m5.5 9 6.5 5 6.5-5"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** The lamp sits at (600, 74) in this drawing; the beam is aimed from there. */
+function Shore({
+  count,
+  isLit,
+  lampRef,
 }: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
+  count: number;
+  isLit: boolean;
+  lampRef: React.RefObject<SVGCircleElement | null>;
 }) {
   return (
-    <div style={styles.specimen}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          {/* flexShrink 0: the note must never squeeze the state id into
-              an ellipsis ("01 · enter…"). */}
-          <Token
-            label={stateId}
-            size="sm"
-            color="gray"
-            style={{flexShrink: 0}}
-          />
-          <Text type="supporting" color="secondary">
-            {note}
-          </Text>
-        </HStack>
-        {children}
-      </VStack>
-    </div>
-  );
-}
-
-/** Phone bezel: fixed 9:41 status bar over the screen body. */
-function PhoneFrame({children}: {children: ReactNode}) {
-  return (
-    <div style={styles.phoneFrame}>
-      <HStack gap={2} vAlign="center" style={styles.statusBar}>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          9:41
-        </Text>
-        <StackItem size="fill" />
-        <div style={styles.statusDot} />
-        <div style={styles.statusDot} />
-        <div style={styles.statusDot} />
-        <div style={styles.statusBattery} aria-hidden>
-          <div style={styles.statusBatteryFill} />
-        </div>
-      </HStack>
-      <div style={styles.screenBody}>{children}</div>
-    </div>
-  );
-}
-
-/** Northbeam wordmark: accent glyph tile + styled text (no real brand). */
-function BrandRow() {
-  return (
-    <HStack gap={2} vAlign="center" hAlign="center">
-      <div style={styles.brandMark}>
-        <Icon icon={NavigationIcon} size="sm" color="inherit" />
-      </div>
-      <Text style={styles.brandName}>
-        Northbeam
-      </Text>
-    </HStack>
-  );
-}
-
-const BOX_TONE_STYLE: Record<BoxTone, CSSProperties | undefined> = {
-  idle: undefined,
-  filled: styles.boxFilled,
-  focused: styles.boxFocused,
-  error: styles.boxError,
-};
-
-/**
- * One OTP digit box. Boxes are a read-only readout in this state sheet;
- * each carries an aria-label naming its position and state.
- */
-function OtpBox({
-  digit,
-  tone,
-  index,
-  shakeStyle,
-}: {
-  digit: string;
-  tone: BoxTone;
-  index: number;
-  shakeStyle?: CSSProperties;
-}) {
-  const boxStyle: CSSProperties = {
-    ...styles.box,
-    ...BOX_TONE_STYLE[tone],
-    ...(index === 3 ? styles.groupGap : undefined),
-    ...shakeStyle,
-  };
-  const stateLabel =
-    tone === 'focused' ? 'awaiting input' : digit === '' ? 'empty' : digit;
-  return (
-    <div
-      style={boxStyle}
-      role="img"
-      aria-label={`Digit ${index + 1} of 6: ${stateLabel}`}>
-      {tone === 'focused' ? <div style={styles.caret} aria-hidden /> : digit}
-    </div>
-  );
-}
-
-/** The six-box row; `focusIndex` -1 means no box holds the caret. */
-function OtpBoxRow({
-  digits,
-  focusIndex,
-  isError = false,
-  isShaken = false,
-}: {
-  digits: string[];
-  focusIndex: number;
-  isError?: boolean;
-  isShaken?: boolean;
-}) {
-  return (
-    <div style={styles.boxRow}>
-      {digits.map((digit, index) => {
-        const tone: BoxTone = isError
-          ? 'error'
-          : index === focusIndex
-            ? 'focused'
-            : digit !== ''
-              ? 'filled'
-              : 'idle';
-        const shakeStyle = isShaken
-          ? index % 2 === 0
-            ? styles2.shakeLeft
-            : styles2.shakeRight
-          : undefined;
-        return (
-          <OtpBox
-            // Position is the identity in a fixed-length code row.
-            // eslint-disable-next-line react/no-array-index-key
-            key={index}
-            digit={digit}
-            tone={tone}
-            index={index}
-            shakeStyle={shakeStyle}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-/** Countdown chip: frozen readout, no clock (fixture policy). */
-function CountdownChip({value}: {value: string}) {
-  return (
-    <span style={styles2.countdownChip}>
-      <Icon icon={TimerIcon} size="xsm" color="inherit" />
-      {value}
-    </span>
-  );
-}
-
-/** Help footer: change-address + support links, wraps on tiny widths. */
-function HelpFooter() {
-  return (
-    <VStack gap={2}>
-      <Divider />
-      <HStack gap={2} vAlign="center" hAlign="center" style={styles2.helpFooter}>
-        <Text type="supporting" color="secondary">
-          Wrong email?
-        </Text>
-        <Link onClick={() => {}}>Change address</Link>
-        <Text type="supporting" color="secondary">
-          ·
-        </Text>
-        <HStack gap={1} vAlign="center">
-          <Icon icon={LifeBuoyIcon} size="xsm" color="secondary" />
-          <Link onClick={() => {}}>Contact support</Link>
-        </HStack>
-      </HStack>
-    </VStack>
-  );
-}
-
-// ============= SPECIMEN 01 · ENTERING =============
-
-function EnteringSpecimen() {
-  return (
-    <Specimen
-      stateId="01 · entering"
-      note="Four digits in; the caret holds box 5.">
-      <PhoneFrame>
-        <VStack gap={5}>
-          <BrandRow />
-          <VStack gap={3} hAlign="center">
-            <div style={styles.heroDisc}>
-              <Icon icon={MailIcon} size="md" color="inherit" />
-            </div>
-            <VStack gap={1} hAlign="center">
-              <Heading level={2}>Check your email</Heading>
-              <Text color="secondary" justify="center">
-                We sent a 6-digit code to{' '}
-                <span style={styles.maskedEmail}>{MASKED_EMAIL}</span>
-              </Text>
-            </VStack>
-          </VStack>
-          <OtpBoxRow digits={ENTERED_DIGITS} focusIndex={FOCUS_INDEX} />
-          <HStack
-            gap={2}
-            vAlign="center"
-            hAlign="center"
-            style={styles2.resendRow}>
-            <Text type="supporting" color="secondary">
-              Didn&rsquo;t get it?
-            </Text>
-            <Text type="supporting" style={styles2.resendMuted}>
-              Resend code in
-            </Text>
-            <CountdownChip value={RESEND_COUNTDOWN} />
-          </HStack>
-          <Button
-            label="Open mail app"
-            variant="secondary"
-            icon={<Icon icon={MailOpenIcon} size="sm" color="inherit" />}
-            style={styles2.fullWidth}
-            onClick={() => {}}
-          />
-          <HelpFooter />
-        </VStack>
-      </PhoneFrame>
-    </Specimen>
-  );
-}
-
-// ============= SPECIMEN 02 · EXPIRED =============
-
-/**
- * Error state: the full expired code sits in red boxes frozen mid-shake
- * behind a 'code expired' Banner, and the resend link is ACTIVE (no
- * countdown gate). Clicking it swaps pre-written 'new code sent' copy,
- * clears the boxes, and re-gates resend behind a frozen countdown —
- * the one interactive transition on the sheet, fully deterministic.
- */
-function ExpiredSpecimen() {
-  const [phase, setPhase] = useState<'expired' | 'resent'>('expired');
-  const isExpired = phase === 'expired';
-
-  return (
-    <Specimen
-      stateId="02 · expired"
-      note="Frozen mid-shake; resend is clickable.">
-      <PhoneFrame>
-        <VStack gap={5}>
-          <BrandRow />
-          {isExpired ? (
-            <Banner
-              status="error"
-              title="This code expired"
-              description="Codes are valid for 10 minutes. Request a new one below."
-            />
-          ) : (
-            <Banner
-              status="info"
-              title="New code sent"
-              description={`Check ${MASKED_EMAIL} for the fresh code.`}
-            />
-          )}
-          <VStack gap={1} hAlign="center">
-            <Heading level={2}>Check your email</Heading>
-            <Text color="secondary" justify="center">
-              We sent a 6-digit code to{' '}
-              <span style={styles.maskedEmail}>{MASKED_EMAIL}</span>
-            </Text>
-          </VStack>
-          {isExpired ? (
-            <OtpBoxRow
-              digits={EXPIRED_DIGITS}
-              focusIndex={-1}
-              isError
-              isShaken
-            />
-          ) : (
-            <OtpBoxRow
-              digits={['', '', '', '', '', '']}
-              focusIndex={0}
-            />
-          )}
-          <HStack
-            gap={2}
-            vAlign="center"
-            hAlign="center"
-            style={styles2.resendRow}>
-            {isExpired ? (
-              <>
-                <Text type="supporting" color="secondary">
-                  Didn&rsquo;t get it?
-                </Text>
-                <Link onClick={() => setPhase('resent')}>
-                  <span style={styles2.resendActive}>Resend code</span>
-                </Link>
-              </>
-            ) : (
-              <>
-                <Text type="supporting" style={styles2.resendMuted}>
-                  Resend again in
-                </Text>
-                <CountdownChip value="0:30" />
-              </>
-            )}
-          </HStack>
-          <Button
-            label="Open mail app"
-            variant="secondary"
-            icon={<Icon icon={MailOpenIcon} size="sm" color="inherit" />}
-            style={styles2.fullWidth}
-            onClick={() => {}}
-          />
-          <HelpFooter />
-        </VStack>
-      </PhoneFrame>
-    </Specimen>
-  );
-}
-
-// ============= SPECIMEN 03 · VERIFIED =============
-
-/**
- * Success state, compact: the box row has morphed into a single accent
- * checkmark disc (same 54px band the boxes occupied), with the verified
- * code readout and a 'Signing you in' progress-dots line beneath.
- */
-function VerifiedSpecimen() {
-  return (
-    <Specimen
-      stateId="03 · verified"
-      note="Boxes morph into the checkmark disc.">
-      <PhoneFrame>
-        <VStack gap={5}>
-          <BrandRow />
-          <VStack gap={1} hAlign="center">
-            <Heading level={2}>You&rsquo;re verified</Heading>
-            <Text color="secondary" justify="center">
-              Welcome back to your Northbeam account
-            </Text>
-          </VStack>
-          <div style={styles2.morphBand}>
-            <div style={styles2.checkDisc} role="img" aria-label="Code verified">
-              <Icon icon={CheckIcon} size="lg" color="inherit" />
-            </div>
-          </div>
-          <VStack gap={3} hAlign="center">
-            <span style={styles2.verifiedChip}>
-              <Icon icon={CheckIcon} size="xsm" color="inherit" />
-              {VERIFIED_CODE} · verified
-            </span>
-            <HStack gap={2} vAlign="center">
-              <div style={styles2.progressDots} aria-hidden>
-                <div style={{...styles2.progressDot, ...styles2.progressDotOn}} />
-                <div style={{...styles2.progressDot, ...styles2.progressDotOn}} />
-                <div style={styles2.progressDot} />
-              </div>
-              <Text type="supporting" color="secondary">
-                Signing you in&hellip;
-              </Text>
-            </HStack>
-          </VStack>
-        </VStack>
-      </PhoneFrame>
-    </Specimen>
+    <svg
+      viewBox="0 0 1200 330"
+      preserveAspectRatio="xMidYMax slice"
+      overflow="visible"
+      aria-hidden="true"
+      {...stylex.props(s.shore)}>
+      <path
+        d="M-900 214c220-40 380-12 560-34s340-34 520-2 380 18 560-6 420-22 660 14 420 20 700 0v144H-900z"
+        fill="var(--nb-far)"
+      />
+      <path d="M-900 232H2100v98H-900z" fill="var(--nb-sea-1)" />
+      <g style={{transform: `translateX(${isLit ? 162 : 34 + count * 18}px)`}} {...stylex.props(s.boat)}>
+        <path d="M355 178v48h-30z" fill="var(--nb-sail)" />
+        <path d="M360 186l20 40h-20z" fill="var(--nb-sail)" opacity="0.8" />
+        <path d="M316 230h74l-12 18h-50z" fill="var(--nb-hull)" />
+      </g>
+      <path
+        d="M-900 252q30-10 60 0t60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0V330H-900z"
+        fill="var(--nb-sea-2)"
+      />
+      <path d="M494 330c4-40 28-64 58-72l16-16h66l22 20c30 6 48 30 54 68z" fill="var(--nb-rock-1)" />
+      <path d="M600 242h34l22 20c30 6 48 30 54 68h-88z" fill="var(--nb-rock-2)" />
+      <path d="M584 98h32l12 146h-56z" fill="var(--nb-tower)" />
+      <path d="M581 134h38l2.8 34h-43.6zM575.4 202h49.2l2.8 34h-54.8z" fill="var(--nb-band)" />
+      <path d="M602 98h14l12 146h-24z" fill="var(--nb-cap)" opacity="0.14" />
+      <path d="M594 244v-18a6 6 0 0 1 12 0v18z" fill="var(--nb-cap)" />
+      <path d="M577 92h46v8h-46z" fill="var(--nb-cap)" />
+      <path d="M586 60h28v32h-28z" fill="var(--nb-lamp)" opacity="0.5" />
+      <circle ref={lampRef} cx="600" cy="75" r="9" fill="var(--nb-lamp)" />
+      <path d="M586 60h2.6v32H586zM611.4 60h2.6v32h-2.6z" fill="var(--nb-cap)" />
+      <path d="M581 61c3-13 10-20 19-21 9 1 16 8 19 21zM598.5 30h3v12h-3z" fill="var(--nb-cap)" />
+      <path
+        d="M-900 294q40-13 80 0t80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0 80 0V330H-900z"
+        fill="var(--nb-sea-3)"
+      />
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-export default function OtpVerificationScreenTemplate() {
+export default function OtpVerificationScreen() {
+  const [code, setCode] = useState('');
+  const [caret, setCaret] = useState(0);
+  const [isFocused, setIsFocused] = useState(true);
+  const [phase, setPhase] = useState<Phase>('typing');
+  const [tries, setTries] = useState(TRIES);
+  const [sent, setSent] = useState(0);
+  const [wait, setWait] = useState(WAIT);
+  const [isResent, setIsResent] = useState(false);
+  const [address, setAddress] = useState(ADDRESS);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [isDraftBad, setIsDraftBad] = useState(false);
+  const [aim, setAim] = useState<{x: number; y: number; turn: number; reach: number} | null>(null);
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const boxesRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lampRef = useRef<SVGCircleElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  const answer = CODES[sent % CODES.length];
+  const active = Math.min(caret, SIZE - 1);
+  const isIn = phase === 'in';
+  const isChanging = draft !== null;
+
+  // ---- aim the light ----
+  const point = useCallback(() => {
+    const page = pageRef.current?.getBoundingClientRect();
+    const lamp = lampRef.current?.getBoundingClientRect();
+    const box = boxesRef.current?.children[active]?.getBoundingClientRect();
+    if (!page || !lamp || !box) return;
+    const x = lamp.left + lamp.width / 2 - page.left;
+    const y = lamp.top + lamp.height / 2 - page.top;
+    const dx = box.left + box.width / 2 - page.left - x;
+    const dy = y - (box.top + box.height / 2 - page.top);
+    setAim({x, y, turn: (Math.atan2(dx, dy) * 180) / Math.PI, reach: Math.hypot(dx, dy) + box.height * 0.7});
+  }, [active]);
+  useLayoutEffect(() => {
+    point();
+    window.addEventListener('resize', point);
+    void document.fonts?.ready.then(point);
+    return () => window.removeEventListener('resize', point);
+  }, [point, phase, isChanging, address, isResent]);
+
+  // ---- countdown and checking ----
+  useEffect(() => {
+    if (wait <= 0 || isIn) return;
+    const id = window.setTimeout(() => setWait(was => was - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [wait, isIn]);
+  useEffect(() => {
+    if (phase !== 'checking') return;
+    const id = window.setTimeout(() => {
+      if (code === answer) {
+        setPhase('in');
+        return;
+      }
+      const left = tries - 1;
+      setTries(left);
+      setPhase(left > 0 ? 'wrong' : 'locked');
+      setCaret(0);
+      inputRef.current?.setSelectionRange(0, SIZE);
+    }, 1100);
+    return () => window.clearTimeout(id);
+  }, [phase, code, answer, tries]);
+  useEffect(() => {
+    if (isIn) titleRef.current?.focus();
+  }, [isIn]);
+
+  const type = (value: string, at?: number) => {
+    const digits = value.replace(/\D/g, '').slice(0, SIZE);
+    setCode(digits);
+    setCaret(at ?? digits.length);
+    setIsResent(false);
+    setPhase(digits.length === SIZE ? 'checking' : 'typing');
+  };
+  const syncCaret = () => setCaret(inputRef.current?.selectionStart ?? code.length);
+  const resend = () => {
+    setSent(was => was + 1);
+    setCode('');
+    setCaret(0);
+    setTries(TRIES);
+    setPhase('typing');
+    setWait(WAIT);
+    setIsResent(true);
+    inputRef.current?.focus();
+  };
+  const saveAddress = () => {
+    if (draft === null) return;
+    if (!isAddress(draft)) {
+      setIsDraftBad(true);
+      return;
+    }
+    if (draft.trim() !== address) {
+      setAddress(draft.trim());
+      resend();
+    }
+    setDraft(null);
+    setIsDraftBad(false);
+  };
+
+  const canType = phase !== 'checking' && phase !== 'locked';
+  const isBad = phase === 'wrong' || phase === 'locked';
+  const canFill = code === '' && phase === 'typing' && !isChanging;
+
   return (
-    <div style={styles.stage}>
-      <div style={styles.stageHeader}>
-        <VStack gap={1} hAlign="center">
-          <HStack gap={2} vAlign="center" hAlign="center">
-            <Heading level={1}>OTP verification — 3 states</Heading>
-            <Badge label="state sheet" variant="neutral" />
-          </HStack>
-          <Text type="supporting" color="secondary">
-            Northbeam email sign-in · deterministic fixtures
-          </Text>
-        </VStack>
-      </div>
-      <div style={styles.specimenRow}>
-        <EnteringSpecimen />
-        <ExpiredSpecimen />
-        <VerifiedSpecimen />
-      </div>
+    <div ref={pageRef} style={brandVars} {...stylex.props(s.page)}>
+      <div aria-hidden="true" {...stylex.props(s.flood, isIn && s.floodOn)} />
+      <header {...stylex.props(s.brand)}>
+        <Logo />
+        Northbeam
+      </header>
+
+      <main {...stylex.props(s.column)}>
+        {isIn ? (
+          <div {...stylex.props(s.in)}>
+            <h1 ref={titleRef} tabIndex={-1} {...stylex.props(s.title)}>
+              Welcome ashore, Dana
+            </h1>
+            <p {...stylex.props(s.line)}>This device is trusted for 30 days.</p>
+            <div {...stylex.props(s.again)}>
+              <Button
+                label="Sign in again"
+                size="lg"
+                variant="primary"
+                onClick={() => {
+                  setPhase('typing');
+                  setCode('');
+                  setCaret(0);
+                  setTries(TRIES);
+                  setWait(WAIT);
+                  setIsResent(false);
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <>
+            <h1 {...stylex.props(s.title)}>Check your email</h1>
+            {isChanging ? (
+              <form
+                noValidate
+                onSubmit={event => {
+                  event.preventDefault();
+                  saveAddress();
+                }}
+                {...stylex.props(s.change)}>
+                <div {...stylex.props(s.grow)}>
+                  <TextInput
+                    label="Send the code to"
+                    isLabelHidden
+                    type="email"
+                    size="lg"
+                    width="100%"
+                    hasAutoFocus
+                    autoComplete="email"
+                    value={draft}
+                    status={
+                      isDraftBad ? {type: 'error', message: 'That address is missing something'} : undefined
+                    }
+                    onChange={value => {
+                      setDraft(value);
+                      setIsDraftBad(false);
+                    }}
+                  />
+                </div>
+                <Button type="submit" label="Send code" size="lg" variant="primary" />
+              </form>
+            ) : (
+              <p {...stylex.props(s.line)}>
+                We sent six digits to <span {...stylex.props(s.strong)}>{address}</span>.{' '}
+                <button type="button" onClick={() => setDraft(address)} {...stylex.props(s.link)}>
+                  Change it
+                </button>
+              </p>
+            )}
+
+            <div {...stylex.props(s.code, isBad && s.codeBad)}>
+              <div ref={boxesRef} aria-hidden="true" style={{display: 'contents'}}>
+                {Array.from({length: SIZE}, (_, i) => {
+                  const isOn = canType && isFocused && i === active;
+                  return (
+                    <span
+                      key={i}
+                      {...stylex.props(s.box, i === 2 && s.boxMid, isOn && s.boxOn, isBad && s.boxBad)}>
+                      {code[i] ?? (isOn ? <span {...stylex.props(s.caret)} /> : null)}
+                    </span>
+                  );
+                })}
+              </div>
+              <input
+                ref={inputRef}
+                // The page has one job, so the one field starts focused.
+                autoFocus
+                aria-label="Six-digit code"
+                aria-invalid={isBad}
+                aria-describedby="nb-status"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={SIZE + 1}
+                value={code}
+                readOnly={!canType}
+                onFocus={() => setIsFocused(true)}
+                onBlur={() => setIsFocused(false)}
+                onSelect={syncCaret}
+                onChange={event => type(event.target.value, event.target.selectionStart ?? undefined)}
+                onPaste={event => {
+                  event.preventDefault();
+                  if (canType) type(event.clipboardData.getData('text'));
+                }}
+                {...stylex.props(s.real)}
+              />
+            </div>
+
+            <div {...stylex.props(s.below)}>
+              <span id="nb-status" role="status" {...stylex.props(isBad ? s.bad : s.quiet)}>
+                {phase === 'checking' && 'Checking'}
+                {phase === 'wrong' &&
+                  `That code didn’t match. ${tries === 1 ? '1 try' : `${tries} tries`} left.`}
+                {phase === 'locked' && 'That was the last try for this code.'}
+                {phase === 'typing' && isResent && 'New code sent. The old one no longer works.'}
+                {phase === 'typing' && !isResent && wait > 0 && (
+                  <span aria-hidden="true">You can ask for another in {wait} seconds</span>
+                )}
+                {phase === 'typing' && !isResent && wait === 0 && (
+                  <>
+                    Nothing there?{' '}
+                    <button type="button" onClick={resend} {...stylex.props(s.link)}>
+                      Send another
+                    </button>
+                  </>
+                )}
+              </span>
+              {phase === 'locked' && (
+                <Button label="Send a new code" size="lg" variant="primary" onClick={resend} />
+              )}
+              {canFill && (
+                <button
+                  key={answer}
+                  type="button"
+                  onClick={() => {
+                    type(answer);
+                    inputRef.current?.focus();
+                  }}
+                  {...stylex.props(s.fill)}>
+                  <Mail />
+                  <span>
+                    Fill in <span {...stylex.props(s.fillCode)}>{spaced(answer)}</span>
+                  </span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      {aim && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: aim.x,
+            top: aim.y - aim.reach,
+            height: aim.reach,
+            rotate: phase === 'checking' ? undefined : `${aim.turn}deg`,
+          }}
+          {...stylex.props(s.beam, phase === 'checking' && s.beamSweep, isIn && s.beamIn)}
+        />
+      )}
+      <Shore count={code.length} isLit={isIn} lampRef={lampRef} />
     </div>
   );
 }

@@ -3,1536 +3,1280 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one Wavelength listening profile: a
- *   fixed 'Good evening' greeting with 6 time-aware mix tiles, 6 'Made for
- *   you' daily-mix cards each carrying an artist list and a representative
- *   track, 7 new releases with Album/Single/EP kind captions, 8
- *   recently-played entries, 7 friend-activity rows with fixed '18 min ago'
- *   style labels — 3 flagged live, matching the rail badge — and one
- *   now-playing track seeded at 1:23 of 3:47; every cover is a deterministic
- *   two-color CSS gradient picked by a charCode-fold title hash, layered with
- *   a key light and an inline-SVG initial watermark — no assets, no clocks,
- *   no randomness)
- * @output Music-streaming discovery home for the fictional service
- *   'Wavelength' on a scheme-locked near-black stage: a sticky 64px nav
- *   (AudioWaveformIcon brand mark, All/Music/Podcasts filter chips, search +
- *   notifications IconButtons, Avatar), a 'Good evening' greeting header over
- *   a 3x2 grid of mix tiles (64px gradient cover, title, hover-revealed green
- *   play button that loads the mix into the transport), a 'Made for you'
- *   Carousel shelf of daily-mix cards (gradient collage art with a numbered
- *   corner plate, two-line artist lists), a 'New releases' shelf with
- *   kind + artist captions, a 'Jump back in' compact grid of 48px-art rows,
- *   a 280px friend-activity rail (live listeners get a green halo dot and a
- *   'now' label; the rail badge count equals the live rows), and a pinned
- *   88px now-playing bar: track identity + HeartIcon like toggle, shuffle /
- *   back / play-pause / forward / repeat transport, a scrub Slider between
- *   1:23 / 3:47 timecodes with reserved thumb padding, a green 'Loft
- *   speaker' device chip, and a volume Slider with mute toggle
- * @position Page template; emitted by `astryx template music-discovery-home`
+ * Music Discovery Home: the home screen of Wavelength, where you find music by
+ * pointing at a mood instead of typing one.
  *
- * Frame: root 100dvh div > Layout height="fill". content = the one dark
- * scroll surface (sticky nav 64px, greeting grid, three shelves); end =
- * LayoutPanel 280px friend-activity rail with its own scroll; footer =
- * LayoutFooter 88px now-playing bar. The root div pins `colorScheme: 'dark'`
- * so every light-dark() token in the Layout chrome, rail, and footer renders
- * its dark value.
+ * Frame: 64px top bar with search; the map, a field of twenty songs laid out
+ * from quiet to loud and from old favorites to new; the mix, a 420px list of the
+ * six songs nearest your finger; shelves of saved mixes and new albums; and an
+ * 84px player.
+ *
+ * Drag anywhere on the map and the mix is rebuilt as you move. Play it, save it,
+ * or tap one cover to hear one song. Search dims the map to what matches.
  *
  * Responsive contract:
- * - >1100px: full frame — content + friends rail + footer; mix grid is 3x2;
- *   shelves show ~5 cards and page with Carousel arrows.
- * - <=1100px: the friend-activity rail unmounts (its live count stays
- *   reachable via the nav bell tooltip); content keeps the same shelves.
- * - <=900px: nav filter chips collapse away (brand + icons + Avatar stay);
- *   mix grid drops to 2 columns; 'Jump back in' drops from 4 to 2 columns;
- *   the dock's volume cluster + device chip hide and its identity flexes.
- * - <=640px: the now-playing bar stacks identity / transport / scrub rows
- *   and the footer height goes auto.
- * - Hover elevates tiles and reveals play buttons only on hover-capable
- *   pointers; on "(hover: none)" touch pointers every play button is simply
- *   always visible, so no action is stranded.
+ * - >1080px: map and mix side by side.
+ * - <=1080px: the mix sits under the map.
+ * - <=640px: smaller covers on the map, shelves scroll sideways, and the player
+ *   keeps the song, play, and next, with the time as a line along its top edge.
  *
- * Container policy (brand-forward consumer browse, per
- * streaming-browse-home): frame-first custom chrome — no Cards; mix tiles,
- * shelf cards, and friend rows are styled divs on the locked stage.
- *
- * Color policy: the ENTIRE page is a scheme-locked dark stage (footgun 9) —
- * the root div pins colorScheme: 'dark' and all custom paint uses the
- * SURFACE CONSTANTS literals below, never tokens that flip. The one brand
- * accent is Wavelength green (#2FD473 as an explicit literal, per the
- * locked-stage rule): brand mark, play buttons, active filter chip, scrub +
- * volume fill emphasis, live-listener dots, and the device chip. Text on
- * green uses near-black #08130C (≥8:1); green text on the stage clears
- * ≥7:1. Everything else uses the shared PAGE_TEXT / dim literals.
+ * Fixture policy: every cover is drawn here in SVG. No audio, clocks, or network.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  AudioLinesIcon,
-  AudioWaveformIcon,
-  BellIcon,
-  HeartIcon,
-  MonitorSpeakerIcon,
-  PauseIcon,
-  PlayIcon,
-  Repeat2Icon,
-  SearchIcon,
-  ShuffleIcon,
-  SkipBackIcon,
-  SkipForwardIcon,
-  SparklesIcon,
-  Volume2Icon,
-  VolumeXIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Carousel} from '@astryxdesign/core/Carousel';
+import {Button} from '@astryxdesign/core/Button';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {Slider} from '@astryxdesign/core/Slider';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {BookmarkIcon, CheckIcon, SearchIcon, Volume2Icon, VolumeXIcon} from 'lucide-react';
 
-// ============= SURFACE CONSTANTS =============
-// The whole page is a fixed near-black canvas (scheme-locked dark, footgun
-// 9). Custom (non-token) paint uses these literals; Astryx components pick
-// up their dark tokens because the root div locks colorScheme to 'dark'.
+// ============= MUSIC =============
 
-const PAGE_BG = '#0D0F12';
-const RAIL_BG = '#101318';
-const PAGE_TEXT = '#E9ECF2';
-const PAGE_TEXT_DIM = 'rgba(233, 236, 242, 0.64)';
-const TILE_BG = 'rgba(255, 255, 255, 0.06)';
-const TILE_BG_HOVER = 'rgba(255, 255, 255, 0.12)';
-const CARD_BG = 'rgba(255, 255, 255, 0.045)';
-const CARD_BG_HOVER = 'rgba(255, 255, 255, 0.09)';
-const HAIRLINE = 'rgba(233, 236, 242, 0.12)';
+type Art =
+  'sun' | 'waves' | 'arch' | 'rings' | 'steps' | 'petals' | 'peaks' | 'eye' | 'bars' | 'moon' | 'checks';
 
-// Wavelength green — the ONE brand accent (explicit literals on the locked
-// stage, per §5.1). ON_BRAND is the near-black used for text/glyphs on green.
-const BRAND_GREEN = '#2FD473';
-const BRAND_GREEN_DIM = 'rgba(47, 212, 115, 0.16)';
-const ON_BRAND = '#08130C';
+interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  seconds: number;
+  art: Art;
+  colors: [string, string, string];
+  /** 0 is quiet, 1 is loud. */
+  x: number;
+  /** 0 is new to you, 1 is an old favorite. */
+  y: number;
+}
 
-const SHELF_CARD_W = 176;
+const SONGS: Song[] = [
+  {
+    id: 'attic',
+    title: 'Attic Light',
+    artist: 'Junes',
+    seconds: 233,
+    art: 'arch',
+    colors: ['#F3D9B1', '#C8553D', '#588B8B'],
+    x: 0.09,
+    y: 0.15,
+  },
+  {
+    id: 'still',
+    title: 'Still Water Study',
+    artist: 'Low Meridian',
+    seconds: 302,
+    art: 'waves',
+    colors: ['#16324F', '#7FB7BE', '#F4E4C1'],
+    x: 0.29,
+    y: 0.14,
+  },
+  {
+    id: 'bloom',
+    title: 'Bloom Static',
+    artist: 'Verdant Coast',
+    seconds: 221,
+    art: 'petals',
+    colors: ['#264D3B', '#F28FAD', '#FBE3A1'],
+    x: 0.51,
+    y: 0.16,
+  },
+  {
+    id: 'second',
+    title: 'Second Summer',
+    artist: 'Neon Pastoral',
+    seconds: 208,
+    art: 'sun',
+    colors: ['#F7B267', '#D7263D', '#5B1F4B'],
+    x: 0.7,
+    y: 0.11,
+  },
+  {
+    id: 'riot',
+    title: 'Tin Riot',
+    artist: 'Marrow & Vine',
+    seconds: 174,
+    art: 'checks',
+    colors: ['#E8E4D9', '#1C1C1C', '#E63B2E'],
+    x: 0.91,
+    y: 0.17,
+  },
 
-// Deterministic two-color gradient pairs; a title hash picks the pair so
-// every cover is stable across renders and sessions.
-const GRADIENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
-  ['#134E4A', '#2DD4BF'],
-  ['#4C1D95', '#F472B6'],
-  ['#7C2D12', '#FBBF24'],
-  ['#1E3A8A', '#60A5FA'],
-  ['#701A3C', '#FB7185'],
-  ['#14532D', '#A3E635'],
-  ['#312E81', '#A78BFA'],
-  ['#0C4A6E', '#38BDF8'],
-  ['#3F2D12', '#FB923C'],
-  ['#3B0764', '#22D3EE'],
+  {
+    id: 'porch',
+    title: 'Porch Light',
+    artist: 'Junes',
+    seconds: 214,
+    art: 'moon',
+    colors: ['#2D2A4A', '#F6D186', '#6C5B9B'],
+    x: 0.14,
+    y: 0.4,
+  },
+  {
+    id: 'slow',
+    title: 'Slow Signal',
+    artist: 'Aster Tapes',
+    seconds: 276,
+    art: 'rings',
+    colors: ['#EFD9CE', '#7A4E7E', '#D67A5C'],
+    x: 0.33,
+    y: 0.36,
+  },
+  {
+    id: 'kites',
+    title: 'Paper Kites at Noon',
+    artist: 'Halfmoon Atlas',
+    seconds: 199,
+    art: 'steps',
+    colors: ['#BFD7EA', '#FF6B4A', '#0B3954'],
+    x: 0.54,
+    y: 0.41,
+  },
+  {
+    id: 'under',
+    title: 'Undertow',
+    artist: 'Cassette Harbor',
+    seconds: 227,
+    art: 'eye',
+    colors: ['#0F4C5C', '#F2E8CF', '#E36414'],
+    x: 0.73,
+    y: 0.37,
+  },
+  {
+    id: 'sodium',
+    title: 'Sodium Lights',
+    artist: 'Neon Pastoral',
+    seconds: 238,
+    art: 'bars',
+    colors: ['#1B1B3A', '#FF8C42', '#F25C78'],
+    x: 0.9,
+    y: 0.41,
+  },
+
+  {
+    id: 'golden',
+    title: 'Golden Hour Glass',
+    artist: 'The Glass Petals',
+    seconds: 251,
+    art: 'sun',
+    colors: ['#FBE8C8', '#E9A23B', '#7D9D7A'],
+    x: 0.1,
+    y: 0.65,
+  },
+  {
+    id: 'letters',
+    title: 'Letters to Ferndale',
+    artist: 'Low Meridian',
+    seconds: 264,
+    art: 'peaks',
+    colors: ['#DCE6DE', '#5F8A7B', '#2A4A47'],
+    x: 0.27,
+    y: 0.61,
+  },
+  {
+    id: 'hollow',
+    title: 'Hollow Crown',
+    artist: 'Marrow & Vine',
+    seconds: 243,
+    art: 'arch',
+    colors: ['#3A1F3D', '#D9A05B', '#A23E48'],
+    x: 0.48,
+    y: 0.66,
+  },
+  {
+    id: 'corner',
+    title: 'Corner Store Tango',
+    artist: 'Cassette Harbor',
+    seconds: 192,
+    art: 'checks',
+    colors: ['#F4C95D', '#2E5E4E', '#C44536'],
+    x: 0.68,
+    y: 0.62,
+  },
+  {
+    id: 'voltage',
+    title: 'Voltage Garden',
+    artist: 'Verdant Coast',
+    seconds: 205,
+    art: 'petals',
+    colors: ['#F3E9F7', '#5B3FD6', '#FF5C8A'],
+    x: 0.87,
+    y: 0.69,
+  },
+
+  {
+    id: 'rain',
+    title: 'Rain on the Kettle',
+    artist: 'Aster Tapes',
+    seconds: 288,
+    art: 'waves',
+    colors: ['#E3DDD3', '#5D7599', '#B5544A'],
+    x: 0.13,
+    y: 0.84,
+  },
+  {
+    id: 'lull',
+    title: 'Lullaby for June',
+    artist: 'Junes',
+    seconds: 187,
+    art: 'moon',
+    colors: ['#F2B5A7', '#FFF3E2', '#B95F6B'],
+    x: 0.32,
+    y: 0.85,
+  },
+  {
+    id: 'ferry',
+    title: 'Last Ferry',
+    artist: 'Cassette Harbor',
+    seconds: 229,
+    art: 'rings',
+    colors: ['#12355B', '#F0F3BD', '#D7596B'],
+    x: 0.52,
+    y: 0.84,
+  },
+  {
+    id: 'dance',
+    title: 'Dance Like Tuesday',
+    artist: 'The Glass Petals',
+    seconds: 201,
+    art: 'steps',
+    colors: ['#FFD9E3', '#E4326F', '#40257A'],
+    x: 0.72,
+    y: 0.86,
+  },
+  {
+    id: 'engine',
+    title: 'Engine Heart',
+    artist: 'Halfmoon Atlas',
+    seconds: 196,
+    art: 'bars',
+    colors: ['#E9462E', '#FFE8C2', '#3B1220'],
+    x: 0.92,
+    y: 0.88,
+  },
+];
+const BY_ID = Object.fromEntries(SONGS.map(song => [song.id, song])) as Record<string, Song>;
+
+interface Album {
+  title: string;
+  artist: string;
+  lead: string;
+}
+const ALBUMS: Album[] = [
+  {title: 'Bloom Static', artist: 'Verdant Coast', lead: 'bloom'},
+  {title: 'Undertow', artist: 'Cassette Harbor', lead: 'under'},
+  {title: 'Letters to Ferndale', artist: 'Low Meridian', lead: 'letters'},
+  {title: 'Second Summer', artist: 'Neon Pastoral', lead: 'second'},
+  {title: 'Attic Light', artist: 'Junes', lead: 'attic'},
+  {title: 'Tin Riot', artist: 'Marrow & Vine', lead: 'riot'},
 ];
 
-/** Stable title hash (charCode fold) — no Math.random anywhere. */
-function gradientFor(title: string): readonly [string, string] {
-  let hash = 11;
-  for (let i = 0; i < title.length; i++) {
-    hash = (hash * 31 + title.charCodeAt(i)) >>> 0;
-  }
-  return GRADIENT_PAIRS[hash % GRADIENT_PAIRS.length];
+interface Mix {
+  name: string;
+  songs: string[];
 }
+const SAVED: Mix[] = [
+  {name: 'Sunday kitchen', songs: ['golden', 'rain', 'lull', 'letters']},
+  {name: 'Late drive', songs: ['sodium', 'under', 'second', 'engine']},
+];
 
-/** m:ss for scrub timecodes. */
-function formatTime(totalSec: number): string {
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
+const NAMES = [
+  ['Soft and new', 'Something new', 'New and loud'],
+  ['Slow evening', 'Right in the middle', 'Turn it up'],
+  ['Quiet favorites', 'The usual', 'Loud favorites'],
+];
+const third = (value: number) => Math.min(2, Math.floor(value * 3));
+const MIX_SIZE = 6;
+
+/** The nearest songs, and how far the lens must reach (in map heights) to hold them. */
+function nearest(x: number, y: number, aspect: number) {
+  const far = (song: Song) => Math.hypot((song.x - x) * aspect, song.y - y);
+  const byDistance = [...SONGS].sort((a, b) => far(a) - far(b));
+  // The rim falls halfway to the next song, so the lens holds exactly the mix.
+  const reach = (far(byDistance[MIX_SIZE - 1]) + far(byDistance[MIX_SIZE])) / 2;
+  return {songs: byDistance.slice(0, MIX_SIZE), reach};
 }
+const clamp = (value: number) => Math.max(0.04, Math.min(0.96, value));
+const time = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Root wrapper: gives Layout height="fill" a real height in the demo's
-  // auto-height stage (footgun 6) and pins the dark scheme for EVERYTHING
-  // inside — content, friends rail, and footer chrome alike.
-  root: {
-    height: '100dvh',
-    width: '100%',
-    colorScheme: 'dark',
-    backgroundColor: PAGE_BG,
-    color: PAGE_TEXT,
-  },
-  // The one vertical scroll surface for the browse content.
+const HOVER = '@media (hover: hover)';
+const STACK = '@media (max-width: 1080px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#D01F68, #FF7FB0)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0418)',
+  '--color-text-accent': 'light-dark(#B8155A, #FF9CC2)',
+  '--color-icon-accent': 'light-dark(#D01F68, #FF7FB0)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131015)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1E1A21)',
+  '--color-text-primary': 'light-dark(#1E171C, #F6F0F4)',
+  '--color-text-secondary': 'light-dark(#6C6068, #B0A4AC)',
+  '--color-neutral': 'light-dark(#F3EEF1, #28232B)',
+  '--color-background-muted': 'light-dark(#F3EEF1, #28232B)',
+  '--color-track': 'light-dark(#E2D9DE, #3B343E)',
+  '--mu-field': 'light-dark(#FBE9EE, #1F1825)',
+  '--mu-new': 'light-dark(rgba(255, 187, 145, 0.75), rgba(130, 52, 76, 0.75))',
+  '--mu-loud': 'light-dark(rgba(246, 130, 170, 0.6), rgba(152, 34, 88, 0.62))',
+  '--mu-old': 'light-dark(rgba(168, 190, 244, 0.75), rgba(44, 58, 120, 0.8))',
+  '--mu-lens': 'light-dark(rgba(255, 255, 255, 0.66), rgba(255, 226, 240, 0.13))',
+  '--mu-lens-edge': 'light-dark(rgba(208, 31, 104, 0.5), rgba(255, 160, 198, 0.6))',
+  '--mu-axis': 'light-dark(#5E3F4E, #E3CFDA)',
+  '--mu-player': 'light-dark(#F8F3F6, #1C181F)',
+} as CSSProperties;
+
+const beat = stylex.keyframes({
+  '0%, 100%': {transform: 'scaleY(0.35)'},
+  '50%': {transform: 'scaleY(1)'},
+});
+
+const s = stylex.create({
   page: {
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: PAGE_BG,
-    color: PAGE_TEXT,
-  },
-  // Sticky 64px nav with a translucent scrim so it reads over the shelves.
-  nav: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 64,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 'var(--spacing-8)',
-    background:
-      'linear-gradient(180deg, rgba(13, 15, 18, 0.97) 0%, rgba(13, 15, 18, 0.86) 100%)',
-    backdropFilter: 'blur(8px)',
-    borderBottom: `1px solid ${HAIRLINE}`,
-  },
-  brandMark: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1-5)',
-    color: BRAND_GREEN,
-    fontWeight: 800,
-    letterSpacing: '0.12em',
-    fontSize: 15,
-  },
-  // All / Music / Podcasts filter chips (custom pills, not tabs — Wavelength
-  // filters the whole home surface, it does not navigate).
-  filterChip: {
-    appearance: 'none',
-    border: `1px solid ${HAIRLINE}`,
-    borderRadius: 999,
-    paddingInline: 14,
-    height: 30,
-    display: 'inline-flex',
-    alignItems: 'center',
-    backgroundColor: TILE_BG,
-    color: PAGE_TEXT,
-    fontSize: 13,
-    fontWeight: 600,
-    cursor: 'pointer',
-    transition: 'background-color 120ms ease, color 120ms ease',
-  },
-  filterChipActive: {
-    backgroundColor: BRAND_GREEN,
-    borderColor: BRAND_GREEN,
-    color: ON_BRAND,
-  },
-  // Greeting header + 3x2 time-aware mix grid.
-  section: {paddingInline: 'var(--spacing-8)'},
-  greetingBand: {
-    paddingTop: 'var(--spacing-6)',
-    background: [
-      'radial-gradient(120% 130% at 8% -20%, rgba(47, 212, 115, 0.16), transparent 55%)',
-      `linear-gradient(180deg, rgba(24, 46, 34, 0.55) 0%, ${PAGE_BG} 88%)`,
-    ].join(', '),
-  },
-  mixGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: 'var(--spacing-2)',
-    paddingTop: 'var(--spacing-3)',
+    gridTemplateRows: 'auto minmax(0, 1fr) auto',
+    height: '100dvh',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  mixGridCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  mixTile: {
+
+  // ---- top bar ----
+  top: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-3)',
+    gap: 16,
     height: 64,
-    borderRadius: 6,
-    overflow: 'hidden',
-    backgroundColor: TILE_BG,
-    transition: 'background-color 140ms ease',
-    textAlign: 'start',
+    boxSizing: 'border-box',
+    paddingInline: {default: 32, [PHONE]: 16},
   },
-  mixTileHovered: {backgroundColor: TILE_BG_HOVER},
-  mixCover: {width: 64, height: 64, flexShrink: 0, position: 'relative'},
-  mixTitle: {
+  brand: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    flexGrow: 1,
+    flexBasis: 0,
+    fontSize: 19,
+    lineHeight: '26px',
+    fontWeight: 750,
+    letterSpacing: '-0.02em',
+  },
+  brandWord: {display: {default: 'inline', [PHONE]: 'none'}},
+  logo: {display: 'block', width: 32, height: 32, flexShrink: 0},
+  search: {width: {default: 380, [PHONE]: 230}, flexShrink: 1},
+  me: {
+    flexGrow: {default: 1, [PHONE]: 0},
+    flexBasis: {default: 0, [PHONE]: 'auto'},
+    display: 'flex',
+    justifyContent: 'flex-end',
+  },
+
+  // ---- body ----
+  scroll: {overflowY: 'auto', overflowX: 'hidden'},
+  body: {
+    maxWidth: 1440,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlockStart: 8,
+    paddingBlockEnd: 40,
+  },
+  hero: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 400px', [STACK]: 'minmax(0, 1fr)'},
+    gap: {default: 40, [STACK]: 24},
+  },
+
+  // ---- map ----
+  field: {
+    position: 'relative',
+    overflow: 'hidden',
+    height: {default: 520, [PHONE]: 350},
+    borderRadius: 28,
+    backgroundColor: 'var(--mu-field)',
+    backgroundImage:
+      'radial-gradient(70% 90% at 12% 0%, var(--mu-new), transparent), radial-gradient(70% 90% at 100% 30%, var(--mu-loud), transparent), radial-gradient(80% 90% at 20% 110%, var(--mu-old), transparent)',
+    cursor: 'grab',
+    touchAction: 'none',
+    userSelect: 'none',
+    outlineOffset: 3,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  fieldHeld: {cursor: 'grabbing'},
+  axis: {
+    position: 'absolute',
+    pointerEvents: 'none',
     fontSize: 14,
-    fontWeight: 700,
-    color: PAGE_TEXT,
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    overflow: 'hidden',
-    lineHeight: 1.25,
+    lineHeight: '18px',
+    fontWeight: 600,
+    color: 'var(--mu-axis)',
   },
-  // Green circular play affordance shared by tiles and shelf cards.
-  playFab: {
-    width: 40,
-    height: 40,
+  axisTop: {insetBlockStart: 12, insetInline: 0, textAlign: 'center'},
+  axisBottom: {insetBlockEnd: 12, insetInline: 0, textAlign: 'center'},
+  axisLeft: {left: 14, top: '51%'},
+  axisRight: {right: 14, top: '53%'},
+  lens: {
+    position: 'absolute',
+    transform: 'translate(-50%, -50%)',
+    transitionProperty: 'width, height',
+    transitionDuration: {default: '200ms', [REDUCED]: '0ms'},
+    boxSizing: 'border-box',
     borderRadius: '50%',
-    border: 'none',
-    display: 'inline-flex',
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--mu-lens-edge)',
+    backgroundColor: 'var(--mu-lens)',
+    pointerEvents: 'none',
+  },
+  pin: {
+    position: 'absolute',
+    width: {default: 60, [PHONE]: 40},
+    height: {default: 60, [PHONE]: 40},
+    marginInlineStart: {default: -30, [PHONE]: -20},
+    marginBlockStart: {default: -30, [PHONE]: -20},
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: {default: 12, [PHONE]: 9},
+    overflow: 'hidden',
+    cursor: 'pointer',
+    opacity: 0.62,
+    transform: 'scale(0.72)',
+    transitionProperty: 'transform, opacity',
+    transitionDuration: {default: '220ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+    outlineOffset: 2,
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+  },
+  pinNear: {
+    opacity: 1,
+    transform: {default: 'scale(1.12)', [HOVER]: {default: 'scale(1.12)', ':hover': 'scale(1.2)'}},
+    boxShadow: '0 8px 20px rgba(60, 14, 40, 0.28)',
+  },
+  pinOff: {opacity: 0.12},
+  cover: {display: 'block', width: '100%', height: '100%'},
+
+  // ---- mix ----
+  mix: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  mixTitle: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 34, [PHONE]: 28},
+    lineHeight: {default: '40px', [PHONE]: '34px'},
+    fontWeight: 700,
+    letterSpacing: '-0.03em',
+  },
+  mixLine: {
+    paddingBlockEnd: 6,
+    fontSize: 16,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+    marginBlockStart: 4,
+  },
+  mixActs: {display: 'flex', gap: 8, marginBlockStart: 16, marginBlockEnd: 12},
+  list: {listStyle: 'none', margin: 0, padding: 0, marginInline: -10},
+  row: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    borderRadius: 14,
+    paddingInlineEnd: 6,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+  },
+  rowMain: {
+    flexGrow: 1,
+    minWidth: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    height: 62,
+    paddingInlineStart: 10,
+    paddingInlineEnd: 8,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  thumb: {position: 'relative', flexShrink: 0, width: 46, height: 46, borderRadius: 9, overflow: 'hidden'},
+  words: {flexGrow: 1, minWidth: 0},
+  name: {
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 600,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  nameOn: {color: 'var(--color-text-accent)'},
+  who: {
+    fontSize: 14,
+    lineHeight: '19px',
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  length: {
+    flexShrink: 0,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  beats: {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: BRAND_GREEN,
-    color: ON_BRAND,
-    cursor: 'pointer',
-    boxShadow: '0 8px 18px rgba(0, 0, 0, 0.5)',
-    transition: 'opacity 140ms ease, transform 140ms ease',
+    gap: 3,
+    backgroundColor: 'rgba(20, 8, 16, 0.56)',
   },
-  playFabHidden: {opacity: 0, pointerEvents: 'none', transform: 'translateY(4px)'},
-
-  mixPlaySlot: {marginInlineStart: 'auto', paddingInlineEnd: 'var(--spacing-2)'},
-  // Shelf rails (Carousel of fixed-width cards).
-  railHeading: {paddingInline: 'var(--spacing-8)'},
-  shelfCard: {
+  beatBar: {
+    width: 4,
+    height: 18,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
+    transform: 'scaleY(0.5)',
+    animationName: {default: beat, [REDUCED]: 'none'},
+    animationDuration: '900ms',
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
+  beatStill: {animationPlayState: 'paused'},
+  beatDelay: (ms: string) => ({animationDelay: ms}),
+  heart: {
     flexShrink: 0,
-    width: SHELF_CARD_W,
-    padding: 'var(--spacing-3)',
-    borderRadius: 8,
-    backgroundColor: CARD_BG,
-    transition: 'background-color 140ms ease',
-    position: 'relative',
-  },
-  shelfCardHovered: {backgroundColor: CARD_BG_HOVER},
-  shelfArt: {position: 'relative', borderRadius: 6, overflow: 'hidden'},
-  shelfPlayOverlay: {position: 'absolute', right: 8, bottom: 8, zIndex: 2},
-  shelfTitle: {
-    fontSize: 14,
-    fontWeight: 700,
-    color: PAGE_TEXT,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  shelfSub: {
-    fontSize: 12,
-    lineHeight: 1.35,
-    color: PAGE_TEXT_DIM,
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    overflow: 'hidden',
-  },
-  // Numbered plate in the corner of daily-mix collage art.
-  mixPlate: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-    paddingInline: 10,
-    paddingBlock: 4,
-    backgroundColor: 'rgba(8, 10, 13, 0.82)',
-    borderTopRightRadius: 6,
-    color: PAGE_TEXT,
-    fontSize: 11,
-    fontWeight: 800,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-  },
-  // 'Jump back in' compact grid: 48px-art rows, 4-up.
-  recentGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 'var(--spacing-2)',
-    paddingTop: 'var(--spacing-3)',
-  },
-  recentGridCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  recentRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1-5)',
-    borderRadius: 6,
-    backgroundColor: CARD_BG,
-    transition: 'background-color 140ms ease',
-    textAlign: 'start',
-    minWidth: 0,
-    position: 'relative',
-  },
-  // The play fab floats over the row's right edge instead of reserving 40px
-  // of flow width — at 4-up these rows are ~176px wide and an in-flow fab
-  // truncated every title to ~7 characters ('Roadtri…'). On hover-capable
-  // pointers the fab only appears over the (hover-lightened) row; on touch,
-  // where it is always visible, the text column reserves padding instead.
-  recentFabSlot: {
-    position: 'absolute',
-    insetInlineEnd: 6,
-    top: '50%',
-    transform: 'translateY(-50%)',
-  },
-  recentFabPad: {paddingInlineEnd: 46},
-  recentArt: {width: 48, height: 48, flexShrink: 0, borderRadius: 4, overflow: 'hidden'},
-  recentTitle: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: PAGE_TEXT,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  recentKind: {fontSize: 11, color: PAGE_TEXT_DIM},
-  // Friend-activity rail (LayoutPanel end).
-  railScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: RAIL_BG,
-    padding: 'var(--spacing-4)',
-  },
-  friendRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  friendTrack: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: PAGE_TEXT,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  friendMeta: {
-    fontSize: 12,
-    color: PAGE_TEXT_DIM,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor: BRAND_GREEN,
-    flexShrink: 0,
-    boxShadow: `0 0 0 3px ${BRAND_GREEN_DIM}`,
-  },
-  liveLabel: {fontSize: 11, fontWeight: 700, color: BRAND_GREEN},
-  // Now-playing bar (LayoutFooter).
-  dock: {
-    height: 88,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-4)',
-    paddingInline: 'var(--spacing-4)',
-    backgroundColor: RAIL_BG,
-  },
-  dockCompact: {padding: 'var(--spacing-3)', backgroundColor: RAIL_BG},
-  dockIdentity: {width: 280, minWidth: 0, flexShrink: 0},
-  dockIdentityNarrow: {flex: '1 1 0', minWidth: 0},
-  dockCenter: {flex: '1 1 0', minWidth: 0, maxWidth: 640, marginInline: 'auto'},
-  dockRight: {width: 300, flexShrink: 0, display: 'flex', justifyContent: 'flex-end'},
-  dockThumb: {width: 52, height: 52, flexShrink: 0, borderRadius: 4, overflow: 'hidden'},
-  // Scrub row: paddingInline reserves room so the Slider thumb at 0 never
-  // overlaps the elapsed timecode (footgun 8).
-  scrubSliderPad: {paddingInline: 6, width: '100%'},
-  timecode: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 11,
-    color: PAGE_TEXT_DIM,
-    whiteSpace: 'nowrap',
-  },
-  deviceChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    height: 26,
-    paddingInline: 10,
-    borderRadius: 999,
-    border: `1px solid ${BRAND_GREEN}`,
-    backgroundColor: BRAND_GREEN_DIM,
-    color: BRAND_GREEN,
-    fontSize: 11,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-  },
-  dockTrackTitle: {
-    fontSize: 13,
-    fontWeight: 700,
-    color: PAGE_TEXT,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  dockTrackArtist: {
-    fontSize: 12,
-    color: PAGE_TEXT_DIM,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  playGlyphNudge: {display: 'inline-flex', transform: 'translateX(1px)'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
+    placeItems: 'center',
+    width: 44,
+    height: 44,
     padding: 0,
-    margin: -1,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: 'transparent',
+    color: {
+      default: 'var(--color-text-secondary)',
+      [HOVER]: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'},
+    },
+    cursor: 'pointer',
+    outlineOffset: -3,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  heartOn: {color: 'var(--color-icon-accent)'},
+  none: {
+    margin: 0,
+    marginBlockStart: 10,
+    fontSize: 16,
+    lineHeight: '24px',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- shelves ----
+  shelf: {marginBlockStart: 36},
+  shelfTitle: {
+    margin: 0,
+    marginBlockEnd: 14,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 22,
+    lineHeight: '28px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+  },
+  albums: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(6, minmax(0, 1fr))', [STACK]: 'repeat(6, 160px)'},
+    gap: 20,
+    overflowX: {default: 'visible', [STACK]: 'auto'},
+    scrollbarWidth: 'none',
+    marginInline: {default: 0, [STACK]: -32, [PHONE]: -16},
+    paddingInline: {default: 0, [STACK]: 32, [PHONE]: 16},
+    paddingBlockEnd: 4,
+  },
+  album: {
+    display: 'block',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 16,
+    outlineOffset: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  albumArt: {
+    aspectRatio: '1',
     overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
+    borderRadius: 16,
+    marginBlockEnd: 10,
+    transform: {default: 'none', [HOVER]: {default: 'none', ':hover': 'translateY(-3px)'}},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '180ms', [REDUCED]: '0ms'},
   },
-};
+  quad: {display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr'},
 
-// ============= DATA =============
-// Fixed listening-profile fixtures: no clocks, no randomness, no assets.
-// The greeting is a fixed fixture string (a real client would derive it
-// from local time; templates stay deterministic).
-
-/** Everything playable resolves to one representative track. */
-interface TrackRef {
-  title: string;
-  artist: string;
-  durationSec: number;
-  /** Which cover gradient the dock thumb should reuse. */
-  coverKey: string;
-}
-
-interface MixTileEntry {
-  id: string;
-  title: string;
-  track: TrackRef;
-}
-
-const GREETING = 'Good evening';
-const LISTENER_NAME = 'Maya Okafor';
-
-// 6 time-aware mix tiles (3x2 grid under the greeting).
-const MIX_TILES: MixTileEntry[] = [
-  {
-    id: 'mt-evening-chill',
-    title: 'Evening Chill',
-    track: {title: 'Porch Light', artist: 'Junes', durationSec: 214, coverKey: 'Evening Chill'},
+  // ---- player ----
+  player: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'minmax(0, 1fr) minmax(0, 560px) minmax(0, 1fr)',
+      [PHONE]: 'minmax(0, 1fr) auto',
+    },
+    alignItems: 'center',
+    gap: {default: 32, [PHONE]: 8},
+    height: {default: 84, [PHONE]: 72},
+    boxSizing: 'border-box',
+    paddingInlineStart: {default: 32, [PHONE]: 16},
+    paddingInlineEnd: {default: 32, [PHONE]: 8},
+    backgroundColor: 'var(--mu-player)',
   },
-  {
-    id: 'mt-daily-mix-1',
-    title: 'Daily Mix 1',
-    track: {title: 'Undertow', artist: 'Cassette Harbor', durationSec: 227, coverKey: 'Daily Mix 1'},
+  playing: {display: 'flex', alignItems: 'center', gap: 14, minWidth: 0},
+  playThumb: {width: 52, height: 52, borderRadius: 10},
+  playWords: {minWidth: 0},
+  playHeart: {display: {default: 'grid', [PHONE]: 'none'}},
+  controls: {display: 'flex', alignItems: 'center', gap: {default: 6, [PHONE]: 0}},
+  skip: {
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: 44,
+    height: 44,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  {
-    id: 'mt-liked-songs',
-    title: 'Liked Songs',
-    track: {title: 'Golden Hour Glass', artist: 'The Glass Petals', durationSec: 251, coverKey: 'Liked Songs'},
+  skipBack: {display: {default: 'grid', [PHONE]: 'none'}},
+  playBig: {
+    width: {default: 48, [PHONE]: 44},
+    height: {default: 48, [PHONE]: 44},
+    borderRadius: 24,
+    backgroundColor: {default: 'var(--color-text-primary)', [PHONE]: 'transparent'},
+    color: {default: 'var(--color-background-body)', [PHONE]: 'var(--color-text-primary)'},
+    transform: {default: 'none', ':active': 'scale(0.95)'},
   },
-  {
-    id: 'mt-deep-focus',
-    title: 'Deep Focus',
-    track: {title: 'Still Water Study', artist: 'Low Meridian', durationSec: 302, coverKey: 'Deep Focus'},
+  scrub: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    gap: 12,
+    flexGrow: 1,
+    minWidth: 0,
+    marginInlineStart: 12,
   },
-  {
-    id: 'mt-late-night-drive',
-    title: 'Late Night Drive',
-    track: {title: 'Sodium Lights', artist: 'Neon Pastoral', durationSec: 238, coverKey: 'Late Night Drive'},
+  volume: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
   },
-  {
-    id: 'mt-fresh-finds',
-    title: 'Fresh Finds: Indie',
-    track: {title: 'Paper Kites at Noon', artist: 'Halfmoon Atlas', durationSec: 199, coverKey: 'Fresh Finds: Indie'},
+  volumeSlide: {width: 110},
+  edge: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInlineStart: 0,
+    display: {default: 'none', [PHONE]: 'block'},
+    width: '100%',
+    height: 3,
+    backgroundColor: 'var(--color-accent)',
+    transformOrigin: 'left',
   },
-];
+});
 
-interface MadeForYouEntry {
-  id: string;
-  title: string;
-  plate?: string; // corner plate label, e.g. '01'
-  artists: string; // two-line clamped artist list
-  track: TrackRef;
-}
+// ============= COVERS =============
 
-const MADE_FOR_YOU: MadeForYouEntry[] = [
-  {
-    id: 'mfy-daily-1',
-    title: 'Daily Mix 1',
-    plate: '01',
-    artists: 'Cassette Harbor, The Glass Petals, Junes and more',
-    track: {title: 'Undertow', artist: 'Cassette Harbor', durationSec: 227, coverKey: 'Daily Mix 1'},
-  },
-  {
-    id: 'mfy-daily-2',
-    title: 'Daily Mix 2',
-    plate: '02',
-    artists: 'Marrow & Vine, Copper Sparrow, Field Notes and more',
-    track: {title: 'Hollow Crown', artist: 'Marrow & Vine', durationSec: 243, coverKey: 'Daily Mix 2'},
-  },
-  {
-    id: 'mfy-daily-3',
-    title: 'Daily Mix 3',
-    plate: '03',
-    artists: 'Low Meridian, Aster Tapes, Night Bus Choir and more',
-    track: {title: 'Slow Signal', artist: 'Aster Tapes', durationSec: 276, coverKey: 'Daily Mix 3'},
-  },
-  {
-    id: 'mfy-discover',
-    title: 'Discover Weekly',
-    artists: 'Your weekly mixtape of fresh finds. Updates every Monday.',
-    track: {title: 'Bloom Static', artist: 'Verdant Coast', durationSec: 221, coverKey: 'Discover Weekly'},
-  },
-  {
-    id: 'mfy-release-radar',
-    title: 'Release Radar',
-    artists: 'New drops from artists you follow. Updates every Friday.',
-    track: {title: 'Second Summer', artist: 'Neon Pastoral', durationSec: 208, coverKey: 'Release Radar'},
-  },
-  {
-    id: 'mfy-time-capsule',
-    title: 'Time Capsule',
-    artists: 'Songs from your 2019 on repeat: Junes, Halfmoon Atlas and more',
-    track: {title: 'Attic Light', artist: 'Junes', durationSec: 233, coverKey: 'Time Capsule'},
-  },
-];
-
-interface NewReleaseEntry {
-  id: string;
-  title: string;
-  artist: string;
-  kind: 'Album' | 'Single' | 'EP';
-  track: TrackRef;
-}
-
-/** Builder: most releases' representative track shares the release title. */
-function release(
-  id: string,
-  title: string,
-  artist: string,
-  kind: NewReleaseEntry['kind'],
-  durationSec: number,
-  trackTitle: string = title,
-): NewReleaseEntry {
-  return {id, title, artist, kind, track: {title: trackTitle, artist, durationSec, coverKey: title}};
-}
-
-const NEW_RELEASES: NewReleaseEntry[] = [
-  release('nr-saltworks', 'Saltworks', 'Cassette Harbor', 'Album', 212),
-  release('nr-meadow-static', 'Meadow Static', 'Verdant Coast', 'EP', 197),
-  release('nr-arclight', 'Arclight', 'Neon Pastoral', 'Single', 189),
-  release('nr-field-notes-iv', 'Field Notes IV', 'Field Notes', 'Album', 264, 'North Meadow'),
-  release('nr-copper-hymns', 'Copper Hymns', 'Copper Sparrow', 'Album', 249),
-  release('nr-glass-half', 'Glass Half', 'The Glass Petals', 'Single', 203),
-  release('nr-night-bus-live', 'Night Bus (Live)', 'Night Bus Choir', 'EP', 286),
-];
-
-interface RecentEntry {
-  id: string;
-  title: string;
-  kind: 'Playlist' | 'Album' | 'Artist' | 'Podcast';
-  track: TrackRef;
-}
-
-function recent(
-  id: string,
-  title: string,
-  kind: RecentEntry['kind'],
-  trackTitle: string,
-  artist: string,
-  durationSec: number,
-): RecentEntry {
-  return {id, title, kind, track: {title: trackTitle, artist, durationSec, coverKey: title}};
-}
-
-const RECENTLY_PLAYED: RecentEntry[] = [
-  recent('rp-roadtrip', 'Roadtrip 2026', 'Playlist', 'Mile Marker 9', 'Halfmoon Atlas', 218),
-  recent('rp-harbor-lights', 'Harbor Lights', 'Album', 'Ferry Song', 'Cassette Harbor', 231),
-  recent('rp-junes', 'Junes', 'Artist', 'Porch Light', 'Junes', 214),
-  recent('rp-morning-brew', 'Morning Brew', 'Podcast', 'Ep. 142 · Slow Mornings', 'Morning Brew', 1841),
-  recent('rp-low-meridian', 'Low Meridian', 'Artist', 'Still Water Study', 'Low Meridian', 302),
-  recent('rp-kitchen-disco', 'Kitchen Disco', 'Playlist', 'Countertop', 'Copper Sparrow', 205),
-  recent('rp-orchard', 'Orchard', 'Album', 'Windfall', 'Marrow & Vine', 226),
-  recent('rp-rainy-day-jazz', 'Rainy Day Jazz', 'Playlist', 'Umbrella Stand', 'Aster Tapes', 312),
-];
-
-interface FriendEntry {
-  id: string;
-  name: string;
-  track: string;
-  artist: string;
-  context: string; // playlist / album the friend is listening from
-  when: string; // fixed label; 'now' rows are live
-  isLive: boolean;
-}
-
-// 3 live rows — the rail badge and the bell tooltip both read this count.
-function friend(
-  id: string,
-  name: string,
-  track: string,
-  artist: string,
-  context: string,
-  when: string,
-): FriendEntry {
-  return {id, name, track, artist, context, when, isLive: when === 'now'};
-}
-
-const FRIENDS: FriendEntry[] = [
-  friend('fr-theo', 'Theo Lindqvist', 'Sodium Lights', 'Neon Pastoral', 'Late Night Drive', 'now'),
-  friend('fr-priya', 'Priya Raman', 'Windfall', 'Marrow & Vine', 'Orchard', 'now'),
-  friend('fr-sam', 'Sam Whitaker', 'Ep. 142 · Slow Mornings', 'Morning Brew', 'Podcast', 'now'),
-  friend('fr-ines', 'Inés Aguilar', 'Glass Half', 'The Glass Petals', 'New Releases', '18 min ago'),
-  friend('fr-marcus', 'Marcus Bell', 'Ferry Song', 'Cassette Harbor', 'Harbor Lights', '1 hr ago'),
-  friend('fr-lena', 'Lena Vogel', 'Still Water Study', 'Low Meridian', 'Deep Focus', '3 hr ago'),
-  friend('fr-owen', 'Owen Park', 'Attic Light', 'Junes', 'Time Capsule', 'yesterday'),
-];
-
-const LIVE_FRIEND_COUNT = FRIENDS.filter(f => f.isLive).length;
-
-// Seeded now-playing state: 1:23 into Daily Mix 1's representative track.
-const INITIAL_TRACK: TrackRef = MIX_TILES[1].track;
-const INITIAL_ELAPSED_SEC = 83;
-
-const FILTERS = ['All', 'Music', 'Podcasts'] as const;
-type Filter = (typeof FILTERS)[number];
-
-// ============= COVER ART =============
-
-/**
- * Deterministic cover art: a two-color gradient keyed to the title, layered
- * with a soft key light and a faint inline-SVG initial watermark. Stands in
- * for every cover — the template ships zero image assets.
- */
-function CoverArt({
-  coverKey,
-  isRound = false,
-  ratio = 1,
-}: {
-  coverKey: string;
-  isRound?: boolean;
-  ratio?: number;
-}) {
-  const [from, to] = gradientFor(coverKey);
+function Cover({song}: {song: Song}) {
+  const [a, b, c] = song.colors;
   return (
-    <div
-      aria-hidden
-      style={{
-        position: 'relative',
-        width: '100%',
-        paddingTop: `${(100 / ratio).toFixed(3)}%`,
-        borderRadius: isRound ? '50%' : undefined,
-        overflow: 'hidden',
-        background: [
-          'radial-gradient(85% 65% at 20% 12%, rgba(255, 255, 255, 0.18), transparent 58%)',
-          `radial-gradient(115% 85% at 82% 34%, ${to}B0, transparent 62%)`,
-          `linear-gradient(155deg, ${from} 0%, ${to} 135%)`,
-        ].join(', '),
-      }}>
-      <svg
-        viewBox="0 0 100 100"
-        preserveAspectRatio="xMidYMid slice"
-        style={{position: 'absolute', inset: 0}}>
-        <text
-          x="72"
-          y="82"
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize="58"
-          fontWeight="800"
-          fill="rgba(255, 255, 255, 0.14)"
-          fontFamily="inherit">
-          {coverKey.charAt(0)}
-        </text>
-      </svg>
-    </div>
-  );
-}
-
-// ============= PLAY AFFORDANCE =============
-
-/**
- * Green circular play button. When its item is the one loaded in the
- * transport, it mirrors the dock's play/pause state instead of restarting.
- */
-function PlayFab({
-  label,
-  isCurrent,
-  isPlaying,
-  isVisible,
-  onPress,
-}: {
-  label: string;
-  isCurrent: boolean;
-  isPlaying: boolean;
-  isVisible: boolean;
-  onPress: () => void;
-}) {
-  const showPause = isCurrent && isPlaying;
-  return (
-    <button
-      type="button"
-      aria-label={showPause ? `Pause ${label}` : `Play ${label}`}
-      style={{
-        ...styles.playFab,
-        ...(isVisible ? undefined : styles.playFabHidden),
-      }}
-      onClick={event => {
-        event.stopPropagation();
-        onPress();
-      }}>
-      {showPause ? (
-        <Icon icon={PauseIcon} size="sm" color="inherit" />
-      ) : (
-        <span style={styles.playGlyphNudge}>
-          <Icon icon={PlayIcon} size="sm" color="inherit" />
-        </span>
+    <svg viewBox="0 0 100 100" aria-hidden="true" {...stylex.props(s.cover)}>
+      <rect width="100" height="100" fill={a} />
+      {song.art === 'sun' && (
+        <>
+          <circle cx="50" cy="48" r="29" fill={b} />
+          <path d="M0 52h100v4H0zM0 61h100v5H0z" fill={a} />
+          <path d="M0 70c26-10 48-8 100 2v28H0z" fill={c} />
+        </>
       )}
-    </button>
-  );
-}
-
-// ============= MIX TILE =============
-
-function MixTile({
-  entry,
-  isHovered,
-  onHover,
-  isCurrent,
-  isPlaying,
-  isTouch,
-  onPlay,
-}: {
-  entry: MixTileEntry;
-  isHovered: boolean;
-  onHover: (id: string | null) => void;
-  isCurrent: boolean;
-  isPlaying: boolean;
-  isTouch: boolean;
-  onPlay: () => void;
-}) {
-  // Keyboard path: the fab is always mounted; focusing it reveals it even
-  // though the tile never enters the hover state.
-  const [isFabFocused, setIsFabFocused] = useState(false);
-  const showFab = isTouch || isHovered || isFabFocused || (isCurrent && isPlaying);
-  return (
-    <div
-      style={{
-        ...styles.mixTile,
-        ...(isHovered ? styles.mixTileHovered : undefined),
-      }}
-      onMouseEnter={() => onHover(entry.id)}
-      onMouseLeave={() => onHover(null)}>
-      <div style={styles.mixCover}>
-        <div style={{position: 'absolute', inset: 0}}>
-          <CoverArt coverKey={entry.title} />
-        </div>
-      </div>
-      <span style={styles.mixTitle}>{entry.title}</span>
-      <div
-        style={styles.mixPlaySlot}
-        onFocus={() => setIsFabFocused(true)}
-        onBlur={() => setIsFabFocused(false)}>
-        <PlayFab
-          label={entry.title}
-          isCurrent={isCurrent}
-          isPlaying={isPlaying}
-          isVisible={showFab}
-          onPress={onPlay}
-        />
-      </div>
-    </div>
-  );
-}
-
-// ============= SHELF CARD =============
-
-/** Shared card for 'Made for you' and 'New releases' shelves. */
-function ShelfCard({
-  id,
-  title,
-  subtitle,
-  plate,
-  coverKey,
-  isHovered,
-  onHover,
-  isCurrent,
-  isPlaying,
-  isTouch,
-  onPlay,
-}: {
-  id: string;
-  title: string;
-  subtitle: string;
-  plate?: string;
-  coverKey: string;
-  isHovered: boolean;
-  onHover: (id: string | null) => void;
-  isCurrent: boolean;
-  isPlaying: boolean;
-  isTouch: boolean;
-  onPlay: () => void;
-}) {
-  const [isFabFocused, setIsFabFocused] = useState(false);
-  const showFab = isTouch || isHovered || isFabFocused || (isCurrent && isPlaying);
-  return (
-    <div
-      style={{
-        ...styles.shelfCard,
-        ...(isHovered ? styles.shelfCardHovered : undefined),
-      }}
-      onMouseEnter={() => onHover(id)}
-      onMouseLeave={() => onHover(null)}>
-      <VStack gap={2}>
-        <div style={styles.shelfArt}>
-          <CoverArt coverKey={coverKey} />
-          {plate != null && <span style={styles.mixPlate}>Mix {plate}</span>}
-          <div
-            style={styles.shelfPlayOverlay}
-            onFocus={() => setIsFabFocused(true)}
-            onBlur={() => setIsFabFocused(false)}>
-            <PlayFab
-              label={title}
-              isCurrent={isCurrent}
-              isPlaying={isPlaying}
-              isVisible={showFab}
-              onPress={onPlay}
+      {song.art === 'waves' && (
+        <g fill="none" strokeWidth="7">
+          <path d="M-10 26q15-14 30 0t30 0 30 0 30 0" stroke={b} />
+          <path d="M-10 44q15-14 30 0t30 0 30 0 30 0" stroke={b} opacity="0.75" />
+          <path d="M-10 62q15-14 30 0t30 0 30 0 30 0" stroke={c} />
+          <path d="M-10 80q15-14 30 0t30 0 30 0 30 0" stroke={b} opacity="0.45" />
+        </g>
+      )}
+      {song.art === 'arch' && (
+        <>
+          <path d="M14 100V50a36 36 0 0 1 72 0v50z" fill={b} />
+          <path d="M28 100V52a22 22 0 0 1 44 0v48z" fill={c} />
+          <path d="M41 100V55a9 9 0 0 1 18 0v45z" fill={a} />
+        </>
+      )}
+      {song.art === 'rings' && (
+        <g fill="none" strokeWidth="6">
+          <circle cx="66" cy="38" r="10" fill={c} stroke="none" />
+          <circle cx="66" cy="38" r="20" stroke={b} />
+          <circle cx="66" cy="38" r="33" stroke={b} opacity="0.8" />
+          <circle cx="66" cy="38" r="46" stroke={b} opacity="0.6" />
+          <circle cx="66" cy="38" r="59" stroke={b} opacity="0.4" />
+          <circle cx="66" cy="38" r="72" stroke={b} opacity="0.25" />
+        </g>
+      )}
+      {song.art === 'steps' && (
+        <>
+          <path d="M0 100V76h22V54h22V32h22V10h34v90z" fill={c} />
+          <circle cx="26" cy="28" r="14" fill={b} />
+        </>
+      )}
+      {song.art === 'petals' && (
+        <>
+          {[0, 45, 90, 135, 180, 225, 270, 315].map(turn => (
+            <ellipse
+              key={turn}
+              cx="50"
+              cy="26"
+              rx="11"
+              ry="21"
+              fill={b}
+              transform={`rotate(${turn} 50 50)`}
             />
-          </div>
-        </div>
-        <div>
-          <div style={styles.shelfTitle}>{title}</div>
-          <div style={styles.shelfSub}>{subtitle}</div>
-        </div>
-      </VStack>
-    </div>
-  );
-}
-
-// ============= RECENT ROW =============
-
-function RecentRow({
-  entry,
-  isHovered,
-  onHover,
-  isCurrent,
-  isPlaying,
-  isTouch,
-  onPlay,
-}: {
-  entry: RecentEntry;
-  isHovered: boolean;
-  onHover: (id: string | null) => void;
-  isCurrent: boolean;
-  isPlaying: boolean;
-  isTouch: boolean;
-  onPlay: () => void;
-}) {
-  // Keyboard path: focusing the always-mounted fab reveals it (same contract
-  // as MixTile / ShelfCard).
-  const [isFabFocused, setIsFabFocused] = useState(false);
-  return (
-    <div
-      style={{
-        ...styles.recentRow,
-        ...(isHovered ? {backgroundColor: CARD_BG_HOVER} : undefined),
-      }}
-      onMouseEnter={() => onHover(entry.id)}
-      onMouseLeave={() => onHover(null)}>
-      <div style={styles.recentArt}>
-        <CoverArt coverKey={entry.title} isRound={entry.kind === 'Artist'} />
-      </div>
-      <div
-        style={{
-          minWidth: 0,
-          flex: '1 1 0',
-          // Touch pointers keep the fab always visible, so reserve room;
-          // hover pointers let titles run the full row width instead.
-          ...(isTouch || (isCurrent && isPlaying) ? styles.recentFabPad : undefined),
-        }}>
-        <div style={styles.recentTitle}>
-          {isCurrent && isPlaying ? (
-            <HStack gap={1} vAlign="center">
-              <Icon icon={AudioLinesIcon} size="xsm" color="inherit" />
-              <span style={{...styles.recentTitle, color: BRAND_GREEN}}>{entry.title}</span>
-            </HStack>
-          ) : (
-            entry.title
-          )}
-        </div>
-        <div style={styles.recentKind}>{entry.kind}</div>
-      </div>
-      <div
-        style={styles.recentFabSlot}
-        onFocus={() => setIsFabFocused(true)}
-        onBlur={() => setIsFabFocused(false)}>
-        <PlayFab
-          label={entry.title}
-          isCurrent={isCurrent}
-          isPlaying={isPlaying}
-          isVisible={isTouch || isHovered || isFabFocused || (isCurrent && isPlaying)}
-          onPress={onPlay}
-        />
-      </div>
-    </div>
-  );
-}
-
-// ============= SHELF RAIL =============
-
-/** Section Heading over an arrow-paged Carousel rail of fixed-width cards. */
-function Shelf({
-  title,
-  meta,
-  children,
-}: {
-  title: string;
-  meta?: string;
-  children: ReactNode;
-}) {
-  return (
-    <VStack gap={2}>
-      <div style={styles.railHeading}>
-        <HStack gap={2} vAlign="center">
-          <Heading level={2} color="inherit">
-            {title}
-          </Heading>
-          {meta != null && (
-            <Text type="supporting" color="inherit" style={{color: PAGE_TEXT_DIM}}>
-              {meta}
-            </Text>
-          )}
-        </HStack>
-      </div>
-      {/* The Carousel sits inside the section gutter (not full-bleed): its
-          prev/next buttons overhang each edge by half their width, and on a
-          full-bleed rail the next button would straddle the friend-rail
-          divider. The 32px gutter keeps the overhang inside the content
-          column while cards still align with the section headings. */}
-      <div style={styles.section}>
-        <Carousel gap={2} hasSnap aria-label={title}>
-          {children}
-        </Carousel>
-      </div>
-    </VStack>
-  );
-}
-
-// ============= FRIEND ACTIVITY RAIL =============
-
-function FriendActivityRail() {
-  return (
-    <div style={styles.railScroll}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2} color="inherit">
-              Friend activity
-            </Heading>
-          </StackItem>
-          <Tooltip content={`${LIVE_FRIEND_COUNT} friends listening now`}>
-            <Badge label={`${LIVE_FRIEND_COUNT} live`} variant="success" />
-          </Tooltip>
-        </HStack>
-        <VStack gap={1}>
-          {FRIENDS.map(friend => (
-            <div key={friend.id} style={styles.friendRow}>
-              <Avatar
-                name={friend.name}
-                size="md"
-                // Re-pin initials contrast on the locked dark rail (footgun 14).
-                style={{'--color-text-secondary': PAGE_TEXT_DIM} as CSSProperties}
-              />
-              {/* The when/live chip shares the NAME line — a trailing
-                  full-height column reserved its width on every line and
-                  truncated the artist · context meta ~80px early. */}
-              <div style={{minWidth: 0, flex: '1 1 0'}}>
-                <HStack gap={2} vAlign="center">
-                  <StackItem size="fill" style={{minWidth: 0}}>
-                    <div style={styles.friendMeta}>{friend.name}</div>
-                  </StackItem>
-                  {friend.isLive ? (
-                    <HStack gap={1} vAlign="center">
-                      <span style={styles.liveDot} aria-hidden />
-                      <span style={styles.liveLabel}>now</span>
-                    </HStack>
-                  ) : (
-                    <span style={styles.friendMeta}>{friend.when}</span>
-                  )}
-                </HStack>
-                <div style={styles.friendTrack}>{friend.track}</div>
-                <div style={styles.friendMeta}>
-                  {friend.artist} · {friend.context}
-                </div>
-              </div>
-            </div>
           ))}
-        </VStack>
-      </VStack>
-    </div>
+          <circle cx="50" cy="50" r="12" fill={c} />
+        </>
+      )}
+      {song.art === 'peaks' && (
+        <>
+          <circle cx="72" cy="26" r="11" fill="#fff" opacity="0.85" />
+          <path d="m-10 78 34-46 28 36 16-20 42 40v20H-10z" fill={b} />
+          <path d="M-6 100 30 62l22 22 14-12 44 34z" fill={c} />
+        </>
+      )}
+      {song.art === 'eye' && (
+        <>
+          <path d="M6 50C22 22 78 22 94 50 78 78 22 78 6 50z" fill={b} />
+          <circle cx="50" cy="50" r="19" fill={c} />
+          <circle cx="50" cy="50" r="8" fill={a} />
+        </>
+      )}
+      {song.art === 'bars' && (
+        <>
+          <path d="M10 100V46h12v54zM42 100V22h12v78zM74 100V56h12v44z" fill={b} />
+          <path d="M26 100V66h12v34zM58 100V40h12v60z" fill={c} />
+        </>
+      )}
+      {song.art === 'moon' && (
+        <>
+          <circle cx="54" cy="44" r="27" fill={b} />
+          <circle cx="66" cy="36" r="23" fill={a} />
+          <path d="M0 80c22-12 40-12 58-4s30 6 42 0v24H0z" fill={c} />
+        </>
+      )}
+      {song.art === 'checks' && (
+        <>
+          <path
+            d="M0 0h25v25H0zM50 0h25v25H50zM25 25h25v25H25zM75 25h25v25H75zM0 50h25v25H0zM50 50h25v25H50zM25 75h25v25H25zM75 75h25v25H75z"
+            fill={b}
+          />
+          <circle cx="62.5" cy="37.5" r="25" fill={c} />
+        </>
+      )}
+    </svg>
   );
 }
 
-// ============= NOW-PLAYING BAR =============
-
-interface DockProps {
-  track: TrackRef;
-  isPlaying: boolean;
-  onPlayPause: () => void;
-  elapsedSec: number;
-  onScrub: (next: number) => void;
-  isLiked: boolean;
-  onLikeChange: (next: boolean) => void;
-  hasShuffle: boolean;
-  onShuffleChange: (next: boolean) => void;
-  hasRepeat: boolean;
-  onRepeatChange: (next: boolean) => void;
-  volume: number;
-  onVolumeChange: (next: number) => void;
-  isMuted: boolean;
-  onMuteToggle: () => void;
-  isPhone: boolean;
-  isNarrow: boolean;
-}
-
-function NowPlayingBar(props: DockProps) {
-  const {track, isPlaying, elapsedSec} = props;
-  const scrubValue = Math.min(elapsedSec, track.durationSec);
-
-  const identity = (
-    <HStack gap={2} vAlign="center">
-      <div style={styles.dockThumb}>
-        <CoverArt coverKey={track.coverKey} />
-      </div>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <div style={styles.dockTrackTitle}>{track.title}</div>
-        <div style={styles.dockTrackArtist}>{track.artist}</div>
-      </StackItem>
-      <ToggleButton
-        label={props.isLiked ? `Remove ${track.title} from Liked Songs` : `Save ${track.title} to Liked Songs`}
-        isIconOnly
-        size="sm"
-        icon={<Icon icon={HeartIcon} size="sm" color="inherit" />}
-        isPressed={props.isLiked}
-        onPressedChange={props.onLikeChange}
-        tooltip={props.isLiked ? 'Saved to Liked Songs' : 'Save to Liked Songs'}
-      />
-    </HStack>
-  );
-
-  const transport = (
-    <HStack gap={1} vAlign="center" hAlign="center">
-      <ToggleButton
-        label="Shuffle"
-        isIconOnly
-        size="sm"
-        icon={<Icon icon={ShuffleIcon} size="sm" color="inherit" />}
-        isPressed={props.hasShuffle}
-        onPressedChange={props.onShuffleChange}
-        tooltip={props.hasShuffle ? 'Shuffle on' : 'Shuffle off'}
-      />
-      <IconButton
-        label="Previous track"
-        tooltip="Previous"
-        icon={<Icon icon={SkipBackIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        onClick={() => props.onScrub(0)}
-      />
-      <button
-        type="button"
-        aria-label={isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-        style={styles.playFab}
-        onClick={props.onPlayPause}>
-        {isPlaying ? (
-          <Icon icon={PauseIcon} size="sm" color="inherit" />
-        ) : (
-          <span style={styles.playGlyphNudge}>
-            <Icon icon={PlayIcon} size="sm" color="inherit" />
-          </span>
-        )}
-      </button>
-      <IconButton
-        label="Next track"
-        tooltip="Next"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        onClick={() => props.onScrub(track.durationSec)}
-      />
-      <ToggleButton
-        label="Repeat"
-        isIconOnly
-        size="sm"
-        icon={<Icon icon={Repeat2Icon} size="sm" color="inherit" />}
-        isPressed={props.hasRepeat}
-        onPressedChange={props.onRepeatChange}
-        tooltip={props.hasRepeat ? 'Repeat on' : 'Repeat off'}
-      />
-    </HStack>
-  );
-
-  const scrub = (
-    <HStack gap={1} vAlign="center">
-      <span style={styles.timecode}>{formatTime(scrubValue)}</span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        {/* Padding reserves room so the thumb at 0 never overlaps the
-            elapsed timecode (footgun 8). */}
-        <div style={styles.scrubSliderPad}>
-          <Slider
-            label={`Seek within ${track.title}`}
-            isLabelHidden
-            min={0}
-            max={track.durationSec}
-            step={1}
-            value={scrubValue}
-            onChange={props.onScrub}
-            formatValue={formatTime}
-            width="100%"
-          />
-        </div>
-      </StackItem>
-      <span style={styles.timecode}>{formatTime(track.durationSec)}</span>
-    </HStack>
-  );
-
-  const deviceChip = (
-    <Tooltip content="Playing on Loft speaker">
-      <span style={styles.deviceChip}>
-        <Icon icon={MonitorSpeakerIcon} size="xsm" color="inherit" />
-        Loft speaker
-      </span>
-    </Tooltip>
-  );
-
-  const volumeCluster = (
-    <HStack gap={1} vAlign="center">
-      {deviceChip}
-      <IconButton
-        label={props.isMuted ? 'Unmute' : 'Mute'}
-        tooltip={props.isMuted ? 'Unmute' : 'Mute'}
-        icon={
-          <Icon
-            icon={props.isMuted || props.volume === 0 ? VolumeXIcon : Volume2Icon}
-            size="sm"
-            color="inherit"
-          />
-        }
-        variant="ghost"
-        size="sm"
-        onClick={props.onMuteToggle}
-      />
-      <div style={{width: 110}}>
-        <Slider
-          label="Volume"
-          isLabelHidden
-          min={0}
-          max={100}
-          step={1}
-          value={props.isMuted ? 0 : props.volume}
-          onChange={props.onVolumeChange}
-          formatValue={value => `${value}%`}
-          width="100%"
-        />
-      </div>
-    </HStack>
-  );
-
-  if (props.isPhone) {
-    // <=640px: one row can't hold identity plus five transport controls,
-    // so the dock stacks and the footer height goes auto.
-    return (
-      <div style={styles.dockCompact}>
-        <VStack gap={2}>
-          {identity}
-          {transport}
-          {scrub}
-        </VStack>
-      </div>
-    );
-  }
-
+function Glyph({kind}: {kind: 'play' | 'pause' | 'next' | 'back'}) {
+  const d = {
+    play: 'M6 3.4v13.2a1 1 0 0 0 1.5.86l11-6.6a1 1 0 0 0 0-1.72l-11-6.6A1 1 0 0 0 6 3.4z',
+    pause: 'M5 3h3.5v14H5zM11.5 3H15v14h-3.5z',
+    next: 'M4 4.3v11.4a.8.8 0 0 0 1.25.66L13 11v5h2.5V4H13v5L5.25 3.64A.8.8 0 0 0 4 4.3z',
+    back: 'M16 4.3v11.4a.8.8 0 0 1-1.25.66L7 11v5H4.5V4H7v5l7.75-5.36A.8.8 0 0 1 16 4.3z',
+  }[kind];
   return (
-    <div style={styles.dock}>
-      <div style={props.isNarrow ? styles.dockIdentityNarrow : styles.dockIdentity}>
-        {identity}
-      </div>
-      <div style={styles.dockCenter}>
-        <VStack gap={1}>
-          {transport}
-          {scrub}
-        </VStack>
-      </div>
-      {!props.isNarrow && <div style={styles.dockRight}>{volumeCluster}</div>}
-    </div>
+    <svg viewBox="0 0 20 20" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function Heart({isOn}: {isOn: boolean}) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path
+        d="M12 20.5S3 15.2 3 8.9A4.9 4.9 0 0 1 12 6.2a4.9 4.9 0 0 1 9 2.7c0 6.3-9 11.6-9 11.6z"
+        fill={isOn ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function Beats({isPlaying}: {isPlaying: boolean}) {
+  const still = !isPlaying && s.beatStill;
+  return (
+    <span aria-hidden="true" {...stylex.props(s.beats)}>
+      <span {...stylex.props(s.beatBar, s.beatDelay('-200ms'), still)} />
+      <span {...stylex.props(s.beatBar, s.beatDelay('-520ms'), still)} />
+      <span {...stylex.props(s.beatBar, s.beatDelay('-760ms'), still)} />
+    </span>
   );
 }
 
 // ============= PAGE =============
 
-export default function MusicDiscoveryHomeTemplate() {
-  // Home-feed filter chips (All / Music / Podcasts) — they filter the feed
-  // in place, no routing in a template.
-  const [filter, setFilter] = useState<Filter>('All');
-  // The one transport: whichever tile/card/row was played last owns it.
-  const [currentId, setCurrentId] = useState<string>(MIX_TILES[1].id);
-  const [nowPlaying, setNowPlaying] = useState<TrackRef>(INITIAL_TRACK);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [elapsedSec, setElapsedSec] = useState(INITIAL_ELAPSED_SEC);
-  // Liked Songs membership keyed by track title.
-  const [likedTracks, setLikedTracks] = useState<string[]>(['Golden Hour Glass']);
-  const [hasShuffle, setHasShuffle] = useState(false);
-  const [hasRepeat, setHasRepeat] = useState(false);
-  const [volume, setVolume] = useState(64);
+export default function MusicDiscoveryHome() {
+  const [spot, setSpot] = useState({x: 0.31, y: 0.44});
+  const [isHeld, setIsHeld] = useState(false);
+  const [query, setQuery] = useState('');
+  const [queue, setQueue] = useState<string[]>(['porch', 'slow', 'golden', 'letters']);
+  const [nowId, setNowId] = useState('porch');
+  const [at, setAt] = useState(72);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [liked, setLiked] = useState<Set<string>>(() => new Set(['porch', 'golden', 'ferry']));
+  const [mixes, setMixes] = useState<Mix[]>(SAVED);
+  const [volume, setVolume] = useState(70);
   const [isMuted, setIsMuted] = useState(false);
-  // Hovered id lightens that tile/card and reveals its play fab.
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [aspect, setAspect] = useState(1.8);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<{x: number; y: number; moved: boolean} | null>(null);
+  const wasDragRef = useRef(false);
 
-  // Responsive gates (see the responsive contract in the header block).
-  const hidesFriendRail = useMediaQuery('(max-width: 1100px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  // Touch pointers never hover, so play fabs stay always visible.
-  const isTouch = useMediaQuery('(hover: none)');
+  const now = BY_ID[nowId];
+  const {songs: mix, reach} = nearest(spot.x, spot.y, aspect);
+  const near = new Set(mix.map(song => song.id));
+  const mixName = NAMES[third(spot.y)][third(spot.x)];
+  const total = Math.round(mix.reduce((sum, song) => sum + song.seconds, 0) / 60);
+  const mixKey = mix
+    .map(song => song.id)
+    .sort()
+    .join();
+  const isSaved = mixes.some(item => [...item.songs].sort().join() === mixKey);
 
-  /** Play an item; replaying the current item just toggles pause. */
-  const playItem = (id: string, track: TrackRef) => {
-    if (currentId === id) {
-      setIsPlaying(prev => !prev);
+  const term = query.trim().toLowerCase();
+  const found = term ? SONGS.filter(song => `${song.title} ${song.artist}`.toLowerCase().includes(term)) : [];
+  const foundIds = new Set(found.map(song => song.id));
+  const shown = term ? found : mix;
+
+  const play = (id: string, songs: string[]) => {
+    if (id === nowId) {
+      setIsPlaying(was => !was);
+      setQueue(songs);
       return;
     }
-    setCurrentId(id);
-    setNowPlaying(track);
-    setElapsedSec(0);
+    setQueue(songs);
+    setNowId(id);
+    setAt(0);
     setIsPlaying(true);
   };
+  const skip = (by: number) => {
+    const next = queue[(queue.indexOf(nowId) + by + queue.length) % queue.length] ?? queue[0];
+    setNowId(next);
+    setAt(0);
+  };
+  const like = (id: string) =>
+    setLiked(was => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
-  const isLiked = likedTracks.includes(nowPlaying.title);
-  const setLiked = (next: boolean) => {
-    setLikedTracks(prev =>
-      next ? [...prev, nowPlaying.title] : prev.filter(t => t !== nowPlaying.title),
-    );
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    const watch = new ResizeObserver(() => setAspect(field.clientWidth / field.clientHeight));
+    watch.observe(field);
+    return () => watch.disconnect();
+  }, []);
+
+  const isOver = at >= now.seconds;
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = window.setInterval(() => setAt(was => was + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [isPlaying]);
+  useEffect(() => {
+    if (!isOver) return;
+    setNowId(was => queue[(queue.indexOf(was) + 1) % queue.length] ?? queue[0]);
+    setAt(0);
+  }, [isOver, queue]);
+
+  const moveTo = (event: PointerEvent<HTMLDivElement>) => {
+    const box = fieldRef.current?.getBoundingClientRect();
+    if (!box) return;
+    setSpot({
+      x: clamp((event.clientX - box.left) / box.width),
+      y: clamp((event.clientY - box.top) / box.height),
+    });
+  };
+  const onDown = (event: PointerEvent<HTMLDivElement>) => {
+    startRef.current = {x: event.clientX, y: event.clientY, moved: false};
+    wasDragRef.current = false;
+  };
+  const onMove = (event: PointerEvent<HTMLDivElement>) => {
+    const start = startRef.current;
+    if (!start) return;
+    if (!start.moved) {
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
+      start.moved = true;
+      wasDragRef.current = true;
+      setQuery('');
+      setIsHeld(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    moveTo(event);
+  };
+  const onUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = startRef.current;
+    startRef.current = null;
+    setIsHeld(false);
+    if (start && !start.moved && event.target === event.currentTarget) {
+      setQuery('');
+      moveTo(event);
+    }
+  };
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = {ArrowLeft: [-0.06, 0], ArrowRight: [0.06, 0], ArrowUp: [0, -0.08], ArrowDown: [0, 0.08]}[
+      event.key
+    ];
+    if (!step || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    setSpot(was => ({x: clamp(was.x + step[0]), y: clamp(was.y + step[1])}));
   };
 
-  const showMusicShelves = filter !== 'Podcasts';
-  const recentVisible = RECENTLY_PLAYED.filter(entry => {
-    if (filter === 'All') return true;
-    if (filter === 'Music') return entry.kind !== 'Podcast';
-    return entry.kind === 'Podcast';
-  });
-
-  const announcement = `${isPlaying ? 'Now playing' : 'Paused'}: ${nowPlaying.title} by ${nowPlaying.artist}`;
-
-  const nav = (
-    <nav style={styles.nav} aria-label="Wavelength home">
-      <HStack gap={4} vAlign="center" style={{width: '100%'}}>
-        <div style={styles.brandMark}>
-          <Icon icon={AudioWaveformIcon} size="md" color="inherit" />
-          <span>WAVELENGTH</span>
-        </div>
-        {!isCompact && (
-          <HStack gap={1} vAlign="center">
-            {FILTERS.map(f => (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={filter === f}
-                style={{
-                  ...styles.filterChip,
-                  ...(filter === f ? styles.filterChipActive : undefined),
-                }}
-                onClick={() => setFilter(f)}>
-                {f}
-              </button>
-            ))}
-          </HStack>
-        )}
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <HStack gap={1} vAlign="center">
-          <IconButton
-            label="Search songs, artists, podcasts"
-            tooltip="Search"
-            icon={<Icon icon={SearchIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-          />
-          <IconButton
-            label={`Notifications · ${LIVE_FRIEND_COUNT} friends listening now`}
-            tooltip={`${LIVE_FRIEND_COUNT} friends listening now`}
-            icon={<Icon icon={BellIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-          />
-          <Avatar
-            name={LISTENER_NAME}
-            size="md"
-            style={{'--color-text-secondary': PAGE_TEXT_DIM} as CSSProperties}
-          />
-        </HStack>
-      </HStack>
-    </nav>
-  );
-
-  const greeting = (
-    <div style={styles.greetingBand}>
-      <div style={styles.section}>
-        <VStack gap={1}>
-          <Heading level={1} type="display-2" color="inherit">
-            {GREETING}
-          </Heading>
-          <HStack gap={1} vAlign="center" style={{color: PAGE_TEXT_DIM}}>
-            <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-            <Text type="supporting" color="inherit" style={{color: PAGE_TEXT_DIM}}>
-              Mixes tuned for {LISTENER_NAME} · refreshed 6:00 PM
-            </Text>
-          </HStack>
-        </VStack>
-        {showMusicShelves && (
-          <div
-            style={{
-              ...styles.mixGrid,
-              ...(isCompact ? styles.mixGridCompact : undefined),
-            }}>
-            {MIX_TILES.map(entry => (
-              <MixTile
-                key={entry.id}
-                entry={entry}
-                isHovered={hoveredId === entry.id}
-                onHover={setHoveredId}
-                isCurrent={currentId === entry.id}
-                isPlaying={isPlaying}
-                isTouch={isTouch}
-                onPlay={() => playItem(entry.id, entry.track)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  const isMixPlaying = isPlaying && near.has(nowId) && queue.join() === mix.map(song => song.id).join();
 
   return (
-    <div style={styles.root}>
-      <div aria-live="polite" style={styles.visuallyHidden}>
-        {announcement}
-      </div>
-      <Layout
-        height="fill"
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.page}>
-              {nav}
-              {greeting}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 'var(--spacing-6)',
-                  paddingBlock: 'var(--spacing-6)',
-                  paddingBottom: 'var(--spacing-10)',
-                }}>
-                {showMusicShelves && (
-                  <Shelf
-                    title="Made for you"
-                    meta={`${MADE_FOR_YOU.length} mixes · update daily`}>
-                    {MADE_FOR_YOU.map(entry => (
-                      <ShelfCard
-                        key={entry.id}
-                        id={entry.id}
-                        title={entry.title}
-                        subtitle={entry.artists}
-                        plate={entry.plate}
-                        coverKey={entry.track.coverKey}
-                        isHovered={hoveredId === entry.id}
-                        onHover={setHoveredId}
-                        isCurrent={currentId === entry.id}
-                        isPlaying={isPlaying}
-                        isTouch={isTouch}
-                        onPlay={() => playItem(entry.id, entry.track)}
-                      />
-                    ))}
-                  </Shelf>
-                )}
+    <div style={brandVars} {...stylex.props(s.page)}>
+      <header {...stylex.props(s.top)}>
+        <div {...stylex.props(s.brand)}>
+          <svg viewBox="0 0 32 32" aria-hidden="true" {...stylex.props(s.logo)}>
+            <rect width="32" height="32" rx="10" fill="var(--color-accent)" />
+            <path
+              d="M6 16c2.5-9 5-9 7.5 0s5 9 7.5 0 3.5-6 5-3"
+              fill="none"
+              stroke="var(--color-on-accent)"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+          </svg>
+          <span {...stylex.props(s.brandWord)}>Wavelength</span>
+        </div>
+        <div {...stylex.props(s.search)}>
+          <TextInput
+            label="Search songs and artists"
+            isLabelHidden
+            size="lg"
+            width="100%"
+            startIcon={SearchIcon}
+            hasClear
+            placeholder="Songs and artists"
+            value={query}
+            onChange={setQuery}
+          />
+        </div>
+        <div {...stylex.props(s.me)}>
+          <Avatar name="Ines Moreau" size={36} />
+        </div>
+      </header>
 
-                {showMusicShelves && (
-                  <Shelf
-                    title="New releases"
-                    meta={`${NEW_RELEASES.length} drops · Friday, Jul 3`}>
-                    {NEW_RELEASES.map(entry => (
-                      <ShelfCard
-                        key={entry.id}
-                        id={entry.id}
-                        title={entry.title}
-                        subtitle={`${entry.kind} · ${entry.artist}`}
-                        coverKey={entry.track.coverKey}
-                        isHovered={hoveredId === entry.id}
-                        onHover={setHoveredId}
-                        isCurrent={currentId === entry.id}
-                        isPlaying={isPlaying}
-                        isTouch={isTouch}
-                        onPlay={() => playItem(entry.id, entry.track)}
-                      />
-                    ))}
-                  </Shelf>
-                )}
+      <main {...stylex.props(s.scroll)}>
+        <div {...stylex.props(s.body)}>
+          <div {...stylex.props(s.hero)}>
+            <div
+              ref={fieldRef}
+              role="group"
+              tabIndex={0}
+              aria-label="Mood map. Use the arrow keys to move from quiet to loud and from new to familiar."
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+              onKeyDown={onKey}
+              {...stylex.props(s.field, isHeld && s.fieldHeld)}>
+              {!term && (
+                <span
+                  style={{
+                    left: `${spot.x * 100}%`,
+                    top: `${spot.y * 100}%`,
+                    width: `${(reach * 200) / aspect}%`,
+                    height: `${reach * 200}%`,
+                  }}
+                  {...stylex.props(s.lens)}
+                />
+              )}
+              {SONGS.map(song => {
+                const isNear = term ? foundIds.has(song.id) : near.has(song.id);
+                const isOff = Boolean(term) && !isNear;
+                return (
+                  <button
+                    key={song.id}
+                    type="button"
+                    tabIndex={isNear ? 0 : -1}
+                    aria-label={`Play ${song.title} by ${song.artist}`}
+                    title={song.title}
+                    onClick={() => {
+                      if (wasDragRef.current) return;
+                      play(
+                        song.id,
+                        isNear ? shown.map(item => item.id) : [song.id, ...mix.map(item => item.id)],
+                      );
+                    }}
+                    style={{left: `${song.x * 100}%`, top: `${song.y * 100}%`}}
+                    {...stylex.props(s.pin, isNear && s.pinNear, isOff && s.pinOff)}>
+                    <Cover song={song} />
+                    {song.id === nowId && <Beats isPlaying={isPlaying} />}
+                  </button>
+                );
+              })}
+              <span {...stylex.props(s.axis, s.axisTop)}>New to you</span>
+              <span {...stylex.props(s.axis, s.axisBottom)}>Old favorites</span>
+              <span {...stylex.props(s.axis, s.axisLeft)}>Quiet</span>
+              <span {...stylex.props(s.axis, s.axisRight)}>Loud</span>
+            </div>
 
-                <div style={styles.section}>
-                  <HStack gap={2} vAlign="center">
-                    <Heading level={2} color="inherit">
-                      Jump back in
-                    </Heading>
-                    <Text type="supporting" color="inherit" style={{color: PAGE_TEXT_DIM}}>
-                      {recentVisible.length} of {RECENTLY_PLAYED.length} recent
-                    </Text>
-                  </HStack>
-                  <div
-                    style={{
-                      ...styles.recentGrid,
-                      ...(isCompact ? styles.recentGridCompact : undefined),
-                    }}>
-                    {recentVisible.map(entry => (
-                      <RecentRow
-                        key={entry.id}
-                        entry={entry}
-                        isHovered={hoveredId === entry.id}
-                        onHover={setHoveredId}
-                        isCurrent={currentId === entry.id}
-                        isPlaying={isPlaying}
-                        isTouch={isTouch}
-                        onPlay={() => playItem(entry.id, entry.track)}
-                      />
+            <section aria-label={term ? 'Search results' : 'Your mix'} {...stylex.props(s.mix)}>
+              <h1 aria-live="polite" {...stylex.props(s.mixTitle)}>
+                {term ? `“${query.trim()}”` : mixName}
+              </h1>
+              {shown.length > 0 && (
+                <div {...stylex.props(s.mixLine)}>
+                  {!term
+                    ? `${mix.length} songs, ${total} minutes`
+                    : found.length === 1
+                      ? '1 song'
+                      : `${found.length} songs`}
+                </div>
+              )}
+              {!term && (
+                <div {...stylex.props(s.mixActs)}>
+                  <Button
+                    label={isMixPlaying ? 'Pause' : 'Play'}
+                    size="lg"
+                    variant="primary"
+                    onClick={() => {
+                      if (isMixPlaying) setIsPlaying(false);
+                      else if (near.has(nowId)) {
+                        setQueue(mix.map(song => song.id));
+                        setIsPlaying(true);
+                      } else
+                        play(
+                          mix[0].id,
+                          mix.map(song => song.id),
+                        );
+                    }}
+                  />
+                  <Button
+                    label={isSaved ? 'Saved' : 'Save mix'}
+                    size="lg"
+                    variant="secondary"
+                    icon={<Icon icon={isSaved ? CheckIcon : BookmarkIcon} size="sm" />}
+                    onClick={() =>
+                      setMixes(was =>
+                        isSaved
+                          ? was.filter(item => [...item.songs].sort().join() !== mixKey)
+                          : [{name: mixName, songs: mix.map(song => song.id)}, ...was],
+                      )
+                    }
+                  />
+                </div>
+              )}
+              {shown.length === 0 ? (
+                <p {...stylex.props(s.none)}>
+                  Nothing by that name. Try an artist, like Junes, or clear the search and point at a mood.
+                </p>
+              ) : (
+                <ul {...stylex.props(s.list)}>
+                  {shown.map(song => {
+                    const isNow = song.id === nowId;
+                    return (
+                      <li key={song.id} {...stylex.props(s.row)}>
+                        <button
+                          type="button"
+                          aria-label={`${isNow && isPlaying ? 'Pause' : 'Play'} ${song.title} by ${song.artist}`}
+                          onClick={() =>
+                            play(
+                              song.id,
+                              shown.map(item => item.id),
+                            )
+                          }
+                          {...stylex.props(s.rowMain)}>
+                          <span {...stylex.props(s.thumb)}>
+                            <Cover song={song} />
+                            {isNow && <Beats isPlaying={isPlaying} />}
+                          </span>
+                          <span {...stylex.props(s.words)}>
+                            <div {...stylex.props(s.name, isNow && s.nameOn)}>{song.title}</div>
+                            <div {...stylex.props(s.who)}>{song.artist}</div>
+                          </span>
+                          <span {...stylex.props(s.length)}>{time(song.seconds)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={liked.has(song.id)}
+                          aria-label={`Like ${song.title}`}
+                          onClick={() => like(song.id)}
+                          {...stylex.props(s.heart, liked.has(song.id) && s.heartOn)}>
+                          <Heart isOn={liked.has(song.id)} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          <section {...stylex.props(s.shelf)}>
+            <h2 {...stylex.props(s.shelfTitle)}>Your mixes</h2>
+            <div {...stylex.props(s.albums)}>
+              {mixes.slice(0, 6).map(item => (
+                <button
+                  key={item.songs.join()}
+                  type="button"
+                  aria-label={`Play ${item.name}`}
+                  onClick={() => play(item.songs[0], item.songs)}
+                  {...stylex.props(s.album)}>
+                  <div {...stylex.props(s.albumArt, s.quad)}>
+                    {item.songs.slice(0, 4).map(id => (
+                      <Cover key={id} song={BY_ID[id]} />
                     ))}
                   </div>
-                </div>
-              </div>
+                  <div {...stylex.props(s.name)}>{item.name}</div>
+                  <div {...stylex.props(s.who)}>{item.songs.length} songs</div>
+                </button>
+              ))}
             </div>
-          </LayoutContent>
-        }
-        end={
-          hidesFriendRail ? undefined : (
-            <LayoutPanel width={280} padding={0} hasDivider label="Friend activity">
-              <FriendActivityRail />
-            </LayoutPanel>
-          )
-        }
-        footer={
-          <LayoutFooter
-            hasDivider
-            padding={0}
-            height={isPhone ? undefined : 88}
-            label="Now playing">
-            <NowPlayingBar
-              track={nowPlaying}
-              isPlaying={isPlaying}
-              onPlayPause={() => setIsPlaying(prev => !prev)}
-              elapsedSec={elapsedSec}
-              onScrub={setElapsedSec}
-              isLiked={isLiked}
-              onLikeChange={setLiked}
-              hasShuffle={hasShuffle}
-              onShuffleChange={setHasShuffle}
-              hasRepeat={hasRepeat}
-              onRepeatChange={setHasRepeat}
-              volume={volume}
-              onVolumeChange={(next: number) => {
-                setVolume(next);
-                setIsMuted(next === 0);
-              }}
-              isMuted={isMuted}
-              onMuteToggle={() => setIsMuted(prev => !prev)}
-              isPhone={isPhone}
-              isNarrow={isCompact}
+          </section>
+
+          <section {...stylex.props(s.shelf)}>
+            <h2 {...stylex.props(s.shelfTitle)}>New this week</h2>
+            <div {...stylex.props(s.albums)}>
+              {ALBUMS.map(album => (
+                <button
+                  key={album.title}
+                  type="button"
+                  aria-label={`Play ${album.title} by ${album.artist}`}
+                  onClick={() =>
+                    play(
+                      album.lead,
+                      ALBUMS.map(item => item.lead),
+                    )
+                  }
+                  {...stylex.props(s.album)}>
+                  <div {...stylex.props(s.albumArt)}>
+                    <Cover song={BY_ID[album.lead]} />
+                  </div>
+                  <div {...stylex.props(s.name)}>{album.title}</div>
+                  <div {...stylex.props(s.who)}>{album.artist}</div>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer aria-label="Player" {...stylex.props(s.player)}>
+        <span
+          aria-hidden="true"
+          style={{transform: `scaleX(${at / now.seconds})`}}
+          {...stylex.props(s.edge)}
+        />
+        <div {...stylex.props(s.playing)}>
+          <span {...stylex.props(s.thumb, s.playThumb)}>
+            <Cover song={now} />
+          </span>
+          <div {...stylex.props(s.playWords)}>
+            <div {...stylex.props(s.name)}>{now.title}</div>
+            <div {...stylex.props(s.who)}>{now.artist}</div>
+          </div>
+          <button
+            type="button"
+            aria-pressed={liked.has(now.id)}
+            aria-label={`Like ${now.title}`}
+            onClick={() => like(now.id)}
+            {...stylex.props(s.heart, s.playHeart, liked.has(now.id) && s.heartOn)}>
+            <Heart isOn={liked.has(now.id)} />
+          </button>
+        </div>
+        <div {...stylex.props(s.controls)}>
+          <button
+            type="button"
+            aria-label="Previous song"
+            onClick={() => (at > 3 ? setAt(0) : skip(-1))}
+            {...stylex.props(s.skip, s.skipBack)}>
+            <Glyph kind="back" />
+          </button>
+          <button
+            type="button"
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            onClick={() => setIsPlaying(was => !was)}
+            {...stylex.props(s.skip, s.playBig)}>
+            <Glyph kind={isPlaying ? 'pause' : 'play'} />
+          </button>
+          <button type="button" aria-label="Next song" onClick={() => skip(1)} {...stylex.props(s.skip)}>
+            <Glyph kind="next" />
+          </button>
+          <div {...stylex.props(s.scrub)}>
+            <span {...stylex.props(s.length)}>{time(at)}</span>
+            <Slider
+              label="Position in song"
+              isLabelHidden
+              valueDisplay="none"
+              width="100%"
+              min={0}
+              max={now.seconds}
+              value={at}
+              formatValue={time}
+              onChange={(value: number) => setAt(Math.min(value, now.seconds - 1))}
             />
-          </LayoutFooter>
-        }
-      />
+            <span {...stylex.props(s.length)}>{time(now.seconds)}</span>
+          </div>
+        </div>
+        <div {...stylex.props(s.volume)}>
+          <IconButton
+            label={isMuted ? 'Turn sound on' : 'Mute'}
+            variant="ghost"
+            icon={<Icon icon={isMuted ? VolumeXIcon : Volume2Icon} size="sm" />}
+            onClick={() => setIsMuted(was => !was)}
+          />
+          <div {...stylex.props(s.volumeSlide)}>
+            <Slider
+              label="Volume"
+              isLabelHidden
+              valueDisplay="none"
+              width="100%"
+              min={0}
+              max={100}
+              value={isMuted ? 0 : volume}
+              onChange={(value: number) => {
+                setVolume(value);
+                setIsMuted(value === 0);
+              }}
+            />
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -3,1359 +3,1738 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Foldnote "Bramblehill Studio"
- *   workspace: a nested page tree (Shared + Private sections with page
- *   emojis), one workspace-home page (cover, icon, callout, toggle blocks,
- *   synced block, backlinks), and a six-record "Projects tracker" inline
- *   database rendered in two views. Fixed ISO timestamps in early July 2026;
- *   no clocks, no randomness, no network media.
- * @output Notes Workspace Home — a Notion-style connected-workspace surface
- *   for the fictional startup Foldnote. Left sidebar with workspace switcher,
- *   search, and an expandable nested page tree split into Shared and Private
- *   sections (page emojis, live child counts); main canvas rendering the
- *   "Studio Home" page: gradient cover strip with an overlapping emoji icon,
- *   title row, a tinted callout block, a toggle-list group with one toggle
- *   expanded, a synced-block region with an instance-count chip, an inline
- *   database shown as Table and Board view tabs over the SAME six records
- *   (typed columns: status, owner, due, effort, tags; board grouped by
- *   status with matching counts), and a backlinks footer. A floating
- *   "+ New page" affordance anchors the bottom-right of the canvas.
- * @position Page template; emitted by `astryx template notes-workspace-home`
+ * Notes Workspace Home: the shared home page of a small design studio in
+ * Foldnote, a workspace where every page is folded from one sheet of paper.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   start rail 264 (workspace header, search, TreeList page tree, pinned
- *   member strip) | content (pinned breadcrumb topbar + one scrolling canvas
- *   column, page body max-width 860 centered; floating New-page button
- *   anchored inside the canvas wrapper).
- * Container policy: app-shell archetype — frame rows and panels only; no
- *   Cards. Blocks (callout, toggles, synced region), database board cards,
- *   and backlink rows are styled divs, matching the block-editor idiom.
- * Color policy: token-pure everywhere except the ONE Foldnote brand accent —
- *   warm umber `light-dark(#8B5E34, #D4A97C)` — used for the wordmark fold
- *   glyph, the primary New CTA, the active view tab underline, the synced
- *   block outline/chip, and the Done status dot. The cover strip is a
- *   deterministic warm gradient built from the same accent literals at low
- *   alpha so it reads in both schemes. Everything else (text, borders,
- *   surfaces, status tokens) stays on theme tokens.
+ * Frame: a 260px page tree; a 52px bar with the path; and one 760px column of
+ * blocks under a paper cover. A project is a page too, so a row in the projects
+ * table opens into its own page with the same status, owner, and due date.
+ *
+ * It is a working editor. Enter starts a new block and splits the line,
+ * Backspace on an empty block removes it, "/" opens the block menu, and "# ",
+ * "[] ", and "> " turn into a heading, a to-do, and a toggle.
  *
  * Responsive contract:
- * - > 980px: full two-region frame, 860px page column centered.
- * - <= 980px: the sidebar rail is dropped; the topbar gains the workspace
- *   name in the breadcrumb trail so context survives. The page column goes
- *   full-bleed with tighter padding.
- * - <= 700px: topbar action cluster collapses to the share button + more
- *   menu; the database table scrolls horizontally (pixel column floors);
- *   board columns flex between 160–240px and share the column on desktop,
- *   dropping into one horizontal scroller once the 160px floor is hit.
- * - The sidebar tree and the canvas scroll independently (`minHeight: 0`
- *   down both flex chains); the topbar and the sidebar member strip are
- *   pinned. The floating New-page button stays anchored over the canvas at
- *   every width.
+ * - >900px: tree and page side by side.
+ * - <=900px: the tree moves into a Drawer behind the menu button.
+ * - <=600px: the table keeps name, status, and owner; the board scrolls sideways.
+ *
+ * Fixture policy: fixed pages and dates; every icon and the cover are drawn here.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
-
 import {
-  ArrowDownUpIcon,
-  ArrowUpRightIcon,
-  ClockIcon,
-  FilterIcon,
-  ImageIcon,
-  InboxIcon,
-  Link2Icon,
-  MessageSquareTextIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  Settings2Icon,
-  SparklesIcon,
-  StarIcon,
-  Trash2Icon,
-  UsersIcon,
-} from 'lucide-react';
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {
-  AvatarGroup,
-  AvatarGroupOverflow,
-} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
-import {BreadcrumbItem, Breadcrumbs} from '@astryxdesign/core/Breadcrumbs';
 import {Button} from '@astryxdesign/core/Button';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
+import {Popover} from '@astryxdesign/core/Popover';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import type {TokenColor} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  Heading2Icon,
+  ListChecksIcon,
+  MegaphoneIcon,
+  MenuIcon,
+  PlusIcon,
+  SearchIcon,
+  SquareKanbanIcon,
+  StarIcon,
+  TextIcon,
+  Trash2Icon,
+  type LucideIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// BRAND — Foldnote warm umber. The ONE accent; everything else is tokens.
-// ---------------------------------------------------------------------------
+// ============= WORKSPACE =============
 
-const BRAND_ACCENT = 'light-dark(#8B5E34, #D4A97C)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(139, 94, 52, 0.12), rgba(212, 169, 124, 0.16))';
-const BRAND_ACCENT_BORDER =
-  'light-dark(rgba(139, 94, 52, 0.45), rgba(212, 169, 124, 0.5))';
-// Scoped re-pin for design-system primary Buttons (the New CTA and the
-// floating New-page affordance). One solid: white label text clears AA on
-// #8B5E34 (5.4:1) in BOTH schemes; the 300-weight dark accent cannot.
-const BRAND_CTA_SCOPE = {'--color-accent': '#8B5E34'} as CSSProperties;
-// Cover gradient literals — same hue family, low alpha, scheme-safe.
-const COVER_GRADIENT =
-  'linear-gradient(105deg, light-dark(rgba(139,94,52,0.28), rgba(212,169,124,0.30)) 0%, light-dark(rgba(190,142,88,0.22), rgba(166,124,82,0.26)) 42%, light-dark(rgba(107,84,60,0.30), rgba(120,96,72,0.34)) 100%)';
+type Fold = 'house' | 'boat' | 'plane' | 'crane' | 'fish' | 'heart' | 'wheel' | 'fox';
+type Tone = 'clay' | 'sage' | 'ink' | 'ochre' | 'plum';
+type Kind = 'text' | 'heading' | 'todo' | 'callout' | 'toggle' | 'projects';
+type Status = 'planned' | 'doing' | 'review' | 'done';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+interface Block {
+  id: string;
+  kind: Kind;
+  text: string;
+  isDone?: boolean;
+  isOpen?: boolean;
+  inside?: string;
+}
+interface Page {
+  id: string;
+  title: string;
+  fold: Fold;
+  tone: Tone;
+  parent?: string;
+  isPrivate?: boolean;
+  isStarred?: boolean;
+  project?: {status: Status; owner: string; due: string};
+  blocks: Block[];
+}
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
+const b = (id: string, kind: Kind, text = '', rest: Partial<Block> = {}): Block => ({
+  id,
+  kind,
+  text,
+  ...rest,
+});
 
-  // Sidebar rail ----------------------------------------------------------
-  railFill: {
-    height: '100%',
-    minHeight: 0,
+const PAGES: Page[] = [
+  {
+    id: 'home',
+    title: 'Studio home',
+    fold: 'house',
+    tone: 'clay',
+    isStarred: true,
+    blocks: [
+      b(
+        'h1',
+        'callout',
+        'Alder & Vine see the rebrand on Friday at 2. Dry run is Thursday, right after lunch.',
+      ),
+      b('h2', 'projects', 'Projects'),
+      b('h3', 'heading', 'This week'),
+      b('h4', 'todo', 'Print the Alder & Vine boards at full size', {isDone: true}),
+      b('h5', 'todo', 'Send Harborlight the revised quote'),
+      b('h6', 'todo', 'Pick the three case studies for the new site'),
+      b('h7', 'todo', 'Book the train for the Pell workshop'),
+      b('h8', 'toggle', 'How we decide what to take on', {
+        isOpen: false,
+        inside:
+          'Would we do it for half the fee? Can one person own it? Will we learn something? Two yeses and we take the call.',
+      }),
+    ],
+  },
+  {
+    id: 'crits',
+    title: 'How we run crits',
+    fold: 'fox',
+    tone: 'ochre',
+    parent: 'home',
+    blocks: [
+      b(
+        'c1',
+        'text',
+        'Thursdays at 3, forty minutes, one project. Whoever is showing picks what they want to hear about.',
+      ),
+      b('c2', 'heading', 'The order'),
+      b(
+        'c3',
+        'text',
+        'Look in silence for two minutes. Say what you see before you say what you think. Then ask.',
+      ),
+      b('c4', 'callout', 'Never fix it in the room. Write it down and go fix it after.'),
+    ],
+  },
+  {
+    id: 'keys',
+    title: 'Keys and guests',
+    fold: 'fish',
+    tone: 'sage',
+    parent: 'home',
+    blocks: [
+      b('k1', 'text', 'The side door sticks. Lift, then push.'),
+      b('k2', 'todo', 'Add Sam to the building list'),
+      b('k3', 'todo', 'New key for the print room', {isDone: true}),
+    ],
+  },
+  {
+    id: 'meetings',
+    title: 'Meeting notes',
+    fold: 'boat',
+    tone: 'ink',
+    blocks: [b('m1', 'text', 'One page per meeting. Decisions at the top, everything else below.')],
+  },
+  {
+    id: 'monday',
+    title: 'Monday, July 6',
+    fold: 'plane',
+    tone: 'ink',
+    parent: 'meetings',
+    blocks: [
+      b('n1', 'callout', 'We are moving the website launch to the 14th so the case studies are ready.'),
+      b('n2', 'todo', 'Theo writes to the photographer'),
+      b('n3', 'todo', 'Ana shares the onboarding prototype'),
+    ],
+  },
+  {
+    id: 'critjul',
+    title: 'Crit, July 2',
+    fold: 'plane',
+    tone: 'plum',
+    parent: 'meetings',
+    blocks: [
+      b(
+        'j1',
+        'text',
+        'Maya showed three wordmarks. The second one reads best on the bottle, so that is the one we draw properly.',
+      ),
+    ],
+  },
+  {
+    id: 'hiring',
+    title: 'Hiring a brand designer',
+    fold: 'heart',
+    tone: 'plum',
+    blocks: [
+      b('r1', 'text', 'Someone who draws letters for fun and can explain why a page works.'),
+      b('r2', 'todo', 'Post the role', {isDone: true}),
+      b('r3', 'todo', 'First calls with Nina and Jo'),
+    ],
+  },
+  {
+    id: 'reading',
+    title: 'Reading list',
+    fold: 'crane',
+    tone: 'sage',
+    isPrivate: true,
+    blocks: [
+      b('l1', 'todo', 'The Shape of Design', {isDone: true}),
+      b('l2', 'todo', 'In Praise of Shadows'),
+      b('l3', 'todo', 'A Pattern Language, the kitchen chapters'),
+    ],
+  },
+  {
+    id: 'pricing',
+    title: 'Pricing, rough draft',
+    fold: 'wheel',
+    tone: 'ochre',
+    isPrivate: true,
+    blocks: [
+      b(
+        'p1',
+        'text',
+        'Two prices, not five. A small one for a mark and a system, a large one for everything after.',
+      ),
+    ],
+  },
+  {
+    id: 'alder',
+    title: 'Alder & Vine rebrand',
+    fold: 'crane',
+    tone: 'sage',
+    parent: 'home',
+    project: {status: 'doing', owner: 'Maya Chen', due: 'Jul 10'},
+    blocks: [
+      b('a1', 'text', 'A wine bar that wants to feel like a neighbor, not a cellar.'),
+      b('a2', 'todo', 'Redraw the second wordmark', {isDone: true}),
+      b('a3', 'todo', 'Labels for the four house wines'),
+      b('a4', 'todo', 'Boards printed and trimmed'),
+    ],
+  },
+  {
+    id: 'site',
+    title: 'Studio website',
+    fold: 'plane',
+    tone: 'clay',
+    parent: 'home',
+    project: {status: 'review', owner: 'Theo Park', due: 'Jul 14'},
+    blocks: [b('s1', 'text', 'Three case studies, one page about us, and a phone number that works.')],
+  },
+  {
+    id: 'harbor',
+    title: 'Harborlight onboarding',
+    fold: 'boat',
+    tone: 'ink',
+    parent: 'home',
+    project: {status: 'doing', owner: 'Ana Ruiz', due: 'Jul 22'},
+    blocks: [b('o1', 'text', 'Get a new skipper from download to first tide chart in under a minute.')],
+  },
+  {
+    id: 'pell',
+    title: 'Icons for Pell',
+    fold: 'fish',
+    tone: 'ochre',
+    parent: 'home',
+    project: {status: 'planned', owner: 'Sam Osei', due: 'Aug 4'},
+    blocks: [b('i1', 'text', 'Forty icons, one line weight, all readable at 16 pixels.')],
+  },
+  {
+    id: 'retro',
+    title: 'Spring look back',
+    fold: 'heart',
+    tone: 'plum',
+    parent: 'home',
+    project: {status: 'done', owner: 'Maya Chen', due: 'Jun 26'},
+    blocks: [b('t1', 'text', 'What we would do again: smaller teams, earlier printing, longer lunches.')],
+  },
+];
+
+const STATUSES: Record<Status, string> = {
+  planned: 'Planned',
+  doing: 'In progress',
+  review: 'In review',
+  done: 'Done',
+};
+const STATUS_ORDER: Status[] = ['planned', 'doing', 'review', 'done'];
+const FOLDS: Fold[] = ['house', 'boat', 'plane', 'crane', 'fish', 'heart', 'wheel', 'fox'];
+const TONE_ORDER: Tone[] = ['clay', 'sage', 'ink', 'ochre', 'plum'];
+
+const MENU: {kind: Kind; label: string; icon: LucideIcon}[] = [
+  {kind: 'text', label: 'Text', icon: TextIcon},
+  {kind: 'heading', label: 'Heading', icon: Heading2Icon},
+  {kind: 'todo', label: 'To-do', icon: ListChecksIcon},
+  {kind: 'toggle', label: 'Toggle', icon: ChevronRightIcon},
+  {kind: 'callout', label: 'Callout', icon: MegaphoneIcon},
+  {kind: 'projects', label: 'Projects', icon: SquareKanbanIcon},
+];
+
+/** Light, middle, and shadow side of the same sheet of paper. */
+const TONES: Record<Tone, [string, string, string]> = {
+  clay: ['#F0A47E', '#D97A50', '#B0573A'],
+  sage: ['#B4CBA0', '#87A878', '#5D8159'],
+  ink: ['#A5B9DC', '#7590C2', '#4F69A0'],
+  ochre: ['#F5CF7E', '#DFAE4C', '#B5842E'],
+  plum: ['#D9ACCB', '#B77DA6', '#8C567E'],
+};
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 900px)';
+const PHONE = '@media (max-width: 600px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#8F4A24, #EBAA7F)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #351704)',
+  '--color-text-accent': 'light-dark(#8F4A24, #EBAA7F)',
+  '--color-icon-accent': 'light-dark(#8F4A24, #EBAA7F)',
+  '--color-background-body': 'light-dark(#FFFFFF, #191715)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #3B3530)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #2A2623)',
+  '--color-text-primary': 'light-dark(#26211D, #F1ECE7)',
+  '--color-text-secondary': 'light-dark(#70675F, #ADA299)',
+  '--color-border': 'light-dark(#ECE6DF, #35302C)',
+  '--color-neutral': 'light-dark(#F0EAE3, #2B2724)',
+  '--color-background-muted': 'light-dark(#F0EAE3, #2B2724)',
+  '--fn-side': 'light-dark(#F8F5F1, #211E1C)',
+  '--fn-on': 'light-dark(#EDE5DB, #35302B)',
+  '--fn-note': 'light-dark(#FBF0E4, #33281F)',
+  '--fn-lane': 'light-dark(#F8F5F1, #211E1C)',
+  '--fn-ghost': 'light-dark(#A89D93, #7A7068)',
+  '--fn-planned': 'light-dark(#7C736B, #A69C93)',
+  '--fn-doing': 'light-dark(#B4591F, #F0A06A)',
+  '--fn-review': 'light-dark(#8C567E, #D9A0C8)',
+  '--fn-done': 'light-dark(#47733F, #9CC68E)',
+  '--fn-sky': 'light-dark(#FBE3CE, #2C2430)',
+  '--fn-sun': 'light-dark(#F2A65A, #F0D3A2)',
+  '--fn-a1': 'light-dark(#EBB79A, #54405A)',
+  '--fn-a2': 'light-dark(#D99574, #443349)',
+  '--fn-b1': 'light-dark(#C97A5B, #6B4048)',
+  '--fn-b2': 'light-dark(#A95C44, #50303A)',
+  '--fn-c1': 'light-dark(#8FA583, #46543F)',
+  '--fn-c2': 'light-dark(#6D8767, #364331)',
+  '--fn-d1': 'light-dark(#5C7464, #2B3A33)',
+  '--fn-d2': 'light-dark(#466054, #212E29)',
+} as CSSProperties;
+
+const drop = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(-4px)'},
+  to: {opacity: 1, transform: 'translateY(0)'},
+});
+
+const s = stylex.create({
+  page: {
+    display: 'grid',
+    gridTemplateColumns: {default: '260px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'},
+    height: '100dvh',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+
+  // ---- tree ----
+  rail: {display: {default: 'block', [NARROW]: 'none'}, minHeight: 0},
+  tree: {
     display: 'flex',
     flexDirection: 'column',
-    backgroundColor: 'var(--color-background-muted)',
+    height: '100%',
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--fn-side)',
+    paddingInline: 10,
+    paddingBlockStart: 12,
+    paddingBlockEnd: 12,
   },
-  railHeader: {flexShrink: 0, padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)'},
-  brandMark: {
-    display: 'inline-flex',
+  space: {
+    display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    width: 26,
-    height: 26,
-    borderRadius: 7,
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
+    gap: 10,
+    height: 40,
+    paddingInline: 8,
+    fontSize: 16,
+    lineHeight: '22px',
     fontWeight: 700,
-    fontSize: 14,
-    flexShrink: 0,
-    // The "fold" — a clipped corner reads as a folded page in both schemes.
-    clipPath: 'polygon(0 0, 72% 0, 100% 28%, 100% 100%, 0 100%)',
+    letterSpacing: '-0.01em',
   },
-  railScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: '0 var(--spacing-2) var(--spacing-2)',
-  },
-  railSectionGap: {height: 'var(--spacing-3)', flexShrink: 0},
-  pageEmoji: {
-    width: 20,
-    display: 'inline-flex',
-    justifyContent: 'center',
-    fontSize: 14,
-    lineHeight: '20px',
-    flexShrink: 0,
-  },
-  countChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    padding: '0 6px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  memberStrip: {flexShrink: 0, padding: 'var(--spacing-3)'},
-
-  // Topbar ----------------------------------------------------------------
-  contentFill: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'relative',
-  },
-  topbar: {
-    flexShrink: 0,
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  editedNote: {whiteSpace: 'nowrap'},
-
-  // Canvas ----------------------------------------------------------------
-  canvasScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  cover: {
-    height: 176,
-    backgroundImage: COVER_GRADIENT,
-    position: 'relative',
-  },
-  coverActions: {
-    position: 'absolute',
-    right: 'var(--spacing-4)',
-    bottom: 'var(--spacing-3)',
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-  },
-  pageColumn: {
-    maxWidth: 860,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-6)',
-    paddingBottom: 96,
-  },
-  pageColumnCompact: {paddingInline: 'var(--spacing-4)'},
-  pageIcon: {
-    fontSize: 58,
-    lineHeight: '72px',
-    width: 72,
-    height: 72,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -40,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    boxShadow: 'var(--shadow-low)',
-  },
-  titleBlock: {paddingTop: 'var(--spacing-2)'},
-  propRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  propLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    color: 'var(--color-text-secondary)',
+  find: {paddingBlockStart: 8, paddingBlockEnd: 4},
+  treeScroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto'},
+  section: {
+    marginBlockStart: 16,
+    marginBlockEnd: 4,
+    paddingInline: 8,
     fontSize: 13,
-    minWidth: 120,
+    lineHeight: '18px',
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
+  },
+  item: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    height: 34,
+    borderRadius: 9,
+    paddingInlineEnd: 2,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+  },
+  itemOn: {backgroundColor: 'var(--fn-on)', fontWeight: 600},
+  itemIn: {paddingInlineStart: 20},
+  itemMain: {
+    flexGrow: 1,
+    minWidth: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 9,
+    height: '100%',
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 9,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  cut: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  twist: {
+    flexShrink: 0,
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 28,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  turn: {
+    display: 'grid',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  turned: {transform: 'rotate(90deg)'},
+  nothing: {
+    paddingInline: 8,
+    paddingBlock: 12,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
   },
 
-  // Blocks ----------------------------------------------------------------
+  // ---- bar ----
+  main: {display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0},
+  bar: {
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    height: 52,
+    paddingInlineStart: {default: 20, [NARROW]: 8},
+    paddingInlineEnd: 12,
+  },
+  menu: {display: {default: 'none', [NARROW]: 'block'}},
+  path: {
+    flexGrow: 1,
+    minWidth: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 2,
+    fontSize: 15,
+    lineHeight: '20px',
+  },
+  crumb: {
+    minWidth: 0,
+    paddingInline: 8,
+    height: 32,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  crumbNow: {paddingInline: 8, color: 'var(--color-text-primary)'},
+  slash: {color: 'var(--fn-ghost)'},
+
+  // ---- paper ----
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden'},
+  cover: {display: 'block', width: '100%', height: {default: 208, [PHONE]: 148}},
+  column: {
+    boxSizing: 'border-box',
+    maxWidth: 808,
+    marginInline: 'auto',
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlockEnd: 40,
+  },
+  columnPlain: {paddingBlockStart: 48},
+  badge: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 84,
+    height: 84,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 24,
+    backgroundColor: 'var(--color-background-body)',
+    cursor: 'pointer',
+    outlineOffset: 2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  badgeLift: {marginBlockStart: -44, marginInlineStart: -10, position: 'relative'},
+  badgePlain: {marginInlineStart: -10},
+  folds: {display: 'grid', gridTemplateColumns: 'repeat(4, 52px)', gap: 4},
+  foldPick: {
+    display: 'grid',
+    placeItems: 'center',
+    height: 52,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 12,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  foldOn: {backgroundColor: 'var(--fn-on)'},
+  sheet: (size: number) => ({display: 'block', width: size, height: size, flexShrink: 0}),
+
+  write: {
+    display: 'block',
+    width: '100%',
+    boxSizing: 'border-box',
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    outline: 'none',
+    resize: 'none',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    lineHeight: '28px',
+    '::placeholder': {color: 'var(--fn-ghost)', opacity: 1},
+  },
+  title: {
+    marginBlockStart: 8,
+    marginBlockEnd: 16,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 42, [PHONE]: 34},
+    lineHeight: {default: '50px', [PHONE]: '42px'},
+    fontWeight: 750,
+    letterSpacing: '-0.03em',
+  },
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: '96px 1fr',
+    alignItems: 'center',
+    rowGap: 4,
+    marginBlockEnd: 20,
+    fontSize: 16,
+    lineHeight: '22px',
+  },
+  factName: {color: 'var(--color-text-secondary)'},
+  fact: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 36},
+
+  // ---- blocks ----
+  block: {position: 'relative', paddingBlock: 4},
+  heading: {
+    paddingBlockStart: 24,
+    fontFamily: 'var(--font-family-heading)',
+  },
+  headingText: {fontSize: 23, lineHeight: '30px', fontWeight: 700, letterSpacing: '-0.02em'},
   callout: {
     display: 'flex',
-    gap: 'var(--spacing-3)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
+    gap: 14,
+    marginBlock: 6,
+    paddingBlock: 16,
+    paddingInline: 18,
+    borderRadius: 16,
+    backgroundColor: 'var(--fn-note)',
   },
-  calloutEmoji: {fontSize: 20, lineHeight: '26px', flexShrink: 0},
-  toggleBlock: {
-    borderRadius: 'var(--radius-container)',
-    padding: '2px var(--spacing-2)',
-  },
-  toggleBody: {
-    paddingInlineStart: 'var(--spacing-5)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  bulletRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  bulletDot: {
-    width: 5,
-    height: 5,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-text-secondary)',
-    marginTop: 8,
+  calloutMark: {flexShrink: 0, paddingBlockStart: 2},
+  line: {display: 'flex', gap: 10},
+  tick: {
     flexShrink: 0,
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 28,
+    marginInlineStart: -4,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  syncedBlock: {
-    position: 'relative',
-    borderRadius: 'var(--radius-container)',
-    border: `var(--border-width) dashed ${BRAND_ACCENT_BORDER}`,
-    padding: 'var(--spacing-3) var(--spacing-4)',
+  box: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 20,
+    height: 20,
+    boxSizing: 'border-box',
+    borderRadius: 6,
+    borderWidth: 1.75,
+    borderStyle: 'solid',
+    borderColor: 'var(--fn-ghost)',
+    color: 'var(--color-on-accent)',
   },
-  syncedChip: {
+  boxOn: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--color-accent)'},
+  struck: {
+    color: 'var(--color-text-secondary)',
+    textDecorationLine: 'line-through',
+    textDecorationThickness: 1,
+  },
+  inside: {paddingInlineStart: 34, color: 'var(--color-text-secondary)', paddingBlockStart: 2},
+  rest: {
+    display: 'block',
+    width: '100%',
+    minHeight: 120,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'text',
+    textAlign: 'start',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    lineHeight: '28px',
+    color: 'var(--fn-ghost)',
+    outline: 'none',
+  },
+  restText: {
+    display: 'block',
+    height: 120,
+    paddingBlockStart: 4,
+    opacity: {
+      default: 0,
+      ':is(button:focus-visible *)': 1,
+      [HOVER]: {default: 0, ':is(button:hover *)': 1, ':is(button:focus-visible *)': 1},
+    },
+  },
+  restNew: {opacity: 1},
+  slashMenu: {
     position: 'absolute',
-    top: -11,
-    right: 'var(--spacing-3)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    padding: '2px 8px',
-    borderRadius: 999,
-    backgroundColor: BRAND_ACCENT_SOFT,
-    border: `var(--border-width) solid ${BRAND_ACCENT_BORDER}`,
-    color: BRAND_ACCENT,
-    fontSize: 11,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
+    zIndex: 5,
+    insetBlockStart: '100%',
+    insetInlineStart: 0,
+    width: 232,
+    padding: 6,
+    borderRadius: 16,
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high)',
+    animationName: {default: drop, [REDUCED]: 'none'},
+    animationDuration: '140ms',
   },
-
-  // Inline database ---------------------------------------------------------
-  dbHeader: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', flexWrap: 'wrap'},
-  dbTitleEmoji: {fontSize: 16, lineHeight: '20px'},
-  dbTableWrap: {
-    // Pixel column floors: narrow viewports scroll the database
-    // horizontally instead of crushing typed cells.
-    overflowX: 'auto',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  dbFooterRow: {
+  choice: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) 0',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
+    gap: 12,
+    width: '100%',
+    height: 40,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    textAlign: 'start',
+    cursor: 'pointer',
   },
+  choiceOn: {backgroundColor: 'var(--fn-on)'},
 
-  // Board view --------------------------------------------------------------
-  boardScroll: {display: 'flex', gap: 'var(--spacing-3)', overflowX: 'auto', paddingBottom: 'var(--spacing-2)'},
-  // Columns flex to share the page column (all four statuses stay visible
-  // on desktop); the 160px floor turns boardScroll into a horizontal
-  // scroller on narrow viewports instead of crushing cards.
-  boardColumn: {flex: '1 1 220px', minWidth: 160, display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
-  boardColumnHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', paddingInline: 2},
-  statusDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  boardCard: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: 'var(--shadow-low)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
+  // ---- projects ----
+  projects: {paddingBlockStart: 20, paddingBlockEnd: 4},
+  projectsTop: {display: 'flex', alignItems: 'center', gap: 8, marginBlockEnd: 8, marginInlineEnd: -8},
+  projectsTitle: {flexGrow: 1, margin: 0, fontFamily: 'var(--font-family-heading)'},
+  rows: {listStyle: 'none', margin: 0, padding: 0, marginInline: -10},
+  record: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 150px 150px 60px', [PHONE]: 'minmax(0, 1fr) 40px 28px'},
+    alignItems: 'center',
+    minHeight: 48,
+    paddingInline: 10,
+    borderRadius: 12,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+  },
+  open: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
+    minHeight: 48,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 8,
+    outlineOffset: 2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  state: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 36,
+    marginInlineStart: -8,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  stateWord: {display: {default: 'inline', [PHONE]: 'none'}},
+  owner: {display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: 15, lineHeight: '20px'},
+  ownerWord: {display: {default: 'inline', [PHONE]: 'none'}},
+  due: {
+    display: {default: 'block', [PHONE]: 'none'},
+    textAlign: 'end',
+    fontSize: 15,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  board: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(4, 210px)'},
+    gap: 10,
+    overflowX: {default: 'visible', [PHONE]: 'auto'},
+    marginInline: {default: 0, [PHONE]: -16},
+    paddingInline: {default: 0, [PHONE]: 16},
+    scrollbarWidth: 'none',
+  },
+  lane: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 'var(--spacing-1)',
+    gap: 8,
+    minHeight: 250,
+    padding: 8,
+    borderRadius: 16,
+    backgroundColor: 'var(--fn-lane)',
   },
-  boardCardMeta: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', flexWrap: 'wrap'},
-  tagWrap: {display: 'flex', gap: 4, flexWrap: 'wrap'},
-
-  // Backlinks ---------------------------------------------------------------
-  backlinkRow: {
+  laneOver: {backgroundColor: 'var(--fn-on)'},
+  laneTop: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    minWidth: 0,
+    gap: 8,
+    height: 32,
+    paddingInline: 6,
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
   },
+  laneCount: {
+    marginInlineStart: 'auto',
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  card: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-low)',
+    cursor: 'grab',
+  },
+  cardOpen: {
+    display: 'grid',
+    gap: 8,
+    width: '100%',
+    alignItems: 'start',
+    justifyItems: 'start',
+    fontSize: 15,
+    lineHeight: '20px',
+  },
+  cardFoot: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBlockStart: 10,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  gone: {
+    position: 'fixed',
+    zIndex: 10,
+    insetBlockEnd: 20,
+    insetInlineStart: '50%',
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingInlineStart: 18,
+    paddingInlineEnd: 8,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high)',
+    fontSize: 15,
+    lineHeight: '20px',
+    whiteSpace: 'nowrap',
+  },
+});
 
-  // Floating affordance -------------------------------------------------------
-  floatingNew: {
-    position: 'absolute',
-    right: 'var(--spacing-5)',
-    bottom: 'var(--spacing-5)',
-    zIndex: 2,
-    display: 'inline-flex',
-  },
+// ============= PAPER =============
+
+const FACETS: Record<Fold, [string, 0 | 1 | 2][]> = {
+  house: [
+    ['24,5 45,25 24,25', 1],
+    ['24,5 24,25 3,25', 0],
+    ['9,25 24,25 24,43 9,43', 1],
+    ['24,25 39,25 39,43 24,43', 2],
+  ],
+  boat: [
+    ['23,5 23,27 8,27', 0],
+    ['23,5 37,27 23,27', 1],
+    ['3,30 24,30 24,43 13,43', 1],
+    ['24,30 45,30 35,43 24,43', 2],
+  ],
+  plane: [
+    ['3,23 45,5 20,30', 0],
+    ['20,30 45,5 31,43', 1],
+    ['20,30 20,43 26,36', 2],
+  ],
+  crane: [
+    ['2,17 18,29 13,34', 2],
+    ['13,29 22,4 33,30', 0],
+    ['13,30 35,30 24,43', 1],
+    ['32,31 40,9 37,33', 2],
+    ['40,9 47,16 39,14', 1],
+  ],
+  fish: [
+    ['3,24 20,10 20,24', 0],
+    ['3,24 20,24 20,38', 1],
+    ['20,10 35,24 20,24', 1],
+    ['20,24 35,24 20,38', 2],
+    ['32,24 45,13 41,24 45,35', 0],
+  ],
+  heart: [
+    ['4,20 13,8 24,17', 0],
+    ['4,20 24,17 24,43', 1],
+    ['24,17 35,8 44,20', 1],
+    ['24,17 44,20 24,43', 2],
+  ],
+  wheel: [
+    ['24,24 24,3 38,9', 0],
+    ['24,24 45,24 39,38', 2],
+    ['24,24 24,45 10,39', 1],
+    ['24,24 3,24 9,10', 2],
+    ['24,24 38,9 38,24', 1],
+    ['24,24 39,38 24,38', 0],
+    ['24,24 10,39 10,24', 2],
+    ['24,24 9,10 24,10', 1],
+  ],
+  fox: [
+    ['5,5 20,19 7,27', 0],
+    ['43,5 28,19 41,27', 1],
+    ['7,27 20,19 28,19 41,27 24,33', 0],
+    ['7,27 24,33 24,44', 1],
+    ['41,27 24,33 24,44', 2],
+  ],
 };
 
-// Status palette rides the data-viz categorical tokens (not injected by the
-// demo — every use carries the repo-standard fallback pair). "Done" is the
-// one brand-accent status emphasis.
-const STATUS_COLOR = {
-  gray: 'var(--color-text-secondary)',
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  accent: BRAND_ACCENT,
-} as const;
-
-// ---------------------------------------------------------------------------
-// DATA — one fictional Foldnote customer workspace: Bramblehill Studio, an
-// 11-person brand & product design studio. Signed-in user: Noa Lindqvist.
-// Fixed ISO timestamps, 1–3 July 2026. Counts reconcile: the Projects
-// tracker holds 6 records; board columns split 1 + 3 + 1 + 1 = 6; the
-// backlinks footer lists exactly BACKLINKS.length pages.
-// ---------------------------------------------------------------------------
-
-const WORKSPACE_NAME = 'Bramblehill Studio';
-const CURRENT_USER = 'Noa Lindqvist';
-const MEMBER_COUNT = 11;
-const PAGE_TITLE = 'Studio Home';
-const PAGE_EDITED_AT = '2026-07-03T08:52:00Z';
-const PAGE_EDITED_BY = 'Priya Raghavan';
-
-/** Studio roster — owners for database records and backlink authors. */
-const PEOPLE = [
-  'Noa Lindqvist',
-  'Priya Raghavan',
-  'Felix Amoah',
-  'June Castellanos',
-  'Theo Brandt',
-  'Marisol Duarte',
-] as const;
-
-// Sidebar page tree ---------------------------------------------------------
-
-interface PageNode {
-  id: string;
-  emoji: string;
-  title: string;
-  children?: PageNode[];
-  expanded?: boolean;
-}
-
-const SHARED_PAGES: PageNode[] = [
-  {
-    id: 'studio-home',
-    emoji: '🏡',
-    title: 'Studio Home',
-    expanded: true,
-    children: [
-      {id: 'projects-tracker', emoji: '📋', title: 'Projects tracker'},
-      {id: 'operating-rhythm', emoji: '🧭', title: 'Operating rhythm'},
-    ],
-  },
-  {
-    id: 'meeting-notes',
-    emoji: '🗒️',
-    title: 'Meeting notes',
-    expanded: true,
-    children: [
-      {id: 'crit-jul-2', emoji: '🖍️', title: 'Design crit — Jul 2'},
-      {id: 'standup-jul-3', emoji: '☕', title: 'Standup — Jul 3'},
-    ],
-  },
-  {
-    id: 'design-system',
-    emoji: '🎨',
-    title: 'Design system',
-    children: [
-      {id: 'ds-tokens', emoji: '🧩', title: 'Tokens & themes'},
-      {id: 'ds-motion', emoji: '🌀', title: 'Motion guidelines'},
-    ],
-  },
-  {id: 'client-portal', emoji: '🤝', title: 'Client portal — Alder & Vine'},
-  {id: 'hiring', emoji: '🧵', title: 'Hiring — senior brand designer'},
-];
-
-const PRIVATE_PAGES: PageNode[] = [
-  {id: 'weekly-notes', emoji: '🗓️', title: 'Weekly notes'},
-  {id: 'reading-list', emoji: '📚', title: 'Reading list'},
-  {id: 'pricing-memo', emoji: '✏️', title: 'Draft — pricing memo'},
-];
-
-// Inline database: Projects tracker ------------------------------------------
-
-type StatusId = 'not-started' | 'in-progress' | 'in-review' | 'done';
-
-interface StatusMeta {
-  id: StatusId;
-  label: string;
-  dot: string;
-  token: TokenColor;
-}
-
-/** Board column order; per-column record counts reconcile to 6 total. */
-const STATUSES: StatusMeta[] = [
-  {id: 'not-started', label: 'Not started', dot: STATUS_COLOR.gray, token: 'gray'},
-  {id: 'in-progress', label: 'In progress', dot: STATUS_COLOR.blue, token: 'blue'},
-  {id: 'in-review', label: 'In review', dot: STATUS_COLOR.orange, token: 'orange'},
-  {id: 'done', label: 'Done', dot: STATUS_COLOR.accent, token: 'default'},
-];
-
-const STATUS_META: Record<StatusId, StatusMeta> = Object.fromEntries(
-  STATUSES.map(status => [status.id, status]),
-) as Record<StatusId, StatusMeta>;
-
-type TagId = 'brand' | 'product' | 'web' | 'internal' | 'client';
-
-const TAG_COLOR: Record<TagId, TokenColor> = {
-  brand: 'purple',
-  product: 'teal',
-  web: 'cyan',
-  internal: 'gray',
-  client: 'yellow',
-};
-
-const TAG_LABEL: Record<TagId, string> = {
-  brand: 'Brand',
-  product: 'Product',
-  web: 'Web',
-  internal: 'Internal',
-  client: 'Client',
-};
-
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface ProjectRow extends Record<string, unknown> {
-  id: string;
-  emoji: string;
-  name: string;
-  status: StatusId;
-  owner: string;
-  /** Fixed due date, July 2026 — rendered as a literal, no clocks. */
-  due: string;
-  dueLabel: string;
-  /** Effort in studio points; the footer sums to 21. */
-  effort: number;
-  tags: TagId[];
-}
-
-/**
- * Six records; statuses split 1 not-started + 3 in-progress + 1 in-review +
- * 1 done = 6, and effort sums 5+3+2+4+3+4 = 21 (both repeated in the UI).
- */
-const PROJECTS: ProjectRow[] = [
-  {
-    id: 'p-alder',
-    emoji: '🌿',
-    name: 'Alder & Vine rebrand sprint',
-    status: 'in-progress',
-    owner: 'Priya Raghavan',
-    due: '2026-07-10',
-    dueLabel: 'Jul 10',
-    effort: 5,
-    tags: ['brand', 'client'],
-  },
-  {
-    id: 'p-website',
-    emoji: '🕸️',
-    name: 'Studio website v3',
-    status: 'in-progress',
-    owner: 'Felix Amoah',
-    due: '2026-07-17',
-    dueLabel: 'Jul 17',
-    effort: 3,
-    tags: ['web', 'internal'],
-  },
-  {
-    id: 'p-tokens',
-    emoji: '🧩',
-    name: 'Token bridge for Figma',
-    status: 'in-review',
-    owner: 'Theo Brandt',
-    due: '2026-07-08',
-    dueLabel: 'Jul 8',
-    effort: 2,
-    tags: ['product', 'internal'],
-  },
-  {
-    id: 'p-harbor',
-    emoji: '⚓',
-    name: 'Harborlight app onboarding',
-    status: 'in-progress',
-    owner: 'June Castellanos',
-    due: '2026-07-24',
-    dueLabel: 'Jul 24',
-    effort: 4,
-    tags: ['product', 'client'],
-  },
-  {
-    id: 'p-deck',
-    emoji: '🎪',
-    name: 'New-business deck refresh',
-    status: 'not-started',
-    owner: 'Marisol Duarte',
-    due: '2026-07-31',
-    dueLabel: 'Jul 31',
-    effort: 3,
-    tags: ['brand', 'internal'],
-  },
-  {
-    id: 'p-q2-retro',
-    emoji: '🪞',
-    name: 'Q2 retro synthesis',
-    status: 'done',
-    owner: 'Noa Lindqvist',
-    due: '2026-07-02',
-    dueLabel: 'Jul 2',
-    effort: 4,
-    tags: ['internal'],
-  },
-];
-
-const TOTAL_EFFORT = 21; // 5 + 3 + 2 + 4 + 3 + 4 — asserted in the footer.
-
-// Toggle-list blocks ---------------------------------------------------------
-
-interface ToggleBlockData {
-  id: string;
-  title: string;
-  bullets: string[];
-  defaultOpen: boolean;
-}
-
-const TOGGLE_BLOCKS: ToggleBlockData[] = [
-  {
-    id: 't-rituals',
-    title: 'Monday rituals',
-    defaultOpen: true,
-    bullets: [
-      '9:30 standup in the Fern room — 15 minutes, cameras optional.',
-      'Project leads update the Projects tracker before standup; the board below is the source of truth.',
-      'Pitch anything for Friday crit in #crit-queue by end of day.',
-    ],
-  },
-  {
-    id: 't-crits',
-    title: 'How we run crits',
-    defaultOpen: false,
-    bullets: [
-      'Work-in-progress only — polish goes to the client portal.',
-      'Presenter frames the question in one sentence before feedback starts.',
-    ],
-  },
-  {
-    id: 't-access',
-    title: 'Studio access & guests',
-    defaultOpen: false,
-    bullets: [
-      'Door code rotates on the first Monday of the month — see the pinned card in #ops.',
-      'Guests sign in on the tablet by the kiln; badges live in the drawer beneath it.',
-    ],
-  },
-];
-
-// Backlinks -------------------------------------------------------------------
-
-interface Backlink {
-  id: string;
-  emoji: string;
-  title: string;
-  path: string;
-}
-
-/** Exactly three — the footer count chip renders BACKLINKS.length. */
-const BACKLINKS: Backlink[] = [
-  {id: 'b-standup', emoji: '☕', title: 'Standup — Jul 3', path: 'Meeting notes'},
-  {id: 'b-crit', emoji: '🖍️', title: 'Design crit — Jul 2', path: 'Meeting notes'},
-  {id: 'b-onboard', emoji: '🧵', title: 'Hiring — senior brand designer', path: 'Shared'},
-];
-
-// ---------------------------------------------------------------------------
-// SIDEBAR — workspace header, search, quick links, Shared/Private page
-// trees (TreeList manages expansion internally; seeded via isExpanded),
-// pinned member strip.
-// ---------------------------------------------------------------------------
-
-function CountChip({count}: {count: number}) {
-  return <span style={styles.countChip}>{count}</span>;
-}
-
-function toTreeItems(
-  nodes: PageNode[],
-  activePageId: string,
-  onSelect: (id: string) => void,
-): TreeListItemData[] {
-  return nodes.map(node => ({
-    id: node.id,
-    label: node.title,
-    startContent: (
-      <span style={styles.pageEmoji} aria-hidden>
-        {node.emoji}
-      </span>
-    ),
-    endContent:
-      node.children !== undefined ? (
-        <CountChip count={node.children.length} />
-      ) : undefined,
-    isSelected: node.id === activePageId,
-    isExpanded: node.expanded,
-    onClick: () => onSelect(node.id),
-    children:
-      node.children !== undefined
-        ? toTreeItems(node.children, activePageId, onSelect)
-        : undefined,
-  }));
-}
-
-function Sidebar({
-  activePageId,
-  onSelectPage,
-}: {
-  activePageId: string;
-  onSelectPage: (id: string) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const sharedItems = useMemo(
-    () => toTreeItems(SHARED_PAGES, activePageId, onSelectPage),
-    [activePageId, onSelectPage],
-  );
-  const privateItems = useMemo(
-    () => toTreeItems(PRIVATE_PAGES, activePageId, onSelectPage),
-    [activePageId, onSelectPage],
-  );
-
+function Paper({fold, tone, size}: {fold: Fold; tone: Tone; size: number}) {
   return (
-    <div style={styles.railFill}>
-      <VStack gap={2} style={styles.railHeader}>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.brandMark} aria-hidden>
-            F
-          </span>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Text type="label" size="sm" maxLines={1}>
-                {WORKSPACE_NAME}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                Foldnote · {MEMBER_COUNT} members
-              </Text>
-            </VStack>
-          </StackItem>
-          <IconButton
-            label="Workspace settings"
-            tooltip="Workspace settings"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={Settings2Icon} size="sm" />}
-          />
-        </HStack>
-        <TextInput
-          label="Search pages"
-          isLabelHidden
-          placeholder="Search Bramblehill…"
-          size="sm"
-          startIcon={SearchIcon}
-          value={query}
-          onChange={setQuery}
+    <svg viewBox="0 0 48 48" aria-hidden="true" {...stylex.props(s.sheet(size))}>
+      {FACETS[fold].map(([points, side]) => (
+        <polygon
+          key={points}
+          points={points}
+          fill={TONES[tone][side]}
+          stroke={TONES[tone][side]}
+          strokeWidth="0.6"
         />
-      </VStack>
-      <div style={styles.railScroll}>
-        <TreeList
-          density="compact"
-          items={[
-            {
-              id: 'inbox',
-              label: 'Updates',
-              startContent: <Icon icon={InboxIcon} size="sm" color="secondary" />,
-              endContent: <CountChip count={4} />,
-            },
-            {
-              id: 'foldnote-ai',
-              label: 'Foldnote Q&A',
-              startContent: (
-                <Icon icon={SparklesIcon} size="sm" color="secondary" />
-              ),
-            },
-          ]}
-        />
-        <div style={styles.railSectionGap} />
-        <TreeList
-          density="compact"
-          items={sharedItems}
-          header={
-            <Text type="label" size="sm" color="secondary">
-              Shared
-            </Text>
-          }
-        />
-        <div style={styles.railSectionGap} />
-        <TreeList
-          density="compact"
-          items={privateItems}
-          header={
-            <Text type="label" size="sm" color="secondary">
-              Private
-            </Text>
-          }
-        />
-        <div style={styles.railSectionGap} />
-        <TreeList
-          density="compact"
-          items={[
-            {
-              id: 'templates',
-              label: 'Templates',
-              startContent: <Icon icon={PlusIcon} size="sm" color="secondary" />,
-            },
-            {
-              id: 'trash',
-              label: 'Trash',
-              startContent: (
-                <Icon icon={Trash2Icon} size="sm" color="secondary" />
-              ),
-            },
-          ]}
-        />
-      </div>
-      <Divider />
-      <HStack gap={2} vAlign="center" style={styles.memberStrip}>
-        <AvatarGroup size="sm" aria-label={`${MEMBER_COUNT} workspace members`}>
-          <Avatar name={PEOPLE[0]} />
-          <Avatar name={PEOPLE[1]} />
-          <Avatar name={PEOPLE[2]} />
-          <AvatarGroupOverflow count={MEMBER_COUNT - 3} />
-        </AvatarGroup>
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary">
-            {MEMBER_COUNT} members
-          </Text>
-        </StackItem>
-        <Button
-          label="Invite"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={UsersIcon} size="sm" color="inherit" />}
-        />
-      </HStack>
-    </div>
+      ))}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TOPBAR — breadcrumb trail, edited-by note, share/comment/star/more cluster.
-// ---------------------------------------------------------------------------
-
-function Topbar({
-  showWorkspaceCrumb,
-  isNarrow,
-  isStarred,
-  onToggleStar,
-}: {
-  showWorkspaceCrumb: boolean;
-  isNarrow: boolean;
-  isStarred: boolean;
-  onToggleStar: () => void;
-}) {
+function Cover() {
   return (
-    <HStack gap={2} vAlign="center" style={styles.topbar}>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <Breadcrumbs label="Page location">
-          {showWorkspaceCrumb ? (
-            <BreadcrumbItem onClick={() => {}}>{WORKSPACE_NAME}</BreadcrumbItem>
-          ) : null}
-          <BreadcrumbItem onClick={() => {}}>Shared</BreadcrumbItem>
-          <BreadcrumbItem isCurrent>{`🏡 ${PAGE_TITLE}`}</BreadcrumbItem>
-        </Breadcrumbs>
-      </StackItem>
-      {!isNarrow ? (
-        <HStack gap={1} vAlign="center">
-          <Icon icon={ClockIcon} size="xsm" color="secondary" />
-          <Text
-            type="supporting"
-            color="secondary"
-            style={styles.editedNote}
-            maxLines={1}>
-            Edited <Timestamp value={PAGE_EDITED_AT} format="relative" /> by{' '}
-            {PAGE_EDITED_BY.split(' ')[0]}
-          </Text>
-        </HStack>
-      ) : null}
-      <Button label="Share" variant="secondary" size="sm" />
-      {!isNarrow ? (
-        <IconButton
-          label="View comments"
-          tooltip="View comments"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={MessageSquareTextIcon} size="sm" />}
-        />
-      ) : null}
-      {!isNarrow ? (
-        <IconButton
-          label={isStarred ? 'Remove from favorites' : 'Add to favorites'}
-          tooltip={isStarred ? 'Remove from favorites' : 'Add to favorites'}
-          variant="ghost"
-          size="sm"
-          onClick={onToggleStar}
-          icon={
-            <span style={isStarred ? {color: BRAND_ACCENT, display: 'inline-flex'} : {display: 'inline-flex'}}>
-              <Icon icon={StarIcon} size="sm" color="inherit" />
-            </span>
-          }
-        />
-      ) : null}
-      <MoreMenu
-        label="Page options"
-        items={[
-          {label: 'Copy link', icon: <Icon icon={Link2Icon} size="sm" color="inherit" />, onClick: () => {}},
-          {label: 'Duplicate page', onClick: () => {}},
-          {label: 'Lock page', onClick: () => {}},
-          {type: 'divider' as const},
-          {label: 'Export as Markdown', onClick: () => {}},
-          {label: 'Page history', icon: <Icon icon={ClockIcon} size="sm" color="inherit" />, onClick: () => {}},
-        ]}
+    <svg
+      viewBox="0 0 1200 208"
+      preserveAspectRatio="xMidYMax slice"
+      aria-hidden="true"
+      {...stylex.props(s.cover)}>
+      <rect x="-400" width="2000" height="208" fill="var(--fn-sky)" />
+      <path d="M744 34h52l26 26v52l-26 26h-52l-26-26V60z" fill="var(--fn-sun)" />
+      <path
+        d="M770 86 796 34l26 26zM770 86l52 26-26 26zM770 86l-26 52-26-26zM770 86l-52-26 26-26z"
+        fill="#fff"
+        opacity="0.16"
       />
-    </HStack>
+      <path
+        d="M-400 208V120l160-60 130 80 170-96 120 100 150-84 130 70 180-110 150 120 160-80 160 90 170-100 320 130v28z"
+        fill="var(--fn-a1)"
+      />
+      <path
+        d="m60 44 120 100-60 64H20zM330 60l130 70-40 78H300zM640 20l150 120-60 68H600zM950 60l160 90-50 58H920z"
+        fill="var(--fn-a2)"
+      />
+      <path
+        d="M-400 208v-40l220-70 180 70 210-86 190 92 220-100 180 104 210-90 240 96 350-70v94z"
+        fill="var(--fn-b1)"
+      />
+      <path
+        d="m210 82 190 92-70 34H190zM620 74l180 104-90 30H590zM1010 88l240 96-90 24H980zM-180 98 0 168l-60 40h-140z"
+        fill="var(--fn-b2)"
+      />
+      <path d="M-400 208v-20l330-50 260 52 300-62 280 62 300-52 530 50v20z" fill="var(--fn-c1)" />
+      <path
+        d="m490 128 280 62-150 18H450zM1070 138l400 40-160 30h-280zM-70 138l260 52-110 18h-190z"
+        fill="var(--fn-c2)"
+      />
+      <g transform="translate(420 26)">
+        <path d="m0 26 34 18-10 10z" fill="#E9D9C6" />
+        <path d="m26 44 18-44 26 44z" fill="#FFFAF2" />
+        <path d="M26 44h46L48 66z" fill="#F0E2D0" />
+        <path d="m66 46 22-30-10 34z" fill="#DCC7AF" />
+        <path d="m88 16 14 9-15-2z" fill="#C98A62" />
+      </g>
+      <g transform="translate(530 74) scale(0.42)">
+        <path d="m0 26 34 18-10 10z" fill="#E9D9C6" />
+        <path d="m26 44 18-44 26 44z" fill="#FFFAF2" />
+        <path d="M26 44h46L48 66z" fill="#F0E2D0" />
+        <path d="m66 46 22-30-10 34z" fill="#DCC7AF" />
+        <path d="m88 16 14 9-15-2z" fill="#C98A62" />
+      </g>
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// BLOCKS — callout, toggle list, synced block. Styled divs per the
-// block-editor container policy (no Cards on the canvas).
-// ---------------------------------------------------------------------------
-
-function CalloutBlock() {
+function StatusMark({status}: {status: Status}) {
+  const color = `var(--fn-${status})`;
   return (
-    <div style={styles.callout}>
-      <span style={styles.calloutEmoji} aria-hidden>
-        💡
-      </span>
-      <VStack gap={1}>
-        <Text type="label">Welcome to the studio home</Text>
-        <Text type="body" color="secondary">
-          Everything the studio runs on lives here: the projects tracker,
-          weekly rituals, and links out to client portals. New here? Start
-          with “Monday rituals” below, then say hi in #introductions.
-        </Text>
-      </VStack>
-    </div>
+    <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" style={{flexShrink: 0}}>
+      <circle
+        cx="9"
+        cy="9"
+        r="7"
+        fill={status === 'done' ? color : 'none'}
+        stroke={color}
+        strokeWidth="2"
+        strokeDasharray={status === 'planned' ? '2.6 2.9' : undefined}
+      />
+      {status === 'doing' && <path d="M9 5a4 4 0 0 1 0 8z" fill={color} />}
+      {status === 'review' && <path d="M9 5a4 4 0 1 1-4 4h4z" fill={color} />}
+      {status === 'done' && (
+        <path
+          d="m5.8 9.2 2.3 2.3 4.2-4.6"
+          fill="none"
+          stroke="var(--color-background-body)"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
   );
 }
 
-function ToggleBlock({block}: {block: ToggleBlockData}) {
-  return (
-    <Collapsible
-      defaultIsOpen={block.defaultOpen}
-      style={styles.toggleBlock}
-      trigger={<Text type="label">{block.title}</Text>}>
-      <VStack gap={1} style={styles.toggleBody}>
-        {block.bullets.map(bullet => (
-          <div key={bullet} style={styles.bulletRow}>
-            <span style={styles.bulletDot} aria-hidden />
-            <Text type="body" color="secondary">
-              {bullet}
-            </Text>
-          </div>
-        ))}
-      </VStack>
-    </Collapsible>
-  );
+// ============= EDITOR PARTS =============
+
+interface WriteProps {
+  value: string;
+  label: string;
+  placeholder?: string;
+  xstyle?: stylex.StyleXStyles;
+  isFocused?: boolean;
+  onChange: (value: string) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }
-
-function SyncedBlock() {
+/** A textarea that is always exactly as tall as its words. */
+function Write({
+  value,
+  label,
+  placeholder,
+  xstyle,
+  isFocused,
+  onChange,
+  onKeyDown,
+  onFocus,
+  onBlur,
+}: WriteProps) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const fit = () => {
+      node.style.height = '0px';
+      node.style.height = `${node.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    void document.fonts?.ready.then(fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [value]);
+  useEffect(() => {
+    if (isFocused && document.activeElement !== ref.current) ref.current?.focus();
+  }, [isFocused]);
   return (
-    <div style={styles.syncedBlock}>
-      <Tooltip content="Edits here update every copy of this block">
-        <span style={styles.syncedChip}>
-          <Icon icon={RefreshCwIcon} size="xsm" color="inherit" />
-          Synced · 2 pages
-        </span>
-      </Tooltip>
-      <VStack gap={1}>
-        <Text type="label">This week at Bramblehill</Text>
-        <Text type="body" color="secondary">
-          Alder &amp; Vine mid-sprint review moved to Thursday 14:00. The
-          Harborlight onboarding flows go to usability testing Friday — June
-          is recruiting five participants. Q2 retro synthesis is done; read
-          it before Monday’s planning.
-        </Text>
-        <Text type="supporting" color="secondary">
-          Also synced on 🗓️ Weekly notes
-        </Text>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// INLINE DATABASE — Projects tracker. One record set, two views: a typed
-// table and a status-grouped board. Counts and effort totals reconcile.
-// ---------------------------------------------------------------------------
-
-function StatusCell({status}: {status: StatusId}) {
-  const meta = STATUS_META[status];
-  return (
-    <Token
-      label={meta.label}
-      size="sm"
-      color={meta.token}
-      icon={
-        meta.id === 'done' ? (
-          <span style={{...styles.statusDot, backgroundColor: meta.dot}} />
-        ) : undefined
-      }
+    <textarea
+      ref={ref}
+      rows={1}
+      spellCheck={false}
+      aria-label={label}
+      placeholder={placeholder}
+      value={value}
+      onChange={event => onChange(event.target.value.replace(/\n/g, ' '))}
+      onKeyDown={onKeyDown}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      {...stylex.props(s.write, xstyle)}
     />
   );
 }
 
-function NameCell({row}: {row: ProjectRow}) {
-  return (
-    <HStack gap={2} vAlign="center">
-      <span style={styles.pageEmoji} aria-hidden>
-        {row.emoji}
-      </span>
-      <Text type="label" maxLines={1}>
-        {row.name}
-      </Text>
-    </HStack>
-  );
-}
-
-function OwnerCell({owner}: {owner: string}) {
-  return (
-    <HStack gap={2} vAlign="center">
-      <Avatar name={owner} size="sm" />
-      <Text type="body" maxLines={1}>
-        {owner === CURRENT_USER ? `${owner.split(' ')[0]} (you)` : owner}
-      </Text>
-    </HStack>
-  );
-}
-
-function TagsCell({tags}: {tags: TagId[]}) {
-  return (
-    <div style={styles.tagWrap}>
-      {tags.map(tag => (
-        <Token key={tag} label={TAG_LABEL[tag]} size="sm" color={TAG_COLOR[tag]} />
-      ))}
-    </div>
-  );
-}
-
-// Footgun: Table cells carry max-width: 0 — fixed columns need pixel()
-// so the header carries both width and minWidth.
-// Width budget: the demo canvas gives the page column 738px of content.
-// Fixed columns are sized to measured content (8px cell padding per side):
-// 95 + 157 + 56 + 54 + 146 = 508; name's 229px floor lands the pixel-floor
-// total at 737 so nothing clips at desktop, and narrower viewports scroll
-// horizontally instead. Fixture names are kept short enough to render
-// without ellipsis at the floor (sub-pixel overflows still ellipsize).
-const PROJECT_COLUMNS: TableColumn<ProjectRow>[] = [
-  {
-    key: 'name',
-    header: 'Name',
-    width: proportional(2, {minWidth: 229}),
-    renderCell: (row: ProjectRow) => <NameCell row={row} />,
-  },
-  {
-    key: 'status',
-    header: 'Status',
-    width: pixel(95),
-    renderCell: (row: ProjectRow) => <StatusCell status={row.status} />,
-  },
-  {
-    key: 'owner',
-    header: 'Owner',
-    width: pixel(157),
-    renderCell: (row: ProjectRow) => <OwnerCell owner={row.owner} />,
-  },
-  {
-    key: 'due',
-    header: 'Due',
-    width: pixel(56),
-    renderCell: (row: ProjectRow) => (
-      <Text type="body" color="secondary" hasTabularNumbers style={styles.numericCell}>
-        {row.dueLabel}
-      </Text>
-    ),
-  },
-  {
-    key: 'effort',
-    header: 'Effort',
-    align: 'end',
-    width: pixel(54),
-    renderCell: (row: ProjectRow) => (
-      <Text type="body" color="secondary" hasTabularNumbers style={styles.numericCell}>
-        {row.effort} pts
-      </Text>
-    ),
-  },
-  {
-    key: 'tags',
-    header: 'Tags',
-    width: pixel(146),
-    renderCell: (row: ProjectRow) => <TagsCell tags={row.tags} />,
-  },
-];
-
-function ProjectsTableView() {
-  return (
-    <VStack gap={0}>
-      <div style={styles.dbTableWrap}>
-        <Table<ProjectRow>
-          data={PROJECTS}
-          columns={PROJECT_COLUMNS}
-          idKey="id"
-          density="compact"
-          dividers="rows"
-          hasHover
-          aria-label="Projects tracker — table view"
-        />
-      </div>
-      {/* Calc footer — 5 + 3 + 2 + 4 + 3 + 4 = 21 pts across 6 records. */}
-      <div style={styles.dbFooterRow}>
-        <Icon icon={PlusIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary">
-            New record
-          </Text>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Count {PROJECTS.length} · Sum {TOTAL_EFFORT} pts
-        </Text>
-      </div>
-    </VStack>
-  );
-}
-
-function BoardCard({row}: {row: ProjectRow}) {
-  return (
-    <div style={styles.boardCard}>
-      <HStack gap={2} vAlign="center">
-        <span style={styles.pageEmoji} aria-hidden>
-          {row.emoji}
-        </span>
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <Text type="label" size="sm" maxLines={2}>
-            {row.name}
-          </Text>
-        </StackItem>
-      </HStack>
-      <div style={styles.tagWrap}>
-        {row.tags.map(tag => (
-          <Token key={tag} label={TAG_LABEL[tag]} size="sm" color={TAG_COLOR[tag]} />
-        ))}
-      </div>
-      <div style={styles.boardCardMeta}>
-        <Avatar name={row.owner} size="sm" />
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {row.dueLabel}
-          </Text>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {row.effort} pts
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-function ProjectsBoardView() {
-  return (
-    <div style={styles.boardScroll}>
-      {STATUSES.map(status => {
-        const cards = PROJECTS.filter(row => row.status === status.id);
-        return (
-          <div key={status.id} style={styles.boardColumn}>
-            <div style={styles.boardColumnHead}>
-              <span
-                style={{...styles.statusDot, backgroundColor: status.dot}}
-                aria-hidden
-              />
-              <StackItem size="fill">
-                <Text type="label" size="sm">
-                  {status.label}
-                </Text>
-              </StackItem>
-              <CountChip count={cards.length} />
-            </div>
-            {cards.map(row => (
-              <BoardCard key={row.id} row={row} />
-            ))}
-            <Button
-              label="New"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-type DbView = 'table' | 'board';
-
-function ProjectsDatabase({
-  view,
-  onViewChange,
+function StatusMenu({
+  status,
+  onPick,
+  children,
 }: {
-  view: DbView;
-  onViewChange: (view: DbView) => void;
+  status: Status;
+  onPick: (status: Status) => void;
+  children?: ReactNode;
 }) {
   return (
-    <VStack gap={2}>
-      <div style={styles.dbHeader}>
-        <span style={styles.dbTitleEmoji} aria-hidden>
-          📋
-        </span>
-        <Heading level={3}>Projects tracker</Heading>
-        <Badge label={`${PROJECTS.length} records`} />
-        <StackItem size="fill" />
-        <TabList
-          value={view}
-          onChange={value => onViewChange(value as DbView)}
-          size="sm">
-          <Tab value="table" label="Table" />
-          <Tab value="board" label="Board" />
-        </TabList>
-        <IconButton
-          label="Filter records"
-          tooltip="Filter records"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={FilterIcon} size="sm" />}
-        />
-        <IconButton
-          label="Sort records"
-          tooltip="Sort records"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={ArrowDownUpIcon} size="sm" />}
-        />
-        <span style={BRAND_CTA_SCOPE}>
-          <Button label="New" variant="primary" size="sm" />
-        </span>
-      </div>
-      {view === 'table' ? <ProjectsTableView /> : <ProjectsBoardView />}
-    </VStack>
+    <DropdownMenu
+      menuWidth={190}
+      items={STATUS_ORDER.map(item => ({
+        id: item,
+        label: STATUSES[item],
+        icon: <StatusMark status={item} />,
+        endContent: item === status ? <Icon icon={CheckIcon} size="sm" /> : undefined,
+        onClick: () => onPick(item),
+      }))}
+      renderTrigger={props => (
+        <button
+          type="button"
+          aria-label={`Status: ${STATUSES[status]}`}
+          {...props}
+          {...stylex.props(s.state)}>
+          <StatusMark status={status} />
+          {children}
+        </button>
+      )}
+    />
   );
 }
 
-// ---------------------------------------------------------------------------
-// BACKLINKS FOOTER — pages linking to Studio Home; count chip matches rows.
-// ---------------------------------------------------------------------------
-
-function BacklinksFooter() {
+interface ProjectsProps {
+  projects: Page[];
+  onOpen: (id: string) => void;
+  onStatus: (id: string, status: Status) => void;
+  onAdd: () => void;
+}
+function Projects({projects, onOpen, onStatus, onAdd}: ProjectsProps) {
+  const [view, setView] = useState('table');
+  const [over, setOver] = useState<Status | null>(null);
   return (
-    <Collapsible
-      defaultIsOpen
-      style={styles.toggleBlock}
-      trigger={
-        <HStack gap={2} vAlign="center">
-          <Icon icon={Link2Icon} size="sm" color="secondary" />
-          <Text type="label" color="secondary">
-            {BACKLINKS.length} backlinks
-          </Text>
-        </HStack>
-      }>
-      <VStack gap={0} style={styles.toggleBody}>
-        {BACKLINKS.map(link => (
-          <div key={link.id} style={styles.backlinkRow}>
-            <span style={styles.pageEmoji} aria-hidden>
-              {link.emoji}
-            </span>
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <Text type="body" maxLines={1}>
-                {link.title}
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {link.path}
-            </Text>
-            <Icon icon={ArrowUpRightIcon} size="xsm" color="secondary" />
-          </div>
-        ))}
-      </VStack>
-    </Collapsible>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — default export.
-// ---------------------------------------------------------------------------
-
-export default function NotesWorkspaceHomeTemplate() {
-  // <= 980px: sidebar rail drops; <= 700px: topbar cluster collapses.
-  const isRailHidden = useMediaQuery('(max-width: 980px)');
-  const isNarrow = useMediaQuery('(max-width: 700px)');
-
-  const [activePageId, setActivePageId] = useState('studio-home');
-  const [dbView, setDbView] = useState<DbView>('table');
-  const [isStarred, setIsStarred] = useState(true);
-
-  const canvas = (
-    <div style={styles.contentFill}>
-      <Topbar
-        showWorkspaceCrumb={isRailHidden}
-        isNarrow={isNarrow}
-        isStarred={isStarred}
-        onToggleStar={() => setIsStarred(current => !current)}
-      />
-      <div style={styles.canvasScroll}>
-        {/* Cover strip — deterministic warm gradient, no assets. */}
-        <div style={styles.cover}>
-          <div style={styles.coverActions}>
-            <Button
-              label="Change cover"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={ImageIcon} size="sm" color="inherit" />}
-            />
-            <Button label="Reposition" variant="secondary" size="sm" />
-          </div>
-        </div>
-        <div
-          style={
-            isRailHidden
-              ? {...styles.pageColumn, ...styles.pageColumnCompact}
-              : styles.pageColumn
-          }>
-          <VStack gap={4}>
-            <VStack gap={2} style={styles.titleBlock}>
-              <span style={styles.pageIcon} aria-hidden>
-                🏡
-              </span>
-              <Heading level={1}>{PAGE_TITLE}</Heading>
-              <div style={styles.propRow}>
-                <span style={styles.propLabel}>
-                  <Icon icon={UsersIcon} size="xsm" color="inherit" />
-                  Maintained by
+    <section aria-label="Projects" {...stylex.props(s.projects)}>
+      <div {...stylex.props(s.projectsTop)}>
+        <h2 {...stylex.props(s.projectsTitle, s.headingText)}>Projects</h2>
+        <SegmentedControl label="Projects view" value={view} onChange={setView}>
+          <SegmentedControlItem value="table" label="Table" />
+          <SegmentedControlItem value="board" label="Board" />
+        </SegmentedControl>
+        <IconButton
+          label="New project"
+          variant="ghost"
+          icon={<Icon icon={PlusIcon} size="sm" />}
+          onClick={onAdd}
+        />
+      </div>
+      {view === 'table' ? (
+        <ul {...stylex.props(s.rows)}>
+          {projects.map(page => {
+            const project = page.project;
+            if (!project) return null;
+            return (
+              <li key={page.id} {...stylex.props(s.record)}>
+                <button type="button" onClick={() => onOpen(page.id)} {...stylex.props(s.open)}>
+                  <Paper fold={page.fold} tone={page.tone} size={24} />
+                  <span {...stylex.props(s.cut)}>{page.title || 'Untitled'}</span>
+                </button>
+                <span>
+                  <StatusMenu status={project.status} onPick={status => onStatus(page.id, status)}>
+                    <span {...stylex.props(s.stateWord)}>{STATUSES[project.status]}</span>
+                  </StatusMenu>
                 </span>
-                <HStack gap={1} vAlign="center">
-                  <Avatar name={PAGE_EDITED_BY} size="sm" />
-                  <Text type="supporting" color="secondary">
-                    {PAGE_EDITED_BY} · Studio ops
-                  </Text>
-                </HStack>
+                <span {...stylex.props(s.owner)}>
+                  <Avatar name={project.owner} size={24} />
+                  <span {...stylex.props(s.cut, s.ownerWord)}>{project.owner}</span>
+                </span>
+                <span {...stylex.props(s.due)}>{project.due}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div {...stylex.props(s.board)}>
+          {STATUS_ORDER.map(status => {
+            const cards = projects.filter(page => page.project?.status === status);
+            return (
+              <div
+                key={status}
+                onDragOver={event => {
+                  event.preventDefault();
+                  setOver(status);
+                }}
+                onDragLeave={() => setOver(null)}
+                onDrop={event => {
+                  event.preventDefault();
+                  setOver(null);
+                  onStatus(event.dataTransfer.getData('text/plain'), status);
+                }}
+                {...stylex.props(s.lane, over === status && s.laneOver)}>
+                <div {...stylex.props(s.laneTop)}>
+                  <StatusMark status={status} />
+                  {STATUSES[status]}
+                  <span {...stylex.props(s.laneCount)}>{cards.length}</span>
+                </div>
+                {cards.map(page => (
+                  <div
+                    key={page.id}
+                    draggable
+                    onDragStart={event => event.dataTransfer.setData('text/plain', page.id)}
+                    {...stylex.props(s.card)}>
+                    <button
+                      type="button"
+                      onClick={() => onOpen(page.id)}
+                      {...stylex.props(s.open, s.cardOpen)}>
+                      <Paper fold={page.fold} tone={page.tone} size={28} />
+                      {page.title || 'Untitled'}
+                    </button>
+                    <div {...stylex.props(s.cardFoot)}>
+                      {page.project?.due}
+                      <Avatar name={page.project?.owner} size={24} />
+                    </div>
+                  </div>
+                ))}
               </div>
-            </VStack>
-
-            <CalloutBlock />
-
-            <VStack gap={1}>
-              {TOGGLE_BLOCKS.map(block => (
-                <ToggleBlock key={block.id} block={block} />
-              ))}
-            </VStack>
-
-            <SyncedBlock />
-
-            <ProjectsDatabase view={dbView} onViewChange={setDbView} />
-
-            <Divider />
-            <BacklinksFooter />
-          </VStack>
+            );
+          })}
         </div>
-      </div>
+      )}
+    </section>
+  );
+}
 
-      {/* Floating New-page affordance — anchored over the canvas. The
-          shadow rides the Button so it hugs the control's own radius. */}
-      <span style={{...styles.floatingNew, ...BRAND_CTA_SCOPE}}>
-        <Button
-          label="New page"
-          variant="primary"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          style={{boxShadow: 'var(--shadow-high)'}}
+// ============= PAGE =============
+
+export default function NotesWorkspaceHome() {
+  const [pages, setPages] = useState<Page[]>(PAGES);
+  const [currentId, setCurrentId] = useState('home');
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set(['home', 'meetings']));
+  const [query, setQuery] = useState('');
+  const [isTreeOpen, setIsTreeOpen] = useState(false);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [choice, setChoice] = useState(0);
+  const [trash, setTrash] = useState<{was: Page[]; title: string} | null>(null);
+  const [isFolding, setIsFolding] = useState(false);
+  const nextRef = useRef(1);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const page = pages.find(item => item.id === currentId) ?? pages[0];
+  const projects = pages.filter(item => item.project);
+  const isHome = page.id === 'home';
+
+  useEffect(() => {
+    if (!trash) return;
+    const id = window.setTimeout(() => setTrash(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [trash]);
+
+  const patchPage = (id: string, patch: Partial<Page>) =>
+    setPages(was => was.map(item => (item.id === id ? {...item, ...patch} : item)));
+  const setBlocks = (next: (blocks: Block[]) => Block[]) =>
+    setPages(was => was.map(item => (item.id === page.id ? {...item, blocks: next(item.blocks)} : item)));
+  const patchBlock = (id: string, patch: Partial<Block>) =>
+    setBlocks(blocks => blocks.map(item => (item.id === id ? {...item, ...patch} : item)));
+
+  const go = (id: string) => {
+    setCurrentId(id);
+    setIsTreeOpen(false);
+    setFocusId(null);
+    scrollRef.current?.scrollTo({top: 0});
+    const parent = pages.find(item => item.id === id)?.parent;
+    if (parent) setOpenIds(was => new Set(was).add(parent));
+  };
+  const addPage = (rest: Partial<Page>) => {
+    const n = nextRef.current++;
+    const id = `new-${n}`;
+    setPages(was => [
+      ...was,
+      {
+        id,
+        title: '',
+        fold: FOLDS[(n + 2) % FOLDS.length],
+        tone: TONE_ORDER[n % TONE_ORDER.length],
+        blocks: [],
+        ...rest,
+      },
+    ]);
+    if (rest.parent) setOpenIds(was => new Set(was).add(rest.parent as string));
+    setCurrentId(id);
+    setIsTreeOpen(false);
+    setFocusId('title');
+    scrollRef.current?.scrollTo({top: 0});
+  };
+  const addBlock = (after: string | null, kind: Kind, text = '') => {
+    const id = `b${nextRef.current++}`;
+    setBlocks(blocks => {
+      const at = after === null ? blocks.length : blocks.findIndex(item => item.id === after) + 1;
+      return [...blocks.slice(0, at), {id, kind, text}, ...blocks.slice(at)];
+    });
+    setFocusId(id);
+  };
+  const convert = (block: Block, kind: Kind) => {
+    patchBlock(block.id, {kind, text: kind === 'projects' ? 'Projects' : '', isOpen: kind === 'toggle'});
+    setChoice(0);
+    if (kind === 'projects') addBlock(block.id, 'text');
+    else setFocusId(block.id);
+  };
+  const remove = () => {
+    setTrash({was: pages, title: page.title || 'Untitled'});
+    setPages(was => was.filter(item => item.id !== page.id && item.parent !== page.id));
+    go(page.parent ?? 'home');
+  };
+
+  const choicesFor = (block: Block) =>
+    block.text.startsWith('/')
+      ? MENU.filter(item => item.label.toLowerCase().includes(block.text.slice(1).toLowerCase()))
+      : [];
+
+  const onType = (block: Block, value: string) => {
+    if (block.kind === 'text') {
+      if (value.startsWith('# ')) return patchBlock(block.id, {kind: 'heading', text: value.slice(2)});
+      if (value.startsWith('[] ')) return patchBlock(block.id, {kind: 'todo', text: value.slice(3)});
+      if (value.startsWith('> '))
+        return patchBlock(block.id, {kind: 'toggle', text: value.slice(2), isOpen: true});
+    }
+    setChoice(0);
+    patchBlock(block.id, {text: value});
+  };
+  const onKeys = (event: KeyboardEvent<HTMLTextAreaElement>, block: Block) => {
+    const node = event.currentTarget;
+    const choices = choicesFor(block);
+    if (choices.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const by = event.key === 'ArrowDown' ? 1 : -1;
+        setChoice(was => (was + by + choices.length) % choices.length);
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        convert(block, choices[Math.min(choice, choices.length - 1)].kind);
+        return;
+      }
+      if (event.key === 'Escape') {
+        patchBlock(block.id, {text: ''});
+        return;
+      }
+    }
+    const written = page.blocks.filter(item => item.kind !== 'projects');
+    const at = written.findIndex(item => item.id === block.id);
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (block.kind === 'todo' && !block.text) {
+        patchBlock(block.id, {kind: 'text'});
+        return;
+      }
+      const caret = node.selectionStart;
+      patchBlock(block.id, {text: block.text.slice(0, caret)});
+      addBlock(block.id, block.kind === 'todo' ? 'todo' : 'text', block.text.slice(caret));
+    } else if (event.key === 'Backspace' && node.selectionEnd === 0 && !block.text) {
+      event.preventDefault();
+      if (block.kind !== 'text') patchBlock(block.id, {kind: 'text'});
+      else {
+        setBlocks(blocks => blocks.filter(item => item.id !== block.id));
+        setFocusId(written[at - 1]?.id ?? 'title');
+      }
+    } else if (event.key === 'ArrowUp' && node.selectionStart === 0) {
+      setFocusId(written[at - 1]?.id ?? 'title');
+    } else if (event.key === 'ArrowDown' && node.selectionStart === block.text.length && written[at + 1]) {
+      setFocusId(written[at + 1].id);
+    }
+  };
+
+  // ---- tree ----
+  const term = query.trim().toLowerCase();
+  const matches = term
+    ? pages.filter(item =>
+        `${item.title} ${item.blocks.map(block => block.text).join(' ')}`.toLowerCase().includes(term),
+      )
+    : [];
+  const treeItem = (item: Page, isIn = false) => {
+    const kids = term ? [] : pages.filter(kid => kid.parent === item.id && !kid.project);
+    const isOpen = openIds.has(item.id);
+    return (
+      <li key={item.id}>
+        <div {...stylex.props(s.item, isIn && s.itemIn, item.id === page.id && s.itemOn)}>
+          <button
+            type="button"
+            aria-current={item.id === page.id ? 'page' : undefined}
+            onClick={() => go(item.id)}
+            {...stylex.props(s.itemMain)}>
+            <Paper fold={item.fold} tone={item.tone} size={20} />
+            <span {...stylex.props(s.cut)}>{item.title || 'Untitled'}</span>
+          </button>
+          {kids.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              aria-label={`Pages in ${item.title}`}
+              onClick={() =>
+                setOpenIds(was => {
+                  const next = new Set(was);
+                  if (!next.delete(item.id)) next.add(item.id);
+                  return next;
+                })
+              }
+              {...stylex.props(s.twist)}>
+              <span {...stylex.props(s.turn, isOpen && s.turned)}>
+                <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
+              </span>
+            </button>
+          )}
+        </div>
+        {isOpen && kids.length > 0 && (
+          <ul {...stylex.props(s.rows)} style={{marginInline: 0}}>
+            {kids.map(kid => treeItem(kid, true))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+  const roots = pages.filter(item => !item.parent);
+  const starred = pages.filter(item => item.isStarred);
+  const group = (name: string, items: Page[]) =>
+    items.length > 0 && (
+      <section aria-label={name}>
+        <div {...stylex.props(s.section)}>{name}</div>
+        <ul {...stylex.props(s.rows)} style={{marginInline: 0}}>
+          {items.map(item => treeItem(item))}
+        </ul>
+      </section>
+    );
+  const tree = (
+    <nav aria-label="Pages" {...stylex.props(s.tree)}>
+      <div {...stylex.props(s.space)}>
+        <Paper fold="wheel" tone="clay" size={26} />
+        Foldnote
+      </div>
+      <div {...stylex.props(s.find)}>
+        <TextInput
+          label="Search pages"
+          isLabelHidden
+          startIcon={SearchIcon}
+          hasClear
+          width="100%"
+          placeholder="Search"
+          value={query}
+          onChange={setQuery}
         />
-      </span>
-    </div>
+      </div>
+      <div {...stylex.props(s.treeScroll)}>
+        {term ? (
+          matches.length > 0 ? (
+            group(matches.length === 1 ? '1 page' : `${matches.length} pages`, matches)
+          ) : (
+            <p {...stylex.props(s.nothing)}>No page mentions “{query.trim()}”.</p>
+          )
+        ) : (
+          <>
+            {starred.length > 1 &&
+              group(
+                'Starred',
+                starred.filter(item => item.id !== 'home'),
+              )}
+            {group(
+              'Studio',
+              roots.filter(item => !item.isPrivate),
+            )}
+            {group(
+              'Only you',
+              roots.filter(item => item.isPrivate),
+            )}
+          </>
+        )}
+      </div>
+      <Button
+        label="New page"
+        size="lg"
+        variant="secondary"
+        width="100%"
+        icon={<Icon icon={PlusIcon} size="sm" />}
+        onClick={() => addPage({isPrivate: page.isPrivate})}
+      />
+    </nav>
   );
 
-  return (
-    <div style={styles.root}>
-      <Layout
-        height="fill"
-        start={
-          isRailHidden ? undefined : (
-            <LayoutPanel width={264} padding={0} hasDivider label="Workspace pages">
-              <Sidebar
-                activePageId={activePageId}
-                onSelectPage={setActivePageId}
-              />
-            </LayoutPanel>
-          )
+  const parent = page.parent ? pages.find(item => item.id === page.parent) : undefined;
+
+  const renderBlock = (block: Block) => {
+    if (block.kind === 'projects') {
+      return (
+        <Projects
+          key={block.id}
+          projects={projects}
+          onOpen={go}
+          onStatus={(id, status) => {
+            const project = pages.find(item => item.id === id)?.project;
+            if (project) patchPage(id, {project: {...project, status}});
+          }}
+          onAdd={() =>
+            addPage({parent: 'home', project: {status: 'planned', owner: 'Maya Chen', due: 'Aug 14'}})
+          }
+        />
+      );
+    }
+    const choices = focusId === block.id ? choicesFor(block) : [];
+    const write = (
+      <Write
+        label={block.kind === 'todo' ? 'To-do' : block.kind === 'heading' ? 'Heading' : 'Text'}
+        value={block.text}
+        placeholder={
+          block.kind === 'heading'
+            ? 'Heading'
+            : block.kind === 'todo'
+              ? 'To-do'
+              : block.kind === 'toggle'
+                ? 'Toggle'
+                : block.kind === 'callout'
+                  ? 'Say it once, up here'
+                  : focusId === block.id
+                    ? 'Write, or press / for blocks'
+                    : ''
         }
-        content={<LayoutContent padding={0}>{canvas}</LayoutContent>}
+        isFocused={focusId === block.id}
+        onFocus={() => setFocusId(block.id)}
+        onChange={value => onType(block, value)}
+        onKeyDown={event => onKeys(event, block)}
+        xstyle={[
+          block.kind === 'heading' && s.headingText,
+          block.kind === 'todo' && block.isDone && s.struck,
+        ]}
       />
+    );
+    return (
+      <div key={block.id} {...stylex.props(s.block, block.kind === 'heading' && s.heading)}>
+        {block.kind === 'callout' ? (
+          <div {...stylex.props(s.callout)}>
+            <span {...stylex.props(s.calloutMark)}>
+              <Paper fold="crane" tone="clay" size={26} />
+            </span>
+            {write}
+          </div>
+        ) : block.kind === 'todo' ? (
+          <div {...stylex.props(s.line)}>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={Boolean(block.isDone)}
+              aria-label={block.text || 'To-do'}
+              onClick={() => patchBlock(block.id, {isDone: !block.isDone})}
+              {...stylex.props(s.tick)}>
+              <span {...stylex.props(s.box, block.isDone && s.boxOn)}>
+                {block.isDone && <Icon icon={CheckIcon} size="xsm" color="inherit" />}
+              </span>
+            </button>
+            {write}
+          </div>
+        ) : block.kind === 'toggle' ? (
+          <>
+            <div {...stylex.props(s.line)}>
+              <button
+                type="button"
+                aria-expanded={Boolean(block.isOpen)}
+                aria-label={`Show what is inside ${block.text}`}
+                onClick={() => patchBlock(block.id, {isOpen: !block.isOpen})}
+                {...stylex.props(s.tick)}>
+                <span {...stylex.props(s.turn, block.isOpen && s.turned)}>
+                  <Icon icon={ChevronRightIcon} size="sm" />
+                </span>
+              </button>
+              {write}
+            </div>
+            {block.isOpen && (
+              <div {...stylex.props(s.inside)}>
+                <Write
+                  label="Inside the toggle"
+                  placeholder="Tucked in here"
+                  value={block.inside ?? ''}
+                  onChange={inside => patchBlock(block.id, {inside})}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          write
+        )}
+        {choices.length > 0 && (
+          <div role="listbox" aria-label="Blocks" {...stylex.props(s.slashMenu)}>
+            {choices.map((item, i) => (
+              <button
+                key={item.kind}
+                type="button"
+                role="option"
+                aria-selected={i === choice}
+                tabIndex={-1}
+                onMouseDown={event => event.preventDefault()}
+                onMouseEnter={() => setChoice(i)}
+                onClick={() => convert(block, item.kind)}
+                {...stylex.props(s.choice, i === choice && s.choiceOn)}>
+                <Icon icon={item.icon} size="sm" color="secondary" />
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div style={brandVars} {...stylex.props(s.page)}>
+      <aside {...stylex.props(s.rail)}>{tree}</aside>
+      <Drawer
+        label="Pages"
+        isOpen={isTreeOpen}
+        onOpenChange={setIsTreeOpen}
+        side="start"
+        width={300}
+        padding={0}
+        style={brandVars}>
+        {tree}
+      </Drawer>
+
+      <main {...stylex.props(s.main)}>
+        <div {...stylex.props(s.bar)}>
+          <span {...stylex.props(s.menu)}>
+            <IconButton
+              label="Pages"
+              variant="ghost"
+              size="lg"
+              icon={<Icon icon={MenuIcon} size="sm" />}
+              onClick={() => setIsTreeOpen(true)}
+            />
+          </span>
+          <nav aria-label="Path" {...stylex.props(s.path)}>
+            {parent && (
+              <>
+                <button type="button" onClick={() => go(parent.id)} {...stylex.props(s.crumb, s.cut)}>
+                  {parent.title}
+                </button>
+                <span aria-hidden="true" {...stylex.props(s.slash)}>
+                  /
+                </span>
+              </>
+            )}
+            <span aria-current="page" {...stylex.props(s.crumbNow, s.cut)}>
+              {page.title || 'Untitled'}
+            </span>
+          </nav>
+          {!isHome && (
+            <>
+              <IconButton
+                label={page.isStarred ? 'Remove star' : 'Star this page'}
+                variant="ghost"
+                aria-pressed={Boolean(page.isStarred)}
+                icon={<Icon icon={StarIcon} size="sm" color={page.isStarred ? 'accent' : 'primary'} />}
+                onClick={() => patchPage(page.id, {isStarred: !page.isStarred})}
+              />
+              <IconButton
+                label="Move to trash"
+                variant="ghost"
+                icon={<Icon icon={Trash2Icon} size="sm" />}
+                onClick={remove}
+              />
+            </>
+          )}
+        </div>
+
+        <div ref={scrollRef} {...stylex.props(s.scroll)}>
+          {isHome && <Cover />}
+          <div {...stylex.props(s.column, !isHome && s.columnPlain)}>
+            <Popover
+              label="Pick a fold"
+              isOpen={isFolding}
+              onOpenChange={setIsFolding}
+              alignment="start"
+              style={brandVars}
+              content={
+                <div {...stylex.props(s.folds)}>
+                  {FOLDS.map(fold => (
+                    <button
+                      key={fold}
+                      type="button"
+                      aria-label={fold}
+                      aria-pressed={fold === page.fold}
+                      onClick={() => {
+                        patchPage(page.id, {fold});
+                        setIsFolding(false);
+                      }}
+                      {...stylex.props(s.foldPick, fold === page.fold && s.foldOn)}>
+                      <Paper fold={fold} tone={page.tone} size={34} />
+                    </button>
+                  ))}
+                </div>
+              }>
+              {trigger => (
+                <button
+                  type="button"
+                  aria-label="Change the page icon"
+                  {...trigger}
+                  {...stylex.props(s.badge, isHome ? s.badgeLift : s.badgePlain)}>
+                  <Paper fold={page.fold} tone={page.tone} size={64} />
+                </button>
+              )}
+            </Popover>
+            <Write
+              key={page.id}
+              label="Page title"
+              placeholder="Untitled"
+              value={page.title}
+              isFocused={focusId === 'title'}
+              onFocus={() => setFocusId('title')}
+              onChange={title => patchPage(page.id, {title})}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                const first = page.blocks.find(item => item.kind !== 'projects');
+                if (event.key === 'ArrowDown' && first) setFocusId(first.id);
+                else if (first && !first.text) setFocusId(first.id);
+                else {
+                  const id = `b${nextRef.current++}`;
+                  setBlocks(blocks => [{id, kind: 'text', text: ''}, ...blocks]);
+                  setFocusId(id);
+                }
+              }}
+              xstyle={s.title}
+            />
+            {page.project && (
+              <div {...stylex.props(s.facts)}>
+                <span {...stylex.props(s.factName)}>Status</span>
+                <span {...stylex.props(s.fact)}>
+                  <StatusMenu
+                    status={page.project.status}
+                    onPick={status =>
+                      page.project && patchPage(page.id, {project: {...page.project, status}})
+                    }>
+                    {STATUSES[page.project.status]}
+                  </StatusMenu>
+                </span>
+                <span {...stylex.props(s.factName)}>Owner</span>
+                <span {...stylex.props(s.fact)}>
+                  <Avatar name={page.project.owner} size={24} />
+                  {page.project.owner}
+                </span>
+                <span {...stylex.props(s.factName)}>Due</span>
+                <span {...stylex.props(s.fact)}>{page.project.due}</span>
+              </div>
+            )}
+            {page.blocks.map(renderBlock)}
+            <button
+              type="button"
+              aria-label="Add a block at the end"
+              onClick={() => {
+                const last = page.blocks[page.blocks.length - 1];
+                if (last && last.kind === 'text' && !last.text) setFocusId(last.id);
+                else addBlock(null, 'text');
+              }}
+              {...stylex.props(s.rest)}>
+              <span {...stylex.props(s.restText, page.blocks.length === 0 && s.restNew)}>
+                Write, or press / for blocks
+              </span>
+            </button>
+          </div>
+        </div>
+      </main>
+
+      {trash && (
+        <div role="status" {...stylex.props(s.gone)}>
+          {trash.title} is in the trash
+          <Button
+            label="Undo"
+            variant="ghost"
+            onClick={() => {
+              setPages(trash.was);
+              setTrash(null);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

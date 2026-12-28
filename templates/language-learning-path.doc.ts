@@ -4,27 +4,9 @@ const template = {
   type: 'page',
   name: 'Language Learning Path',
   description:
-    "Duolingo-style learning home for the fictional startup Lingora (single amber accent): a header with the lowercase wordmark, ES course chip, and streak-flame / gem / hearts counter chips beside the learner Avatar; a centered amber unit banner (Section 3 · Unit 12 — Ordering at a café, 7/12 lessons) whose Guidebook chip expands three key phrases with audio buttons; then an SVG serpentine trail threading 14 extruded nodes — 7 done amber lessons (listening/speaking glyphs, crown pips), the active star node with halo and floating START callout, 4 locked lessons, an opened treasure chest, and a locked castle checkpoint gate — where selecting any node opens an anchored bubble with Start (+20 XP), Review (+5 XP), or locked messaging. A 340px right rail carries three Cards: streak flame (day 47, Mon–Sun week dots, 2 streak freezes), Sapphire league top-10 with promotion/demotion zones tinted and 'you' at #4 (15 XP back), and daily quests with ProgressBars whose finished quest claims +30 gems straight into the header counter; below 1120px the rail re-renders as a card grid under the trail. Choose over course-lesson-player when the surface is the gamified skill-path home (nodes, streaks, leagues, quests), not an in-lesson video/quiz player; choose over habit-streak-tracker when the streak is one widget inside a language course, not the whole product; choose over nonogram-pixel-reveal or sudoku-logic-coach when progress flows through a curriculum trail rather than a single puzzle board.",
+    "Duolingo-style course home and playable lesson for the fictional app Lingora (amber accent, a toucan named Pico). A 440px column holds the unit banner and a winding SVG road with seven raised stops: done, up next, and locked. Tapping a stop opens a bubble under it; Start opens the lesson in a Dialog with four exercise types (picture choice, word bank, fill in the blank, match the pairs), a check-then-continue footer, spoken Spanish through the browser, and an illustrated finish. State is connected end to end: a wrong answer costs a heart and comes back at the end, zero hearts offers a gem refill, finishing moves the road and the toucan forward, and the points can change your league rank, extend the streak, and complete quests you claim for gems. A 340px rail shows the week, the six-person league, and three quests; below 1000px it follows the path. Choose over course-lesson-player when the surface is the skill-path home with short interactive quizzes, not a video lesson; choose over habit-streak-tracker when the streak is one part of a course.",
   category: 'Startup Showcase',
-  componentsUsed: [
-    'Avatar',
-    'Badge',
-    'Button',
-    'Card',
-    'Divider',
-    'HStack',
-    'Heading',
-    'Icon',
-    'Layout',
-    'LayoutContent',
-    'LayoutHeader',
-    'LayoutPanel',
-    'ProgressBar',
-    'StackItem',
-    'Text',
-    'Tooltip',
-    'VStack',
-  ],
+  componentsUsed: ['Avatar', 'Button', 'Dialog', 'Icon', 'IconButton', 'ProgressBar'],
 } satisfies AstryxPageTemplate;
 
 export default template;

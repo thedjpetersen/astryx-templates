@@ -4,19 +4,9 @@ const template = {
   type: 'block',
   name: 'Inbox Zero Triage',
   description:
-    "Swipeable email triage stack for the fictional email app 'Postlight' (coral accent), presented as a SMALL centered experience: two phone-frame specimens at 390px on a muted stage. Specimen 01 freezes the triage screen mid-gesture — faux status bar, coral wordmark glyph beside a '14 of 32 triaged' progress chip, a swipe-action legend row (amber '← Snooze' clock chip, green 'Archive →' chip), the top email card (sender Avatar row, subject, two-line snippet, mono attachment chip) translated right past the threshold with a rotated green ARCHIVE stamp over a revealed success-tinted archive underlay, two scaled-and-offset peek cards behind, and a floating undo snackbar pill whose coral Undo action flips it to a moved-back notice. Specimen 02 freezes the completed state: an 'Inbox zero' celebration with a coral sparkle medallion, a three-cell stat grid whose 18 archived + 9 snoozed + 5 replied tallies sum exactly to the 32-email session, a flame streak chip (6-day streak), and a coral 'Back to inbox' pill CTA. Mono state-id Token captions label the pair; swipe semantics stay on warning/success tokens and the replied stat on the categorical blue, so only the coral is brand. Choose over swipe-triage-stack when the deliverable is a phone-width EMAIL triage specimen sheet — frozen mid-swipe pose, snooze/archive legend, undo snackbar, and an inbox-zero celebration — rather than a live full-page keep-or-discard triage loop with real pointer physics, a history rail, and keyboard dispatch.",
+    "Keyboard-first email triage for the fictional app Postlight (coral accent). A 340px queue sits beside one open email, and a dock at the bottom holds the only three decisions: Reply, Snooze, Archive (R, S, E), with J and K to move and Z to undo. Snooze and Reply open inside the dock, with three return times on keys 1 to 3 and one-tap suggested replies. Each email you clear lights one window in an SVG street under the queue; clearing the last one opens a full-page Inbox zero scene with the lamp on and a count of what you did. On a phone the queue hides and the email swipes right to archive or left to snooze. Choose over swipe-triage-stack when the job is reading and deciding on real email with a queue, replies, and an inbox-zero ending, rather than a keep-or-discard card deck.",
   category: 'Startup Showcase',
-  componentsUsed: [
-    'Avatar',
-    'Button',
-    'Heading',
-    'HStack',
-    'Icon',
-    'StackItem',
-    'Text',
-    'Token',
-    'VStack',
-  ],
+  componentsUsed: ['Avatar', 'Button', 'Icon', 'IconButton', 'Kbd', 'TextArea'],
 } satisfies AstryxBlockTemplate;
 
 export default template;

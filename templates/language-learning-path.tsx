@@ -3,1460 +3,1546 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one Lingora learner snapshot pinned to
- *   Friday 2026-07-03: the Spanish course "Section 3 · Unit 12 — Ordering at
- *   a café" with 12 lesson nodes (7 done, 1 active, 4 locked), one opened
- *   treasure-chest node and one locked unit-checkpoint gate laid on a
- *   serpentine trail; a 47-day streak with a Mon Jun 29 – Sun Jul 5 week of
- *   day dots; the Sapphire-league top-10 table (you at #4 with 386 XP, 15 XP
- *   behind the promotion zone); three daily quests whose progress reconciles
- *   with today's single completed lesson (+20 XP); and header counters —
- *   4 of 5 hearts, 1,240 gems, streak 47. No clocks, no randomness, no
- *   network media.)
- * @output Language-learning home for the fictional startup "Lingora": a
- *   64px header (feather-adjacent Languages brand mark + lowercase wordmark,
- *   ES course chip, streak-flame / gem / hearts counter chips, Avatar), a
- *   center learning path — amber unit banner with a Guidebook chip that
- *   expands three key phrases, then an SVG serpentine trail threading 14
- *   extruded circular nodes (done = amber check, active = star with halo and
- *   floating START callout, locked = muted lock, chest = gift tile, gate =
- *   castle checkpoint); selecting any node opens an anchored detail bubble
- *   with Review / Start / locked messaging — and a 340px right rail of three
- *   Cards: streak flame (big 47 + week dots + 2 streak freezes), Sapphire
- *   league top-10 with promotion/demotion zones tinted, and daily quests
- *   with ProgressBars and a claimable finished quest that credits +30 gems
- *   to the header counter.
- * @position Page template; emitted by `astryx template language-learning-path`
+ * Language Learning Path: the home screen of a Spanish course, and the lesson
+ * you play from it.
  *
- * Frame: root 100dvh div > Layout height="fill"; header slot = LayoutHeader
- *   (brand + counter chips); content = LayoutContent padding 0 wrapping one
- *   scroll container (unit banner max-width 640 centered, then the 560px
- *   relative trail canvas whose SVG and absolutely-positioned nodes share
- *   one geometry table); end slot = LayoutPanel width 340 with the three
- *   rail Cards (sticky scroll idiom). Cards appear ONLY in the rail — they
- *   are genuine summary widgets; the path, banner, and bubbles are styled
- *   divs on the page surface.
+ * Frame: top bar with streak, gems, and hearts; a 440px column with the unit
+ * banner and a winding path; a 340px rail with the week, the league, and
+ * today's quests. Tapping a stop opens a bubble under it. Start opens the lesson
+ * in a Dialog.
+ *
+ * Everything is connected: a wrong answer costs a heart and comes back at the
+ * end, finishing moves the road forward, and the points you earn can carry you
+ * up the league and finish a quest you can claim.
+ *
  * Responsive contract:
- *   - >1120px: header chips show icon + number, rail panel visible, trail
- *     centered in the remaining content width.
- *   - <=1120px: the end LayoutPanel is dropped and the same three rail cards
- *     re-render under the trail in an auto-fit grid (minmax 280px), so no
- *     data is lost; header chips keep icon + number.
- *   - <=720px: the course chip label collapses to its flag square and the
- *     wordmark drops, leaving icon chips; trail geometry is unchanged (the
- *     canvas is 560px and horizontally centered with overflow hidden safe
- *     margins — nodes swing ±150px around center so nothing clips at 375px).
- * Container policy: rail widgets are Cards; everything else (banner,
- *   guidebook sheet, trail nodes, detail bubble, league rows) is frame-first
- *   styled divs — no Cards on the path surface.
- * Color policy: ONE brand accent — Lingora amber, light-dark(#B45309,
- *   #FBBF24) — used for the wordmark, unit banner, done/active nodes, trail
- *   stroke, primary CTA, and quest bars. Icon/text ON amber uses the paired
- *   literal light-dark(#FFFFFF, #451A03) (white on amber-700 4.9:1; near
- *   black on amber-300 9.8:1). Hearts use --color-error, promotion/demotion
- *   tints use success/error rgba pairs; everything else is token-pure and
- *   both schemes pass AA. No scheme-locked surfaces on this page.
+ * - >1000px: path and rail side by side; the rail sticks.
+ * - <=1000px: the rail follows the path in one column.
+ * - The path is 340px wide at every size, so its curves never change.
+ *
+ * Fixture policy: fixed course data. No clocks, randomness, or network assets.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Button} from '@astryxdesign/core/Button';
+import {Dialog} from '@astryxdesign/core/Dialog';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   BookOpenIcon,
-  CastleIcon,
   CheckIcon,
-  CrownIcon,
-  DumbbellIcon,
-  FlameIcon,
-  GemIcon,
-  GiftIcon,
   HeadphonesIcon,
-  HeartIcon,
-  LanguagesIcon,
   LockIcon,
-  MicIcon,
-  SnowflakeIcon,
-  SparklesIcon,
+  MessageCircleIcon,
   StarIcon,
-  TargetIcon,
   TrophyIcon,
-  ZapIcon,
+  Volume2Icon,
+  XIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= COURSE =============
 
-// ============= BRAND CONSTANTS (the ONE Lingora accent) =============
+type Picture = 'coffee' | 'tea' | 'water' | 'croissant' | 'toast' | 'orange';
 
-const BRAND_ACCENT = 'light-dark(#B45309, #FBBF24)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(180, 83, 9, 0.12), rgba(251, 191, 36, 0.16))';
-/** Text/icon color sitting ON a brand-accent fill (AA in both schemes). */
-const ON_ACCENT = 'light-dark(#FFFFFF, #451A03)';
-/** Extruded 3D bottom edge for amber nodes / banner / CTA. */
-const ACCENT_EDGE = 'light-dark(#92400E, #D97706)';
-/** Extruded bottom edge for locked (muted) nodes. */
-const MUTED_EDGE = 'light-dark(rgba(15, 23, 42, 0.16), rgba(226, 232, 240, 0.14))';
-/** League zone tints. */
-const PROMO_TINT = 'light-dark(rgba(11, 153, 31, 0.08), rgba(52, 199, 89, 0.10))';
-const DEMOTE_TINT = 'light-dark(rgba(220, 38, 38, 0.07), rgba(248, 113, 113, 0.10))';
+type Exercise =
+  | {kind: 'pick'; prompt: string; answer: string; options: {text: string; art: Picture}[]}
+  | {kind: 'build'; prompt: string; answer: string[]; bank: string[]}
+  | {kind: 'fill'; before: string; after: string; meaning: string; answer: string; options: string[]}
+  | {kind: 'match'; pairs: [string, string][]; order: number[]};
 
-const HEART_COLOR = 'var(--color-error, light-dark(#DC2626, #F87171))';
-const GEM_COLOR = 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))';
-const SUCCESS_COLOR = 'var(--color-success, light-dark(#0B991F, #34C759))';
-const ERROR_COLOR = 'var(--color-error, light-dark(#DC2626, #F87171))';
+const EX: Record<string, Exercise> = {
+  latte: {
+    kind: 'pick',
+    prompt: 'Which one is “coffee with milk”?',
+    answer: 'café con leche',
+    options: [
+      {text: 'té con limón', art: 'tea'},
+      {text: 'café con leche', art: 'coffee'},
+      {text: 'agua sin gas', art: 'water'},
+    ],
+  },
+  sugar: {
+    kind: 'build',
+    prompt: 'A coffee without sugar, please',
+    answer: ['Un', 'café', 'sin', 'azúcar,', 'por', 'favor'],
+    bank: ['sin', 'por', 'Un', 'leche', 'azúcar,', 'favor', 'café', 'con'],
+  },
+  cafe: {
+    kind: 'match',
+    pairs: [
+      ['la taza', 'the cup'],
+      ['la mesa', 'the table'],
+      ['la leche', 'the milk'],
+      ['la cuenta', 'the bill'],
+    ],
+    order: [2, 0, 3, 1],
+  },
+  hot: {
+    kind: 'fill',
+    before: 'Quisiera la leche muy',
+    after: '.',
+    meaning: 'I would like the milk very hot.',
+    answer: 'caliente',
+    options: ['caliente', 'pequeña', 'cuenta'],
+  },
+  croissant: {
+    kind: 'pick',
+    prompt: 'Which one is “toast”?',
+    answer: 'la tostada',
+    options: [
+      {text: 'la tostada', art: 'toast'},
+      {text: 'el cruasán', art: 'croissant'},
+      {text: 'la naranja', art: 'orange'},
+    ],
+  },
+  two: {
+    kind: 'build',
+    prompt: 'Two croissants and one juice',
+    answer: ['Dos', 'cruasanes', 'y', 'un', 'zumo'],
+    bank: ['y', 'una', 'cruasanes', 'zumo', 'Dos', 'un', 'tres'],
+  },
+  bill: {
+    kind: 'fill',
+    before: '¿Me trae la',
+    after: ', por favor?',
+    meaning: 'Could you bring me the bill, please?',
+    answer: 'cuenta',
+    options: ['mesa', 'taza', 'cuenta'],
+  },
+  card: {
+    kind: 'build',
+    prompt: 'Can I pay by card?',
+    answer: ['¿Puedo', 'pagar', 'con', 'tarjeta?'],
+    bank: ['con', 'pedir', '¿Puedo', 'tarjeta?', 'sin', 'pagar'],
+  },
+};
 
-// ============= TRAIL GEOMETRY (one shared table) =============
-
-/** Trail canvas width; nodes swing ±SWING around the center line. */
-const TRAIL_W = 560;
-const SWING = 150;
-const NODE_SIZE = 68;
-const STEP_Y = 104;
-const TRAIL_TOP = 84;
-
-// ============= FIXTURES (pinned to Friday 2026-07-03) =============
-
-type NodeState = 'done' | 'active' | 'locked';
-type NodeKind = 'lesson' | 'chest' | 'gate';
-
-interface PathNode {
-  id: string;
-  kind: NodeKind;
-  state: NodeState;
-  title: string;
-  /** Lesson skill flavor drives the bubble icon. */
-  flavor: 'core' | 'listening' | 'speaking' | 'review' | 'legendary';
-  /** XP granted on completion (lessons only). */
-  xp: number;
-  /** Legendary crowns already earned on a done lesson (0-1 here). */
-  crowns: number;
-}
-
-const COURSE = {
-  language: 'Spanish',
-  flag: 'ES',
-  section: 'Section 3',
-  unit: 'Unit 12',
-  unitTitle: 'Ordering at a café',
-  lessonsDone: 7,
-  lessonsTotal: 12,
-} as const;
-
-/** 14 nodes along the trail: 12 lessons + 1 chest + 1 checkpoint gate. */
-const PATH_NODES: readonly PathNode[] = [
-  {id: 'l1', kind: 'lesson', state: 'done', title: 'Café basics', flavor: 'core', xp: 20, crowns: 1},
-  {id: 'l2', kind: 'lesson', state: 'done', title: 'Un café, por favor', flavor: 'core', xp: 20, crowns: 1},
-  {id: 'l3', kind: 'lesson', state: 'done', title: 'La cuenta', flavor: 'core', xp: 20, crowns: 0},
-  {id: 'l4', kind: 'lesson', state: 'done', title: 'Listening: at the counter', flavor: 'listening', xp: 20, crowns: 0},
-  {id: 'chest', kind: 'chest', state: 'done', title: 'Treasure chest', flavor: 'core', xp: 0, crowns: 0},
-  {id: 'l5', kind: 'lesson', state: 'done', title: 'Tapas y raciones', flavor: 'core', xp: 20, crowns: 0},
-  {id: 'l6', kind: 'lesson', state: 'done', title: 'Polite requests', flavor: 'core', xp: 20, crowns: 0},
-  {id: 'l7', kind: 'lesson', state: 'done', title: 'Speaking: order out loud', flavor: 'speaking', xp: 20, crowns: 0},
-  {id: 'l8', kind: 'lesson', state: 'active', title: 'Numbers & prices', flavor: 'core', xp: 20, crowns: 0},
-  {id: 'l9', kind: 'lesson', state: 'locked', title: '¿Algo más?', flavor: 'core', xp: 20, crowns: 0},
-  {id: 'l10', kind: 'lesson', state: 'locked', title: 'Listening: the busy café', flavor: 'listening', xp: 20, crowns: 0},
-  {id: 'l11', kind: 'lesson', state: 'locked', title: 'Review: the whole order', flavor: 'review', xp: 20, crowns: 0},
-  {id: 'l12', kind: 'lesson', state: 'locked', title: 'Legendary: Ordering at a café', flavor: 'legendary', xp: 40, crowns: 0},
-  {id: 'gate', kind: 'gate', state: 'locked', title: 'Unit 12 checkpoint', flavor: 'core', xp: 0, crowns: 0},
-];
-
-const CHEST_REWARD_GEMS = 40; // already collected (node state: done)
-
-const GUIDEBOOK_PHRASES = [
-  {es: 'Un café con leche, por favor.', en: 'A coffee with milk, please.'},
-  {es: '¿Cuánto cuesta el bocadillo?', en: 'How much does the sandwich cost?'},
-  {es: 'La cuenta, por favor.', en: 'The check, please.'},
-] as const;
-
-const NEXT_UNIT = {
-  unit: 'Unit 13',
-  title: 'Getting around town',
-  hint: 'Pass the Unit 12 checkpoint to unlock',
-} as const;
-
-// --- Streak: 47 days ending Friday Jul 3, 2026 (started May 18) ---
-
-const STREAK = {
-  days: 47,
-  longest: 63,
-  startedLabel: 'Started May 18',
-  freezes: 2,
-} as const;
-
-type DayDotState = 'done' | 'today' | 'future';
-
-const STREAK_WEEK: readonly {label: string; date: string; state: DayDotState}[] = [
-  {label: 'M', date: 'Jun 29', state: 'done'},
-  {label: 'T', date: 'Jun 30', state: 'done'},
-  {label: 'W', date: 'Jul 1', state: 'done'},
-  {label: 'T', date: 'Jul 2', state: 'done'},
-  {label: 'F', date: 'Jul 3', state: 'today'},
-  {label: 'S', date: 'Jul 4', state: 'future'},
-  {label: 'S', date: 'Jul 5', state: 'future'},
-];
-
-// --- Sapphire league: weekly XP, top 3 promote, bottom 3 demote ---
-
-interface LeagueRow {
-  rank: number;
-  name: string;
-  xp: number;
-  isYou: boolean;
-}
-
-const LEAGUE_ROWS: readonly LeagueRow[] = [
-  {rank: 1, name: 'Mateo R.', xp: 512, isYou: false},
-  {rank: 2, name: 'Yuki T.', xp: 448, isYou: false},
-  {rank: 3, name: 'Priya N.', xp: 401, isYou: false},
-  {rank: 4, name: 'Dana W.', xp: 386, isYou: true},
-  {rank: 5, name: 'Jonas K.', xp: 350, isYou: false},
-  {rank: 6, name: 'Amélie B.', xp: 322, isYou: false},
-  {rank: 7, name: 'Ravi S.', xp: 298, isYou: false},
-  {rank: 8, name: 'Carmen O.', xp: 260, isYou: false},
-  {rank: 9, name: 'Felix M.', xp: 214, isYou: false},
-  {rank: 10, name: 'Nadia H.', xp: 180, isYou: false},
-];
-
-const LEAGUE = {
-  name: 'Sapphire League',
-  daysLeft: 4,
-  promoteCount: 3,
-  demoteFrom: 8, // ranks 8-10 demote
-  // #3 has 401, you have 386 — shown as "15 XP to the promotion zone".
-  xpToPromotion: 15,
-} as const;
-
-// --- Daily quests: today = 1 lesson completed (+20 XP), 5-streak hit ---
-
-interface Quest {
+interface Stop {
   id: string;
   title: string;
-  progress: number;
-  target: number;
-  rewardGems: number;
-  unit: string;
+  line: string;
+  icon: LucideIcon;
+  exercises: string[];
 }
-
-const QUESTS: readonly Quest[] = [
-  {id: 'q-xp', title: 'Earn 30 XP', progress: 20, target: 30, rewardGems: 10, unit: 'XP'},
-  {id: 'q-lessons', title: 'Complete 3 lessons', progress: 1, target: 3, rewardGems: 15, unit: 'lessons'},
-  {id: 'q-combo', title: 'Score 5 in a row', progress: 5, target: 5, rewardGems: 30, unit: 'correct'},
+const STOPS: Stop[] = [
+  {id: 'hello', title: 'Say hello', line: 'Buenos días', icon: MessageCircleIcon, exercises: ['cafe', 'latte']},
+  {id: 'drinks', title: 'Name the drinks', line: 'el té, el agua', icon: HeadphonesIcon, exercises: ['latte', 'cafe']},
+  {id: 'want', title: 'Ask for one', line: 'Quisiera un café', icon: BookOpenIcon, exercises: ['latte', 'hot']},
+  {id: 'milk', title: 'Have it your way', line: 'con leche, sin azúcar', icon: StarIcon, exercises: ['latte', 'sugar', 'cafe', 'hot']},
+  {id: 'food', title: 'Something to eat', line: 'una tostada', icon: HeadphonesIcon, exercises: ['croissant', 'two', 'cafe']},
+  {id: 'pay', title: 'Pay and go', line: 'la cuenta, por favor', icon: MessageCircleIcon, exercises: ['bill', 'card', 'hot']},
+  {id: 'review', title: 'Order for the table', line: 'Everything in this unit', icon: TrophyIcon, exercises: ['latte', 'two', 'sugar', 'bill', 'card']},
 ];
 
-const QUESTS_RESET_LABEL = 'Resets in 9 h';
+const RIVALS = [
+  {name: 'Amara Diallo', xp: 412},
+  {name: 'Theo Lindqvist', xp: 368},
+  {name: 'Mei Tanaka', xp: 301},
+  {name: 'Lucas Prado', xp: 262},
+  {name: 'Hana Kovač', xp: 240},
+];
+const MY_XP = 286;
+const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const TODAY = 3;
 
-const LEARNER = {
-  name: 'Dana Whitfield',
-  hearts: 4,
-  heartsMax: 5,
-  gems: 1240,
-} as const;
+// Path geometry. The column never changes width, so neither does the road.
+const PATH_W = 340;
+const STEP = 116;
+const OFFSETS = [0, 66, 84, 22, -58, -84, 0];
+const pointAt = (i: number) => ({x: PATH_W / 2 + OFFSETS[i], y: 56 + i * STEP});
+const PATH_H = 56 + (STOPS.length - 1) * STEP + 92;
 
-// ============= GEOMETRY (derived once at module scope) =============
-
-/**
- * Serpentine x-offset: an 8-step sine cycle so the trail sweeps left,
- * center, right, center — the classic winding-path silhouette. Every node,
- * the SVG trail, and the anchored bubbles all read from this one table.
- */
-function nodeCenter(index: number): {x: number; y: number} {
-  const x = TRAIL_W / 2 + Math.round(SWING * Math.sin((index * Math.PI) / 4));
-  const y = TRAIL_TOP + index * STEP_Y;
-  return {x, y};
-}
-
-const NODE_POINTS: readonly {x: number; y: number}[] = PATH_NODES.map(
-  (_, i) => nodeCenter(i),
-);
-
-const TRAIL_H = TRAIL_TOP + (PATH_NODES.length - 1) * STEP_Y + 120;
-
-/** Smooth cubic segments between consecutive node centers. */
-function trailPath(from: number, to: number): string {
-  if (to <= from) {
-    return '';
-  }
-  const start = NODE_POINTS[from];
-  let d = `M ${start.x} ${start.y}`;
-  for (let i = from + 1; i <= to; i++) {
-    const a = NODE_POINTS[i - 1];
-    const b = NODE_POINTS[i];
-    const midY = (a.y + b.y) / 2;
-    d += ` C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y}`;
+function road(to: number): string {
+  let d = '';
+  for (let i = 0; i <= to; i++) {
+    const p = pointAt(i);
+    if (i === 0) d = `M${p.x} ${p.y}`;
+    else {
+      const q = pointAt(i - 1);
+      d += ` C${q.x} ${q.y + 62} ${p.x} ${p.y - 62} ${p.x} ${p.y}`;
+    }
   }
   return d;
 }
 
-const ACTIVE_INDEX = PATH_NODES.findIndex(n => n.state === 'active');
-const DONE_TRAIL_D = trailPath(0, ACTIVE_INDEX);
-const LOCKED_TRAIL_D = trailPath(ACTIVE_INDEX, PATH_NODES.length - 1);
-
-/** Clamp a bubble anchor so a 264px-wide bubble never leaves the canvas. */
-function clampBubbleX(x: number): number {
-  return Math.min(Math.max(x, 138), TRAIL_W - 138);
+function say(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const line = new SpeechSynthesisUtterance(text);
+  line.lang = 'es-ES';
+  line.rate = 0.9;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(line);
 }
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  // --- header ---
-  brandMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-control)',
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    boxShadow: `0 2px 0 ${ACCENT_EDGE}`,
-    flexShrink: 0,
-  },
-  wordmark: {
-    fontSize: 'var(--type-scale-4, 20px)',
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-    color: BRAND_ACCENT,
-    lineHeight: 1,
-  },
-  counterChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-control)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    whiteSpace: 'nowrap',
-  },
-  chipNumber: {
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 'var(--type-scale-2, 14px)',
-    color: 'var(--color-text-primary)',
-  },
-  flagSquare: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 24,
-    height: 18,
-    borderRadius: 4,
-    fontSize: 10,
-    fontWeight: 800,
-    letterSpacing: '0.04em',
-    color: '#FFFFFF',
-    background: 'linear-gradient(180deg, #C1272D 0%, #C1272D 28%, #F1BF00 28%, #F1BF00 72%, #C1272D 72%)',
-    textShadow: '0 1px 2px rgba(0, 0, 0, 0.45)',
-    flexShrink: 0,
-  },
-  // --- content scroll column ---
-  scrollBody: {
-    height: '100%',
-    overflowY: 'auto',
-    minHeight: 0,
-    padding: 'var(--spacing-4) var(--spacing-3) var(--spacing-8)',
-  },
-  centerColumn: {
-    maxWidth: 640,
-    margin: '0 auto',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  // --- unit banner ---
-  unitBanner: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    boxShadow: `0 4px 0 ${ACCENT_EDGE}`,
-  },
-  unitKicker: {
-    fontSize: 'var(--type-scale-1, 12px)',
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    opacity: 0.9,
-  },
-  unitTitle: {
-    fontSize: 'var(--type-scale-5, 24px)',
-    fontWeight: 800,
-    lineHeight: 1.15,
-  },
-  unitProgress: {
-    fontSize: 'var(--type-scale-2, 14px)',
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    opacity: 0.92,
-  },
-  guidebookChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-control)',
-    border: '1px solid light-dark(rgba(255, 255, 255, 0.55), rgba(69, 26, 3, 0.45))',
-    backgroundColor: 'light-dark(rgba(255, 255, 255, 0.16), rgba(69, 26, 3, 0.14))',
-    color: ON_ACCENT,
-    fontWeight: 700,
-    fontSize: 'var(--type-scale-2, 14px)',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  },
-  // --- guidebook sheet ---
-  guidebookSheet: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  phraseRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-2) 0',
-  },
-  phraseAudioBtn: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: '50%',
-    border: 'none',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    cursor: 'pointer',
-    flexShrink: 0,
-  },
-  // --- trail canvas ---
-  trailWrap: {
-    position: 'relative',
-    width: TRAIL_W,
-    maxWidth: '100%',
-    height: TRAIL_H,
-    margin: '0 auto',
-  },
-  trailSvg: {
-    position: 'absolute',
-    inset: 0,
+const HOVER = '@media (hover: hover)';
+const STACK = '@media (max-width: 1000px)';
+const PHONE = '@media (max-width: 560px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': '#FFB81C',
+  '--color-on-accent': '#3D2600',
+  '--color-text-accent': 'light-dark(#855000, #FFC64D)',
+  '--color-icon-accent': 'light-dark(#B97400, #FFC64D)',
+  '--color-accent-muted': 'light-dark(#FFF0CC, #44351A)',
+  '--color-background-body': 'light-dark(#FFFDF8, #18161B)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #232026)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #232026)',
+  '--color-text-primary': 'light-dark(#2A2119, #F0EAE2)',
+  '--color-text-secondary': 'light-dark(#6F6355, #B4AA9E)',
+  '--color-border': 'light-dark(#EEE5D6, #38333B)',
+  '--color-border-emphasized': 'light-dark(#DBCDB6, #514A53)',
+  '--color-neutral': 'light-dark(#F6EFE3, #2E2A31)',
+  '--color-background-muted': 'light-dark(#F1E9DB, #353039)',
+  '--color-track': 'light-dark(#EEE5D6, #3A353D)',
+  '--color-overlay': 'light-dark(rgba(56, 38, 12, 0.5), rgba(6, 4, 8, 0.7))',
+  '--li-edge': 'light-dark(#D48C00, #C98500)',
+  '--li-off': 'light-dark(#E9DFCF, #39343D)',
+  '--li-off-edge': 'light-dark(#D2C4AE, #2A262D)',
+  '--li-off-ink': 'light-dark(#8D7F6B, #8E8590)',
+  '--li-road': 'light-dark(#F3EADA, #26222A)',
+  '--li-road-done': 'light-dark(#FFE2A0, #5B4419)',
+  '--li-tile-edge': 'light-dark(#DBCDB6, #45404A)',
+  '--li-good': 'light-dark(#1F7F4C, #6FDCA0)',
+  '--li-good-soft': 'light-dark(#DDF4E6, #1F3B2C)',
+  '--li-good-edge': 'light-dark(#14603A, #3FA670)',
+  '--li-on-good': 'light-dark(#FFFFFF, #0C2A1A)',
+  '--li-bad': 'light-dark(#C22F3D, #FF8E96)',
+  '--li-bad-soft': 'light-dark(#FCE4E5, #45262B)',
+  '--li-bad-edge': 'light-dark(#951F2C, #C95C66)',
+  '--li-on-bad': 'light-dark(#FFFFFF, #38090F)',
+  '--li-flame': 'light-dark(#F26B21, #FF8A47)',
+  '--li-gem': 'light-dark(#2D8FD5, #63B8F2)',
+  '--li-heart': 'light-dark(#E2394B, #FF6B79)',
+  '--li-bird': 'light-dark(#2E2A3A, #55506A)',
+  '--li-wing': 'light-dark(#443F57, #6C6685)',
+  '--li-bib': 'light-dark(#FFF6E3, #FBF0DA)',
+  '--li-cup': 'light-dark(#FFFFFF, #F1E8DA)',
+  '--li-cup-line': 'light-dark(#D9CBB4, #B9AB95)',
+} as CSSProperties;
+
+/** Text on the amber banner stays dark in both schemes. */
+const onAmber = {
+  '--color-text-primary': 'var(--color-on-accent)',
+  '--color-icon-primary': 'var(--color-on-accent)',
+} as CSSProperties;
+
+const pop = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(-6px) scale(0.96)'},
+  to: {opacity: 1, transform: 'translateY(0) scale(1)'},
+});
+const bob = stylex.keyframes({
+  '0%, 100%': {transform: 'translateY(0)'},
+  '50%': {transform: 'translateY(-5px)'},
+});
+const cheer = stylex.keyframes({
+  '0%': {transform: 'translateY(18px) scale(0.86)'},
+  '45%': {transform: 'translateY(-12px) scale(1.05)'},
+  '100%': {transform: 'translateY(0) scale(1)'},
+});
+const wrong = stylex.keyframes({
+  '0%, 100%': {transform: 'translateX(0)'},
+  '25%': {transform: 'translateX(-7px)'},
+  '75%': {transform: 'translateX(7px)'},
+});
+
+const s = stylex.create({
+  page: {
+    minHeight: '100dvh',
     width: '100%',
-    height: '100%',
-    pointerEvents: 'none',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  nodeButton: {
-    position: 'absolute',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: NODE_SIZE,
-    height: NODE_SIZE,
-    borderRadius: '50%',
-    border: 'none',
-    cursor: 'pointer',
-    transform: 'translate(-50%, -50%)',
-    padding: 0,
-  },
-  nodeDone: {
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    boxShadow: `0 6px 0 ${ACCENT_EDGE}`,
-  },
-  nodeActive: {
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    boxShadow: `0 6px 0 ${ACCENT_EDGE}, 0 0 0 6px var(--color-background-body), 0 0 0 10px ${BRAND_ACCENT_SOFT}`,
-  },
-  nodeLocked: {
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    border: 'var(--border-width) solid var(--color-border)',
-    boxShadow: `0 6px 0 ${MUTED_EDGE}`,
-    cursor: 'pointer',
-  },
-  nodeSelectedRing: {
-    outline: `3px solid ${BRAND_ACCENT}`,
-    outlineOffset: 3,
-  },
-  chestShape: {
-    borderRadius: 'var(--radius-container)',
-    width: 64,
-    height: 56,
-  },
-  gateShape: {
-    width: 76,
-    height: 76,
-  },
-  crownPip: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 2,
-    padding: '1px 6px',
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    color: BRAND_ACCENT,
-    fontSize: 11,
-    fontWeight: 800,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  startFloat: {
-    position: 'absolute',
-    transform: 'translate(-50%, -100%)',
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    borderRadius: 'var(--radius-control)',
-    backgroundColor: 'var(--color-background-card)',
-    border: `2px solid ${BRAND_ACCENT}`,
-    color: BRAND_ACCENT,
-    fontWeight: 800,
-    fontSize: 'var(--type-scale-1, 12px)',
-    letterSpacing: '0.1em',
-    whiteSpace: 'nowrap',
-    boxShadow: 'var(--shadow-low)',
-    pointerEvents: 'none',
-  },
-  // --- anchored node bubble ---
-  bubble: {
-    position: 'absolute',
-    transform: 'translateX(-50%)',
-    width: 264,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: 'var(--shadow-high)',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    zIndex: 2,
-  },
-  bubbleCaret: {
-    position: 'absolute',
-    top: -7,
-    width: 12,
-    height: 12,
-    transform: 'translateX(-50%) rotate(45deg)',
-    backgroundColor: 'var(--color-background-card)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-  },
-  // --- next-unit teaser + rail widgets ---
-  nextUnitBanner: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) dashed var(--color-border-emphasized, var(--color-border))',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  railSticky: {
+
+  // ---- top bar ----
+  bar: {
     position: 'sticky',
     insetBlockStart: 0,
-    maxHeight: '100%',
-    overflowY: 'auto',
+    zIndex: 5,
     display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3)',
+    alignItems: 'center',
+    gap: 10,
+    height: 64,
+    boxSizing: 'border-box',
+    paddingInline: {default: 24, [PHONE]: 16},
+    backgroundColor: 'var(--color-background-body)',
   },
-  compactRailGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-    gap: 'var(--spacing-3)',
-    maxWidth: 960,
-    margin: '0 auto',
-    width: '100%',
+  mark: {width: 34, height: 34, flexShrink: 0},
+  brand: {
+    flexGrow: 1,
+    fontSize: 20,
+    lineHeight: '28px',
+    fontWeight: 750,
+    letterSpacing: '-0.02em',
   },
-  streakNumber: {
-    fontSize: 44,
-    fontWeight: 800,
-    lineHeight: 1,
-    color: BRAND_ACCENT,
+  brandText: {display: {default: 'inline', [PHONE]: 'none'}},
+  counters: {display: 'flex', alignItems: 'center', gap: {default: 22, [PHONE]: 16}},
+  counter: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 17,
+    lineHeight: '24px',
+    fontWeight: 700,
     fontVariantNumeric: 'tabular-nums',
   },
-  dayDotBase: {
-    display: 'inline-flex',
+  glyph: {display: 'block', width: 22, height: 22, flexShrink: 0},
+
+  // ---- frame ----
+  frame: {
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    flexDirection: {default: 'row', [STACK]: 'column'},
+    gap: {default: 72, [STACK]: 24},
+    maxWidth: 1040,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlockStart: 8,
+    paddingBlockEnd: 64,
+  },
+  main: {width: '100%', maxWidth: {default: 440, [STACK]: 560}, marginInline: {default: 0, [STACK]: 'auto'}},
+  unit: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 16,
+    paddingBlock: 18,
+    paddingInlineStart: 22,
+    paddingInlineEnd: 18,
+    borderRadius: 20,
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+  },
+  unitText: {flexGrow: 1, minWidth: 0},
+  unitTitle: {
+    margin: 0,
+    color: 'inherit',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 23,
+    lineHeight: '30px',
+    fontWeight: 750,
+    letterSpacing: '-0.015em',
+  },
+  unitLine: {margin: 0, color: 'inherit', fontSize: 15, lineHeight: '22px'},
+
+  // ---- path ----
+  path: {position: 'relative', marginInline: 'auto', marginBlockStart: 26},
+  roadSvg: {position: 'absolute', inset: 0, display: 'block', overflow: 'visible'},
+  bird: {
+    position: 'absolute',
+    display: 'block',
+    width: 118,
+    height: 118,
+    animationName: {default: bob, [REDUCED]: 'none'},
+    animationDuration: '3.2s',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+  },
+  stop: {
+    position: 'absolute',
+    display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 26,
-    height: 26,
+    width: 76,
+    height: 68,
+    padding: 0,
+    borderWidth: 0,
     borderRadius: '50%',
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    boxShadow: {default: '0 8px 0 var(--li-edge)', ':active': '0 2px 0 var(--li-edge)'},
+    transform: {
+      default: 'translate(-50%, -50%)',
+      ':active': 'translate(-50%, calc(-50% + 6px))',
+    },
+    transitionProperty: 'transform, box-shadow',
+    transitionDuration: {default: '90ms', [REDUCED]: '0ms'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-text-primary)'},
+    outlineOffset: 5,
   },
-  dayDotDone: {
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
+  stopOff: {
+    backgroundColor: 'var(--li-off)',
+    color: 'var(--li-off-ink)',
+    boxShadow: {default: '0 8px 0 var(--li-off-edge)', ':active': '0 2px 0 var(--li-off-edge)'},
   },
-  dayDotToday: {
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    boxShadow: `0 0 0 2px var(--color-background-card), 0 0 0 4px ${BRAND_ACCENT}`,
+  stopNow: {width: 88, height: 80},
+  bubble: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    insetInlineEnd: 0,
+    zIndex: 3,
+    paddingBlock: 18,
+    paddingInline: 20,
+    borderRadius: 20,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-high)',
+    animationName: {default: pop, [REDUCED]: 'none'},
+    animationDuration: '180ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
   },
-  dayDotFuture: {
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
+  tip: {
+    position: 'absolute',
+    insetBlockStart: -7,
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    backgroundColor: 'var(--color-background-surface)',
+    transform: 'translateX(-50%) rotate(45deg)',
+  },
+  bubbleTitle: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 20,
+    lineHeight: '27px',
+    fontWeight: 720,
+  },
+  bubbleLine: {
+    margin: 0,
+    marginBlockStart: 2,
+    marginBlockEnd: 16,
+    fontSize: 16,
+    lineHeight: '23px',
     color: 'var(--color-text-secondary)',
   },
-  leagueRow: {
+
+  // ---- chunky button ----
+  chunk: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-control)',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    minHeight: 50,
+    paddingInline: 20,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    lineHeight: '24px',
+    fontWeight: 720,
+    boxShadow: {
+      default: '0 4px 0 var(--li-edge)',
+      ':active': '0 0 0 var(--li-edge)',
+      ':disabled': '0 4px 0 var(--li-off-edge)',
+    },
+    transform: {default: 'none', ':active:not(:disabled)': 'translateY(4px)'},
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-text-primary)'},
+    outlineOffset: 3,
   },
-  leagueRank: {
-    width: 20,
-    textAlign: 'end',
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 'var(--type-scale-2, 14px)',
-    color: 'var(--color-text-secondary)',
+  chunkOff: {
+    backgroundColor: 'var(--li-off)',
+    color: 'var(--li-off-ink)',
+    boxShadow: '0 4px 0 var(--li-off-edge)',
+  },
+  chunkGood: {
+    backgroundColor: 'var(--li-good)',
+    color: 'var(--li-on-good)',
+    boxShadow: {default: '0 4px 0 var(--li-good-edge)', ':active': '0 0 0 var(--li-good-edge)'},
+  },
+  chunkBad: {
+    backgroundColor: 'var(--li-bad)',
+    color: 'var(--li-on-bad)',
+    boxShadow: {default: '0 4px 0 var(--li-bad-edge)', ':active': '0 0 0 var(--li-bad-edge)'},
+  },
+
+  // ---- rail ----
+  rail: {
+    position: {default: 'sticky', [STACK]: 'static'},
+    insetBlockStart: 72,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 34,
+    width: {default: 340, [STACK]: '100%'},
+    maxWidth: {default: 340, [STACK]: 560},
+    marginInline: {default: 0, [STACK]: 'auto'},
     flexShrink: 0,
   },
-  leagueXp: {
-    marginLeft: 'auto',
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 'var(--type-scale-2, 14px)',
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
+  railTitle: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 20,
+    lineHeight: '28px',
+    fontWeight: 720,
+    letterSpacing: '-0.01em',
   },
-  leagueYouRow: {
-    backgroundColor: BRAND_ACCENT_SOFT,
-    boxShadow: `inset 0 0 0 1px ${BRAND_ACCENT}`,
-  },
-  zoneDivider: {
+  railLine: {margin: 0, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  week: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 14},
+  day: {
     display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    padding: '2px var(--spacing-2)',
-    fontSize: 11,
-    fontWeight: 800,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
+    gap: 6,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
   },
-  questIconTile: {
-    display: 'inline-flex',
+  dayToday: {color: 'var(--color-text-primary)', fontWeight: 700},
+  dayDot: {
+    display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     width: 36,
     height: 36,
-    borderRadius: 'var(--radius-control)',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
+    borderRadius: '50%',
+    backgroundColor: 'var(--li-off)',
   },
-  questCount: {
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 'var(--type-scale-1, 12px)',
-    fontWeight: 700,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  rewardChip: {
-    display: 'inline-flex',
+  dayNow: {boxShadow: 'inset 0 0 0 3px var(--color-accent)'},
+  dayDone: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  board: {margin: 0, marginBlockStart: 10, padding: 0, listStyle: 'none'},
+  rank: {
+    display: 'flex',
     alignItems: 'center',
-    gap: 3,
-    fontSize: 'var(--type-scale-1, 12px)',
-    fontWeight: 700,
+    gap: 12,
+    height: 48,
+    marginInline: -10,
+    paddingInline: 10,
+    borderRadius: 14,
+    fontSize: 16,
+    lineHeight: '22px',
     fontVariantNumeric: 'tabular-nums',
-    color: GEM_COLOR,
-    whiteSpace: 'nowrap',
   },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
+  rankMe: {backgroundColor: 'var(--color-accent-muted)', fontWeight: 700},
+  rankNo: {width: 16, textAlign: 'center', fontWeight: 700, color: 'var(--color-text-secondary)'},
+  rankName: {
+    flexGrow: 1,
+    minWidth: 0,
     overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
+    textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
-    border: 0,
   },
-};
+  quest: {marginBlockStart: 16},
+  questHead: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 32,
+    marginBlockEnd: 6,
+    fontSize: 16,
+    lineHeight: '22px',
+  },
+  questName: {flexGrow: 1},
+  questCount: {
+    color: 'var(--color-text-secondary)',
+    fontSize: 15,
+    fontVariantNumeric: 'tabular-nums',
+  },
 
-// ============= HEADER =============
+  // ---- lesson ----
+  dialog: {borderRadius: {default: 28, [PHONE]: 0}, maxWidth: '100vw'},
+  lesson: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: {default: 'min(720px, 92dvh)', [PHONE]: '100dvh'},
+  },
+  lessonBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    flexShrink: 0,
+    paddingBlockStart: 18,
+    paddingInline: {default: 24, [PHONE]: 14},
+  },
+  grow: {flexGrow: 1},
+  lessonBody: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingInline: {default: 40, [PHONE]: 20},
+    paddingBlockStart: 28,
+    paddingBlockEnd: 24,
+  },
+  ask: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 28, [PHONE]: 25},
+    lineHeight: {default: '36px', [PHONE]: '32px'},
+    fontWeight: 720,
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+    outline: 'none',
+  },
+  shake: {
+    animationName: {default: wrong, [REDUCED]: 'none'},
+    animationDuration: '180ms',
+    animationIterationCount: 2,
+  },
+  cards: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(3, 1fr)', [PHONE]: '1fr'},
+    gap: 14,
+    marginBlockStart: 32,
+  },
+  tile: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 16,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: {default: '0 4px 0 var(--li-tile-edge)', ':active': '0 0 0 var(--li-tile-edge)'},
+    transform: {default: 'none', ':active': 'translateY(4px)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 18,
+    lineHeight: '26px',
+    fontWeight: 560,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-text-primary)'},
+    outlineOffset: 3,
+  },
+  tileOn: {
+    borderColor: 'var(--color-accent)',
+    backgroundColor: 'var(--color-accent-muted)',
+    boxShadow: '0 4px 0 var(--li-edge)',
+  },
+  tileGood: {
+    borderColor: 'var(--li-good)',
+    backgroundColor: 'var(--li-good-soft)',
+    boxShadow: '0 4px 0 var(--li-good)',
+  },
+  tileBad: {
+    borderColor: 'var(--li-bad)',
+    backgroundColor: 'var(--li-bad-soft)',
+    boxShadow: '0 4px 0 var(--li-bad)',
+  },
+  tileGone: {opacity: 0.32, cursor: 'default'},
+  card: {
+    flexDirection: {default: 'column', [PHONE]: 'row'},
+    justifyContent: {default: 'center', [PHONE]: 'flex-start'},
+    gap: {default: 14, [PHONE]: 18},
+    paddingBlock: {default: 22, [PHONE]: 12},
+    paddingInline: {default: 8, [PHONE]: 18},
+  },
+  art: {display: 'block', width: {default: 104, [PHONE]: 72}, height: {default: 104, [PHONE]: 72}},
+  chip: {minHeight: 46, paddingInline: 16},
+  answerLine: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignContent: 'flex-start',
+    gap: 10,
+    minHeight: 124,
+    marginBlockStart: 28,
+    paddingBlock: 14,
+    borderBlockWidth: 2,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+    borderInlineWidth: 0,
+  },
+  bank: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    marginBlockStart: 28,
+  },
+  hole: {backgroundColor: 'var(--li-off)', borderColor: 'transparent', boxShadow: 'none', color: 'transparent', cursor: 'default'},
+  sentence: {marginBlockStart: 34, fontSize: 25, lineHeight: '44px', fontWeight: 560},
+  blank: {
+    display: 'inline-block',
+    minWidth: 104,
+    textAlign: 'center',
+    borderBlockEndWidth: 3,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border-emphasized)',
+    color: 'var(--color-text-accent)',
+    lineHeight: '34px',
+  },
+  meaning: {margin: 0, marginBlockStart: 4, fontSize: 17, lineHeight: '25px', color: 'var(--color-text-secondary)'},
+  match: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: 14,
+    marginBlockStart: 32,
+  },
+  matchTile: {minHeight: 58, paddingInline: 10},
+  foot: {
+    flexShrink: 0,
+    paddingBlock: 20,
+    paddingInline: {default: 40, [PHONE]: 20},
+    paddingBlockEnd: 28,
+  },
+  footGood: {backgroundColor: 'var(--li-good-soft)'},
+  footBad: {backgroundColor: 'var(--li-bad-soft)'},
+  verdict: {marginBlockEnd: 14, fontSize: 21, lineHeight: '28px', fontWeight: 720},
+  verdictGood: {color: 'var(--li-good)'},
+  verdictBad: {color: 'var(--li-bad)'},
+  verdictLine: {fontSize: 17, lineHeight: '24px', fontWeight: 500},
+  end: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexGrow: 1,
+    paddingInline: 32,
+    textAlign: 'center',
+  },
+  endBird: {
+    display: 'block',
+    width: 190,
+    height: 190,
+    animationName: {default: cheer, [REDUCED]: 'none'},
+    animationDuration: '620ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
+  },
+  endTitle: {
+    margin: 0,
+    marginBlockStart: 14,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 34,
+    lineHeight: '42px',
+    fontWeight: 750,
+    letterSpacing: '-0.025em',
+    outline: 'none',
+  },
+  endLine: {
+    margin: 0,
+    marginBlockStart: 8,
+    maxWidth: 380,
+    fontSize: 18,
+    lineHeight: '27px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'balance',
+  },
+  endActs: {display: 'flex', flexDirection: 'column', gap: 12},
+});
 
-function CounterChip({
-  icon,
-  iconColor,
-  value,
-  label,
-  tooltip,
+// ============= DRAWINGS =============
+
+function Flame() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...stylex.props(s.glyph)}>
+      <path
+        d="M12.5 1.500c.6 4-5.5 6.3-7.1 11.200C4 17.5 7.2 22.5 12 22.500s8.3-4.3 7.5-9c-.4-2.3-1.7-3.7-2.9-5-.3 1.5-1 2.3-2 2.8.6-3.3-.4-7.3-2.1-9.800Z"
+        fill="var(--li-flame)"
+      />
+      <path
+        d="M12.2 12.300c.2 1.9-2.7 2.9-2.7 5.300a2.6 2.6 0 0 0 5.2 0c0-2.2-1.3-3.3-2.5-5.300Z"
+        fill="var(--color-accent)"
+      />
+    </svg>
+  );
+}
+function Gem() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...stylex.props(s.glyph)}>
+      <path d="m12 1.5 8 7-8 14-8-14z" fill="var(--li-gem)" />
+      <path d="m12 1.5 3 7-3 14-3-14z" fill="#FFFFFF" opacity="0.34" />
+    </svg>
+  );
+}
+function Heart({isEmpty}: {isEmpty?: boolean}) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...stylex.props(s.glyph)}>
+      <path
+        d="M12 21C5.5 16.5 2 13 2 8.6 2 5.5 4.3 3.5 7 3.500c2.1 0 3.9 1.1 5 3 1.1-1.9 2.9-3 5-3 2.7 0 5 2 5 5.1 0 4.4-3.5 7.9-10 12.400Z"
+        fill={isEmpty ? 'var(--li-off-ink)' : 'var(--li-heart)'}
+      />
+    </svg>
+  );
+}
+
+/** Pico, the toucan. Eyes close when happy, droop when out of hearts. */
+function Bird({mood, xstyle}: {mood: 'calm' | 'glad' | 'sad'; xstyle: 'path' | 'end'}) {
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      aria-hidden="true"
+      {...stylex.props(xstyle === 'path' ? s.bird : s.endBird)}>
+      <ellipse cx="50" cy="113" rx="30" ry="4" fill="var(--li-off)" />
+      <path d="M24 84 9 108l13 1 14-15z" fill="var(--li-bird)" />
+      <path d="M43 100v11M56 100v11" stroke="var(--li-edge)" strokeWidth="5" strokeLinecap="round" />
+      <path
+        d="M20 72C18 38 32 16 52 16c17 0 27 12 27 29v27c0 20-12 33-29 33S21 93 20 72Z"
+        fill="var(--li-bird)"
+      />
+      <path d="M79 43v24c0 11-9 17-17 15-10-3-14-15-12-27 2-11 9-19 18-20 6 0 11 3 11 8Z" fill="var(--li-bib)" />
+      <path
+        d={mood === 'glad' ? 'M22 66C8 56 4 44 5 34c13 3 25 13 31 26z' : 'M22 60c10 0 21 9 22 23 0 9-6 14-12 13C23 94 20 78 22 60Z'}
+        fill="var(--li-wing)"
+      />
+      <path d="M66 32c18-9 46-3 50 18 1 6-2 11-5 14-3-9-20-13-45-10-4-6-4-17 0-22Z" fill="var(--color-accent)" />
+      <path d="M116 50c1 6-2 11-5 14-2-6-9-10-20-11 5-6 15-8 25-3Z" fill="var(--li-flame)" />
+      <path d="M66 54c17-2 31 0 38 5-8 7-29 8-37 2-2-2-2-5-1-7Z" fill="var(--li-edge)" />
+      <circle cx="59" cy="38" r="9.5" fill="var(--li-gem)" />
+      {mood === 'glad' ? (
+        <path d="M54 40c1-5 9-5 10 0" fill="none" stroke="#1D1A26" strokeWidth="3" strokeLinecap="round" />
+      ) : (
+        <>
+          <circle cx="60" cy="38" r="5.5" fill="#1D1A26" />
+          <circle cx="62" cy="36" r="1.8" fill="#FFFFFF" />
+          {mood === 'sad' && <path d="M49 34c4-6 14-7 20-3l-1 5H50z" fill="var(--li-bird)" />}
+        </>
+      )}
+    </svg>
+  );
+}
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 34 34" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="34" height="34" rx="11" fill="var(--li-bird)" />
+      <path d="M12 9.500c8-3.5 17.5-.5 18.5 7.5.3 2.3-.6 4.2-1.7 5.4-1.5-3.4-7.3-4.9-16.8-3.700z" fill="var(--color-accent)" />
+      <circle cx="10.5" cy="14.5" r="4" fill="var(--li-bib)" />
+      <circle cx="11" cy="14.5" r="2" fill="#1D1A26" />
+    </svg>
+  );
+}
+
+const STEAM = 'M38 24c-4-5 4-8 0-13M52 24c-4-5 4-8 0-13M66 24c-4-5 4-8 0-13';
+
+function Art({name}: {name: Picture}) {
+  const line = 'var(--li-cup-line)';
+  return (
+    <svg viewBox="0 0 104 104" aria-hidden="true" {...stylex.props(s.art)}>
+      {(name === 'coffee' || name === 'tea') && (
+        <>
+          <path d={STEAM} fill="none" stroke={line} strokeWidth="3.5" strokeLinecap="round" />
+          <ellipse cx="50" cy="90" rx="42" ry="7" fill={line} />
+          <path d="M78 44c18-3 20 26-4 24" fill="none" stroke={line} strokeWidth="6" />
+          <path d="M18 36h64c0 32-8 50-32 50S18 68 18 36Z" fill="var(--li-cup)" stroke={line} strokeWidth="3" />
+          <ellipse cx="50" cy="37" rx="32" ry="8" fill={name === 'coffee' ? '#A9713F' : '#D98A2B'} stroke={line} strokeWidth="3" />
+          {name === 'coffee' ? (
+            <path d="M50 42c-6-2-9-5-6-7 2-1 5 0 6 2 1-2 4-3 6-2 3 2 0 5-6 7Z" fill="#FFF3E0" />
+          ) : (
+            <g>
+              <circle cx="80" cy="30" r="13" fill="#FFD84D" stroke="#D9A200" strokeWidth="3" />
+              <path d="M80 21v18M71 30h18M74 24l12 12M86 24 74 36" stroke="#FFF6CC" strokeWidth="2.5" />
+            </g>
+          )}
+        </>
+      )}
+      {name === 'water' && (
+        <>
+          <path d="M28 16h48l-6 74H34z" fill="var(--li-cup)" stroke={line} strokeWidth="3" strokeLinejoin="round" />
+          <path d="M31 40c9-5 13 4 21 0s13 3 21 0l-4 47H35z" fill="#7CC4F2" />
+          <path d="M44 54h12v12H44z" fill="#FFFFFF" opacity="0.6" transform="rotate(14 50 60)" />
+        </>
+      )}
+      {name === 'toast' && (
+        <>
+          <path d="M22 30c-8-14 14-20 30-20s38 6 30 20c-3 4-4 6-4 10v44a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6V40c0-4-1-6-4-10Z" fill="#C98037" />
+          <path d="M30 32c-6-10 10-14 22-14s28 4 22 14c-3 5-4 6-4 10v38H34V42c0-4-1-5-4-10Z" fill="#F7D9A4" />
+          <path d="M42 42h20v18H42z" fill="#FFE874" transform="rotate(9 52 51)" />
+        </>
+      )}
+      {name === 'croissant' && (
+        <>
+          <path d="M8 72C6 40 28 20 52 20s46 20 44 52c-1 8-12 8-15 0-5-15-14-22-29-22s-24 7-29 22c-3 8-14 8-15 0Z" fill="#E2A049" />
+          <path d="m34 25 6 27M52 20v30M70 25l-6 27M18 40l12 19M86 40 74 59" stroke="#B87224" strokeWidth="4" strokeLinecap="round" />
+        </>
+      )}
+      {name === 'orange' && (
+        <>
+          <circle cx="50" cy="58" r="34" fill="#F5902A" />
+          <path d="M30 48c4-9 11-13 18-14" fill="none" stroke="#FFC47F" strokeWidth="5" strokeLinecap="round" />
+          <path d="M50 26c4-14 18-18 32-14-3 13-16 20-32 14Z" fill="#4C9A54" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+// ============= LESSON =============
+
+interface LessonResult {
+  xp: number;
+  mistakes: number;
+}
+
+function Lesson({
+  stop,
+  xp,
+  hearts,
+  gems,
+  onHeart,
+  onRefill,
+  onFinish,
+  onClose,
 }: {
-  icon: typeof FlameIcon;
-  iconColor: string;
-  value: string;
-  label: string;
-  tooltip: string;
+  stop: Stop;
+  xp: number;
+  hearts: number;
+  gems: number;
+  onHeart: () => void;
+  onRefill: () => void;
+  onFinish: (result: LessonResult) => void;
+  onClose: () => void;
 }) {
-  return (
-    <Tooltip content={tooltip}>
-      <span style={styles.counterChip} role="status" aria-label={`${label}: ${value}`}>
-        <span style={{color: iconColor, display: 'inline-flex'}}>
-          <Icon icon={icon} size="sm" color="inherit" />
-        </span>
-        <span style={styles.chipNumber}>{value}</span>
-      </span>
-    </Tooltip>
-  );
-}
+  const [queue, setQueue] = useState(stop.exercises);
+  const [at, setAt] = useState(0);
+  const [right, setRight] = useState(0);
+  const [mistakes, setMistakes] = useState(0);
+  const [verdict, setVerdict] = useState<'none' | 'good' | 'bad'>('none');
+  const [picked, setPicked] = useState('');
+  const [built, setBuilt] = useState<number[]>([]);
+  const [matched, setMatched] = useState<number[]>([]);
+  const [half, setHalf] = useState<{side: 0 | 1; pair: number} | null>(null);
+  const [miss, setMiss] = useState(false);
+  const askRef = useRef<HTMLHeadingElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
 
-function HeaderBar({gems, isNarrow}: {gems: number; isNarrow: boolean}) {
-  return (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" style={{width: '100%'}}>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.brandMark} aria-hidden>
-            <Icon icon={LanguagesIcon} size="sm" color="inherit" />
-          </span>
-          {isNarrow ? null : <span style={styles.wordmark}>lingora</span>}
-        </HStack>
-        <Tooltip content={`${COURSE.language} course · ${COURSE.section}`}>
-          <span style={styles.counterChip} aria-label={`Course: ${COURSE.language}`}>
-            <span style={styles.flagSquare} aria-hidden>
-              {COURSE.flag}
-            </span>
-            {isNarrow ? null : <span style={styles.chipNumber}>{COURSE.language}</span>}
-          </span>
-        </Tooltip>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <CounterChip
-          icon={FlameIcon}
-          iconColor={BRAND_ACCENT}
-          value={String(STREAK.days)}
-          label="Day streak"
-          tooltip={`${STREAK.days}-day streak — a lesson today keeps it alive`}
-        />
-        <CounterChip
-          icon={GemIcon}
-          iconColor={GEM_COLOR}
-          value={gems.toLocaleString('en-US')}
-          label="Gems"
-          tooltip="Gems — spend them in the shop on streak freezes and outfits"
-        />
-        <CounterChip
-          icon={HeartIcon}
-          iconColor={HEART_COLOR}
-          value={`${LEARNER.hearts}/${LEARNER.heartsMax}`}
-          label="Hearts"
-          tooltip="Hearts refill one every 4 hours, or practice to earn one back"
-        />
-        <Avatar name={LEARNER.name} size="md" />
-      </HStack>
-    </LayoutHeader>
-  );
-}
+  const isEnd = at >= queue.length;
+  const isOut = hearts === 0 && verdict !== 'bad';
+  const exercise = EX[queue[Math.min(at, queue.length - 1)]];
+  const total = stop.exercises.length;
 
-// ============= UNIT BANNER + GUIDEBOOK =============
+  useEffect(() => {
+    askRef.current?.focus();
+  }, [at, isOut]);
+  useEffect(() => {
+    if (verdict !== 'none') nextRef.current?.focus();
+  }, [verdict]);
 
-function UnitBanner({
-  isGuidebookOpen,
-  onToggleGuidebook,
-}: {
-  isGuidebookOpen: boolean;
-  onToggleGuidebook: () => void;
-}) {
-  return (
-    <div style={styles.unitBanner}>
-      <VStack gap={0.5}>
-        <span style={styles.unitKicker}>
-          {COURSE.section} · {COURSE.unit}
-        </span>
-        <Heading level={1} style={{...styles.unitTitle, color: 'inherit'}}>
-          {COURSE.unitTitle}
-        </Heading>
-        <span style={styles.unitProgress}>
-          {COURSE.lessonsDone} / {COURSE.lessonsTotal} lessons complete
-        </span>
-      </VStack>
-      <StackItem size="fill">
-        <span />
-      </StackItem>
-      <button
-        type="button"
-        style={styles.guidebookChip}
-        onClick={onToggleGuidebook}
-        aria-expanded={isGuidebookOpen}
-        aria-controls="lingora-guidebook"
-      >
-        <Icon icon={BookOpenIcon} size="sm" color="inherit" />
-        Guidebook
-      </button>
-    </div>
-  );
-}
+  const reset = () => {
+    setVerdict('none');
+    setPicked('');
+    setBuilt([]);
+    setMatched([]);
+    setHalf(null);
+    setMiss(false);
+  };
 
-function GuidebookSheet() {
-  return (
-    <div style={styles.guidebookSheet} id="lingora-guidebook">
-      <HStack gap={2} vAlign="center">
-        <Icon icon={BookOpenIcon} size="sm" color="secondary" />
-        <Text size="sm" weight="bold">
-          Key phrases · {COURSE.unitTitle}
-        </Text>
-      </HStack>
-      <Divider />
-      {GUIDEBOOK_PHRASES.map(phrase => (
-        <div key={phrase.es} style={styles.phraseRow}>
+  const canCheck =
+    exercise.kind === 'build'
+      ? built.length > 0
+      : exercise.kind === 'match'
+        ? matched.length === exercise.pairs.length
+        : picked !== '';
+
+  const correct =
+    exercise.kind === 'build'
+      ? exercise.answer.join(' ')
+      : exercise.kind === 'match'
+        ? ''
+        : exercise.kind === 'fill'
+          ? `${exercise.before} ${exercise.answer}${exercise.after}`
+          : exercise.answer;
+
+  const check = () => {
+    let isRight = true;
+    if (exercise.kind === 'build') {
+      isRight = built.map(i => exercise.bank[i]).join(' ') === exercise.answer.join(' ');
+    } else if (exercise.kind !== 'match') {
+      isRight = picked === exercise.answer;
+    }
+    setVerdict(isRight ? 'good' : 'bad');
+    if (isRight) {
+      setRight(n => n + 1);
+      if (correct) say(correct);
+    } else {
+      setMistakes(n => n + 1);
+      setQueue(prev => [...prev, prev[at]]);
+      onHeart();
+    }
+  };
+
+  const next = () => {
+    reset();
+    setAt(n => n + 1);
+  };
+
+  const tapMatch = (side: 0 | 1, pair: number) => {
+    if (exercise.kind !== 'match') return;
+    if (side === 0) say(exercise.pairs[pair][0]);
+    if (!half || half.side === side) {
+      setHalf({side, pair});
+      setMiss(false);
+      return;
+    }
+    if (half.pair === pair) {
+      setMatched(prev => [...prev, pair]);
+      setMiss(false);
+    } else {
+      setMiss(true);
+    }
+    setHalf(null);
+  };
+
+  if (isEnd) {
+    return (
+      <div {...stylex.props(s.lesson)}>
+        <div {...stylex.props(s.end)}>
+          <Bird mood="glad" xstyle="end" />
+          <h2 ref={askRef} tabIndex={-1} {...stylex.props(s.endTitle)}>
+            {mistakes === 0 ? 'Not one mistake!' : '¡Muy bien!'}
+          </h2>
+          <p {...stylex.props(s.endLine)}>
+            You earned {xp} points.{' '}
+            {mistakes > 0 && 'You went back and fixed what you missed, which is how it sticks.'}
+          </p>
+        </div>
+        <div {...stylex.props(s.foot)}>
           <button
             type="button"
-            style={styles.phraseAudioBtn}
-            aria-label={`Play audio: ${phrase.es}`}
-          >
-            <Icon icon={HeadphonesIcon} size="sm" color="inherit" />
+            onClick={() => onFinish({xp, mistakes})}
+            {...stylex.props(s.chunk)}>
+            Continue
           </button>
-          <VStack gap={0}>
-            <Text size="sm" weight="bold">
-              {phrase.es}
-            </Text>
-            <Text size="sm" color="secondary">
-              {phrase.en}
-            </Text>
-          </VStack>
         </div>
-      ))}
-    </div>
-  );
-}
+      </div>
+    );
+  }
 
-// ============= TRAIL =============
+  if (isOut) {
+    return (
+      <div {...stylex.props(s.lesson)}>
+        <div {...stylex.props(s.end)}>
+          <Bird mood="sad" xstyle="end" />
+          <h2 ref={askRef} tabIndex={-1} {...stylex.props(s.endTitle)}>
+            You’re out of hearts
+          </h2>
+          <p {...stylex.props(s.endLine)}>
+            Refill for 350 gems and keep going, or stop here. You have {gems.toLocaleString('en-US')}.
+          </p>
+        </div>
+        <div {...stylex.props(s.foot, s.endActs)}>
+          <button type="button" onClick={onRefill} {...stylex.props(s.chunk)}>
+            Refill for 350
+          </button>
+          <Button label="Stop for now" size="lg" variant="ghost" onClick={onClose} />
+        </div>
+      </div>
+    );
+  }
 
-/** Glyph shown inside a trail node, by kind/state/flavor. */
-function nodeGlyph(node: PathNode): typeof CheckIcon {
-  if (node.kind === 'chest') {
-    return GiftIcon;
-  }
-  if (node.kind === 'gate') {
-    return CastleIcon;
-  }
-  if (node.state === 'active') {
-    return StarIcon;
-  }
-  if (node.state === 'locked') {
-    return node.flavor === 'legendary' ? CrownIcon : LockIcon;
-  }
-  // done lesson
-  if (node.flavor === 'listening') {
-    return HeadphonesIcon;
-  }
-  if (node.flavor === 'speaking') {
-    return MicIcon;
-  }
-  return CheckIcon;
-}
+  const isBad = verdict === 'bad';
+  const isGood = verdict === 'good';
+  const title =
+    exercise.kind === 'match'
+      ? 'Tap the pairs'
+      : exercise.kind === 'fill'
+        ? 'Fill in the blank'
+        : exercise.kind === 'build'
+          ? `Say “${exercise.prompt}”`
+          : exercise.prompt;
 
-function nodeAriaLabel(node: PathNode): string {
-  if (node.kind === 'chest') {
-    return `Treasure chest, opened — ${CHEST_REWARD_GEMS} gems collected`;
-  }
-  if (node.kind === 'gate') {
-    return 'Unit 12 checkpoint, locked';
-  }
-  const stateLabel =
-    node.state === 'done'
-      ? 'completed'
-      : node.state === 'active'
-        ? 'up next'
-        : 'locked';
-  return `Lesson: ${node.title}, ${stateLabel}`;
-}
-
-function TrailNode({
-  node,
-  index,
-  isSelected,
-  onSelect,
-}: {
-  node: PathNode;
-  index: number;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const point = NODE_POINTS[index];
-  const glyph = nodeGlyph(node);
-  const stateStyle =
-    node.state === 'active'
-      ? styles.nodeActive
-      : node.state === 'done'
-        ? styles.nodeDone
-        : styles.nodeLocked;
-  const shapeStyle =
-    node.kind === 'chest'
-      ? styles.chestShape
-      : node.kind === 'gate'
-        ? styles.gateShape
-        : undefined;
   return (
-    <>
-      {node.state === 'active' ? (
-        <span
-          style={{
-            ...styles.startFloat,
-            left: point.x,
-            top: point.y - NODE_SIZE / 2 - 12,
-          }}
-          aria-hidden
-        >
-          START
+    <div {...stylex.props(s.lesson)}>
+      <div {...stylex.props(s.lessonBar)}>
+        <IconButton
+          label="Leave lesson"
+          variant="ghost"
+          size="lg"
+          icon={<Icon icon={XIcon} size="md" />}
+          onClick={onClose}
+        />
+        <div {...stylex.props(s.grow)}>
+          <ProgressBar label="Lesson progress" isLabelHidden value={right} max={total} />
+        </div>
+        <span aria-label={`${hearts} hearts`} {...stylex.props(s.counter)}>
+          <Heart />
+          {hearts}
         </span>
-      ) : null}
-      <button
-        type="button"
-        style={{
-          ...styles.nodeButton,
-          ...stateStyle,
-          ...shapeStyle,
-          ...(isSelected ? styles.nodeSelectedRing : undefined),
-          left: point.x,
-          top: point.y,
-        }}
-        aria-label={nodeAriaLabel(node)}
-        aria-pressed={isSelected}
-        onClick={() => onSelect(node.id)}
-      >
-        <Icon icon={glyph} size={node.kind === 'gate' ? 'lg' : 'md'} color="inherit" />
-        {node.kind === 'lesson' && node.state === 'done' && node.crowns > 0 ? (
-          <span style={styles.crownPip} aria-label={`${node.crowns} crown`}>
-            <Icon icon={CrownIcon} size="xsm" color="inherit" />
-            {node.crowns}
-          </span>
-        ) : null}
-      </button>
-    </>
-  );
-}
+      </div>
 
-/** Anchored detail bubble under the selected node. */
-function NodeBubble({node, index}: {node: PathNode; index: number}) {
-  const point = NODE_POINTS[index];
-  const anchorX = clampBubbleX(point.x);
-  const caretX = 132 + (point.x - anchorX); // caret tracks the true node center
-  const halfHeight = node.kind === 'gate' ? 38 : NODE_SIZE / 2;
+      <div {...stylex.props(s.lessonBody)}>
+        <h2 ref={askRef} tabIndex={-1} {...stylex.props(s.ask)}>
+          {title}
+        </h2>
 
-  let body: ReactNode;
-  if (node.kind === 'chest') {
-    body = (
-      <>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={GiftIcon} size="sm" color="secondary" />
-          <Text weight="bold">Treasure chest</Text>
-        </HStack>
-        <Text size="sm" color="secondary">
-          Opened on Jul 1 — you collected {CHEST_REWARD_GEMS} gems.
-        </Text>
-        <span style={{alignSelf: 'flex-start'}}>
-          <Badge variant="success" label="Collected" />
-        </span>
-      </>
-    );
-  } else if (node.kind === 'gate') {
-    body = (
-      <>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CastleIcon} size="sm" color="secondary" />
-          <Text weight="bold">{node.title}</Text>
-        </HStack>
-        <Text size="sm" color="secondary">
-          Finish the remaining {COURSE.lessonsTotal - COURSE.lessonsDone} lessons —
-          or pass the checkpoint quiz to jump ahead to {NEXT_UNIT.unit}.
-        </Text>
-        <Button label="Locked" variant="secondary" size="sm" isDisabled icon={<Icon icon={LockIcon} size="sm" />} />
-      </>
-    );
-  } else if (node.state === 'locked') {
-    body = (
-      <>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LockIcon} size="sm" color="secondary" />
-          <Text weight="bold">{node.title}</Text>
-        </HStack>
-        <Text size="sm" color="secondary">
-          Complete the levels above to unlock this lesson.
-        </Text>
-      </>
-    );
-  } else if (node.state === 'active') {
-    body = (
-      <>
-        <Text weight="bold">{node.title}</Text>
-        <Text size="sm" color="secondary">
-          Lesson 8 of {COURSE.lessonsTotal} · {COURSE.unitTitle}
-        </Text>
-        <Button
-          label={`Start · +${node.xp} XP`}
-          size="sm"
-          icon={<Icon icon={ZapIcon} size="sm" />}
-          style={{
-            backgroundColor: BRAND_ACCENT,
-            color: ON_ACCENT,
-            boxShadow: `0 3px 0 ${ACCENT_EDGE}`,
-            border: 'none',
-            fontWeight: 700,
-          }}
-        />
-      </>
-    );
-  } else {
-    body = (
-      <>
-        <HStack gap={2} vAlign="center">
-          <Text weight="bold">{node.title}</Text>
-          {node.crowns > 0 ? (
-            <span style={{color: BRAND_ACCENT, display: 'inline-flex'}}>
-              <Icon icon={CrownIcon} size="sm" color="inherit" />
-            </span>
-          ) : null}
-        </HStack>
-        <Text size="sm" color="secondary">
-          Completed · earned {node.xp} XP
-          {node.crowns > 0 ? ' · Legendary' : ''}
-        </Text>
-        <Button
-          label="Review · +5 XP"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={DumbbellIcon} size="sm" />}
-        />
-      </>
-    );
-  }
-
-  return (
-    <div
-      style={{
-        ...styles.bubble,
-        left: anchorX,
-        top: point.y + halfHeight + 16,
-      }}
-      role="dialog"
-      aria-label={`Details: ${node.title}`}
-    >
-      <span style={{...styles.bubbleCaret, left: caretX}} aria-hidden />
-      {body}
-    </div>
-  );
-}
-
-function Trail({
-  selectedId,
-  onSelect,
-}: {
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  const selectedIndex = PATH_NODES.findIndex(n => n.id === selectedId);
-  return (
-    <div style={styles.trailWrap}>
-      <svg
-        style={styles.trailSvg}
-        viewBox={`0 0 ${TRAIL_W} ${TRAIL_H}`}
-        aria-hidden
-        focusable="false"
-      >
-        {/* Completed stretch: solid brand amber. */}
-        <path
-          d={DONE_TRAIL_D}
-          fill="none"
-          stroke={BRAND_ACCENT}
-          strokeWidth={10}
-          strokeLinecap="round"
-          opacity={0.5}
-        />
-        {/* Upcoming stretch: dotted, muted. */}
-        <path
-          d={LOCKED_TRAIL_D}
-          fill="none"
-          stroke="var(--color-border)"
-          strokeWidth={10}
-          strokeLinecap="round"
-          strokeDasharray="0.5 22"
-        />
-      </svg>
-      {PATH_NODES.map((node, index) => (
-        <TrailNode
-          key={node.id}
-          node={node}
-          index={index}
-          isSelected={node.id === selectedId}
-          onSelect={onSelect}
-        />
-      ))}
-      {selectedIndex >= 0 ? (
-        <NodeBubble node={PATH_NODES[selectedIndex]} index={selectedIndex} />
-      ) : null}
-    </div>
-  );
-}
-
-function NextUnitTeaser() {
-  return (
-    <div style={styles.nextUnitBanner}>
-      <Icon icon={LockIcon} size="md" color="secondary" />
-      <VStack gap={0.5}>
-        <Text weight="bold" color="secondary">
-          {NEXT_UNIT.unit} · {NEXT_UNIT.title}
-        </Text>
-        <Text size="sm" color="secondary">
-          {NEXT_UNIT.hint}
-        </Text>
-      </VStack>
-    </div>
-  );
-}
-
-// ============= RAIL CARDS =============
-
-function StreakCard() {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center">
-          <span style={{color: BRAND_ACCENT, display: 'inline-flex'}}>
-            <Icon icon={FlameIcon} size="lg" color="inherit" />
-          </span>
-          <VStack gap={0}>
-            <span style={styles.streakNumber}>{STREAK.days}</span>
-            <Text size="sm" color="secondary" weight="semibold">
-              day streak
-            </Text>
-          </VStack>
-          <StackItem size="fill">
-            <span />
-          </StackItem>
-          <VStack gap={0.5} hAlign="end">
-            <Text size="xsm" color="secondary" hasTabularNumbers>
-              Longest: {STREAK.longest}
-            </Text>
-            <Text size="xsm" color="secondary">
-              {STREAK.startedLabel}
-            </Text>
-          </VStack>
-        </HStack>
-        <HStack gap={2} hAlign="center">
-          {STREAK_WEEK.map(day => (
-            <Tooltip key={day.date} content={`${day.date} — ${day.state === 'future' ? 'upcoming' : day.state === 'today' ? 'today, extended' : 'completed'}`}>
-              <VStack gap={1} hAlign="center">
-                <Text size="xsm" color="secondary" weight="semibold">
-                  {day.label}
-                </Text>
-                <span
-                  style={{
-                    ...styles.dayDotBase,
-                    ...(day.state === 'done'
-                      ? styles.dayDotDone
-                      : day.state === 'today'
-                        ? styles.dayDotToday
-                        : styles.dayDotFuture),
+        {exercise.kind === 'pick' && (
+          <div role="radiogroup" aria-label={title} {...stylex.props(s.cards)}>
+            {exercise.options.map(option => {
+              const isOn = picked === option.text;
+              return (
+                <button
+                  key={option.text}
+                  type="button"
+                  role="radio"
+                  aria-checked={isOn}
+                  disabled={verdict !== 'none'}
+                  onClick={() => {
+                    setPicked(option.text);
+                    say(option.text);
                   }}
-                  aria-label={`${day.date}: ${day.state}`}
-                >
-                  {day.state === 'future' ? null : (
-                    <Icon icon={day.state === 'today' ? FlameIcon : CheckIcon} size="xsm" color="inherit" />
-                  )}
-                </span>
-              </VStack>
-            </Tooltip>
-          ))}
-        </HStack>
-        <Divider />
-        <HStack gap={2} vAlign="center">
-          <span style={{color: GEM_COLOR, display: 'inline-flex'}}>
-            <Icon icon={SnowflakeIcon} size="sm" color="inherit" />
-          </span>
-          <Text size="sm" color="secondary">
-            {STREAK.freezes} streak freezes equipped
-          </Text>
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
+                  {...stylex.props(
+                    s.tile,
+                    s.card,
+                    isOn && s.tileOn,
+                    isOn && isGood && s.tileGood,
+                    isOn && isBad && s.tileBad,
+                  )}>
+                  <Art name={option.art} />
+                  <span lang="es">{option.text}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-function LeagueZoneDivider({kind}: {kind: 'promotion' | 'demotion'}) {
-  const isPromo = kind === 'promotion';
-  return (
-    <div
-      style={{
-        ...styles.zoneDivider,
-        color: isPromo ? SUCCESS_COLOR : ERROR_COLOR,
-      }}
-      aria-hidden
-    >
-      <Icon icon={isPromo ? ArrowUpIcon : ArrowDownIcon} size="xsm" color="inherit" />
-      {isPromo ? 'Promotion zone' : 'Demotion zone'}
-      <Icon icon={isPromo ? ArrowUpIcon : ArrowDownIcon} size="xsm" color="inherit" />
-    </div>
-  );
-}
+        {exercise.kind === 'build' && (
+          <>
+            <div aria-label="Your answer" role="group" {...stylex.props(s.answerLine, isBad && s.shake)}>
+              {built.map((index, i) => (
+                <button
+                  key={index}
+                  type="button"
+                  lang="es"
+                  disabled={verdict !== 'none'}
+                  onClick={() => setBuilt(prev => prev.filter((_, n) => n !== i))}
+                  {...stylex.props(s.tile, s.chip)}>
+                  {exercise.bank[index]}
+                </button>
+              ))}
+            </div>
+            <div aria-label="Words" role="group" {...stylex.props(s.bank)}>
+              {exercise.bank.map((word, i) => {
+                const isUsed = built.includes(i);
+                return (
+                  <button
+                    key={word}
+                    type="button"
+                    lang="es"
+                    aria-hidden={isUsed}
+                    disabled={isUsed || verdict !== 'none'}
+                    onClick={() => {
+                      setBuilt(prev => [...prev, i]);
+                      say(word);
+                    }}
+                    {...stylex.props(s.tile, s.chip, isUsed && s.hole)}>
+                    {word}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
 
-function LeagueCard() {
-  return (
-    <Card padding={3}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <span style={{color: GEM_COLOR, display: 'inline-flex'}}>
-            <Icon icon={TrophyIcon} size="md" color="inherit" />
-          </span>
-          <VStack gap={0}>
-            <Text weight="bold">{LEAGUE.name}</Text>
-            <Text size="xsm" color="secondary" hasTabularNumbers>
-              Top {LEAGUE.promoteCount} advance · {LEAGUE.daysLeft} days left
-            </Text>
-          </VStack>
-        </HStack>
-        <Divider />
-        <VStack gap={0.5}>
-          {LEAGUE_ROWS.map(row => {
-            const inPromo = row.rank <= LEAGUE.promoteCount;
-            const inDemote = row.rank >= LEAGUE.demoteFrom;
-            const zoneTint = inPromo ? PROMO_TINT : inDemote ? DEMOTE_TINT : undefined;
-            return (
-              <div key={row.rank}>
-                {row.rank === LEAGUE.demoteFrom ? (
-                  <LeagueZoneDivider kind="demotion" />
-                ) : null}
-                <div
-                  style={{
-                    ...styles.leagueRow,
-                    ...(zoneTint ? {backgroundColor: zoneTint} : undefined),
-                    ...(row.isYou ? styles.leagueYouRow : undefined),
-                  }}
-                >
-                  <span style={styles.leagueRank}>{row.rank}</span>
-                  <Avatar name={row.name} size="sm" />
-                  <Text size="sm" weight={row.isYou ? 'bold' : 'normal'} maxLines={1}>
-                    {row.isYou ? `${row.name} (you)` : row.name}
-                  </Text>
-                  <span style={styles.leagueXp}>{row.xp} XP</span>
-                </div>
-                {row.rank === LEAGUE.promoteCount ? (
-                  <LeagueZoneDivider kind="promotion" />
-                ) : null}
-              </div>
-            );
-          })}
-        </VStack>
-        <Divider />
-        <HStack gap={2} vAlign="center">
-          <span style={{color: SUCCESS_COLOR, display: 'inline-flex'}}>
-            <Icon icon={SparklesIcon} size="sm" color="inherit" />
-          </span>
-          <Text size="sm" color="secondary" hasTabularNumbers>
-            {LEAGUE.xpToPromotion} XP to the promotion zone
-          </Text>
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
+        {exercise.kind === 'fill' && (
+          <>
+            <div lang="es" {...stylex.props(s.sentence, isBad && s.shake)}>
+              {exercise.before} <span {...stylex.props(s.blank)}>{picked || '\u00a0'}</span>
+              {exercise.after}
+            </div>
+            <p {...stylex.props(s.meaning)}>{exercise.meaning}</p>
+            <div role="radiogroup" aria-label="Words" {...stylex.props(s.bank)}>
+              {exercise.options.map(word => {
+                const isOn = picked === word;
+                return (
+                  <button
+                    key={word}
+                    type="button"
+                    role="radio"
+                    lang="es"
+                    aria-checked={isOn}
+                    disabled={verdict !== 'none'}
+                    onClick={() => {
+                      setPicked(word);
+                      say(word);
+                    }}
+                    {...stylex.props(
+                      s.tile,
+                      s.chip,
+                      isOn && s.tileOn,
+                      isOn && isGood && s.tileGood,
+                      isOn && isBad && s.tileBad,
+                    )}>
+                    {word}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
 
-function questIcon(quest: Quest): typeof ZapIcon {
-  if (quest.id === 'q-xp') {
-    return ZapIcon;
-  }
-  if (quest.id === 'q-lessons') {
-    return TargetIcon;
-  }
-  return StarIcon;
-}
+        {exercise.kind === 'match' && (
+          <div {...stylex.props(s.match, miss && s.shake)}>
+            {exercise.pairs.map((pair, row) => {
+              const other = exercise.order[row];
+              const isLeftGone = matched.includes(row);
+              const isRightGone = matched.includes(other);
+              const isLeftOn = half?.side === 0 && half.pair === row;
+              const isRightOn = half?.side === 1 && half.pair === other;
+              return [
+                <button
+                  key={`l${pair[0]}`}
+                  type="button"
+                  lang="es"
+                  disabled={isLeftGone}
+                  aria-pressed={isLeftOn}
+                  onClick={() => tapMatch(0, row)}
+                  {...stylex.props(
+                    s.tile,
+                    s.matchTile,
+                    isLeftOn && s.tileOn,
+                    isLeftGone && s.tileGood,
+                    isLeftGone && s.tileGone,
+                  )}>
+                  {pair[0]}
+                </button>,
+                <button
+                  key={`r${pair[0]}`}
+                  type="button"
+                  disabled={isRightGone}
+                  aria-pressed={isRightOn}
+                  onClick={() => tapMatch(1, other)}
+                  {...stylex.props(
+                    s.tile,
+                    s.matchTile,
+                    isRightOn && s.tileOn,
+                    isRightGone && s.tileGood,
+                    isRightGone && s.tileGone,
+                  )}>
+                  {exercise.pairs[other][1]}
+                </button>,
+              ];
+            })}
+          </div>
+        )}
+      </div>
 
-function QuestsCard({
-  claimedIds,
-  onClaim,
-}: {
-  claimedIds: readonly string[];
-  onClaim: (quest: Quest) => void;
-}) {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <span style={{color: BRAND_ACCENT, display: 'inline-flex'}}>
-            <Icon icon={TargetIcon} size="md" color="inherit" />
-          </span>
-          <Text weight="bold">Daily quests</Text>
-          <StackItem size="fill">
-            <span />
-          </StackItem>
-          <Text size="xsm" color="secondary">
-            {QUESTS_RESET_LABEL}
-          </Text>
-        </HStack>
-        <VStack gap={3}>
-          {QUESTS.map(quest => {
-            const isComplete = quest.progress >= quest.target;
-            const isClaimed = claimedIds.includes(quest.id);
-            return (
-              <HStack key={quest.id} gap={2} vAlign="center">
-                <span style={styles.questIconTile}>
-                  <Icon icon={questIcon(quest)} size="sm" color="inherit" />
-                </span>
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <VStack gap={1}>
-                    <HStack gap={2} vAlign="center">
-                      <Text size="sm" weight="semibold" maxLines={1}>
-                        {quest.title}
-                      </Text>
-                      <StackItem size="fill">
-                        <span />
-                      </StackItem>
-                      {/* A finished quest's count is redundant with the full
-                          bar + Claim button, and crowds the title out. */}
-                      {isComplete ? null : (
-                        <span style={styles.questCount}>
-                          {quest.progress} / {quest.target}
-                        </span>
-                      )}
-                    </HStack>
-                    <ProgressBar
-                      label={`${quest.title}: ${quest.progress} of ${quest.target} ${quest.unit}`}
-                      isLabelHidden
-                      value={quest.progress}
-                      max={quest.target}
-                      variant={isComplete ? 'success' : 'accent'}
-                      style={{minWidth: 0}}
-                    />
-                  </VStack>
-                </StackItem>
-                {isComplete ? (
-                  isClaimed ? (
-                    <Badge variant="success" label="Claimed" />
-                  ) : (
-                    <Button
-                      label={`Claim ${quest.rewardGems}`}
-                      size="sm"
-                      icon={<Icon icon={GemIcon} size="sm" />}
-                      onClick={() => onClaim(quest)}
-                      style={{
-                        backgroundColor: BRAND_ACCENT,
-                        color: ON_ACCENT,
-                        border: 'none',
-                        boxShadow: `0 2px 0 ${ACCENT_EDGE}`,
-                        fontWeight: 700,
-                      }}
-                    />
-                  )
-                ) : (
-                  <span style={styles.rewardChip} aria-label={`Reward: ${quest.rewardGems} gems`}>
-                    <Icon icon={GemIcon} size="xsm" color="inherit" />+{quest.rewardGems}
-                  </span>
-                )}
-              </HStack>
-            );
-          })}
-        </VStack>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= PAGE =============
-
-function PageBody() {
-  const isCompact = useMediaQuery('(max-width: 1120px)');
-  const isNarrow = useMediaQuery('(max-width: 720px)');
-
-  // Selecting a node opens its anchored bubble; the active node starts open
-  // so the START affordance is discoverable without a click.
-  const [selectedId, setSelectedId] = useState<string | null>(
-    PATH_NODES[ACTIVE_INDEX]?.id ?? null,
-  );
-  const [gems, setGems] = useState<number>(LEARNER.gems);
-  const [claimedQuestIds, setClaimedQuestIds] = useState<readonly string[]>([]);
-  const [isGuidebookOpen, setIsGuidebookOpen] = useState(false);
-  const [liveMessage, setLiveMessage] = useState('');
-
-  const handleSelect = (id: string) => {
-    setSelectedId(prev => (prev === id ? null : id));
-  };
-
-  const handleClaim = (quest: Quest) => {
-    setClaimedQuestIds(prev => (prev.includes(quest.id) ? prev : [...prev, quest.id]));
-    setGems(prev => prev + quest.rewardGems);
-    setLiveMessage(`Claimed ${quest.rewardGems} gems for "${quest.title}".`);
-  };
-
-  const railCards = (
-    <>
-      <StreakCard />
-      <LeagueCard />
-      <QuestsCard claimedIds={claimedQuestIds} onClaim={handleClaim} />
-    </>
-  );
-
-  return (
-    <div style={styles.root}>
-      <Layout
-        height="fill"
-        header={<HeaderBar gems={gems} isNarrow={isNarrow} />}
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.scrollBody}>
-              <div style={styles.centerColumn}>
-                <UnitBanner
-                  isGuidebookOpen={isGuidebookOpen}
-                  onToggleGuidebook={() => setIsGuidebookOpen(prev => !prev)}
-                />
-                {isGuidebookOpen ? <GuidebookSheet /> : null}
-                <Trail selectedId={selectedId} onSelect={handleSelect} />
-                <NextUnitTeaser />
-                {isCompact ? (
-                  <div style={styles.compactRailGrid}>{railCards}</div>
-                ) : null}
+      <div {...stylex.props(s.foot, isGood && s.footGood, isBad && s.footBad)}>
+        <div role="status">
+          {isGood && <div {...stylex.props(s.verdict, s.verdictGood)}>That’s it</div>}
+          {isBad && (
+            <div {...stylex.props(s.verdict, s.verdictBad)}>
+              Not quite
+              <div lang="es" {...stylex.props(s.verdictLine)}>
+                {correct}
               </div>
             </div>
-          </LayoutContent>
-        }
-        end={
-          isCompact ? undefined : (
-            <LayoutPanel width={340} padding={0} hasDivider label="Progress rail">
-              <div style={styles.railSticky}>{railCards}</div>
-            </LayoutPanel>
-          )
-        }
-      />
-      <div aria-live="polite" style={styles.visuallyHidden}>
-        {liveMessage}
+          )}
+        </div>
+        {verdict === 'none' ? (
+          <button
+            type="button"
+            disabled={!canCheck}
+            onClick={check}
+            {...stylex.props(s.chunk, !canCheck && s.chunkOff)}>
+            Check
+          </button>
+        ) : (
+          <button
+            ref={nextRef}
+            type="button"
+            onClick={next}
+            {...stylex.props(s.chunk, isGood && s.chunkGood, isBad && s.chunkBad)}>
+            {isBad ? 'Got it' : 'Continue'}
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-export default function LanguageLearningPathTemplate() {
-  return <PageBody />;
+// ============= PAGE =============
+
+function Section({title, line, children}: {title: string; line?: string; children: ReactNode}) {
+  return (
+    <section>
+      <h2 {...stylex.props(s.railTitle)}>{title}</h2>
+      {line && <p {...stylex.props(s.railLine)}>{line}</p>}
+      {children}
+    </section>
+  );
+}
+
+export default function LanguageLearningPath() {
+  const [current, setCurrent] = useState(3);
+  const [selected, setSelected] = useState<number | null>(3);
+  const [playing, setPlaying] = useState<number | null>(null);
+  const [hearts, setHearts] = useState(5);
+  const [gems, setGems] = useState(1240);
+  const [earned, setEarned] = useState(0);
+  const [lessons, setLessons] = useState(0);
+  const [perfect, setPerfect] = useState(0);
+  const [claimed, setClaimed] = useState<string[]>([]);
+  const pathRef = useRef<HTMLDivElement>(null);
+
+  const hasToday = lessons > 0;
+  const streak = hasToday ? 48 : 47;
+
+  useEffect(() => {
+    if (selected === null) return;
+    const close = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest('[data-stop]')) setSelected(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [selected]);
+
+  const table = [...RIVALS, {name: 'You', xp: MY_XP + earned}].sort((a, b) => b.xp - a.xp);
+  const myRank = table.findIndex(row => row.name === 'You') + 1;
+  const above = table[myRank - 2];
+  const ordinal = ['1st', '2nd', '3rd'][myRank - 1] ?? `${myRank}th`;
+
+  const quests = [
+    {id: 'lesson', name: 'Finish a lesson', value: Math.min(lessons, 1), max: 1, gems: 20},
+    {id: 'points', name: 'Earn 40 points', value: Math.min(20 + earned, 40), max: 40, gems: 30},
+    {id: 'perfect', name: 'One lesson with no mistakes', value: Math.min(perfect, 1), max: 1, gems: 40},
+  ];
+
+  const isPractice = playing !== null && playing < current;
+  const birdStop = pointAt(Math.min(current, STOPS.length - 1));
+  const isBirdLeft = birdStop.x >= PATH_W / 2;
+  const sel = selected === null ? null : {i: selected, stop: STOPS[selected], at: pointAt(selected)};
+  const isUnitDone = current >= STOPS.length;
+
+  const finish = ({xp, mistakes}: LessonResult) => {
+    setEarned(n => n + xp);
+    setLessons(n => n + 1);
+    if (mistakes === 0) setPerfect(n => n + 1);
+    if (!isPractice) {
+      setCurrent(n => n + 1);
+      if (current + 1 < STOPS.length) setSelected(current + 1);
+    }
+    setPlaying(null);
+  };
+
+  return (
+    <div style={brandVars} {...stylex.props(s.page)}>
+      <header {...stylex.props(s.bar)}>
+        <Mark />
+        <span {...stylex.props(s.brand)}>
+          <span {...stylex.props(s.brandText)}>Lingora</span>
+        </span>
+        <div {...stylex.props(s.counters)}>
+          <span aria-label={`${streak} day streak`} {...stylex.props(s.counter)}>
+            <Flame />
+            {streak}
+          </span>
+          <span aria-label={`${gems} gems`} {...stylex.props(s.counter)}>
+            <Gem />
+            {gems.toLocaleString('en-US')}
+          </span>
+          <span aria-label={`${hearts} hearts`} {...stylex.props(s.counter)}>
+            <Heart isEmpty={hearts === 0} />
+            {hearts}
+          </span>
+        </div>
+      </header>
+
+      <div {...stylex.props(s.frame)}>
+        <main {...stylex.props(s.main)}>
+          <div style={onAmber} {...stylex.props(s.unit)}>
+            <div {...stylex.props(s.unitText)}>
+              <h1 {...stylex.props(s.unitTitle)}>At the café</h1>
+              <p {...stylex.props(s.unitLine)}>
+                {isUnitDone ? 'You finished this unit' : `Spanish, unit 12. ${current} of ${STOPS.length} done`}
+              </p>
+            </div>
+            <IconButton
+              label="Hear a phrase from this unit"
+              tooltip="Quisiera un café, por favor"
+              variant="ghost"
+              size="lg"
+              icon={<Icon icon={Volume2Icon} size="md" />}
+              onClick={() => say('Quisiera un café, por favor')}
+            />
+          </div>
+
+          <div
+            ref={pathRef}
+            {...stylex.props(s.path)}
+            style={{width: PATH_W, height: PATH_H}}>
+            <svg
+              width={PATH_W}
+              height={PATH_H}
+              viewBox={`0 0 ${PATH_W} ${PATH_H}`}
+              aria-hidden="true"
+              {...stylex.props(s.roadSvg)}>
+              <path
+                d={road(STOPS.length - 1)}
+                fill="none"
+                stroke="var(--li-road)"
+                strokeWidth="30"
+                strokeLinecap="round"
+              />
+              <path
+                d={road(Math.min(current, STOPS.length - 1))}
+                fill="none"
+                stroke="var(--li-road-done)"
+                strokeWidth="30"
+                strokeLinecap="round"
+              />
+            </svg>
+
+            <div
+              style={{
+                position: 'absolute',
+                insetInlineStart: isBirdLeft ? birdStop.x - 186 : birdStop.x + 66,
+                insetBlockStart: birdStop.y - 76,
+                transform: isBirdLeft ? undefined : 'scaleX(-1)',
+              }}>
+              <Bird mood={isUnitDone ? 'glad' : 'calm'} xstyle="path" />
+            </div>
+
+            {STOPS.map((stop, i) => {
+              const p = pointAt(i);
+              const isDone = i < current;
+              const isNow = i === current;
+              const isOff = i > current;
+              return (
+                <button
+                  key={stop.id}
+                  type="button"
+                  data-stop=""
+                  aria-expanded={selected === i}
+                  aria-label={`${stop.title}, ${isDone ? 'done' : isNow ? 'up next' : 'locked'}`}
+                  onClick={() => setSelected(selected === i ? null : i)}
+                  style={{insetInlineStart: p.x, insetBlockStart: p.y}}
+                  {...stylex.props(s.stop, isNow && s.stopNow, isOff && s.stopOff)}>
+                  <Icon
+                    icon={isDone ? CheckIcon : isOff && i !== STOPS.length - 1 ? LockIcon : stop.icon}
+                    size="lg"
+                    color="inherit"
+                  />
+                </button>
+              );
+            })}
+
+            {sel && (
+              <div
+                data-stop=""
+                role="group"
+                aria-label={sel.stop.title}
+                style={{insetBlockStart: sel.at.y + 58}}
+                {...stylex.props(s.bubble)}>
+                <span style={{insetInlineStart: sel.at.x}} {...stylex.props(s.tip)} />
+                <h3 {...stylex.props(s.bubbleTitle)}>{sel.stop.title}</h3>
+                <p {...stylex.props(s.bubbleLine)}>
+                  {sel.i > current ? `Finish “${STOPS[current].title}” first` : sel.stop.line}
+                </p>
+                {sel.i <= current && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlaying(sel.i);
+                      setSelected(null);
+                    }}
+                    {...stylex.props(s.chunk)}>
+                    {sel.i < current ? 'Practice for 5 points' : 'Start for 20 points'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </main>
+
+        <aside aria-label="Your progress" {...stylex.props(s.rail)}>
+          <Section
+            title={`${streak} days in a row`}
+            line={hasToday ? 'See you tomorrow.' : 'One lesson today makes it 48.'}>
+            <div {...stylex.props(s.week)}>
+              {WEEK.map((letter, i) => {
+                const isOn = i < TODAY || (i === TODAY && hasToday);
+                const isToday = i === TODAY;
+                return (
+                  <div key={`${letter}${i}`} {...stylex.props(s.day, isToday && s.dayToday)}>
+                    <span {...stylex.props(s.dayDot, isToday && s.dayNow, isOn && s.dayDone)}>
+                      {isOn && <Icon icon={CheckIcon} size="sm" color="inherit" />}
+                    </span>
+                    {letter}
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section
+            title={`You’re ${ordinal} in Sapphire`}
+            line={
+              above
+                ? `${above.xp - (MY_XP + earned) + 1} points to pass ${above.name.split(' ')[0]}. Top three move up.`
+                : 'Top three move up on Sunday.'
+            }>
+            <ol {...stylex.props(s.board)}>
+              {table.map((row, i) => {
+                const isMe = row.name === 'You';
+                return (
+                  <li key={row.name} {...stylex.props(s.rank, isMe && s.rankMe)}>
+                    <span {...stylex.props(s.rankNo)}>{i + 1}</span>
+                    <Avatar name={isMe ? 'Sofia Marsh' : row.name} size={32} />
+                    <span {...stylex.props(s.rankName)}>{row.name}</span>
+                    <span>{row.xp}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </Section>
+
+          <Section title="Today’s quests">
+            {quests.map(quest => {
+              const isFull = quest.value >= quest.max;
+              const isClaimed = claimed.includes(quest.id);
+              return (
+                <div key={quest.id} {...stylex.props(s.quest)}>
+                  <div {...stylex.props(s.questHead)}>
+                    <span {...stylex.props(s.questName)}>{quest.name}</span>
+                    {isFull && !isClaimed ? (
+                      <Button
+                        label={`Claim ${quest.gems} gems`}
+                        variant="primary"
+                        onClick={() => {
+                          setClaimed(prev => [...prev, quest.id]);
+                          setGems(n => n + quest.gems);
+                        }}
+                      />
+                    ) : (
+                      <span {...stylex.props(s.questCount)}>
+                        {isClaimed ? 'Claimed' : `${quest.value} of ${quest.max}`}
+                      </span>
+                    )}
+                  </div>
+                  <ProgressBar label={quest.name} isLabelHidden value={quest.value} max={quest.max} />
+                </div>
+              );
+            })}
+          </Section>
+        </aside>
+      </div>
+
+      <Dialog
+        isOpen={playing !== null}
+        onOpenChange={isOpen => {
+          if (!isOpen) setPlaying(null);
+        }}
+        purpose="form"
+        width={640}
+        maxHeight="100dvh"
+        padding={0}
+        aria-label={playing === null ? 'Lesson' : STOPS[playing].title}
+        xstyle={s.dialog}>
+        {playing !== null && (
+          <Lesson
+            key={playing}
+            stop={STOPS[playing]}
+            xp={isPractice ? 5 : 20}
+            hearts={hearts}
+            gems={gems}
+            onHeart={() => setHearts(n => Math.max(0, n - 1))}
+            onRefill={() => {
+              setHearts(5);
+              setGems(n => n - 350);
+            }}
+            onFinish={finish}
+            onClose={() => setPlaying(null)}
+          />
+        )}
+      </Dialog>
+    </div>
+  );
 }

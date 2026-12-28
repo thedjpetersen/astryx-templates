@@ -3,1394 +3,1386 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Ledgerline's fictional payments book:
- *   28 fixed daily gross-volume samples (Jun 5 – Jul 2, 2026) for both live
- *   and test environments, ten live payments (and four test payments) with
- *   statuses, payment methods, and risk scores, two open disputes derived
- *   from the disputed table rows, a payout schedule whose three upcoming
- *   payouts sum exactly to the available balance, and a 7-day fraud-block
- *   series whose per-rule hit counts sum to the blocked-attempts total.
- *   No clocks, no randomness, no network media.
- * @output Payments Platform Overview — the logged-in home of "Ledgerline",
- *   a fictional payments platform (Stripe-style). A gross-volume area chart
- *   with labeled axes, a 7d/14d range control, and a previous-period compare
- *   overlay; a balance + next-payout card with the rolling payout schedule;
- *   a fraud-radar strip (blocked-attempts sparkline + top rules hit); a
- *   recent-payments table (amount, status, method, customer, risk score)
- *   with a status filter whose counts match the rows; a disputes panel with
- *   two cases needing evidence by fixed due dates; and a test-mode Switch
- *   that swaps every region to the simulated test dataset under a warning
- *   banner.
- * @position Page template; emitted by `astryx template payments-platform-overview`
+ * Payments Platform Overview: the home screen of Ledgerline, which answers two
+ * questions for a business: how much came in, and where did it go.
  *
- * Frame: dashboard archetype per `kpi-dashboard.tsx` — Layout height="auto"
- *   (whole page scrolls), LayoutHeader with brand mark, test-mode Switch and
- *   primary CTA; LayoutContent with a 2-column widget grid
- *   (minmax(0,1fr) + 340px rail) for chart/balance and table/disputes rows.
- * Container policy: dashboard widgets live in Cards (chart, balance,
- *   fraud radar, payments table, disputes) — the kpi-dashboard precedent;
- *   rows inside cards are styled divs, no nested cards.
- * Color policy: token-pure except (a) the ONE Ledgerline brand accent,
- *   indigo `light-dark(#4F46E5, #818CF8)`, used only for the brand mark,
- *   the current gross-volume series, and the next-payout emphasis tint; and
- *   (b) the repo-standard `light-dark()` fallback pairs on data-viz
- *   categorical tokens. The previous-period compare line and axis chrome sit
- *   on neutral theme tokens so the accent stays singular.
+ * Frame: 64px bar; the volume with a chart you can read day by day; the flow, a
+ * river from what customers paid to what reached the bank, with fees, refunds,
+ * and disputes splitting off on the way; then the latest payments beside the
+ * disputes that need an answer.
+ *
+ * One ledger drives all of it. Take a payment and today's point rises and the
+ * river widens; refund one and that branch grows. Refunds and disputes in the
+ * river filter the table. Test mode swaps the whole ledger.
  *
  * Responsive contract:
- * - > 1080px (designed at 1440x900): chart+balance and table+disputes render
- *   as two-column grid rows with a 340px end rail.
- * - <= 1080px: both grids collapse to one column; the balance card and the
- *   disputes panel stack under their neighbors. Header rows wrap
- *   (`flexWrap`) instead of clipping the range control or CTA.
- * - <= 720px: the payments table drops the Risk column so
- *   amount/status/method/customer never crush; the fraud-radar strip wraps
- *   its rule meters below the sparkline.
- * - Numeric cells are right-aligned with tabular numerals throughout.
+ * - >1080px: payments and disputes side by side.
+ * - <=1080px: disputes move above payments.
+ * - <=720px: the river becomes a list of bars; rows keep name, amount, status.
+ *
+ * Fixture policy: fixed ledger ending Thursday, July 9, 2026. No clocks,
+ * randomness, or network.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  CreditCardIcon,
-  FileWarningIcon,
-  LandmarkIcon,
-  LayersIcon,
-  PlusIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  WalletIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Stat} from '@astryxdesign/core/Stat';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Switch} from '@astryxdesign/core/Switch';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {PlusIcon} from 'lucide-react';
 
-// ============= BRAND =============
+// ============= LEDGER =============
 
-// Ledgerline indigo — the ONE brand accent (light: indigo-600, dark:
-// indigo-400). Used only for the brand mark, the current gross-volume
-// series, and the next-payout emphasis tint. AA-checked: #4F46E5 on white
-// 6.3:1; #818CF8 on near-black surfaces 6.9:1.
-const BRAND_ACCENT = 'light-dark(#4F46E5, #818CF8)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(79,70,229,0.10), rgba(129,140,248,0.16))';
-const BRAND_ACCENT_FILL =
-  'light-dark(rgba(79,70,229,0.16), rgba(129,140,248,0.20))';
+type State = 'paid' | 'refunded' | 'disputed';
+type Range = '7' | '14' | '28';
+
+interface Payment {
+  id: string;
+  who: string;
+  what: string;
+  cents: number;
+  card: string;
+  tone: string;
+  when: string;
+  state: State;
+}
+interface Dispute {
+  id: string;
+  payment: string;
+  claim: string;
+  days: number;
+  isSent?: boolean;
+}
+interface Ledger {
+  days: number[];
+  payments: Payment[];
+  disputes: Dispute[];
+  /** Refunded since the page opened, on top of the period's own refunds. */
+  extra: number;
+}
+
+const HISTORY = 56;
+const WOBBLE = [0, 38, -21, 54, -33, 12, 61, -46, 27, 9, -14, 48, -28, 35, -52, 20, 44, -9, 31, -37, 16];
+/** Sunday first. A furniture shop sells on weekdays. */
+const WEEK = [0.54, 0.94, 1, 1.02, 1.08, 1.12, 0.62];
+
+/** 56 daily totals in cents, oldest first; the last one is today, still open. */
+function history(scale: number): number[] {
+  return Array.from({length: HISTORY}, (_, i) => {
+    const base = 742_000 + i * 5_200 + WOBBLE[i % WOBBLE.length] * 1_650;
+    const day = base * WEEK[(i + 5) % 7] * (i === HISTORY - 1 ? 0.71 : 1);
+    return Math.round((day * scale) / 100) * 100 + ((i * 37) % 100);
+  });
+}
+
+const CARDS = {blue: '#3D6BE0', red: '#D8553F', green: '#2F8F6B', ink: '#4B4F68'};
+
+const LIVE: Ledger = {
+  days: history(1),
+  extra: 0,
+  payments: [
+    {
+      id: 'p1',
+      who: 'Oak & Ember',
+      what: 'Table and six chairs',
+      cents: 284_000,
+      card: '4242',
+      tone: CARDS.blue,
+      when: '11:42 AM',
+      state: 'paid',
+    },
+    {
+      id: 'p2',
+      who: 'Rosa Delgado',
+      what: 'Walnut desk',
+      cents: 96_000,
+      card: '1881',
+      tone: CARDS.red,
+      when: '11:18 AM',
+      state: 'paid',
+    },
+    {
+      id: 'p3',
+      who: 'Halden Hotel',
+      what: 'Lobby bench, deposit',
+      cents: 150_000,
+      card: '0005',
+      tone: CARDS.ink,
+      when: '10:55 AM',
+      state: 'paid',
+    },
+    {
+      id: 'p4',
+      who: 'Jun Watanabe',
+      what: 'Reading lamp',
+      cents: 18_400,
+      card: '9424',
+      tone: CARDS.green,
+      when: '10:31 AM',
+      state: 'refunded',
+    },
+    {
+      id: 'p5',
+      who: 'Priya Raman',
+      what: 'Bookshelf, oak',
+      cents: 72_500,
+      card: '4444',
+      tone: CARDS.red,
+      when: '9:47 AM',
+      state: 'paid',
+    },
+    {
+      id: 'p6',
+      who: 'Tom Achterberg',
+      what: 'Bed frame',
+      cents: 129_900,
+      card: '3220',
+      tone: CARDS.blue,
+      when: '9:12 AM',
+      state: 'disputed',
+    },
+    {
+      id: 'p7',
+      who: 'Marlow Studio',
+      what: 'Four stools',
+      cents: 64_800,
+      card: '7717',
+      tone: CARDS.ink,
+      when: 'Yesterday',
+      state: 'paid',
+    },
+    {
+      id: 'p8',
+      who: 'Elif Kaya',
+      what: 'Side table',
+      cents: 32_000,
+      card: '5100',
+      tone: CARDS.green,
+      when: 'Yesterday',
+      state: 'refunded',
+    },
+    {
+      id: 'p9',
+      who: 'Ben Osei',
+      what: 'Coat rack',
+      cents: 14_900,
+      card: '6011',
+      tone: CARDS.blue,
+      when: 'Yesterday',
+      state: 'paid',
+    },
+    {
+      id: 'p10',
+      who: 'Clara Voss',
+      what: 'Dining table',
+      cents: 218_000,
+      card: '2223',
+      tone: CARDS.red,
+      when: 'Jul 6',
+      state: 'disputed',
+    },
+  ],
+  disputes: [
+    {id: 'd1', payment: 'p6', claim: 'Says it never arrived', days: 3},
+    {id: 'd2', payment: 'p10', claim: 'Says it isn’t what they ordered', days: 9},
+  ],
+};
+const TEST: Ledger = {
+  days: history(0.04),
+  extra: 0,
+  payments: [
+    {
+      id: 't1',
+      who: 'Test customer 3',
+      what: 'Card that works',
+      cents: 2_000,
+      card: '4242',
+      tone: CARDS.blue,
+      when: '11:40 AM',
+      state: 'paid',
+    },
+    {
+      id: 't2',
+      who: 'Test customer 2',
+      what: 'Card that gets refunded',
+      cents: 1_500,
+      card: '5556',
+      tone: CARDS.green,
+      when: '11:02 AM',
+      state: 'refunded',
+    },
+    {
+      id: 't3',
+      who: 'Test customer 1',
+      what: 'Card that works',
+      cents: 4_900,
+      card: '4242',
+      tone: CARDS.blue,
+      when: '10:20 AM',
+      state: 'paid',
+    },
+  ],
+  disputes: [],
+};
+
+const RANGES: Range[] = ['7', '14', '28'];
+/** Share of what is yours that has already reached the bank, and that is on its way. */
+const SETTLED: Record<Range, [number, number]> = {'7': [0.46, 0.31], '14': [0.72, 0.17], '28': [0.85, 0.09]};
+const PROOFS = ['Delivery photo and signature', 'Emails with the customer', 'The order they agreed to'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function dayAt(back: number) {
+  const day = new Date(Date.UTC(2026, 6, 9 - back));
+  return {short: `${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}`, name: DAYS[day.getUTCDay()]};
+}
+const group = (whole: number) => String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const dollars = (cents: number) => `$${group(Math.round(cents / 100))}`;
+const exact = (cents: number) => `$${group(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`;
+const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Brand tile in the header: accent-filled rounded square + white glyph.
-  brandTile: {
+const HOVER = '@media (hover: hover)';
+const STACK = '@media (max-width: 1080px)';
+const PHONE = '@media (max-width: 720px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#4338CA, #A5A0FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #16114A)',
+  '--color-text-accent': 'light-dark(#4338CA, #B5B1FF)',
+  '--color-background-body': 'light-dark(#FFFFFF, #121219)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #2D2D3B)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #1F1F2A)',
+  '--color-text-primary': 'light-dark(#17162B, #F1F0FA)',
+  '--color-text-secondary': 'light-dark(#62607A, #A9A7BE)',
+  '--color-border': 'light-dark(#E9E8F1, #2C2C3A)',
+  '--color-neutral': 'light-dark(#F1F0F8, #20202B)',
+  '--color-background-gray': 'light-dark(#C6C4D4, #4A4962)',
+  '--color-background-muted': 'light-dark(#F1F0F8, #20202B)',
+  '--lg-line': 'light-dark(#4F46E5, #8B85FF)',
+  '--lg-area-1': 'light-dark(rgba(79, 70, 229, 0.26), rgba(139, 133, 255, 0.34))',
+  '--lg-area-2': 'light-dark(rgba(79, 70, 229, 0), rgba(139, 133, 255, 0))',
+  '--lg-before': 'light-dark(#A6A4BC, #64627A)',
+  '--lg-grid': 'light-dark(#ECEBF3, #252532)',
+  '--lg-river': 'light-dark(#D9D6FA, #322F66)',
+  '--lg-bank': 'light-dark(#C3BEF6, #423D8A)',
+  '--lg-way': 'light-dark(#D3E2FB, #25406E)',
+  '--lg-soon': 'light-dark(#E4E6F1, #2B2D40)',
+  '--lg-node': 'light-dark(#4F46E5, #8B85FF)',
+  '--lg-node-way': 'light-dark(#3D7BE0, #72A7F5)',
+  '--lg-node-soon': 'light-dark(#8E8CA8, #8A88A3)',
+  '--lg-fee': 'light-dark(#8E8CA8, #8A88A3)',
+  '--lg-refund': 'light-dark(#D28A12, #EDB04C)',
+  '--lg-dispute': 'light-dark(#D13F4C, #FF7D87)',
+  '--lg-fee-soft': 'light-dark(#DAD9E4, #35354A)',
+  '--lg-refund-soft': 'light-dark(#F8E2B4, #55421C)',
+  '--lg-dispute-soft': 'light-dark(#F7CDD0, #5A2A33)',
+  '--lg-refund-ink': 'light-dark(#8A5700, #F2C063)',
+  '--lg-dispute-ink': 'light-dark(#B02A38, #FF9BA3)',
+  '--lg-test': 'light-dark(#FFEFC9, #42341A)',
+  '--lg-test-ink': 'light-dark(#6B4500, #F7D489)',
+} as CSSProperties;
+
+/** Drawers and dialogs sit on the popover color, not the lighter control color. */
+const layerVars = {
+  ...brandVars,
+  '--color-background-surface': 'light-dark(#FFFFFF, #1F1F2A)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    minHeight: '100dvh',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  bar: {
+    display: 'flex',
     alignItems: 'center',
-    backgroundColor: BRAND_ACCENT,
-    borderRadius: 'var(--radius-control, 8px)',
-    color: 'light-dark(#FFFFFF, #1E1B4B)',
+    gap: {default: 20, [PHONE]: 12},
+    boxSizing: 'border-box',
+    maxWidth: 1296,
+    height: 68,
+    marginInline: 'auto',
+    paddingInline: {default: 32, [PHONE]: 16},
+  },
+  brand: {
     display: 'flex',
-    height: 28,
-    justifyContent: 'center',
-    width: 28,
+    alignItems: 'center',
+    gap: 10,
+    flexGrow: 1,
+    fontSize: 19,
+    lineHeight: '26px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
   },
-  wordmark: {letterSpacing: '-0.02em'},
-  // Scoped re-pin for Switches: the Switch knob paints
-  // --color-background-surface (#1F1F22 in dark), which vanishes against the
-  // off-state --color-background-gray track (#666A724C over the dark header
-  // ≈ the same shade). Lightening the OFF track — not the knob — keeps the
-  // ON state intact (its track is --color-accent, white-ish in dark here, so
-  // a lightened knob would disappear there instead). Light mode keeps the
-  // stock #0A131733 track; dark gets a solid gray the dark knob reads
-  // against at ~3.5:1.
-  switchKnobScope: {
-    '--color-background-gray': 'light-dark(#0A131733, #6F747C)',
-  } as CSSProperties,
-  // Two-column dashboard rows: main widget + 340px end rail.
-  splitGrid: {
-    display: 'grid',
-    gap: 'var(--spacing-4)',
-    gridTemplateColumns: 'minmax(0, 1fr) 340px',
-    alignItems: 'stretch',
+  brandWord: {display: {default: 'inline', [PHONE]: 'none'}},
+  test: {
+    paddingBlock: 9,
+    paddingInline: 16,
+    textAlign: 'center',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
+    backgroundColor: 'var(--lg-test)',
+    color: 'var(--lg-test-ink)',
   },
-  splitGridNarrow: {
-    display: 'grid',
-    gap: 'var(--spacing-4)',
-    gridTemplateColumns: 'minmax(0, 1fr)',
+  body: {
+    boxSizing: 'border-box',
+    maxWidth: 1296,
+    marginInline: 'auto',
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlockStart: 12,
+    paddingBlockEnd: 64,
   },
-  // Gross-volume chart: fixed viewBox scales to the card width.
-  chartSvg: {display: 'block', height: 'auto', width: '100%'},
-  chartWrap: {minWidth: 0},
-  legendSwatch: {
-    backgroundColor: BRAND_ACCENT,
-    borderRadius: 2,
+
+  // ---- volume ----
+  top: {display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16},
+  amount: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 60, [PHONE]: 44},
+    lineHeight: {default: '66px', [PHONE]: '50px'},
+    fontWeight: 700,
+    letterSpacing: '-0.045em',
+  },
+  about: {marginBlockStart: 4, fontSize: 16, lineHeight: '24px', color: 'var(--color-text-secondary)'},
+  dash: {
     display: 'inline-block',
-    height: 3,
-    width: 16,
+    width: 18,
+    marginInlineEnd: 6,
+    borderBlockStartWidth: 2,
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: 'var(--lg-before)',
+    verticalAlign: 'middle',
   },
-  legendDash: {
-    borderTop: '3px dashed var(--color-text-secondary)',
-    display: 'inline-block',
-    height: 0,
-    width: 16,
+  chart: {
+    position: 'relative',
+    height: {default: 236, [PHONE]: 190},
+    marginBlockStart: 20,
+    marginInlineStart: 44,
+    borderRadius: 8,
+    touchAction: 'pan-y',
+    cursor: 'crosshair',
+    outlineOffset: 6,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  // Numeric readouts: tabular numerals, right-aligned in table cells.
-  numericCell: {
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'end',
-    whiteSpace: 'nowrap',
-  },
-  mono: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  tabular: {fontVariantNumeric: 'tabular-nums'},
-  // Balance card: the next-payout block is the one accent-tinted surface.
-  nextPayout: {
-    backgroundColor: BRAND_ACCENT_SOFT,
-    border: `var(--border-width) solid ${BRAND_ACCENT}`,
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  payoutRow: {
-    alignItems: 'baseline',
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    justifyContent: 'space-between',
-  },
-  // Disputes panel: one bordered row per case (no nested cards).
-  disputeRow: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  // Fraud radar: sparkline bars + rule meters share one strip.
-  sparkCol: {minWidth: 220},
-  ruleMeterTrack: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 999,
-    height: 6,
-    overflow: 'hidden',
+  plot: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockStart: 0,
     width: '100%',
+    height: 'calc(100% - 28px)',
+    overflow: 'visible',
   },
-  ruleMeterFill: {
-    backgroundColor:
-      'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    borderRadius: 999,
-    height: '100%',
+  yTick: {
+    position: 'absolute',
+    insetInlineStart: -44,
+    transform: 'translateY(-50%)',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    pointerEvents: 'none',
   },
-  riskWrap: {
-    alignItems: 'center',
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    justifyContent: 'flex-end',
-  },
-  // Fixed-width score + label keep the risk StatusDots vertically aligned
-  // across rows (labels vary: Normal / Elevated / Highest).
-  riskScore: {
-    flexShrink: 0,
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'end',
+  xTick: {
+    position: 'absolute',
+    insetBlockEnd: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
     whiteSpace: 'nowrap',
-    width: '2ch',
+    pointerEvents: 'none',
   },
-  riskLabel: {flexShrink: 0, width: 52},
-  methodWrap: {
-    alignItems: 'center',
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    minWidth: 0,
+  rule: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetBlockEnd: 28,
+    width: 1.5,
+    marginInlineStart: -0.75,
+    backgroundColor: 'var(--lg-line)',
+    opacity: 0.4,
+    pointerEvents: 'none',
   },
-  // Breathing room under the table so the last row clears the card border.
-  tableWrap: {paddingBottom: 'var(--spacing-2)'},
-  // display:block so overflow/text-overflow apply (inline spans ignore them).
-  cellText: {
+  dot: {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    width: 14,
+    height: 14,
+    marginInlineStart: -7,
+    marginBlockStart: -7,
+    borderRadius: 7,
+    borderWidth: 3,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-body)',
+    backgroundColor: 'var(--lg-line)',
+    pointerEvents: 'none',
+  },
+
+  // ---- river ----
+  title: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 22,
+    lineHeight: '28px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+  },
+  section: {marginBlockStart: 32},
+  river: {
+    position: 'relative',
+    display: {default: 'block', [PHONE]: 'none'},
+    height: 260,
+    marginBlockStart: 14,
+  },
+  water: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  bank: {transitionProperty: 'd', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}},
+  mark: {
+    position: 'absolute',
     display: 'block',
-    minWidth: 0,
+    textAlign: 'start',
+    fontSize: 15,
+    lineHeight: '20px',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
+    color: 'var(--color-text-primary)',
+  },
+  sum: {display: 'block', fontSize: 21, lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.02em'},
+  branch: {
+    position: 'absolute',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 26,
+    marginBlockStart: -13,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 13,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    whiteSpace: 'nowrap',
+  },
+  branchTap: {
+    cursor: 'pointer',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  branchOn: {backgroundColor: 'var(--color-neutral)', fontWeight: 600},
+  branchSum: {fontWeight: 600},
+  bars: {display: {default: 'none', [PHONE]: 'grid'}, gap: 4, marginBlockStart: 10, marginInline: -10},
+  barRow: {
+    display: 'grid',
+    gridTemplateColumns: '1fr auto',
+    rowGap: 6,
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 8,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 12,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    lineHeight: '22px',
+    textAlign: 'start',
+  },
+  barSum: {fontWeight: 600},
+  barTrack: {
+    gridColumn: '1 / -1',
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: 'var(--color-neutral)',
+    overflow: 'hidden',
+  },
+  barFill: {display: 'block', height: '100%', minWidth: 4, borderRadius: 5},
+
+  // ---- payments ----
+  lower: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 360px', [STACK]: 'minmax(0, 1fr)'},
+    gap: {default: 56, [STACK]: 32},
+    marginBlockStart: 36,
+  },
+  needsTitle: {lineHeight: '36px'},
+  needs: {order: {default: 0, [STACK]: -1}},
+  head: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBlockEnd: 8,
+  },
+  rows: {listStyle: 'none', margin: 0, padding: 0, marginInline: -12},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 96px 92px 110px', [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: 16,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 62,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineOffset: -2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  who: {
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 600,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-};
-
-// ============= FORMATTERS =============
-
-/** $1,248.00 — fixed en-US currency formatting, deterministic. */
-function usd(amount: number): string {
-  return amount.toLocaleString('en-US', {
-    currency: 'USD',
-    style: 'currency',
-  });
-}
-
-/** $146,000 — whole-dollar variant for chart headers and axis extremes. */
-function usdWhole(amount: number): string {
-  return `$${Math.round(amount).toLocaleString('en-US')}`;
-}
-
-/** Axis tick label: $12k / $7.5k / $400. */
-function axisLabel(value: number): string {
-  if (value >= 1000) {
-    const k = value / 1000;
-    return `$${Number.isInteger(k) ? k : k.toFixed(1)}k`;
-  }
-  return `$${value}`;
-}
-
-/** Round a chart maximum up to a tidy tick step. */
-function niceCeil(value: number): number {
-  const pow = 10 ** Math.floor(Math.log10(Math.max(value, 1)));
-  const unit = pow / 2;
-  return Math.ceil(value / unit) * unit;
-}
-
-// ============= DATA — GROSS VOLUME =============
-
-// "Today" inside every fixture is Wednesday, Jul 2, 2026. 28 daily samples
-// (Jun 5 – Jul 2) so the 7d/14d range control can slice the current window
-// from the tail and the compare overlay from the window before it. All
-// header totals and deltas are reduced from this single array, so the chart,
-// its caption, and the gross-volume stat reconcile by construction.
-interface DailyVolume {
-  date: string; // short label for the x-axis
-  amount: number; // gross volume in USD
-}
-
-const LIVE_DAILY_VOLUME: DailyVolume[] = [
-  {date: 'Jun 5', amount: 7480},
-  {date: 'Jun 6', amount: 8120},
-  {date: 'Jun 7', amount: 6890},
-  {date: 'Jun 8', amount: 8460},
-  {date: 'Jun 9', amount: 8790},
-  {date: 'Jun 10', amount: 8310},
-  {date: 'Jun 11', amount: 9040},
-  {date: 'Jun 12', amount: 9420},
-  {date: 'Jun 13', amount: 8150},
-  {date: 'Jun 14', amount: 7610},
-  {date: 'Jun 15', amount: 9260},
-  {date: 'Jun 16', amount: 9580},
-  {date: 'Jun 17', amount: 9110},
-  {date: 'Jun 18', amount: 9840},
-  {date: 'Jun 19', amount: 10190},
-  {date: 'Jun 20', amount: 8720},
-  {date: 'Jun 21', amount: 8060},
-  {date: 'Jun 22', amount: 10480},
-  {date: 'Jun 23', amount: 10920},
-  {date: 'Jun 24', amount: 10310},
-  {date: 'Jun 25', amount: 11040},
-  {date: 'Jun 26', amount: 11460},
-  {date: 'Jun 27', amount: 9370},
-  {date: 'Jun 28', amount: 8590},
-  {date: 'Jun 29', amount: 11210},
-  {date: 'Jun 30', amount: 11890},
-  {date: 'Jul 1', amount: 11520},
-  {date: 'Jul 2', amount: 12240},
-];
-
-// Test-mode volume: the same 28-day shape at simulated-checkout scale, so
-// toggling test mode keeps the chart geometry sensible.
-const TEST_DAILY_VOLUME: DailyVolume[] = [
-  {date: 'Jun 5', amount: 120},
-  {date: 'Jun 6', amount: 180},
-  {date: 'Jun 7', amount: 95},
-  {date: 'Jun 8', amount: 210},
-  {date: 'Jun 9', amount: 160},
-  {date: 'Jun 10', amount: 240},
-  {date: 'Jun 11', amount: 190},
-  {date: 'Jun 12', amount: 260},
-  {date: 'Jun 13', amount: 140},
-  {date: 'Jun 14', amount: 110},
-  {date: 'Jun 15', amount: 280},
-  {date: 'Jun 16', amount: 230},
-  {date: 'Jun 17', amount: 305},
-  {date: 'Jun 18', amount: 260},
-  {date: 'Jun 19', amount: 330},
-  {date: 'Jun 20', amount: 215},
-  {date: 'Jun 21', amount: 185},
-  {date: 'Jun 22', amount: 340},
-  {date: 'Jun 23', amount: 310},
-  {date: 'Jun 24', amount: 285},
-  {date: 'Jun 25', amount: 355},
-  {date: 'Jun 26', amount: 320},
-  {date: 'Jun 27', amount: 245},
-  {date: 'Jun 28', amount: 205},
-  {date: 'Jun 29', amount: 365},
-  {date: 'Jun 30', amount: 390},
-  {date: 'Jul 1', amount: 335},
-  {date: 'Jul 2', amount: 287},
-];
-
-// ============= DATA — PAYMENTS =============
-
-type PaymentStatus = 'succeeded' | 'refunded' | 'disputed';
-type MethodKind = 'card' | 'bank' | 'wallet';
-
-interface PaymentRow extends Record<string, unknown> {
-  id: string;
-  amount: number;
-  status: PaymentStatus;
-  methodKind: MethodKind;
-  methodLabel: string;
-  customer: string;
-  risk: number; // 0–99, Ledgerline risk score
-  created: string;
-}
-
-// Ten live payments across Jul 1–2, 2026. Status mix: 6 succeeded,
-// 2 refunded, 2 disputed — the filter counts and the disputes panel derive
-// from these rows, so every count shown elsewhere reconciles with this list.
-const LIVE_PAYMENTS: PaymentRow[] = [
-  {
-    id: 'py_1Lx84QaT2vR9',
-    amount: 1248.0,
-    status: 'succeeded',
-    methodKind: 'card',
-    methodLabel: 'Card •• 4242',
-    customer: 'orders@lumefolk.com',
-    risk: 12,
-    created: 'Jul 2, 9:41 AM',
+  soft: {
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
-  {
-    id: 'py_1Lx82KmW8pF3',
-    amount: 86.0,
-    status: 'succeeded',
-    methodKind: 'wallet',
-    methodLabel: 'Wallet pay',
-    customer: 'mari.okafor@sablecafe.com',
-    risk: 8,
-    created: 'Jul 2, 9:12 AM',
+  wide: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    gap: 8,
+    color: 'var(--color-text-secondary)',
   },
-  {
-    id: 'py_1Lx7wTnJ4dQ6',
-    amount: 432.5,
-    status: 'refunded',
-    methodKind: 'card',
-    methodLabel: 'Card •• 8812',
-    customer: 'billing@northloomstudio.com',
-    risk: 21,
-    created: 'Jul 2, 8:47 AM',
+  money: {textAlign: 'end'},
+  cents: {fontSize: 16, lineHeight: '22px', fontWeight: 600},
+  gone: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through'},
+  refunded: {color: 'var(--lg-refund-ink)'},
+  disputed: {color: 'var(--lg-dispute-ink)'},
+  empty: {
+    paddingBlock: 24,
+    margin: 0,
+    fontSize: 16,
+    lineHeight: '24px',
+    color: 'var(--color-text-secondary)',
   },
-  {
-    id: 'py_1Lx7pVdN6sB1',
-    amount: 2150.0,
-    status: 'disputed',
-    methodKind: 'card',
-    methodLabel: 'Card •• 3007',
-    customer: 'kenji.sato@arboraudio.com',
-    risk: 82,
-    created: 'Jul 1, 11:26 PM',
+
+  case: {
+    paddingBlock: 16,
+    ':first-of-type': {paddingBlockStart: 12},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  {
-    id: 'py_1Lx7hRcK9mV4',
-    amount: 310.75,
-    status: 'succeeded',
-    methodKind: 'bank',
-    methodLabel: 'Bank •• 6021',
-    customer: 'ap@fernline.com',
-    risk: 15,
-    created: 'Jul 1, 6:03 PM',
+  caseTop: {display: 'flex', justifyContent: 'space-between', gap: 12},
+  caseLine: {marginBlockStart: 2, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  caseFoot: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBlockStart: 12,
+    fontSize: 15,
+    lineHeight: '20px',
   },
-  {
-    id: 'py_1Lx7cJbF2wH8',
-    amount: 54.0,
-    status: 'succeeded',
-    methodKind: 'wallet',
-    methodLabel: 'Wallet pay',
-    customer: 'tessa@quiltandquill.com',
-    risk: 11,
-    created: 'Jul 1, 4:38 PM',
+  soon: {fontWeight: 600, color: 'var(--lg-dispute-ink)'},
+
+  // ---- layers ----
+  form: {display: 'grid', gap: 16, paddingBlockStart: 12, paddingBlockEnd: 16, paddingInline: 16},
+  acts: {display: 'flex', justifyContent: 'flex-end', gap: 8, marginBlockStart: 8},
+  detail: {paddingBlockStart: 16, paddingInline: 16},
+  detailSum: {
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 44,
+    lineHeight: '50px',
+    fontWeight: 700,
+    letterSpacing: '-0.04em',
   },
-  {
-    id: 'py_1Lx76FsR5gY2',
-    amount: 918.4,
-    status: 'disputed',
-    methodKind: 'card',
-    methodLabel: 'Card •• 5561',
-    customer: 'dmitri@voltbikeparts.com',
-    risk: 78,
-    created: 'Jul 1, 2:19 PM',
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: '1fr auto',
+    rowGap: 14,
+    margin: 0,
+    marginBlock: 24,
+    fontSize: 16,
+    lineHeight: '22px',
   },
-  {
-    id: 'py_1Lx71ZeB7kM5',
-    amount: 189.99,
-    status: 'succeeded',
-    methodKind: 'card',
-    methodLabel: 'Card •• 0119',
-    customer: 'hello@petalpress.com',
-    risk: 34,
-    created: 'Jul 1, 12:52 PM',
-  },
-  {
-    id: 'py_1Lx6vNhQ3tC7',
-    amount: 67.25,
-    status: 'refunded',
-    methodKind: 'wallet',
-    methodLabel: 'Wallet pay',
-    customer: 'sam.reyes@copperkettle.com',
-    risk: 18,
-    created: 'Jul 1, 10:31 AM',
-  },
-  {
-    id: 'py_1Lx6qLdV1nZ9',
-    amount: 1024.0,
-    status: 'succeeded',
-    methodKind: 'bank',
-    methodLabel: 'Bank •• 8834',
-    customer: 'finance@driftwoodgoods.com',
-    risk: 67,
-    created: 'Jul 1, 9:05 AM',
-  },
-];
+  fact: {margin: 0, textAlign: 'end', fontWeight: 600},
+  factName: {color: 'var(--color-text-secondary)'},
+});
 
-// Four simulated test payments (test mode swaps the table to these).
-const TEST_PAYMENTS: PaymentRow[] = [
-  {
-    id: 'py_test_4Qa8Tz2R',
-    amount: 42.0,
-    status: 'succeeded',
-    methodKind: 'card',
-    methodLabel: 'Card •• 4242',
-    customer: 'test+jenny@ledgerline.dev',
-    risk: 5,
-    created: 'Jul 2, 9:02 AM',
-  },
-  {
-    id: 'py_test_2KmW6pF1',
-    amount: 19.99,
-    status: 'succeeded',
-    methodKind: 'wallet',
-    methodLabel: 'Wallet pay',
-    customer: 'test+omar@ledgerline.dev',
-    risk: 3,
-    created: 'Jul 2, 8:55 AM',
-  },
-  {
-    id: 'py_test_7wTnH4dQ',
-    amount: 150.0,
-    status: 'refunded',
-    methodKind: 'card',
-    methodLabel: 'Card •• 0005',
-    customer: 'test+refund@ledgerline.dev',
-    risk: 7,
-    created: 'Jul 1, 3:20 PM',
-  },
-  {
-    id: 'py_test_9hRcB2mV',
-    amount: 75.5,
-    status: 'succeeded',
-    methodKind: 'bank',
-    methodLabel: 'Bank •• 6789',
-    customer: 'test+ach@ledgerline.dev',
-    risk: 4,
-    created: 'Jul 1, 11:47 AM',
-  },
-];
+// ============= PIECES =============
 
-// ============= DATA — DISPUTES, PAYOUTS, FRAUD =============
-
-interface Dispute {
-  id: string;
-  paymentId: string;
-  amount: number; // matches the disputed payment row exactly
-  reason: string;
-  customer: string;
-  evidenceDue: string;
-  daysLeft: number; // relative to the fixed "today", Jul 2 2026
-}
-
-// Both disputes point at the two `disputed` rows in LIVE_PAYMENTS —
-// same payment ids, amounts, and customers, so the panel and the table
-// visibly agree. Test mode has no disputes (EmptyState).
-const LIVE_DISPUTES: Dispute[] = [
-  {
-    id: 'dp_9Q2MHTKR',
-    paymentId: 'py_1Lx7pVdN6sB1',
-    amount: 2150.0,
-    reason: 'Fraudulent',
-    customer: 'kenji.sato@arboraudio.com',
-    evidenceDue: 'Jul 9, 2026',
-    daysLeft: 7,
-  },
-  {
-    id: 'dp_8X7KLPWD',
-    paymentId: 'py_1Lx76FsR5gY2',
-    amount: 918.4,
-    reason: 'Product not received',
-    customer: 'dmitri@voltbikeparts.com',
-    evidenceDue: 'Jul 14, 2026',
-    daysLeft: 12,
-  },
-];
-
-interface UpcomingPayout {
-  arrives: string;
-  amount: number;
-}
-
-// The three scheduled payouts sum to exactly the available balance
-// ($12,480.32 + $9,867.14 + $10,063.39 = $32,410.85), i.e. the full
-// available balance is spoken for across the next three business days.
-const LIVE_BALANCE = {
-  available: 32410.85,
-  pending: 8924.1,
-  payoutAccount: 'First Harbor Bank •••• 4417',
-  schedule: 'Daily · 2-business-day rolling basis',
-  upcoming: [
-    {arrives: 'Mon, Jul 6', amount: 12480.32},
-    {arrives: 'Tue, Jul 7', amount: 9867.14},
-    {arrives: 'Wed, Jul 8', amount: 10063.39},
-  ] as UpcomingPayout[],
-};
-
-const TEST_BALANCE = {
-  available: 287.49,
-  pending: 75.5, // the settling test bank debit
-  payoutAccount: 'Test bank •••• 0000',
-  schedule: 'Payouts are simulated in test mode',
-  upcoming: [] as UpcomingPayout[],
-};
-
-// Fraud radar — last 7 days (Jun 26 – Jul 2). The per-day blocked counts
-// sum to 38; the per-rule hit counts also sum to 38, so the strip
-// reconciles with itself in both directions.
-const FRAUD_BLOCKED_DAILY = [
-  {date: 'Jun 26', blocked: 4},
-  {date: 'Jun 27', blocked: 6},
-  {date: 'Jun 28', blocked: 5},
-  {date: 'Jun 29', blocked: 7},
-  {date: 'Jun 30', blocked: 3},
-  {date: 'Jul 1', blocked: 6},
-  {date: 'Jul 2', blocked: 7},
-];
-
-const FRAUD_RULES_HIT = [
-  {rule: 'Block if CVC verification fails', hits: 16},
-  {rule: 'Block if risk score is above 75', hits: 13},
-  {rule: 'Block cards on the network blocklist', hits: 9},
-];
-
-// ============= STATUS / RISK METADATA =============
-
-const STATUS_META: Record<
-  PaymentStatus,
-  {label: string; variant: 'success' | 'neutral' | 'error'}
-> = {
-  succeeded: {label: 'Succeeded', variant: 'success'},
-  refunded: {label: 'Refunded', variant: 'neutral'},
-  disputed: {label: 'Disputed', variant: 'error'},
-};
-
-type RiskLevel = 'normal' | 'elevated' | 'highest';
-
-function riskLevel(score: number): RiskLevel {
-  if (score >= 75) {
-    return 'highest';
-  }
-  return score >= 65 ? 'elevated' : 'normal';
-}
-
-const RISK_META: Record<
-  RiskLevel,
-  {label: string; variant: 'success' | 'warning' | 'error'}
-> = {
-  normal: {label: 'Normal', variant: 'success'},
-  elevated: {label: 'Elevated', variant: 'warning'},
-  highest: {label: 'Highest', variant: 'error'},
-};
-
-const METHOD_ICON: Record<MethodKind, typeof CreditCardIcon> = {
-  card: CreditCardIcon,
-  bank: LandmarkIcon,
-  wallet: WalletIcon,
-};
-
-// ============= GROSS-VOLUME AREA CHART =============
-
-// Fixed geometry; the SVG scales to the card width via viewBox. The left
-// gutter fits five "$12.5k"-style tick labels; the bottom band fits date
-// labels without clipping.
-const CHART_W = 760;
-const CHART_H = 280;
-const CHART_PAD_L = 56;
-const CHART_PAD_R = 14;
-const CHART_PAD_T = 14;
-const CHART_PAD_B = 34;
-
-interface VolumeChartProps {
-  current: DailyVolume[];
-  previous: DailyVolume[];
-  compare: boolean;
-}
-
-/**
- * Custom SVG area chart: current-period indigo area (the one brand-accent
- * data series) with an optional previous-period dashed compare line on a
- * neutral token. Labeled Y axis ($ ticks), labeled X axis (5 date ticks),
- * horizontal gridlines, and an end-point marker on today's value.
- */
-function GrossVolumeChart({current, previous, compare}: VolumeChartProps) {
-  const n = current.length;
-  const innerW = CHART_W - CHART_PAD_L - CHART_PAD_R;
-  const innerH = CHART_H - CHART_PAD_T - CHART_PAD_B;
-  const baseline = CHART_PAD_T + innerH;
-
-  const maxValue = Math.max(
-    ...current.map(d => d.amount),
-    ...(compare ? previous.map(d => d.amount) : [0]),
-  );
-  const yMax = niceCeil(maxValue);
-  const x = (i: number) => CHART_PAD_L + (i * innerW) / (n - 1);
-  const y = (v: number) => CHART_PAD_T + innerH - (v / yMax) * innerH;
-
-  const currentPts = current
-    .map((d, i) => `${x(i).toFixed(1)},${y(d.amount).toFixed(1)}`)
-    .join(' ');
-  const areaPath =
-    `M${CHART_PAD_L},${baseline} L` +
-    current
-      .map((d, i) => `${x(i).toFixed(1)},${y(d.amount).toFixed(1)}`)
-      .join(' L') +
-    ` L${CHART_PAD_L + innerW},${baseline} Z`;
-  const previousPts = previous
-    .map((d, i) => `${x(i).toFixed(1)},${y(d.amount).toFixed(1)}`)
-    .join(' ');
-
-  // Five Y ticks (0 → yMax) and five X ticks (start/quarters/end).
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map(t => t * yMax);
-  const xTickIdx = [
-    0,
-    Math.round((n - 1) * 0.25),
-    Math.round((n - 1) * 0.5),
-    Math.round((n - 1) * 0.75),
-    n - 1,
-  ];
-
-  const currentTotal = current.reduce((sum, d) => sum + d.amount, 0);
-  const previousTotal = previous.reduce((sum, d) => sum + d.amount, 0);
-  const label =
-    `Gross volume, ${current[0].date} to ${current[n - 1].date}: ` +
-    `${usdWhole(currentTotal)} total` +
-    (compare
-      ? `; previous period ${previous[0].date} to ${
-          previous[previous.length - 1].date
-        }: ${usdWhole(previousTotal)}`
-      : '');
-
+function Logo() {
   return (
-    <svg
-      viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-      style={styles.chartSvg}
-      role="img"
-      aria-label={label}>
-      {/* Horizontal gridlines + Y-axis tick labels */}
-      {yTicks.map(tick => (
-        <g key={tick}>
-          <line
-            x1={CHART_PAD_L}
-            x2={CHART_W - CHART_PAD_R}
-            y1={y(tick)}
-            y2={y(tick)}
-            stroke="var(--color-border)"
-            strokeWidth={1}
-          />
-          <text
-            x={CHART_PAD_L - 8}
-            y={y(tick) + 4}
-            textAnchor="end"
-            fontSize={11}
-            fill="var(--color-text-secondary)">
-            {axisLabel(tick)}
-          </text>
-        </g>
-      ))}
-      {/* X-axis tick labels */}
-      {xTickIdx.map(i => (
-        <text
-          key={i}
-          x={x(i)}
-          y={CHART_H - 10}
-          textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}
-          fontSize={11}
-          fill="var(--color-text-secondary)">
-          {current[i].date}
-        </text>
-      ))}
-      {/* Previous-period compare line (neutral, dashed) */}
-      {compare ? (
-        <polyline
-          points={previousPts}
-          fill="none"
-          stroke="var(--color-text-secondary)"
-          strokeWidth={1.5}
-          strokeDasharray="5 4"
-          opacity={0.8}
-        />
-      ) : null}
-      {/* Current-period area + line — the one brand-accent series */}
-      <path d={areaPath} fill={BRAND_ACCENT_FILL} />
-      <polyline
-        points={currentPts}
+    <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="var(--color-accent)" />
+      <path
+        d="M7 8.5h6c7 0 5 7 12 7M7 14h6c7 0 5 9.5 12 9.5"
         fill="none"
-        stroke={BRAND_ACCENT}
-        strokeWidth={2}
-      />
-      {/* Today's endpoint marker */}
-      <circle
-        cx={x(n - 1)}
-        cy={y(current[n - 1].amount)}
-        r={3.5}
-        fill={BRAND_ACCENT}
+        stroke="var(--color-on-accent)"
+        strokeWidth="3"
+        strokeLinecap="round"
       />
     </svg>
   );
 }
 
-// ============= FRAUD SPARKLINE =============
-
-const SPARK_W = 220;
-const SPARK_H = 48;
-const SPARK_GAP = 6;
-
-/** 7 daily blocked-attempt bars on the orange categorical token. */
-function BlockedSparkline({data}: {data: typeof FRAUD_BLOCKED_DAILY}) {
-  const max = Math.max(...data.map(d => d.blocked), 1);
-  const barW = (SPARK_W - SPARK_GAP * (data.length - 1)) / data.length;
-  const total = data.reduce((sum, d) => sum + d.blocked, 0);
+function CardGlyph({tone}: {tone: string}) {
   return (
-    <svg
-      width={SPARK_W}
-      height={SPARK_H}
-      viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
-      role="img"
-      aria-label={`Blocked attempts per day, ${data[0].date} to ${
-        data[data.length - 1].date
-      }: ${total} total`}>
-      {data.map((d, i) => {
-        const h = max === 0 ? 0 : Math.max((d.blocked / max) * (SPARK_H - 4), 2);
-        return (
-          <rect
-            key={d.date}
-            x={i * (barW + SPARK_GAP)}
-            y={SPARK_H - h}
-            width={barW}
-            height={h}
-            rx={2}
-            fill="var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))"
-            opacity={i === data.length - 1 ? 1 : 0.55}
-          />
-        );
-      })}
+    <svg viewBox="0 0 24 16" width="24" height="16" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="24" height="16" rx="3.5" fill={tone} />
+      <path d="M0 4h24v3H0z" fill="#fff" opacity="0.35" />
+      <rect x="3" y="10" width="7" height="2.5" rx="1.2" fill="#fff" opacity="0.8" />
     </svg>
   );
 }
 
-// ============= TABLE COLUMNS =============
+const STATE: Record<State, string> = {paid: 'Paid', refunded: 'Refunded', disputed: 'Disputed'};
 
-// Column widths are budgeted for the ~614px card the table renders in next
-// to the 340px rail: 92 + 96 + 110 fixed leaves ~316px of flexible space,
-// split 1 : 1.75 so Method gets ~115px (icon + "Card ·· 4242") and Customer
-// gets ~200px — enough for the longest fixture email
-// (billing@northloomstudio.com) to render without ellipsis at desktop width.
-// Table min-width = pixels + max(minWidth × totalWeight / weight) must stay
-// under the card width or the table scrolls: 298 + 108×2.75 ≈ 595 < 614.
-function paymentColumns(showRisk: boolean) {
-  const columns: TableColumn<PaymentRow>[] = [
-    {
-      key: 'amount',
-      header: 'Amount',
-      width: pixel(92),
-      align: 'end',
-      renderCell: (item: PaymentRow) => (
-        <span style={styles.numericCell}>
-          <Text type="body" weight="bold">
-            {usd(item.amount)}
-          </Text>
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(96),
-      renderCell: (item: PaymentRow) => (
-        <Badge
-          label={STATUS_META[item.status].label}
-          variant={STATUS_META[item.status].variant}
-        />
-      ),
-    },
-    {
-      key: 'method',
-      header: 'Method',
-      width: proportional(1, {minWidth: 108}),
-      renderCell: (item: PaymentRow) => (
-        <span style={styles.methodWrap}>
-          <Icon
-            icon={METHOD_ICON[item.methodKind]}
-            size="sm"
-            color="secondary"
+/** A smooth line through every point, never overshooting between two days. */
+function curve(points: [number, number][]): string {
+  return points
+    .map(([x, y], i) => {
+      if (i === 0) return `M${x} ${y}`;
+      const [px, py] = points[i - 1];
+      const mid = (px + x) / 2;
+      return `C${mid} ${py} ${mid} ${y} ${x} ${y}`;
+    })
+    .join('');
+}
+
+interface ChartProps {
+  now: number[];
+  before: number[];
+  at: number | null;
+  onAt: (at: number | null) => void;
+}
+function Chart({now, before, at, onAt}: ChartProps) {
+  const top = Math.max(...now, ...before) * 1.12;
+  const step = top > 1_000_000 ? 500_000 : top > 40_000 ? 20_000 : 10_000;
+  const ticks = [1, 2, 3].map(n => n * step).filter(value => value < top);
+  const x = (i: number) => (i / (now.length - 1)) * 1000;
+  const y = (value: number) => 200 - (value / top) * 200;
+  const line = curve(now.map((value, i) => [x(i), y(value)]));
+  const shown = at ?? now.length - 1;
+  const labels =
+    now.length === 7 ? [0, 1, 2, 3, 4, 5, 6] : now.length === 14 ? [0, 3, 6, 9, 13] : [0, 7, 14, 21, 27];
+
+  const read = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const share = (event.clientX - box.left) / box.width;
+    onAt(Math.max(0, Math.min(now.length - 1, Math.round(share * (now.length - 1)))));
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') onAt(null);
+    const by = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!by) return;
+    event.preventDefault();
+    onAt(Math.max(0, Math.min(now.length - 1, shown + by)));
+  };
+
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Volume by day"
+      aria-valuemin={0}
+      aria-valuemax={now.length - 1}
+      aria-valuenow={shown}
+      aria-valuetext={`${dayAt(now.length - 1 - shown).short}, ${dollars(now[shown])}`}
+      onPointerMove={read}
+      onPointerDown={read}
+      onPointerLeave={() => onAt(null)}
+      onKeyDown={onKey}
+      onBlur={() => onAt(null)}
+      {...stylex.props(s.chart)}>
+      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.plot)}>
+        <defs>
+          <linearGradient id="lg-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--lg-area-1)" />
+            <stop offset="1" stopColor="var(--lg-area-2)" />
+          </linearGradient>
+        </defs>
+        {[0, ...ticks].map(value => (
+          <path
+            key={value}
+            d={`M0 ${y(value)}H1000`}
+            stroke="var(--lg-grid)"
+            vectorEffect="non-scaling-stroke"
           />
-          <span style={{...styles.cellText, ...styles.tabular}}>
-            <Text type="body">{item.methodLabel}</Text>
-          </span>
+        ))}
+        <path d={`${line}V200H0z`} fill="url(#lg-area)" />
+        <path
+          d={curve(before.map((value, i) => [x(i), y(value)]))}
+          fill="none"
+          stroke="var(--lg-before)"
+          strokeWidth="1.75"
+          strokeDasharray="4 5"
+          vectorEffect="non-scaling-stroke"
+        />
+        <path
+          d={line}
+          fill="none"
+          stroke="var(--lg-line)"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      {[0, ...ticks].map(value => (
+        <span key={value} style={{top: `calc((100% - 28px) * ${y(value) / 200})`}} {...stylex.props(s.yTick)}>
+          {value >= 100_000 ? `$${value / 100_000}k` : `$${value / 100}`}
         </span>
-      ),
-    },
+      ))}
+      {at !== null && (
+        <span style={{left: `${(shown / (now.length - 1)) * 100}%`}} {...stylex.props(s.rule)} />
+      )}
+      <span
+        style={{
+          left: `${(shown / (now.length - 1)) * 100}%`,
+          top: `calc((100% - 28px) * ${y(now[shown]) / 200})`,
+        }}
+        {...stylex.props(s.dot)}
+      />
+      {labels.map((i, n) => (
+        <span
+          key={i}
+          style={{
+            left: `${(i / (now.length - 1)) * 100}%`,
+            transform: `translateX(${n === 0 ? 0 : n === labels.length - 1 ? -100 : -50}%)`,
+          }}
+          {...stylex.props(s.xTick)}>
+          {i === now.length - 1 ? 'Today' : dayAt(now.length - 1 - i).short}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+interface Flow {
+  gross: number;
+  fees: number;
+  refunds: number;
+  disputes: number;
+  yours: number;
+  bank: number;
+  way: number;
+  soon: number;
+}
+interface Branch {
+  key: string;
+  label: string;
+  cents: number;
+  state?: State;
+  soft: string;
+  color: string;
+}
+interface RiverProps {
+  flow: Flow;
+  filter: State | 'all';
+  onFilter: (state: State) => void;
+}
+
+/** One ribbon between two columns; x is in percent of the width, y in pixels. */
+function ribbon(x0: number, y0: number, h0: number, x1: number, y1: number, h1: number): string {
+  const mid = (x0 + x1) / 2;
+  return `M${x0} ${y0}C${mid} ${y0} ${mid} ${y1} ${x1} ${y1}V${y1 + h1}C${mid} ${y1 + h1} ${mid} ${y0 + h0} ${x0} ${y0 + h0}z`;
+}
+
+function River({flow, filter, onFilter}: RiverProps) {
+  const H = 168;
+  const thick = (cents: number) => Math.max(3, (cents / flow.gross) * H);
+  const yours = thick(flow.yours);
+  const branches = [
     {
-      key: 'customer',
-      header: 'Customer',
-      width: proportional(1.75, {minWidth: 168}),
-      renderCell: (item: PaymentRow) => (
-        <span style={styles.cellText}>
-          <Text type="body" color="secondary">
-            {item.customer}
-          </Text>
-        </span>
-      ),
+      key: 'refunds',
+      label: 'Refunds',
+      cents: flow.refunds,
+      state: 'refunded',
+      soft: 'var(--lg-refund-soft)',
+      color: 'var(--lg-refund)',
     },
+    {key: 'fees', label: 'Fees', cents: flow.fees, soft: 'var(--lg-fee-soft)', color: 'var(--lg-fee)'},
+    {
+      key: 'disputes',
+      label: 'Held for disputes',
+      cents: flow.disputes,
+      state: 'disputed',
+      soft: 'var(--lg-dispute-soft)',
+      color: 'var(--lg-dispute)',
+    },
+  ].filter(branch => branch.cents > 0) as Branch[];
+  // Three branches leave the bottom of the first column, 27px apart so each has room for its name.
+  let from = 4 + yours;
+  const placed = branches.map((branch, i) => {
+    const h = thick(branch.cents);
+    const y0 = from;
+    from += h;
+    return {...branch, h, y0, y1: 4 + yours + 22 + i * 27 - h / 2};
+  });
+  const ends = [
+    {key: 'bank', label: 'In your bank', cents: flow.bank, soft: 'var(--lg-bank)', color: 'var(--lg-node)'},
+    {
+      key: 'way',
+      label: 'Arrives Friday',
+      cents: flow.way,
+      soft: 'var(--lg-way)',
+      color: 'var(--lg-node-way)',
+    },
+    {key: 'soon', label: 'Settling', cents: flow.soon, soft: 'var(--lg-soon)', color: 'var(--lg-node-soon)'},
   ];
-  if (showRisk) {
-    columns.push({
-      key: 'risk',
-      header: 'Risk',
-      width: pixel(110),
-      align: 'end',
-      renderCell: (item: PaymentRow) => {
-        const meta = RISK_META[riskLevel(item.risk)];
-        return (
-          <span style={styles.riskWrap}>
-            <StatusDot variant={meta.variant} label={`${meta.label} risk`} />
-            <span style={styles.riskScore}>
-              <Text type="body">{item.risk}</Text>
-            </span>
-            <span style={styles.riskLabel}>
-              <Text type="supporting" color="secondary">
-                {meta.label}
-              </Text>
-            </span>
-          </span>
-        );
-      },
-    });
-  }
-  return columns;
-}
+  // The far column is spread out so that even the smallest payout has a 46px label.
+  let leave = 4;
+  let arrive = 4;
+  const far = ends.map(end => {
+    const h = (end.cents / flow.yours) * yours;
+    const y0 = leave;
+    const y1 = arrive;
+    leave += h;
+    arrive += Math.max(h, 46) + 16;
+    return {...end, h, y0, y1};
+  });
 
-// ============= BALANCE + PAYOUTS CARD =============
+  const share = (cents: number) => `${Math.max(1, (cents / flow.gross) * 100)}%`;
+  const list = [
+    {key: 'bank', label: 'In your bank', cents: flow.bank, color: 'var(--lg-node)'},
+    {key: 'way', label: 'Arrives Friday', cents: flow.way, color: 'var(--lg-node-way)'},
+    {key: 'soon', label: 'Settling', cents: flow.soon, color: 'var(--lg-node-soon)'},
+    ...branches,
+  ];
 
-function BalancePayoutCard({testMode}: {testMode: boolean}) {
-  const balance = testMode ? TEST_BALANCE : LIVE_BALANCE;
-  const nextPayout = balance.upcoming[0];
   return (
-    <Card>
-      <VStack gap={4}>
-        <Heading level={3}>Balance</Heading>
-        <HStack gap={6}>
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary">
-              Available
-            </Text>
-            <Text type="body" weight="bold" hasTabularNumbers>
-              {usd(balance.available)}
-            </Text>
-          </VStack>
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary">
-              Pending
-            </Text>
-            <Text type="body" weight="bold" hasTabularNumbers>
-              {usd(balance.pending)}
-            </Text>
-          </VStack>
-        </HStack>
-        <Divider />
-        {nextPayout ? (
-          <div style={styles.nextPayout}>
-            <VStack gap={1}>
-              <Text type="supporting" color="secondary">
-                Next payout · arrives {nextPayout.arrives}
-              </Text>
-              <Text type="large" weight="bold" hasTabularNumbers>
-                {usd(nextPayout.amount)}
-              </Text>
-              <Text type="supporting" color="secondary">
-                To {balance.payoutAccount}
-              </Text>
-            </VStack>
-          </div>
-        ) : (
-          <EmptyState
-            isCompact
-            icon={<Icon icon={LandmarkIcon} size="lg" />}
-            title="No payouts in test mode"
-            description="Simulated balances never leave the test environment."
-          />
-        )}
-        <VStack gap={2}>
-          <HStack hAlign="between" vAlign="center">
-            <Text type="supporting" weight="bold">
-              Payout schedule
-            </Text>
-            <Text type="supporting" color="secondary">
-              {balance.schedule}
-            </Text>
-          </HStack>
-          {balance.upcoming.map(payout => (
-            <div key={payout.arrives} style={styles.payoutRow}>
-              <Text type="body" color="secondary">
-                {payout.arrives}
-              </Text>
-              <Text type="body" hasTabularNumbers>
-                {usd(payout.amount)}
-              </Text>
-            </div>
-          ))}
-          {balance.upcoming.length > 0 ? (
-            <>
-              <Divider />
-              <div style={styles.payoutRow}>
-                <Text type="supporting" color="secondary">
-                  Total scheduled (= available balance)
-                </Text>
-                <Text type="body" weight="bold" hasTabularNumbers>
-                  {usd(
-                    balance.upcoming.reduce((sum, p) => sum + p.amount, 0),
-                  )}
-                </Text>
-              </div>
-            </>
-          ) : null}
-        </VStack>
-        <Button
-          label={testMode ? 'Payouts paused in test mode' : 'Pay out now'}
-          variant="secondary"
-          isDisabled={testMode}
-        />
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= DISPUTES PANEL =============
-
-function DisputesPanel({testMode}: {testMode: boolean}) {
-  const disputes = testMode ? [] : LIVE_DISPUTES;
-  const totalDisputed = disputes.reduce((sum, d) => sum + d.amount, 0);
-  return (
-    <Card>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={FileWarningIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={3}>Disputes</Heading>
-          </StackItem>
-          {disputes.length > 0 ? (
-            <Badge
-              label={`${disputes.length} need evidence`}
-              variant="warning"
+    <>
+      <div {...stylex.props(s.river)}>
+        <svg viewBox="0 0 100 260" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.water)}>
+          <path d={ribbon(0, 4, yours, 42, 4, yours)} fill="var(--lg-river)" {...stylex.props(s.bank)} />
+          {placed.map(branch => (
+            <path
+              key={branch.key}
+              d={ribbon(0, branch.y0, branch.h, 42, branch.y1, branch.h)}
+              fill={branch.soft}
+              {...stylex.props(s.bank)}
             />
-          ) : null}
-        </HStack>
-        {disputes.length === 0 ? (
-          <EmptyState
-            isCompact
-            icon={<Icon icon={ShieldCheckIcon} size="lg" />}
-            title="No open disputes"
-            description="Simulated payments in test mode never generate disputes."
-          />
-        ) : (
-          <>
-            <Text type="supporting" color="secondary">
-              {usd(totalDisputed)} across {disputes.length} open cases — both
-              are counter-filed once evidence is submitted.
-            </Text>
-            {disputes.map(dispute => (
-              <div key={dispute.id} style={styles.disputeRow}>
-                <VStack gap={2}>
-                  <HStack hAlign="between" vAlign="center">
-                    <Text type="body" weight="bold" hasTabularNumbers>
-                      {usd(dispute.amount)}
-                    </Text>
-                    <Badge label={dispute.reason} variant="error" />
-                  </HStack>
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary">
-                      {dispute.customer}
-                    </Text>
-                    <span style={styles.mono}>
-                      <Text type="supporting" color="secondary">
-                        {dispute.paymentId}
-                      </Text>
-                    </span>
-                  </VStack>
-                  <HStack hAlign="between" vAlign="center">
-                    <Text type="supporting">
-                      Evidence due {dispute.evidenceDue}
-                    </Text>
-                    <Badge
-                      label={`${dispute.daysLeft} days left`}
-                      variant={dispute.daysLeft <= 7 ? 'warning' : 'neutral'}
-                    />
-                  </HStack>
-                  <Button label="Submit evidence" variant="secondary" />
-                </VStack>
-              </div>
-            ))}
-          </>
-        )}
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= FRAUD RADAR STRIP =============
-
-function FraudRadarStrip({testMode}: {testMode: boolean}) {
-  const daily = testMode
-    ? FRAUD_BLOCKED_DAILY.map(d => ({...d, blocked: 0}))
-    : FRAUD_BLOCKED_DAILY;
-  const rules = testMode ? [] : FRAUD_RULES_HIT;
-  const totalBlocked = daily.reduce((sum, d) => sum + d.blocked, 0);
-  const maxHits = Math.max(...FRAUD_RULES_HIT.map(r => r.hits), 1);
-  return (
-    <Card>
-      <HStack gap={6} wrap="wrap" vAlign="center">
-        <div style={styles.sparkCol}>
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={ShieldAlertIcon} size="sm" color="secondary" />
-              <Text type="supporting" weight="bold">
-                Fraud radar · last 7 days
-              </Text>
-            </HStack>
-            <HStack gap={3} vAlign="center">
-              <Text type="large" weight="bold" hasTabularNumbers>
-                {totalBlocked}
-              </Text>
-              <Text type="supporting" color="secondary">
-                blocked attempts
-                <br />
-                Jun 26 – Jul 2
-              </Text>
-            </HStack>
-            <BlockedSparkline data={daily} />
-          </VStack>
-        </div>
-        <StackItem size="fill">
-          {rules.length === 0 ? (
-            <Text type="supporting" color="secondary">
-              Fraud rules do not run against simulated test traffic.
-            </Text>
+          ))}
+          {far.map(end => (
+            <path
+              key={end.key}
+              d={ribbon(42, end.y0, end.h, 83, end.y1, end.h)}
+              fill={end.soft}
+              {...stylex.props(s.bank)}
+            />
+          ))}
+          <rect x="0" y="4" width="0.5" height={from - 4} fill="var(--lg-node)" />
+          <rect x="41.75" y="4" width="0.5" height={yours} fill="var(--lg-node)" />
+          {placed.map(branch => (
+            <rect
+              key={branch.key}
+              x="41.75"
+              y={branch.y1}
+              width="0.5"
+              height={branch.h}
+              fill={branch.color}
+            />
+          ))}
+          {far.map(end => (
+            <rect key={end.key} x="82.75" y={end.y1} width="0.5" height={end.h} fill={end.color} />
+          ))}
+        </svg>
+        <span style={{left: 24, top: 4 + yours / 2 - 24}} {...stylex.props(s.mark)}>
+          <span {...stylex.props(s.sum)}>{dollars(flow.gross)}</span>
+          Customers paid
+        </span>
+        <span style={{left: 'calc(42% + 20px)', top: 4 + far[0].h / 2 - 24}} {...stylex.props(s.mark)}>
+          <span {...stylex.props(s.sum)}>{dollars(flow.yours)}</span>
+          Yours
+        </span>
+        {far.map(end => (
+          <span
+            key={end.key}
+            style={{left: 'calc(83% + 16px)', top: end.y1 + Math.max(0, end.h / 2 - 23)}}
+            {...stylex.props(s.mark)}>
+            <span {...stylex.props(s.sum)}>{dollars(end.cents)}</span>
+            {end.label}
+          </span>
+        ))}
+        {placed.map(branch => {
+          const place = {left: 'calc(42% + 8px)', top: branch.y1 + branch.h / 2};
+          const words = (
+            <>
+              {branch.label}
+              <span {...stylex.props(s.branchSum)}>{dollars(branch.cents)}</span>
+            </>
+          );
+          const state = branch.state;
+          return state ? (
+            <button
+              key={branch.key}
+              type="button"
+              aria-pressed={filter === state}
+              onClick={() => onFilter(state)}
+              style={place}
+              {...stylex.props(s.branch, s.branchTap, filter === state && s.branchOn)}>
+              {words}
+            </button>
           ) : (
-            <VStack gap={2}>
-              <Text type="supporting" weight="bold">
-                Rules hit ({rules.reduce((sum, r) => sum + r.hits, 0)} total)
-              </Text>
-              {rules.map(rule => (
-                <HStack key={rule.rule} gap={3} vAlign="center">
-                  <StackItem size="fill">
-                    <VStack gap={1}>
-                      <Text type="supporting">{rule.rule}</Text>
-                      <div style={styles.ruleMeterTrack}>
-                        <div
-                          style={{
-                            ...styles.ruleMeterFill,
-                            width: `${(rule.hits / maxHits) * 100}%`,
-                          }}
-                        />
-                      </div>
-                    </VStack>
-                  </StackItem>
-                  <span style={styles.tabular}>
-                    <Text type="body" weight="bold">
-                      {rule.hits}
-                    </Text>
-                  </span>
-                </HStack>
-              ))}
-            </VStack>
-          )}
-        </StackItem>
-      </HStack>
-    </Card>
+            <span key={branch.key} style={place} {...stylex.props(s.branch)}>
+              {words}
+            </span>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.bars)}>
+        {list.map(item => (
+          <div key={item.key} {...stylex.props(s.barRow)}>
+            {item.label}
+            <span {...stylex.props(s.barSum)}>{dollars(item.cents)}</span>
+            <span {...stylex.props(s.barTrack)}>
+              <span
+                style={{width: share(item.cents), backgroundColor: item.color}}
+                {...stylex.props(s.barFill)}
+              />
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
 // ============= PAGE =============
 
-type StatusFilter = 'all' | PaymentStatus;
+export default function PaymentsPlatformOverview() {
+  const [live, setLive] = useState<Ledger>(LIVE);
+  const [test, setTest] = useState<Ledger>(TEST);
+  const [isTest, setIsTest] = useState(false);
+  const [range, setRange] = useState<Range>('14');
+  const [at, setAt] = useState<number | null>(null);
+  const [filter, setFilter] = useState<State | 'all'>('all');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [isRefunding, setIsRefunding] = useState(false);
+  const [caseId, setCaseId] = useState<string | null>(null);
+  const [proofs, setProofs] = useState<string[]>([]);
+  const [isTaking, setIsTaking] = useState(false);
+  const [draft, setDraft] = useState({who: '', what: '', amount: ''});
+  const [isTried, setIsTried] = useState(false);
 
-const FILTER_ORDER: StatusFilter[] = [
-  'all',
-  'succeeded',
-  'refunded',
-  'disputed',
-];
+  const ledger = isTest ? test : live;
+  const setLedger = isTest ? setTest : setLive;
+  const span = Number(range);
+  const now = ledger.days.slice(-span);
+  const before = ledger.days.slice(-span * 2, -span);
+  const gross = total(now);
+  const change = Math.round((gross / total(before) - 1) * 100);
 
-const FILTER_LABEL: Record<StatusFilter, string> = {
-  all: 'All',
-  succeeded: 'Succeeded',
-  refunded: 'Refunded',
-  disputed: 'Disputed',
-};
-
-export default function PaymentsPlatformOverviewTemplate() {
-  const [testMode, setTestMode] = useState(false);
-  const [range, setRange] = useState('14d');
-  const [compare, setCompare] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-
-  // Responsive contract: <=1080px collapses the 2-column grids; <=720px
-  // drops the Risk and Created table columns.
-  const isNarrow = useMediaQuery('(max-width: 1080px)');
-  const isCompact = useMediaQuery('(max-width: 720px)');
-
-  // ----- Gross volume: slice current + previous windows from one array -----
-  const daily = testMode ? TEST_DAILY_VOLUME : LIVE_DAILY_VOLUME;
-  const windowSize = range === '7d' ? 7 : 14;
-  const current = daily.slice(daily.length - windowSize);
-  const previous = daily.slice(
-    daily.length - 2 * windowSize,
-    daily.length - windowSize,
+  const held = total(
+    ledger.disputes.map(item => ledger.payments.find(payment => payment.id === item.payment)?.cents ?? 0),
   );
-  const currentTotal = current.reduce((sum, d) => sum + d.amount, 0);
-  const previousTotal = previous.reduce((sum, d) => sum + d.amount, 0);
-  const deltaPct = ((currentTotal - previousTotal) / previousTotal) * 100;
-  const deltaLabel = `${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%`;
+  const fees = Math.round(gross * 0.029);
+  const refunds = Math.round(gross * 0.034) + ledger.extra;
+  const yours = gross - fees - refunds - held;
+  const bank = Math.round(yours * SETTLED[range][0]);
+  const way = Math.round(yours * SETTLED[range][1]);
+  const flow: Flow = {gross, fees, refunds, disputes: held, yours, bank, way, soon: yours - bank - way};
 
-  // ----- Payments: filter + counts derive from one fixture list -----
-  const payments = testMode ? TEST_PAYMENTS : LIVE_PAYMENTS;
-  const countsByStatus: Record<StatusFilter, number> = {
-    all: payments.length,
-    succeeded: payments.filter(p => p.status === 'succeeded').length,
-    refunded: payments.filter(p => p.status === 'refunded').length,
-    disputed: payments.filter(p => p.status === 'disputed').length,
+  const rows = ledger.payments.filter(payment => filter === 'all' || payment.state === filter);
+  const open = ledger.payments.find(payment => payment.id === openId);
+  const dispute = ledger.disputes.find(item => item.id === caseId);
+  const disputed = ledger.payments.find(payment => payment.id === dispute?.payment);
+  const waiting = ledger.disputes.filter(item => !item.isSent);
+  const pointed = at === null ? null : dayAt(span - 1 - at);
+
+  const cents = Math.round(Number(draft.amount.replace(/[$,\s]/g, '')) * 100);
+  const isAmountGood = Number.isFinite(cents) && cents >= 50 && cents <= 99_999_999;
+
+  const take = (event: FormEvent) => {
+    event.preventDefault();
+    setIsTried(true);
+    if (!draft.who.trim() || !isAmountGood) return;
+    setLedger(was => ({
+      ...was,
+      days: was.days.map((value, i) => (i === was.days.length - 1 ? value + cents : value)),
+      payments: [
+        {
+          id: `n${was.payments.length}`,
+          who: draft.who.trim(),
+          what: draft.what.trim() || 'Payment',
+          cents,
+          card: '4242',
+          tone: CARDS.blue,
+          when: 'Just now',
+          state: 'paid',
+        },
+        ...was.payments,
+      ],
+    }));
+    setIsTaking(false);
+    setIsTried(false);
+    setDraft({who: '', what: '', amount: ''});
+    setFilter('all');
   };
-  const visiblePayments =
-    statusFilter === 'all'
-      ? payments
-      : payments.filter(p => p.status === statusFilter);
-  const columns = paymentColumns(!isCompact);
-
-  const splitGrid = isNarrow ? styles.splitGridNarrow : styles.splitGrid;
+  const refund = (payment: Payment) => {
+    setLedger(was => ({
+      ...was,
+      extra: was.extra + payment.cents,
+      payments: was.payments.map(item => (item.id === payment.id ? {...item, state: 'refunded'} : item)),
+    }));
+    setIsRefunding(false);
+  };
+  const sendProof = () => {
+    setLedger(was => ({
+      ...was,
+      disputes: was.disputes.map(item => (item.id === caseId ? {...item, isSent: true} : item)),
+    }));
+    setCaseId(null);
+  };
 
   return (
-    <Layout
-      height="auto"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <HStack gap={2} vAlign="center">
-              <div style={styles.brandTile} aria-hidden>
-                <Icon icon={LayersIcon} size="sm" color="inherit" />
-              </div>
-              <span style={styles.wordmark}>
-                <Heading level={1}>Ledgerline</Heading>
-              </span>
-              {testMode ? <Badge label="TEST" variant="warning" /> : null}
-            </HStack>
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            <span style={styles.switchKnobScope}>
-              <Switch
-                label="Test mode"
-                value={testMode}
-                onChange={checked => setTestMode(checked)}
-              />
-            </span>
-            <Button
-              label="Create payment"
-              variant="primary"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={6}>
-          <VStack gap={5}>
-            {testMode ? (
-              <Banner
-                status="warning"
-                title="Test mode"
-                description="You're viewing simulated Ledgerline data. Payments, balances, and payouts on this page never move real money."
-              />
-            ) : null}
+    <div style={brandVars} {...stylex.props(s.page)}>
+      {isTest && (
+        <div role="status" {...stylex.props(s.test)}>
+          Test mode. No real money moves.
+        </div>
+      )}
+      <header {...stylex.props(s.bar)}>
+        <div {...stylex.props(s.brand)}>
+          <Logo />
+          <span {...stylex.props(s.brandWord)}>Ledgerline</span>
+        </div>
+        <Switch
+          label="Test mode"
+          labelPosition="start"
+          value={isTest}
+          onChange={value => {
+            setIsTest(value);
+            setFilter('all');
+            setAt(null);
+          }}
+        />
+        <Button
+          label="Take a payment"
+          size="lg"
+          variant="primary"
+          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
+          onClick={() => setIsTaking(true)}
+        />
+      </header>
 
-            {/* Overview heading */}
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <Heading level={2}>Payments overview</Heading>
-                  <Text type="supporting" color="secondary">
-                    Wednesday, Jul 2, 2026 ·{' '}
-                    {testMode ? 'Test environment' : 'Live environment'}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <SegmentedControl
-                value={range}
-                onChange={setRange}
-                label="Chart range"
-                size={isCompact ? 'lg' : 'md'}>
-                <SegmentedControlItem value="7d" label="7d" />
-                <SegmentedControlItem value="14d" label="14d" />
-              </SegmentedControl>
-              <span style={styles.switchKnobScope}>
-                <Switch
-                  label="Compare"
-                  value={compare}
-                  onChange={checked => setCompare(checked)}
-                />
-              </span>
-            </HStack>
-
-            {/* Row 1: gross-volume chart + balance/payout rail */}
-            <div style={splitGrid}>
-              <Card>
-                <VStack gap={3}>
-                  <HStack gap={3} vAlign="start" wrap="wrap">
-                    <StackItem size="fill">
-                      <Stat
-                        label={`Gross volume · ${current[0].date} – ${
-                          current[current.length - 1].date
-                        }`}
-                        value={usdWhole(currentTotal)}
-                        delta={{
-                          value: deltaLabel,
-                          direction:
-                            deltaPct > 0 ? 'up' : deltaPct < 0 ? 'down' : 'flat',
-                        }}
-                        description={`vs ${usdWhole(previousTotal)} previous ${windowSize} days`}
-                      />
-                    </StackItem>
-                    <VStack gap={1}>
-                      <Text type="supporting" color="secondary">
-                        Today so far
-                      </Text>
-                      <Text type="body" weight="bold" hasTabularNumbers>
-                        {usdWhole(current[current.length - 1].amount)}
-                      </Text>
-                    </VStack>
-                  </HStack>
-                  <div style={styles.chartWrap}>
-                    <GrossVolumeChart
-                      current={current}
-                      previous={previous}
-                      compare={compare}
-                    />
-                  </div>
-                  <HStack gap={4} vAlign="center" wrap="wrap">
-                    <HStack gap={2} vAlign="center">
-                      <span style={styles.legendSwatch} aria-hidden />
-                      <Text type="supporting" color="secondary">
-                        {current[0].date} – {current[current.length - 1].date}
-                      </Text>
-                    </HStack>
-                    {compare ? (
-                      <HStack gap={2} vAlign="center">
-                        <span style={styles.legendDash} aria-hidden />
-                        <Text type="supporting" color="secondary">
-                          {previous[0].date} –{' '}
-                          {previous[previous.length - 1].date} (previous
-                          period)
-                        </Text>
-                      </HStack>
-                    ) : null}
-                  </HStack>
-                </VStack>
-              </Card>
-              <BalancePayoutCard testMode={testMode} />
+      <main {...stylex.props(s.body)}>
+        <div {...stylex.props(s.top)}>
+          <div>
+            <h1 {...stylex.props(s.amount)}>{dollars(at === null ? gross : now[at])}</h1>
+            <div {...stylex.props(s.about)}>
+              {pointed && at !== null ? (
+                <>
+                  {pointed.name}, {pointed.short}
+                  {at === span - 1 ? ', so far' : ''}
+                </>
+              ) : (
+                <>
+                  in {range} days, {change >= 0 ? 'up' : 'down'} {Math.abs(change)}% from{' '}
+                  <span {...stylex.props(s.dash)} />
+                  the {range} before
+                </>
+              )}
             </div>
+          </div>
+          <SegmentedControl
+            label="Period"
+            value={range}
+            onChange={value => {
+              setRange(value as Range);
+              setAt(null);
+            }}>
+            {RANGES.map(item => (
+              <SegmentedControlItem key={item} value={item} label={`${item} days`} />
+            ))}
+          </SegmentedControl>
+        </div>
+        <Chart now={now} before={before} at={at} onAt={setAt} />
 
-            {/* Row 2: fraud radar strip */}
-            <FraudRadarStrip testMode={testMode} />
+        <section {...stylex.props(s.section)}>
+          <h2 {...stylex.props(s.title)}>Where it went</h2>
+          <River
+            flow={flow}
+            filter={filter}
+            onFilter={state => setFilter(was => (was === state ? 'all' : state))}
+          />
+        </section>
 
-            {/* Row 3: recent payments + disputes rail */}
-            <div style={splitGrid}>
-              <Card>
-                <VStack gap={4}>
-                  <HStack gap={3} vAlign="center" wrap="wrap">
-                    <StackItem size="fill">
-                      <Heading level={3}>Recent payments</Heading>
-                    </StackItem>
-                    <SegmentedControl
-                      value={statusFilter}
-                      onChange={value =>
-                        setStatusFilter(value as StatusFilter)
-                      }
-                      label="Filter payments by status"
-                      size="md">
-                      {FILTER_ORDER.map(filter => (
-                        <SegmentedControlItem
-                          key={filter}
-                          value={filter}
-                          label={
-                            isCompact
-                              ? FILTER_LABEL[filter]
-                              : `${FILTER_LABEL[filter]} (${countsByStatus[filter]})`
-                          }
-                        />
-                      ))}
-                    </SegmentedControl>
-                  </HStack>
-                  <div style={styles.tableWrap}>
-                    {visiblePayments.length === 0 ? (
-                      <EmptyState
-                        isCompact
-                        icon={<Icon icon={CreditCardIcon} size="lg" />}
-                        title="No payments match this filter"
-                        description="Test mode only simulates succeeded and refunded payments."
-                      />
+        <div {...stylex.props(s.lower)}>
+          <section>
+            <div {...stylex.props(s.head)}>
+              <h2 {...stylex.props(s.title)}>Latest payments</h2>
+              <SegmentedControl
+                label="Show"
+                value={filter}
+                onChange={value => setFilter(value as State | 'all')}>
+                <SegmentedControlItem value="all" label="All" />
+                <SegmentedControlItem value="refunded" label="Refunded" />
+                <SegmentedControlItem value="disputed" label="Disputed" />
+              </SegmentedControl>
+            </div>
+            {rows.length === 0 ? (
+              <p {...stylex.props(s.empty)}>No {filter} payments here.</p>
+            ) : (
+              <ul {...stylex.props(s.rows)}>
+                {rows.map(payment => (
+                  <li key={payment.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenId(payment.id);
+                        setIsRefunding(false);
+                      }}
+                      {...stylex.props(s.row)}>
+                      <span style={{minWidth: 0}}>
+                        <div {...stylex.props(s.who)}>{payment.who}</div>
+                        <div {...stylex.props(s.soft)}>{payment.what}</div>
+                      </span>
+                      <span {...stylex.props(s.wide)}>
+                        <CardGlyph tone={payment.tone} />
+                        {payment.card}
+                      </span>
+                      <span {...stylex.props(s.wide)}>{payment.when}</span>
+                      <span {...stylex.props(s.money)}>
+                        <div {...stylex.props(s.cents, payment.state === 'refunded' && s.gone)}>
+                          {exact(payment.cents)}
+                        </div>
+                        {payment.state !== 'paid' && (
+                          <div {...stylex.props(payment.state === 'refunded' ? s.refunded : s.disputed)}>
+                            {STATE[payment.state]}
+                          </div>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section {...stylex.props(s.needs)}>
+            <h2 {...stylex.props(s.title, s.needsTitle)}>
+              {waiting.length === 0
+                ? 'Nothing needs you'
+                : waiting.length === 1
+                  ? '1 dispute to answer'
+                  : `${waiting.length} disputes to answer`}
+            </h2>
+            {ledger.disputes.length === 0 && (
+              <p {...stylex.props(s.empty)}>
+                When a customer questions a charge, it shows up here with a date to answer by.
+              </p>
+            )}
+            {ledger.disputes.map(item => {
+              const payment = ledger.payments.find(entry => entry.id === item.payment);
+              if (!payment) return null;
+              return (
+                <div key={item.id} {...stylex.props(s.case)}>
+                  <div {...stylex.props(s.caseTop)}>
+                    <span {...stylex.props(s.who)}>{payment.who}</span>
+                    <span {...stylex.props(s.cents)}>{exact(payment.cents)}</span>
+                  </div>
+                  <div {...stylex.props(s.caseLine)}>{item.claim}</div>
+                  <div {...stylex.props(s.caseFoot)}>
+                    {item.isSent ? (
+                      <span>Answer sent. The bank decides by {dayAt(-24).short}.</span>
                     ) : (
-                      <Table<PaymentRow>
-                        data={visiblePayments}
-                        columns={columns}
-                        idKey="id"
-                        density="compact"
-                        dividers="rows"
-                        hasHover
-                      />
+                      <>
+                        <span {...stylex.props(item.days < 5 && s.soon)}>{item.days} days left</span>
+                        <Button
+                          label="Answer"
+                          aria-label={`Answer ${payment.who}`}
+                          variant={item.days < 5 ? 'primary' : 'secondary'}
+                          onClick={() => {
+                            setCaseId(item.id);
+                            setProofs([]);
+                          }}
+                        />
+                      </>
                     )}
                   </div>
-                  <Text type="supporting" color="secondary">
-                    {countsByStatus.succeeded} succeeded ·{' '}
-                    {countsByStatus.refunded} refunded ·{' '}
-                    {countsByStatus.disputed} disputed — counts match the
-                    filter above
-                    {testMode ? ' (simulated test payments)' : ''}.
-                  </Text>
-                </VStack>
-              </Card>
-              <DisputesPanel testMode={testMode} />
+                </div>
+              );
+            })}
+          </section>
+        </div>
+      </main>
+
+      <Drawer
+        label="Payment"
+        isOpen={Boolean(open)}
+        onOpenChange={isOpen => {
+          if (!isOpen) setOpenId(null);
+        }}
+        width={420}
+        style={layerVars}>
+        {open && (
+          <>
+            <DrawerHeader title={open.who} onOpenChange={() => setOpenId(null)} />
+            <div {...stylex.props(s.detail)}>
+              <div {...stylex.props(s.detailSum, open.state === 'refunded' && s.gone)}>
+                {exact(open.cents)}
+              </div>
+              <div {...stylex.props(s.about)}>
+                {open.what}
+                {open.state !== 'paid' && (
+                  <>
+                    ,{' '}
+                    <span {...stylex.props(open.state === 'refunded' ? s.refunded : s.disputed)}>
+                      {STATE[open.state].toLowerCase()}
+                    </span>
+                  </>
+                )}
+              </div>
+              <dl {...stylex.props(s.facts)}>
+                <dt {...stylex.props(s.factName)}>When</dt>
+                <dd {...stylex.props(s.fact)}>{open.when}</dd>
+                <dt {...stylex.props(s.factName)}>Card</dt>
+                <dd {...stylex.props(s.fact)}>Ending {open.card}</dd>
+                <dt {...stylex.props(s.factName)}>Fee</dt>
+                <dd {...stylex.props(s.fact)}>{exact(Math.round(open.cents * 0.029))}</dd>
+                <dt {...stylex.props(s.factName)}>Yours</dt>
+                <dd {...stylex.props(s.fact)}>
+                  {open.state === 'refunded'
+                    ? `\u2212${exact(Math.round(open.cents * 0.029))}`
+                    : exact(open.cents - Math.round(open.cents * 0.029))}
+                </dd>
+              </dl>
+              {open.state === 'paid' &&
+                (isRefunding ? (
+                  <>
+                    <p {...stylex.props(s.about)}>
+                      Send {exact(open.cents)} back to {open.who}? It can’t be undone, and the fee isn’t
+                      returned.
+                    </p>
+                    <div {...stylex.props(s.acts)} style={{justifyContent: 'flex-start'}}>
+                      <Button
+                        label="Refund it"
+                        size="lg"
+                        variant="destructive"
+                        onClick={() => refund(open)}
+                      />
+                      <Button
+                        label="Keep it"
+                        size="lg"
+                        variant="secondary"
+                        onClick={() => setIsRefunding(false)}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <Button label="Refund" size="lg" variant="secondary" onClick={() => setIsRefunding(true)} />
+                ))}
             </div>
-          </VStack>
-        </LayoutContent>
-      }
-    />
+          </>
+        )}
+      </Drawer>
+
+      <Dialog isOpen={isTaking} onOpenChange={setIsTaking} width={440} purpose="form" style={layerVars}>
+        <DialogHeader title="Take a payment" onOpenChange={setIsTaking} />
+        <form noValidate onSubmit={take} {...stylex.props(s.form)}>
+          <TextInput
+            label="Amount in dollars"
+            size="lg"
+            width="100%"
+            hasAutoFocus
+            placeholder="250.00"
+            value={draft.amount}
+            onChange={amount => setDraft({...draft, amount})}
+            status={
+              isTried && !isAmountGood
+                ? {type: 'error', message: 'Enter an amount of 50 cents or more'}
+                : undefined
+            }
+          />
+          <TextInput
+            label="Customer"
+            size="lg"
+            width="100%"
+            value={draft.who}
+            onChange={who => setDraft({...draft, who})}
+            status={isTried && !draft.who.trim() ? {type: 'error', message: 'Who is paying?'} : undefined}
+          />
+          <TextInput
+            label="What it’s for"
+            isOptional
+            size="lg"
+            width="100%"
+            value={draft.what}
+            onChange={what => setDraft({...draft, what})}
+          />
+          <div {...stylex.props(s.acts)}>
+            <Button label="Cancel" size="lg" variant="ghost" onClick={() => setIsTaking(false)} />
+            <Button
+              type="submit"
+              label={isAmountGood ? `Charge ${exact(cents)}` : 'Charge'}
+              size="lg"
+              variant="primary"
+            />
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        isOpen={Boolean(dispute)}
+        onOpenChange={isOpen => {
+          if (!isOpen) setCaseId(null);
+        }}
+        width={460}
+        purpose="form"
+        style={layerVars}>
+        <DialogHeader
+          title={`${disputed?.who ?? ''}, ${exact(disputed?.cents ?? 0)}`}
+          subtitle={dispute?.claim}
+          onOpenChange={() => setCaseId(null)}
+        />
+        <div {...stylex.props(s.form)}>
+          <div style={{fontSize: 16, lineHeight: '24px'}}>What can you show the bank?</div>
+          {PROOFS.map(proof => (
+            <CheckboxInput
+              key={proof}
+              label={proof}
+              value={proofs.includes(proof)}
+              onChange={isOn =>
+                setProofs(was => (isOn ? [...was, proof] : was.filter(item => item !== proof)))
+              }
+            />
+          ))}
+          <div {...stylex.props(s.acts)}>
+            <Button label="Later" size="lg" variant="ghost" onClick={() => setCaseId(null)} />
+            <Button
+              label={proofs.length > 1 ? `Send ${proofs.length} files` : 'Send'}
+              size="lg"
+              variant="primary"
+              isDisabled={proofs.length === 0}
+              onClick={sendProof}
+            />
+          </div>
+        </div>
+      </Dialog>
+    </div>
   );
 }
