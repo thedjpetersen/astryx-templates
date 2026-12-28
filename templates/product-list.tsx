@@ -3,19 +3,20 @@
 'use client';
 
 /**
- * Ridgeline Supply, an outdoor gear catalog.
+ * Ridgeline Supply, a catalog of things made to be kept.
  *
  * Frame: Layout height="fill". A 60px header holds the mark, product search
  * and the cart. Below it: 264px filter rail | product area that scrolls on
  * its own, with a compare tray docked at its foot once something is picked.
  *
- * Every product is drawn, not photographed: twelve SVG silhouettes that take
- * the selected color, so a swatch repaints the item. The price filter shows
- * where the prices are. Its histogram counts what the other filters leave.
+ * Every product is a crop of a studio photograph with its cloth, glaze or
+ * leather traced, so a swatch dyes the item and leaves the light on it alone.
+ * The price filter shows where the prices are. Its histogram counts what the
+ * other filters leave.
  *
  * Interaction contract:
  *   filters    combine across groups; each count ignores its own group
- *   swatch     repaints the tile, the detail drawer and the cart line
+ *   swatch     dyes the tile, the detail drawer and the cart line
  *   compare    up to three products; the dialog marks the best of each row
  *   cart       adds, changes quantity, and keeps a subtotal
  *
@@ -25,7 +26,8 @@
  *   <640px    two tiles across; compare moves into the detail drawer, and
  *             list rows drop the weight, rating and cart columns
  *
- * Fixture policy: seventeen fixed products, no network images.
+ * Fixture policy: seventeen fixed products. Photographs ship with the site
+ * under public/images.
  */
 
 import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
@@ -72,20 +74,130 @@ import {
   XIcon,
 } from 'lucide-react';
 
+// ============= PHOTOGRAPHS =============
+
+/** Outlines of the parts a finish may recolor, traced on the source photograph, with their mean lightness (0 to 255). */
+const OUTLINES = {
+  pack: {luma: 78, d: 'M336 145 321 173 290 298 268 428 275 430 277 437 271 441 267 460 272 464 290 470 316 499 325 499 335 507 334 519 338 528 337 537 339 539 349 539 354 561 352 571 349 568 347 554 343 555 345 589 386 620 426 624 442 608 450 605 461 605 467 595 523 594 534 591 548 592 585 588 623 581 657 570 669 569 684 562 690 556 702 553 701 549 693 548 690 545 688 509 684 508 681 512 679 510 681 503 696 500 695 495 688 488 692 481 688 463 694 458 704 461 709 469 709 484 701 498 706 504 705 518 709 536 708 553 717 559 722 553 723 497 715 493 716 483 724 478 724 469 719 463 724 459 725 401 702 373 697 353 694 352 695 374 701 387 701 394 710 420 712 437 707 441 702 441 692 427 689 427 691 448 679 456 676 453 677 442 672 435 671 398 666 381 668 379 672 384 680 424 684 421 684 406 676 374 673 372 666 378 662 369 661 343 663 341 669 344 668 354 669 358 672 359 673 348 671 344 674 341 692 341 694 339 692 333 674 334 671 331 669 325 671 311 665 301 668 295 673 295 675 300 678 301 686 293 680 259 689 225 609 138 499 138 492 143 488 143 481 138 432 138 430 141 435 145 434 147 414 139zM536 525 545 533 565 529 570 531 570 570 568 576 561 583 557 583 541 570 542 562 536 560 533 556 535 551 534 527zM566 481 569 484 569 490 573 498 570 517 567 520 551 522 542 520 539 516 538 506 541 497 538 485 547 482 556 485 561 480zM484 467 491 469 497 483 506 488 507 511 505 516 496 523 490 520 483 501 481 470zM329 455 343 455 346 458 343 495 339 499 321 491 324 478 324 462zM524 354 533 358 547 357 554 354 559 357 561 383 575 445 575 453 571 461 565 464 559 472 551 471 535 476 530 471 530 452 533 451 546 457 548 450 541 432 535 401 532 397 528 399 525 396 523 380 530 377 530 372 527 371 524 376 522 374 521 358zM546 305 551 309 552 314 546 315 544 318 546 320 554 319 556 322 557 345 554 348 533 350 523 340 527 330 521 319 522 313 527 307zM501 281 503 283 502 313 498 325 499 342 494 391 494 446 500 454 501 460 498 464 486 461 483 457 488 452 487 390 492 382 492 377 489 374 489 350 493 334 496 284zM473 180 484 195 490 188 496 187 509 197 511 207 517 213 526 215 534 221 531 232 527 232 522 228 516 228 514 232 525 236 523 245 532 255 544 293 541 298 528 299 521 303 515 300 508 270 499 253 498 237 491 232 484 233 478 228 478 224 485 218 486 209 471 183zM593 170 607 183 619 181 634 198 641 212 653 218 658 226 654 239 674 284 672 288 666 288 659 293 654 291 651 280 635 248 631 233 623 230 614 221 619 209 592 175z'},
+  jacket: {luma: 79, d: 'M343 122 340 124 340 129 333 142 326 142 316 134 312 134 301 140 292 140 287 132 287 120 289 114 282 114 278 116 252 147 194 181 173 199 163 214 155 214 152 211 152 205 150 204 148 206 148 229 140 235 140 257 138 259 140 264 140 277 137 281 135 301 118 364 110 420 114 538 121 580 135 632 137 646 136 657 138 661 136 678 144 685 150 700 156 685 171 681 187 680 213 683 259 683 300 679 307 677 320 669 332 654 342 655 349 663 356 667 371 668 420 655 433 648 440 636 463 637 493 632 496 629 493 578 481 472 476 449 471 400 456 321 447 252 439 218 432 206 421 195 375 162 366 153z'},
+  denim: {luma: 32, d: 'M826 660 823 648 814 633 788 632 785 629 785 612 788 609 813 608 815 603 813 601 785 602 782 599 772 576 758 566 754 566 749 570 724 572 613 570 593 574 581 585 584 614 578 619 578 629 574 634 574 640 580 644 580 653 583 658 583 671 589 676 607 676 619 679 691 678 722 680 732 678 813 678 825 671z'},
+  strap: {luma: 36, d: 'M275 574 265 597 265 601 300 630 399 664 480 683 486 682 488 637 487 622 379 600 301 572 277 572zM451 79 424 101 414 121 414 125 504 139 562 161 610 195 612 195 616 191 644 151 648 147 652 147 661 152 676 184 684 293 686 376 690 379 696 379 704 382 724 396 724 444 712 457 699 468 663 466 660 469 645 500 613 558 613 561 639 589 644 591 698 600 746 598 769 609 774 609 799 596 846 539 894 462 927 374 929 365 934 312 911 276 877 246 875 242 868 200 865 191 839 163 762 150 758 146 746 114 740 108 713 89 621 66 543 53 490 58z'},
+  accents: {luma: 50, d: 'M959 347 945 403 945 408 1030 409 1032 411 1028 473 1030 475 1035 475 1038 478 1035 536 1033 538 1030 535 1022 479 1019 475 967 477 965 479 962 535 962 544 964 546 1031 544 1141 545 1176 544 1178 542 1168 479 1165 475 1114 475 1111 480 1106 536 1104 538 1102 536 1091 482 1091 476 1093 474 1098 474 1100 471 1081 349 1078 345zM134 218 131 224 126 283 128 285 194 283 195 276 182 218zM1096 214 1093 217 1083 273 1084 281 1092 281 1094 283 1086 343 1088 345 1149 345 1151 343 1148 290 1150 276 1144 216 1142 214zM186 145 151 145 140 146 138 148 131 209 133 213 182 212 199 210 199 204z'},
+  grille: {luma: 168, d: 'M298 218 297 483 303 490 315 492 750 512 758 506 761 230 755 222 729 220 305 212zM697 429 713 429 724 434 734 444 739 455 739 471 734 482 724 492 713 497 697 497 686 492 676 482 671 471 671 455 676 444 686 434z'},
+  glaze: {luma: 120, d: 'M613 397 611 399 611 418 603 426 575 446 559 473 554 498 560 557 572 590 594 619 624 628 665 631 717 629 750 621 767 598 783 557 786 503 772 455 751 431 730 421 726 417 725 399 723 397z'},
+  boucle: {luma: 179, d: 'M371 450 333 451 291 463 280 472 274 481 271 496 274 545 290 590 300 609 298 615 302 623 309 629 316 627 333 635 364 632 377 627 401 612 400 495 391 465zM251 368 238 397 238 447 240 450 244 451 249 447 295 443 343 431 385 431 407 442 425 463 423 468 425 476 431 482 435 495 434 522 437 668 451 671 478 673 539 668 570 662 579 662 587 664 594 658 633 652 650 643 657 642 670 636 680 625 688 612 695 606 697 602 698 557 696 554 696 548 682 520 667 507 636 494 589 488 538 489 535 486 534 473 536 468 532 464 529 439 524 430 523 420 519 415 512 397 504 383 469 349 457 344 450 343 438 337 430 337 422 332 359 328 305 334 273 347 264 357z'},
+  mugs: {luma: 143, d: 'M474 377 474 414 478 429 486 444 498 453 504 455 544 457 556 455 563 451 576 434 578 428 581 399 581 385 579 379 581 377 595 385 602 397 601 407 598 412 583 421 582 427 584 429 590 429 599 425 608 416 612 405 612 395 609 386 599 375 590 371 584 371 580 376 574 371 542 374 480 371zM757 386 747 375 738 371 732 371 729 374 722 370 700 371 692 374 629 373 624 378 626 424 629 436 641 452 648 456 666 459 701 456 732 430 747 425 756 416 760 405 760 395zM460 388 449 375 440 371 431 371 426 367 396 371 346 370 332 368 327 370 323 375 323 410 326 422 334 437 349 450 407 450 412 448 428 429 443 428 449 425 458 416 462 405zM435 381 445 385 452 397 450 409 445 415 438 419 433 419 431 417 433 383z'},
+  nest: {luma: 110, d: 'M345 364 346 376 357 401 373 416 376 424 380 428 394 429 411 434 458 433 473 424 476 417 480 413 487 411 490 405 500 396 499 389 506 378 514 380 558 380 576 366 582 368 590 385 605 397 631 400 638 395 666 397 685 371 688 362 688 353 682 345 665 340 650 338 609 338 600 340 597 337 599 319 596 314 588 308 562 304 498 304 495 306 483 307 473 315 472 330 474 339 471 342 456 340 401 340 377 343 350 351 347 355 348 359z'},
+  pot: {luma: 92, d: 'M385 533 381 541 381 550 386 558 386 567 382 581 378 587 376 602 374 605 373 653 382 693 393 721 400 732 401 744 398 749 405 752 408 756 409 767 616 767 616 762 630 735 634 723 634 716 639 707 639 697 646 691 653 669 653 657 655 654 655 610 653 600 647 589 641 571 641 558 647 549 646 538 630 528 591 520 565 519 561 523 560 533 546 550 538 550 535 547 535 537 529 531 529 525 535 519 535 516 530 514 521 517 521 532 525 537 525 542 517 553 512 553 509 550 509 547 502 541 505 525 502 512 487 516 488 519 494 523 493 538 489 545 481 545 478 542 479 533 471 518 447 518 415 522 409 527 395 528 392 531z'},
+  throw: {luma: 105, d: 'M239 465 236 473 239 484 236 493 231 499 232 507 226 518 226 526 230 531 224 537 224 541 228 544 232 544 235 548 226 552 225 562 235 575 238 575 243 569 247 571 248 587 252 590 259 592 266 586 265 577 267 567 264 558 266 551 271 546 270 497 273 489 273 476 281 471 288 463 299 463 307 469 314 468 317 471 319 480 324 485 327 492 327 504 330 507 344 500 351 504 343 511 343 513 348 515 352 519 352 522 362 532 380 583 380 594 374 631 376 634 383 634 385 636 383 642 386 645 394 646 396 640 400 636 406 635 411 630 419 630 433 616 439 614 448 606 455 606 458 603 457 598 437 578 437 575 439 573 463 573 465 571 466 564 463 556 461 533 451 510 435 497 413 488 396 489 374 480 364 482 354 476 344 476 335 473 320 459 314 456 309 449 301 449 298 445 291 447 278 446 267 448z'},
+  bottle: {luma: 139, d: 'M388 23 376 30 376 53 374 63 363 91 352 108 348 118 344 147 339 164 339 181 345 203 355 224 357 236 361 242 434 243 453 184 453 148 441 105 425 79 416 57 416 35 420 29 420 25 412 23z'},
+} as const;
+
+type PartId = keyof typeof OUTLINES;
+
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  size: [number, number];
+  x: number;
+  y: number;
+  zoom: number;
+  part?: PartId;
+}
+
+const lightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255);
+};
+const gray = (value: number) => `rgb(${Math.round(value)}, ${Math.round(value)}, ${Math.round(value)})`;
+
+/** Dyes one traced part. The first pass scales it lighter or darker, so shadows stay black; the second sets the hue and keeps every fold and highlight. */
+function Dye({part, hex}: {part: PartId; hex: string}) {
+  const {d, luma} = OUTLINES[part];
+  const target = lightness(hex);
+  const isDarker = target < luma;
+  const shift = isDarker ? gray(255 * Math.max(0.42, target / luma)) : gray(255 * Math.min(0.58, 1 - luma / target));
+  return (
+    <g fillRule="evenodd">
+      <path d={d} fill={shift} style={{mixBlendMode: isDarker ? 'multiply' : 'color-dodge'}} />
+      <path d={d} fill={hex} fillOpacity={0.88} style={{mixBlendMode: 'color'}} />
+    </g>
+  );
+}
+
+/**
+ * Fills its nearest positioned ancestor with one shot and keeps the point of
+ * interest centered at any shape. `dye` recolors the traced part, and children
+ * are drawn over the photograph in its own pixels.
+ */
+function Photo({shot, dye = null, alt = '', children}: {shot: Shot; dye?: string | null; alt?: string; children?: ReactNode}) {
+  const [w, h] = shot.size;
+  const wide = `(max(100cqw, 100cqh * ${w / h}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw * ${h / w}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <span {...stylex.props(ph.plate)} style={plate}>
+        <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.image)} />
+        {((dye && shot.part) || children) && (
+          <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true" {...stylex.props(ph.over)}>
+            {dye && shot.part && <Dye part={shot.part} hex={dye} />}
+            {children}
+          </svg>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  /** Set --zoom on a hovered ancestor to lean in. */
+  plate: {position: 'absolute', display: 'block', isolation: 'isolate', transform: 'scale(var(--zoom, 1))', transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  image: {display: 'block', width: '100%', height: '100%', maxWidth: 'none', objectFit: 'cover'},
+  over: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+});
+
+const STILL: [number, number] = [1024, 768];
+const WIDE: [number, number] = [1280, 720];
+
+const SHOTS = {
+  pack: {file: 'catalog/ecom-backpack', size: STILL, x: 0.49, y: 0.49, zoom: 1.16, part: 'pack'},
+  jacket: {file: 'catalog/ecom-jacket', size: STILL, x: 0.36, y: 0.36, zoom: 1.32, part: 'jacket'},
+  jean: {file: 'catalog/ecom-jacket', size: STILL, x: 0.69, y: 0.8, zoom: 2.3, part: 'denim'},
+  watch: {file: 'catalog/ecom-fieldwatch', size: STILL, x: 0.55, y: 0.46, zoom: 1.05, part: 'strap'},
+  keyboard: {file: 'catalog/ecom-keyboard', size: WIDE, x: 0.66, y: 0.44, zoom: 1.32, part: 'accents'},
+  speaker: {file: 'catalog/life-hardware-speaker', size: WIDE, x: 0.48, y: 0.5, zoom: 1.12, part: 'grille'},
+  desk: {file: 'smb/smb-cpa-bookkeeping-firm', size: WIDE, x: 0.47, y: 0.42, zoom: 1.5},
+  chair: {file: 'catalog/ecom-chair-nordic', size: STILL, x: 0.455, y: 0.72, zoom: 1.3, part: 'boucle'},
+  lamp: {file: 'catalog/ecom-lamp-ceramic', size: STILL, x: 0.655, y: 0.47, zoom: 1.1, part: 'glaze'},
+  throw: {file: 'smb/smb-interior-design-studio', size: WIDE, x: 0.28, y: 0.75, zoom: 2.2, part: 'throw'},
+  kettle: {file: 'catalog/ecom-pourover', size: STILL, x: 0.2, y: 0.28, zoom: 1.5},
+  cone: {file: 'catalog/ecom-pourover', size: STILL, x: 0.57, y: 0.68, zoom: 1.55},
+  mugs: {file: 'smb/smb-artisan-boutique-shop', size: WIDE, x: 0.425, y: 0.57, zoom: 1.75, part: 'mugs'},
+  bowls: {file: 'catalog/ecom-table-oak', size: STILL, x: 0.505, y: 0.49, zoom: 2.1, part: 'nest'},
+  linens: {file: 'smb/smb-cpa-bookkeeping-firm', size: WIDE, x: 0.25, y: 0.7, zoom: 1.6},
+  planter: {file: 'catalog/smb-plants-monstera', size: STILL, x: 0.5, y: 0.6, zoom: 1.12, part: 'pot'},
+  vase: {file: 'smb/smb-artisan-boutique-shop', size: WIDE, x: 0.33, y: 0.18, zoom: 2.5, part: 'bottle'},
+} satisfies Record<string, Shot>;
+
+type ShotId = keyof typeof SHOTS;
+
 // ============= CATALOG =============
 
-type Category = 'tents' | 'packs' | 'sleep' | 'kitchen' | 'footwear';
+type Category = 'wear' | 'desk' | 'home' | 'kitchen' | 'garden';
 type ColorId = 'moss' | 'rust' | 'slate' | 'sand' | 'ink' | 'marigold';
-type ArtKind =
-  | 'dome' | 'tunnel' | 'tarp' | 'pack' | 'daypack' | 'bag'
-  | 'pad' | 'stove' | 'pot' | 'lantern' | 'boot' | 'runner';
-
 const CATEGORIES: Record<Category, string> = {
-  tents: 'Tents and shelters',
-  packs: 'Backpacks',
-  sleep: 'Sleep systems',
-  kitchen: 'Camp kitchen',
-  footwear: 'Footwear',
+  wear: 'Packs and clothing',
+  desk: 'Desk and sound',
+  home: 'Furniture and light',
+  kitchen: 'Kitchen',
+  garden: 'Vases and planters',
 };
 const CATEGORY_ORDER = Object.keys(CATEGORIES) as Category[];
 
@@ -103,8 +215,10 @@ interface Product {
   id: string;
   name: string;
   category: Category;
-  art: ArtKind;
+  shot: ShotId;
   colors: ColorId[];
+  /** The color it was photographed in, which needs no dye. */
+  own?: ColorId;
   price: number;
   was?: number;
   rating: number;
@@ -122,23 +236,23 @@ interface Product {
 }
 
 const PRODUCTS: Product[] = [
-  {id: 'cirrus-2', name: 'Cirrus 2 tent', category: 'tents', art: 'dome', colors: ['rust', 'moss', 'slate'], price: 389, rating: 4.8, reviews: 412, weight: 1420, spec: 'Sleeps 2', material: '15D ripstop nylon', bestFor: 'Three-season backpacking', warranty: 'Lifetime', about: 'Two doors, two vestibules, and poles that clip on from the outside, so the inner stays dry when you pitch in the rain.', stock: 14, age: 3},
-  {id: 'fell-55', name: 'Fell 55 pack', category: 'packs', art: 'pack', colors: ['slate', 'marigold', 'ink'], price: 265, rating: 4.7, reviews: 288, weight: 1680, spec: '55 litres', material: '210D recycled nylon', bestFor: 'Four to six days', warranty: 'Lifetime', about: 'The frame moves with your hips and carries 18 kg without sagging. The lid comes off and becomes a day bag.', stock: 22, age: 5},
-  {id: 'tern-low', name: 'Tern Low trail shoe', category: 'footwear', art: 'runner', colors: ['marigold', 'slate', 'rust'], price: 145, was: 180, rating: 4.4, reviews: 631, weight: 610, spec: '6 mm drop', material: 'Mesh with TPU overlay', bestFor: 'Long dry trails', warranty: '1 year', about: 'A wide toe box and 5 mm lugs. The mesh dries in about an hour after a stream crossing.', stock: 40, age: 9},
-  {id: 'hearth-900', name: 'Hearth 900 sleeping bag', category: 'sleep', art: 'bag', colors: ['moss', 'rust', 'ink'], price: 329, rating: 4.9, reviews: 174, weight: 940, spec: 'Comfort −6 °C', material: '850 fill down', bestFor: 'Cold shoulder seasons', warranty: 'Lifetime', about: 'Cut wide at the knees for people who sleep on their side. The hood draws closed with one hand.', stock: 9, age: 2},
-  {id: 'pika', name: 'Pika canister stove', category: 'kitchen', art: 'stove', colors: ['rust', 'slate'], price: 58, rating: 4.6, reviews: 902, weight: 74, spec: 'Boils 1 L in 3:40', material: 'Titanium and brass', bestFor: 'Solo and pairs', warranty: '5 years', about: 'Folds to the size of a matchbox. The burner sits low, so wind takes less heat.', stock: 120, age: 14},
-  {id: 'scree-mid', name: 'Scree Mid boot', category: 'footwear', art: 'boot', colors: ['sand', 'ink', 'moss'], price: 235, rating: 4.5, reviews: 347, weight: 1080, spec: 'Waterproof', material: 'Nubuck leather', bestFor: 'Rocky, wet ground', warranty: '2 years', about: 'Leather that softens in about 20 km, on a sole you can replace. Runs half a size large.', stock: 17, age: 7},
-  {id: 'lark-22', name: 'Lark 22 roll-top', category: 'packs', art: 'daypack', colors: ['marigold', 'moss', 'slate', 'ink'], price: 118, rating: 4.6, reviews: 519, weight: 520, spec: '22 litres', material: '420D recycled nylon', bestFor: 'Day hikes and commuting', warranty: 'Lifetime', about: 'Rolls down for a flask and a jacket, or up for a weekend. A sleeve holds a 14 inch laptop.', stock: 63, age: 4},
-  {id: 'drift-pad', name: 'Drift insulated pad', category: 'sleep', art: 'pad', colors: ['slate', 'marigold'], price: 189, was: 219, rating: 4.3, reviews: 256, weight: 480, spec: 'R-value 4.5', material: '30D polyester', bestFor: 'Side sleepers', warranty: '5 years', about: 'Nine centimetres thick and quiet when you turn over. Fills in about twelve breaths with the pump sack.', stock: 31, age: 10},
-  {id: 'longhouse-4', name: 'Longhouse 4 tent', category: 'tents', art: 'tunnel', colors: ['moss', 'sand'], price: 489, rating: 4.7, reviews: 98, weight: 3260, spec: 'Sleeps 4', material: '40D silnylon', bestFor: 'Families and base camps', warranty: 'Lifetime', about: 'Three hoops and room to stand in the porch. It pitches in one go, inner and outer together.', stock: 0, age: 6},
-  {id: 'billy-900', name: 'Billy 900 pot', category: 'kitchen', art: 'pot', colors: ['ink', 'rust'], price: 42, rating: 4.7, reviews: 1240, weight: 132, spec: '900 ml', material: 'Hard-anodized aluminium', bestFor: 'Boiling and simmering', warranty: '5 years', about: 'A 230 g canister and the Pika stove fit inside. The handle locks the lid shut in your pack.', stock: 85, age: 15},
-  {id: 'swift-tarp', name: 'Swift tarp', category: 'tents', art: 'tarp', colors: ['slate', 'marigold', 'moss'], price: 159, rating: 4.4, reviews: 141, weight: 310, spec: 'Covers 2', material: '10D silpoly', bestFor: 'Counting grams', warranty: '5 years', about: 'Pitches with two trekking poles and six pegs. It takes a little practice, and the bag has the knots printed inside.', stock: 26, age: 11},
-  {id: 'ember', name: 'Ember lantern', category: 'kitchen', art: 'lantern', colors: ['marigold', 'ink', 'moss'], price: 64, rating: 4.8, reviews: 733, weight: 210, spec: '40 hours on low', material: 'Aluminium and silicone', bestFor: 'Camp evenings', warranty: '2 years', about: 'Warm light that dims to almost nothing. Charges over USB-C, or a phone from its battery.', stock: 54, age: 1},
-  {id: 'fell-38', name: 'Fell 38 pack', category: 'packs', art: 'pack', colors: ['moss', 'rust'], price: 215, rating: 4.6, reviews: 164, weight: 1390, spec: '38 litres', material: '210D recycled nylon', bestFor: 'Hut to hut', warranty: 'Lifetime', about: 'The same frame as the 55 with a shorter bag. Two back lengths, both adjustable.', stock: 12, age: 8},
-  {id: 'cirrus-1', name: 'Cirrus 1 tent', category: 'tents', art: 'dome', colors: ['marigold', 'slate'], price: 299, was: 349, rating: 4.7, reviews: 226, weight: 1090, spec: 'Sleeps 1', material: '15D ripstop nylon', bestFor: 'Solo trips', warranty: 'Lifetime', about: 'One person, one door, and enough height to sit up and put on a jacket.', stock: 8, age: 12},
-  {id: 'hearth-500', name: 'Hearth 500 sleeping bag', category: 'sleep', art: 'bag', colors: ['slate', 'marigold'], price: 219, rating: 4.5, reviews: 305, weight: 620, spec: 'Comfort 4 °C', material: '850 fill down', bestFor: 'Summer above the treeline', warranty: 'Lifetime', about: 'Packs to the size of a loaf. Opens flat into a quilt when the night is warm.', stock: 0, age: 13},
-  {id: 'scree-hi', name: 'Scree Hi boot', category: 'footwear', art: 'boot', colors: ['rust', 'ink'], price: 285, rating: 4.6, reviews: 119, weight: 1340, spec: 'Takes crampons', material: 'Full-grain leather', bestFor: 'Snow and heavy loads', warranty: '2 years', about: 'Stiff enough for a strap-on crampon and high enough to hold an ankle under 20 kg.', stock: 6, age: 16},
-  {id: 'lark-16', name: 'Lark 16 roll-top', category: 'packs', art: 'daypack', colors: ['rust', 'sand'], price: 98, rating: 4.4, reviews: 208, weight: 410, spec: '16 litres', material: '420D recycled nylon', bestFor: 'Short days', warranty: 'Lifetime', about: 'The small one. Water, lunch, a shell, and nothing you will regret on the climb.', stock: 37, age: 17},
+  {id: 'fell-28', name: 'Fell 28 rucksack', category: 'wear', shot: 'pack', colors: ['moss', 'rust', 'slate', 'ink'], own: 'moss', price: 265, rating: 4.8, reviews: 412, weight: 1680, spec: '28 litres', material: 'Waxed canvas, leather', bestFor: 'Weekends and commuting', warranty: 'Lifetime', about: 'Canvas that sheds rain, with leather where a pack usually wears through. A sleeve holds a 16 inch laptop.', stock: 14, age: 3},
+  {id: 'hearth', name: 'Hearth speaker', category: 'desk', shot: 'speaker', colors: ['sand', 'moss', 'rust', 'ink'], own: 'sand', price: 349, rating: 4.7, reviews: 288, weight: 3400, spec: '20 hours unplugged', material: 'Aluminium, woven wool', bestFor: 'One good room', warranty: '5 years', about: 'One solid case and one brass knob. The front pulls off to wash, and the battery comes out with two screws.', stock: 22, age: 5},
+  {id: 'talus', name: 'Talus selvedge jean', category: 'wear', shot: 'jean', colors: ['ink', 'slate', 'rust'], own: 'ink', price: 145, was: 180, rating: 4.4, reviews: 631, weight: 780, spec: '14 oz', material: 'Selvedge cotton', bestFor: 'Every day for years', warranty: '1 year', about: 'Woven on a narrow loom, so the edge finishes itself. Stiff for a week, then yours.', stock: 40, age: 9},
+  {id: 'halo', name: 'Halo lounge chair', category: 'home', shot: 'chair', colors: ['sand', 'moss', 'rust', 'ink'], own: 'sand', price: 489, rating: 4.9, reviews: 174, weight: 14200, spec: 'Seat 42 cm high', material: 'Wool boucle, white oak', bestFor: 'Reading corners', warranty: 'Lifetime', about: 'Two bent oak loops carry a seat deep enough to sit sideways in. The covers zip off.', stock: 9, age: 2},
+  {id: 'pika', name: 'Pika pour over', category: 'kitchen', shot: 'cone', colors: ['sand'], own: 'sand', price: 58, rating: 4.6, reviews: 902, weight: 640, spec: 'Two cups in 3:40', material: 'Stoneware, glass', bestFor: 'Slow mornings', warranty: '2 years', about: 'A cone that drains at its own pace and a jug that keeps the heat. The rim stays cool enough to lift.', stock: 120, age: 14},
+  {id: 'scree', name: 'Scree chore jacket', category: 'wear', shot: 'jacket', colors: ['rust', 'slate', 'moss', 'ink'], own: 'rust', price: 235, rating: 4.5, reviews: 347, weight: 980, spec: 'Four pockets', material: 'Heavy cotton twill', bestFor: 'Work, then dinner', warranty: '2 years', about: 'Twill that softens in about twenty wears, with buttons you can replace. Runs half a size large.', stock: 17, age: 7},
+  {id: 'lark', name: 'Lark speckled mugs, three', category: 'kitchen', shot: 'mugs', colors: ['sand', 'moss', 'rust', 'slate'], own: 'sand', price: 64, rating: 4.6, reviews: 519, weight: 1050, spec: '300 ml each', material: 'Stoneware', bestFor: 'Tea and strong coffee', warranty: '2 years', about: 'The handle takes three fingers. Iron in the clay makes the specks, so no two match.', stock: 63, age: 4},
+  {id: 'drift', name: 'Drift table lamp', category: 'home', shot: 'lamp', colors: ['marigold', 'moss', 'slate', 'ink'], own: 'marigold', price: 189, was: 219, rating: 4.3, reviews: 256, weight: 2900, spec: 'Dims to 1%', material: 'Stoneware, linen', bestFor: 'Bedside and hall', warranty: '5 years', about: 'The shade is pleated by hand and turns the light the color of late afternoon. Turn the neck to dim it.', stock: 31, age: 10},
+  {id: 'clerk', name: 'Clerk desk lamp', category: 'desk', shot: 'desk', colors: ['marigold'], own: 'marigold', price: 295, rating: 4.7, reviews: 98, weight: 3260, spec: '41 cm tall', material: 'Solid brass', bestFor: 'Paper and late nights', warranty: 'Lifetime', about: 'The shade tips to put light on the page and not in your eyes. Left without lacquer, so it darkens as you use it.', stock: 0, age: 6},
+  {id: 'billy', name: 'Billy gooseneck kettle', category: 'kitchen', shot: 'kettle', colors: ['ink'], own: 'ink', price: 142, rating: 4.7, reviews: 1240, weight: 1320, spec: '900 ml', material: 'Matte black steel', bestFor: 'Pouring slowly', warranty: '5 years', about: 'The neck pours a stream as thin as a pencil. Heats to the degree and holds there for an hour.', stock: 85, age: 15},
+  {id: 'swift', name: 'Swift nesting bowls, three', category: 'kitchen', shot: 'bowls', colors: ['sand', 'slate', 'moss', 'rust'], price: 74, rating: 4.4, reviews: 141, weight: 1810, spec: 'To 26 cm across', material: 'Stoneware', bestFor: 'Salad, dough, eggs', warranty: '2 years', about: 'Three sizes that stack into the space of the largest. The rims are glazed twice, where bowls chip.', stock: 26, age: 11},
+  {id: 'ember', name: 'Ember field watch', category: 'wear', shot: 'watch', colors: ['rust', 'moss', 'slate', 'ink'], price: 395, rating: 4.8, reviews: 733, weight: 71, spec: '68 hours wound', material: 'Titanium, leather', bestFor: 'Reading at a glance', warranty: '5 years', about: 'It winds itself as you walk, and the numerals still glow at five in the morning. The color is the strap.', stock: 54, age: 1},
+  {id: 'tessera', name: 'Tessera 75 keyboard', category: 'desk', shot: 'keyboard', colors: ['moss', 'rust', 'slate', 'marigold'], own: 'moss', price: 189, rating: 4.6, reviews: 164, weight: 1390, spec: '63 keys, one knob', material: 'Brushed aluminium', bestFor: 'Long days of typing', warranty: '5 years', about: 'Heavy enough that it never moves. Every switch pulls out by hand. The color is the accent keys.', stock: 12, age: 8},
+  {id: 'fringe', name: 'Fringe throw', category: 'home', shot: 'throw', colors: ['sand', 'moss', 'slate', 'ink'], own: 'sand', price: 129, was: 149, rating: 4.7, reviews: 226, weight: 1090, spec: '130 by 180 cm', material: 'Lambswool', bestFor: 'Sofas and cold cars', warranty: '2 years', about: 'A loose weave that traps warm air without the weight. Washed before it ships, so it will not shrink on you.', stock: 8, age: 12},
+  {id: 'linens', name: 'Table linens, five', category: 'kitchen', shot: 'linens', colors: ['sand'], own: 'sand', price: 98, rating: 4.5, reviews: 305, weight: 620, spec: '50 by 70 cm', material: 'Washed flax', bestFor: 'Tables that get used', warranty: '1 year', about: 'Heavy cloths that need no iron. Five to a set, because one is always in the wash.', stock: 0, age: 13},
+  {id: 'terrace', name: 'Terrace planter', category: 'garden', shot: 'planter', colors: ['rust', 'sand', 'slate', 'ink'], own: 'rust', price: 48, rating: 4.6, reviews: 119, weight: 3340, spec: '30 cm across', material: 'Terracotta', bestFor: 'Big leaves by a window', warranty: '2 years', about: 'Left unglazed inside so roots can breathe, with a hole and a saucer. The monstera is not included.', stock: 6, age: 16},
+  {id: 'smoke', name: 'Smoke fired vase', category: 'garden', shot: 'vase', colors: ['sand', 'rust', 'moss', 'ink'], own: 'sand', price: 86, rating: 4.4, reviews: 208, weight: 1410, spec: '28 cm tall', material: 'Stoneware', bestFor: 'One tall branch', warranty: '2 years', about: 'Fired in sawdust, so the smoke marks the shoulder of each one differently. Watertight.', stock: 37, age: 17},
 ];
 
 const PRICE_CAP = 500;
@@ -204,12 +318,9 @@ const PALETTE = {
   '--color-on-accent': 'light-dark(#FFFFFF, #06210F)',
   '--color-text-accent': 'light-dark(#2C6442, #8FD0A5)',
   '--rs-tile': 'light-dark(#EDF1EE, #2A2C2B)',
-  '--rs-tile-hot': 'light-dark(#E3EAE5, #323534)',
-  '--rs-ground': 'light-dark(rgba(20, 40, 28, 0.13), rgba(0, 0, 0, 0.36))',
+  '--rs-chip': 'light-dark(rgba(255, 255, 255, 0.92), rgba(24, 26, 25, 0.86))',
   '--rs-bar': 'light-dark(#CBD5CE, #4A4F4C)',
   '--rs-sale': 'light-dark(#B23A1D, #FF9B7D)',
-  '--rs-metal': 'light-dark(#A9B4BA, #98A3AA)',
-  '--rs-pole': 'light-dark(#39434A, #C9D1D6)',
 } as CSSProperties;
 
 const NARROW = '@media (max-width: 959px)';
@@ -360,27 +471,28 @@ const s = stylex.create({
   },
   tile: {position: 'relative', display: 'flex', flexDirection: 'column', minWidth: 0},
   tileArt: {
+    '--zoom': {default: '1', [HOVER]: {default: '1', ':hover': '1.04'}, [CALM]: '1'},
     display: 'block',
     width: '100%',
     padding: 0,
     borderWidth: 0,
     borderRadius: 'var(--radius-container)',
-    backgroundColor: {
-      default: 'var(--rs-tile)',
-      [HOVER]: {default: 'var(--rs-tile)', ':hover': 'var(--rs-tile-hot)'},
-    },
+    backgroundColor: 'var(--rs-tile)',
     cursor: 'pointer',
     overflow: 'hidden',
     outline: RING,
     outlineOffset: 2,
   },
-  tileArtPad: {paddingBlock: {default: 10, [PHONE]: 18}, paddingInline: {default: 14, [PHONE]: 0}},
-  art: {display: 'block', width: '100%', height: 'auto'},
-  artOut: {opacity: 0.5},
+  art: {position: 'relative', display: 'block', width: '100%', aspectRatio: '4 / 3', borderRadius: 'inherit'},
+  artOut: {opacity: 0.55},
   tileFlag: {
     position: 'absolute',
-    insetBlockStart: 12,
-    insetInlineStart: 14,
+    insetBlockStart: {default: 10, [PHONE]: 8},
+    insetInlineStart: {default: 10, [PHONE]: 8},
+    paddingBlock: 4,
+    paddingInline: 9,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--rs-chip)',
     fontSize: 13,
     lineHeight: '18px',
     fontWeight: 600,
@@ -399,8 +511,8 @@ const s = stylex.create({
     padding: 0,
     borderWidth: 0,
     borderRadius: 'var(--radius-full)',
-    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
-    color: 'var(--color-text-secondary)',
+    backgroundColor: {default: 'var(--rs-chip)', ':hover': 'var(--color-background-surface)'},
+    color: 'var(--color-text-primary)',
     cursor: 'pointer',
     outline: RING,
   },
@@ -595,172 +707,12 @@ const s = stylex.create({
 
 // ============= PRODUCT ART =============
 
-const mix = (color: string, other: string, keep: number) =>
-  `color-mix(in oklab, ${color} ${keep}%, ${other})`;
-
-/** Draws one product on a 240 by 180 stage, painted in `color`. */
-function Art({kind, color, isDim}: {kind: ArtKind; color: ColorId; isDim?: boolean}) {
-  const main = COLORS[color].hex;
-  const deep = mix(main, '#10181C', 74);
-  const deeper = mix(main, '#0C1216', 48);
-  const pale = mix(main, '#FFFFFF', 68);
-  const pole = 'var(--rs-pole)';
-  const metal = 'var(--rs-metal)';
-  const line = {fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
-
-  const drawings: Record<ArtKind, ReactNode> = {
-    dome: (
-      <>
-        <path d="M20 152 54 96M220 152 190 96" stroke={pole} strokeWidth="1.2" {...line} />
-        <path d="M34 150C48 84 92 46 122 44c32 2 74 40 88 106Z" fill={main} />
-        <path d="M34 150C48 84 92 46 122 44 98 74 84 112 80 150Z" fill={deep} />
-        <path d="M210 150C196 84 154 46 122 44c30 32 46 70 50 106Z" fill={pale} />
-        <path d="M100 150c2-34 10-62 22-82 14 22 24 50 26 82Z" fill={deeper} />
-        <path d="M100 150c2-34 10-62 22-82 0 34-4 62-10 82Z" fill={pale} />
-        <path d="M122 44C98 74 84 112 80 150M122 44c30 32 46 70 50 106M122 44v-7" stroke={pole} strokeWidth="2" {...line} />
-        <path d="M34 150h176" stroke={deeper} strokeWidth="3" {...line} />
-      </>
-    ),
-    tunnel: (
-      <>
-        <path d="M10 152 34 108M232 152l-22-48" stroke={pole} strokeWidth="1.2" {...line} />
-        <path d="M22 150c2-42 20-66 46-70l98-14c34 0 52 40 54 84Z" fill={main} />
-        <path d="M22 150c2-42 20-66 46-70-10 20-14 44-14 70Z" fill={deep} />
-        <path d="M68 80l50-7c-8 22-12 48-12 77H54c0-26 4-50 14-70Z" fill={pale} opacity="0.5" />
-        <path d="M166 66c34 0 52 40 54 84h-66c0-34 2-64 12-84Z" fill={deep} />
-        <path d="M170 150c0-30 4-50 14-60 14 10 22 32 24 60Z" fill={deeper} />
-        <path d="M170 150c0-30 4-50 14-60 2 22 0 42-4 60Z" fill={pale} />
-        <path d="M68 80c-10 20-14 44-14 70M118 73c-8 22-12 48-12 77M166 66c-10 20-12 50-12 84" stroke={pole} strokeWidth="2" {...line} />
-        <path d="M74 106l19-3-1 19-19 2Z" fill={deeper} opacity="0.55" />
-        <path d="M22 150h198" stroke={deeper} strokeWidth="3" {...line} />
-      </>
-    ),
-    tarp: (
-      <>
-        <path d="M12 152 70 52M228 152 170 52" stroke={pole} strokeWidth="1.2" {...line} />
-        <path d="M70 52v100M170 52v100" stroke={pole} strokeWidth="3.5" {...line} />
-        <path d="M70 52Q120 64 170 52L148 118Q88 108 32 126Z" fill={deep} />
-        <path d="M70 52Q120 64 170 52L210 130Q152 116 96 134Z" fill={main} />
-        <path d="M70 52Q120 64 170 52l6 12Q122 76 74 65Z" fill={pale} />
-        <path d="M210 130l12 22M96 134l-6 18M32 126l-14 26" stroke={pole} strokeWidth="1.2" {...line} />
-      </>
-    ),
-    pack: (
-      <>
-        <path d="M108 30c0-12 24-12 24 0" stroke={deeper} strokeWidth="5" {...line} />
-        <rect x="63" y="90" width="18" height="50" rx="8" fill={deep} />
-        <rect x="159" y="90" width="18" height="50" rx="8" fill={deep} />
-        <path d="M66 96V74c0-7 11-7 11 0v22Z" fill={metal} />
-        <path d="M76 56c0-14 10-20 22-20h44c12 0 22 6 22 20v80c0 10-8 16-18 16H94c-10 0-18-6-18-16Z" fill={main} />
-        <path d="M74 60c-2-22 12-32 28-32h36c16 0 30 10 28 32 0 6-4 8-8 8H82c-4 0-8-2-8-8Z" fill={deep} />
-        <rect x="90" y="90" width="60" height="50" rx="10" fill={pale} />
-        <path d="M91 108h58" stroke={deep} strokeWidth="2.5" {...line} />
-        <path d="M100 62v24M140 62v24" stroke={deeper} strokeWidth="5" {...line} />
-        <rect x="95" y="74" width="10" height="8" rx="2" fill={metal} />
-        <rect x="135" y="74" width="10" height="8" rx="2" fill={metal} />
-        <rect x="111" y="42" width="18" height="10" rx="2" fill={pale} />
-      </>
-    ),
-    daypack: (
-      <>
-        <path d="M78 68c-13 10-16 42-9 66M162 68c13 10 16 42 9 66" stroke={deeper} strokeWidth="6" {...line} />
-        <path d="M80 60c0-5 4-8 8-8h64c4 0 8 3 8 8l5 78c0 9-7 14-15 14H90c-8 0-15-5-15-14Z" fill={main} />
-        <path d="M80 60h80l2 30H78Z" fill={deep} />
-        <rect x="76" y="34" width="88" height="22" rx="8" fill={pale} />
-        <path d="M80 45h80" stroke={deep} strokeWidth="2" {...line} />
-        <path d="M120 36v42" stroke={deeper} strokeWidth="6" {...line} />
-        <rect x="112" y="68" width="16" height="12" rx="3" fill={metal} />
-        <path d="M94 102l52 34M146 102l-52 34M94 102h52M94 136h52" stroke={deeper} strokeWidth="2.5" {...line} />
-      </>
-    ),
-    bag: (
-      <g transform="rotate(-9 120 92)">
-        <path d="M28 96c0-32 24-46 50-42 40-6 88 6 130 22 10 4 10 36 0 40-42 16-90 28-130 22-26 4-50-10-50-42Z" fill={main} />
-        <path d="M28 96c0-32 24-46 50-42 8 1 10 20 10 42s-2 41-10 42c-26 4-50-10-50-42Z" fill={deep} />
-        <ellipse cx="59" cy="96" rx="17" ry="25" fill={deeper} />
-        <path d="M54 78c12 8 13 27 0 36" stroke={pale} strokeWidth="6" {...line} />
-        <path d="M110 52c6 28 6 60 0 88M134 55c6 26 6 56 0 82M158 60c5 24 5 48 0 72M181 67c4 20 4 38 0 58" stroke={deep} strokeWidth="2.5" {...line} />
-        <path d="M94 126c40 2 76-4 112-16" stroke={pale} strokeWidth="2.5" strokeDasharray="1 5" {...line} />
-      </g>
-    ),
-    pad: (
-      <g transform="rotate(-9 120 92)">
-        <rect x="26" y="68" width="188" height="70" rx="16" fill={deeper} />
-        <rect x="26" y="60" width="188" height="70" rx="16" fill={main} />
-        {[52, 74, 96, 118, 140, 162, 184].map(x => (
-          <g key={x}>
-            <path d={`M${x} 62c4 20 4 46 0 66`} stroke={deep} strokeWidth="2.5" {...line} />
-            <path d={`M${x + 11} 72v46`} stroke={pale} strokeWidth="5" opacity="0.6" {...line} />
-          </g>
-        ))}
-        <circle cx="38" cy="74" r="5" fill={deeper} />
-        <circle cx="38" cy="74" r="2" fill={metal} />
-      </g>
-    ),
-    stove: (
-      <>
-        <path d="M80 106c0-10 16-14 40-14s40 4 40 14v36c0 7-16 11-40 11s-40-4-40-11Z" fill={main} />
-        <path d="M80 118c12 6 68 6 80 0v15c-12 6-68 6-80 0Z" fill={pale} />
-        <path d="M80 106c0-10 16-14 40-14-14 14-16 40-8 61-20-1-32-5-32-11Z" fill="#10181C" opacity="0.13" />
-        <rect x="111" y="74" width="18" height="22" rx="3" fill={metal} />
-        <path d="M129 86h24" stroke={metal} strokeWidth="4" {...line} />
-        <rect x="151" y="79" width="15" height="14" rx="4" fill={deep} />
-        <path d="M100 74h40l-6-10h-28Z" fill={pole} />
-        <path d="M108 62c-3-12 5-15 5-25 7 7 5 13 5 25ZM122 62c-2-10 5-15 5-22 6 7 5 13 4 22Z" fill="#4FA3EA" />
-        <path d="M104 70 82 44h-9M136 70l22-26h9" stroke={pole} strokeWidth="4" {...line} />
-      </>
-    ),
-    pot: (
-      <>
-        <path d="M162 82c26-2 34 6 34 22s-10 24-32 22" stroke={pole} strokeWidth="6" {...line} />
-        <path d="M68 68h96v64c0 12-8 21-20 21H88c-12 0-20-9-20-21Z" fill={main} />
-        <path d="M68 68h24v85h-4c-12 0-20-9-20-21Z" fill={deep} />
-        <path d="M62 66c0-10 24-18 54-18s54 8 54 18c0 3-2 5-5 5H67c-3 0-5-2-5-5Z" fill={metal} />
-        <path d="M108 47c0-14 16-14 16 0" stroke={pole} strokeWidth="5" {...line} />
-        <path d="M140 92h12M145 106h7M140 120h12M145 134h7" stroke={pale} strokeWidth="2.5" {...line} />
-      </>
-    ),
-    lantern: (
-      <>
-        <path d="M90 60c0-46 60-46 60 0" stroke={metal} strokeWidth="3.5" {...line} />
-        <path d="M94 70h52l-4 52H98Z" fill="#FFF0C2" />
-        <path d="M106 70h28l-3 52h-22Z" fill="#FFD777" />
-        <rect x="86" y="120" width="68" height="33" rx="9" fill={main} />
-        <path d="M86 138h68v6c0 5-4 9-9 9H95c-5 0-9-4-9-9Z" fill={deep} />
-        <rect x="89" y="54" width="62" height="18" rx="7" fill={deep} />
-        <path d="M95 88h50M96 105h48" stroke={metal} strokeWidth="2.5" {...line} />
-        <circle cx="120" cy="129" r="4" fill={pale} />
-      </>
-    ),
-    boot: (
-      <>
-        <path d="M74 32c18-6 38-6 52-2 2 26 10 42 28 52 24 10 48 12 52 34 1 8 0 14-2 20H70c-6-30-2-70 4-104Z" fill={main} />
-        <path d="M74 32c18-6 38-6 52-2l1 14c-18-5-38-4-55 2Z" fill={deeper} />
-        <path d="M70 136c-4-20-3-44 0-66 12 14 22 34 22 66Z" fill={deep} />
-        <path d="M168 88c22 6 36 12 38 28 1 8 0 14-2 20h-46c0-20 2-36 10-48Z" fill={deep} />
-        <path d="M112 58l20-7M115 70l22-9M121 82l22-11M131 93l20-12" stroke={pale} strokeWidth="4" {...line} />
-        <path d="M66 135h140c4 0 5 3 5 7 0 8-4 11-10 11H78c-8 0-13-6-12-18Z" fill={deeper} />
-        <path d="M82 152v6M97 152v6M112 152v6M150 152v6M165 152v6M180 152v6M195 152v5" stroke={deeper} strokeWidth="8" fill="none" />
-      </>
-    ),
-    runner: (
-      <>
-        <path d="M44 88c4-12 12-14 20-10 14 10 34 8 46-8 6-6 14-4 20 2 16 18 38 26 58 32 14 4 22 12 24 28H46c-6-14-6-30-2-44Z" fill={main} />
-        <path d="M44 88c4-12 12-14 20-10 4 16 6 34 4 54H46c-6-14-6-30-2-44Z" fill={deep} />
-        <path d="M176 100c22 6 34 12 36 32h-46c0-14 2-24 10-32Z" fill={deep} />
-        <path d="M82 132c14-10 28-22 38-38M104 132c12-8 22-18 30-28" stroke={pale} strokeWidth="6" {...line} />
-        <path d="M112 84l16-10M124 93l16-11M138 102l15-11" stroke={deeper} strokeWidth="3.5" {...line} />
-        <path d="M40 130c50 6 124 4 174-2 4 10 0 24-14 24H62c-14 0-24-10-22-22Z" fill="#F4F1EA" />
-        <path d="M43 146c50 5 112 4 164-2-2 8-6 11-14 11H64c-10 0-17-3-21-9Z" fill={deeper} />
-      </>
-    ),
-  };
-
+/** One product, dyed to `color` unless that is how it was photographed. */
+function Art({product, color, isDim}: {product: Product; color: ColorId; isDim?: boolean}) {
   return (
-    <svg viewBox="0 0 240 180" aria-hidden {...stylex.props(s.art, isDim && s.artOut)}>
-      <ellipse cx="120" cy="155" rx="100" ry="7" fill="var(--rs-ground)" />
-      {drawings[kind]}
-    </svg>
+    <span {...stylex.props(s.art, isDim && s.artOut)}>
+      <Photo shot={SHOTS[product.shot]} dye={color === product.own ? null : COLORS[color].hex} />
+    </span>
   );
 }
 
@@ -892,8 +844,8 @@ function Tile(props: ItemProps) {
         type="button"
         aria-label={`View ${product.name}`}
         onClick={props.onOpen}
-        {...stylex.props(s.tileArt, s.tileArtPad)}>
-        <Art kind={product.art} color={color} isDim={product.stock === 0} />
+        {...stylex.props(s.tileArt)}>
+        <Art product={product} color={color} isDim={product.stock === 0} />
       </button>
       {product.was !== undefined && (
         <span {...stylex.props(s.tileFlag, s.saleInk)}>Save ${product.was - product.price}</span>
@@ -943,7 +895,7 @@ function Row(props: ItemProps) {
   return (
     <li {...stylex.props(s.row)}>
       <button type="button" aria-label={`View ${product.name}`} onClick={props.onOpen} {...stylex.props(s.tileArt)}>
-        <Art kind={product.art} color={color} isDim={product.stock === 0} />
+        <Art product={product} color={color} isDim={product.stock === 0} />
       </button>
       <div>
         <button type="button" onClick={props.onOpen} {...stylex.props(s.name)}>
@@ -993,7 +945,7 @@ function CompareTable({products, colorOf}: {products: Product[]; colorOf: (p: Pr
       {products.map(product => (
         <div key={product.id} {...stylex.props(s.compareHead)}>
           <div {...stylex.props(s.compareArt)}>
-            <Art kind={product.art} color={colorOf(product)} />
+            <Art product={product} color={colorOf(product)} />
           </div>
           <div {...stylex.props(s.compareName)}>{product.name}</div>
         </div>
@@ -1032,7 +984,7 @@ function ProductDetail({onClose, ...props}: ItemProps & {onClose: (isOpen: boole
         <DrawerHeader title={product.name} subtitle={CATEGORIES[product.category]} onOpenChange={onClose} />
       </div>
       <div {...stylex.props(s.drawerArt)}>
-        <Art kind={product.art} color={color} />
+        <Art product={product} color={color} />
       </div>
       <div {...stylex.props(s.drawerBody)}>
         <div {...stylex.props(s.drawerTop)}>
@@ -1090,10 +1042,10 @@ export default function ProductList() {
   const [sort, setSort] = useState<Sort>('featured');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [picked, setPicked] = useState<Record<string, ColorId>>({});
-  const [saved, setSaved] = useState<string[]>(['fell-55']);
+  const [saved, setSaved] = useState<string[]>(['halo']);
   const [compare, setCompare] = useState<string[]>([]);
   const [notified, setNotified] = useState<string[]>([]);
-  const [cart, setCart] = useState<Record<string, number>>({'billy-900': 1});
+  const [cart, setCart] = useState<Record<string, number>>({billy: 1});
   const [openId, setOpenId] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
@@ -1254,7 +1206,7 @@ export default function ProductList() {
         return (
           <div key={id} {...stylex.props(s.cartRow)}>
             <div {...stylex.props(s.cartArt)}>
-              <Art kind={product.art} color={color} />
+              <Art product={product} color={color} />
             </div>
             <div>
               <div {...stylex.props(s.cartName)}>{product.name}</div>
@@ -1306,7 +1258,7 @@ export default function ProductList() {
         return (
           <div key={id} {...stylex.props(s.slot)}>
             <span {...stylex.props(s.slotArt)}>
-              <Art kind={product.art} color={colorOf(product)} />
+              <Art product={product} color={colorOf(product)} />
             </span>
             <span {...stylex.props(s.slotName)}>{product.name}</span>
             <span {...stylex.props(s.wideOnly)}>
@@ -1354,7 +1306,7 @@ export default function ProductList() {
                   width="100%"
                   value={search}
                   onChange={setSearch}
-                  placeholder="Search tents, packs, stoves"
+                  placeholder="Search packs, lamps, mugs"
                   startIcon={SearchIcon}
                   hasClear
                   autoComplete="off"
@@ -1456,7 +1408,7 @@ export default function ProductList() {
                         title={found.length === 0 ? `We do not carry “${search.trim()}”` : 'Nothing fits all of that'}
                         description={
                           found.length === 0
-                            ? 'Try a broader word, such as tent or boot.'
+                            ? 'Try a broader word, such as lamp or mug.'
                             : 'Remove a filter or widen the price range.'
                         }
                         actions={<Button variant="secondary" label="Clear everything" onClick={clear} />}

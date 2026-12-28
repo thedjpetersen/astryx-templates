@@ -6,8 +6,8 @@
  * Lathe — a video site for people who make things. Watch page.
  *
  * Frame: header 56 | stage + details (fill) | rail 380 (up next, transcript).
- * The "video" is a drawn watch movement: wheels turn while it plays and the
- * camera flies to a new part at each chapter, so seeking changes the picture.
+ * The "video" is one wide photograph: the camera drifts while it plays and
+ * flies to a new part at each chapter, so seeking changes the picture.
  * One playhead drives the picture, captions, chapters and transcript. Comments
  * that name a time show up as marks on the seek bar.
  *
@@ -17,11 +17,10 @@
  *   <768px    the stage runs edge to edge and stays on top while you scroll
  *
  * The stage is a dark surface in both color schemes; everything else flips.
- * Fixture policy: fixed text, inline SVG pictures, no video or network assets.
+ * Fixture policy: fixed text, local photographs, no video or network assets.
  */
 
 import {
-  memo,
   useCallback,
   useEffect,
   useRef,
@@ -29,7 +28,6 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from 'react';
 import * as stylex from '@stylexjs/stylex';
 
@@ -70,67 +68,74 @@ import {
 interface Shot {
   title: string;
   label: string;
-  /** Camera: the point to look at, and the zoom. */
+  /** Camera: the point to look at, as shares of the photograph, and the zoom. */
   x: number;
   y: number;
   zoom: number;
   lines: string[];
 }
 
+function catalog(name: string): string {
+  return `${import.meta.env.BASE_URL}images/catalog/${name}.webp`;
+}
+function smb(name: string): string {
+  return `${import.meta.env.BASE_URL}images/smb/${name}.webp`;
+}
+
 const SHOTS: Shot[] = [
   {
-    title: 'Eight ticks a second',
+    title: 'No steel at all',
     label: '',
-    x: 800, y: 450, zoom: 1,
+    x: 0.5, y: 0.5, zoom: 1,
     lines: [
-      'This watch has no battery.',
-      'It has about a hundred and thirty parts, and it is right to within five seconds a day.',
-      'Today we follow the energy through it, from the spring to the tick.',
+      'There is no steel in this bridge.',
+      'It is stone and mortar, it is more than a hundred years old, and trains still cross it every day.',
+      'Today we follow the weight of one train through it, from the rail to the ground.',
     ],
   },
   {
-    title: 'The mainspring',
-    label: 'Barrel',
-    x: 600, y: 345, zoom: 2.1,
+    title: 'The load',
+    label: 'Engine',
+    x: 0.37, y: 0.52, zoom: 2.2,
     lines: [
-      'Everything starts in this drum, the barrel.',
-      'Inside is a steel ribbon about forty centimeters long, wound up tight.',
-      'It wants to straighten out, and that push is the only power the watch has.',
-      'Left alone, it would unwind in a few seconds.',
+      'Start with the engine, because it is the heaviest thing here.',
+      'All of that weight reaches the rail through a few wheels, each touching a patch the size of a coin.',
+      'Rail, sleepers and gravel spread it out, so the stone below never feels a wheel.',
+      'What it feels is one broad, even push.',
     ],
   },
   {
-    title: 'The gear train',
-    label: 'Third wheel',
-    x: 925, y: 385, zoom: 2.2,
+    title: 'The arches',
+    label: 'Arch',
+    x: 0.62, y: 0.58, zoom: 2.2,
     lines: [
-      'So the barrel turns slowly, and each wheel after it turns faster.',
-      'The center wheel goes round once an hour. That one carries the minute hand.',
-      'Two wheels later we are at one turn a minute, and that is your seconds hand.',
-      'We traded a strong slow push for a weak fast one.',
+      'Now look at the arches.',
+      'Stone is very good at being squeezed and very bad at being bent.',
+      'A curve of wedges turns weight into squeezing, so each stone is pressed against the next.',
+      'Add more weight and, up to a point, the arch only grips harder.',
     ],
   },
   {
-    title: 'The escapement',
-    label: 'Escape wheel',
-    x: 1030, y: 605, zoom: 3.1,
+    title: 'The piers',
+    label: 'Pier',
+    x: 0.4, y: 0.84, zoom: 2.1,
     lines: [
       'This is the clever part.',
-      'The little fork lets the wheel go forward one tooth, then stops it.',
-      'Stop, go, stop, go. Each stop is the tick you hear.',
-      'The two pink stones are synthetic ruby, because steel would wear away in a year.',
+      'Every arch pushes sideways as well as down.',
+      'Its neighbor pushes back the other way, and the two cancel out.',
+      'So each pier only has to carry weight straight down, and it can afford to be slender.',
     ],
   },
   {
-    title: 'The balance',
-    label: 'Balance wheel',
-    x: 815, y: 660, zoom: 2.3,
+    title: 'The curve',
+    label: 'Inside of the curve',
+    x: 0.6, y: 0.62, zoom: 1.45,
     lines: [
-      'And what tells the fork when to move? This wheel.',
-      'It swings back and forth on a hairspring, and every swing takes the same time.',
-      'Big swing or small swing, it does not matter. That is why it can keep time.',
-      'So a watch is a spring that is held back, eight times a second, by another spring.',
-      'If you want to build one, the kit list is below. Thanks for watching.',
+      'And why does it bend? Because of the valley.',
+      'The line had to meet the hill on both sides, and a curve was the cheapest way to get there.',
+      'Each pier is a thin wedge, a little wider on the outside, so the arches can all stay the same.',
+      'So a viaduct is a row of arches leaning on each other, all the way to the hillside.',
+      'If you want to build one, the card model is linked below. Thanks for watching.',
     ],
   },
 ];
@@ -160,8 +165,6 @@ const CHAPTERS: Array<{title: string; start: number; end: number}> = [];
 }
 const MAIN_DURATION = Math.ceil(CHAPTERS[CHAPTERS.length - 1].end);
 
-type ThumbKind = 'watch' | 'joint' | 'lens' | 'kiln' | 'bell' | 'spring' | 'hinge' | 'bridge';
-
 interface Video {
   id: string;
   title: string;
@@ -170,21 +173,24 @@ interface Video {
   views: string;
   age: string;
   seconds: number;
-  thumb: ThumbKind;
+  photo: string;
+  /** What to keep in view when the photograph is cropped to 16:9. */
+  focus: string;
   /** How much of it the viewer has already seen, 0 to 1. */
   seen?: number;
   about: string;
 }
 
+const MAIN = 'viaduct';
 const VIDEOS: Video[] = [
-  {id: 'watch', title: 'How a mechanical watch keeps time', channel: 'Bench & Blue', followers: 284_000, views: '1.2M views', age: '3 weeks ago', seconds: MAIN_DURATION, thumb: 'watch', about: 'We take the back off a hand-wound movement and follow the energy from the spring to the tick. Drawn from a real caliber, with the bridges removed so you can see every wheel.'},
-  {id: 'joint', title: 'One dovetail, four hundred years of practice', channel: 'Oslo Joinery', followers: 91_000, views: '640K views', age: '2 months ago', seconds: 941, thumb: 'joint', seen: 0.62, about: 'Why the angle is one in six for softwood and one in eight for oak.'},
-  {id: 'lens', title: 'Grinding a telescope lens by hand', channel: 'Clear Aperture', followers: 58_300, views: '312K views', age: '5 days ago', seconds: 1328, thumb: 'lens', about: 'Forty hours of pushing glass on glass, in twenty-two minutes.'},
-  {id: 'kiln', title: 'What happens in a kiln at 1,280 degrees', channel: 'Saltfire Studio', followers: 133_000, views: '877K views', age: '1 year ago', seconds: 702, thumb: 'kiln', about: 'A camera, a quartz window and one very patient potter.'},
-  {id: 'bell', title: 'Casting a church bell, start to finish', channel: 'Foundry Notes', followers: 47_900, views: '1.9M views', age: '8 months ago', seconds: 1604, thumb: 'bell', seen: 0.24, about: 'Loam, horse hair and 740 kilos of bronze.'},
-  {id: 'spring', title: 'Why a spring never forgets its shape', channel: 'Bench & Blue', followers: 284_000, views: '405K views', age: '4 months ago', seconds: 518, thumb: 'spring', about: 'Heat, color and the point of no return.'},
-  {id: 'hinge', title: 'The hinge that needs no screws', channel: 'Oslo Joinery', followers: 91_000, views: '98K views', age: '6 days ago', seconds: 433, thumb: 'hinge', about: 'Wood that turns on wood, and still turns in fifty years.'},
-  {id: 'bridge', title: 'A footbridge from one steel plate', channel: 'Load Path', followers: 210_000, views: '2.4M views', age: '2 years ago', seconds: 1187, thumb: 'bridge', about: 'Folded, not welded. We walk across it at the end.'},
+  {id: MAIN, title: 'How a stone viaduct carries a train', channel: 'Load Path', followers: 284_000, views: '1.2M views', age: '3 weeks ago', seconds: MAIN_DURATION, photo: catalog('life-cinema-still'), focus: '50% 50%', about: 'We wait in the fog for the last steam train of the day and follow its weight from the rail to the ground. Filmed in one evening, on one hillside, with one flask of tea.'},
+  {id: 'table', title: 'One oak table, four hundred years of practice', channel: 'Oslo Joinery', followers: 91_000, views: '640K views', age: '2 months ago', seconds: 941, photo: catalog('ecom-table-oak'), focus: '50% 58%', seen: 0.62, about: 'Why the top is allowed to move, and what happens to a table when it is not.'},
+  {id: 'watch', title: 'What is inside a field watch', channel: 'Bench & Blue', followers: 58_300, views: '312K views', age: '5 days ago', seconds: 1328, photo: catalog('ecom-fieldwatch'), focus: '50% 38%', about: 'A hundred and thirty parts, laid out in the order they come off.'},
+  {id: 'bowls', title: 'Forty bowls before lunch', channel: 'Saltfire Studio', followers: 133_000, views: '877K views', age: '1 year ago', seconds: 702, photo: catalog('smb-portrait-editorial'), focus: '50% 26%', about: 'A production potter works a full morning and talks us through her hands.'},
+  {id: 'coupe', title: 'Bringing a 1964 coupé back to blue', channel: 'Second Gear', followers: 47_900, views: '1.9M views', age: '8 months ago', seconds: 1604, photo: smb('smb-auto-repair-detailing'), focus: '50% 50%', seen: 0.24, about: 'Eleven coats, ten days of sanding and one fly.'},
+  {id: 'chair', title: 'Bending ash without breaking it', channel: 'Oslo Joinery', followers: 91_000, views: '405K views', age: '4 months ago', seconds: 518, photo: catalog('ecom-chair-nordic'), focus: '50% 82%', about: 'Steam, a steel strap and about ninety seconds to get it right.'},
+  {id: 'keys', title: 'Building a keyboard that sounds right', channel: 'Clear Switch', followers: 210_000, views: '2.4M views', age: '2 years ago', seconds: 1187, photo: catalog('ecom-keyboard'), focus: '50% 50%', about: 'Same switches, five plates, five very different sounds.'},
+  {id: 'lamp', title: 'A lamp base from one lump of clay', channel: 'Saltfire Studio', followers: 133_000, views: '98K views', age: '6 days ago', seconds: 433, photo: catalog('ecom-lamp-ceramic'), focus: '50% 40%', about: 'Thrown, trimmed, drilled and glazed in seven minutes. The kiln took two days.'},
 ];
 
 interface Comment {
@@ -200,10 +206,10 @@ interface Comment {
 }
 
 const INITIAL_COMMENTS: Comment[] = [
-  {id: 'c1', author: 'Priya Raman', age: '2 weeks ago', order: 3, likes: 1840, at: CHAPTERS[3].start + 7, isLovedByChannel: true, text: 'I have repaired these for eleven years and never had a good answer when people ask what the tick is. Now I send them here.'},
-  {id: 'c2', author: 'Tomás Rey', age: '3 weeks ago', order: 1, likes: 926, at: CHAPTERS[1].start + 9, text: 'Forty centimeters of spring in something the size of a coin.'},
-  {id: 'c3', author: 'Hanna Lindqvist', age: '6 days ago', order: 5, likes: 412, text: 'My daughter is six and watched this twice. She now calls our kitchen clock “the one with the battery”, with some disappointment.'},
-  {id: 'c4', author: 'Marcus Webb', age: '2 days ago', order: 6, likes: 57, at: CHAPTERS[4].start + 12, text: 'Small question: does the swing stay equal when the watch is lying flat compared to standing up?'},
+  {id: 'c1', author: 'Priya Raman', age: '2 weeks ago', order: 3, likes: 1840, at: CHAPTERS[3].start + 7, isLovedByChannel: true, text: 'I have inspected masonry bridges for eleven years and never had a good answer when people ask why the piers are so thin. Now I send them here.'},
+  {id: 'c2', author: 'Tomás Rey', age: '3 weeks ago', order: 1, likes: 926, at: CHAPTERS[1].start + 6, text: 'A whole locomotive standing on something the size of a few coins.'},
+  {id: 'c3', author: 'Hanna Lindqvist', age: '6 days ago', order: 5, likes: 412, text: 'My daughter is six and watched this twice. She now holds up the kitchen doorway with her hands and tells us it is working.'},
+  {id: 'c4', author: 'Marcus Webb', age: '2 days ago', order: 6, likes: 57, at: CHAPTERS[4].start + 12, text: 'Small question: does a train leaning into the curve push the outside piers harder than the inside ones?'},
 ];
 
 const clock = (seconds: number) => {
@@ -216,7 +222,7 @@ const clock = (seconds: number) => {
 const compact = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}K` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** How often people replay each part; the escapement is the favourite. */
+/** How often people replay each part; the piers are the favourite. */
 const REPLAY = Array.from({length: 60}, (_, i) => {
   const t = (i / 59) * MAIN_DURATION;
   const peak = (at: number, width: number, height: number) => height * Math.exp(-(((t - at) / width) ** 2));
@@ -226,7 +232,7 @@ const REPLAY_PATH = `M0 24 ${REPLAY.map((v, i) => `L${((i / 59) * 600).toFixed(1
 
 // ============= STYLES =============
 
-/** Heat-blued steel, the color of the screws. Inline: StyleX rewrites light-dark(). */
+/** Dusk blue, the color of the valley. Inline: StyleX rewrites light-dark(). */
 const BRAND_VARS = {
   '--la-ink': 'light-dark(#2449C4, #94AEFF)',
   '--la-fill': 'light-dark(#2449C4, #3E63E0)',
@@ -241,10 +247,7 @@ const HOVER = '@media (hover: hover)';
 const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
 const STAGE_RING = {default: 'none', ':focus-visible': '2px solid #FFFFFF'};
 
-const turn = stylex.keyframes({to: {transform: 'rotate(360deg)'}});
-const turnBack = stylex.keyframes({to: {transform: 'rotate(-360deg)'}});
-const swing = stylex.keyframes({from: {transform: 'rotate(-130deg)'}, to: {transform: 'rotate(130deg)'}});
-const rock = stylex.keyframes({from: {transform: 'rotate(-7deg)'}, to: {transform: 'rotate(7deg)'}});
+const drift = stylex.keyframes({from: {transform: 'scale(1)'}, to: {transform: 'scale(1.07) translate(-1.2%, 0.6%)'}});
 
 const s = stylex.create({
   root: {
@@ -267,7 +270,7 @@ const s = stylex.create({
   header: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, height: 56, flexShrink: 0, paddingInline: {default: 24, [PHONE]: 12}},
   brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.125rem', letterSpacing: '-0.02em'},
   brandMark: {display: 'block', width: 28, height: 28, color: 'var(--la-ink)'},
-  search: {flexGrow: 1, maxWidth: 480},
+  search: {flexGrow: 1, minWidth: 0, maxWidth: 480},
 
   scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto'},
   // Hand-rolled grid: the named areas move between breakpoints and theater mode.
@@ -306,7 +309,7 @@ const s = stylex.create({
     userSelect: 'none',
   },
   stageTheater: {aspectRatio: {default: '16 / 9', [WIDE]: 'auto'}, height: {default: 'auto', [WIDE]: 'min(calc(100dvh - 190px), 56vw)'}},
-  picture: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  picture: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', objectFit: 'cover'},
   hitArea: {position: 'absolute', inset: 0, padding: 0, borderWidth: 0, backgroundColor: 'transparent', cursor: 'pointer', outline: STAGE_RING, outlineOffset: -4, borderRadius: 'inherit'},
   scrim: {
     position: 'absolute',
@@ -314,7 +317,7 @@ const s = stylex.create({
     bottom: 0,
     height: 150,
     pointerEvents: 'none',
-    backgroundImage: 'linear-gradient(to top, rgba(4, 6, 10, 0.86), rgba(4, 6, 10, 0.5) 45%, rgba(4, 6, 10, 0))',
+    backgroundImage: 'linear-gradient(to top, rgba(4, 6, 10, 0.92), rgba(4, 6, 10, 0.72) 45%, rgba(4, 6, 10, 0))',
     transitionProperty: 'opacity',
     transitionDuration: {default: '200ms', [CALM]: '0ms'},
   },
@@ -347,7 +350,7 @@ const s = stylex.create({
   caption: {
     position: 'absolute',
     insetInline: 0,
-    bottom: 84,
+    bottom: {default: 84, [PHONE]: 78},
     display: 'flex',
     justifyContent: 'center',
     paddingInline: 24,
@@ -427,17 +430,11 @@ const s = stylex.create({
   previewFrame: {position: 'relative', aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#0B0E13', boxShadow: '0 0 0 2px #FFFFFF, 0 8px 24px rgba(0, 0, 0, 0.5)', marginBottom: 6},
   previewText: {textAlign: 'center', fontWeight: 600, textShadow: '0 1px 4px #000000'},
 
-  // ---- moving parts ----
-  camera: {transitionProperty: 'transform', transitionDuration: {default: '1100ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.6, 0, 0.2, 1)'},
-  look: (x: number, y: number, z: number) => ({transform: `translate(800px, 450px) scale(${z}) translate(${-x}px, ${-y}px)`}),
-  still: {transitionDuration: '0ms'},
-  spin: {animationName: {default: turn, [CALM]: 'none'}, animationIterationCount: 'infinite', animationTimingFunction: 'linear'},
-  spinBack: {animationName: {default: turnBack, [CALM]: 'none'}, animationIterationCount: 'infinite', animationTimingFunction: 'linear'},
-  ticking: {animationTimingFunction: 'steps(120)'},
-  swing: {animationName: {default: swing, [CALM]: 'none'}, animationDuration: '620ms', animationIterationCount: 'infinite', animationDirection: 'alternate', animationTimingFunction: 'ease-in-out'},
-  rock: {animationName: {default: rock, [CALM]: 'none'}, animationDuration: '155ms', animationIterationCount: 'infinite', animationDirection: 'alternate', animationTimingFunction: 'ease-in-out'},
-  lasts: (seconds: number) => ({animationDuration: `${seconds}s`}),
+  // ---- camera ----
+  drift: {position: 'absolute', inset: 0, animationName: {default: drift, [CALM]: 'none'}, animationDuration: '16s', animationIterationCount: 'infinite', animationDirection: 'alternate', animationTimingFunction: 'ease-in-out'},
   paused: {animationPlayState: 'paused'},
+  camera: {position: 'absolute', inset: 0, transformOrigin: '0 0', transitionProperty: 'transform', transitionDuration: {default: '1100ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.6, 0, 0.2, 1)'},
+  still: {transitionDuration: '0ms'},
 
   // ---- details ----
   title: {marginTop: 16, marginBottom: 12, fontFamily: 'var(--font-family-heading)', fontSize: {default: '1.5rem', [PHONE]: '1.25rem'}, lineHeight: {default: '30px', [PHONE]: '26px'}, fontWeight: 700, letterSpacing: '-0.02em', textWrap: 'balance'},
@@ -581,273 +578,25 @@ const s = stylex.create({
 
 // ============= PICTURES =============
 
-/** Outline of a gear, with cut-out spokes. Drawn around 0,0. */
-function gearPath(teeth: number, outer: number, spokes: number): string {
-  const root = outer - Math.max(5, outer * 0.07);
-  const point = (r: number, a: number) => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
-  const step = (Math.PI * 2) / teeth;
-  let d = '';
-  for (let i = 0; i < teeth; i++) {
-    const a = i * step;
-    d += `${i === 0 ? 'M' : 'L'}${point(root, a)}L${point(outer, a + step * 0.2)}L${point(outer, a + step * 0.42)}L${point(root, a + step * 0.62)}`;
-  }
-  d += 'Z';
-  const inner = outer * 0.26;
-  const rim = outer * 0.8;
-  const slice = (Math.PI * 2) / spokes;
-  for (let i = 0; i < spokes; i++) {
-    const a = i * slice + 0.12;
-    const b = (i + 1) * slice - 0.12;
-    const tuck = 0.16;
-    d += `M${point(rim, a)}A${rim} ${rim} 0 0 1 ${point(rim, b)}L${point(inner, b - tuck)}A${inner} ${inner} 0 0 0 ${point(inner, a + tuck)}Z`;
-  }
-  return d;
+/** Centers the shot’s point without ever showing past the edge of the photograph. */
+function cameraAt({x, y, zoom}: Shot): CSSProperties {
+  const slide = (share: number) => clamp(50 - share * zoom * 100, 100 - zoom * 100, 0);
+  return {transform: `translate(${slide(x)}%, ${slide(y)}%) scale(${zoom})`};
 }
 
-/** Escape wheel: 15 hooked teeth. */
-function escapePath(outer: number): string {
-  const point = (r: number, a: number) => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
-  const step = (Math.PI * 2) / 15;
-  let d = '';
-  for (let i = 0; i < 15; i++) {
-    const a = i * step;
-    d += `${i === 0 ? 'M' : 'L'}${point(outer * 0.7, a)}L${point(outer, a + step * 0.62)}L${point(outer * 0.97, a + step * 0.8)}L${point(outer * 0.72, a + step * 0.7)}`;
-  }
-  d += 'Z';
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + 0.22;
-    const b = a + Math.PI / 2 - 0.44;
-    d += `M${point(outer * 0.56, a)}A${outer * 0.56} ${outer * 0.56} 0 0 1 ${point(outer * 0.56, b)}L${point(outer * 0.24, b - 0.2)}A${outer * 0.24} ${outer * 0.24} 0 0 0 ${point(outer * 0.24, a + 0.2)}Z`;
-  }
-  return d;
-}
-
-const WHEELS = [
-  {id: 'barrel', x: 590, y: 330, r: 131, d: gearPath(72, 131, 6), seconds: 60, isBack: false},
-  {id: 'center', x: 800, y: 450, r: 112, d: gearPath(60, 112, 5), seconds: 40, isBack: true},
-  {id: 'third', x: 950, y: 330, r: 83, d: gearPath(46, 83, 5), seconds: 22, isBack: false},
-  {id: 'fourth', x: 1080, y: 436, r: 85, d: gearPath(48, 85, 4), seconds: 14, isBack: true},
-] as const;
-const ESCAPE = escapePath(64);
-const SPIRAL = Array.from({length: 150}, (_, i) => {
-  const a = i * 0.24;
-  const r = 14 + i * 0.42;
-  return `${i === 0 ? 'M' : 'L'}${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
-}).join('');
-const COIL = Array.from({length: 220}, (_, i) => {
-  const a = i * 0.22;
-  const r = 26 + i * 0.3;
-  return `${i === 0 ? 'M' : 'L'}${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
-}).join('');
-
-function Jewel({x, y, r = 11}: {x: number; y: number; r?: number}) {
+/** The main video: one photograph, seen from a new place in each chapter. */
+function Footage({shot, isPlaying = false, isStill = false}: {shot: number; isPlaying?: boolean; isStill?: boolean}) {
   return (
-    <g transform={`translate(${x} ${y})`}>
-      <circle r={r + 5} fill="#D8B25C" />
-      <circle r={r} fill="#C81E4E" />
-      <circle r={r * 0.36} fill="#2A0712" />
-      <circle cx={-r * 0.35} cy={-r * 0.4} r={r * 0.22} fill="#FFB3C6" />
-    </g>
+    <div aria-hidden="true" {...stylex.props(!isStill && s.drift, !isPlaying && s.paused)}>
+      <div style={cameraAt(SHOTS[shot])} {...stylex.props(s.camera, isStill && s.still)}>
+        <img src={VIDEOS[0].photo} alt="" draggable={false} {...stylex.props(s.picture)} />
+      </div>
+    </div>
   );
 }
 
-function Screw({x, y, angle}: {x: number; y: number; angle: number}) {
-  return (
-    <g transform={`translate(${x} ${y}) rotate(${angle})`}>
-      <circle r="15" fill="#10141C" />
-      <circle r="13" fill="#2F55D4" />
-      <path d="M-9.5 -9A13 13 0 0 1 9 -9.5" stroke="#A9BDFF" strokeWidth="2.5" fill="none" />
-      <rect x="-12.5" y="-2" width="25" height="4" fill="#0D1740" />
-    </g>
-  );
-}
-
-/** The drawn movement. Memoized: it only changes on play, pause and chapter. */
-const Movement = memo(function Movement({shot, isPlaying, isStill = false, uid}: {shot: number; isPlaying: boolean; isStill?: boolean; uid: string}) {
-  const view = SHOTS[shot];
-  const hold = !isPlaying && s.paused;
-  const wheelInk = (id: string) => `url(#${uid}-${id === 'barrel' ? 'steel' : 'brass'})`;
-  return (
-    <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.picture)}>
-      <defs>
-        <radialGradient id={`${uid}-brass`} cx="0.35" cy="0.3" r="0.9">
-          <stop offset="0" stopColor="#FFE9B0" />
-          <stop offset="0.45" stopColor="#DDB35B" />
-          <stop offset="1" stopColor="#8C5F22" />
-        </radialGradient>
-        <radialGradient id={`${uid}-steel`} cx="0.35" cy="0.3" r="0.9">
-          <stop offset="0" stopColor="#F4F7FB" />
-          <stop offset="0.5" stopColor="#B4BFCC" />
-          <stop offset="1" stopColor="#66717F" />
-        </radialGradient>
-        <radialGradient id={`${uid}-plate`} cx="0.38" cy="0.3" r="0.8">
-          <stop offset="0" stopColor="#4A5566" />
-          <stop offset="1" stopColor="#1B212B" />
-        </radialGradient>
-        <pattern id={`${uid}-grain`} width="44" height="44" patternUnits="userSpaceOnUse">
-          <circle cx="22" cy="22" r="21" fill="none" stroke="#FFFFFF" strokeOpacity="0.07" strokeWidth="6" />
-          <circle cx="0" cy="0" r="21" fill="none" stroke="#000000" strokeOpacity="0.12" strokeWidth="6" />
-          <circle cx="44" cy="44" r="21" fill="none" stroke="#000000" strokeOpacity="0.12" strokeWidth="6" />
-        </pattern>
-      </defs>
-      <rect width="1600" height="900" fill="#0B0E13" />
-      <g {...stylex.props(s.camera, isStill && s.still, s.look(view.x, view.y, view.zoom))}>
-        <circle cx="800" cy="450" r="424" fill="#05070A" />
-        <circle cx="800" cy="450" r="412" fill={`url(#${uid}-steel)`} />
-        <circle cx="800" cy="450" r="396" fill={`url(#${uid}-plate)`} />
-        <circle cx="800" cy="450" r="396" fill={`url(#${uid}-grain)`} />
-        {Array.from({length: 60}, (_, i) => (
-          <rect key={i} x="798.5" y="56" width="3" height={i % 5 === 0 ? 18 : 9} fill="#FFFFFF" opacity={i % 5 === 0 ? 0.6 : 0.28} transform={`rotate(${i * 6} 800 450)`} />
-        ))}
-        {/* The seats the wheels run in. */}
-        {WHEELS.map(w => (
-          <circle key={w.id} cx={w.x} cy={w.y} r={w.r + 9} fill="#0E1219" opacity="0.72" />
-        ))}
-        <circle cx="1060" cy="592" r="76" fill="#0E1219" opacity="0.72" />
-        <circle cx="800" cy="700" r="134" fill="#0E1219" opacity="0.8" />
-
-        {WHEELS.map(w => (
-          <g key={w.id} transform={`translate(${w.x} ${w.y})`}>
-            <g {...stylex.props(w.isBack ? s.spinBack : s.spin, s.lasts(w.seconds), w.id === 'fourth' && s.ticking, hold)}>
-              <path d={w.d} fill={wheelInk(w.id)} fillRule="evenodd" stroke="#1A1206" strokeOpacity="0.5" strokeWidth="1.5" />
-              {w.id === 'barrel' && (
-                <>
-                  <circle r="101" fill="#2A313D" />
-                  <path d={COIL} fill="none" stroke="#9FB0C4" strokeWidth="3.5" />
-                  <circle r="24" fill={`url(#${uid}-brass)`} />
-                </>
-              )}
-              {w.id !== 'barrel' && <circle r={w.r * 0.2} fill={`url(#${uid}-steel)`} />}
-            </g>
-          </g>
-        ))}
-        <Jewel x={800} y={450} r={12} />
-        <Jewel x={950} y={330} />
-        <Jewel x={1080} y={436} />
-
-        <g transform="translate(1060 592)">
-          <g {...stylex.props(s.spin, s.lasts(5), s.ticking, hold)}>
-            <path d={ESCAPE} fill={`url(#${uid}-steel)`} fillRule="evenodd" stroke="#0A0D12" strokeOpacity="0.6" strokeWidth="1" />
-          </g>
-        </g>
-        <Jewel x={1060} y={592} r={8} />
-
-        <g transform="translate(958 648)">
-          <g {...stylex.props(s.rock, hold)}>
-            <path d="M46 -58L58 -46L20 -6L36 34L22 42L2 14L-62 20L-70 32L-78 22L-70 12L-80 2L-70 -4L-60 6L4 -10Z" fill={`url(#${uid}-steel)`} stroke="#0A0D12" strokeOpacity="0.6" strokeWidth="1" />
-            <rect x="42" y="-66" width="14" height="22" rx="2" transform="rotate(28 49 -55)" fill="#E43A68" />
-            <rect x="22" y="30" width="14" height="22" rx="2" transform="rotate(-24 29 41)" fill="#E43A68" />
-          </g>
-        </g>
-        <Jewel x={958} y={648} r={7} />
-
-        <g transform="translate(800 700)">
-          <g {...stylex.props(s.swing, hold)}>
-            <circle r="118" fill="none" stroke={`url(#${uid}-brass)`} strokeWidth="15" />
-            <circle r="126" fill="none" stroke="#6B4615" strokeWidth="1.5" />
-            <path d="M-112 0H112M0 -112V112" stroke={`url(#${uid}-brass)`} strokeWidth="9" />
-            <path d="M-112 0H112M0 -112V112" stroke="#E7C475" strokeWidth="7" />
-            {[30, 60, 120, 150, 210, 240, 300, 330].map(a => (
-              <circle key={a} cx={118 * Math.cos((a * Math.PI) / 180)} cy={118 * Math.sin((a * Math.PI) / 180)} r="6" fill="#2F55D4" />
-            ))}
-          </g>
-          <path d={SPIRAL} fill="none" stroke="#6E93FF" strokeWidth="2.2" />
-        </g>
-        <Jewel x={800} y={700} r={10} />
-
-        <Screw x={455} y={470} angle={24} />
-        <Screw x={760} y={160} angle={70} />
-        <Screw x={1130} y={250} angle={-38} />
-        <Screw x={560} y={660} angle={110} />
-        <Screw x={1010} y={770} angle={8} />
-      </g>
-    </svg>
-  );
-});
-
-/** Drawn 16:9 pictures for the other videos. */
-function Picture({kind}: {kind: ThumbKind}) {
-  const art: Record<Exclude<ThumbKind, 'watch'>, ReactNode> = {
-    joint: (
-      <>
-        <rect width="320" height="180" fill="#2B4A43" />
-        <path d="M186 0H262V180H186Z" fill="#8A4B25" />
-        <path d="M206 0V180M242 0V180" stroke="#6E3818" strokeWidth="2" />
-        <path d="M0 34H140V146H0Z" fill="#E2B070" />
-        <path d="M0 56H140M0 78H140M0 102H140M0 124H140" stroke="#C48F4E" strokeWidth="2" />
-        <path d="M140 44L186 34V74L140 64Z" fill="#F0C68C" />
-        <path d="M140 80L186 70V110L140 100Z" fill="#F0C68C" />
-        <path d="M140 116L186 106V146L140 136Z" fill="#F0C68C" />
-        <path d="M140 34V146" stroke="#8F5F28" strokeWidth="2" />
-      </>
-    ),
-    lens: (
-      <>
-        <rect width="320" height="180" fill="#101B3A" />
-        {[[40, 30], [92, 58], [30, 120], [268, 34], [290, 110], [236, 150], [120, 20], [70, 156]].map(([x, y]) => (
-          <circle key={`${x}-${y}`} cx={x} cy={y} r="1.8" fill="#DCE6FF" />
-        ))}
-        <circle cx="160" cy="90" r="66" fill="#7DB7E8" opacity="0.28" />
-        <path d="M160 24C200 52 200 128 160 156C120 128 120 52 160 24Z" fill="#CFE9FF" />
-        <path d="M160 24C184 52 184 128 160 156" fill="none" stroke="#FFFFFF" strokeWidth="3" />
-        <path d="M0 70L150 60L320 96M0 110L150 120L320 88" fill="none" stroke="#FFD36B" strokeWidth="3" />
-      </>
-    ),
-    kiln: (
-      <>
-        <rect width="320" height="180" fill="#3A1410" />
-        <path d="M60 180V92A100 78 0 0 1 260 92V180Z" fill="#7A2B1B" />
-        <path d="M92 180V104A68 56 0 0 1 228 104V180Z" fill="#FF8A2B" />
-        <path d="M112 180V116A48 42 0 0 1 208 116V180Z" fill="#FFD76A" />
-        <path d="M140 180C132 158 138 150 146 146V132H174V146C182 150 188 158 180 180Z" fill="#8C2F16" />
-      </>
-    ),
-    bell: (
-      <>
-        <rect width="320" height="180" fill="#D9C7A4" />
-        <path d="M160 26C128 26 124 58 120 92C117 118 104 126 98 138H222C216 126 203 118 200 92C196 58 192 26 160 26Z" fill="#7D5A21" />
-        <path d="M160 26C144 26 140 60 138 92C136 118 128 128 124 138H98C104 126 117 118 120 92C124 58 128 26 160 26Z" fill="#A87C35" />
-        <path d="M112 116H208" stroke="#5B3F13" strokeWidth="4" />
-        <circle cx="160" cy="148" r="11" fill="#4A320D" />
-        <rect x="146" y="14" width="28" height="16" rx="5" fill="#4A320D" />
-      </>
-    ),
-    spring: (
-      <>
-        <rect width="320" height="180" fill="#E9EEF4" />
-        {[0, 1, 2, 3, 4, 5, 6].map(i => (
-          <ellipse key={i} cx={58 + i * 34} cy="90" rx="22" ry="52" fill="none" stroke={['#C48A2C', '#B5652E', '#8E3F55', '#5E3A92', '#3247B8', '#2F6BD1', '#5C93C9'][i]} strokeWidth="11" />
-        ))}
-      </>
-    ),
-    hinge: (
-      <>
-        <rect width="320" height="180" fill="#B9502F" />
-        <path d="M20 40H148V140H20Z" fill="#F0D2A0" />
-        <path d="M172 40H300V140H172Z" fill="#D9A866" />
-        {[0, 1, 2, 3, 4].map(i => (
-          <rect key={i} x="142" y={40 + i * 20} width="36" height="20" rx="9" fill={i % 2 ? '#D9A866' : '#F0D2A0'} stroke="#7A3018" strokeWidth="2" />
-        ))}
-        <circle cx="160" cy="28" r="6" fill="#5B210F" />
-        <circle cx="160" cy="152" r="6" fill="#5B210F" />
-      </>
-    ),
-    bridge: (
-      <>
-        <rect width="320" height="180" fill="#8FC2D9" />
-        <path d="M0 120L70 74L120 104L190 52L320 120V180H0Z" fill="#5C8FA8" />
-        <path d="M0 150H320V180H0Z" fill="#2F5C75" />
-        <path d="M0 116C90 78 230 78 320 116V128C230 92 90 92 0 128Z" fill="#E4572E" />
-        <path d="M30 104V128M80 90V112M130 83V104M190 83V104M240 90V112M290 104V128" stroke="#A33413" strokeWidth="4" />
-      </>
-    ),
-  };
-  if (kind === 'watch') return <Movement shot={0} isPlaying={false} isStill uid="thumb-watch" />;
-  return (
-    <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.picture)}>
-      {art[kind]}
-    </svg>
-  );
+function Picture({video}: {video: Video}) {
+  return <img src={video.photo} alt="" draggable={false} style={{objectPosition: video.focus}} {...stylex.props(s.picture)} />;
 }
 
 function LatheMark() {
@@ -885,7 +634,7 @@ function Stage(props: StageProps) {
   const [isOver, setIsOver] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
 
-  const isMain = video.id === 'watch';
+  const isMain = video.id === MAIN;
   const chapters = isMain ? CHAPTERS : [{title: '', start: 0, end: video.seconds}];
   const shotAt = (t: number) => Math.max(0, CHAPTERS.findIndex(c => t < c.end));
   const shot = shotAt(pos);
@@ -920,7 +669,7 @@ function Stage(props: StageProps) {
       onFocus={() => setIsOver(true)}
       onBlur={() => setIsOver(false)}
       {...stylex.props(s.stage, isTheater && s.stageTheater)}>
-      {isMain ? <Movement shot={shot} isPlaying={isPlaying} uid="stage" /> : <Picture kind={video.thumb} />}
+      {isMain ? <Footage shot={shot} isPlaying={isPlaying} /> : <Picture video={video} />}
       <button type="button" aria-label={isPlaying ? 'Pause' : 'Play'} onClick={props.onToggle} {...stylex.props(s.hitArea)} />
       <div {...stylex.props(s.scrim, !isChromeShown && s.hidden)} />
       {isMain && SHOTS[shot].label && <div {...stylex.props(s.partLabel)}>{SHOTS[shot].label}</div>}
@@ -982,7 +731,7 @@ function Stage(props: StageProps) {
           {hover !== null && (
             <div {...stylex.props(s.preview, s.previewAt((hover / video.seconds) * 100))}>
               <div {...stylex.props(s.previewFrame)}>
-                {isMain ? <Movement shot={shotAt(hover)} isPlaying={false} isStill uid="preview" /> : <Picture kind={video.thumb} />}
+                {isMain ? <Footage shot={shotAt(hover)} isStill /> : <Picture video={video} />}
               </div>
               <div {...stylex.props(s.previewText)}>
                 {clock(hover)} {isMain && CHAPTERS[shotAt(hover)].title}
@@ -1058,7 +807,7 @@ function UpNext({videos, onOpen}: {videos: Video[]; onOpen: (id: string) => void
       {videos.map(v => (
         <button key={v.id} type="button" onClick={() => onOpen(v.id)} {...stylex.props(s.upNext)}>
           <span {...stylex.props(s.thumb)}>
-            <Picture kind={v.thumb} />
+            <Picture video={v} />
             <span {...stylex.props(s.length)}>{clock(v.seconds)}</span>
             {v.seen !== undefined && (
               <span {...stylex.props(s.seen)}>
@@ -1175,7 +924,7 @@ function Comments({comments, pos, onSeek, onAdd}: {comments: Comment[]; pos: num
                 {c.isLovedByChannel && (
                   <span {...stylex.props(s.loved)}>
                     <Icon icon={HeartIcon} size="xsm" color="inherit" fill="currentColor" />
-                    Bench & Blue
+                    Load Path
                   </span>
                 )}
               </div>
@@ -1192,8 +941,8 @@ function Comments({comments, pos, onSeek, onAdd}: {comments: Comment[]; pos: num
 function WatchPage() {
   const toast = useToast();
   const scroller = useRef<HTMLDivElement>(null);
-  const [videoId, setVideoId] = useState('watch');
-  const [pos, setPos] = useState(LINES[8].start + 1.4);
+  const [videoId, setVideoId] = useState(MAIN);
+  const [pos, setPos] = useState(LINES[0].start + 1.4);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
@@ -1205,10 +954,10 @@ function WatchPage() {
   const [savedVideos, setSavedVideos] = useState<string[]>([]);
   const [railTab, setRailTab] = useState('next');
   const [query, setQuery] = useState('');
-  const [threads, setThreads] = useState<Record<string, Comment[]>>({watch: INITIAL_COMMENTS});
+  const [threads, setThreads] = useState<Record<string, Comment[]>>({[MAIN]: INITIAL_COMMENTS});
 
   const video = VIDEOS.find(v => v.id === videoId) ?? VIDEOS[0];
-  const isMain = video.id === 'watch';
+  const isMain = video.id === MAIN;
   const comments = threads[video.id] ?? [];
   const q = query.trim().toLowerCase();
   const others = VIDEOS.filter(v => v.id !== video.id);
@@ -1363,7 +1112,7 @@ function WatchPage() {
                   return (
                     <button key={c.title} type="button" aria-current={isOn ? 'true' : undefined} onClick={() => seek(c.start)} {...stylex.props(s.chapterCard)}>
                       <span style={{display: 'block'}} {...stylex.props(s.chapterFrame, isOn && s.chapterFrameOn)}>
-                        <Movement shot={i} isPlaying={false} isStill uid={`chapter-${i}`} />
+                        <Footage shot={i} isStill />
                         {isOn && <span {...stylex.props(s.chapterBar, s.scaled((pos - c.start) / (c.end - c.start)))} />}
                       </span>
                       <span {...stylex.props(s.chapterTitle)}>{c.title}</span>

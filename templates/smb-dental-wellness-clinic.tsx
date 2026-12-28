@@ -19,8 +19,8 @@
  * - 768-1023px: prices two across, map above form.
  * - <768px: one column, plans become full-width rows.
  *
- * Fixture policy: fixed plans, prices, and open times in January 2027, and one
- * local photograph. No clocks, randomness, or outside images.
+ * Fixture policy: fixed plans, prices, and open times in January 2027, and two
+ * local photographs, the front room and the dentist who runs it. No clocks, randomness, or outside images.
  */
 
 import {useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject} from 'react';
@@ -36,6 +36,7 @@ import {CheckIcon, SearchIcon} from 'lucide-react';
 // ============= FIXTURES =============
 
 const FRONT_ROOM = `${import.meta.env.BASE_URL}images/smb/smb-dental-wellness-clinic.webp`;
+const LEAD_PHOTO = `${import.meta.env.BASE_URL}images/catalog/smb-dentist-portrait.webp`;
 
 type Level = 'basic' | 'middle' | 'major' | 'none';
 
@@ -90,6 +91,7 @@ const DENTISTS: Dentist[] = [
   {id: 'osei', name: 'Dr. Kwame Osei', role: 'Kids and nervous adults', bio: 'Kwame keeps a jar of retired teeth, all donated. He explains each step first, then asks if he can start.', back: '#BFE0EA', skin: '#6E432C', hair: '#17110F', coat: '#F4F6FA'},
   {id: 'ruiz', name: 'Dr. Lena Ruiz', role: 'Aligners and jaw pain', bio: 'Lena wore braces twice and has opinions about both times. She answers aligner questions by text.', back: '#F7C6B4', skin: '#D8A07A', hair: '#6B3A22', coat: '#2F7F78'},
 ];
+const [LEAD, ...OTHERS] = DENTISTS;
 const dentistName = (id: string) => DENTISTS.find(x => x.id === id)?.name ?? 'Any dentist';
 
 interface Slot {
@@ -232,8 +234,13 @@ const s = stylex.create({
   dt: {color: 'var(--color-text-secondary)'},
   dd: {margin: 0, fontWeight: 600},
 
-  people: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, gap: {default: 32, [PHONE]: 44}, marginBlockStart: 44},
-  face: {display: 'block', width: '100%', height: 'auto', marginBlockEnd: 18},
+  lead: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 5fr)', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 26, alignItems: 'center', marginBlockStart: 44},
+  leadPhoto: {display: 'block', width: '100%', height: 'auto', aspectRatio: {default: '4 / 3', [PHONE]: '1'}, objectFit: 'cover', objectPosition: '46% 50%', borderRadius: 24, borderStartStartRadius: {default: 96, [PHONE]: 72}},
+  leadName: {margin: 0, fontFamily: ROUND, fontWeight: 800, fontSize: {default: 38, [PHONE]: 30}, lineHeight: {default: '44px', [PHONE]: '36px'}, letterSpacing: '-0.025em'},
+  leadBio: {marginBlock: '14px 24px', maxWidth: 420, fontSize: 19, lineHeight: '30px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  people: {display: 'grid', gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 36, marginBlockStart: {default: 64, [PHONE]: 48}},
+  person: {display: 'grid', gridTemplateColumns: {default: '148px minmax(0, 1fr)', [PHONE]: '96px minmax(0, 1fr)'}, columnGap: {default: 26, [PHONE]: 18}, alignItems: 'center'},
+  face: {display: 'block', width: '100%', height: 'auto'},
 
   footer: {backgroundColor: '#181C4A', color: '#F1F2FF', paddingBlock: {default: 60, [PHONE]: 48}},
   footIn: {display: 'grid', gridTemplateColumns: {default: '2fr 1fr 1fr', [PHONE]: 'minmax(0, 1fr)'}, gap: 32},
@@ -350,7 +357,6 @@ function DentistPortrait({who}: {who: Dentist}) {
       <g clipPath={`url(#jd-c-${who.id})`}>
         <rect width="320" height="340" fill={who.back} />
         <circle cx="236" cy="96" r="84" fill="#FFFFFF" opacity="0.28" />
-        {who.id === 'park' && <path d="M92 158 Q82 60 162 58 Q240 60 230 158 L234 262 H88Z" fill={who.hair} />}
         {who.id === 'ruiz' && <path d="M84 168 Q62 128 90 100 Q92 54 160 52 Q226 52 232 100 Q258 130 238 168 Q254 204 222 226 H98 Q66 204 84 168Z" fill={who.hair} />}
         <path d="M34 340 Q38 268 116 250 L160 262 L204 250 Q282 268 286 340Z" fill={who.coat} />
         <path d="M132 206 H188 V252 L160 284 L132 252Z" fill={who.skin} />
@@ -359,7 +365,6 @@ function DentistPortrait({who}: {who: Dentist}) {
         <circle cx="106" cy="154" r="13" fill={who.skin} />
         <circle cx="214" cy="154" r="13" fill={who.skin} />
         <path d="M108 142 Q108 82 160 82 Q212 82 212 142 Q212 198 160 226 Q108 198 108 142Z" fill={who.skin} />
-        {who.id === 'park' && <path d="M104 148 Q100 72 162 72 Q222 74 216 148 Q210 112 186 100 Q136 116 104 148Z" fill={who.hair} />}
         {isOsei && <path d="M104 132 Q98 66 160 64 Q222 66 216 132 Q208 106 192 100 H128 Q112 106 104 132Z" fill={who.hair} />}
         {who.id === 'ruiz' && <path d="M102 150 Q96 70 160 70 Q226 72 218 150 Q214 116 160 98 Q112 112 102 150Z" fill={who.hair} />}
         <path d="M126 134 q11 -8 22 -1 M172 133 q11 -7 22 1" stroke={who.hair} strokeWidth="4.5" fill="none" strokeLinecap="round" />
@@ -481,6 +486,11 @@ export default function SmbDentalWellnessClinic() {
     setSent(false);
     if (item.id === 'align') setWho('ruiz');
     if (item.id === 'kids') setWho('osei');
+    go(bookRef);
+  };
+  const bookWith = (id: string) => {
+    setWho(id);
+    setSent(false);
     go(bookRef);
   };
   const send = () => {
@@ -687,24 +697,29 @@ export default function SmbDentalWellnessClinic() {
 
         <section ref={peopleRef} style={{scrollMarginTop: 76}} {...stylex.props(s.wrap, s.section)}>
           <h2 {...stylex.props(s.h2)}>The faces above the paper masks</h2>
+          <article {...stylex.props(s.lead)}>
+            <img src={LEAD_PHOTO} alt={`${LEAD.name} in green scrubs, smiling in the treatment room`} width={1024} height={768} {...stylex.props(s.leadPhoto)} />
+            <div>
+              <h3 {...stylex.props(s.leadName)}>{LEAD.name}</h3>
+              <p {...stylex.props(s.leadBio)}>
+                {LEAD.role}. {LEAD.bio}
+              </p>
+              <Button variant="primary" size="lg" xstyle={s.btn} label={`Book with Dr. ${LEAD.name.split(' ')[2]}`} onClick={() => bookWith(LEAD.id)} />
+            </div>
+          </article>
           <div {...stylex.props(s.people)}>
-            {DENTISTS.map(d => (
-              <article key={d.id}>
+            {OTHERS.map(d => (
+              <article key={d.id} {...stylex.props(s.person)}>
                 <DentistPortrait who={d} />
-                <h3 {...stylex.props(s.h3)}>{d.name}</h3>
-                <p {...stylex.props(s.quiet)}>
-                  {d.role}. {d.bio}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWho(d.id);
-                    setSent(false);
-                    go(bookRef);
-                  }}
-                  {...stylex.props(s.tap, s.itemAct)}>
-                  Book with Dr. {d.name.split(' ')[2]}
-                </button>
+                <div>
+                  <h3 {...stylex.props(s.h3)}>{d.name}</h3>
+                  <p {...stylex.props(s.quiet)}>
+                    {d.role}. {d.bio}
+                  </p>
+                  <button type="button" onClick={() => bookWith(d.id)} {...stylex.props(s.tap, s.itemAct)}>
+                    Book with Dr. {d.name.split(' ')[2]}
+                  </button>
+                </div>
               </article>
             ))}
           </div>

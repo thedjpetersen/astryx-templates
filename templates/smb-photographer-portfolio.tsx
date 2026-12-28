@@ -38,10 +38,10 @@ import {ArrowLeftIcon, ArrowRightIcon, XIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
-type Kind = 'Weddings' | 'Rooms' | 'Editorial';
+type Kind = 'Weddings' | 'Portraits' | 'Rooms' | 'Editorial';
 
-const photoOf = (name: string) => `${import.meta.env.BASE_URL}images/smb/smb-${name}.webp`;
-const COVER = photoOf('photographer-portfolio');
+const photoOf = (path: string) => `${import.meta.env.BASE_URL}images/${path}.webp`;
+const COVER = photoOf('smb/smb-photographer-portfolio');
 
 interface Photo {
   id: string;
@@ -54,20 +54,20 @@ interface Photo {
   /** The part that was printed: left, top, width, height. */
   crop: [number, number, number, number];
 }
-/** Ordered so that each of the three columns mixes tall and wide frames. */
+/** Ordered so that each of the three columns starts with a person and mixes tall and wide frames. */
 const PHOTOS: Photo[] = [
-  {id: 'laugh', kind: 'Weddings', title: 'Before the vows, technically', note: 'They were meant to be looking at me.', file: 'photographer-portfolio', side: [1280, 720], crop: [262, 96, 424, 530]},
-  {id: 'lamp', kind: 'Rooms', title: 'Nine at night', note: 'One lamp and a very patient sofa.', file: 'interior-design-studio', side: [1280, 720], crop: [130, 0, 960, 720]},
-  {id: 'tulips', kind: 'Editorial', title: 'First tulips', note: 'For a seed catalog. The light lasted four minutes.', file: 'plant-flower-shop', side: [1280, 720], crop: [400, 0, 576, 720]},
-  {id: 'supper', kind: 'Weddings', title: 'Supper for forty', note: 'June, in her uncle’s orchard. The lights were his idea.', file: 'catering-private-events', side: [1280, 720], crop: [60, 0, 1080, 720]},
-  {id: 'kitchen', kind: 'Rooms', title: 'Green kitchen, noon', note: 'The hill did most of the work.', file: 'home-renovation-after', side: [1280, 720], crop: [230, 0, 900, 720]},
-  {id: 'cake', kind: 'Weddings', title: 'The cake, uncut', note: 'Two minutes later it was not.', file: 'omnichannel-cake', side: [960, 960], crop: [90, 30, 740, 925]},
-  {id: 'bread', kind: 'Editorial', title: 'Six in the morning', note: 'A cookbook cover. We ate the subject.', file: 'cafe-bakery-preorder', side: [1280, 720], crop: [0, 200, 870, 520]},
-  {id: 'veil', kind: 'Weddings', title: 'Wind, 40 miles an hour', note: 'We climbed for an hour and stayed for six minutes.', file: 'photographer-portfolio', side: [1280, 720], crop: [640, 150, 600, 450]},
-  {id: 'bistro', kind: 'Editorial', title: 'Last table', note: 'It rained for two hours, which is why we were there.', file: 'restaurant-bistro', side: [1280, 720], crop: [330, 0, 576, 720]},
-  {id: 'fog', kind: 'Rooms', title: 'Guest room, sea fog', note: 'I slept here and did not want to leave.', file: 'bed-and-breakfast', side: [1280, 720], crop: [0, 0, 1280, 720]},
-  {id: 'shelf', kind: 'Editorial', title: 'Three cups', note: 'The potter dusted the shelf. I asked her to put it back.', file: 'artisan-boutique-shop', side: [1280, 720], crop: [200, 0, 720, 720]},
-  {id: 'records', kind: 'Rooms', title: 'Side B', note: 'He played me nine records while I set up.', file: 'bookshop-record-store', side: [1280, 720], crop: [500, 0, 780, 720]},
+  {id: 'coast', kind: 'Portraits', title: 'Engaged, eleven minutes', note: 'He asked at the top of the beach. This is the bottom of it.', file: 'catalog/smb-portrait-couple', side: [1024, 768], crop: [150, 0, 768, 768]},
+  {id: 'cake', kind: 'Weddings', title: 'The cake, uncut', note: 'Two minutes later it was not.', file: 'smb/smb-omnichannel-cake', side: [960, 960], crop: [90, 30, 740, 925]},
+  {id: 'kyoto', kind: 'Editorial', title: 'Blossom week, Kyoto', note: 'For a travel magazine. I stood here three evenings in a row.', file: 'catalog/life-kyoto-travel', side: [1280, 720], crop: [60, 0, 1160, 720]},
+  {id: 'kitchen', kind: 'Rooms', title: 'Green kitchen, noon', note: 'The hill did most of the work.', file: 'smb/smb-home-renovation-after', side: [1280, 720], crop: [230, 0, 900, 720]},
+  {id: 'potter', kind: 'Portraits', title: 'The potter, between kilns', note: 'She had clay on both elbows and asked if that was all right.', file: 'catalog/smb-portrait-editorial', side: [1024, 768], crop: [60, 0, 614, 768]},
+  {id: 'supper', kind: 'Weddings', title: 'Supper for forty', note: 'June, in her uncle’s orchard. The lights were his idea.', file: 'smb/smb-catering-private-events', side: [1280, 720], crop: [60, 0, 1080, 720]},
+  {id: 'lamp', kind: 'Rooms', title: 'Nine at night', note: 'One lamp and a very patient sofa.', file: 'smb/smb-interior-design-studio', side: [1280, 720], crop: [130, 0, 960, 720]},
+  {id: 'chef', kind: 'Portraits', title: 'Do not talk to him yet', note: 'Forty seconds before the plate left. He has no idea I was there.', file: 'catalog/smb-chef-plating', side: [1024, 768], crop: [184, 0, 840, 768]},
+  {id: 'laugh', kind: 'Weddings', title: 'Before the vows, technically', note: 'They were meant to be looking at me.', file: 'smb/smb-photographer-portfolio', side: [1280, 720], crop: [262, 96, 424, 530]},
+  {id: 'bread', kind: 'Editorial', title: 'Six in the morning', note: 'A cookbook cover. We ate the subject.', file: 'smb/smb-cafe-bakery-preorder', side: [1280, 720], crop: [0, 200, 870, 520]},
+  {id: 'tulips', kind: 'Editorial', title: 'First tulips', note: 'For a seed catalog. The light lasted four minutes.', file: 'smb/smb-plant-flower-shop', side: [1280, 720], crop: [400, 0, 576, 720]},
+  {id: 'fog', kind: 'Rooms', title: 'Guest room, sea fog', note: 'I slept here and did not want to leave.', file: 'smb/smb-bed-and-breakfast', side: [1280, 720], crop: [0, 0, 1280, 720]},
 ];
 
 interface Session {
@@ -153,6 +153,8 @@ const s = stylex.create({
   tap: {appearance: 'none', borderWidth: 0, margin: 0, padding: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': 3}, outlineStyle: 'solid', outlineColor: 'var(--ic-red)', outlineOffset: 3},
 
   workHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'end', justifyContent: 'space-between', gap: 24, marginBlockEnd: 36},
+  kinds: {width: {default: 'auto', [PHONE]: '100%'}},
+  kind: {paddingInline: {default: 16, [PHONE]: 5}, fontSize: {default: 15, [PHONE]: 14}, flexGrow: {default: 0, [PHONE]: 1}, flexShrink: 0, flexBasis: 'auto'},
   wall: {columnCount: {default: 3, [NARROW]: 2}, columnGap: {default: 20, [PHONE]: 10}},
   frame: {display: 'block', width: '100%', breakInside: 'avoid', marginBlockEnd: {default: 20, [PHONE]: 10}, position: 'relative', overflow: 'hidden'},
   print: {display: 'block', position: 'relative', overflow: 'hidden', width: '100%'},
@@ -273,11 +275,12 @@ export default function SmbPhotographerPortfolio() {
         <section ref={workRef} {...stylex.props(s.wrap, s.section)}>
           <div {...stylex.props(s.workHead)}>
             <h2 {...stylex.props(s.h2)}>Twelve from last year</h2>
-            <SegmentedControl label="Kind of work" value={kind} onChange={value => setKind(value as Kind | 'All')}>
-              <SegmentedControlItem value="All" label="All" />
-              <SegmentedControlItem value="Weddings" label="Weddings" />
-              <SegmentedControlItem value="Rooms" label="Rooms" />
-              <SegmentedControlItem value="Editorial" label="Editorial" />
+            <SegmentedControl label="Kind of work" xstyle={s.kinds} value={kind} onChange={value => setKind(value as Kind | 'All')}>
+              <SegmentedControlItem xstyle={s.kind} value="All" label="All" />
+              <SegmentedControlItem xstyle={s.kind} value="Weddings" label="Weddings" />
+              <SegmentedControlItem xstyle={s.kind} value="Portraits" label="Portraits" />
+              <SegmentedControlItem xstyle={s.kind} value="Rooms" label="Rooms" />
+              <SegmentedControlItem xstyle={s.kind} value="Editorial" label="Editorial" />
             </SegmentedControl>
           </div>
           <div {...stylex.props(s.wall)}>

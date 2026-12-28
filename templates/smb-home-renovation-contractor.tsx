@@ -23,8 +23,8 @@
  *
  * Container policy: no cards. Ruled lines, one plan and one picture.
  *
- * Fixture policy: the kitchen is two photos, the bathroom and attic are drawn on
- * the same corners so both sides line up. Fixed rooms, prices and jobs. No clocks
+ * Fixture policy: the kitchen and bathroom are pairs of photos, the attic is drawn
+ * on the same corners so both sides line up. Fixed rooms, prices and jobs. No clocks
  * or randomness.
  */
 
@@ -42,13 +42,28 @@ import {MenuIcon, XIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
-const PHOTO_BEFORE = `${import.meta.env.BASE_URL}images/smb/smb-home-renovation-before.webp`;
-const PHOTO_AFTER = `${import.meta.env.BASE_URL}images/smb/smb-home-renovation-after.webp`;
-
 type SceneId = 'kitchen' | 'bath' | 'attic';
+type PhotoSceneId = Exclude<SceneId, 'attic'>;
+interface PhotoSide {
+  src: string;
+  alt: string;
+}
+const PHOTOS: Record<PhotoSceneId, {before: PhotoSide; after: PhotoSide}> = {
+  kitchen: {
+    before: {src: `${import.meta.env.BASE_URL}images/smb/smb-home-renovation-before.webp`, alt: 'Before: dark worn cabinets with a door hanging off, floral wallpaper and an old white stove'},
+    after: {src: `${import.meta.env.BASE_URL}images/smb/smb-home-renovation-after.webp`, alt: 'After: deep green cabinets, a wide steel window over the hills and an oak island with a marble top'},
+  },
+  bath: {
+    before: {src: `${import.meta.env.BASE_URL}images/catalog/smb-bath-before.webp`, alt: 'Before: cracked pink tile, a stained yellow tub, a peeling brown vanity and a strip light over the mirror'},
+    after: {src: `${import.meta.env.BASE_URL}images/catalog/smb-bath-after.webp`, alt: 'After: handmade green tile, a floating oak vanity with brass taps, a round mirror and a tall frosted window'},
+  },
+};
+/** Where the pencil starts on each picture, in percent. */
+const START_AT: Record<SceneId, number> = {kitchen: 57, bath: 47, attic: 52};
+
 const SCENES: {id: SceneId; name: string; where: string; facts: string}[] = [
   {id: 'kitchen', name: 'Kitchen', where: 'Holden Street, 1924 row house', facts: 'One wall out, one window wider. 11 weeks, $46,200.'},
-  {id: 'bath', name: 'Bathroom', where: 'Beechwood Boulevard, 1951 brick', facts: 'Tub out, shower in, one leak found. 5 weeks, $27,900.'},
+  {id: 'bath', name: 'Bathroom', where: 'Beechwood Boulevard, 1951 brick', facts: 'Tub out, window in, one leak found. 5 weeks, $27,900.'},
   {id: 'attic', name: 'Attic', where: 'Emerson Street, 1911 foursquare', facts: 'Two skylights and a warm floor. 9 weeks, $38,400.'},
 ];
 
@@ -262,7 +277,7 @@ function Note({x, y, children, turn = -4, size = 27}: {x: number; y: number; chi
 const MARK = {stroke: '#CF3328', strokeWidth: 6, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
 
 // ============= THE PICTURES =============
-// The drawn rooms are 1000 by 640. The floor starts at y 470 on both sides of each pair.
+// The attic is drawn at 1000 by 640. Its floor starts at y 470 on both sides.
 
 /** Pencil notes over the kitchen photo, in the photo's own 1280 by 720 pixels. */
 function KitchenMarks() {
@@ -290,128 +305,36 @@ function KitchenMarks() {
   );
 }
 
-const CHECKS = Array.from({length: 44}, (_, i) => [(i % 11) * 100 - (Math.floor(i / 11) % 2) * 50 - 20, 470 + Math.floor(i / 11) * 44]);
+/** Pencil notes over the bathroom photo. Each one points at something you can find on the other side. */
+function BathMarks() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  return (
+    <svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.marks)}>
+      <path d="M392 66c70-8 122 50 120 130-2 78-50 128-118 126-70-2-116-54-114-130 2-72 44-122 124-124" {...MARK} />
+      <Note x={isPhone ? 416 : 396} y={208} turn={-5} size={34}>
+        round one
+      </Note>
+      <path d="M356 486 556 664M560 474 368 684" {...MARK} />
+      <Note x={isPhone ? 450 : 410} y={594} turn={-4} size={isPhone ? 28 : 34}>
+        oak, off the floor
+      </Note>
+      <path d="M690 330c32-2 52 20 50 48-2 30-24 48-52 46-30-2-48-22-46-50 2-26 20-44 54-44" {...MARK} />
+      <Note x={704} y={304} turn={3} size={34}>
+        leak!
+      </Note>
+      <path d="M790 30h246v394H790Z" {...MARK} strokeDasharray="20 16" />
+      <Note x={912} y={240} turn={-4} size={34}>
+        window here
+      </Note>
+      <path d="M800 444c110-6 270 40 310 92 26 40 14 104-26 116-90 16-250-54-330-110-44-32-40-88 56-98" {...MARK} />
+      <Note x={930} y={590} turn={8} size={34}>
+        tub goes
+      </Note>
+    </svg>
+  );
+}
+
 const PLANKS = [470, 492, 520, 554, 594];
-
-function BathBefore() {
-  return (
-    <>
-      <rect width="1000" height="230" fill="#E4DAC6" />
-      <rect y="230" width="1000" height="240" fill="#E3AFAF" />
-      <path d={Array.from({length: 5}, (_, i) => `M0 ${278 + i * 48}h1000`).join('') + Array.from({length: 21}, (_, i) => `M${i * 48} 230v240`).join('')} stroke="#CF9697" strokeWidth="3" />
-      <rect y="222" width="1000" height="18" fill="#6B2F3A" />
-      <rect y="470" width="1000" height="170" fill="#D9D2C6" />
-      <g fill="#A9A093">
-        {CHECKS.map(tile => (
-          <rect key={tile.join()} x={tile[0]} y={tile[1] + 10} width="22" height="22" />
-        ))}
-      </g>
-      <path d="M300 0c10 50-30 60-10 110 10 26-8 50 10 80h30c-12-30 14-60 0-96-12-30 16-50 6-94Z" fill="#BBA878" opacity="0.6" />
-      <rect x="110" y="70" width="190" height="136" fill="#D9D6CE" stroke="#A9A598" strokeWidth="8" />
-      <path d="M130 90 200 190M170 84l84 112" stroke="#F4F6F4" strokeWidth="9" />
-      <path d="M236 74 212 120l22 20-18 58" stroke="#7E7A6E" strokeWidth="3" fill="none" />
-      <g fill="#FFF4CF">
-        <circle cx="130" cy="52" r="13" />
-        <circle cx="180" cy="52" r="13" />
-        <circle cx="230" cy="52" r="13" />
-      </g>
-      <circle cx="280" cy="52" r="13" fill="#7E7A6E" />
-      <path d="M90 330h232v140H90Z" fill="#B7A07C" />
-      <path d="M100 346h100v112H100ZM212 346h100v112H212Z" fill="none" stroke="#94805E" strokeWidth="5" />
-      <path d="M78 306h256v26H78Z" fill="#E9C9C6" />
-      <path d="M190 306v-22h34" stroke="#A6A39A" strokeWidth="9" fill="none" />
-      <path d="M110 306v-26h18v26ZM136 306v-16h22v16ZM270 306v-34h16v34Z" fill="#7C94A0" />
-      <path d="M404 300h132v66H404Z" fill="#E9C9C6" />
-      <path d="M394 366h152c0 44-22 60-40 64v40h-72v-40c-18-4-40-20-40-64Z" fill="#E9C9C6" />
-      <path d="M390 360h160v14H390Z" fill="#D4AAA8" />
-      <path d="M600 392h400v78H600Z" fill="#E9C9C6" />
-      <path d="M590 378h410v20H590Z" fill="#F2DAD7" />
-      <path d="M580 60h420" stroke="#A6A39A" strokeWidth="8" />
-      <path d="M740 60c10 100-14 200 6 340h254V60Z" fill="#8FB0A3" />
-      <path d="M784 60c6 120-10 220 2 340M836 60c6 120-10 220 2 340M890 60c6 120-10 220 2 340M944 60c6 120-10 220 2 340" stroke="#74978A" strokeWidth="8" fill="none" />
-      <path d="M660 60v220M660 96h34" stroke="#A6A39A" strokeWidth="9" fill="none" />
-      <path d="M344 470v-120" stroke="#A6A39A" strokeWidth="10" />
-      <path d="M344 392c8 12 12 18 12 26a12 12 0 0 1-24 0c0-8 4-14 12-26Z" fill="#5E93B8" />
-      <path d="M318 500h56l-8 54h-40Z" fill="#C2574A" />
-
-      <path d="M586 372c80-30 330-30 402 4 10 40 6 76-8 104-90 22-310 20-392-4-10-30-12-70-2-104Z" {...MARK} />
-      <Note x={778} y={352} turn={-4}>
-        tub out, shower in
-      </Note>
-      <circle cx="346" cy="424" r="48" {...MARK} />
-      <Note x={452} y={536} turn={3}>
-        found your leak
-      </Note>
-      <path d="M392 92h120v104H392Z" {...MARK} strokeDasharray="18 14" />
-      <Note x={452} y={156} turn={-5}>
-        window
-      </Note>
-    </>
-  );
-}
-
-function BathAfter() {
-  return (
-    <>
-      <rect width="1000" height="470" fill="#EFEAE0" />
-      <rect y="470" width="1000" height="170" fill="#DCD5C8" />
-      <g>
-        {CHECKS.map((tile, i) => (
-          <g key={tile.join()}>
-            <path d={`M${tile[0] + 8} ${tile[1] + 10}l12-5 7 9-10 7Z`} fill={['#C66B45', '#5F7F6E', '#8C8475'][i % 3]} />
-            <path d={`M${tile[0] + 56} ${tile[1] + 28}l9-3 6 7-9 5Z`} fill={['#8C8475', '#C99A62', '#5F7F6E'][i % 3]} />
-          </g>
-        ))}
-      </g>
-      <rect x="386" y="86" width="140" height="150" fill="#C99A62" />
-      <rect x="396" y="96" width="120" height="130" fill="#D5EAEA" />
-      <path d="M396 184c30-26 70-8 120-24v66H396Z" fill="#8DB18C" />
-      <path d="M456 96v130" stroke="#C99A62" strokeWidth="6" />
-
-      {/* vanity */}
-      <circle cx="206" cy="150" r="88" fill="#D3A650" />
-      <circle cx="206" cy="150" r="80" fill="#DDE9E6" />
-      <path d="M156 184 236 90l16 10-86 98ZM184 204l72-80 6 8-68 78Z" fill="#F7FBF9" />
-      <path d="M84 168h16v-40H84ZM312 168h16v-40h-16Z" fill="#D3A650" />
-      <path d="M78 128c0-34 28-34 28 0ZM306 128c0-34 28-34 28 0Z" fill="#FFF3CF" />
-      <path d="M78 330h256v84H78Z" fill="#C08C53" />
-      <path d="M206 330v84M92 372h100M220 372h100" stroke="#A17139" strokeWidth="4" />
-      <path d="M136 352h22M254 352h22" stroke="#D3A650" strokeWidth="7" strokeLinecap="round" />
-      <path d="M70 312h272v20H70Z" fill="#FFFDF8" />
-      <path d="M150 312c0-28 112-28 112 0Z" fill="#FFFDF8" stroke="#DED7C9" strokeWidth="3" />
-      <path d="M206 252v24h20" stroke="#D3A650" strokeWidth="9" fill="none" strokeLinecap="round" />
-      <path d="M288 312v-36h20v36Z" fill="#C66B45" />
-      <path d="M104 444h204v12H104Z" fill="#C08C53" />
-      <path d="M120 444v-22h70v22ZM200 444v-14h70v14Z" fill="#FFFDF8" />
-
-      {/* toilet, new and quiet */}
-      <path d="M410 300h112v72H410Z" fill="#FFFDF8" />
-      <path d="M402 370h128c0 40-18 54-34 58v42h-60v-42c-16-4-34-18-34-58Z" fill="#FFFDF8" />
-      <path d="M400 362h132v12H400Z" fill="#E4DDCF" />
-
-      {/* shower */}
-      <rect x="590" width="410" height="470" fill="#8FAE9C" />
-      <path d={Array.from({length: 8}, (_, i) => `M590 ${58 * i + 30}h410`).join('') + Array.from({length: 19}, (_, i) => `M${590 + i * 23} 0v470`).join('')} stroke="#7F9F8D" strokeWidth="3" />
-      <path d="M613 30h23v58h-23ZM705 146h23v58h-23ZM843 30h23v58h-23ZM912 204h23v58h-23ZM751 262h23v58h-23ZM659 320h23v58h-23Z" fill="#A3BEAE" />
-      <path d="M846 0v52" stroke="#D3A650" strokeWidth="10" />
-      <ellipse cx="846" cy="58" rx="66" ry="10" fill="#D3A650" />
-      <path d="M800 84v60M826 84v110M852 84v80M876 84v120M896 84v50" stroke="#E9F4F2" strokeWidth="5" strokeLinecap="round" opacity="0.8" />
-      <path d="M936 214h40v70h-40Z" fill="#6E8E7C" />
-      <path d="M944 284v-36h12v36ZM960 284v-26h10v26Z" fill="#FFFDF8" />
-      <path d="M760 392h240v78H760Z" fill="#7C9B8A" />
-      <path d="M752 380h248v16H752Z" fill="#FFFDF8" />
-      <path d="M906 380v-22h64v22Z" fill="#C66B45" />
-      <rect x="600" y="40" width="130" height="436" fill="#EAF6F4" opacity="0.4" />
-      <path d="M600 40v436M730 40v436M600 42h130" stroke="#D3A650" strokeWidth="6" fill="none" />
-      <path d="M622 90 700 60M622 124l78-30" stroke="#FFFFFF" strokeWidth="7" opacity="0.6" />
-
-      <path d="M352 470v-52h56v52Z" fill="#C66B45" />
-      <path d="M380 418c-40-20-46-80-34-110 26 24 38 66 34 110Zm0 0c-6-50 4-100 26-124 16 36 6 88-26 124Zm0 0c26-36 44-46 66-50-6 30-30 48-66 50Z" fill="#4F7F58" />
-      <path d="M420 540h210l30 54H390Z" fill="#C66B45" />
-      <path d="M432 552h188M406 582h240" stroke="#F0D9A6" strokeWidth="5" />
-    </>
-  );
-}
 
 const ROOF = 'M0 400 500 20l500 380V470H0Z';
 function AtticBefore() {
@@ -507,35 +430,25 @@ function AtticAfter() {
   );
 }
 
-const DRAWN: Record<Exclude<SceneId, 'kitchen'>, {before: () => ReactNode; after: () => ReactNode}> = {
-  bath: {before: BathBefore, after: BathAfter},
-  attic: {before: AtticBefore, after: AtticAfter},
-};
-
 function Side({id, isAfter}: {id: SceneId; isAfter: boolean}) {
-  if (id === 'kitchen') {
+  if (id !== 'attic') {
+    const photo = isAfter ? PHOTOS[id].after : PHOTOS[id].before;
     return (
       <>
-        <img
-          src={isAfter ? PHOTO_AFTER : PHOTO_BEFORE}
-          alt={isAfter ? 'After: deep green cabinets, a wide steel window over the hills and an oak island with a marble top' : 'Before: dark worn cabinets with a door hanging off, floral wallpaper and an old white stove'}
-          draggable={false}
-          {...stylex.props(s.photo)}
-        />
-        {!isAfter && <KitchenMarks />}
+        <img src={photo.src} alt={photo.alt} width={1280} height={720} draggable={false} {...stylex.props(s.photo)} />
+        {!isAfter && (id === 'kitchen' ? <KitchenMarks /> : <BathMarks />)}
       </>
     );
   }
-  const Drawn = isAfter ? DRAWN[id].after : DRAWN[id].before;
   return (
     <svg viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.sideArt)}>
-      <Drawn />
+      {isAfter ? <AtticAfter /> : <AtticBefore />}
     </svg>
   );
 }
 
 function DragPicture({id}: {id: SceneId}) {
-  const [at, setAt] = useState(id === 'kitchen' ? 57 : 52);
+  const [at, setAt] = useState(START_AT[id]);
   const boxRef = useRef<HTMLDivElement>(null);
   const isHeld = useRef(false);
 

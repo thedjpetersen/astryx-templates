@@ -16,20 +16,22 @@
  * Interaction contract:
  *   piece               opens it; picking it again closes it
  *   left, right, Esc    previous piece, next piece, close
- *   color               repaints the drawing in the grid and in the quick look
+ *   color               dyes the photograph in the grid and in the quick look
  *   size                shows chest or waist and length; sold out offers email
  *   add to bag          needs a size; the bag counts up and the look stays open
  *
  * Responsive contract:
  *   >=1040px  four columns, three beside an open drawer; quick look is
- *             drawing | choices | fabric
- *   >=720px   three columns; quick look is drawing | choices
+ *             photograph | choices | fabric
+ *   >=720px   three columns; quick look is photograph | choices
  *   <720px    two columns; quick look stacks; drawer leaves a strip of grid
  *
- * Fixture policy: fixed stock and prices. Every garment is drawn. No network.
+ * Fixture policy: fixed stock and prices. Photographs ship with the site
+ * under public/images; the cloth on each is traced, so a color changes the
+ * cloth and leaves its folds, stitching and light alone.
  */
 
-import {useEffect, useId, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import * as stylex from '@stylexjs/stylex';
 
 import {Button} from '@astryxdesign/core/Button';
@@ -63,229 +65,124 @@ const HUES = {
   mist: {name: 'Mist', hex: '#A5BACB'},
   rust: {name: 'Rust', hex: '#BC6040'},
   navy: {name: 'Navy', hex: '#394866'},
-  butter: {name: 'Butter', hex: '#E8CC82'},
+  butter: {name: 'Butter', hex: '#D9B66A'},
+  indigo: {name: 'Indigo', hex: '#27324F'},
+  olive: {name: 'Olive', hex: '#6A6A47'},
+  saddle: {name: 'Saddle', hex: '#6E4229'},
 } as const;
 
 type HueId = keyof typeof HUES;
 
 interface Tone {
   base: string;
-  shade: string;
-  deep: string;
-  light: string;
   line: string;
 }
 
 function toneOf(id: HueId): Tone {
   const hex = HUES[id].hex;
-  return {base: hex, shade: mix(hex, '#17110F', 0.2), deep: mix(hex, '#17110F', 0.48), light: mix(hex, '#FFFFFF', 0.24), line: mix(hex, '#17110F', 0.34)};
+  return {base: hex, line: mix(hex, '#17110F', 0.34)};
 }
 
-// ============= GARMENTS (240 x 280) =============
+// ============= PHOTOGRAPHS =============
 
-type PieceId = 'coat' | 'cable' | 'trouser' | 'shirt' | 'scarf' | 'beanie' | 'tote' | 'skirt';
+/** Outlines of the parts a finish may recolor, traced on the source photograph, with their mean lightness (0 to 255). */
+const OUTLINES = {
+  jacket: {luma: 79, d: 'M343 122 340 124 340 129 333 142 326 142 316 134 312 134 301 140 292 140 287 132 287 120 289 114 282 114 278 116 252 147 194 181 173 199 163 214 155 214 152 211 152 205 150 204 148 206 148 229 140 235 140 257 138 259 140 264 140 277 137 281 135 301 118 364 110 420 114 538 121 580 135 632 137 646 136 657 138 661 136 678 144 685 150 700 156 685 171 681 187 680 213 683 259 683 300 679 307 677 320 669 332 654 342 655 349 663 356 667 371 668 420 655 433 648 440 636 463 637 493 632 496 629 493 578 481 472 476 449 471 400 456 321 447 252 439 218 432 206 421 195 375 162 366 153z'},
+  denim: {luma: 32, d: 'M826 660 823 648 814 633 788 632 785 629 785 612 788 609 813 608 815 603 813 601 785 602 782 599 772 576 758 566 754 566 749 570 724 572 613 570 593 574 581 585 584 614 578 619 578 629 574 634 574 640 580 644 580 653 583 658 583 671 589 676 607 676 619 679 691 678 722 680 732 678 813 678 825 671z'},
+  pack: {luma: 78, d: 'M336 145 321 173 290 298 268 428 275 430 277 437 271 441 267 460 272 464 290 470 316 499 325 499 335 507 334 519 338 528 337 537 339 539 349 539 354 561 352 571 349 568 347 554 343 555 345 589 386 620 426 624 442 608 450 605 461 605 467 595 523 594 534 591 548 592 585 588 623 581 657 570 669 569 684 562 690 556 702 553 701 549 693 548 690 545 688 509 684 508 681 512 679 510 681 503 696 500 695 495 688 488 692 481 688 463 694 458 704 461 709 469 709 484 701 498 706 504 705 518 709 536 708 553 717 559 722 553 723 497 715 493 716 483 724 478 724 469 719 463 724 459 725 401 702 373 697 353 694 352 695 374 701 387 701 394 710 420 712 437 707 441 702 441 692 427 689 427 691 448 679 456 676 453 677 442 672 435 671 398 666 381 668 379 672 384 680 424 684 421 684 406 676 374 673 372 666 378 662 369 661 343 663 341 669 344 668 354 669 358 672 359 673 348 671 344 674 341 692 341 694 339 692 333 674 334 671 331 669 325 671 311 665 301 668 295 673 295 675 300 678 301 686 293 680 259 689 225 609 138 499 138 492 143 488 143 481 138 432 138 430 141 435 145 434 147 414 139zM536 525 545 533 565 529 570 531 570 570 568 576 561 583 557 583 541 570 542 562 536 560 533 556 535 551 534 527zM566 481 569 484 569 490 573 498 570 517 567 520 551 522 542 520 539 516 538 506 541 497 538 485 547 482 556 485 561 480zM484 467 491 469 497 483 506 488 507 511 505 516 496 523 490 520 483 501 481 470zM329 455 343 455 346 458 343 495 339 499 321 491 324 478 324 462zM524 354 533 358 547 357 554 354 559 357 561 383 575 445 575 453 571 461 565 464 559 472 551 471 535 476 530 471 530 452 533 451 546 457 548 450 541 432 535 401 532 397 528 399 525 396 523 380 530 377 530 372 527 371 524 376 522 374 521 358zM546 305 551 309 552 314 546 315 544 318 546 320 554 319 556 322 557 345 554 348 533 350 523 340 527 330 521 319 522 313 527 307zM501 281 503 283 502 313 498 325 499 342 494 391 494 446 500 454 501 460 498 464 486 461 483 457 488 452 487 390 492 382 492 377 489 374 489 350 493 334 496 284zM473 180 484 195 490 188 496 187 509 197 511 207 517 213 526 215 534 221 531 232 527 232 522 228 516 228 514 232 525 236 523 245 532 255 544 293 541 298 528 299 521 303 515 300 508 270 499 253 498 237 491 232 484 233 478 228 478 224 485 218 486 209 471 183zM593 170 607 183 619 181 634 198 641 212 653 218 658 226 654 239 674 284 672 288 666 288 659 293 654 291 651 280 635 248 631 233 623 230 614 221 619 209 592 175z'},
+  strap: {luma: 36, d: 'M275 574 265 597 265 601 300 630 399 664 480 683 486 682 488 637 487 622 379 600 301 572 277 572zM451 79 424 101 414 121 414 125 504 139 562 161 610 195 612 195 616 191 644 151 648 147 652 147 661 152 676 184 684 293 686 376 690 379 696 379 704 382 724 396 724 444 712 457 699 468 663 466 660 469 645 500 613 558 613 561 639 589 644 591 698 600 746 598 769 609 774 609 799 596 846 539 894 462 927 374 929 365 934 312 911 276 877 246 875 242 868 200 865 191 839 163 762 150 758 146 746 114 740 108 713 89 621 66 543 53 490 58z'},
+  throw: {luma: 105, d: 'M239 465 236 473 239 484 236 493 231 499 232 507 226 518 226 526 230 531 224 537 224 541 228 544 232 544 235 548 226 552 225 562 235 575 238 575 243 569 247 571 248 587 252 590 259 592 266 586 265 577 267 567 264 558 266 551 271 546 270 497 273 489 273 476 281 471 288 463 299 463 307 469 314 468 317 471 319 480 324 485 327 492 327 504 330 507 344 500 351 504 343 511 343 513 348 515 352 519 352 522 362 532 380 583 380 594 374 631 376 634 383 634 385 636 383 642 386 645 394 646 396 640 400 636 406 635 411 630 419 630 433 616 439 614 448 606 455 606 458 603 457 598 437 578 437 575 439 573 463 573 465 571 466 564 463 556 461 533 451 510 435 497 413 488 396 489 374 480 364 482 354 476 344 476 335 473 320 459 314 456 309 449 301 449 298 445 291 447 278 446 267 448z'},
+  mugs: {luma: 143, d: 'M474 377 474 414 478 429 486 444 498 453 504 455 544 457 556 455 563 451 576 434 578 428 581 399 581 385 579 379 581 377 595 385 602 397 601 407 598 412 583 421 582 427 584 429 590 429 599 425 608 416 612 405 612 395 609 386 599 375 590 371 584 371 580 376 574 371 542 374 480 371zM757 386 747 375 738 371 732 371 729 374 722 370 700 371 692 374 629 373 624 378 626 424 629 436 641 452 648 456 666 459 701 456 732 430 747 425 756 416 760 405 760 395zM460 388 449 375 440 371 431 371 426 367 396 371 346 370 332 368 327 370 323 375 323 410 326 422 334 437 349 450 407 450 412 448 428 429 443 428 449 425 458 416 462 405zM435 381 445 385 452 397 450 409 445 415 438 419 433 419 431 417 433 383z'},
+  glaze: {luma: 120, d: 'M613 397 611 399 611 418 603 426 575 446 559 473 554 498 560 557 572 590 594 619 624 628 665 631 717 629 750 621 767 598 783 557 786 503 772 455 751 431 730 421 726 417 725 399 723 397z'},
+  boucle: {luma: 179, d: 'M371 450 333 451 291 463 280 472 274 481 271 496 274 545 290 590 300 609 298 615 302 623 309 629 316 627 333 635 364 632 377 627 401 612 400 495 391 465zM251 368 238 397 238 447 240 450 244 451 249 447 295 443 343 431 385 431 407 442 425 463 423 468 425 476 431 482 435 495 434 522 437 668 451 671 478 673 539 668 570 662 579 662 587 664 594 658 633 652 650 643 657 642 670 636 680 625 688 612 695 606 697 602 698 557 696 554 696 548 682 520 667 507 636 494 589 488 538 489 535 486 534 473 536 468 532 464 529 439 524 430 523 420 519 415 512 397 504 383 469 349 457 344 450 343 438 337 430 337 422 332 359 328 305 334 273 347 264 357z'},
+} as const;
 
-const range = (n: number) => Array.from({length: n}, (_, i) => i);
+type PartId = keyof typeof OUTLINES;
 
-/** Draws the right half again, mirrored, so both sides always match. */
-function Both({children}: {children: ReactNode}) {
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  size: [number, number];
+  x: number;
+  y: number;
+  zoom: number;
+  part?: PartId;
+}
+
+const lightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255);
+};
+const gray = (value: number) => `rgb(${Math.round(value)}, ${Math.round(value)}, ${Math.round(value)})`;
+
+/** Dyes one traced part. The first pass scales it lighter or darker, so shadows stay black; the second sets the hue and keeps every fold and highlight. */
+function Dye({part, hex}: {part: PartId; hex: string}) {
+  const {d, luma} = OUTLINES[part];
+  const target = lightness(hex);
+  const isDarker = target < luma;
+  const shift = isDarker ? gray(255 * Math.max(0.42, target / luma)) : gray(255 * Math.min(0.58, 1 - luma / target));
   return (
-    <>
-      {children}
-      <g transform="translate(240 0) scale(-1 1)">{children}</g>
-    </>
+    <g fillRule="evenodd">
+      <path d={d} fill={shift} style={{mixBlendMode: isDarker ? 'multiply' : 'color-dodge'}} />
+      <path d={d} fill={hex} fillOpacity={0.88} style={{mixBlendMode: 'color'}} />
+    </g>
   );
 }
 
-function Garment({id, hue}: {id: PieceId; hue: HueId}): ReactNode {
-  const clip = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const t = toneOf(hue);
-  const stroke = {fill: 'none', stroke: t.line, strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
-  switch (id) {
-    case 'coat':
-      return (
-        <g>
-          <path d="M96 30 Q120 44 144 30 L142 60 L120 82 L98 60z" fill={t.deep} />
-          <Both>
-            <path d="M74 44 Q50 52 44 84 L32 196 Q31 204 39 205 L54 206 Q60 206 61 199 L72 110z" fill={t.shade} />
-            <path d="M34 186 L59 189" {...stroke} />
-          </Both>
-          <path d="M96 30 L70 44 Q64 48 64 58 L54 254 Q54 260 60 260 H180 Q186 260 186 254 L176 58 Q176 48 170 44 L144 30 L120 78z" fill={t.base} />
-          <path d="M120 78 L144 30 L170 44 Q176 48 176 58 L186 254 Q186 260 180 260 H132z" fill={t.shade} opacity="0.35" />
-          <path d="M132 92 V260" {...stroke} />
-          <path d="M96 30 L82 38 L76 78 L92 82 L88 90 L120 128 L120 78z" fill={t.light} />
-          <path d="M144 30 L158 38 L164 78 L148 82 L152 90 L120 128 L120 78z" fill={t.light} />
-          <path d="M96 30 L82 38 L76 78 L92 82 L88 90 L120 128 L152 90 L148 82 L164 78 L158 38 L144 30" {...stroke} />
-          <path d="M66 172 L92 168 V178 L66 182z M176 172 L156 169 V179 L176 182z" fill={t.light} stroke={t.line} strokeWidth="1.2" />
-          {[142, 176, 210].map(y => (
-            <g key={y}>
-              <circle cx="112" cy={y} r="4.4" fill={t.deep} />
-              <circle cx="146" cy={y} r="4.4" fill={t.deep} />
-            </g>
-          ))}
-        </g>
-      );
-    case 'cable':
-      return (
-        <g>
-          <clipPath id={clip}>
-            <path d="M92 52 Q120 70 148 52 L172 62 Q184 68 184 82 L182 220 H58 L56 82 Q56 68 68 62z" />
-          </clipPath>
-          <Both>
-            <path d="M68 62 Q44 72 38 104 L26 198 L52 204 L70 130z" fill={t.shade} />
-            <path d="M26 198 L52 204 L50 222 Q48 226 44 225 L27 221 Q23 220 24 216z" fill={t.light} />
-            <path d="M30 200 l-2 20 M36 201 l-2 21 M42 202 l-2 22 M48 203 l-2 21 M60 74 L44 190" {...stroke} strokeWidth="1.1" />
-          </Both>
-          <g clipPath={`url(#${clip})`}>
-            <rect x="50" y="40" width="140" height="190" fill={t.base} />
-            <rect x="150" y="40" width="40" height="190" fill={t.shade} opacity="0.35" />
-            {[74, 107, 140].map(x => (
-              <g key={x} {...stroke} strokeWidth="2">
-                {range(9).map(i => (
-                  <g key={i}>
-                    <path d={`M${x} ${48 + i * 21} C${x} ${60 + i * 21} ${x + 26} ${57 + i * 21} ${x + 26} ${69 + i * 21}`} />
-                    <path d={`M${x + 26} ${48 + i * 21} C${x + 26} ${54 + i * 21} ${x + 19} ${56 + i * 21} ${x + 16} ${57.5 + i * 21} M${x + 10} ${60 + i * 21} C${x + 5} ${62 + i * 21} ${x} ${64 + i * 21} ${x} ${69 + i * 21}`} />
-                  </g>
-                ))}
-              </g>
-            ))}
-            {[70, 103.5, 136.5, 170].map(x => (
-              <path key={x} d={`M${x} 40 V230`} {...stroke} strokeWidth="1" strokeDasharray="1 4" />
-            ))}
-          </g>
-          <path d="M58 218 H182 L180 240 Q180 244 176 244 H64 Q60 244 60 240z" fill={t.light} />
-          <path d={range(19).map(i => `M${66 + i * 6} 220 V242`).join(' ')} {...stroke} strokeWidth="1.1" />
-          <path d="M90 50 Q120 74 150 50 L146 42 Q120 58 94 42z" fill={t.light} />
-          <path d="M94 42 Q120 58 146 42 Q120 48 94 42" fill={t.deep} />
-          <path d="M90 50 Q120 74 150 50" {...stroke} />
-        </g>
-      );
-    case 'trouser':
-      return (
-        <g>
-          <path d="M78 34 H162 L176 252 Q176 258 170 258 H138 Q133 258 132 252 L121 118 H119 L108 252 Q107 258 102 258 H70 Q64 258 64 252z" fill={t.base} />
-          <path d="M120 34 H162 L176 252 Q176 258 170 258 H138 Q133 258 132 252 L121 118z" fill={t.shade} opacity="0.4" />
-          <path d="M78 34 H162 L163 48 H77z" fill={t.light} />
-          <path d="M77 48 H163 M120 48 V104 Q128 98 128 84 V48" {...stroke} />
-          <path d="M96 50 L90 256 M144 50 L151 256" {...stroke} strokeWidth="1.1" />
-          <path d="M80 54 Q82 74 74 84 M160 54 Q158 74 166 84" {...stroke} />
-          <path d="M90 32 v18 M150 32 v18 M106 32 v18 M134 32 v18" stroke={t.shade} strokeWidth="4" />
-          <circle cx="124" cy="41" r="2.6" fill={t.deep} />
-          <path d="M64 246 H108 M132 246 H176" {...stroke} strokeWidth="1.1" />
-        </g>
-      );
-    case 'shirt':
-      return (
-        <g>
-          <clipPath id={clip}>
-            <path d="M96 42 L68 52 Q58 56 57 68 L56 226 Q88 250 120 236 Q152 250 184 226 L183 68 Q182 56 172 52 L144 42 L120 62z" />
-          </clipPath>
-          <clipPath id={`${clip}s`}>
-            <path d="M68 52 Q42 62 36 94 L26 204 L52 208 L64 120z" />
-          </clipPath>
-          <Both>
-            <g clipPath={`url(#${clip}s)`}>
-              <rect x="20" y="40" width="60" height="180" fill={t.shade} />
-              <path d={range(9).map(i => `M${10 + i * 9} 230 L${26 + i * 9} 40`).join(' ')} stroke={t.deep} strokeWidth="1.4" opacity="0.4" />
-              <path d={range(12).map(i => `M16 ${50 + i * 15} L90 ${58 + i * 15}`).join(' ')} stroke={t.deep} strokeWidth="1.4" opacity="0.4" />
-            </g>
-            <path d="M26 188 L53 192 L52 208 L26 204z" fill={t.light} />
-          </Both>
-          <g clipPath={`url(#${clip})`}>
-            <rect x="50" y="36" width="140" height="220" fill={t.base} />
-            <path d={range(10).map(i => `M${59 + i * 13.6} 30 V260`).join(' ')} stroke={t.deep} strokeWidth="1.6" opacity="0.42" />
-            <path d={range(10).map(i => `M${65.8 + i * 13.6} 30 V260`).join(' ')} stroke={t.light} strokeWidth="2.4" opacity="0.6" />
-            <path d={range(14).map(i => `M50 ${52 + i * 15} H190`).join(' ')} stroke={t.deep} strokeWidth="1.6" opacity="0.42" />
-            <path d={range(14).map(i => `M50 ${59.5 + i * 15} H190`).join(' ')} stroke={t.light} strokeWidth="2.4" opacity="0.6" />
-          </g>
-          <path d="M114 62 H127 V239 L120 236 L114 238z" fill={t.base} stroke={t.line} strokeWidth="1.1" />
-          {range(7).map(i => (
-            <circle key={i} cx="120.5" cy={78 + i * 24} r="2.3" fill="#F7F3EC" stroke={t.line} strokeWidth="0.8" />
-          ))}
-          <path d="M142 96 H168 V122 L155 128 L142 122z" fill={t.base} stroke={t.line} strokeWidth="1.2" />
-          <path d="M142 103 H168" {...stroke} strokeWidth="1.1" />
-          <path d="M96 42 Q120 30 144 42 L122 66 H118z" fill={t.deep} />
-          <path d="M96 41 L84 52 L100 74 L120 58z M144 41 L156 52 L140 74 L120 58z" fill={t.light} stroke={t.line} strokeWidth="1.2" strokeLinejoin="round" />
-        </g>
-      );
-    case 'scarf':
-      return (
-        <g>
-          <path d="M126 96 L166 90 L184 238 L142 244z" fill={t.shade} />
-          <path d="M128 118 L170 112 M130 128 L171 122 M139 214 L181 208 M140 224 L182 218" stroke={t.light} strokeWidth="5" />
-          <path d="M74 96 L118 104 L112 226 L66 222z" fill={t.base} />
-          <path d="M73 118 L117 124 M72 130 L116 136 M67 196 L113 202 M66 208 L112 214" stroke={t.light} strokeWidth="6" />
-          <g stroke={t.shade} strokeWidth="2.2" strokeLinecap="round">
-            {range(9).map(i => (
-              <path key={i} d={`M${68 + i * 5.2} ${222 + i * 0.4} l${i % 2 ? -1 : 1} 20`} />
-            ))}
-            {range(8).map(i => (
-              <path key={`b${i}`} d={`M${145 + i * 5.4} ${243 - i * 0.7} l${i % 2 ? 2 : 0} 18`} stroke={t.deep} />
-            ))}
-          </g>
-          <path d="M58 76 C58 40 182 40 182 76 C182 108 150 118 120 118 C90 118 58 108 58 76z M88 74 C88 88 152 88 152 74 C152 62 88 62 88 74z" fill={t.base} fillRule="evenodd" />
-          <path d="M88 74 C88 62 152 62 152 74 C152 68 88 68 88 74z" fill={t.deep} />
-          <path d="M66 64 C84 98 150 104 178 88 M72 56 C92 60 90 60 96 54 M62 86 C84 112 130 116 158 108" {...stroke} />
-          <path d="M100 98 Q126 90 134 118 L108 124 Q94 112 100 98z" fill={t.light} opacity="0.7" />
-        </g>
-      );
-    case 'beanie':
-      return (
-        <g>
-          <path d="M58 176 C52 92 84 62 120 62 C156 62 188 92 182 176z" fill={t.base} />
-          <path d="M120 62 C156 62 188 92 182 176 H152 C160 110 146 74 120 62z" fill={t.shade} opacity="0.55" />
-          <g {...stroke} strokeWidth="1.6">
-            {range(9).map(i => {
-              const x = 70 + i * 12.5;
-              return <path key={i} d={`M${x} 176 C${x - 2 + (i - 4) * 0.4} 124 ${x + (120 - x) * 0.55} 82 ${120 + (i - 4) * 1.6} 64`} />;
-            })}
-          </g>
-          <path d="M50 164 Q120 184 190 164 Q194 164 194 169 L191 208 Q190 214 184 215 Q120 230 56 215 Q50 214 49 208 L46 169 Q46 164 50 164z" fill={t.light} />
-          <path d={range(22).map(i => `M${54 + i * 6.3} ${168 + Math.round(Math.sin((i / 21) * Math.PI) * 90) / 10} v44`).join(' ')} {...stroke} strokeWidth="1.3" />
-          <rect x="108" y="186" width="24" height="16" rx="2" fill="#F7F3EC" stroke={t.line} strokeWidth="0.8" />
-          <text x="120" y="197" textAnchor="middle" fontSize="7" fontWeight="700" letterSpacing="0.8" fill="#4A3A35" fontFamily="var(--font-family-body)">
-            VEGA
-          </text>
-        </g>
-      );
-    case 'tote':
-      return (
-        <g>
-          <path d="M86 112 C84 40 156 40 154 112" fill="none" stroke={t.deep} strokeWidth="9" />
-          <path d="M46 104 H194 L202 236 Q202 246 192 246 H48 Q38 246 38 236z" fill={t.base} />
-          <path d="M150 104 H194 L202 236 Q202 246 192 246 H158z" fill={t.shade} opacity="0.45" />
-          <path d="M46 104 H194 L195 118 H45z" fill={t.light} />
-          <path d="M38 222 Q120 232 202 222" {...stroke} />
-          <path d="M78 116 V150 H94 V116 M146 116 V150 H162 V116" fill={t.shade} stroke={t.line} strokeWidth="1" />
-          <path d="M86 122 C84 58 156 58 154 122" fill="none" stroke={t.shade} strokeWidth="9" />
-          <path d="M86 122 C84 58 156 58 154 122" fill="none" stroke={t.light} strokeWidth="1.2" strokeDasharray="4 4" />
-          <path d="M50 126 H190" {...stroke} strokeDasharray="4 3" strokeWidth="1.2" />
-          <circle cx="86" cy="142" r="2.4" fill="#D8B25C" />
-          <circle cx="154" cy="142" r="2.4" fill="#D8B25C" />
-          <rect x="100" y="164" width="40" height="22" rx="3" fill={t.shade} />
-          <text x="120" y="179" textAnchor="middle" fontSize="10" fontWeight="700" letterSpacing="1.4" fill={t.light} fontFamily="var(--font-family-body)">
-            VEGA
-          </text>
-        </g>
-      );
-    case 'skirt':
-      return (
-        <g>
-          <path d="M80 52 H160 L200 232 Q160 250 120 246 Q80 250 40 232z" fill={t.base} />
-          {range(8).map(i => {
-            const top = 80 + i * 10;
-            const bottom = 40 + i * 20;
-            return <path key={i} d={`M${top + 5} 60 L${bottom + 11} 243 L${bottom + 20} 241 L${top + 10} 60z`} fill={i > 4 ? t.deep : t.shade} opacity={i > 4 ? 0.55 : 0.7} />;
-          })}
-          <path d={range(7).map(i => `M${90 + i * 10} 60 L${60 + i * 20} 242`).join(' ')} {...stroke} strokeWidth="1.2" />
-          <path d="M79 40 H161 V60 Q120 66 79 60z" fill={t.light} />
-          <path d="M79 60 Q120 66 161 60" {...stroke} />
-          <path d="M142 44 h12 v12 h-12z" fill={t.deep} opacity="0.5" />
-          <circle cx="148" cy="50" r="3" fill="#D8B25C" />
-        </g>
-      );
-  }
+/**
+ * Fills its nearest positioned ancestor with one shot and keeps the point of
+ * interest centered at any shape. `dye` recolors the traced part, and children
+ * are drawn over the photograph in its own pixels.
+ */
+function Photo({shot, dye = null, alt = '', children}: {shot: Shot; dye?: string | null; alt?: string; children?: ReactNode}) {
+  const [w, h] = shot.size;
+  const wide = `(max(100cqw, 100cqh * ${w / h}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw * ${h / w}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <span {...stylex.props(ph.plate)} style={plate}>
+        <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.image)} />
+        {((dye && shot.part) || children) && (
+          <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true" {...stylex.props(ph.over)}>
+            {dye && shot.part && <Dye part={shot.part} hex={dye} />}
+            {children}
+          </svg>
+        )}
+      </span>
+    </span>
+  );
 }
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  /** Set --zoom on a hovered ancestor to lean in. */
+  plate: {position: 'absolute', display: 'block', isolation: 'isolate', transform: 'scale(var(--zoom, 1))', transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  image: {display: 'block', width: '100%', height: '100%', maxWidth: 'none', objectFit: 'cover'},
+  over: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+});
+
+type PieceId = 'jacket' | 'jean' | 'rucksack' | 'watch' | 'throw' | 'mugs' | 'lamp' | 'chair';
+
+const CATALOG: [number, number] = [1024, 768];
+const WIDE: [number, number] = [1280, 720];
+
+/** Each piece on its photograph, and the color it was shot in, which needs no dye. */
+const SHOTS: Record<PieceId, Shot & {own: HueId}> = {
+  jacket: {file: 'catalog/ecom-jacket', size: CATALOG, x: 0.305, y: 0.52, zoom: 1.12, part: 'jacket', own: 'rust'},
+  jean: {file: 'catalog/ecom-jacket', size: CATALOG, x: 0.69, y: 0.8, zoom: 2.15, part: 'denim', own: 'indigo'},
+  rucksack: {file: 'catalog/ecom-backpack', size: CATALOG, x: 0.485, y: 0.49, zoom: 1.12, part: 'pack', own: 'olive'},
+  watch: {file: 'catalog/ecom-fieldwatch', size: CATALOG, x: 0.555, y: 0.46, zoom: 1.08, part: 'strap', own: 'saddle'},
+  throw: {file: 'smb/smb-interior-design-studio', size: WIDE, x: 0.265, y: 0.75, zoom: 2.35, part: 'throw', own: 'oat'},
+  mugs: {file: 'smb/smb-artisan-boutique-shop', size: WIDE, x: 0.42, y: 0.57, zoom: 1.5, part: 'mugs', own: 'oat'},
+  lamp: {file: 'catalog/ecom-lamp-ceramic', size: CATALOG, x: 0.652, y: 0.5, zoom: 1.12, part: 'glaze', own: 'butter'},
+  chair: {file: 'catalog/ecom-chair-nordic', size: CATALOG, x: 0.45, y: 0.72, zoom: 1.24, part: 'boucle', own: 'oat'},
+};
 
 // ============= CATALOG =============
 
@@ -310,14 +207,14 @@ interface Piece {
 const LETTERS = ['XS', 'S', 'M', 'L', 'XL'];
 
 const PIECES: Piece[] = [
-  {id: 'coat', name: 'Harbor coat', price: 620, hues: ['camel', 'charcoal', 'bordeaux'], sizes: LETTERS, out: ['camel S', 'bordeaux XL'], low: {'camel M': 2, 'charcoal XS': 1}, measures: [['Chest', 98, 6], ['Length', 104, 2]], fit: 'Cut wide. Take your usual size and it goes over a thick sweater.', text: 'Double-faced wool, sewn by hand along every edge, so there is no lining to wear through.', fabric: [['Wool', 90], ['Cashmere', 10]], care: 'Brush it, air it, dry clean once a year.'},
-  {id: 'cable', name: 'Three cable sweater', price: 245, hues: ['oat', 'forest', 'rust', 'navy'], sizes: LETTERS, out: ['oat L', 'rust XS'], low: {'forest S': 3, 'oat M': 2}, measures: [['Chest', 100, 6], ['Length', 60, 2]], fit: 'True to size. The cables pull in a little when it is new.', text: 'Knitted in one piece from the hem up, so there are no side seams to twist.', fabric: [['Merino', 70], ['Alpaca', 30]], care: 'Hand wash cold and dry it flat.'},
-  {id: 'trouser', name: 'Pressed trouser', price: 210, was: 260, hues: ['charcoal', 'camel', 'navy'], sizes: LETTERS, out: ['navy M'], low: {'camel L': 1}, measures: [['Waist', 68, 5], ['Inside leg', 78, 1]], fit: 'High in the waist. Between sizes, go up.', text: 'A straight leg with the crease stitched in, so it survives a train and a week in a bag.', fabric: [['Wool', 96], ['Elastane', 4]], care: 'Steam it. Dry clean when it needs it.'},
-  {id: 'shirt', name: 'Checked overshirt', price: 165, hues: ['rust', 'mist', 'forest'], sizes: LETTERS, out: ['mist XL', 'mist L'], low: {}, measures: [['Chest', 104, 6], ['Length', 72, 2]], fit: 'Cut to go over a T-shirt. Take one size down to wear it alone.', text: 'Brushed on both sides. It is a shirt until October and a jacket after that.', fabric: [['Cotton', 100]], care: 'Machine wash at 30 degrees.'},
-  {id: 'scarf', name: 'Long scarf', price: 95, hues: ['bordeaux', 'mist', 'camel', 'charcoal'], sizes: ['One size'], out: ['mist One size'], low: {'camel One size': 4}, measures: [['Length', 200, 0], ['Width', 32, 0]], fit: 'Goes round twice with enough left to tuck in.', text: 'Woven slowly on old looms in the Borders, then brushed with thistles. Really.', fabric: [['Lambswool', 100]], care: 'Hand wash cold and dry it flat.'},
-  {id: 'beanie', name: 'Rib beanie', price: 48, hues: ['butter', 'navy', 'rust', 'forest'], sizes: ['One size'], out: [], low: {}, measures: [['Around', 52, 0], ['Height', 23, 0]], fit: 'Stretches from 52 to 62 cm. Fold the cuff once or twice.', text: 'A deep rib with a cuff that stays where you put it.', fabric: [['Merino', 100]], care: 'Hand wash cold.'},
-  {id: 'tote', name: 'Market tote', price: 180, hues: ['forest', 'camel', 'bordeaux'], sizes: ['One size'], out: ['bordeaux One size'], low: {'forest One size': 2}, measures: [['Width', 42, 0], ['Height', 36, 0]], fit: 'Holds a 16 inch laptop and dinner for four.', text: 'Heavy waxed canvas with leather at the handles, where bags like this usually give up.', fabric: [['Waxed cotton', 85], ['Leather', 15]], care: 'Wipe it down. Wax it again each spring.'},
-  {id: 'skirt', name: 'Knife pleat skirt', price: 198, hues: ['navy', 'bordeaux', 'oat'], sizes: LETTERS, out: ['navy XS', 'oat M'], low: {'bordeaux M': 1}, measures: [['Waist', 64, 5], ['Length', 76, 1]], fit: 'Sits at the natural waist. True to size.', text: 'Forty pleats, set with steam. Sit down, stand up, they fall straight back.', fabric: [['Wool', 55], ['Polyester', 45]], care: 'Dry clean only.'},
+  {id: 'jacket', name: 'Harbor chore jacket', price: 265, hues: ['rust', 'navy', 'forest', 'charcoal'], sizes: LETTERS, out: ['rust S', 'forest XL'], low: {'rust M': 2, 'charcoal XS': 1}, measures: [['Chest', 98, 6], ['Length', 70, 2]], fit: 'Cut wide. Take your usual size and it goes over a thick sweater.', text: 'Heavy cotton twill with four patch pockets, one of them exactly the size of a phone. It fades at the elbows first.', fabric: [['Cotton', 100]], care: 'Machine wash cold, inside out.'},
+  {id: 'jean', name: 'Selvedge jean', price: 210, was: 260, hues: ['indigo', 'charcoal', 'bordeaux'], sizes: LETTERS, out: ['charcoal M'], low: {'indigo L': 1}, measures: [['Waist', 72, 5], ['Inside leg', 78, 1]], fit: 'High in the waist. Between sizes, go up.', text: 'Woven on a narrow loom, so the edge finishes itself. Turn the cuff once and you can see it.', fabric: [['Cotton', 99], ['Elastane', 1]], care: 'Wash it seldom. Cold, inside out, hang to dry.'},
+  {id: 'rucksack', name: 'Market rucksack', price: 280, hues: ['olive', 'navy', 'bordeaux', 'charcoal'], sizes: ['One size'], out: ['bordeaux One size'], low: {'olive One size': 2}, measures: [['Width', 34, 0], ['Height', 48, 0]], fit: 'Holds a 16 inch laptop and dinner for four.', text: 'Waxed canvas that sheds rain, with leather at the straps and base, where bags like this usually give up.', fabric: [['Waxed cotton', 80], ['Leather', 20]], care: 'Wipe it down. Wax it again each spring.'},
+  {id: 'watch', name: 'Field watch', price: 395, hues: ['saddle', 'charcoal', 'navy', 'forest'], sizes: ['36 mm', '39 mm', '42 mm'], out: ['navy 42 mm'], low: {'saddle 39 mm': 3}, measures: [['Across', 36, 3], ['Lug to lug', 43, 3]], fit: 'Sits flat under a cuff. Most people take the 39.', text: 'Brushed titanium on a strap cut from one piece of leather. It winds itself as you walk.', fabric: [['Titanium', 70], ['Leather', 30]], care: 'Service it every six years. Condition the strap each winter.'},
+  {id: 'throw', name: 'Fringe throw', price: 165, hues: ['oat', 'mist', 'forest', 'charcoal'], sizes: ['One size'], out: ['mist One size'], low: {'oat One size': 4}, measures: [['Length', 180, 0], ['Width', 130, 0]], fit: 'Covers two people, or one person and a dog.', text: 'Woven slowly on old looms in the Borders, then brushed with thistles. Really.', fabric: [['Lambswool', 100]], care: 'Hand wash cold and dry it flat.'},
+  {id: 'mugs', name: 'Speckled mugs, three', price: 64, hues: ['oat', 'rust', 'forest', 'navy'], sizes: ['One size'], out: [], low: {}, measures: [['Around', 28, 0], ['Height', 9, 0]], fit: 'Holds 300 ml. The handle takes three fingers.', text: 'Iron in the clay makes the specks, so no two match. They keep tea hot for longer than you would think.', fabric: [['Stoneware', 100]], care: 'Dishwasher, microwave, all of it.'},
+  {id: 'lamp', name: 'Pleat table lamp', price: 240, hues: ['butter', 'mist', 'forest', 'charcoal'], sizes: ['One size'], out: ['mist One size'], low: {'forest One size': 2}, measures: [['Width', 46, 0], ['Height', 53, 0]], fit: 'Wants a table at least 40 cm deep.', text: 'A hand-pleated linen shade on a thrown base. It turns four in the afternoon in December into something you look forward to.', fabric: [['Stoneware', 75], ['Linen', 25]], care: 'Dust the pleats with a soft brush.'},
+  {id: 'chair', name: 'Halo lounge chair', price: 890, hues: ['oat', 'forest', 'rust', 'charcoal'], sizes: ['One size'], out: ['rust One size'], low: {'oat One size': 1}, measures: [['Width', 82, 0], ['Height', 71, 0]], fit: 'Goes through any door wider than 72 cm.', text: 'Two bent oak loops and a seat deep enough to sit sideways in. The boucle cover zips off.', fabric: [['Wool', 60], ['White oak', 40]], care: 'Vacuum it. Dry clean the covers once a year.'},
 ];
 
 function indexOfPiece(id: PieceId | null) {
@@ -336,7 +233,7 @@ const VARS = {
   '--vega-on': 'light-dark(#FFFFFF, #35101B)',
   '--tile': 'light-dark(#F1EEE9, #2C2B2E)',
   '--panel': 'light-dark(#F7F5F1, #222124)',
-  '--drop': 'light-dark(rgba(50, 34, 26, 0.2), rgba(0, 0, 0, 0.5))',
+  '--chip': 'light-dark(rgba(255, 255, 255, 0.92), rgba(23, 22, 24, 0.86))',
   '--page': 'light-dark(#FFFFFF, #171618)',
 } as CSSProperties;
 
@@ -376,10 +273,9 @@ const s = stylex.create({
   docked: {paddingInlineEnd: 420},
   gridDocked: {gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'},
   tile: {display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0},
-  stage: {'--lift': {default: '0px', [HOVER]: {default: '0px', ':hover': '-4px'}, [CALM]: '0px'}, position: 'relative', display: 'block', width: '100%', aspectRatio: {default: '1 / 1.06', [PHONE]: '1 / 1.16'}, padding: 0, borderWidth: 0, borderRadius: {default: 18, [PHONE]: 14}, overflow: 'hidden', backgroundColor: 'var(--tile)', cursor: 'pointer', outline: RING, outlineOffset: 2},
+  stage: {'--zoom': {default: '1', [HOVER]: {default: '1', ':hover': '1.04'}, [CALM]: '1'}, position: 'relative', display: 'block', width: '100%', aspectRatio: {default: '1 / 1.06', [PHONE]: '1 / 1.16'}, padding: 0, borderWidth: 0, borderRadius: {default: 18, [PHONE]: 14}, overflow: 'hidden', backgroundColor: 'var(--tile)', cursor: 'pointer', outline: RING, outlineOffset: 2},
   stageOn: {boxShadow: '0 0 0 2px var(--page), 0 0 0 4px var(--vega)'},
-  cloth: {transform: 'translateY(var(--lift, 0px))', transitionProperty: 'transform', transitionDuration: {default: '220ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
-  sale: {position: 'absolute', top: 14, insetInlineStart: 16, color: 'var(--vega)', fontWeight: 600, fontSize: '0.8125rem'},
+  sale: {position: 'absolute', top: {default: 12, [PHONE]: 8}, insetInlineStart: {default: 12, [PHONE]: 8}, height: 28, display: 'flex', alignItems: 'center', paddingInline: 10, borderRadius: 14, backgroundColor: 'var(--chip)', color: 'var(--vega)', fontWeight: 600, fontSize: '0.8125rem'},
   line: {display: 'flex', flexDirection: {default: 'row', [PHONE]: 'column'}, justifyContent: 'space-between', columnGap: 10},
   name: {fontSize: '0.9375rem', fontWeight: 600},
   was: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)', marginInlineEnd: 6},
@@ -396,7 +292,7 @@ const s = stylex.create({
   lookDialog: {gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, padding: {default: 24, [PHONE]: 16}},
   lookArt: {position: 'relative', borderRadius: 18, overflow: 'hidden', backgroundColor: 'var(--tile)', aspectRatio: {default: '1 / 1.12', [PHONE]: '1 / 0.94'}, alignSelf: 'start'},
   lookArtNarrow: {aspectRatio: '1 / 0.86'},
-  step: {position: 'absolute', bottom: 12, insetInlineStart: 12, display: 'flex', gap: 6},
+  step: {position: 'absolute', bottom: 12, insetInlineStart: 12, display: 'flex', gap: 2, padding: 2, borderRadius: 20, backgroundColor: 'var(--chip)'},
   close: {position: 'absolute', top: {default: 16, [PHONE]: 24}, insetInlineEnd: {default: 16, [PHONE]: 24}, zIndex: 2},
   closeNarrow: {top: 28, insetInlineEnd: 28},
   choices: {display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0},
@@ -425,7 +321,7 @@ const s = stylex.create({
 
   bag: {width: 'min(340px, calc(100vw - 32px))', padding: 16},
   bagRow: {display: 'grid', gridTemplateColumns: '56px 1fr auto', gap: 12, alignItems: 'center', paddingBlock: 8},
-  bagArt: {width: 56, height: 60, borderRadius: 10, backgroundColor: 'var(--tile)', overflow: 'hidden'},
+  bagArt: {position: 'relative', width: 56, height: 60, borderRadius: 10, backgroundColor: 'var(--tile)', overflow: 'hidden'},
   bagFoot: {display: 'flex', justifyContent: 'space-between', paddingBlock: 12, marginTop: 6, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontWeight: 600},
 });
 
@@ -440,16 +336,9 @@ function VegaMark() {
   );
 }
 
-function Cloth({id, hue, isMoving = false}: {id: PieceId; hue: HueId; isMoving?: boolean}) {
-  return (
-    <svg viewBox="0 0 240 280" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true" style={{display: 'block'}}>
-      <g transform="translate(16 18.7) scale(0.8666)">
-        <g {...stylex.props(isMoving && s.cloth)} style={{filter: 'drop-shadow(0 5px 6px var(--drop))'}}>
-          <Garment id={id} hue={hue} />
-        </g>
-      </g>
-    </svg>
-  );
+function Cloth({id, hue}: {id: PieceId; hue: HueId}) {
+  const shot = SHOTS[id];
+  return <Photo shot={shot} dye={hue === shot.own ? null : HUES[hue].hex} alt={`${byId(id).name} in ${HUES[hue].name.toLowerCase()}`} />;
 }
 
 interface LookProps {
@@ -581,9 +470,9 @@ function Lookbook() {
   const rowRef = useRef<HTMLDivElement>(null);
 
   const [mode, setMode] = useState<Mode>('row');
-  const [openId, setOpenId] = useState<PieceId | null>('cable');
+  const [openId, setOpenId] = useState<PieceId | null>('jacket');
   const [hues, setHues] = useState<Partial<Record<PieceId, HueId>>>({});
-  const [sizes, setSizes] = useState<Partial<Record<PieceId, string>>>({cable: 'M'});
+  const [sizes, setSizes] = useState<Partial<Record<PieceId, string>>>({jacket: 'M'});
   const [errorId, setErrorId] = useState<PieceId | null>(null);
   const [waiting, setWaiting] = useState<string[]>([]);
   const [bag, setBag] = useState<BagLine[]>([]);
@@ -739,7 +628,7 @@ function Lookbook() {
                   const tile = (
                     <article key={p.id} {...stylex.props(s.tile)}>
                       <button type="button" aria-label={`Quick look at ${p.name}`} aria-expanded={isOn} onClick={() => show(isOn ? null : p.id)} {...stylex.props(s.stage, isOn && s.stageOn)}>
-                        <Cloth id={p.id} hue={hue} isMoving />
+                        <Cloth id={p.id} hue={hue} />
                         {p.was && <span {...stylex.props(s.sale)}>Save {money(p.was - p.price)}</span>}
                       </button>
                       <div>

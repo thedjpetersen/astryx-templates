@@ -20,12 +20,13 @@
  * - <=640px: the photograph crops to the tulips and tags shrink to a plus, shop two across, links move to
  *   a menu.
  *
- * Container policy: plants stand on tinted panels with no borders. No cards.
+ * Container policy: each plant is its own photograph, with no borders. No cards.
  *
- * Fixture policy: fixed stock, fixed prices, one fixed Thursday in April.
+ * Fixture policy: fixed stock, fixed prices, one fixed Thursday in April. Stock is
+ * what the photographs show: two studio shots, and crops of the window and the garden.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useState, type CSSProperties} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
@@ -42,7 +43,19 @@ import {ClockIcon, ImageUpIcon, MenuIcon, MinusIcon, PawPrintIcon, PlusIcon, Sho
 // ============= FIXTURES =============
 
 type Light = 'low' | 'some' | 'lots';
-type PlantId = 'fern' | 'snake' | 'monstera' | 'calathea' | 'pearls' | 'cactus' | 'olive' | 'tulips' | 'ranunculus';
+type PlantId = 'monstera' | 'ranunculus' | 'tulips' | 'snake' | 'spider' | 'lavender' | 'pothos' | 'branches' | 'grass';
+/** One part of a photograph: the file, its full size, and the left, top, width and height we print. */
+interface Shot {
+  src: string;
+  side: [number, number];
+  crop: [number, number, number, number];
+}
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-plant-flower-shop.webp`;
+const GARDEN = `${import.meta.env.BASE_URL}images/smb/smb-landscaping-lawn-care.webp`;
+const MONSTERA_SHOT = `${import.meta.env.BASE_URL}images/catalog/smb-plants-monstera.webp`;
+const BOUQUET_SHOT = `${import.meta.env.BASE_URL}images/catalog/smb-plants-bouquet.webp`;
+
 interface Product {
   id: PlantId;
   name: string;
@@ -52,19 +65,18 @@ interface Product {
   kind: 'plant' | 'bouquet';
   light: Light;
   isPetSafe: boolean;
-  /** Which tint it stands on. */
-  tint: string;
+  photo: Shot;
 }
 const PRODUCTS: Product[] = [
-  {id: 'monstera', name: 'Monstera', text: 'Grows a new leaf a month and takes over the corner.', price: 58, size: '10 in pot', kind: 'plant', light: 'some', isPetSafe: false, tint: 'var(--fs-tint-a)'},
-  {id: 'fern', name: 'Boston fern', text: 'Our namesake. Likes the bathroom and a long shower.', price: 28, size: '6 in pot', kind: 'plant', light: 'low', isPetSafe: true, tint: 'var(--fs-tint-b)'},
-  {id: 'tulips', name: 'The Thursday tulips', text: 'Cut this morning. They keep growing in the vase.', price: 32, size: '15 stems', kind: 'bouquet', light: 'some', isPetSafe: false, tint: 'var(--fs-tint-c)'},
-  {id: 'snake', name: 'Snake plant', text: 'For people who travel, or forget.', price: 34, size: '6 in pot', kind: 'plant', light: 'low', isPetSafe: false, tint: 'var(--fs-tint-c)'},
-  {id: 'calathea', name: 'Calathea', text: 'Folds its leaves up at night. You can hear it.', price: 36, size: '6 in pot', kind: 'plant', light: 'some', isPetSafe: true, tint: 'var(--fs-tint-a)'},
-  {id: 'cactus', name: 'Old man cactus', text: 'Flowers once a year, for about a day.', price: 22, size: '4 in pot', kind: 'plant', light: 'lots', isPetSafe: true, tint: 'var(--fs-tint-b)'},
-  {id: 'olive', name: 'Little olive', text: 'Wants the brightest spot you have. No olives, sorry.', price: 74, size: '3 ft tall', kind: 'plant', light: 'lots', isPetSafe: true, tint: 'var(--fs-tint-b)'},
-  {id: 'ranunculus', name: 'Ranunculus, too many', text: 'The good messy kind, wrapped in newspaper.', price: 46, size: '20 stems', kind: 'bouquet', light: 'some', isPetSafe: false, tint: 'var(--fs-tint-a)'},
-  {id: 'pearls', name: 'String of pearls', text: 'Hang it high and do not fuss.', price: 24, size: '4 in pot', kind: 'plant', light: 'lots', isPetSafe: false, tint: 'var(--fs-tint-c)'},
+  {id: 'monstera', name: 'Monstera', text: 'Grows a new leaf a month and takes over the corner.', price: 58, size: '10 in pot', kind: 'plant', light: 'some', isPetSafe: false, photo: {src: MONSTERA_SHOT, side: [1024, 768], crop: [160, 0, 698, 768]}},
+  {id: 'ranunculus', name: 'Ranunculus, too many', text: 'The good messy kind, with garden roses, in brown paper.', price: 46, size: '20 stems', kind: 'bouquet', light: 'some', isPetSafe: false, photo: {src: BOUQUET_SHOT, side: [1024, 768], crop: [110, 0, 698, 768]}},
+  {id: 'tulips', name: 'The Thursday tulips', text: 'Still growing, one bulb to a pot. Plant them out in fall.', price: 18, size: '4 in pot', kind: 'plant', light: 'some', isPetSafe: false, photo: {src: PHOTO, side: [1280, 720], crop: [500, 340, 300, 330]}},
+  {id: 'snake', name: 'Snake plant', text: 'For people who travel, or forget.', price: 34, size: '6 in pot', kind: 'plant', light: 'low', isPetSafe: false, photo: {src: PHOTO, side: [1280, 720], crop: [806, 392, 264, 290]}},
+  {id: 'pothos', name: 'Golden pothos', text: 'Hang it high and do not fuss. The basket comes with it.', price: 38, size: '8 in basket', kind: 'plant', light: 'low', isPetSafe: false, photo: {src: PHOTO, side: [1280, 720], crop: [448, 0, 264, 290]}},
+  {id: 'lavender', name: 'Lavender', text: 'From our beds out back. Cut it hard in August.', price: 16, size: '1 gal pot', kind: 'plant', light: 'lots', isPetSafe: false, photo: {src: GARDEN, side: [1280, 720], crop: [296, 430, 264, 290]}},
+  {id: 'spider', name: 'Spider plant', text: 'Has babies. Put them in water and give them to friends.', price: 22, size: '6 in pot', kind: 'plant', light: 'some', isPetSafe: true, photo: {src: PHOTO, side: [1280, 720], crop: [0, 450, 245, 270]}},
+  {id: 'branches', name: 'Dried olive branches', text: 'Hang them anywhere out of the sun. They last for years.', price: 24, size: 'One big bunch', kind: 'bouquet', light: 'low', isPetSafe: true, photo: {src: PHOTO, side: [1280, 720], crop: [992, 0, 245, 270]}},
+  {id: 'grass', name: 'Fountain grass', text: 'Does nothing until July, then catches every bit of light.', price: 26, size: '2 gal pot', kind: 'plant', light: 'lots', isPetSafe: true, photo: {src: GARDEN, side: [1280, 720], crop: [820, 430, 264, 290]}},
 ];
 const LIGHT_NAME: Record<Light, string> = {low: 'Low light', some: 'Medium light', lots: 'Lots of sun'};
 
@@ -120,9 +132,6 @@ const base = {
   '--text-supporting-size': '15px',
   '--fs-wall': 'light-dark(#DCE5CF, #1E2C23)',
   '--fs-wall-deep': 'light-dark(#C7D4B8, #17231B)',
-  '--fs-tint-a': 'light-dark(#DDE7D2, #22332A)',
-  '--fs-tint-b': 'light-dark(#E9E7D3, #2A3024)',
-  '--fs-tint-c': 'light-dark(#D3E3E0, #1D3236)',
 } as CSSProperties;
 
 const warm = {
@@ -141,9 +150,6 @@ const warm = {
   '--color-border': 'light-dark(rgba(66, 36, 20, 0.18), rgba(252, 236, 220, 0.19))',
   '--fs-wall': 'light-dark(#FBD3B0, #3A241C)',
   '--fs-wall-deep': 'light-dark(#F1BC92, #2E1C16)',
-  '--fs-tint-a': 'light-dark(#FBDDC3, #3D281F)',
-  '--fs-tint-b': 'light-dark(#FBE7BF, #3A2E1D)',
-  '--fs-tint-c': 'light-dark(#F7CFC3, #43241F)',
 } as CSSProperties;
 
 const PHONE = '@media (max-width: 640px)';
@@ -241,7 +247,9 @@ const s = stylex.create({
   lightPick: {width: {default: 400, [PHONE]: '100%'}},
   pet: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 44},
   grid: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [STACK]: 'repeat(2, minmax(0, 1fr))'}, columnGap: {default: 24, [PHONE]: 12}, rowGap: {default: 48, [PHONE]: 32}, marginBlockStart: {default: 40, [PHONE]: 26}},
-  panel: {display: 'block', width: '100%', height: 'auto', borderRadius: {default: 18, [PHONE]: 12}},
+  shot: {display: 'block', position: 'relative', overflow: 'hidden', width: '100%', backgroundColor: 'var(--fs-wall)', transform: 'translateZ(0)'},
+  shotImage: {position: 'absolute', display: 'block', maxWidth: 'none'},
+  panel: {borderRadius: {default: 18, [PHONE]: 12}},
   itemHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, marginBlockStart: 14, fontFamily: SERIF, fontSize: {default: 25, [PHONE]: 20}, lineHeight: {default: '30px', [PHONE]: '24px'}, letterSpacing: '-0.015em'},
   itemText: {marginBlockStart: 4, fontSize: 16, lineHeight: '24px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
   itemFacts: {display: 'flex', flexWrap: 'wrap', columnGap: 12, marginBlockStart: 6, marginBlockEnd: 12, fontSize: 16, lineHeight: '24px'},
@@ -317,19 +325,17 @@ const s = stylex.create({
   bagHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12},
   bagTitle: {margin: 0, color: 'inherit', fontFamily: SERIF, fontSize: 34, lineHeight: '40px', fontWeight: 400, letterSpacing: '-0.03em'},
   bagLine: {display: 'grid', gridTemplateColumns: '64px minmax(0, 1fr) auto', gap: 14, alignItems: 'center', paddingBlock: 10, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
-  thumb: {display: 'block', width: 64, height: 'auto', borderRadius: 10},
+  thumb: {borderRadius: 10},
   sums: {display: 'grid', gap: 6, fontVariantNumeric: 'tabular-nums'},
   sum: {display: 'flex', justifyContent: 'space-between'},
   total: {fontSize: 21, fontWeight: 700},
   start: {justifySelf: 'start', alignSelf: 'flex-start'},
 });
 
-/** The photograph this page is built around. */
-const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-plant-flower-shop.webp`;
-
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 
 // ============= PLANTS =============
+// Drawn small for the shop front. The stock itself is photographed.
 
 /** A pot whose rim sits at y -62. */
 const pot = (paint: string, deep: string, w = 40) => (
@@ -357,13 +363,6 @@ const MONSTERA_LEAVES: LeafAt[] = [
   {x: 40, y: -186, turn: 24, k: 0.9, paint: '#37784A'},
   {x: 0, y: -146, turn: -4, k: 0.78, paint: '#55A066'},
 ];
-const CALATHEA_LEAVES: LeafAt[] = [
-  {x: -8, y: -60, turn: -58, k: 0.95, paint: '#2F6E4F'},
-  {x: 8, y: -60, turn: 58, k: 0.95, paint: '#2F6E4F'},
-  {x: -6, y: -60, turn: -30, k: 1.18, paint: '#357B58'},
-  {x: 6, y: -60, turn: 30, k: 1.18, paint: '#357B58'},
-  {x: 0, y: -60, turn: 0, k: 1.32, paint: '#3E8C64'},
-];
 const TULIPS = [
   {x: -46, y: -186, paint: '#F2688A'},
   {x: -20, y: -210, paint: '#FFB23E'},
@@ -382,7 +381,7 @@ const ROUNDS = [
 ];
 
 /** Each one stands on y 0 and is at most 250 tall. */
-const PLANTS: Record<PlantId, () => ReactNode> = {
+const DRAWN = {
   monstera: () => (
     <>
       <g stroke="#3F7A48" strokeWidth="5" fill="none" strokeLinecap="round">
@@ -424,48 +423,6 @@ const PLANTS: Record<PlantId, () => ReactNode> = {
         </g>
       ))}
       {pot('#2F4F6B', '#1B3247', 40)}
-    </>
-  ),
-  calathea: () => (
-    <>
-      {CALATHEA_LEAVES.map(leaf => (
-        <g key={leaf.turn} transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.turn}) scale(${leaf.k})`}>
-          <path d="M0 0v-40" stroke="#7A3B52" strokeWidth="5" />
-          <path d="M0-30C-34-52-34-104 0-136C34-104 34-52 0-30Z" fill={leaf.paint} />
-          <path d="M0-52l-15-14M0-52l15-14M0-72l-19-15M0-72l19-15M0-92l-16-14M0-92l16-14" stroke="#F3B8C4" strokeWidth="4" strokeLinecap="round" />
-          <path d="M0-32v-98" stroke="#CBE8C0" strokeWidth="3" />
-        </g>
-      ))}
-      {pot('#F2B84B', '#BD7F1E', 38)}
-    </>
-  ),
-  pearls: () => (
-    <>
-      <g fill="none" strokeLinecap="round" strokeWidth="13" strokeDasharray="0 14">
-        <path d="M-30-150C-60-140-62-90-58-10M30-150C58-140 62-100 60-24" stroke="#5E9A4F" />
-        <path d="M-20-152C-44-140-42-80-40 6M20-152C42-140 44-70 40-6M-6-152C-20-130-18-70-20-4M8-152C20-130 20-60 18 4" stroke="#8CC673" />
-        <path d="M-34-158q34-22 68 0M-24-168q24-14 48 0" stroke="#A6D98A" />
-      </g>
-      <g transform="translate(0 -92)">
-        <path d="M-36-60h72l-8 48q-28 12-56 0Z" fill="#E9E2D2" />
-        <path d="M10-60h26l-8 48q-12 6-20 6Z" fill="#B9AE97" opacity="0.6" />
-      </g>
-      <g fill="none" strokeLinecap="round" strokeWidth="13" strokeDasharray="0 14" stroke="#74B25E">
-        <path d="M-30-150C-46-130-48-70-50-2M28-150C46-130 50-70 50 2M0-150v148" />
-      </g>
-    </>
-  ),
-  cactus: () => (
-    <>
-      <path d="M-28-54v-104c0-40 56-40 56 0v104Z" fill="#4F8F5A" />
-      <path d="M28-96c26 0 30-8 30-34 0-16 20-16 20 0 0 38-16 52-50 52ZM-28-80c-24 0-28-10-28-30 0-14-18-14-18 0 0 34 14 46 46 46Z" fill="#437F4E" />
-      <path d="M-14-56v-116M0-56v-128M14-56v-116" stroke="#9CCB8E" strokeWidth="3" strokeDasharray="2 9" strokeLinecap="round" />
-      <path d="M-14-60v-110M14-60v-110" stroke="#2F6239" strokeWidth="3" opacity="0.5" />
-      <g transform="translate(4 -190)">
-        <path d="M0 2C-26-4-24-26-10-24-8-38 8-38 10-24 24-26 26-4 0 2Z" fill="#F0567A" />
-        <circle cy="-12" r="6" fill="#FFD166" />
-      </g>
-      {pot('#D98A54', '#A05A2C', 36)}
     </>
   ),
   olive: () => (
@@ -515,15 +472,15 @@ const PLANTS: Record<PlantId, () => ReactNode> = {
   ),
 };
 
-function PlantPicture({product}: {product: Product}) {
-  const k = product.id === 'olive' ? 1.08 : 1;
+/** A photograph cut down to one plant. */
+function PlantPicture({product, isThumb = false}: {product: Product; isThumb?: boolean}) {
+  const {src, side, crop} = product.photo;
+  const [left, top, w, h] = crop;
+  const place: CSSProperties = {width: `${(side[0] / w) * 100}%`, height: `${(side[1] / h) * 100}%`, left: `${(-left / w) * 100}%`, top: `${(-top / h) * 100}%`};
   return (
-    <svg viewBox="-150 -262 300 330" aria-hidden style={{backgroundColor: product.tint}} {...stylex.props(s.panel)}>
-      <path d="M-150-262h120L-150-60ZM10-262h90L-150 68v-90ZM140-262h10v90L-60 68h-90Z" fill="var(--fs-beam)" opacity="0.55" />
-      <path d="M-150 14h300v54h-300Z" fill="#000000" opacity="0.045" />
-      <ellipse cx="16" cy="24" rx="70" ry="9" fill="#000000" opacity="0.17" />
-      <g transform={`translate(0 24) scale(${k})`}>{PLANTS[product.id]()}</g>
-    </svg>
+    <span style={{aspectRatio: `${w} / ${h}`}} {...stylex.props(s.shot, isThumb ? s.thumb : s.panel)}>
+      <img src={src} alt={isThumb ? '' : product.name} style={place} {...stylex.props(s.shotImage)} />
+    </span>
   );
 }
 
@@ -618,9 +575,9 @@ function ShopFront() {
       </text>
       <path d="M100 156h330v200H100Z" fill="var(--fs-sky-low)" />
       <path d="M100 156h330v40H100Z" fill="#000000" opacity="0.07" />
-      <g transform="translate(172 352) scale(0.48)">{PLANTS.monstera()}</g>
-      <g transform="translate(268 352) scale(0.5)">{PLANTS.fern()}</g>
-      <g transform="translate(372 352) scale(0.58)">{PLANTS.snake()}</g>
+      <g transform="translate(172 352) scale(0.48)">{DRAWN.monstera()}</g>
+      <g transform="translate(268 352) scale(0.5)">{DRAWN.fern()}</g>
+      <g transform="translate(372 352) scale(0.58)">{DRAWN.snake()}</g>
       <path fillRule="evenodd" d="M92 148h346v216H92ZM102 158v196h158V158ZM270 158v196h158V158Z" fill="var(--fs-frame)" />
       <path d="M470 156h136v256H470Z" fill="var(--fs-frame)" />
       <path d="M486 172h104v160H486Z" fill="var(--fs-sky)" />
@@ -633,10 +590,10 @@ function ShopFront() {
         </text>
       </g>
       <path d="M96 382h344v14H96Z" fill="var(--fs-sill)" />
-      <g transform="translate(150 430) scale(0.62)">{PLANTS.ranunculus()}</g>
-      <g transform="translate(250 432) scale(0.6)">{PLANTS.tulips()}</g>
-      <g transform="translate(344 430) scale(0.62)">{PLANTS.ranunculus()}</g>
-      <g transform="translate(664 424) scale(0.62)">{PLANTS.olive()}</g>
+      <g transform="translate(150 430) scale(0.62)">{DRAWN.ranunculus()}</g>
+      <g transform="translate(250 432) scale(0.6)">{DRAWN.tulips()}</g>
+      <g transform="translate(344 430) scale(0.62)">{DRAWN.ranunculus()}</g>
+      <g transform="translate(664 424) scale(0.62)">{DRAWN.olive()}</g>
     </svg>
   );
 }
@@ -712,9 +669,7 @@ function BagPanel({bag, onPut, onClose, onEmpty}: {bag: Bag; onPut: (id: PlantId
           <div>
             {lines.map(product => (
               <div key={product.id} {...stylex.props(s.bagLine)}>
-                <svg viewBox="-150 -262 300 330" aria-hidden style={{backgroundColor: product.tint}} {...stylex.props(s.thumb)}>
-                  <g transform="translate(0 24)">{PLANTS[product.id]()}</g>
-                </svg>
+                <PlantPicture product={product} isThumb />
                 <div>
                   <div {...stylex.props(s.strong)}>{product.name}</div>
                   <div {...stylex.props(s.quiet)}>${product.price * (bag[product.id] ?? 0)}</div>

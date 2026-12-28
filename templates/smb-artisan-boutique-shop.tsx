@@ -7,7 +7,7 @@
  * a batch at a time.
  *
  * Frame: one scrolling page. The studio shelf | still life with a row of glazes | the batch | three
- * scenes | nineteen days | stockists | footer. The bag is a drawer.
+ * scenes | the maker | nineteen days | stockists | footer. The bag is a drawer.
  *
  * There is one still life and five glazes. Pick a glaze and the whole batch is
  * dipped in it, here and in the shop below. After that each piece can go its
@@ -237,6 +237,12 @@ const s = stylex.create({
   lookArt: {display: 'block', width: '100%', flexGrow: 1, height: {default: 300, [PHONE]: 250}, minHeight: {default: 300, [PHONE]: 250}},
   lookFoot: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBlockStart: 14},
 
+  // ---- the maker ----
+  maker: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 5fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 30, alignItems: 'center'},
+  makerPhoto: {display: 'block', width: {default: '100%', [PHONE]: 'calc(100% + 40px)'}, maxWidth: 'none', height: 'auto', aspectRatio: {default: '4 / 3', [PHONE]: '4 / 5'}, objectFit: 'cover', objectPosition: {default: '50% 50%', [PHONE]: '26% 50%'}, marginInline: {default: 0, [PHONE]: -20}},
+  makerText: {margin: 0, marginBlockStart: 18, maxWidth: 500, fontSize: 18, lineHeight: '29px', textWrap: 'pretty'},
+  makerAct: {marginBlockStart: 26},
+
   // ---- nineteen days ----
   days: {marginBlockStart: {default: 128, [PHONE]: 80}, backgroundColor: 'var(--lk-wall)', scrollMarginTop: 0},
   daysIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 6fr) minmax(0, 5fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 0, alignItems: 'center'},
@@ -268,6 +274,7 @@ const s = stylex.create({
 
 /** The photograph this page is built around. */
 const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-artisan-boutique-shop.webp`;
+const MAKER_PHOTO = `${import.meta.env.BASE_URL}images/catalog/smb-portrait-editorial.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 const glazeOf = (id: GlazeId) => GLAZES.find(item => item.id === id) ?? GLAZES[0];
@@ -752,7 +759,7 @@ function BagPanel({items, onRemove, onClose, onEmpty}: {items: BagItem[]; onRemo
 
 const LINKS = [
   {id: 'lk-batch', label: 'Batch 41'},
-  {id: 'lk-days', label: 'The studio'},
+  {id: 'lk-maker', label: 'The studio'},
   {id: 'lk-stock', label: 'Stockists'},
 ];
 
@@ -881,6 +888,16 @@ export default function SmbArtisanBoutiqueShop() {
                 </article>
               );
             })}
+          </div>
+        </section>
+
+        <section id="lk-maker" {...stylex.props(s.wrap, s.section, s.maker)}>
+          <img src={MAKER_PHOTO} alt="Hana Lowe in a linen apron in her studio, with shelves of unglazed pots behind her and clay on the bench" width={1024} height={768} {...stylex.props(s.makerPhoto)} />
+          <div>
+            <h2 {...stylex.props(s.h2)}>One person, one shed</h2>
+            <p {...stylex.props(s.makerText)}>Hana Lowe drew kitchens for an architect for nine years and never got to touch one. She bought a used wheel to calm down. The first forty mugs leaked, and she still drinks from the forty-first.</p>
+            <p {...stylex.props(s.makerText)}>Nobody else touches a piece until you do. She throws in the morning, trims after lunch, and stops when the light leaves the window.</p>
+            <Button variant="secondary" label="Follow one mug" onClick={() => goTo('lk-days')} xstyle={[s.tall, s.makerAct]} />
           </div>
         </section>
 

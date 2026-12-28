@@ -10,8 +10,8 @@
  * you leave it, the title lands in Continue watching at the point you stopped.
  * Series, Films, My list and search swap the shelves for a filterable grid.
  *
- * Pictures: every title is one wide SVG scene. The 2:3 poster, the 16:9 still
- * and the billboard are three crops of the same drawing.
+ * Pictures: every title is one wide photograph. The 2:3 poster, the 16:9 still
+ * and the billboard are three crops of it, each keeping the title’s focus.
  *
  * Responsive contract:
  *   >=768px  billboard copy sits left, the scene right; shelves have arrows
@@ -19,7 +19,8 @@
  *            scroll by touch; the four nav tabs move to a second row
  *
  * The billboard and player stay dark in both color schemes; the rest flips.
- * Fixture policy: fixed titles, no clocks, no network images.
+ * Words on a photograph always sit on a dark scrim.
+ * Fixture policy: fixed titles, no clocks, local photographs only.
  */
 
 import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
@@ -52,14 +53,17 @@ import {
 
 // ============= DATA =============
 
-type SceneId =
-  | 'station' | 'lighthouse' | 'dunes' | 'city' | 'larches' | 'whale' | 'peaks'
-  | 'corridor' | 'tram' | 'heron' | 'orchid' | 'storm' | 'chess' | 'kitchen';
+type TitleId =
+  | 'train' | 'lantern' | 'hollow' | 'forgery' | 'deadair' | 'service' | 'tide'
+  | 'steam' | 'nobody' | 'seconds' | 'coupe' | 'closing' | 'upright' | 'rain';
 
 type Lettering = 'wide' | 'serif' | 'heavy' | 'mono' | 'light';
 
 interface Title {
-  id: SceneId;
+  id: TitleId;
+  /** The photograph, and what to keep in view when it is cropped. */
+  still: string;
+  focus: string;
   name: string;
   kind: 'series' | 'film';
   year: number;
@@ -76,57 +80,61 @@ interface Title {
   episodes?: Array<{name: string; about: string}>;
 }
 
+function catalog(name: string): string {
+  return `${import.meta.env.BASE_URL}images/catalog/${name}.webp`;
+}
+function smb(name: string): string {
+  return `${import.meta.env.BASE_URL}images/smb/${name}.webp`;
+}
+
 const TITLES: Title[] = [
-  {id: 'station', name: 'Station Zero', kind: 'series', year: 2026, rating: 'TV-14', genres: ['Sci-fi', 'Drama'], minutes: 52, seasons: 2, match: 97, lettering: 'wide', line: 'The last crew was told to switch off the lights. Something asked them to wait.', about: 'Seven people are sent to close an orbital station that has been empty for a decade. The air is fresh, the beds are made, and the log has an entry from this morning.', cast: ['Amara Diallo', 'Jonas Weil', 'Rin Takeda'], episodes: [
-    {name: 'Lights off', about: 'The crew docks and finds breakfast on the table.'},
-    {name: 'The eighth chair', about: 'Amara counts the crew twice and gets two answers.'},
-    {name: 'Ring three', about: 'One part of the station is turning the wrong way.'},
-    {name: 'A long hallway', about: 'Jonas goes for a walk and comes back younger.'},
+  {id: 'train', still: catalog('life-cinema-still'), focus: '46% 42%', name: 'Last Train North', kind: 'series', year: 2026, rating: 'TV-14', genres: ['Mystery', 'Drama'], minutes: 52, seasons: 2, match: 97, lettering: 'wide', line: 'It left on time. It has not arrived. Every window is still lit.', about: 'A night train crosses the same viaduct every evening for a week and never reaches the station beyond it. The guard on board thinks it is still Tuesday.', cast: ['Amara Diallo', 'Jonas Weil', 'Rin Takeda'], episodes: [
+    {name: 'The 18:40', about: 'Seven passengers board. The guard counts eight tickets.'},
+    {name: 'Carriage four', about: 'Amara walks to the back of the train and arrives at the front.'},
+    {name: 'Fog on the line', about: 'Someone on the hill is signalling with a lamp.'},
+    {name: 'All change', about: 'Jonas steps off for a minute and comes back younger.'},
   ]},
-  {id: 'lighthouse', name: 'The Last Keeper', kind: 'film', year: 2025, rating: 'PG-13', genres: ['Drama', 'Mystery'], minutes: 118, match: 94, lettering: 'serif', line: 'He has kept the light for forty years. Tonight, no ships are coming.', about: 'On the night his lighthouse is automated, a keeper refuses to leave, and the sea gives back someone he once failed to save.', cast: ['Tobias Holm', 'Freya Lund']},
-  {id: 'dunes', name: 'Caravan of Glass', kind: 'series', year: 2026, rating: 'TV-MA', genres: ['Adventure', 'Drama'], minutes: 47, seasons: 1, match: 91, lettering: 'serif', line: 'Forty camels, six windows for a cathedral, and one map that lies.', about: 'A glassmaker’s daughter takes her father’s last work across a desert that has swallowed three caravans before hers.', cast: ['Leila Nasser', 'Idris Bey', 'Omar Saleh'], episodes: [
-    {name: 'Sand and fire', about: 'Leila makes the seventh window, and keeps it secret.'},
-    {name: 'The well at Tamra', about: 'There is water. There is also a price.'},
-    {name: 'Noon', about: 'The light through the glass sets something burning.'},
+  {id: 'lantern', still: catalog('life-kyoto-travel'), focus: '46% 50%', name: 'Lantern Street', kind: 'series', year: 2026, rating: 'TV-MA', genres: ['Drama', 'Romance'], minutes: 47, seasons: 1, match: 91, lettering: 'serif', line: 'One street, forty doors, and a family that owns none of them any more.', about: 'A daughter comes home to Kyoto to sell the last teahouse on the lane, and finds that every neighbor has a reason to stop her.', cast: ['Rin Takeda', 'Kenji Aoki', 'Mei Hayashi'], episodes: [
+    {name: 'First blossom', about: 'Mei comes for one night, with one bag.'},
+    {name: 'The ledger', about: 'Every house on the street owes the teahouse something.'},
+    {name: 'Rain on stone', about: 'A buyer arrives, and knows her mother’s name.'},
   ]},
-  {id: 'whale', name: 'Fathom', kind: 'film', year: 2024, rating: 'PG', genres: ['Documentary'], minutes: 96, match: 89, lettering: 'light', line: 'One whale. One microphone. Eleven years of listening.', about: 'A sound engineer follows the only whale known to sing in a key that no other whale answers.', cast: ['Narrated by Ines Mota']},
-  {id: 'city', name: 'Night Dispatch', kind: 'series', year: 2025, rating: 'TV-14', genres: ['Thriller', 'Drama'], minutes: 44, seasons: 3, match: 86, lettering: 'heavy', line: 'Every call is an emergency. One of them is a rehearsal.', about: 'An emergency operator starts to get calls about things that have not happened yet.', cast: ['Dana Okoro', 'Luis Prado'], episodes: [
-    {name: 'Unit nine', about: 'A caller gives an address that does not exist.'},
-    {name: 'Hold music', about: 'Dana plays back a call and hears her own voice.'},
+  {id: 'hollow', still: catalog('life-cabin-retreat'), focus: '64% 50%', name: 'Hollow Creek', kind: 'film', year: 2025, rating: 'PG-13', genres: ['Drama', 'Mystery'], minutes: 118, match: 94, lettering: 'serif', line: 'They rented it for the quiet. Somebody had already lit the fire.', about: 'Two brothers meet at a cabin to scatter their father’s ashes, and find a table set for three.', cast: ['Tobias Holm', 'Freya Lund']},
+  {id: 'forgery', still: catalog('life-auction-painting'), focus: '50% 48%', name: 'The Harbour Forgery', kind: 'film', year: 2024, rating: 'PG-13', genres: ['Comedy', 'Thriller'], minutes: 96, match: 89, lettering: 'serif', line: 'The heist was easy. Working out which one is real is the hard part.', about: 'Three amateur thieves steal a famous painting, only to learn the museum had been showing a copy, and so had everyone else.', cast: ['Nadia Petrov', 'Cole Hart']},
+  {id: 'deadair', still: catalog('life-podcast-studio'), focus: '26% 50%', name: 'Dead Air', kind: 'series', year: 2025, rating: 'TV-14', genres: ['Thriller', 'Drama'], minutes: 44, seasons: 3, match: 86, lettering: 'heavy', line: 'Two microphones. One host. Somebody else keeps answering.', about: 'A late-night host plays back her show and hears a guest she never had in the studio.', cast: ['Dana Okoro', 'Luis Prado'], episodes: [
+    {name: 'Second mic', about: 'Dana turns off a channel. It stays on.'},
+    {name: 'Caller nine', about: 'The caller describes the room she is sitting in.'},
   ]},
-  {id: 'larches', name: 'Under the Larches', kind: 'series', year: 2023, rating: 'TV-PG', genres: ['Mystery'], minutes: 58, seasons: 2, match: 88, lettering: 'serif', line: 'A village with one road in, and nobody who remembers building it.', about: 'A road surveyor arrives in a valley that is on none of his maps.', cast: ['Matthias Roth', 'Klara Voss'], episodes: [
-    {name: 'The surveyor', about: 'He measures the road. It is longer going back.'},
-    {name: 'First snow', about: 'The village starts to lock its doors at three.'},
+  {id: 'closing', still: smb('smb-bookshop-record-store'), focus: '62% 50%', name: 'Closing Down Sale', kind: 'series', year: 2023, rating: 'TV-PG', genres: ['Comedy', 'Drama'], minutes: 38, seasons: 2, match: 88, lettering: 'serif', line: 'The shop has been closing for eleven years. This time they mean it.', about: 'A secondhand bookshop tries to sell its last nine thousand books to people who only come in to talk.', cast: ['Matthias Roth', 'Klara Voss'], episodes: [
+    {name: 'Everything must go', about: 'The first customer brings books in.'},
+    {name: 'Poetry, half price', about: 'Klara finds a letter in a book she has sold twice.'},
   ]},
-  {id: 'peaks', name: 'North Face, Winter', kind: 'film', year: 2026, rating: 'PG-13', genres: ['Documentary', 'Adventure'], minutes: 104, match: 84, lettering: 'wide', line: 'Nobody had climbed it in January. There is a reason.', about: 'Two sisters, one rope and nineteen days on a wall that sees the sun for forty minutes.', cast: ['Ada and Mila Kern']},
-  {id: 'corridor', name: 'Room 412', kind: 'series', year: 2026, rating: 'TV-MA', genres: ['Mystery', 'Thriller'], minutes: 39, seasons: 1, match: 90, lettering: 'mono', line: 'The hotel has four floors. The guest checked into the fifth.', about: 'A night porter keeps finding the same guest in a room he has already locked.', cast: ['Paul Renn', 'Suki Mori'], episodes: [
-    {name: 'Check-in', about: 'The register has a name in it, in tomorrow’s ink.'},
-    {name: 'Do not disturb', about: 'Paul knocks. The knock is answered from behind him.'},
+  {id: 'rain', still: catalog('ecom-backpack'), focus: '50% 50%', name: 'Seventy Miles of Rain', kind: 'film', year: 2026, rating: 'PG', genres: ['Documentary', 'Adventure'], minutes: 104, match: 84, lettering: 'heavy', line: 'Nobody walks this trail in November. There is a reason.', about: 'Two sisters, one pack and nineteen days in a forest that gets its sunshine by appointment.', cast: ['Ada and Mila Kern']},
+  {id: 'steam', still: smb('smb-spa-massage-studio'), focus: '50% 60%', name: 'Slow Heat', kind: 'film', year: 2026, rating: 'PG-13', genres: ['Mystery', 'Thriller'], minutes: 99, match: 90, lettering: 'light', line: 'The water is warm. Nobody will say who lit the candles.', about: 'A retreat with no phones, no clocks and one guest who does not remember booking.', cast: ['Paul Renn', 'Suki Mori']},
+  {id: 'nobody', still: smb('smb-restaurant-bistro'), focus: '40% 50%', name: 'Table for Nobody', kind: 'series', year: 2022, rating: 'TV-PG', genres: ['Comedy', 'Romance'], minutes: 29, seasons: 1, match: 82, lettering: 'light', line: 'He books for two every Friday. This week someone sits down.', about: 'A waiter, a widower and a stranger who is either very lost or exactly on time.', cast: ['Beatriz Faria', 'Tom Ash'], episodes: [
+    {name: 'The usual', about: 'Two plates go out. Two come back empty.'},
+    {name: 'Dessert', about: 'She orders for him. She gets it right.'},
   ]},
-  {id: 'tram', name: 'Line 28', kind: 'film', year: 2022, rating: 'PG', genres: ['Comedy', 'Romance'], minutes: 92, match: 82, lettering: 'heavy', line: 'Two strangers, one broken tram and the steepest hill in Lisbon.', about: 'When the brakes fail on the last tram of the night, the only two passengers have to push.', cast: ['Beatriz Faria', 'Tom Ash']},
-  {id: 'heron', name: 'Marsh', kind: 'film', year: 2025, rating: 'PG', genres: ['Documentary'], minutes: 71, match: 79, lettering: 'light', line: 'A year in a place where almost nothing happens, slowly.', about: 'One camera, one heron and four seasons of patience.', cast: ['Directed by Elin Aas']},
-  {id: 'orchid', name: 'The Orchid Thieves', kind: 'series', year: 2024, rating: 'TV-14', genres: ['Comedy', 'Thriller'], minutes: 49, seasons: 1, match: 87, lettering: 'serif', line: 'The heist was easy. Keeping the flower alive is the hard part.', about: 'Three amateur thieves steal the rarest plant in Europe and have to learn gardening by Friday.', cast: ['Nadia Petrov', 'Cole Hart'], episodes: [
-    {name: 'Handle with care', about: 'The alarm was easy. The watering schedule is not.'},
-    {name: 'Partial shade', about: 'A botanist asks too many good questions.'},
+  {id: 'coupe', still: smb('smb-auto-repair-detailing'), focus: '48% 50%', name: 'The Blue Coupé', kind: 'film', year: 2025, rating: 'PG', genres: ['Documentary'], minutes: 71, match: 79, lettering: 'wide', line: 'Four thousand hours, one car, and a very patient family.', about: 'A retired welder rebuilds the car he sold to pay for his wedding.', cast: ['Directed by Elin Aas']},
+  {id: 'tide', still: catalog('smb-portrait-couple'), focus: '50% 50%', name: 'Low Tide', kind: 'film', year: 2024, rating: 'PG', genres: ['Romance', 'Drama'], minutes: 109, match: 87, lettering: 'light', line: 'They agreed to say goodbye at the end of the beach. It is a long beach.', about: 'A couple spends one last evening walking home the slow way.', cast: ['Greta Moll', 'Sam Iwu']},
+  {id: 'seconds', still: catalog('ecom-fieldwatch'), focus: '22% 50%', name: 'Four Seconds Fast', kind: 'film', year: 2026, rating: 'R', genres: ['Thriller'], minutes: 109, match: 85, lettering: 'mono', line: 'His watch is wrong. So is everyone else’s.', about: 'A watchmaker finds the same tiny error in every watch brought in by the same man.', cast: ['Viktor Sobol', 'Ieva Kalnina']},
+  {id: 'upright', still: smb('smb-music-tutoring-workshops'), focus: '34% 50%', name: 'Upright', kind: 'series', year: 2023, rating: 'TV-14', genres: ['Drama'], minutes: 55, seasons: 1, match: 83, lettering: 'heavy', line: 'She taught the whole town to play. Now the town has to learn to listen.', about: 'When a piano teacher goes quiet, eleven former pupils take turns keeping her lessons going.', cast: ['Ines Mota', 'Omar Saleh'], episodes: [
+    {name: 'Middle C', about: 'Omar sits down at a piano for the first time in twenty years.'},
+    {name: 'Left hand only', about: 'A recital, a power cut and one wrong page.'},
   ]},
-  {id: 'storm', name: 'Barometer', kind: 'film', year: 2026, rating: 'R', genres: ['Thriller'], minutes: 109, match: 85, lettering: 'heavy', line: 'The pressure is falling. So is the price of the island.', about: 'A weather forecaster learns that someone has been paying for his mistakes.', cast: ['Greta Moll', 'Sam Iwu']},
-  {id: 'chess', name: 'Endgame in Riga', kind: 'series', year: 2023, rating: 'TV-14', genres: ['Drama'], minutes: 55, seasons: 1, match: 83, lettering: 'mono', line: 'In 1961 a draw could cost you your passport.', about: 'A young chess player is told to lose one game, and cannot make herself do it.', cast: ['Ieva Kalnina', 'Viktor Sobol'], episodes: [
-    {name: 'White to move', about: 'Ieva meets the man who decides who travels.'},
-    {name: 'The quiet move', about: 'An envelope, a train ticket and a wrong square.'},
-  ]},
-  {id: 'kitchen', name: 'Second Service', kind: 'series', year: 2026, rating: 'TV-MA', genres: ['Comedy', 'Drama'], minutes: 31, seasons: 2, match: 92, lettering: 'heavy', line: 'The food is late, the critic is early, and the chef is under the table.', about: 'A restaurant tries to survive its own reopening, one bad evening at a time.', cast: ['Mo Farrell', 'Cleo Banks', 'Dev Anand'], episodes: [
+  {id: 'service', still: catalog('smb-chef-plating'), focus: '62% 50%', name: 'Second Service', kind: 'series', year: 2026, rating: 'TV-MA', genres: ['Comedy', 'Drama'], minutes: 31, seasons: 2, match: 92, lettering: 'heavy', line: 'The food is late, the critic is early, and the chef is under the table.', about: 'A restaurant tries to survive its own reopening, one bad evening at a time.', cast: ['Mo Farrell', 'Cleo Banks', 'Dev Anand'], episodes: [
     {name: 'Soft opening', about: 'Everything goes well for eleven minutes.'},
     {name: 'Table six', about: 'Table six has been here since lunch.'},
     {name: 'Family meal', about: 'The staff eat together. It is the best food of the week.'},
   ]},
 ];
 const BY_ID = new Map(TITLES.map(t => [t.id, t]));
-const pick = (ids: SceneId[]) => ids.map(id => BY_ID.get(id)).filter(t => t !== undefined);
+const pick = (ids: TitleId[]) => ids.map(id => BY_ID.get(id)).filter(t => t !== undefined);
 
-const FEATURED: SceneId[] = ['station', 'lighthouse', 'dunes', 'whale'];
-const TOP_TEN: SceneId[] = ['kitchen', 'station', 'corridor', 'dunes', 'storm', 'city', 'lighthouse', 'orchid', 'peaks', 'tram'];
-const NEW_THIS_MONTH: SceneId[] = ['storm', 'corridor', 'peaks', 'kitchen', 'dunes', 'heron', 'lighthouse', 'station'];
-const LIKE_STATION: SceneId[] = ['corridor', 'larches', 'whale', 'city', 'chess', 'storm', 'heron', 'orchid'];
+const FEATURED: TitleId[] = ['train', 'lantern', 'hollow', 'forgery'];
+const TOP_TEN: TitleId[] = ['service', 'train', 'hollow', 'lantern', 'steam', 'deadair', 'forgery', 'tide', 'rain', 'nobody'];
+const NEW_THIS_MONTH: TitleId[] = ['steam', 'lantern', 'rain', 'service', 'seconds', 'coupe', 'hollow', 'train'];
+const LIKE_TRAIN: TitleId[] = ['hollow', 'steam', 'closing', 'deadair', 'upright', 'seconds', 'forgery', 'tide'];
 
 const lengthLabel = (t: Title) => {
   if (t.kind === 'series') return `${t.seasons} ${t.seasons === 1 ? 'season' : 'seasons'}`;
@@ -150,6 +158,9 @@ const BRAND_VARS = {
   '--ve-rank': 'light-dark(#8E9AA7, #868D97)',
   '--ve-track': 'light-dark(#D5DBE1, #4B4F56)',
 } as CSSProperties;
+
+/** Over the billboard the avatar needs a solid ground, not a see-through one. */
+const AVATAR_OVER = {'--color-background-muted': '#2A2C34', '--color-neutral': '#2A2C34', '--color-text-secondary': '#FFFFFF', '--color-text-primary': '#FFFFFF'} as CSSProperties;
 
 const PHONE = '@media (max-width: 767px)';
 const CALM = '@media (prefers-reduced-motion: reduce)';
@@ -214,16 +225,16 @@ const s = stylex.create({
     colorScheme: 'dark',
   },
   billboardArt: {position: 'absolute', inset: 0, animationName: {default: arrive, [CALM]: 'none'}, animationDuration: '500ms'},
-  svg: {display: 'block', width: '100%', height: '100%'},
+  picture: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
   shadeStart: {
     position: 'absolute',
     inset: 0,
     backgroundImage: {
-      default: 'linear-gradient(to right, rgba(6, 6, 12, 0.88) 0%, rgba(6, 6, 12, 0.62) 34%, rgba(6, 6, 12, 0) 64%)',
-      [PHONE]: 'linear-gradient(to top, rgba(6, 6, 12, 0.96) 0%, rgba(6, 6, 12, 0.8) 38%, rgba(6, 6, 12, 0) 66%)',
+      default: 'linear-gradient(to right, rgba(6, 6, 12, 0.92) 0%, rgba(6, 6, 12, 0.76) 36%, rgba(6, 6, 12, 0) 68%)',
+      [PHONE]: 'linear-gradient(to top, rgba(6, 6, 12, 0.96) 0%, rgba(6, 6, 12, 0.82) 42%, rgba(6, 6, 12, 0) 72%)',
     },
   },
-  shadeTop: {position: 'absolute', insetInline: 0, top: 0, height: {default: 110, [PHONE]: 150}, backgroundImage: 'linear-gradient(to bottom, rgba(6, 6, 12, 0.72), rgba(6, 6, 12, 0))'},
+  shadeTop: {position: 'absolute', insetInline: 0, top: 0, height: {default: 130, [PHONE]: 220}, backgroundImage: 'linear-gradient(to bottom, rgba(6, 6, 12, 0.88), rgba(6, 6, 12, 0.72) 50%, rgba(6, 6, 12, 0))'},
   billboardCopy: {position: 'absolute', insetInlineStart: GUTTER, bottom: {default: 44, [PHONE]: 24}, width: {default: 520, [PHONE]: 'calc(100% - 32px)'}},
   billboardTitle: {margin: 0, color: '#FFFFFF', fontSize: {default: '4rem', [PHONE]: '2.5rem'}, lineHeight: 1.04, textWrap: 'balance'},
   facts: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: {default: 16, [PHONE]: 10}, fontSize: '0.9375rem', fontWeight: 500},
@@ -333,7 +344,7 @@ const s = stylex.create({
   },
   tall: {aspectRatio: '2 / 3'},
   wide: {aspectRatio: '16 / 9'},
-  artShade: {position: 'absolute', insetInline: 0, bottom: 0, height: '58%', backgroundImage: 'linear-gradient(to top, rgba(6, 6, 12, 0.86), rgba(6, 6, 12, 0.46) 48%, rgba(6, 6, 12, 0))'},
+  artShade: {position: 'absolute', insetInline: 0, bottom: 0, height: '62%', backgroundImage: 'linear-gradient(to top, rgba(6, 6, 12, 0.92), rgba(6, 6, 12, 0.7) 46%, rgba(6, 6, 12, 0))'},
   artName: {position: 'absolute', insetInline: 12, bottom: 12, fontSize: {default: '1.25rem', [PHONE]: '1rem'}, lineHeight: 1.12, textWrap: 'balance'},
   wideName: {fontSize: '1.125rem', bottom: 14},
   tag: {position: 'absolute', top: 10, insetInlineStart: 10, paddingInline: 8, borderRadius: 6, backgroundColor: '#FFC15A', color: '#2B1800', fontSize: '0.75rem', lineHeight: '20px', fontWeight: 700},
@@ -438,267 +449,19 @@ const lettering = stylex.create({
   light: {fontFamily: 'var(--font-family-heading)', fontWeight: 300, letterSpacing: '0.02em'},
 });
 
-// ============= SCENES =============
+// ============= PICTURES =============
 
-/**
- * World coordinates: x -600 to 2200, y 0 to 800, the subject around x 800.
- * Each scene fills the whole world so any crop of it works.
- */
-const VIEWS = {
-  poster: '533 0 534 800',
-  still: '89 0 1422 800',
-  billboard: '-352 60 1646 640',
-} as const;
+/** Closer looks at the same photograph, so episodes do not all share one picture. */
+const EPISODE_CROPS = [
+  {transform: 'scale(1.25)', transformOrigin: '40% 45%'},
+  {transform: 'scale(1.9)', transformOrigin: '24% 72%'},
+  {transform: 'scale(2)', transformOrigin: '80% 40%'},
+  {transform: 'scale(1.7)', transformOrigin: '56% 12%'},
+];
 
-const STARS: Array<[number, number, number]> = Array.from({length: 110}, (_, i) => [
-  -600 + ((i * 733) % 2800),
-  (i * 211) % 560,
-  1 + (i % 4) * 0.7,
-]);
-const Stars = ({color = '#FFFFFF'}: {color?: string}) => (
-  <g fill={color}>
-    {STARS.map(([x, y, r], i) => (
-      <circle key={i} cx={x} cy={y} r={r} opacity={0.35 + (i % 5) * 0.13} />
-    ))}
-  </g>
-);
-const Fill = ({color}: {color: string}) => <rect x="-600" width="2800" height="800" fill={color} />;
-const across = (n: number, step: number, from = -600) => Array.from({length: n}, (_, i) => from + i * step);
-
-const SCENES: Record<SceneId, ReactNode> = {
-  station: (
-    <>
-      <Fill color="#0B1026" />
-      <Stars />
-      <circle cx="960" cy="980" r="520" fill="#1D3E7A" />
-      <circle cx="960" cy="980" r="520" fill="none" stroke="#6FA8FF" strokeWidth="6" opacity="0.8" />
-      <path d="M470 810C640 700 760 760 900 720S1240 690 1400 760V980H470Z" fill="#2C5FA8" opacity="0.6" />
-      <g transform="rotate(-16 800 330)">
-        <ellipse cx="800" cy="330" rx="236" ry="84" fill="none" stroke="#C9D6EE" strokeWidth="30" />
-        <ellipse cx="800" cy="338" rx="236" ry="84" fill="none" stroke="#5C6B8E" strokeWidth="12" />
-        <path d="M564 330H1036M800 246V414" stroke="#8D9BBC" strokeWidth="12" />
-        <rect x="764" y="180" width="72" height="300" rx="34" fill="#E8EEFB" />
-        <rect x="806" y="180" width="30" height="300" rx="15" fill="#A9B6D2" />
-        <circle cx="794" cy="300" r="13" fill="#FF8A3C" />
-        <circle cx="794" cy="350" r="13" fill="#FFC15A" />
-        {/* The near half of the ring passes in front of the core. */}
-        <path d="M564 330A236 84 0 0 0 1036 330" fill="none" stroke="#DCE6F8" strokeWidth="30" />
-        <path d="M564 340A236 84 0 0 0 1036 340" fill="none" stroke="#7484A8" strokeWidth="11" />
-        {[[640, 386], [716, 404], [884, 404], [960, 386]].map(([x, y]) => (
-          <circle key={x} cx={x} cy={y} r="7" fill="#FFC15A" />
-        ))}
-      </g>
-    </>
-  ),
-  lighthouse: (
-    <>
-      <Fill color="#18304A" />
-      <rect x="-600" y="300" width="2800" height="260" fill="#2C5570" />
-      <path d="M826 212L-600 20V300L826 236Z" fill="#FFE3A1" opacity="0.5" />
-      <path d="M826 212L2200 60V420L826 236Z" fill="#FFE3A1" opacity="0.28" />
-      <rect x="-600" y="540" width="2800" height="260" fill="#0E2234" />
-      <path d="M600 800C620 640 700 560 800 548S1010 610 1060 800Z" fill="#0A1623" />
-      <path d="M770 250H882L906 580H746Z" fill="#F3EEE3" />
-      <path d="M764 336H888L893 404H759ZM755 470H897L902 536H750Z" fill="#C8442F" />
-      <rect x="752" y="236" width="148" height="18" fill="#0A1623" />
-      <rect x="784" y="184" width="84" height="54" fill="#FFD36B" />
-      <path d="M776 184H876L826 138Z" fill="#C8442F" />
-      {across(24, 118).map((x, i) => (
-        <path key={x} d={`M${x} ${620 + (i % 4) * 38}q30 -14 60 0`} stroke="#5E8CA8" strokeWidth="5" fill="none" opacity="0.6" />
-      ))}
-    </>
-  ),
-  dunes: (
-    <>
-      <Fill color="#F6B25C" />
-      <circle cx="860" cy="250" r="118" fill="#FFF0C9" />
-      <path d="M-600 470C-200 330 300 520 760 420S1500 330 2200 470V800H-600Z" fill="#E07B3C" />
-      <path d="M-600 600C0 440 420 660 900 540S1700 480 2200 600V800H-600Z" fill="#A9432F" />
-      <path d="M900 540C1050 510 1200 520 1300 560C1180 580 1000 640 860 800H560C640 660 760 580 900 540Z" fill="#7C2B2C" />
-      {[640, 742, 844, 946].map((x, i) => (
-        <g key={x} transform={`translate(${x} ${476 - i * 7})`} fill="#3B1220">
-          <path d="M0 40C6 12 20 10 28 22C36 6 52 8 58 26L70 8L80 6L82 14L72 20L64 44L62 82H56L54 50H16L12 82H6Z" />
-          {i % 2 === 0 && <rect x="18" y="-16" width="26" height="30" fill="#8DE0D6" stroke="#3B1220" strokeWidth="4" />}
-        </g>
-      ))}
-    </>
-  ),
-  whale: (
-    <>
-      <Fill color="#04304A" />
-      <path d="M700 0H980L1240 800H420Z" fill="#2F87A6" opacity="0.38" />
-      <path d="M780 0H900L1010 800H640Z" fill="#8AD4E0" opacity="0.26" />
-      <path d="M560 380C640 270 860 250 990 340C1040 372 1080 372 1130 330C1128 380 1150 400 1190 414C1140 434 1090 430 1050 440C960 520 760 540 640 486C590 464 560 430 560 380Z" fill="#0B1E33" />
-      <path d="M572 404C640 470 780 500 930 470C830 540 700 530 620 476Z" fill="#7FA9BC" />
-      <path d="M780 480C770 540 800 580 850 600C840 550 850 510 870 478Z" fill="#0B1E33" />
-      <circle cx="636" cy="394" r="8" fill="#DDF5F8" />
-      {[[700, 640, 9], [724, 600, 6], [690, 570, 5], [1020, 210, 8], [1044, 180, 5], [500, 250, 7]].map(([x, y, r]) => (
-        <circle key={`${x}`} cx={x} cy={y} r={r} fill="none" stroke="#B9EAF0" strokeWidth="3" />
-      ))}
-      <path d="M-600 740C0 690 600 780 1100 720S1900 700 2200 750V800H-600Z" fill="#021A2A" />
-    </>
-  ),
-  city: (
-    <>
-      <Fill color="#1A1030" />
-      <rect x="-600" y="380" width="2800" height="420" fill="#3A1748" />
-      {across(24, 118).map((x, i) => {
-        const h = 230 + ((i * 97) % 260);
-        return (
-          <g key={x}>
-            <rect x={x} y={800 - h} width="104" height={h} fill={i % 2 ? '#0F0A1F' : '#170F2C'} />
-            {Array.from({length: 12}, (_, k) => ((i * 7 + k * 5) % 3 === 0 ? <rect key={k} x={x + 16 + (k % 3) * 28} y={830 - h + Math.floor(k / 3) * 46} width="14" height="20" fill={k % 2 ? '#FFC15A' : '#FF6A8A'} /> : null))}
-          </g>
-        );
-      })}
-      <circle cx="800" cy="330" r="150" fill="none" stroke="#FF4D6D" strokeWidth="16" />
-      <circle cx="800" cy="330" r="96" fill="none" stroke="#FF4D6D" strokeWidth="11" opacity="0.7" />
-      <path d="M724 250C700 300 726 372 790 410C840 438 890 420 894 398L858 366L828 384C798 370 776 336 776 306L804 292L792 246C776 232 740 232 724 250Z" fill="#FFF3E0" />
-    </>
-  ),
-  larches: (
-    <>
-      <Fill color="#C7D6CF" />
-      <circle cx="800" cy="260" r="120" fill="#F4F1E1" />
-      {across(30, 96).map((x, i) => (
-        <path key={x} d={`M${x} ${270 + ((i * 53) % 120)}L${x + 62} 800H${x - 62}Z`} fill="#7FA093" />
-      ))}
-      {across(20, 148, -560).filter(x => Math.abs(x - 800) > 120).map((x, i) => (
-        <path key={x} d={`M${x} ${170 + ((i * 71) % 150)}L${x + 92} 800H${x - 92}Z`} fill="#234A40" />
-      ))}
-      <path d="M776 800C740 700 880 660 812 560C780 516 800 492 806 470C820 500 856 520 872 570C900 660 860 700 1010 800Z" fill="#F4F1E1" />
-      <path d="M800 392h16v26h10l-6 52h-24l-6-52h10z" fill="#B23A2B" />
-    </>
-  ),
-  peaks: (
-    <>
-      <Fill color="#8FB3D9" />
-      <path d="M-600 620L-240 330L40 560L360 260L620 520L800 120L1060 480L1300 280L1620 600L1900 380L2200 640V800H-600Z" fill="#5478A6" />
-      <path d="M430 800L800 120L1200 800Z" fill="#23395C" />
-      <path d="M800 120L1200 800H920L846 520L880 400L812 300Z" fill="#16263F" />
-      <path d="M800 120L700 304L752 280L784 336L812 300L858 372L894 280Z" fill="#FFFFFF" />
-      <path d="M690 610L716 520L742 470" stroke="#FF6B35" strokeWidth="5" fill="none" />
-      <circle cx="690" cy="616" r="10" fill="#FF6B35" />
-      <circle cx="742" cy="466" r="10" fill="#FFD23F" />
-      <path d="M-600 720C0 660 700 760 1200 700S1900 690 2200 730V800H-600Z" fill="#EFF5FC" />
-    </>
-  ),
-  corridor: (
-    <>
-      <Fill color="#3C0F1D" />
-      <path d="M-600 0H2200L980 260V540L2200 800H-600L620 540V260Z" fill="#6B1E2E" />
-      <path d="M-600 800L620 540H980L2200 800Z" fill="#B3402F" />
-      <path d="M180 800L716 540H884L1420 800Z" fill="#E8B04A" />
-      <path d="M420 800L752 540H848L1180 800Z" fill="#7B1D2B" />
-      <rect x="620" y="260" width="360" height="280" fill="#240810" />
-      <rect x="728" y="300" width="144" height="240" fill="#FFDC8A" />
-      <path d="M782 540V424a18 18 0 0 1 36 0V540Z" fill="#240810" />
-      <circle cx="800" cy="386" r="17" fill="#240810" />
-      {[[380, 190, 420], [1130, 190, 420]].map(([x, y, h]) => (
-        <rect key={x} x={x} y={y} width="96" height={h} fill="#4A1422" stroke="#E8B04A" strokeWidth="5" />
-      ))}
-    </>
-  ),
-  tram: (
-    <>
-      <Fill color="#7CC6D6" />
-      <path d="M-600 800V420L-200 360V260H60V380H300V210H520V470L1090 330V190H1300V320H1600V240H1860V360H2200V800Z" fill="#F0E0C2" />
-      <path d="M-600 800L2200 380V800Z" fill="#8C6F5B" />
-      <path d="M-600 770L2200 350M-600 820L2200 400" stroke="#4B382E" strokeWidth="8" />
-      <g transform="rotate(-8.5 800 470)">
-        <rect x="640" y="300" width="330" height="240" rx="26" fill="#F2B91F" />
-        <rect x="640" y="440" width="330" height="50" fill="#FFF6DE" />
-        {[664, 738, 812, 886].map(x => (
-          <rect key={x} x={x} y="330" width="60" height="86" rx="8" fill="#22454F" />
-        ))}
-        <rect x="620" y="282" width="370" height="26" rx="13" fill="#B8451F" />
-        <circle cx="712" cy="548" r="30" fill="#2A211C" />
-        <circle cx="898" cy="548" r="30" fill="#2A211C" />
-        <path d="M790 282L850 170H930" stroke="#2A211C" strokeWidth="7" fill="none" />
-      </g>
-    </>
-  ),
-  heron: (
-    <>
-      <Fill color="#E9C9B1" />
-      <circle cx="930" cy="280" r="96" fill="#FBEFE2" />
-      <rect x="-600" y="520" width="2800" height="280" fill="#9DB2A8" />
-      <path d="M-600 520C0 480 500 540 900 510S1800 490 2200 520V548H-600Z" fill="#5F7F73" />
-      <path d="M700 356C740 300 850 310 910 400C930 436 960 452 996 460C930 482 830 486 770 452C730 430 700 400 700 356Z" fill="#33506B" />
-      <path d="M716 380C690 330 746 290 724 236C716 214 690 212 684 232L590 246L682 256C700 300 660 330 690 392Z" fill="#48698A" />
-      <path d="M820 470V690M860 468V690" stroke="#33506B" strokeWidth="7" />
-      {across(40, 70).map((x, i) => (
-        <path key={x} d={`M${x} 800Q${x + 10} ${640 + ((i * 37) % 60)} ${x + 26} ${560 + ((i * 53) % 90)}`} stroke="#3C5A4E" strokeWidth="7" fill="none" />
-      ))}
-    </>
-  ),
-  orchid: (
-    <>
-      <Fill color="#123B32" />
-      {across(16, 180).map(x => (
-        <path key={x} d={`M${x} 0V800M${x - 90} 260H${x + 90}M${x - 90} 540H${x + 90}`} stroke="#1F5A4B" strokeWidth="9" />
-      ))}
-      <path d="M806 800C770 640 860 560 804 420" stroke="#8CC47A" strokeWidth="14" fill="none" />
-      <path d="M800 700C700 690 640 620 620 560C720 560 790 620 800 700ZM812 640C900 640 980 590 1000 520C900 520 830 570 812 640Z" fill="#4F9A5E" />
-      {[0, 72, 144, 216, 288].map(a => (
-        <ellipse key={a} cx="800" cy="246" rx="62" ry="104" fill={a % 144 === 0 ? '#FF9ED2' : '#F05FB0'} transform={`rotate(${a} 800 330)`} />
-      ))}
-      <path d="M760 340C770 400 830 400 840 340C820 320 780 320 760 340Z" fill="#7A1458" />
-      <circle cx="800" cy="322" r="20" fill="#FFD23F" />
-    </>
-  ),
-  storm: (
-    <>
-      <Fill color="#39424E" />
-      <path d="M-600 0H2200V280C1700 360 1300 220 800 330S-100 260 -600 340Z" fill="#1E242C" />
-      <path d="M850 270L720 470H806L760 640L930 410H836L900 270Z" fill="#FFE14D" />
-      <path d="M-600 580C-200 510 100 640 460 580S1100 520 1400 590S1900 620 2200 570V800H-600Z" fill="#1F4A57" />
-      <path d="M-600 680C-100 620 300 740 800 670S1700 640 2200 700V800H-600Z" fill="#12303A" />
-      <path d="M560 636C600 610 700 604 760 640L740 690H590Z" fill="#E8553A" />
-      <path d="M660 620V520L730 604Z" fill="#F6F1E4" />
-      {across(46, 62).map((x, i) => (
-        <path key={x} d={`M${x} ${(i * 83) % 480}l-22 66`} stroke="#A9BAC6" strokeWidth="4" opacity="0.5" />
-      ))}
-    </>
-  ),
-  chess: (
-    <>
-      <Fill color="#D8C9A8" />
-      <path d="M-600 800L300 540H1300L2200 800Z" fill="#6D4A35" />
-      {[0, 1, 2, 3, 4, 5, 6, 7].map(i => (
-        <path key={i} d={`M${300 + i * 125} 540L${-600 + i * 350} 800H${-600 + i * 350 + 175}L${300 + i * 125 + 62} 540Z`} fill="#F1E5C8" />
-      ))}
-      <path d="M690 700C700 620 740 560 744 470H856C860 560 900 620 910 700Z" fill="#241A17" />
-      <path d="M712 470H888L862 420H738ZM722 420C690 360 690 320 740 300C756 330 780 340 800 300C820 340 844 330 860 300C910 320 910 360 878 420Z" fill="#241A17" />
-      <path d="M788 214H812V240H836V262H812V300H788V262H764V240H788Z" fill="#B3261E" />
-      <rect x="670" y="696" width="260" height="34" rx="12" fill="#241A17" />
-      <path d="M1020 710C1026 640 1050 610 1054 560H1126C1130 610 1154 640 1160 710Z" fill="#FBF4E2" />
-      <circle cx="1090" cy="526" r="44" fill="#FBF4E2" />
-    </>
-  ),
-  kitchen: (
-    <>
-      <Fill color="#E4452F" />
-      {across(16, 180).map((x, i) => (
-        <rect key={x} x={x} y="0" width="90" height="800" fill={i % 2 ? '#DA3B27' : '#EC5540'} opacity="0.55" />
-      ))}
-      <ellipse cx="800" cy="600" rx="300" ry="60" fill="#8E1F14" opacity="0.5" />
-      <ellipse cx="800" cy="570" rx="286" ry="66" fill="#FFF7EA" />
-      <ellipse cx="800" cy="562" rx="200" ry="40" fill="#E9DCC6" />
-      <path d="M560 540A240 220 0 0 1 1040 540Z" fill="#2B2F38" />
-      <path d="M604 500A200 170 0 0 1 740 360" stroke="#8C95A6" strokeWidth="16" strokeLinecap="round" fill="none" />
-      <circle cx="800" cy="304" r="24" fill="#2B2F38" />
-      <path d="M660 250C640 210 690 190 668 150M800 236C780 196 830 176 808 130M940 250C920 210 970 190 948 150" stroke="#FFF7EA" strokeWidth="13" strokeLinecap="round" fill="none" />
-    </>
-  ),
-};
-
-function Scene({id, view}: {id: SceneId; view: keyof typeof VIEWS}) {
-  return (
-    <svg viewBox={VIEWS[view]} preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.svg)}>
-      {SCENES[id]}
-    </svg>
-  );
+/** The title’s photograph. The words beside it name it, so it stays silent. */
+function Still({title, crop}: {title: Title; crop?: CSSProperties}) {
+  return <img src={title.still} alt="" draggable={false} style={{objectPosition: title.focus, ...crop}} {...stylex.props(s.picture)} />;
 }
 
 function VesperMark() {
@@ -713,10 +476,10 @@ function VesperMark() {
 // ============= CARDS =============
 
 interface CardActions {
-  list: SceneId[];
-  onOpen: (id: SceneId) => void;
-  onPlay: (id: SceneId) => void;
-  onToggleList: (id: SceneId) => void;
+  list: TitleId[];
+  onOpen: (id: TitleId) => void;
+  onPlay: (id: TitleId) => void;
+  onToggleList: (id: TitleId) => void;
 }
 
 function Poster({title, actions, tag}: {title: Title; actions: CardActions; tag?: string}) {
@@ -724,7 +487,7 @@ function Poster({title, actions, tag}: {title: Title; actions: CardActions; tag?
   return (
     <div {...stylex.props(stylex.defaultMarker(), s.card)}>
       <button type="button" aria-label={`${title.name}, ${title.kind}, ${title.year}`} onClick={() => actions.onOpen(title.id)} {...stylex.props(s.art, s.tall)}>
-        <Scene id={title.id} view="poster" />
+        <Still title={title} />
         <span {...stylex.props(s.artShade)} />
         {tag && <span {...stylex.props(s.tag)}>{tag}</span>}
         <span {...stylex.props(s.artName, lettering[title.lettering])}>{title.name}</span>
@@ -770,7 +533,7 @@ function Details({title, progress, actions, onClose}: {title: Title; progress?: 
   return (
     <>
       <div {...stylex.props(s.detailArt)}>
-        <Scene id={title.id} view="still" />
+        <Still title={title} />
         <span {...stylex.props(s.artShade)} />
         <h2 {...stylex.props(s.detailName, lettering[title.lettering])}>{title.name}</h2>
         <button type="button" aria-label="Close" onClick={onClose} {...stylex.props(s.glassButton, s.detailClose)}>
@@ -808,7 +571,7 @@ function Details({title, progress, actions, onClose}: {title: Title; progress?: 
               <button key={ep.name} type="button" onClick={() => actions.onPlay(title.id)} {...stylex.props(s.episode)}>
                 <span {...stylex.props(s.secondary, s.tabular)}>{i + 1}</span>
                 <span {...stylex.props(s.episodeArt)}>
-                  <Scene id={title.id} view={i % 2 ? 'billboard' : 'still'} />
+                  <Still title={title} crop={EPISODE_CROPS[i % EPISODE_CROPS.length]} />
                 </span>
                 <span>
                   <span style={{display: 'block'}} {...stylex.props(s.strong)}>
@@ -855,7 +618,7 @@ function Player({title, start, onClose}: {title: Title; start: number; onClose: 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Playing ${title.name}`} {...stylex.props(s.player)}>
       <div {...stylex.props(s.playerArt, !isPlaying && s.playerHold)}>
-        <Scene id={title.id} view="still" />
+        <Still title={title} />
       </div>
       <div {...stylex.props(s.playerShade)} />
       <div {...stylex.props(s.playerTop)}>
@@ -907,25 +670,25 @@ function BrowseHome() {
   const [view, setView] = useState<View>('home');
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState<string | null>(null);
-  const [featured, setFeatured] = useState<SceneId>('station');
-  const [list, setList] = useState<SceneId[]>(['whale', 'chess']);
-  const [progress, setProgress] = useState<Array<{id: SceneId; share: number}>>([
-    {id: 'city', share: 0.68},
-    {id: 'tram', share: 0.31},
-    {id: 'larches', share: 0.84},
-    {id: 'orchid', share: 0.12},
-    {id: 'heron', share: 0.47},
+  const [featured, setFeatured] = useState<TitleId>('train');
+  const [list, setList] = useState<TitleId[]>(['forgery', 'upright']);
+  const [progress, setProgress] = useState<Array<{id: TitleId; share: number}>>([
+    {id: 'deadair', share: 0.68},
+    {id: 'nobody', share: 0.31},
+    {id: 'closing', share: 0.84},
+    {id: 'tide', share: 0.12},
+    {id: 'coupe', share: 0.47},
   ]);
-  const [detail, setDetail] = useState<SceneId | null>(null);
-  const [playing, setPlaying] = useState<SceneId | null>(null);
+  const [detail, setDetail] = useState<TitleId | null>(null);
+  const [playing, setPlaying] = useState<TitleId | null>(null);
   const [isAtTop, setIsAtTop] = useState(true);
 
   const hero = BY_ID.get(featured) ?? TITLES[0];
-  const shareOf = (id: SceneId) => progress.find(p => p.id === id)?.share;
+  const shareOf = (id: TitleId) => progress.find(p => p.id === id)?.share;
   const q = query.trim().toLowerCase();
   const isHome = view === 'home' && !q;
 
-  const toggleList = (id: SceneId) => {
+  const toggleList = (id: TitleId) => {
     const isListed = list.includes(id);
     setList(ids => (isListed ? ids.filter(x => x !== id) : [id, ...ids]));
     toast({body: `${BY_ID.get(id)?.name} ${isListed ? 'removed from' : 'added to'} your list`});
@@ -945,7 +708,7 @@ function BrowseHome() {
     setGenre(null);
     scroller.current?.scrollTo({top: 0});
   };
-  const removeProgress = (id: SceneId) => {
+  const removeProgress = (id: TitleId) => {
     const before = progress;
     setProgress(items => items.filter(p => p.id !== id));
     toast({
@@ -995,15 +758,17 @@ function BrowseHome() {
             }}
           />
         </div>
-        <Avatar name="Riley Quinn" size={32} />
+        <span style={isOver ? AVATAR_OVER : undefined}>
+          <Avatar name="Riley Quinn" size={32} />
+        </span>
       </header>
 
       <div ref={scroller} onScroll={event => setIsAtTop(event.currentTarget.scrollTop < 40)} {...stylex.props(s.scroll)}>
         {isHome ? (
           <main>
             <section aria-label="Featured" {...stylex.props(s.billboard)}>
-              <div key={`${hero.id}-${isPhone}`} {...stylex.props(s.billboardArt)}>
-                <Scene id={hero.id} view={isPhone ? 'poster' : 'billboard'} />
+              <div key={hero.id} {...stylex.props(s.billboardArt)}>
+                <Still title={hero} />
               </div>
               <div {...stylex.props(s.shadeStart)} />
               <div {...stylex.props(s.shadeTop)} />
@@ -1037,9 +802,9 @@ function BrowseHome() {
                 </div>
               </div>
               <div {...stylex.props(s.picker)}>
-                {FEATURED.map(id => (
-                  <button key={id} type="button" aria-label={`Show ${BY_ID.get(id)?.name}`} aria-current={id === featured ? 'true' : undefined} onClick={() => setFeatured(id)} {...stylex.props(s.pickerItem, id === featured && s.pickerOn)}>
-                    <Scene id={id} view="still" />
+                {pick(FEATURED).map(t => (
+                  <button key={t.id} type="button" aria-label={`Show ${t.name}`} aria-current={t.id === featured ? 'true' : undefined} onClick={() => setFeatured(t.id)} {...stylex.props(s.pickerItem, t.id === featured && s.pickerOn)}>
+                    <Still title={t} />
                   </button>
                 ))}
               </div>
@@ -1055,7 +820,7 @@ function BrowseHome() {
                       <div key={id} {...stylex.props(s.still)}>
                         <div {...stylex.props(stylex.defaultMarker(), s.card)}>
                           <button type="button" aria-label={`Resume ${t.name}, ${leftLabel(t, share)}`} onClick={() => setPlaying(id)} {...stylex.props(s.art, s.wide)}>
-                            <Scene id={id} view="still" />
+                            <Still title={t} />
                             <span {...stylex.props(s.artShade)} />
                             <span {...stylex.props(s.artName, s.wideName, lettering[t.lettering])}>{t.name}</span>
                             <span {...stylex.props(s.playGlyph)}>
@@ -1103,8 +868,8 @@ function BrowseHome() {
                   </div>
                 ))}
               </Shelf>
-              <Shelf name="Because you watched Station Zero">
-                {pick(LIKE_STATION).map(t => (
+              <Shelf name="Because you watched Last Train North">
+                {pick(LIKE_TRAIN).map(t => (
                   <div key={t.id} {...stylex.props(s.poster)}>
                     <Poster title={t} actions={actions} />
                     <div {...stylex.props(s.match)}>{t.match}% match</div>

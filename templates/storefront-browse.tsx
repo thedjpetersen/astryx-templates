@@ -9,9 +9,10 @@
  * scrolling page: a strip of departments, a filter bar that sticks, and the
  * grid. The first result takes a two by two place on wide screens.
  *
- * Every object is drawn in SVG from one base color, so picking a finish in the
- * filter bar repaints the whole catalog, not only the matching swatch. Each
- * drawing also knows its own outline, which is what "Measurements" draws on.
+ * Every object is a crop of a studio photograph. The part that comes in more
+ * than one finish is traced on the photograph, so picking a finish in the
+ * filter bar dyes the wool, the glaze or the grille and leaves the light on it
+ * alone. The outline each object fills is what "Measurements" draws on.
  *
  * Interaction contract:
  *   department, finish, price, stock, search   combine; counts ignore own group
@@ -26,7 +27,8 @@
  *   <720px    two columns, first result full width; search moves to its own
  *             row; departments and finishes scroll sideways inside their strip
  *
- * Fixture policy: fixed prices and stock, no clock, no network images.
+ * Fixture policy: fixed prices and stock, no clock. Photographs ship with the
+ * site under public/images.
  */
 
 import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
@@ -61,44 +63,13 @@ import {
   XIcon,
 } from 'lucide-react';
 
-// ============= COLOR =============
-
-function mix(from: string, to: string, amount: number) {
-  const a = parseInt(from.slice(1), 16);
-  const b = parseInt(to.slice(1), 16);
-  const channel = (shift: number) => {
-    const x = (a >> shift) & 255;
-    const y = (b >> shift) & 255;
-    return Math.round(x + (y - x) * amount);
-  };
-  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
-}
-
-interface Tone {
-  base: string;
-  shade: string;
-  deep: string;
-  light: string;
-  glint: string;
-}
-
-function toneOf(hex: string): Tone {
-  return {
-    base: hex,
-    shade: mix(hex, '#1A120C', 0.24),
-    deep: mix(hex, '#1A120C', 0.5),
-    light: mix(hex, '#FFFFFF', 0.2),
-    glint: mix(hex, '#FFFFFF', 0.45),
-  };
-}
-
-type FinishId = 'oak' | 'walnut' | 'clay' | 'brass' | 'sage' | 'bone' | 'ink';
+type FinishId = 'oak' | 'walnut' | 'clay' | 'honey' | 'sage' | 'bone' | 'ink';
 
 const FINISHES: Record<FinishId, {name: string; hex: string}> = {
   oak: {name: 'Oak', hex: '#CF9F68'},
   walnut: {name: 'Walnut', hex: '#80543A'},
   clay: {name: 'Clay', hex: '#BC5C3D'},
-  brass: {name: 'Brass', hex: '#CBA045'},
+  honey: {name: 'Honey', hex: '#CBA045'},
   sage: {name: 'Sage', hex: '#7F9378'},
   bone: {name: 'Bone', hex: '#E9DFCE'},
   ink: {name: 'Ink', hex: '#3D434B'},
@@ -106,263 +77,128 @@ const FINISHES: Record<FinishId, {name: string; hex: string}> = {
 
 const FINISH_IDS = Object.keys(FINISHES) as FinishId[];
 
-const TONES = Object.fromEntries(FINISH_IDS.map(id => [id, toneOf(FINISHES[id].hex)])) as Record<FinishId, Tone>;
+// ============= PHOTOGRAPHS =============
 
-// ============= DRAWINGS (240 x 240, floor at 206) =============
+/** Outlines of the parts a finish may recolor, traced on the source photograph, with their mean lightness (0 to 255). */
+const OUTLINES = {
+  boucle: {luma: 179, d: 'M371 450 333 451 291 463 280 472 274 481 271 496 274 545 290 590 300 609 298 615 302 623 309 629 316 627 333 635 364 632 377 627 401 612 400 495 391 465zM251 368 238 397 238 447 240 450 244 451 249 447 295 443 343 431 385 431 407 442 425 463 423 468 425 476 431 482 435 495 434 522 437 668 451 671 478 673 539 668 570 662 579 662 587 664 594 658 633 652 650 643 657 642 670 636 680 625 688 612 695 606 697 602 698 557 696 554 696 548 682 520 667 507 636 494 589 488 538 489 535 486 534 473 536 468 532 464 529 439 524 430 523 420 519 415 512 397 504 383 469 349 457 344 450 343 438 337 430 337 422 332 359 328 305 334 273 347 264 357z'},
+  sofa: {luma: 68, d: 'M275 474 273 478 272 496 269 501 273 507 273 524 267 529 267 532 272 536 272 545 267 550 264 559 265 585 263 591 267 597 267 610 279 658 281 660 403 660 460 652 509 648 511 646 510 639 502 633 498 633 492 625 485 621 478 621 450 604 446 604 442 612 432 617 420 628 415 625 416 618 414 617 411 626 403 633 399 633 395 636 391 636 387 633 376 635 373 632 371 592 365 553 360 537 347 514 348 509 356 503 356 496 354 494 344 496 336 490 337 502 334 505 331 505 326 496 326 489 316 470 303 465 288 464zM244 451 244 455 246 456 266 447 278 445 297 447 309 450 337 473 352 475 366 482 379 481 387 483 398 489 403 487 413 487 435 496 450 508 459 524 464 545 466 573 469 579 538 573 539 568 534 560 534 552 539 548 552 545 576 544 579 547 578 554 581 553 581 548 584 545 620 547 626 552 624 564 637 566 640 564 659 563 662 561 683 562 685 560 680 556 680 553 683 550 688 553 689 559 716 558 718 556 717 551 720 548 726 548 731 543 734 543 739 548 748 548 753 553 761 551 777 552 782 549 800 550 841 547 848 552 860 541 860 452 858 450 797 442 793 448 796 459 796 469 799 474 798 482 795 485 788 485 779 479 764 476 754 464 751 464 745 472 741 473 737 470 731 470 727 466 725 448 728 443 727 417 729 410 727 408 710 411 688 409 683 400 574 402 514 396 511 398 479 402 404 406 295 404 272 400 267 403 264 412 264 425 267 434 266 446 247 448z'},
+  glaze: {luma: 120, d: 'M613 397 611 399 611 418 603 426 575 446 559 473 554 498 560 557 572 590 594 619 624 628 665 631 717 629 750 621 767 598 783 557 786 503 772 455 751 431 730 421 726 417 725 399 723 397z'},
+  grille: {luma: 168, d: 'M298 218 297 483 303 490 315 492 750 512 758 506 761 230 755 222 729 220 305 212zM697 429 713 429 724 434 734 444 739 455 739 471 734 482 724 492 713 497 697 497 686 492 676 482 671 471 671 455 676 444 686 434z'},
+  bottle: {luma: 139, d: 'M388 23 376 30 376 53 374 63 363 91 352 108 348 118 344 147 339 164 339 181 345 203 355 224 357 236 361 242 434 243 453 184 453 148 441 105 425 79 416 57 416 35 420 29 420 25 412 23z'},
+  pot: {luma: 92, d: 'M385 533 381 541 381 550 386 558 386 567 382 581 378 587 376 602 374 605 373 653 382 693 393 721 400 732 401 744 398 749 405 752 408 756 409 767 616 767 616 762 630 735 634 723 634 716 639 707 639 697 646 691 653 669 653 657 655 654 655 610 653 600 647 589 641 571 641 558 647 549 646 538 630 528 591 520 565 519 561 523 560 533 546 550 538 550 535 547 535 537 529 531 529 525 535 519 535 516 530 514 521 517 521 532 525 537 525 542 517 553 512 553 509 550 509 547 502 541 505 525 502 512 487 516 488 519 494 523 493 538 489 545 481 545 478 542 479 533 471 518 447 518 415 522 409 527 395 528 392 531z'},
+  nest: {luma: 110, d: 'M345 364 346 376 357 401 373 416 376 424 380 428 394 429 411 434 458 433 473 424 476 417 480 413 487 411 490 405 500 396 499 389 506 378 514 380 558 380 576 366 582 368 590 385 605 397 631 400 638 395 666 397 685 371 688 362 688 353 682 345 665 340 650 338 609 338 600 340 597 337 599 319 596 314 588 308 562 304 498 304 495 306 483 307 473 315 472 330 474 339 471 342 456 340 401 340 377 343 350 351 347 355 348 359z'},
+  mugs: {luma: 143, d: 'M474 377 474 414 478 429 486 444 498 453 504 455 544 457 556 455 563 451 576 434 578 428 581 399 581 385 579 379 581 377 595 385 602 397 601 407 598 412 583 421 582 427 584 429 590 429 599 425 608 416 612 405 612 395 609 386 599 375 590 371 584 371 580 376 574 371 542 374 480 371zM757 386 747 375 738 371 732 371 729 374 722 370 700 371 692 374 629 373 624 378 626 424 629 436 641 452 648 456 666 459 701 456 732 430 747 425 756 416 760 405 760 395zM460 388 449 375 440 371 431 371 426 367 396 371 346 370 332 368 327 370 323 375 323 410 326 422 334 437 349 450 407 450 412 448 428 429 443 428 449 425 458 416 462 405zM435 381 445 385 452 397 450 409 445 415 438 419 433 419 431 417 433 383z'},
+  linen: {luma: 139, d: 'M1027 199 1018 181 1014 177 986 180 915 194 849 189 782 193 773 197 759 213 756 220 756 226 760 237 764 242 798 248 827 260 873 291 880 293 921 251 1007 243 1016 240 1020 235z'},
+  throw: {luma: 105, d: 'M239 465 236 473 239 484 236 493 231 499 232 507 226 518 226 526 230 531 224 537 224 541 228 544 232 544 235 548 226 552 225 562 235 575 238 575 243 569 247 571 248 587 252 590 259 592 266 586 265 577 267 567 264 558 266 551 271 546 270 497 273 489 273 476 281 471 288 463 299 463 307 469 314 468 317 471 319 480 324 485 327 492 327 504 330 507 344 500 351 504 343 511 343 513 348 515 352 519 352 522 362 532 380 583 380 594 374 631 376 634 383 634 385 636 383 642 386 645 394 646 396 640 400 636 406 635 411 630 419 630 433 616 439 614 448 606 455 606 458 603 457 598 437 578 437 575 439 573 463 573 465 571 466 564 463 556 461 533 451 510 435 497 413 488 396 489 374 480 364 482 354 476 344 476 335 473 320 459 314 456 309 449 301 449 298 445 291 447 278 446 267 448z'},
+} as const;
 
-type ArtId =
-  | 'arc' | 'sling' | 'pendants' | 'sidetable' | 'vase' | 'stool' | 'bench' | 'mushroom'
-  | 'pitcher' | 'bowls' | 'cushion' | 'throw' | 'shelf' | 'candles' | 'armchair' | 'mirror';
+type PartId = keyof typeof OUTLINES;
 
-function Drawing({art, t}: {art: ArtId; t: Tone}): ReactNode {
-  switch (art) {
-    case 'arc':
-      return (
-        <g>
-          <path d="M66 200 V104 C66 20 178 10 178 74" fill="none" stroke={t.shade} strokeWidth="5" strokeLinecap="round" />
-          <path d="M65 200 V104 C65 21 177 11 177 74" fill="none" stroke={t.glint} strokeWidth="1.2" opacity="0.7" />
-          <path d="M36 200 a30 7 0 0 1 60 0 v3 a30 7 0 0 1 -60 0z" fill="#8E8A84" />
-          <ellipse cx="66" cy="200" rx="30" ry="7" fill="#C9C5BE" />
-          <path d="M50 199 q10 -4 18 1 t16 -1" fill="none" stroke="#A5A099" strokeWidth="1" />
-          <path d="M142 109 L214 109 L226 204 a48 8 0 0 1 -96 0z" fill="var(--glow)" />
-          <circle cx="178" cy="110" r="13" fill="#FFF1CC" />
-          <path d="M142 110 C142 84 158 74 178 74 C198 74 214 84 214 110z" fill={t.base} />
-          <path d="M142 110 C142 84 158 74 178 74 C160 80 154 92 153 110z" fill={t.light} />
-          <path d="M200 110 C200 92 194 80 178 74 C198 74 214 84 214 110z" fill={t.shade} />
-          <rect x="173" y="68" width="10" height="8" rx="2" fill={t.deep} />
-        </g>
-      );
-    case 'sling':
-      return (
-        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M96 140 L70 204 M176 134 L190 204" stroke={t.deep} strokeWidth="6" />
-          <path d="M60 62 L104 154 L196 128" stroke={t.shade} strokeWidth="6" />
-          <path d="M92 150 L176 204 M168 142 L82 204" stroke={t.shade} strokeWidth="5.5" />
-          <path d="M66 70 C78 112 84 138 104 146 C130 155 160 142 190 126" stroke={t.base} strokeWidth="17" />
-          <path d="M64 66 C76 108 82 133 102 141 C128 150 158 137 188 121" stroke={t.light} strokeWidth="5" />
-          <path d="M71 86 l10 -4 M80 112 l10 -5 M122 153 l1 -12 M154 145 l-4 -12" stroke={t.shade} strokeWidth="1.4" />
-          <path d="M56 60 l14 -5" stroke={t.deep} strokeWidth="7" />
-        </g>
-      );
-    case 'pendants':
-      return (
-        <g>
-          {([[76, 96, 27], [122, 142, 31], [170, 82, 23]] as const).map(([x, y, r]) => (
-            <g key={x}>
-              <path d={`M${x} -80 V${y - r}`} stroke={t.deep} strokeWidth="1.8" />
-              <circle cx={x} cy={y} r={r} fill={t.base} />
-              <path d={`M${x} ${y - r} a${r} ${r} 0 0 1 0 ${2 * r} a${r * 0.62} ${r} 0 0 0 0 ${-2 * r}`} fill={t.shade} opacity="0.75" />
-              <ellipse cx={x - r * 0.38} cy={y - r * 0.4} rx={r * 0.2} ry={r * 0.32} fill={t.glint} transform={`rotate(28 ${x - r * 0.38} ${y - r * 0.4})`} />
-              <path d={`M${x - r * 0.62} ${y + r * 0.78} a${r} ${r * 0.36} 0 0 0 ${r * 1.24} 0`} fill="#FFF1CC" />
-              <rect x={x - 5} y={y - r - 7} width="10" height="9" rx="2" fill={t.deep} />
-            </g>
-          ))}
-        </g>
-      );
-    case 'sidetable':
-      return (
-        <g>
-          <path d="M118 124 L122 124 L128 192 L112 192z" fill={t.deep} />
-          <path d="M80 124 L90 124 L82 204 L74 204z" fill={t.shade} />
-          <path d="M150 124 L160 124 L166 204 L158 204z" fill={t.shade} />
-          <path d="M58 112 v7 a62 13 0 0 0 124 0 v-7z" fill={t.shade} />
-          <ellipse cx="120" cy="112" rx="62" ry="13" fill={t.base} />
-          <path d="M72 109 q46 -9 92 -1 M80 116 q42 6 84 -1 M96 112 q26 -3 50 0" fill="none" stroke={t.shade} strokeWidth="1" opacity="0.6" />
-          <path d="M96 109 v-15 h20 v15 a10 3 0 0 1 -20 0z" fill="#F4F0E8" />
-          <path d="M116 97 q9 0 8 6 q-1 5 -8 5" fill="none" stroke="#F4F0E8" strokeWidth="2.6" />
-          <ellipse cx="106" cy="94" rx="10" ry="2.6" fill="#5B4030" />
-        </g>
-      );
-    case 'vase':
-      return (
-        <g>
-          <g fill="none" stroke="#6E5A45" strokeLinecap="round" strokeWidth="2">
-            <path d="M120 74 C116 48 100 36 92 14 M120 74 C124 46 142 38 150 20 M112 50 C104 46 96 46 88 40" />
-          </g>
-          <g fill="#8D9C79">
-            <ellipse cx="90" cy="12" rx="5" ry="10" transform="rotate(-24 90 12)" />
-            <ellipse cx="104" cy="32" rx="5" ry="10" transform="rotate(40 104 32)" />
-            <ellipse cx="84" cy="38" rx="5" ry="10" transform="rotate(-70 84 38)" />
-            <ellipse cx="152" cy="18" rx="5" ry="10" transform="rotate(30 152 18)" />
-            <ellipse cx="134" cy="32" rx="5" ry="10" transform="rotate(-38 134 32)" />
-          </g>
-          <path d="M106 72 C106 94 74 108 74 150 C74 186 96 204 120 204 C144 204 166 186 166 150 C166 108 134 94 134 72z" fill={t.base} />
-          <path d="M106 72 C106 94 74 108 74 150 C74 186 96 204 120 204 C98 196 90 176 92 150 C94 116 116 98 116 72z" fill={t.light} />
-          <path d="M134 72 C134 94 166 108 166 150 C166 186 144 204 120 204 C146 190 150 168 148 146 C146 118 128 96 128 72z" fill={t.shade} />
-          <ellipse cx="120" cy="72" rx="14" ry="3.6" fill={t.deep} />
-          <path d="M76 138 q44 10 88 0 M74 152 q46 11 92 0" fill="none" stroke={t.deep} strokeWidth="1.2" opacity="0.45" />
-        </g>
-      );
-    case 'stool':
-      return (
-        <g>
-          <path d="M116 116 h9 l3 84 h-14z" fill={t.deep} />
-          <path d="M84 114 h11 l-13 92 h-8z" fill={t.shade} />
-          <path d="M145 114 h11 l10 92 h-8z" fill={t.shade} />
-          <path d="M81 164 q39 10 79 0" fill="none" stroke={t.base} strokeWidth="5" />
-          <path d="M72 102 q0 -9 14 -10 q34 -4 68 0 q14 1 14 10 v6 q0 9 -14 10 q-34 4 -68 0 q-14 -1 -14 -10z" fill={t.shade} />
-          <ellipse cx="120" cy="101" rx="48" ry="11" fill={t.base} />
-          <path d="M84 98 q34 -7 70 0 M82 104 q38 5 74 0" fill="none" stroke={t.shade} strokeWidth="1" opacity="0.6" />
-        </g>
-      );
-    case 'bench':
-      return (
-        <g>
-          <path d="M42 142 h12 l-4 64 h-10z M186 142 h12 l2 64 h-10z" fill={t.shade} />
-          <path d="M62 142 h9 l-2 50 h-7z M169 142 h9 l0 50 h-7z" fill={t.deep} />
-          <rect x="20" y="130" width="200" height="14" rx="3" fill={t.base} />
-          <rect x="20" y="130" width="200" height="4" rx="2" fill={t.light} />
-          <path d="M30 138 h70 M116 139 h84 M54 141 h60" stroke={t.shade} strokeWidth="1" opacity="0.6" />
-          <path d="M66 130 q-3 -13 12 -13 h54 q14 0 12 13z" fill="#D9D2C5" />
-          <path d="M68 126 q36 -5 74 0" fill="none" stroke="#BDB4A3" strokeWidth="1.4" />
-        </g>
-      );
-    case 'mushroom':
-      return (
-        <g>
-          <path d="M60 122 L180 122 L206 203 a86 9 0 0 1 -172 0z" fill="var(--glow)" />
-          <path d="M104 120 h32 l6 74 h-44z" fill={t.shade} />
-          <path d="M104 120 h12 l-6 74 h-12z" fill={t.base} />
-          <path d="M84 198 a36 9 0 0 1 72 0 v3 a36 8 0 0 1 -72 0z" fill={t.shade} />
-          <ellipse cx="120" cy="197" rx="36" ry="8" fill={t.base} />
-          <ellipse cx="120" cy="120" rx="60" ry="9" fill="#FFF1CC" />
-          <path d="M54 120 C54 78 84 56 120 56 C156 56 186 78 186 120 a66 9 0 0 0 -132 0z" fill={t.base} />
-          <path d="M54 120 C54 78 84 56 120 56 C92 66 76 86 74 114 q-14 2 -20 6z" fill={t.light} />
-          <path d="M186 120 C186 78 156 56 120 56 C150 70 164 90 166 114 q14 2 20 6z" fill={t.shade} />
-        </g>
-      );
-    case 'pitcher':
-      return (
-        <g>
-          <path d="M150 112 C184 104 188 164 152 172" fill="none" stroke={t.shade} strokeWidth="9" strokeLinecap="round" />
-          <path d="M84 88 L74 78 C90 82 140 82 150 88 C150 122 160 138 160 166 C160 192 144 204 118 204 C92 204 76 192 76 166 C76 138 86 122 86 98z" fill={t.base} />
-          <path d="M84 88 L74 78 C80 80 90 81 100 82 C104 112 92 138 92 168 C92 186 100 198 112 204 C90 203 76 192 76 166 C76 138 86 122 86 98z" fill={t.light} />
-          <path d="M150 88 C150 122 160 138 160 166 C160 192 144 204 122 204 C142 194 146 178 144 160 C142 136 136 118 136 85z" fill={t.shade} />
-          <path d="M80 82 C96 78 140 80 150 88 C130 92 96 92 84 88z" fill={t.deep} />
-          <path d="M77 162 q42 9 83 0" fill="none" stroke={t.deep} strokeWidth="1.2" opacity="0.4" />
-        </g>
-      );
-    case 'bowls':
-      return (
-        <g>
-          <path d="M88 118 h64 c0 14 -14 24 -32 24 s-32 -10 -32 -24z" fill={t.light} />
-          <ellipse cx="120" cy="118" rx="32" ry="6" fill={t.shade} />
-          <path d="M74 136 h92 c0 18 -20 30 -46 30 s-46 -12 -46 -30z" fill={t.base} />
-          <path d="M74 136 a46 8 0 0 1 14 -5 c4 12 16 18 32 18 s28 -6 32 -18 a46 8 0 0 1 14 5 q-46 12 -92 0z" fill={t.shade} />
-          <path d="M56 160 h128 c0 26 -24 42 -48 42 h-32 c-24 0 -48 -16 -48 -42z" fill={t.shade} />
-          <path d="M56 160 q30 -9 24 -8 c4 10 20 18 40 18 s36 -8 40 -18 q14 3 24 8 q-64 16 -128 0z" fill={t.deep} />
-          <path d="M56 160 q64 16 128 0 c0 6 -2 12 -5 17 q-60 12 -118 0 c-3 -5 -5 -11 -5 -17z" fill={t.base} />
-          <rect x="98" y="200" width="44" height="5" rx="1.5" fill={t.deep} />
-        </g>
-      );
-    case 'cushion':
-      return (
-        <g>
-          <path d="M52 92 C82 100 158 100 190 88 C180 118 180 172 192 204 C160 194 84 194 50 206 C62 172 62 122 52 92z" fill={t.base} />
-          <path d="M52 92 C82 100 158 100 190 88 C188 95 186 102 185 110 C150 118 94 118 59 112 C57 104 55 98 52 92z" fill={t.light} />
-          <path d="M190 88 C180 118 180 172 192 204 C184 201 176 199 166 198 C158 168 160 124 172 94z" fill={t.shade} />
-          <g fill="none" stroke={t.deep} strokeWidth="1.3" opacity="0.5">
-            <path d="M80 98 C86 130 84 168 78 199 M100 100 C104 130 104 166 100 197 M120 100 V197 M140 99 C136 130 136 166 141 197 M160 96 C154 130 155 166 162 198" />
-          </g>
-          <path d="M52 92 C82 100 158 100 190 88 M50 206 C84 194 160 194 192 204" fill="none" stroke={t.glint} strokeWidth="1.4" />
-        </g>
-      );
-    case 'throw':
-      return (
-        <g>
-          <rect x="46" y="176" width="148" height="28" rx="13" fill={t.shade} />
-          <rect x="46" y="150" width="148" height="29" rx="13" fill={t.base} />
-          <rect x="50" y="125" width="140" height="28" rx="13" fill={t.light} />
-          <path d="M104 125 h40 v79 h-40z" fill={t.glint} opacity="0.55" />
-          <path d="M110 125 v79 M116 125 v79 M132 125 v79 M138 125 v79" stroke={t.deep} strokeWidth="1.4" opacity="0.5" />
-          <path d="M58 146 q60 8 126 0 M54 172 q64 8 132 0 M54 198 q64 6 132 0" fill="none" stroke={t.deep} strokeWidth="1.2" opacity="0.4" />
-          <g stroke={t.shade} strokeWidth="2" strokeLinecap="round">
-            {[0, 1, 2, 3, 4, 5, 6].map(i => (
-              <path key={i} d={`M${106 + i * 6} 203 v${8 + (i % 2) * 3}`} />
-            ))}
-          </g>
-        </g>
-      );
-    case 'shelf':
-      return (
-        <g>
-          <path d="M56 36 h6 v170 h-6z M178 36 h6 v170 h-6z" fill={t.shade} />
-          <path d="M68 44 h3 v154 h-3z M169 44 h3 v154 h-3z" fill={t.deep} />
-          <g>
-            <path d="M74 50 h9 v30 h-9z" fill="#A65A3E" />
-            <path d="M84 46 h7 v34 h-7z" fill="#E7DDCB" />
-            <path d="M92 52 h10 v28 h-10z" fill="#5F7580" />
-            <circle cx="146" cy="68" r="12" fill="#D8CDB9" />
-            <path d="M82 108 h30 c0 12 -7 18 -15 18 s-15 -6 -15 -18z" fill="#8D9C79" />
-            <path d="M136 98 h18 l4 28 h-26z" fill="#BFB4A0" />
-            <rect x="76" y="156" width="36" height="16" rx="2" fill="#C7A77C" />
-            <rect x="78" y="146" width="30" height="10" rx="2" fill="#E7DDCB" />
-            <path d="M140 172 v-24 q0 -6 8 -6 t8 6 v24z" fill="#6E5A52" />
-          </g>
-          {[36, 80, 126, 172].map(y => (
-            <g key={y}>
-              <rect x="54" y={y} width="132" height="7" rx="1" fill={t.base} />
-              <rect x="54" y={y} width="132" height="2" rx="1" fill={t.light} />
-            </g>
-          ))}
-        </g>
-      );
-    case 'candles':
-      return (
-        <g>
-          {([[84, 128, 15], [120, 96, 17], [158, 146, 14]] as const).map(([x, y, r]) => (
-            <g key={x}>
-              <path d={`M${x} ${y - 57} q7 9 0 15 q-7 -6 0 -15`} fill="#F3B544" />
-              <rect x={x - 5} y={y - 41} width="10" height="44" rx="1.5" fill="#F4EEE1" />
-              <rect x={x + 1} y={y - 41} width="4" height="44" rx="1.5" fill="#DDD3BF" />
-              <path d={`M${x - 9} ${y} h18 l-3 8 h-12z`} fill={t.light} />
-              <path d={`M${x - 3.5} ${y + 8} h7 V198 h-7z`} fill={t.shade} />
-              <path d={`M${x - r - 4} 202 q${r} -12 ${r + 4} -12 q4 0 ${r + 4} 12 v3 h${-2 * r - 8}z`} fill={t.base} />
-              <circle cx={x} cy={(y + 200) / 2 + 2} r="6" fill={t.base} />
-            </g>
-          ))}
-        </g>
-      );
-    case 'armchair':
-      return (
-        <g>
-          <path d="M52 190 h9 v16 h-7z M179 190 h9 l-2 16 h-7z" fill="#6B4A34" />
-          <path d="M58 104 q0 -18 18 -18 h88 q18 0 18 18 v56 h-124z" fill={t.base} />
-          <path d="M66 104 q0 -11 12 -11 h84 q12 0 12 11 v50 h-108z" fill={t.light} />
-          <path d="M120 93 v61" stroke={t.shade} strokeWidth="1.4" opacity="0.6" />
-          <rect x="62" y="148" width="116" height="25" rx="8" fill={t.light} />
-          <path d="M62 163 h116 v2 q0 8 -8 8 h-100 q-8 0 -8 -8z" fill={t.shade} opacity="0.5" />
-          <rect x="56" y="170" width="128" height="24" rx="4" fill={t.shade} />
-          <path d="M34 142 q0 -14 16 -14 t16 14 v52 h-28 q-4 0 -4 -5z" fill={t.base} />
-          <path d="M174 142 q0 -14 16 -14 t16 14 v47 q0 5 -4 5 h-28z" fill={t.shade} />
-          <path d="M34 142 q0 -14 16 -14 t16 14 q-4 -7 -16 -7 t-16 7z" fill={t.glint} opacity="0.8" />
-        </g>
-      );
-    case 'mirror':
-      return (
-        <g>
-          <path d="M72 206 V90 C72 54 92 34 122 34 C152 34 172 54 172 90 V206z" fill={t.base} />
-          <path d="M72 206 V90 C72 54 92 34 122 34 C94 38 78 58 78 92 V206z" fill={t.light} />
-          <path d="M81 198 V92 C81 62 98 43 122 43 C146 43 163 62 163 92 V198z" fill="#C5D2D8" />
-          <path d="M81 170 L163 112 V198 H81z" fill="#A9BAC2" />
-          <path d="M92 142 L142 58 M100 158 L154 70" stroke="#F2F7F9" strokeWidth="5" strokeLinecap="round" opacity="0.75" />
-          <rect x="68" y="199" width="108" height="7" rx="2" fill={t.shade} />
-        </g>
-      );
-  }
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  size: [number, number];
+  x: number;
+  y: number;
+  zoom: number;
+  part?: PartId;
 }
+
+const lightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255);
+};
+const gray = (value: number) => `rgb(${Math.round(value)}, ${Math.round(value)}, ${Math.round(value)})`;
+
+/** Dyes one traced part. The first pass scales it lighter or darker, so shadows stay black; the second sets the hue and keeps every fold and highlight. */
+function Dye({part, hex}: {part: PartId; hex: string}) {
+  const {d, luma} = OUTLINES[part];
+  const target = lightness(hex);
+  const isDarker = target < luma;
+  const shift = isDarker ? gray(255 * Math.max(0.42, target / luma)) : gray(255 * Math.min(0.58, 1 - luma / target));
+  return (
+    <g fillRule="evenodd">
+      <path d={d} fill={shift} style={{mixBlendMode: isDarker ? 'multiply' : 'color-dodge'}} />
+      <path d={d} fill={hex} fillOpacity={0.88} style={{mixBlendMode: 'color'}} />
+    </g>
+  );
+}
+
+/**
+ * Fills its nearest positioned ancestor with one shot and keeps the point of
+ * interest centered at any shape. `dye` recolors the traced part, and children
+ * are drawn over the photograph in its own pixels.
+ */
+function Photo({shot, dye = null, alt = '', children}: {shot: Shot; dye?: string | null; alt?: string; children?: ReactNode}) {
+  const [w, h] = shot.size;
+  const wide = `(max(100cqw, 100cqh * ${w / h}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw * ${h / w}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <span {...stylex.props(ph.plate)} style={plate}>
+        <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.image)} />
+        {((dye && shot.part) || children) && (
+          <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true" {...stylex.props(ph.over)}>
+            {dye && shot.part && <Dye part={shot.part} hex={dye} />}
+            {children}
+          </svg>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  /** Set --zoom on a hovered ancestor to lean in. */
+  plate: {position: 'absolute', display: 'block', isolation: 'isolate', transform: 'scale(var(--zoom, 1))', transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  image: {display: 'block', width: '100%', height: '100%', maxWidth: 'none', objectFit: 'cover'},
+  over: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+});
 
 // ============= CATALOG =============
 
-type DeptId = 'lighting' | 'seating' | 'tables' | 'vessels' | 'textiles' | 'accents';
+type DeptId = 'lighting' | 'seating' | 'tables' | 'vessels' | 'kitchen' | 'textiles';
 
-const DEPARTMENTS: {id: DeptId; name: string; art: ArtId; finish: FinishId}[] = [
-  {id: 'lighting', name: 'Lighting', art: 'mushroom', finish: 'clay'},
-  {id: 'seating', name: 'Seating', art: 'armchair', finish: 'sage'},
-  {id: 'tables', name: 'Tables and storage', art: 'sidetable', finish: 'oak'},
-  {id: 'vessels', name: 'Vessels', art: 'pitcher', finish: 'bone'},
-  {id: 'textiles', name: 'Textiles', art: 'throw', finish: 'walnut'},
-  {id: 'accents', name: 'Mirrors and candles', art: 'mirror', finish: 'brass'},
+const CATALOG: [number, number] = [1024, 768];
+const WIDE: [number, number] = [1280, 720];
+
+const SHOTS = {
+  lounge: {file: 'catalog/ecom-chair-nordic', size: CATALOG, x: 0.455, y: 0.66, zoom: 1.22, part: 'boucle'},
+  lamp: {file: 'catalog/ecom-lamp-ceramic', size: CATALOG, x: 0.655, y: 0.47, zoom: 1.14, part: 'glaze'},
+  vase: {file: 'smb/smb-artisan-boutique-shop', size: WIDE, x: 0.335, y: 0.2, zoom: 2.3, part: 'bottle'},
+  dining: {file: 'catalog/ecom-table-oak', size: CATALOG, x: 0.5, y: 0.5, zoom: 1},
+  sofa: {file: 'smb/smb-interior-design-studio', size: WIDE, x: 0.43, y: 0.72, zoom: 1.08, part: 'sofa'},
+  speaker: {file: 'catalog/life-hardware-speaker', size: WIDE, x: 0.482, y: 0.5, zoom: 1, part: 'grille'},
+  bowls: {file: 'catalog/ecom-table-oak', size: CATALOG, x: 0.505, y: 0.49, zoom: 1.9, part: 'nest'},
+  cane: {file: 'catalog/ecom-table-oak', size: CATALOG, x: 0.9, y: 0.62, zoom: 1.7},
+  pour: {file: 'catalog/ecom-pourover', size: CATALOG, x: 0.6, y: 0.68, zoom: 1.4},
+  planter: {file: 'catalog/smb-plants-monstera', size: CATALOG, x: 0.5, y: 0.5, zoom: 1, part: 'pot'},
+  desk: {file: 'smb/smb-cpa-bookkeeping-firm', size: WIDE, x: 0.464, y: 0.42, zoom: 1.5},
+  linens: {file: 'smb/smb-cpa-bookkeeping-firm', size: WIDE, x: 0.25, y: 0.7, zoom: 1.45},
+  mugs: {file: 'smb/smb-artisan-boutique-shop', size: WIDE, x: 0.43, y: 0.57, zoom: 1.42, part: 'mugs'},
+  throw: {file: 'smb/smb-interior-design-studio', size: WIDE, x: 0.27, y: 0.72, zoom: 2.2, part: 'throw'},
+  sideboard: {file: 'catalog/ecom-table-oak', size: CATALOG, x: 0.2, y: 0.24, zoom: 1.8},
+  coffee: {file: 'smb/smb-interior-design-studio', size: WIDE, x: 0.55, y: 0.86, zoom: 1.24},
+} satisfies Record<string, Shot>;
+
+type ShotId = keyof typeof SHOTS;
+
+/** Departments are wide and short, so each picks its own height on the photograph. */
+const DEPARTMENTS: {id: DeptId; name: string; shot: Shot; own: FinishId}[] = [
+  {id: 'lighting', name: 'Lamps, audio', shot: {...SHOTS.lamp, y: 0.36, zoom: 1}, own: 'honey'},
+  {id: 'seating', name: 'Seating', shot: {...SHOTS.lounge, x: 0.5, y: 0.67, zoom: 1}, own: 'bone'},
+  {id: 'tables', name: 'Tables', shot: {...SHOTS.dining, y: 0.42}, own: 'walnut'},
+  {id: 'vessels', name: 'Vases, pots', shot: {...SHOTS.vase, x: 0.42, y: 0.2, zoom: 1.5}, own: 'bone'},
+  {id: 'kitchen', name: 'Kitchen', shot: {...SHOTS.mugs, y: 0.56, zoom: 1.4}, own: 'bone'},
+  {id: 'textiles', name: 'Textiles', shot: {...SHOTS.linens, y: 0.7, zoom: 1.5}, own: 'bone'},
 ];
 
 interface Product {
@@ -371,15 +207,17 @@ interface Product {
   maker: string;
   material: string;
   dept: DeptId;
-  art: ArtId;
+  shot: ShotId;
   price: number;
   was?: number;
   finishes: FinishId[];
+  /** The finish on the photograph itself, which needs no dye. */
+  own?: FinishId;
   /** Units on hand; 0 means the note in `back` applies. */
   stock: number;
   back?: string;
   isNew?: boolean;
-  /** Outline in drawing units: left, top, right, bottom. */
+  /** Outline in photograph pixels: left, top, right, bottom. */
   box: [number, number, number, number];
   wide: number;
   tall: number;
@@ -388,23 +226,26 @@ interface Product {
 }
 
 const PRODUCTS: Product[] = [
-  {id: 'arc', name: 'Halo arc lamp', maker: 'Ferrow', material: 'Steel, travertine foot', dept: 'lighting', art: 'arc', price: 480, finishes: ['clay', 'brass', 'ink'], stock: 14, isNew: true, box: [36, 28, 214, 206], wide: 142, tall: 198, deep: 38, text: 'One bent tube carries the shade out over a sofa, so the light lands on the page and not in your eyes. The travertine foot weighs 16 kg and keeps it standing.'},
-  {id: 'sling', name: 'Sling chair', maker: 'Fern & Frame', material: 'Ash, saddle leather', dept: 'seating', art: 'sling', price: 640, finishes: ['walnut', 'ink', 'clay'], stock: 6, box: [56, 55, 196, 206], wide: 68, tall: 82, deep: 74, text: 'A single hide hung between two ash frames. It is firm for the first month and then takes your shape.'},
-  {id: 'vase', name: 'Shoulder vase', maker: 'Kiln House', material: 'Stoneware', dept: 'vessels', art: 'vase', price: 86, finishes: ['sage', 'bone', 'clay', 'ink'], stock: 32, box: [74, 70, 166, 205], wide: 19, tall: 28, deep: 19, text: 'Thrown on the wheel, with two finger lines left at the shoulder. Watertight, and heavy enough for branches.'},
-  {id: 'sidetable', name: 'Drift side table', maker: 'Fern & Frame', material: 'Solid wood', dept: 'tables', art: 'sidetable', price: 239, was: 289, finishes: ['oak', 'walnut', 'ink'], stock: 11, box: [58, 98, 182, 205], wide: 48, tall: 46, deep: 48, text: 'Three legs, so it never rocks on an old floor. The top is turned from one board.'},
-  {id: 'pendants', name: 'Lumen pendant trio', maker: 'Ferrow', material: 'Spun aluminium', dept: 'lighting', art: 'pendants', price: 349, finishes: ['bone', 'brass', 'sage', 'ink'], stock: 3, box: [49, 52, 194, 173], wide: 72, tall: 60, deep: 30, text: 'Three shades from one ceiling plate. Set each cord to its own height when you hang it.'},
-  {id: 'armchair', name: 'Block armchair', maker: 'Fern & Frame', material: 'Wool boucle, oak feet', dept: 'seating', art: 'armchair', price: 890, finishes: ['sage', 'bone', 'clay'], stock: 4, box: [34, 86, 206, 206], wide: 92, tall: 71, deep: 84, text: 'Deep enough to sit sideways in. The covers zip off, and the seat cushion turns over.'},
-  {id: 'pitcher', name: 'Pour pitcher', maker: 'Kiln House', material: 'Stoneware, 1.2 L', dept: 'vessels', art: 'pitcher', price: 58, finishes: ['bone', 'sage', 'clay'], stock: 41, box: [74, 78, 180, 205], wide: 17, tall: 20, deep: 13, text: 'The spout is cut sharp so it does not drip. Fine for water, milk or cut flowers.'},
-  {id: 'throw', name: 'Waffle throw', maker: 'Alba', material: 'Merino wool', dept: 'textiles', art: 'throw', price: 129, finishes: ['clay', 'sage', 'bone', 'ink'], stock: 27, box: [46, 125, 194, 212], wide: 130, tall: 180, deep: 1, text: 'A deep waffle weave that traps warm air without the weight. Washed before it ships, so it will not shrink on you.'},
-  {id: 'mushroom', name: 'Morel table lamp', maker: 'Ferrow', material: 'Powder-coated steel', dept: 'lighting', art: 'mushroom', price: 195, was: 230, finishes: ['brass', 'clay', 'sage', 'ink'], stock: 19, box: [54, 56, 186, 206], wide: 32, tall: 37, deep: 32, text: 'Turn the cap to dim it. The light stays low on the table and leaves the room dark.'},
-  {id: 'stool', name: 'Three leg stool', maker: 'Fern & Frame', material: 'Solid wood', dept: 'seating', art: 'stool', price: 165, finishes: ['oak', 'walnut', 'ink'], stock: 0, back: 'Back in March', box: [72, 90, 168, 206], wide: 36, tall: 45, deep: 36, text: 'A dished seat and a ring to put your feet on. Also a good bedside table.'},
-  {id: 'mirror', name: 'Arch floor mirror', maker: 'Osk', material: 'Glass, metal frame', dept: 'accents', art: 'mirror', price: 420, finishes: ['brass', 'ink', 'bone'], stock: 8, box: [68, 34, 176, 206], wide: 76, tall: 172, deep: 4, text: 'Stands on the floor and leans on the wall. A strap for fixing it to the wall is in the box.'},
-  {id: 'bowls', name: 'Nesting bowls, three', maker: 'Kiln House', material: 'Stoneware', dept: 'vessels', art: 'bowls', price: 74, finishes: ['sage', 'bone', 'clay', 'ink'], stock: 38, isNew: true, box: [56, 112, 184, 205], wide: 26, tall: 11, deep: 26, text: 'One for salad, one for dough, one for eggs. They stack into the space of the largest.'},
-  {id: 'bench', name: 'Long bench', maker: 'Fern & Frame', material: 'Solid wood', dept: 'seating', art: 'bench', price: 395, finishes: ['oak', 'walnut', 'ink'], stock: 5, box: [20, 117, 220, 206], wide: 140, tall: 45, deep: 34, text: 'Seats three at a table or one person with a boot to tie in the hall.'},
-  {id: 'cushion', name: 'Channel cushion', maker: 'Alba', material: 'Cotton velvet', dept: 'textiles', art: 'cushion', price: 64, finishes: ['clay', 'sage', 'brass', 'ink'], stock: 52, box: [50, 88, 192, 206], wide: 50, tall: 50, deep: 14, text: 'Stitched in even channels so the filling stays where it is. Duck feather inside.'},
-  {id: 'shelf', name: 'Open shelf', maker: 'Osk', material: 'Ash, steel pins', dept: 'tables', art: 'shelf', price: 560, finishes: ['oak', 'walnut', 'ink'], stock: 7, box: [54, 36, 186, 206], wide: 110, tall: 142, deep: 32, text: 'Goes together without tools in about ten minutes. Put two side by side and they share a post.'},
-  {id: 'candles', name: 'Turned holders, three', maker: 'Osk', material: 'Cast metal', dept: 'accents', art: 'candles', price: 98, finishes: ['brass', 'ink', 'clay'], stock: 0, back: 'Back in April', box: [65, 39, 176, 205], wide: 26, tall: 24, deep: 9, text: 'Three heights, sold together. They take a standard 22 mm dinner candle.'},
+  {id: 'lounge', name: 'Halo lounge chair', maker: 'Fern & Frame', material: 'Wool boucle, white oak', dept: 'seating', shot: 'lounge', price: 890, finishes: ['bone', 'sage', 'clay', 'ink'], own: 'bone', stock: 14, isNew: true, box: [225, 333, 703, 716], wide: 82, tall: 71, deep: 84, text: 'Two bent oak loops carry a seat deep enough to sit sideways in. The covers zip off, and the seat cushion turns over.'},
+  {id: 'lamp', name: 'Pleat table lamp', maker: 'Ferrow', material: 'Stoneware, pleated linen', dept: 'lighting', shot: 'lamp', price: 240, finishes: ['honey', 'sage', 'clay', 'ink'], own: 'honey', stock: 19, box: [428, 86, 909, 631], wide: 46, tall: 53, deep: 46, text: 'The linen shade is pleated by hand and softens the light to the color of late afternoon. Turn the neck to dim it.'},
+  {id: 'vase', name: 'Shoulder vase', maker: 'Kiln House', material: 'Stoneware', dept: 'vessels', shot: 'vase', price: 86, finishes: ['bone', 'sage', 'clay', 'ink'], own: 'bone', stock: 32, box: [339, 24, 455, 243], wide: 15, tall: 28, deep: 15, text: 'Thrown on the wheel and fired in sawdust, so the smoke marks the shoulder of each one differently. Watertight, and heavy enough for branches.'},
+  {id: 'speaker', name: 'Hearth speaker', maker: 'Osk', material: 'Aluminium, woven wool', dept: 'lighting', shot: 'speaker', price: 349, finishes: ['bone', 'sage', 'clay', 'ink'], own: 'bone', stock: 3, box: [275, 185, 945, 548], wide: 38, tall: 21, deep: 20, text: 'One solid case, one brass knob. The front is woven on the same looms as our throws and pulls off to wash.'},
+  {id: 'sofa', name: 'Low sofa', maker: 'Fern & Frame', material: 'Washed linen, oak frame', dept: 'seating', shot: 'sofa', price: 865, was: 890, finishes: ['clay', 'sage', 'ink', 'bone'], own: 'clay', stock: 4, box: [262, 392, 862, 672], wide: 218, tall: 76, deep: 96, text: 'Low at the back so it can stand in the middle of a room. Loose covers in linen that gets better with every wash.'},
+  {id: 'bowls', name: 'Nesting bowls, three', maker: 'Kiln House', material: 'Stoneware', dept: 'kitchen', shot: 'bowls', price: 74, finishes: ['bone', 'sage', 'clay', 'ink'], stock: 38, isNew: true, box: [345, 300, 690, 434], wide: 26, tall: 11, deep: 26, text: 'One for salad, one for dough, one for eggs. They stack into the space of the largest.'},
+  {id: 'planter', name: 'Terrace planter', maker: 'Kiln House', material: 'Terracotta', dept: 'vessels', shot: 'planter', price: 58, finishes: ['clay', 'bone', 'sage', 'ink'], own: 'clay', stock: 41, box: [372, 525, 655, 762], wide: 30, tall: 27, deep: 30, text: 'Left unglazed inside so roots can breathe, with a hole and a saucer. Shown with a monstera, which we also sell.'},
+  {id: 'dining', name: 'Long table', maker: 'Fern & Frame', material: 'Solid walnut', dept: 'tables', shot: 'dining', price: 880, finishes: ['walnut'], own: 'walnut', stock: 5, box: [150, 300, 880, 700], wide: 220, tall: 74, deep: 95, text: 'Four boards from one tree, joined so the grain runs through. Seats eight, or ten who like each other.'},
+  {id: 'cane', name: 'Cane chairs, pair', maker: 'Fern & Frame', material: 'Oak, woven cane', dept: 'seating', shot: 'cane', price: 420, finishes: ['oak'], own: 'oak', stock: 8, box: [795, 280, 1018, 720], wide: 54, tall: 78, deep: 52, text: 'Woven by hand in one long strand, so there is no seam to give. Sold in twos.'},
+  {id: 'pour', name: 'Pour over set', maker: 'Kiln House', material: 'Speckled stoneware, glass', dept: 'kitchen', shot: 'pour', price: 96, finishes: ['bone'], own: 'bone', stock: 27, box: [440, 283, 745, 742], wide: 15, tall: 24, deep: 12, text: 'A cone that drains in three minutes and a jug that holds two cups. The rim stays cool enough to lift.'},
+  {id: 'desk', name: 'Clerk desk lamp', maker: 'Ferrow', material: 'Solid brass', dept: 'lighting', shot: 'desk', price: 195, was: 230, finishes: ['honey'], own: 'honey', stock: 11, box: [442, 116, 748, 495], wide: 32, tall: 41, deep: 22, text: 'The shade tips to put light on the page and not in your eyes. Left without lacquer, so it darkens as you use it.'},
+  {id: 'coffee', name: 'Drift coffee table', maker: 'Osk', material: 'Travertine', dept: 'tables', shot: 'coffee', price: 560, finishes: ['bone'], own: 'bone', stock: 0, back: 'Back in March', box: [440, 548, 985, 716], wide: 128, tall: 34, deep: 62, text: 'A slab on two blocks, no bolts. The holes in the stone are left open and sealed against wine.'},
+  {id: 'mugs', name: 'Speckled mugs, three', maker: 'Kiln House', material: 'Stoneware, 300 ml', dept: 'kitchen', shot: 'mugs', price: 64, finishes: ['bone', 'sage', 'clay', 'ink'], own: 'bone', stock: 52, box: [325, 362, 762, 458], wide: 12, tall: 9, deep: 9, text: 'The handle takes three fingers. Iron in the clay makes the specks, so no two match.'},
+  {id: 'throw', name: 'Fringe throw', maker: 'Alba', material: 'Merino wool', dept: 'textiles', shot: 'throw', price: 129, finishes: ['bone', 'sage', 'honey', 'ink'], own: 'bone', stock: 27, box: [225, 445, 468, 652], wide: 130, tall: 180, deep: 1, text: 'A loose weave that traps warm air without the weight. Washed before it ships, so it will not shrink on you.'},
+  {id: 'sideboard', name: 'Low sideboard', maker: 'Osk', material: 'Solid walnut', dept: 'tables', shot: 'sideboard', price: 795, finishes: ['walnut'], own: 'walnut', stock: 7, box: [4, 250, 408, 402], wide: 180, tall: 68, deep: 42, text: 'Six drawers on wooden runners, waxed twice a year. Low enough to hang a picture over.'},
+  {id: 'linens', name: 'Table linens, five', maker: 'Alba', material: 'Washed linen', dept: 'textiles', shot: 'linens', price: 98, finishes: ['bone'], own: 'bone', stock: 0, back: 'Back in April', box: [40, 392, 582, 608], wide: 50, tall: 70, deep: 1, text: 'Heavy cloths that need no iron. Five to a set, because one is always in the wash.'},
 ];
+
+/** What to dye the photograph, if anything. */
+const dyeOf = (own: FinishId | undefined, finish: FinishId) => (finish === own ? null : FINISHES[finish].hex);
 
 const byId = (id: string) => PRODUCTS.find(p => p.id === id) as Product;
 const money = (value: number) => `$${value.toLocaleString('en-US')}`;
@@ -428,10 +269,7 @@ const VARS = {
   '--norr-on': 'light-dark(#FFFFFF, #2A1209)',
   '--norr-soft': 'light-dark(rgba(140, 63, 34, 0.1), rgba(240, 168, 138, 0.16))',
   '--wall': 'light-dark(#F1ECE4, #34322F)',
-  '--floor': 'light-dark(#E5DDD1, #2A2826)',
-  '--cast': 'light-dark(rgba(66, 46, 30, 0.2), rgba(0, 0, 0, 0.42))',
-  '--glow': 'light-dark(rgba(255, 226, 160, 0.3), rgba(255, 226, 160, 0.13))',
-  '--rule': 'light-dark(#8C3F22, #F6C2AA)',
+  '--chip': 'light-dark(rgba(255, 255, 255, 0.92), rgba(24, 24, 26, 0.86))',
   '--page': 'light-dark(#FFFFFF, #18181A)',
 } as CSSProperties;
 
@@ -457,9 +295,9 @@ const s = stylex.create({
   page: {maxWidth: 1480, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBottom: 72},
 
   strip: {display: 'grid', gridAutoFlow: 'column', gridAutoColumns: {default: 'minmax(0, 1fr)', [MID]: '148px', [PHONE]: '116px'}, gap: {default: 12, [PHONE]: 8}, paddingTop: {default: 20, [PHONE]: 16}, overflowX: {default: 'visible', [MID]: 'auto'}, scrollbarWidth: 'none', paddingBlockEnd: 4, marginInline: {default: 0, [MID]: -32, [PHONE]: -16}, paddingInline: {default: 0, [MID]: 32, [PHONE]: 16}},
-  dept: {display: 'flex', flexDirection: 'column', gap: 8, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: 14, outline: RING, outlineOffset: 2},
-  deptArt: {display: 'block', height: {default: 84, [PHONE]: 72}, borderRadius: 14, overflow: 'hidden', backgroundColor: 'var(--wall)', boxShadow: {default: 'inset 0 0 0 1px transparent', [HOVER]: {default: 'inset 0 0 0 1px transparent', ':hover': 'inset 0 0 0 1px var(--color-border-emphasized)'}}, transitionProperty: 'box-shadow', transitionDuration: {default: '140ms', [CALM]: '0ms'}},
-  deptOn: {boxShadow: 'inset 0 0 0 2px var(--norr)'},
+  dept: {'--zoom': {default: '1', [HOVER]: {default: '1', ':hover': '1.05'}, [CALM]: '1'}, display: 'flex', flexDirection: 'column', gap: 8, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: 14, outline: RING, outlineOffset: 2},
+  deptArt: {position: 'relative', display: 'block', height: {default: 104, [PHONE]: 76}, borderRadius: 14, backgroundColor: 'var(--wall)'},
+  deptOn: {boxShadow: '0 0 0 2px var(--page), 0 0 0 4px var(--norr)'},
   deptName: {display: 'flex', justifyContent: 'space-between', gap: 6, paddingInline: 2, fontWeight: 500, whiteSpace: 'nowrap'},
   deptText: {overflow: 'hidden', textOverflow: 'ellipsis'},
 
@@ -478,13 +316,12 @@ const s = stylex.create({
   histoOut: {backgroundColor: 'var(--color-border-emphasized)'},
 
   grid: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [MID]: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: {default: 20, [PHONE]: 12}, rowGap: {default: 32, [PHONE]: 24}, gridAutoFlow: 'dense', paddingTop: 4},
-  tile: {'--lift': {default: '0px', [HOVER]: {default: '0px', ':hover': '-3px'}, [CALM]: '0px'}, position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0},
+  tile: {'--zoom': {default: '1', [HOVER]: {default: '1', ':hover': '1.04'}, [CALM]: '1'}, position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0},
   lead: {gridColumn: 'span 2', gridRow: {default: 'span 2', [PHONE]: 'auto'}},
   stage: {position: 'relative', display: 'block', width: '100%', aspectRatio: '1 / 1', padding: 0, borderWidth: 0, borderRadius: {default: 18, [PHONE]: 14}, overflow: 'hidden', backgroundColor: 'var(--wall)', cursor: 'pointer', outline: RING, outlineOffset: 2},
   stageLead: {aspectRatio: {default: 'auto', [PHONE]: '1 / 1'}, flexGrow: 1, minHeight: 0},
-  object: {transform: 'translateY(var(--lift))', transitionProperty: 'transform', transitionDuration: {default: '220ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
-  note: {position: 'absolute', top: {default: 14, [PHONE]: 10}, insetInlineStart: {default: 16, [PHONE]: 12}, color: 'var(--norr)', fontWeight: 600, fontSize: '0.8125rem', pointerEvents: 'none'},
-  heart: {position: 'absolute', top: {default: 8, [PHONE]: 4}, insetInlineEnd: {default: 8, [PHONE]: 4}, display: 'grid', placeItems: 'center', width: 40, height: 40, padding: 0, borderWidth: 0, borderRadius: 20, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'var(--color-text-primary)', cursor: 'pointer', outline: RING},
+  note: {position: 'absolute', top: {default: 12, [PHONE]: 8}, insetInlineStart: {default: 12, [PHONE]: 8}, height: 28, display: 'flex', alignItems: 'center', paddingInline: 10, borderRadius: 14, backgroundColor: 'var(--chip)', color: 'var(--norr)', fontWeight: 600, fontSize: '0.8125rem', pointerEvents: 'none'},
+  heart: {position: 'absolute', top: {default: 8, [PHONE]: 4}, insetInlineEnd: {default: 8, [PHONE]: 4}, display: 'grid', placeItems: 'center', width: 40, height: 40, padding: 0, borderWidth: 0, borderRadius: 20, backgroundColor: {default: 'var(--chip)', [HOVER]: {default: 'var(--chip)', ':hover': 'var(--page)'}}, color: 'var(--color-text-primary)', cursor: 'pointer', outline: RING},
   heartOn: {color: 'var(--norr)'},
   text: {display: 'flex', gap: 10, alignItems: 'flex-start'},
   name: {fontSize: '0.9375rem', fontWeight: 600, overflowWrap: 'anywhere'},
@@ -500,7 +337,7 @@ const s = stylex.create({
 
   look: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}},
   lookArt: {position: 'relative', aspectRatio: {default: 'auto', [PHONE]: '1 / 0.92'}, minHeight: {default: 540, [PHONE]: 0}, backgroundColor: 'var(--wall)', overflow: 'hidden'},
-  lookNav: {position: 'absolute', bottom: 14, insetInlineStart: 14, display: 'flex', gap: 6},
+  lookNav: {position: 'absolute', top: 14, insetInlineStart: 14, display: 'flex', gap: 2, padding: 2, borderRadius: 20, backgroundColor: 'var(--chip)'},
   lookBody: {display: 'flex', flexDirection: 'column', gap: 18, padding: {default: 28, [PHONE]: 20}},
   lookClose: {position: 'absolute', top: 14, insetInlineEnd: 14, zIndex: 2},
   prose: {margin: 0, fontSize: '0.9375rem', lineHeight: '23px'},
@@ -513,7 +350,7 @@ const s = stylex.create({
   bag: {display: 'flex', flexDirection: 'column', height: '100%'},
   bagList: {flexGrow: 1, overflowY: 'auto', paddingInline: 20},
   bagRow: {display: 'flex', gap: 14, paddingBlock: 14, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
-  bagArt: {width: 84, height: 84, borderRadius: 12, overflow: 'hidden', flexShrink: 0, backgroundColor: 'var(--wall)'},
+  bagArt: {position: 'relative', width: 84, height: 84, borderRadius: 12, overflow: 'hidden', flexShrink: 0, backgroundColor: 'var(--wall)'},
   bagMeta: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8},
   bagFoot: {padding: 20, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', display: 'flex', flexDirection: 'column', gap: 14},
   track: {height: 6, borderRadius: 3, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden', marginTop: 8},
@@ -532,55 +369,50 @@ function NorrbyMark() {
   );
 }
 
-/** Lines and numbers drawn on the outline of one object. */
-function Measures({product}: {product: Product}) {
+/** Lines and numbers drawn on the outline of one object, sized to the crop so they read the same on every tile. */
+function Measures({product, isTall}: {product: Product; isTall: boolean}) {
+  const shot: Shot = SHOTS[product.shot];
+  const [w, h] = shot.size;
   const [x0, y0, x1, y1] = product.box;
-  const below = Math.min(y1 + 12, 222);
-  const right = Math.min(x1 + 12, 222);
-  const cx = (x0 + x1) / 2;
+  const u0 = h / shot.zoom / 240;
+  const u = isTall ? u0 * 0.55 : u0;
+  // The part of the photograph on show: a square tile, or a taller stage drawn at twice the size.
+  const across = (isTall ? 0.84 : 1) * 240 * u0;
+  const edge = 12 * u;
+  const left = Math.min(Math.max(w * shot.x - across / 2, 0), w - across);
+  const top = Math.min(Math.max(h * shot.y - 120 * u0, 0), h - 240 * u0);
+  const below = Math.min(y1 + edge, top + 240 * u0 - edge);
+  const right = Math.min(x1 + edge, left + across - edge);
+  const cx = (Math.max(x0, left) + Math.min(x1, left + across)) / 2;
   const cy = (y0 + y1) / 2;
-  const label = {fontSize: 9.5, fontWeight: 600, fill: 'var(--rule)', stroke: 'none', fontFamily: 'var(--font-family-body)'} as const;
+  const lines = `M${x0} ${below} H${x1} M${x0} ${below - 4 * u} v${8 * u} M${x1} ${below - 4 * u} v${8 * u} M${right} ${y0} V${y1} M${right - 4 * u} ${y0} h${8 * u} M${right - 4 * u} ${y1} h${8 * u}`;
+  const label = {fontSize: 9.5 * u, fontWeight: 600, fill: '#FFFFFF', fontFamily: 'var(--font-family-body)'} as const;
+  const pill = {width: 42 * u, height: 16 * u, rx: 8 * u, fill: 'rgba(28, 20, 15, 0.88)'} as const;
   return (
-    <g stroke="var(--rule)" strokeWidth="1" fill="none">
-      <path d={`M${x0} ${below} H${cx - 21} M${cx + 21} ${below} H${x1} M${x0} ${below - 4} v8 M${x1} ${below - 4} v8`} />
-      <path d={`M${right} ${y0} V${cy - 23} M${right} ${cy + 23} V${y1} M${right - 4} ${y0} h8 M${right - 4} ${y1} h8`} />
-      <text x={cx} y={below + 3.4} textAnchor="middle" style={label}>
-        {product.wide} cm
-      </text>
-      <text x={right} y={cy} textAnchor="middle" transform={`rotate(-90 ${right} ${cy})`} dy="3.4" style={label}>
-        {product.tall} cm
-      </text>
+    <g fill="none">
+      <path d={lines} stroke="rgba(28, 20, 15, 0.55)" strokeWidth={3 * u} strokeLinecap="round" />
+      <path d={lines} stroke="#FFFFFF" strokeWidth={1.2 * u} strokeLinecap="round" />
+      <g transform={`translate(${cx} ${below})`}>
+        <rect x={-21 * u} y={-8 * u} {...pill} />
+        <text y={3.4 * u} textAnchor="middle" style={label}>
+          {product.wide} cm
+        </text>
+      </g>
+      <g transform={`translate(${right} ${cy}) rotate(-90)`}>
+        <rect x={-21 * u} y={-8 * u} {...pill} />
+        <text y={3.4 * u} textAnchor="middle" style={label}>
+          {product.tall} cm
+        </text>
+      </g>
     </g>
   );
 }
 
-function Scene({product, finish, isMeasured = false}: {product: Product; finish: FinishId; isMeasured?: boolean}) {
-  const [x0, , x1] = product.box;
-  const hangs = product.art === 'pendants';
-  // The arc lamp only touches the floor at its foot.
-  const isArc = product.art === 'arc';
+function Scene({product, finish, isMeasured = false, isTall = false}: {product: Product; finish: FinishId; isMeasured?: boolean; isTall?: boolean}) {
   return (
-    <svg viewBox="0 0 240 240" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style={{display: 'block'}}>
-      <rect x="-200" y="-200" width="640" height="386" fill="var(--wall)" />
-      <rect x="-200" y="186" width="640" height="260" fill="var(--floor)" />
-      <g {...stylex.props(s.object)}>
-        {!hangs && <ellipse cx={isArc ? 74 : (x0 + x1) / 2 + 5} cy="206" rx={isArc ? 34 : (x1 - x0) / 2 + 5} ry="7" fill="var(--cast)" />}
-        <g transform={isArc ? 'translate(8 20.6) scale(0.9)' : undefined}>
-          <Drawing art={product.art} t={TONES[finish]} />
-          {isMeasured && <Measures product={product} />}
-        </g>
-      </g>
-    </svg>
-  );
-}
-
-function Thumb({art, finish}: {art: ArtId; finish: FinishId}) {
-  return (
-    <svg viewBox="-40 14 320 204" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden="true" style={{display: 'block', overflow: 'visible'}}>
-      <rect x="-600" y="186" width="1440" height="60" fill="var(--floor)" />
-      <ellipse cx="124" cy="206" rx="76" ry="6" fill="var(--cast)" />
-      <Drawing art={art} t={TONES[finish]} />
-    </svg>
+    <Photo shot={SHOTS[product.shot]} dye={dyeOf(product.own, finish)} alt={`${product.name} in ${FINISHES[finish].name.toLowerCase()}`}>
+      {isMeasured && <Measures product={product} isTall={isTall} />}
+    </Photo>
   );
 }
 
@@ -770,7 +602,7 @@ function Storefront() {
                   return (
                     <button key={d.id} type="button" aria-pressed={isOn} onClick={() => setDept(isOn ? 'all' : d.id)} {...stylex.props(s.dept)}>
                       <span {...stylex.props(s.deptArt, isOn && s.deptOn)}>
-                        <Thumb art={d.art} finish={finish ?? d.finish} />
+                        <Photo shot={d.shot} dye={dyeOf(d.own, finish ?? d.own)} />
                       </span>
                       <span {...stylex.props(s.deptName)}>
                         <span {...stylex.props(s.deptText)}>{d.name}</span>
@@ -830,7 +662,7 @@ function Storefront() {
                     return (
                       <article key={p.id} {...stylex.props(s.tile, isLead && s.lead)}>
                         <button type="button" aria-label={`Look at ${p.name}`} onClick={() => openLook(p.id)} {...stylex.props(s.stage, isLead && s.stageLead)}>
-                          <Scene product={p} finish={tone} isMeasured={isMeasured} />
+                          <Scene product={p} finish={tone} isMeasured={isMeasured} isTall={isLead && !isPhone} />
                         </button>
                         {note && <span {...stylex.props(s.note)}>{note}</span>}
                         <button type="button" aria-label={isSaved ? `Remove ${p.name} from saved` : `Save ${p.name}`} aria-pressed={isSaved} onClick={() => toggleSaved(p.id)} {...stylex.props(s.heart, isSaved && s.heartOn)}>
@@ -874,7 +706,7 @@ function Storefront() {
         {look && (
           <div {...stylex.props(s.look)}>
             <div {...stylex.props(s.lookArt)}>
-              <Scene product={look} finish={shown(look)} isMeasured />
+              <Scene product={look} finish={shown(look)} isMeasured isTall={!isPhone} />
               <div {...stylex.props(s.lookNav)}>
                 <IconButton label="Previous object" variant="secondary" icon={<Icon icon={ChevronLeftIcon} size="sm" />} onClick={() => step(-1)} />
                 <IconButton label="Next object" variant="secondary" icon={<Icon icon={ChevronRightIcon} size="sm" />} onClick={() => step(1)} />

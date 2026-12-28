@@ -9,13 +9,14 @@
  * links, price and Add stay in reach while the page scrolls through five
  * parts: the keyboard, its layers, its switches, its light, its reviews.
  *
- * The keyboard is drawn key by key from a layout table, so it can do things a
- * photo cannot. It repaints in four colors, its keys go down when you type,
- * it comes apart, and it lights up.
+ * The keyboard is one studio photograph with every key mapped on it. Typing
+ * darkens the key you hit, a color dyes the case, the letter keys and the
+ * accents, and after dark the legends light up. The cutaways of its layers
+ * and switches are diagrams, drawn from the same key table.
  *
  * Interaction contract:
- *   type, or press a drawn key   the same key moves on screen
- *   color                        repaints every drawing on the page
+ *   type, or press a key         the same key goes down on the photograph
+ *   color                        dyes the photographs and repaints the diagrams
  *   layers                       a slider lifts them apart; pick one to read it
  *   switches                     push the key down and watch weight and contact
  *   light                        brightness trades against days between charges
@@ -23,14 +24,15 @@
  *                                one, and the average and the bars move
  *
  * Responsive contract:
- *   >=960px   drawing and text side by side; review summary sticks
- *   <960px    stacked, drawing first
+ *   >=960px   picture and text side by side; review summary sticks
+ *   <960px    stacked, picture first
  *   <640px    jump links go; the keyboard keeps its full width at 358px
  *
- * Fixture policy: fixed reviews and counts. No clock, no network.
+ * Fixture policy: fixed reviews and counts. No clock. Photographs ship with
+ * the site under public/images.
  */
 
-import {memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import * as stylex from '@stylexjs/stylex';
 
 import {Button} from '@astryxdesign/core/Button';
@@ -48,6 +50,91 @@ import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {CheckIcon, PencilLineIcon, SearchIcon, StarIcon} from 'lucide-react';
 
+// ============= PHOTOGRAPHS =============
+
+/** Outlines of the parts a finish may recolor, traced on the source photograph, with their mean lightness (0 to 255). */
+const OUTLINES = {
+  alphas: {luma: 186, d: 'M1074 281 1071 279 1006 280 993 286 990 293 994 341 996 343 1082 343 1084 336 1079 321zM267 230 265 282 273 285 297 285 302 288 300 291 298 347 300 349 323 349 326 347 361 349 363 347 363 326 357 287 359 285 370 285 372 288 369 297 368 347 387 351 385 354 384 409 394 414 399 412 447 411 449 403 445 396 444 372 445 363 450 355 445 350 447 348 457 348 459 350 455 354 454 410 456 412 487 412 492 415 490 418 490 468 486 477 395 478 383 485 381 545 383 547 802 544 804 540 795 516 795 478 797 476 837 475 839 473 839 467 832 462 838 455 832 447 832 436 836 426 836 417 832 413 834 411 843 411 845 413 841 417 844 473 846 475 906 474 908 470 902 454 899 412 901 410 925 410 939 406 933 386 932 367 935 353 932 348 934 346 959 343 984 343 988 331 983 287 975 280 952 280 949 277 947 268 944 265 945 252 942 247 943 230 941 219 937 214 899 214 884 225 887 276 884 280 879 278 872 263 875 257 874 235 877 226 868 214 830 214 815 227 816 246 819 251 817 257 818 278 816 280 807 273 803 263 807 256 806 245 810 240 810 227 798 214 763 214 747 227 749 278 747 280 740 276 738 266 737 236 742 228 729 214 692 215 679 226 680 278 677 281 669 279 668 268 665 264 669 257 669 236 673 228 661 215 624 215 614 223 610 229 611 279 609 281 601 276 597 257 600 239 605 234 605 228 592 215 555 215 550 219 545 214 540 216 546 222 542 228 542 279 540 281 532 275 533 266 527 255 527 239 537 229 527 218 517 213 508 213 502 216 497 212 478 212 469 217 470 220 478 222 473 229 473 279 470 282 462 278 461 272 456 265 461 259 461 248 468 234 468 229 461 222 460 215 457 212 419 212 412 217 405 228 404 280 402 282 392 276 388 246 395 237 398 228 384 212 349 212 340 218 336 215 332 217 334 221 340 221 336 229 335 276 332 282 325 278 325 274 319 267 318 243 326 237 323 222 327 215 325 212 320 215 310 212 280 212 273 217zM623 412 632 412 634 414 631 418 632 473 627 475 621 469 615 458 621 452 621 433 625 424 625 418 621 414zM552 412 562 412 564 414 560 418 560 474 558 476 553 474 549 468 551 441 555 431 555 419 550 414zM763 411 773 411 775 413 771 417 772 474 761 464 757 456 759 453 762 455 765 453 763 443 766 439 766 421 761 413zM690 411 704 411 706 413 701 418 703 467 701 475 692 469 686 458 688 453 693 452 693 442 696 437 696 421 690 416zM518 348 528 350 525 354 525 409 523 411 517 405 520 396 515 391 515 382 520 377 520 357 516 351zM793 347 805 347 807 349 804 352 806 407 804 409 799 405 801 399 799 394 799 366 794 361zM724 347 736 347 738 349 734 353 736 408 734 410 731 408 726 396 724 362 729 354 722 349zM657 347 667 347 669 349 664 354 665 408 663 410 656 406 655 390 652 383 654 379 660 377 660 370 652 366 653 361 659 357 659 353 655 349zM585 347 597 347 599 349 595 354 595 408 593 410 588 409 584 403 585 365 590 360 583 350zM863 344 877 348 873 352 876 407 874 409 870 407 864 398 865 377 863 365 868 359 868 353 861 347zM425 285 439 285 441 287 439 291 438 345 436 347 428 336 428 308 424 303 422 293zM638 284 647 284 649 286 646 290 647 343 645 345 638 340 635 330 635 300zM845 283 854 283 856 285 853 289 855 342 853 344 850 342 850 332 842 320 842 303 847 296 847 290 843 286zM775 283 786 283 788 285 784 289 786 342 784 344 776 336 775 312 771 299 771 286zM564 283 579 284 581 286 577 291 577 343 575 345 570 344 566 336 569 320 563 315 562 285zM705 282 719 285 715 290 716 342 714 344 711 342 711 331 704 327 703 295 707 290 703 284zM501 282 510 287 508 291 508 344 506 346 497 340 497 327 494 318 499 298 498 285zM918 277 925 284 922 289 925 336 923 344 913 333 912 328 913 315 917 307 913 302 916 292 911 286 911 282zM252 213 230 212 225 216 208 215 203 218 198 231 196 283 198 285 237 285 255 281 257 272 254 253 256 250 253 249 251 254 248 251 248 246 257 241 259 227 254 223 255 218z'},
+  accents: {luma: 50, d: 'M959 347 945 403 945 408 1030 409 1032 411 1028 473 1030 475 1035 475 1038 478 1035 536 1033 538 1030 535 1022 479 1019 475 967 477 965 479 962 535 962 544 964 546 1031 544 1141 545 1176 544 1178 542 1168 479 1165 475 1114 475 1111 480 1106 536 1104 538 1102 536 1091 482 1091 476 1093 474 1098 474 1100 471 1081 349 1078 345zM134 218 131 224 126 283 128 285 194 283 195 276 182 218zM1096 214 1093 217 1083 273 1084 281 1092 281 1094 283 1086 343 1088 345 1149 345 1151 343 1148 290 1150 276 1144 216 1142 214zM186 145 151 145 140 146 138 148 131 209 133 213 182 212 199 210 199 204z'},
+  metal: {luma: 94, d: 'M106 139 75 571 76 579 85 585 1205 582 1212 574 1167 138 1164 132 1156 128 1138 129 1143 142 1142 161 1146 170 1146 180 1141 191 1130 201 1110 208 1091 207 1076 201 1065 191 1061 183 1060 170 1071 152 1071 142 1076 131 1075 128 121 128 111 131zM1153 221 1185 545 1183 553 1179 556 104 555 101 552 123 220 126 217 1145 215zM127 150 130 147 198 147 201 150 203 212 200 215 126 215 123 212z'},
+} as const;
+
+type PartId = keyof typeof OUTLINES;
+
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  size: [number, number];
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+const lightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255);
+};
+const gray = (value: number) => `rgb(${Math.round(value)}, ${Math.round(value)}, ${Math.round(value)})`;
+
+/** Dyes one traced part. The first pass scales it lighter or darker, so shadows stay black; the second sets the hue and keeps every fold and highlight. */
+interface Tint {
+  part: PartId;
+  hex: string;
+}
+
+function Dye({part, hex}: Tint) {
+  const {d, luma} = OUTLINES[part];
+  const target = lightness(hex);
+  const isDarker = target < luma;
+  const shift = isDarker ? gray(255 * Math.max(0.42, target / luma)) : gray(255 * Math.min(0.58, 1 - luma / target));
+  return (
+    <g fillRule="evenodd">
+      <path d={d} fill={shift} style={{mixBlendMode: isDarker ? 'multiply' : 'color-dodge'}} />
+      <path d={d} fill={hex} fillOpacity={0.88} style={{mixBlendMode: 'color'}} />
+    </g>
+  );
+}
+
+/**
+ * Fills its nearest positioned ancestor with one shot and keeps the point of
+ * interest centered at any shape. `dyes` recolor traced parts, and children are
+ * drawn over the photograph in its own pixels.
+ */
+function Photo({shot, dyes = [], alt = '', children}: {shot: Shot; dyes?: Tint[]; alt?: string; children?: ReactNode}) {
+  const [w, h] = shot.size;
+  const wide = `(max(100cqw, 100cqh * ${w / h}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw * ${h / w}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <span {...stylex.props(ph.plate)} style={plate}>
+        <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.image)} />
+        {(dyes.length > 0 || children) && (
+          <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true" {...stylex.props(ph.over)}>
+            {dyes.map(tint => (
+              <Dye key={tint.part} {...tint} />
+            ))}
+            {children}
+          </svg>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  /** Set --zoom on a hovered ancestor to lean in. */
+  plate: {position: 'absolute', display: 'block', isolation: 'isolate', transform: 'scale(var(--zoom, 1))', transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  image: {display: 'block', width: '100%', height: '100%', maxWidth: 'none', objectFit: 'cover'},
+  over: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+});
+
 // ============= KEYBOARD =============
 
 type ColorId = 'dune' | 'graphite' | 'moss' | 'sky';
@@ -64,13 +151,15 @@ interface Colorway {
   popDark: string;
   legend: string;
   popLegend: string;
+  /** What to dye on the photograph. Graphite is the board as it was shot. */
+  dyes: Tint[];
 }
 
 const COLORS: Record<ColorId, Colorway> = {
-  dune: {name: 'Dune', body: '#D9CFBE', bodyDark: '#A89B85', alpha: '#F6F1E8', alphaDark: '#CFC6B6', mod: '#C6B9A3', modDark: '#9A8D76', pop: '#EA6B32', popDark: '#A9451A', legend: '#3A342B', popLegend: '#FFFFFF'},
-  graphite: {name: 'Graphite', body: '#44484E', bodyDark: '#24272B', alpha: '#666B73', alphaDark: '#3E4248', mod: '#4B5057', modDark: '#2B2E33', pop: '#F08A4B', popDark: '#AE5823', legend: '#F0F1F2', popLegend: '#2A1608'},
-  moss: {name: 'Moss', body: '#56674F', bodyDark: '#34402F', alpha: '#EFEBDA', alphaDark: '#C2BDA7', mod: '#93A485', modDark: '#67775A', pop: '#E6B53F', popDark: '#A67C1C', legend: '#2A3227', popLegend: '#2F2406'},
-  sky: {name: 'Sky', body: '#A3B9CA', bodyDark: '#71899C', alpha: '#F3F6F8', alphaDark: '#C6D0D8', mod: '#BFCEDA', modDark: '#8DA2B3', pop: '#2F628F', popDark: '#1B4060', legend: '#24333F', popLegend: '#FFFFFF'},
+  graphite: {name: 'Graphite', body: '#5B5A57', bodyDark: '#33322F', alpha: '#EADDC3', alphaDark: '#BBAA8A', mod: '#45474D', modDark: '#26272B', pop: '#235C47', popDark: '#123226', legend: '#3A342B', popLegend: '#F2EFE6', dyes: []},
+  dune: {name: 'Dune', body: '#C9B797', bodyDark: '#8E7C5E', alpha: '#F3EADB', alphaDark: '#C9BBA2', mod: '#45474D', modDark: '#26272B', pop: '#C9552A', popDark: '#7E3013', legend: '#3A342B', popLegend: '#FFFFFF', dyes: [{part: 'metal', hex: '#BFA883'}, {part: 'accents', hex: '#C9552A'}]},
+  moss: {name: 'Moss', body: '#5E7256', bodyDark: '#36432F', alpha: '#EFEBDA', alphaDark: '#C2BDA7', mod: '#45474D', modDark: '#26272B', pop: '#C9992F', popDark: '#7E5C14', legend: '#2A3227', popLegend: '#2F2406', dyes: [{part: 'metal', hex: '#64785B'}, {part: 'accents', hex: '#C9992F'}]},
+  sky: {name: 'Sky', body: '#9DB4C6', bodyDark: '#66808F', alpha: '#E9EFF3', alphaDark: '#B5C1CA', mod: '#45474D', modDark: '#26272B', pop: '#2F628F', popDark: '#1B4060', legend: '#24333F', popLegend: '#FFFFFF', dyes: [{part: 'metal', hex: '#7F97AB'}, {part: 'alphas', hex: '#B7C5CF'}, {part: 'accents', hex: '#2F628F'}]},
 };
 
 const COLOR_IDS = Object.keys(COLORS) as ColorId[];
@@ -90,77 +179,90 @@ const letters = (text: string): RowSpec => [...text].map(c => [`Key${c}`, c]);
 const M = 'mod' as const;
 
 const ROWS: RowSpec[] = [
-  [['Escape', 'esc', 1, 'pop'], ...Array.from({length: 12}, (_, i): RowSpec[number] => [`F${i + 1}`, `F${i + 1}`, 1, i > 3 && i < 8 ? 'mod' : 'alpha']), ['PrintScreen', 'prt', 1, M], ['Delete', 'del', 1, M]],
-  [['Backquote', '`', 1, M], ...Array.from({length: 10}, (_, i): RowSpec[number] => [`Digit${(i + 1) % 10}`, `${(i + 1) % 10}`]), ['Minus', '-'], ['Equal', '='], ['Backspace', 'delete', 2, M], ['Home', 'home', 1, M]],
-  [['Tab', 'tab', 1.5, M], ...letters('QWERTYUIOP'), ['BracketLeft', '['], ['BracketRight', ']'], ['Backslash', '\\', 1.5, M], ['PageUp', 'pg up', 1, M]],
-  [['CapsLock', 'caps', 1.75, M], ...letters('ASDFGHJKL'), ['Semicolon', ';'], ['Quote', "'"], ['Enter', 'return', 2.25, 'pop'], ['PageDown', 'pg dn', 1, M]],
-  [['ShiftLeft', 'shift', 2.25, M], ...letters('ZXCVBNM'), ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', 'shift', 1.75, M], ['ArrowUp', '↑', 1, M], ['End', 'end', 1, M]],
-  [['ControlLeft', 'ctrl', 1.25, M], ['AltLeft', 'opt', 1.25, M], ['MetaLeft', 'cmd', 1.25, M], ['Space', '', 6.25], ['MetaRight', 'cmd', 1, M], ['Fn', 'fn', 1, M], ['ControlRight', 'ctrl', 1, M], ['ArrowLeft', '←', 1, M], ['ArrowDown', '↓', 1, M], ['ArrowRight', '→', 1, M]],
+  [['Escape', 'esc', 1, 'pop']],
+  [['Backquote', '`', 1, 'pop'], ...Array.from({length: 10}, (_, i): RowSpec[number] => [`Digit${(i + 1) % 10}`, `${(i + 1) % 10}`]), ['Minus', '-'], ['Backspace', 'delete', 2, M], ['Home', 'home', 1, 'pop']],
+  [['Tab', 'tab', 1.5, M], ['Macro1', 'm1', 1, M], ...letters('QWERTYUIOP'), ['Backslash', '\\', 1.5], ['PageUp', 'up', 1, 'pop']],
+  [['CapsLock', 'caps', 1.75, M], ['Macro2', 'm2', 1, M], ['KeyA', 'A', 1, M], ...letters('SDFGHJKL'), ['Enter', 'return', 2.25, 'pop'], ['PageDown', 'dn', 1, M]],
+  [['ShiftLeft', 'shift', 2.25, M], ['Macro3', 'm3', 1, M], ['Macro4', 'm4', 1, M], ['KeyZ', 'Z', 1, M], ...letters('XCVBNM'), ['ShiftRight', 'shift', 1.75, M], ['ArrowUp', '↑', 1, 'pop']],
+  [['ControlLeft', 'ctrl', 1.25, M], ['AltLeft', 'opt', 1.25, M], ['MetaLeft', 'cmd', 1.25, M], ['Space', '', 6], ['MetaRight', 'cmd', 1, M], ['Fn', 'fn', 1, M], ['ArrowLeft', '←', 1, 'pop'], ['ArrowDown', '↓', 1, 'pop'], ['ArrowRight', '→', 1, 'pop']],
 ];
+
+/** Punctuation without a key of its own sits on the fn layer. */
+const ON_FN = ['Equal', 'BracketLeft', 'BracketRight', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash'];
 
 const U = 40;
 const KEYS: Key[] = ROWS.flatMap((row, r) => {
   let x = 0;
   return row.map(([code, label, w = 1, tone = 'alpha']) => {
+    // A small gap sets the arrows apart from the keys beside them.
+    if (code === 'ArrowLeft') x = 12;
     const key: Key = {code, label, x: x * U, y: r * U + (r > 0 ? 8 : 0), w: w * U, tone};
     x += w;
     return key;
   });
 });
-const KEYS_WIDE = 16 * U;
+const KEYS_WIDE = 15 * U;
 const KEYS_TALL = 6 * U + 8;
 
-/** One key: skirt, then a dished top that drops when it is held. */
-const KeyCap = memo(function KeyCap({k, c, isDown, glow, onPress}: {k: Key; c: Colorway; isDown: boolean; glow: string | null; onPress?: (code: string) => void}) {
-  const top = k.tone === 'alpha' ? c.alpha : k.tone === 'mod' ? c.mod : c.pop;
-  const side = k.tone === 'alpha' ? c.alphaDark : k.tone === 'mod' ? c.modDark : c.popDark;
-  const legend = glow ?? (k.tone === 'pop' ? c.popLegend : c.legend);
-  const small = k.label.length > 1;
-  return (
-    <g onPointerDown={onPress ? () => onPress(k.code) : undefined} style={{cursor: onPress ? 'pointer' : undefined}}>
-      <rect x={k.x + 1.2} y={k.y + 1.2} width={k.w - 2.4} height={U - 2.4} rx="5" fill={side} />
-      <g {...stylex.props(s.cap, isDown && s.capDown)}>
-        <rect x={k.x + 4.6} y={k.y + 2.6} width={k.w - 9.2} height={U - 11} rx="4.5" fill={top} />
-        <rect x={k.x + 6.6} y={k.y + 3.6} width={k.w - 13.2} height="1.2" rx="0.6" fill="#FFFFFF" opacity="0.35" />
-        {k.code === 'KeyF' || k.code === 'KeyJ' ? <rect x={k.x + k.w / 2 - 4} y={k.y + 26} width="8" height="1.6" rx="0.8" fill={legend} opacity="0.6" /> : null}
-        {k.label && (
-          <text x={small ? k.x + 9 : k.x + k.w / 2} y={small ? k.y + 24 : k.y + 21.5} textAnchor={small ? 'start' : 'middle'} fontSize={small ? 8.4 : 13} fontWeight="600" fill={legend} fontFamily="var(--font-family-body)" style={{userSelect: 'none', filter: glow ? `drop-shadow(0 0 2.5px ${glow})` : undefined}}>
-            {k.label}
-          </text>
-        )}
-      </g>
-    </g>
-  );
+/** Where each row sits on the photograph: left, right, top, bottom. */
+const ON_PHOTO = [
+  [127, 1160, 143, 213],
+  [125, 1150, 215, 287],
+  [122, 1154, 281, 350],
+  [118, 1162, 346, 415],
+  [113, 1168, 410, 481],
+  [108, 1180, 475, 552],
+];
+
+const SPOTS = KEYS.map(k => {
+  const [left, right, top, bottom] = ON_PHOTO[Math.floor(k.y / U)];
+  const unit = (right - left) / KEYS_WIDE;
+  return {...k, px: left + k.x * unit, py: top, pw: k.w * unit, ph: bottom - top};
 });
 
-function Keys({c, down, glow = null, onPress}: {c: Colorway; down?: string[]; glow?: string | null; onPress?: (code: string) => void}) {
-  return (
-    <g>
-      {KEYS.map(k => (
-        <KeyCap key={k.code} k={k} c={c} isDown={down?.includes(k.code) ?? false} glow={glow} onPress={onPress} />
-      ))}
-    </g>
-  );
+/** The channels between the keys, where the light leaks out. */
+const GAPS = `M118 212 H1150 L1186 554 H102z M122 144 H206 V214 H122z M1101 412 H1173 V479 H1101z M943 477 H961 V547 H943z ${SPOTS.map(k => `M${k.px + 5} ${k.py + 5} h${k.pw - 10} v${k.ph - 9} h${10 - k.pw}z`).join(' ')}`;
+
+const DESK: Shot = {file: 'catalog/ecom-keyboard', size: [1280, 720], x: 0.505, y: 0.5, zoom: 1};
+
+interface BoardProps {
+  c: Colorway;
+  shot?: Shot;
+  alt?: string;
+  down?: string[];
+  /** Backlight color. The room goes dark around it. */
+  glow?: string;
+  /** 0 to 1. */
+  power?: number;
+  turn?: number;
+  onPress?: (code: string) => void;
 }
 
-function Keyboard({c, down, glow = null, spill = 0, onPress, turn = 0}: {c: Colorway; down?: string[]; glow?: string | null; spill?: number; onPress?: (code: string) => void; turn?: number}) {
-  const pad = 16;
+/** The photograph, with the legends and whatever the keys are doing drawn over it. */
+function Board({c, shot = DESK, alt, down = [], glow, power = 0, turn, onPress}: BoardProps) {
+  const isLit = glow !== undefined && power > 0;
   return (
-    <g>
-      <rect x={-pad} y={-pad + 9} width={KEYS_WIDE + pad * 2} height={KEYS_TALL + pad * 2 + 2} rx="20" fill={c.bodyDark} />
-      <rect x={-pad} y={-pad} width={KEYS_WIDE + pad * 2} height={KEYS_TALL + pad * 2} rx="20" fill={c.body} />
-      <rect x={-pad + 18} y={-pad + 1.5} width={KEYS_WIDE + pad * 2 - 36} height="1.6" rx="0.8" fill="#FFFFFF" opacity="0.4" />
-      <rect x="-5" y="-5" width={KEYS_WIDE + 10} height={KEYS_TALL + 10} rx="9" fill={c.bodyDark} />
-      {glow && <rect x="-3" y="-3" width={KEYS_WIDE + 6} height={KEYS_TALL + 6} rx="8" fill={glow} opacity={spill} />}
-      <Keys c={c} down={down} glow={glow} onPress={onPress} />
-      <g transform={`translate(${15.5 * U} ${U / 2})`}>
-        <circle r="17.5" fill={c.bodyDark} />
-        <circle r="15.5" fill={c.popDark} />
-        <circle r="13.5" fill={c.pop} />
-        <path d="M0 -12 V-6" stroke={c.popLegend} strokeWidth="2" strokeLinecap="round" transform={`rotate(${turn})`} />
-        <path d="M-9 -7 A11.5 11.5 0 0 1 5 -10" fill="none" stroke="#FFFFFF" strokeWidth="1.4" opacity="0.4" strokeLinecap="round" />
-      </g>
-    </g>
+    <Photo shot={shot} dyes={c.dyes} alt={alt}>
+      {glow !== undefined && <rect width="1280" height="720" fill="#07080B" opacity="0.74" />}
+      {isLit && <path d={GAPS} fill={glow} fillRule="evenodd" opacity={0.75 * power} style={{filter: 'blur(3px)', mixBlendMode: 'screen'}} />}
+      {turn !== undefined && <path d="M1108 124 V136" stroke="#4A3312" strokeWidth="4" strokeLinecap="round" transform={`translate(1108 149) scale(1 0.94) rotate(${turn}) translate(-1108 -149)`} />}
+      {SPOTS.map(k => {
+        const isDown = down.includes(k.code);
+        const isAlpha = k.tone === 'alpha';
+        const ink = isLit ? glow : isAlpha ? c.legend : k.tone === 'pop' ? c.popLegend : '#E9E6DF';
+        const isWord = k.label.length > 1;
+        return (
+          <g key={k.code} onPointerDown={onPress ? () => onPress(k.code) : undefined} style={{cursor: onPress ? 'pointer' : undefined}}>
+            <rect x={k.px + 2} y={k.py + 1} width={k.pw - 4} height={k.ph - 3} rx="7" fill="#120C06" {...stylex.props(s.press, isDown && s.pressDown)} />
+            {k.label && (
+              <text x={k.px + k.pw / 2} y={k.py + (isWord ? 30 : 33)} textAnchor="middle" fontSize={isWord ? 14 : 21} fontWeight="600" fill={ink} opacity={isLit ? 0.35 + 0.65 * power : glow ? 0.12 : 0.82} fontFamily="var(--font-family-body)" {...stylex.props(s.cap, isDown && s.capDown)} style={{userSelect: 'none', filter: isLit ? `drop-shadow(0 0 ${2 + 4 * power}px ${glow})` : undefined}}>
+                {k.label}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </Photo>
   );
 }
 
@@ -170,7 +272,7 @@ type LayerId = 'caps' | 'switches' | 'plate' | 'gasket' | 'board' | 'foam' | 'bo
 
 const LAYERS: {id: LayerId; name: string; text: string; weight: string}[] = [
   {id: 'caps', name: 'Keycaps', text: 'PBT plastic, 1.5 mm thick. The letters are dyed into it, so they cannot wear off.', weight: '112 g'},
-  {id: 'switches', name: 'Switches', text: 'They pull out and push in by hand. Change one, or all 83.', weight: '141 g'},
+  {id: 'switches', name: 'Switches', text: 'They pull out and push in by hand. Change one, or all 63.', weight: '141 g'},
   {id: 'plate', name: 'Plate', text: 'Fiberglass. It gives a little under your fingers, where steel would not.', weight: '64 g'},
   {id: 'gasket', name: 'Gaskets', text: 'Ten soft strips. The plate rests on these and never touches the metal, which is why it sounds low.', weight: '4 g'},
   {id: 'board', name: 'Circuit board', text: 'Reads every key 1,000 times a second. The battery sits under it.', weight: '96 g'},
@@ -242,8 +344,8 @@ function LayerArt({id, c}: {id: LayerId; c: Colorway}): ReactNode {
           {[0, 1, 2, 3].flatMap(i =>
             [-10, KEYS_TALL - 2].map(y => (
               <g key={`${i}${y}`}>
-                <rect x={24 + i * 160 + 5} y={y + 7} width="112" height="12" rx="6" fill="#8D2E2E" />
-                <rect x={24 + i * 160} y={y} width="112" height="12" rx="6" fill="#D2544E" />
+                <rect x={14 + i * 150 + 5} y={y + 7} width="112" height="12" rx="6" fill="#8D2E2E" />
+                <rect x={14 + i * 150} y={y} width="112" height="12" rx="6" fill="#D2544E" />
               </g>
             )),
           )}
@@ -443,64 +545,19 @@ const REVIEWS: Review[] = [
 /** Ratings left without a comment, so the totals look like a real product. */
 const SILENT: Record<number, number> = {5: 608, 4: 146, 3: 35, 2: 10, 1: 7};
 
-const SCENES: Record<SceneId, ReactNode> = {
-  studio: (
-    <g>
-      <rect width="400" height="300" fill="#D8C3A5" />
-      <path d="M0 70 H400 M0 160 H400 M0 246 H400" stroke="#C6AE8D" strokeWidth="2" />
-      <rect x="262" y="-30" width="170" height="110" rx="6" fill="#F5F0E6" transform="rotate(7 340 20)" />
-      <circle cx="66" cy="52" r="34" fill="#F6F2EA" />
-      <circle cx="66" cy="52" r="26" fill="#5E3B25" />
-    </g>
-  ),
-  cafe: (
-    <g>
-      <rect width="400" height="300" fill="#56665E" />
-      <circle cx="350" cy="46" r="56" fill="#E9E4D8" />
-      <circle cx="350" cy="46" r="38" fill="#D2CBBB" />
-      <path d="M318 40 q30 -28 60 4 q-10 30 -40 24z" fill="#D59A4E" />
-      <rect x="-20" y="230" width="150" height="100" rx="8" fill="#2C3531" transform="rotate(-8 40 270)" />
-    </g>
-  ),
-  night: (
-    <g>
-      <rect width="400" height="300" fill="#1E2026" />
-      <ellipse cx="200" cy="40" rx="260" ry="120" fill="#2D3350" />
-      <rect x="60" y="-60" width="280" height="96" rx="8" fill="#0F1116" />
-      <rect x="70" y="-60" width="260" height="86" fill="#4E63B8" />
-      <path d="M92 -8 h90 M92 6 h140" stroke="#AEBBF0" strokeWidth="4" />
-    </g>
-  ),
-  attic: (
-    <g>
-      <rect width="400" height="300" fill="#C78A62" />
-      <path d="M0 40 L400 90 M0 120 L400 170 M0 200 L400 250" stroke="#B27750" strokeWidth="3" />
-      <path d="M30 330 C30 250 70 240 84 200 M60 330 C70 270 110 260 130 240" stroke="#4F6B45" strokeWidth="5" fill="none" />
-      <ellipse cx="86" cy="206" rx="16" ry="34" fill="#6B8B5C" transform="rotate(24 86 206)" />
-      <ellipse cx="40" cy="236" rx="16" ry="34" fill="#5B7A4E" transform="rotate(-20 40 236)" />
-      <rect x="290" y="-14" width="80" height="76" rx="8" fill="#F1E9DA" transform="rotate(12 330 20)" />
-    </g>
-  ),
+/** How each owner framed their picture. */
+const SCENES: Record<SceneId, Shot> = {
+  studio: {...DESK, zoom: 1.02},
+  cafe: {...DESK, x: 0.78, y: 0.36, zoom: 1.8},
+  night: {...DESK, x: 0.42, y: 0.5, zoom: 1.3},
+  attic: {...DESK, x: 0.24, y: 0.66, zoom: 1.75},
 };
 
-const TILT: Record<SceneId, string> = {
-  studio: 'translate(72 104) rotate(-6) scale(0.42)',
-  cafe: 'translate(48 92) rotate(5) scale(0.44)',
-  night: 'translate(58 100) scale(0.44)',
-  attic: 'translate(84 118) rotate(-9) scale(0.42)',
-};
-
-function Photo({review}: {review: Review}) {
+function ReviewPhoto({review}: {review: Review}) {
   if (!review.scene) return null;
-  return (
-    <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label={`${review.who}'s ${COLORS[review.color].name} keyboard on a desk`} style={{display: 'block'}}>
-      {SCENES[review.scene]}
-      <g transform={TILT[review.scene]}>
-        <rect x="-6" y="6" width={KEYS_WIDE + 32} height={KEYS_TALL + 46} rx="22" fill="#000000" opacity="0.22" />
-        <Keyboard c={COLORS[review.color]} glow={review.scene === 'night' ? '#FFD9A0' : null} spill={0.5} />
-      </g>
-    </svg>
-  );
+  const alt = `${review.who}'s ${COLORS[review.color].name} keyboard on a desk`;
+  const isNight = review.scene === 'night';
+  return <Board c={COLORS[review.color]} shot={SCENES[review.scene]} alt={alt} glow={isNight ? '#FFC98A' : undefined} power={isNight ? 0.8 : 0} />;
 }
 
 const ago = (days: number) => (days === 0 ? 'Just now' : days < 14 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : `${Math.round(days / 30)} months ago`);
@@ -535,14 +592,16 @@ const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'
 
 const s = stylex.create({
   root: {height: '100dvh', backgroundColor: 'var(--page)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
-  cap: {transitionProperty: 'transform, filter', transitionDuration: {default: '90ms', [CALM]: '0ms'}},
-  capDown: {transform: 'translateY(4px)', filter: 'brightness(0.9)'},
+  cap: {transitionProperty: 'transform', transitionDuration: {default: '90ms', [CALM]: '0ms'}},
+  capDown: {transform: 'translateY(4px)'},
+  press: {opacity: 0, transitionProperty: 'opacity', transitionDuration: {default: '90ms', [CALM]: '0ms'}},
+  pressDown: {opacity: 0.45},
   quiet: {color: 'var(--color-text-secondary)'},
   num: {fontVariantNumeric: 'tabular-nums'},
   strong: {fontWeight: 600},
 
   header: {display: 'flex', alignItems: 'center', gap: {default: 20, [PHONE]: 12}, width: '100%', height: 60},
-  mini: {width: 58, flexShrink: 0},
+  mini: {position: 'relative', width: 62, height: 36, borderRadius: 8, flexShrink: 0},
   name: {fontFamily: 'var(--font-family-heading)', fontSize: '1.0625rem', fontWeight: 600, whiteSpace: 'nowrap'},
   jumps: {display: {default: 'flex', [NARROW]: 'none'}, gap: 2, marginInlineStart: 12},
   jump: {height: 32, paddingInline: 12, borderWidth: 0, borderRadius: 16, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'var(--color-text-secondary)', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 500, cursor: 'pointer', outline: RING},
@@ -554,7 +613,9 @@ const s = stylex.create({
   heroTop: {display: 'flex', alignItems: {default: 'flex-end', [NARROW]: 'flex-start'}, flexDirection: {default: 'row', [NARROW]: 'column'}, justifyContent: 'space-between', gap: {default: 32, [NARROW]: 12}, marginBottom: {default: 28, [PHONE]: 20}},
   h1: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: '3.5rem', [PHONE]: '2.5rem'}, lineHeight: 1.02, fontWeight: 600, letterSpacing: '-0.035em'},
   lede: {margin: 0, maxWidth: 440, fontSize: '1.0625rem', lineHeight: '26px', color: 'var(--color-text-secondary)'},
-  board: {touchAction: 'manipulation'},
+  board: {position: 'relative', aspectRatio: '1280 / 576', borderRadius: {default: 24, [PHONE]: 14}, touchAction: 'manipulation'},
+  boardDark: {borderRadius: {default: 24, [PHONE]: 14}, position: 'relative', aspectRatio: '1280 / 576', boxShadow: '0 0 90px rgba(255, 220, 180, 0.06)'},
+  shot: {position: 'relative', aspectRatio: '4 / 3'},
   heroFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, marginTop: {default: 22, [PHONE]: 16}},
   colors: {display: 'flex', gap: {default: 6, [PHONE]: 0}, flexWrap: 'wrap', marginInlineStart: {default: 0, [PHONE]: -4}},
   color: {display: 'flex', alignItems: 'center', gap: {default: 8, [PHONE]: 6}, height: 40, paddingInlineStart: 6, paddingInlineEnd: {default: 14, [PHONE]: 11}, borderWidth: 0, borderRadius: 20, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 500, cursor: 'pointer', outline: RING},
@@ -601,7 +662,7 @@ const s = stylex.create({
   cell: (height: string) => ({height, minHeight: 4, borderRadius: 3, backgroundColor: 'var(--color-border-emphasized)'}),
   cellTop: {backgroundColor: 'var(--key)'},
   photos: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, gap: {default: 12, [PHONE]: 8}, marginBottom: 20},
-  photo: {aspectRatio: '4 / 3', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'zoom-in', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
+  photo: {position: 'relative', aspectRatio: '4 / 3', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'zoom-in', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
   tools: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, paddingBottom: 6},
   review: {paddingBlock: 22, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', display: 'flex', flexDirection: 'column', gap: 8},
   mine: {backgroundColor: 'var(--key-soft)', marginInline: -16, paddingInline: 16, borderRadius: 16, borderBottomColor: 'transparent'},
@@ -712,7 +773,7 @@ function FeaturePage() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [part, setPart] = useState('board');
-  const [colorId, setColorId] = useState<ColorId>('dune');
+  const [colorId, setColorId] = useState<ColorId>('graphite');
   const [kindId, setKindId] = useState<SwitchId>('nudge');
   const [down, setDown] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
@@ -749,20 +810,22 @@ function FeaturePage() {
     return () => seen.disconnect();
   }, []);
 
-  /** The real keyboard drives the drawn one, unless you are filling in a field. */
+  /** The real keyboard drives the one in the photograph, unless you are filling in a field. */
   useEffect(() => {
     const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && target.closest('input, textarea, dialog, [role="slider"], [role="listbox"]') !== null;
     function press(event: KeyboardEvent) {
       if (isTyping(event.target) || part !== 'board') return;
       const onButton = event.target instanceof HTMLElement && event.target.closest('button') !== null;
       if (event.code === 'Space' && !onButton) event.preventDefault();
-      setDown(prev => (prev.includes(event.code) ? prev : [...prev, event.code]));
+      const code = ON_FN.includes(event.code) ? 'Fn' : event.code;
+      setDown(prev => (prev.includes(code) ? prev : [...prev, code]));
       if (event.metaKey || event.ctrlKey || onButton) return;
       if (event.key === 'Backspace') setTyped(prev => prev.slice(0, -1));
       else if (event.key.length === 1) setTyped(prev => (prev + event.key).slice(-28));
     }
     function release(event: KeyboardEvent) {
-      setDown(prev => (event.code.startsWith('Meta') ? [] : prev.filter(code => code !== event.code)));
+      const code = ON_FN.includes(event.code) ? 'Fn' : event.code;
+      setDown(prev => (event.code.startsWith('Meta') ? [] : prev.filter(held => held !== code)));
     }
     window.addEventListener('keydown', press);
     window.addEventListener('keyup', release);
@@ -778,7 +841,7 @@ function FeaturePage() {
     window.setTimeout(() => setDown(prev => prev.filter(x => x !== code)), 130);
     if (code === 'Space') setTyped(prev => `${prev} `.slice(-28));
     else if (code === 'Backspace') setTyped(prev => prev.slice(0, -1));
-    else if (key?.label.length === 1 && key.tone === 'alpha') setTyped(prev => (prev + key.label.toLowerCase()).slice(-28));
+    else if (key?.label.length === 1 && !key.code.startsWith('Arrow')) setTyped(prev => (prev + key.label.toLowerCase()).slice(-28));
   }
 
   function jump(id: string) {
@@ -810,9 +873,7 @@ function FeaturePage() {
           <LayoutHeader hasDivider padding={0} style={{paddingInline: isPhone ? 16 : 32, backgroundColor: 'var(--page)'}}>
             <div {...stylex.props(s.header)}>
               <div {...stylex.props(s.mini)}>
-                <svg viewBox={`-18 -18 ${KEYS_WIDE + 36} ${KEYS_TALL + 46}`} width="100%" aria-hidden="true" style={{display: 'block'}}>
-                  <Keyboard c={c} />
-                </svg>
+                <Photo shot={DESK} dyes={c.dyes} />
               </div>
               <div>
                 <div {...stylex.props(s.name)}>Tessera 75</div>
@@ -853,11 +914,11 @@ function FeaturePage() {
               <div {...stylex.props(s.wrap)}>
                 <div {...stylex.props(s.heroTop)}>
                   <h1 {...stylex.props(s.h1)}>Go on, type.</h1>
-                  <p {...stylex.props(s.lede)}>A 75 percent keyboard in solid aluminium. 83 keys, one knob, and nothing inside that you cannot take out.</p>
+                  <p {...stylex.props(s.lede)}>A 75 percent keyboard in solid aluminium. 63 keys, one brass knob, and nothing inside that you cannot take out.</p>
                 </div>
-                <svg viewBox={`-18 -18 ${KEYS_WIDE + 36} ${KEYS_TALL + 46}`} width="100%" role="img" aria-label={`Tessera 75 in ${c.name}`} {...stylex.props(s.board)} style={{display: 'block'}}>
-                  <Keyboard c={c} down={down} onPress={tap} turn={typed.length * 14} />
-                </svg>
+                <div {...stylex.props(s.board)}>
+                  <Board c={c} alt={`Tessera 75 in ${c.name}`} down={down} onPress={tap} turn={typed.length * 14} />
+                </div>
                 <div {...stylex.props(s.heroFoot)}>
                   <div {...stylex.props(s.colors)} role="group" aria-label="Color">
                     {COLOR_IDS.map(id => {
@@ -951,11 +1012,9 @@ function FeaturePage() {
 
             <section id="light" {...stylex.props(s.dark)}>
               <div {...stylex.props(s.wrap)}>
-                <svg viewBox={`-60 -50 ${KEYS_WIDE + 120} ${KEYS_TALL + 110}`} width="100%" aria-hidden="true" style={{display: 'block'}}>
-                  <ellipse cx={KEYS_WIDE / 2} cy={KEYS_TALL / 2 + 10} rx="380" ry="170" fill={glow} opacity={light / 1100} style={{filter: 'blur(26px)'}} />
-                  <Keyboard c={COLORS.graphite} glow={light > 0 ? glow : null} spill={(light / 100) * 0.85} />
-                  <rect x="-18" y="-18" width={KEYS_WIDE + 36} height={KEYS_TALL + 46} rx="20" fill="#0E0F12" opacity={0.42 - light * 0.0032} />
-                </svg>
+                <div {...stylex.props(s.boardDark)}>
+                  <Board c={c} glow={glow} power={light / 100} />
+                </div>
                 <div {...stylex.props(s.darkRow)}>
                   <div>
                     <h2 {...stylex.props(s.h2)}>Light when you want it</h2>
@@ -1020,7 +1079,7 @@ function FeaturePage() {
                   <div {...stylex.props(s.photos)}>
                     {REVIEWS.filter(r => r.scene).map(r => (
                       <button key={r.id} type="button" aria-label={`Open ${r.who}'s photo`} onClick={() => setPhotoId(r.id)} {...stylex.props(s.photo)}>
-                        <Photo review={r} />
+                        <ReviewPhoto review={r} />
                       </button>
                     ))}
                   </div>
@@ -1081,8 +1140,8 @@ function FeaturePage() {
       <Dialog isOpen={photo !== null} onOpenChange={isOpen => !isOpen && setPhotoId(null)} width={isPhone ? 'calc(100vw - 24px)' : 720} padding={0} aria-label="Photo from a review">
         {photo && (
           <div>
-            <div style={{aspectRatio: '4 / 3'}}>
-              <Photo review={photo} />
+            <div {...stylex.props(s.shot)}>
+              <ReviewPhoto review={photo} />
             </div>
             <div {...stylex.props(s.big)}>
               <div {...stylex.props(s.meterRow)}>

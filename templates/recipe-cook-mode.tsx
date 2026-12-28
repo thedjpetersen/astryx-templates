@@ -4,11 +4,11 @@
 
 /**
  * Recipe Cook Mode — one step at a time, readable from across the kitchen,
- * with a stove that keeps every timer. The recipe is weeknight shoyu ramen.
+ * with a stove that keeps every timer. The recipe is burst tomato tagliatelle.
  *
  * Frame: LayoutHeader (recipe, units, large view) | LayoutPanel start 336:
- * servings and ingredients | LayoutContent: the current step, its timer, the
- * bowl filling up, and Back and Next | LayoutPanel end 344: a four-burner
+ * servings and ingredients | LayoutContent: the current step, its timer, a
+ * photograph of the finished dish, and Back and Next | LayoutPanel end 344: a four-burner
  * stove where each burner is a timer.
  *
  * Quantities are numbers for four servings. Servings and units rewrite both
@@ -26,7 +26,7 @@
  * with its own colors, because it is drawn as black glass in both schemes.
  *
  * Fixture policy: one recipe, timers seeded at fixed values and counted by an
- * interval. No clock reads, randomness, or images.
+ * interval. No clock reads or randomness; one local photograph.
  */
 
 import {useEffect, useState, type CSSProperties} from 'react';
@@ -54,6 +54,10 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from 'lucide-react';
+
+/** The finished dish, shot from above on linen. */
+const DISH_PHOTO = `${import.meta.env.BASE_URL}images/catalog/life-recipe-pasta.webp`;
+const DISH_ALT = 'Tagliatelle in a stone bowl with charred tomatoes, torn burrata, and basil';
 
 // ============= AMOUNTS =============
 
@@ -135,22 +139,21 @@ function nameText(item: Ingredient, servings: number): string {
 }
 
 const INGREDIENTS: Ingredient[] = [
-  {id: 'stock', group: 'Broth', one: 'chicken stock', amount: 6, unit: 'cup', metric: [1400, 'ml'], prep: 'low sodium'},
-  {id: 'kombu', group: 'Broth', one: 'sheet of kombu', many: 'sheets of kombu', amount: 1, unit: 'each', prep: 'wiped clean'},
-  {id: 'shiitake', group: 'Broth', one: 'dried shiitake', many: 'dried shiitakes', amount: 6, unit: 'each'},
-  {id: 'ginger', group: 'Broth', one: 'slice of ginger', many: 'slices of ginger', amount: 4, unit: 'each'},
-  {id: 'eggs', group: 'Eggs and pork', one: 'egg', many: 'eggs', amount: 4, unit: 'each', prep: 'straight from the fridge'},
-  {id: 'pork', group: 'Eggs and pork', one: 'pork belly', amount: 1, unit: 'lb', metric: [450, 'g'], prep: 'cut half an inch thick'},
-  {id: 'soy', group: 'Tare', one: 'soy sauce', amount: 0.5, unit: 'cup', metric: [120, 'ml']},
-  {id: 'mirin', group: 'Tare', one: 'mirin', amount: 0.25, unit: 'cup', metric: [60, 'ml']},
-  {id: 'sugar', group: 'Tare', one: 'brown sugar', amount: 2, unit: 'tsp', metric: [8, 'g']},
-  {id: 'garlic', group: 'Tare', one: 'garlic clove', many: 'garlic cloves', amount: 3, unit: 'each', prep: 'grated'},
-  {id: 'sesame', group: 'Tare', one: 'toasted sesame oil', amount: 1, unit: 'tbsp', metric: [15, 'ml']},
-  {id: 'noodles', group: 'Bowls', one: 'fresh ramen noodles', amount: 20, unit: 'oz', metric: [560, 'g']},
-  {id: 'scallions', group: 'Bowls', one: 'scallion', many: 'scallions', amount: 4, unit: 'each', prep: 'thinly sliced'},
-  {id: 'nori', group: 'Bowls', one: 'sheet of nori', many: 'sheets of nori', amount: 2, unit: 'each', prep: 'cut in half'},
+  {id: 'tomatoes', group: 'Tomatoes', one: 'cherry tomatoes', amount: 1.5, unit: 'lb', metric: [680, 'g'], prep: 'left whole'},
+  {id: 'oil', group: 'Tomatoes', one: 'olive oil', amount: 0.25, unit: 'cup', metric: [60, 'ml']},
+  {id: 'garlic', group: 'Tomatoes', one: 'garlic clove', many: 'garlic cloves', amount: 4, unit: 'each', prep: 'thinly sliced'},
+  {id: 'salt', group: 'Tomatoes', one: 'flaky salt', amount: 2, unit: 'tsp', metric: [10, 'g']},
+  {id: 'goodoil', group: 'Basil oil', one: 'your best olive oil', amount: 3, unit: 'tbsp', metric: [45, 'ml']},
+  {id: 'stems', group: 'Basil oil', one: 'basil stem', many: 'basil stems', amount: 8, unit: 'each', prep: 'leaves saved for the top'},
+  {id: 'pepper', group: 'Basil oil', one: 'cracked black pepper', amount: 1, unit: 'tsp', metric: [2, 'g']},
+  {id: 'burrata', group: 'Cheese', one: 'ball of burrata', many: 'balls of burrata', amount: 2, unit: 'each', prep: 'out of the fridge early'},
+  {id: 'parmesan', group: 'Cheese', one: 'grated parmesan', amount: 0.5, unit: 'cup', metric: [50, 'g']},
+  {id: 'pasta', group: 'Pasta', one: 'fresh tagliatelle', amount: 20, unit: 'oz', metric: [560, 'g']},
+  {id: 'water', group: 'Pasta', one: 'pasta water', amount: 0.75, unit: 'cup', metric: [180, 'ml'], prep: 'saved before draining'},
+  {id: 'butter', group: 'Pasta', one: 'cold butter', amount: 2, unit: 'tbsp', metric: [30, 'g']},
+  {id: 'basil', group: 'Pasta', one: 'basil leaves', amount: 1, unit: 'cup', metric: [20, 'g'], prep: 'torn at the last minute'},
 ];
-const GROUPS = ['Broth', 'Eggs and pork', 'Tare', 'Bowls'];
+const GROUPS = ['Tomatoes', 'Basil oil', 'Cheese', 'Pasta'];
 const BY_ID = new Map(INGREDIENTS.map(item => [item.id, item]));
 
 // ============= STEPS =============
@@ -164,45 +167,45 @@ interface Step {
 }
 const STEPS: Step[] = [
   {
-    title: 'Start the broth',
-    text: 'Put {stock}, {kombu}, {shiitake}, and {ginger} in a pot. Bring it just to a simmer, then turn the heat low.',
-    tip: 'Small bubbles at the edge are enough. A hard boil turns kombu bitter.',
-    timer: {burner: 0, name: 'Broth', minutes: 20},
+    title: 'Char the tomatoes',
+    text: 'Heat {oil} in your widest pan. Add {tomatoes}, {garlic}, and {salt}, and leave them alone until the skins split and blacken.',
+    tip: 'Shake the pan twice, no more. Black spots are the flavor.',
+    timer: {burner: 0, name: 'Tomatoes', minutes: 20},
   },
   {
-    title: 'Boil the eggs',
-    text: 'Lower {eggs} into boiling water. When the timer ends, move them to a bowl of ice water.',
-    tip: 'Seven minutes gives a set white and a yolk like jam.',
-    timer: {burner: 1, name: 'Eggs', minutes: 7},
+    title: 'Warm the basil oil',
+    text: 'Put {goodoil}, {stems}, and {pepper} in a small pan on the lowest heat. When the timer ends, lift out the stems.',
+    tip: 'It should smell of basil and never sizzle.',
+    timer: {burner: 1, name: 'Basil oil', minutes: 7},
   },
   {
-    title: 'Mix the tare',
-    text: 'Whisk {soy}, {mirin}, {sugar}, {garlic}, and {sesame} until the sugar is gone.',
-    tip: 'This is all of the salt in the bowl, so it should taste strong.',
+    title: 'Ready the cheese',
+    text: 'Tear {burrata} into big rough pieces. Put them on a plate with {parmesan} beside them.',
+    tip: 'Cold burrata cools the whole bowl, so let it sit while you cook.',
   },
   {
-    title: 'Sear the pork',
-    text: 'Lay {pork} in a cold pan and set it over medium heat. Cook until deep brown, then turn it and brown the other side.',
-    tip: 'No oil needed. The pork gives up its own as the pan warms.',
-    timer: {burner: 2, name: 'Pork', minutes: 5},
+    title: 'Boil the water',
+    text: 'Fill your biggest pot, salt it until it tastes like the sea, and bring it to a hard boil. Keep a cup next to it so you remember to save {water}.',
+    tip: 'Start this before the tomatoes are done. They can wait, and pasta cannot.',
+    timer: {burner: 2, name: 'Water', minutes: 10},
   },
   {
-    title: 'Finish the broth',
-    text: 'Lift out the kombu and ginger. Slice {shiitake} and drop them back in. Keep the broth hot.',
+    title: 'Burst the tomatoes',
+    text: 'Press half of the tomatoes with the back of a spoon until they give up their juice. Leave the rest whole.',
   },
   {
-    title: 'Cook the noodles',
-    text: 'Boil {noodles} in plenty of unsalted water. Stir for the first ten seconds, then drain well.',
-    tip: 'Pull them a little firm. They keep cooking in the broth.',
-    timer: {burner: 3, name: 'Noodles', minutes: 2},
+    title: 'Cook the pasta',
+    text: 'Boil {pasta}, stirring for the first ten seconds. Dip out {water}, then drain.',
+    tip: 'Pull it a little firm. It keeps cooking in the pan.',
+    timer: {burner: 3, name: 'Pasta', minutes: 2},
   },
   {
-    title: 'Fill the bowls',
-    text: 'Divide the tare between {bowls}, pour in the hot broth, and add the noodles.',
+    title: 'Toss it glossy',
+    text: 'Add the pasta, the saved water, {butter}, and the parmesan to the tomatoes. Toss over high heat until the sauce clings.',
   },
   {
     title: 'Top and serve',
-    text: 'Add the pork, a halved egg, {scallions}, and {nori} cut in half. Eat right away.',
+    text: 'Divide between {bowls}. Add the burrata, spoon over the basil oil, and finish with {basil}. Eat right away.',
   },
 ];
 const usedIn = (step: Step | undefined) => (step ? [...step.text.matchAll(/\{(\w+)\}/g)].map(match => match[1]) : []);
@@ -216,8 +219,8 @@ interface Timer {
   isRunning: boolean;
 }
 const TIMERS: Array<Timer | null> = [
-  {name: 'Broth', total: 1200, left: 384, isRunning: true},
-  {name: 'Eggs', total: 420, left: 0, isRunning: false},
+  {name: 'Tomatoes', total: 1200, left: 384, isRunning: true},
+  {name: 'Basil oil', total: 420, left: 0, isRunning: false},
   null,
   null,
 ];
@@ -378,8 +381,9 @@ const s = stylex.create({
   },
   lower: {
     display: 'grid',
-    gridTemplateColumns: {default: 'minmax(0, 1fr) 296px', [PHONE]: 'minmax(0, 1fr) 112px'},
-    columnGap: {default: 40, [PHONE]: 16},
+    gridTemplateColumns: {default: 'minmax(0, 2fr) minmax(0, 3fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 36,
+    rowGap: 22,
     alignItems: 'end',
     marginBlockStart: 'auto',
     paddingBlockStart: 28,
@@ -408,9 +412,27 @@ const s = stylex.create({
     outlineOffset: 3,
   },
   ember: {color: '#FF9A5C', display: 'grid'},
-  bowl: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
-  part: {transitionProperty: 'opacity', transitionDuration: {default: '600ms', [REDUCED]: '0ms'}},
-  bowlNote: {display: 'block', textAlign: 'center', marginBlockStart: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  dish: {margin: 0, position: 'relative', overflow: 'hidden', borderRadius: 20, backgroundColor: '#8F8579', aspectRatio: {default: '4 / 3', [PHONE]: '16 / 10'}},
+  dishPhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 50%'},
+  dishFinale: {aspectRatio: '4 / 3', borderRadius: 24},
+  // Linen is pale in both schemes, so the caption always gets its own shade.
+  dishNote: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: 0,
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'end',
+    gap: 12,
+    paddingInline: 16,
+    paddingBlockStart: 44,
+    paddingBlockEnd: 12,
+    backgroundImage: 'linear-gradient(to top, rgba(20, 14, 8, 0.9), rgba(20, 14, 8, 0.74) 52%, rgba(20, 14, 8, 0))',
+    color: '#FFFFFF',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
   nav: {
     display: 'flex',
     alignItems: 'center',
@@ -444,7 +466,7 @@ const s = stylex.create({
     outlineOffset: 3,
   },
   finale: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, flexGrow: 1, textAlign: 'center', paddingBlock: 24},
-  finaleBowl: {width: 'min(360px, 74vw)'},
+  finaleDish: {width: 'min(560px, 100%)'},
 
   // ---- stove ----
   stoveWrap: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', paddingInline: 20, paddingBlock: 20, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 18},
@@ -513,109 +535,21 @@ const s = stylex.create({
   pillDone: {backgroundColor: '#8BE28B'},
 });
 
-// ============= BOWL =============
+// ============= DISH =============
 
-const NOODLES = [
-  'M52 176c22-30 46-6 66-22s44-26 70-10 40 6 74-14',
-  'M50 196c26-22 48 4 72-12s46-22 72-6 44 2 74-20',
-  'M56 216c24-20 46 8 70-8s50-20 74-4 40-2 64-18',
-  'M66 236c22-18 44 6 66-8s46-14 68 0 34-6 52-18',
-  'M82 254c18-14 36 4 54-6s38-12 56-2 26-4 40-12',
-  'M56 156c20-24 40-4 58-18s34-26 58-14',
-];
-const RINGS = [
-  [120, 96, 9], [138, 84, 7], [150, 104, 8], [106, 116, 7], [132, 118, 6], [164, 88, 6], [92, 134, 6], [152, 126, 7], [118, 138, 6], [174, 108, 5],
-];
-
-/** Each part is a faint outline until the step that makes it is finished. */
-function Bowl({finished}: {finished: number}) {
-  const has = {broth: finished > 4, eggs: finished > 1, pork: finished > 3, noodles: finished > 5, greens: finished > 7};
-  const show = (isReady: boolean) => ({opacity: isReady ? 1 : 0});
-  const hint = (isReady: boolean) => ({opacity: isReady ? 0 : 1});
+/** What you are cooking toward, with how far along you are. */
+function Dish({finished, isFinale = false}: {finished: number; isFinale?: boolean}) {
+  const left = STEPS.length - finished - 1;
   return (
-    <svg viewBox="0 0 320 320" role="img" aria-label="The bowl so far" {...stylex.props(s.bowl)}>
-      <defs>
-        <clipPath id="rc-soup"><circle cx="160" cy="160" r="122" /></clipPath>
-        <radialGradient id="rc-broth" cx="42%" cy="36%" r="75%">
-          <stop offset="0" stopColor="#D98B3A" />
-          <stop offset="0.6" stopColor="#B4611F" />
-          <stop offset="1" stopColor="#7E3D12" />
-        </radialGradient>
-        <linearGradient id="rc-clay" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3F6F78" />
-          <stop offset="1" stopColor="#1E4048" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="166" cy="172" rx="150" ry="148" fill="#000" opacity="0.13" />
-      <circle cx="160" cy="160" r="150" fill="url(#rc-clay)" />
-      <circle cx="160" cy="160" r="142" fill="none" stroke="#E9DFCB" strokeWidth="2.5" strokeDasharray="1 9" strokeLinecap="round" opacity="0.65" />
-      <circle cx="160" cy="160" r="128" fill="#16333A" />
-      <circle cx="160" cy="160" r="122" fill="#EDE6D6" />
-
-      <g fill="none" stroke="#A99E86" strokeWidth="2.5" strokeDasharray="5 6" strokeLinecap="round">
-        <g style={hint(has.noodles)} {...stylex.props(s.part)}>
-          {NOODLES.slice(1, 4).map(path => <path key={path} d={path} />)}
-        </g>
-        <g style={hint(has.pork)} {...stylex.props(s.part)}>
-          <ellipse cx="210" cy="110" rx="40" ry="31" transform="rotate(-24 210 110)" />
-        </g>
-        <g style={hint(has.eggs)} {...stylex.props(s.part)}>
-          <ellipse cx="216" cy="194" rx="25" ry="31" transform="rotate(20 216 194)" />
-          <ellipse cx="172" cy="220" rx="25" ry="31" transform="rotate(48 172 220)" />
-        </g>
-        <g style={hint(has.greens)} {...stylex.props(s.part)}>
-          <rect x="58" y="62" width="54" height="88" rx="3" transform="rotate(-22 85 106)" />
-        </g>
-      </g>
-
-      <g clipPath="url(#rc-soup)">
-        <g style={show(has.broth)} {...stylex.props(s.part)}>
-          <circle cx="160" cy="160" r="122" fill="url(#rc-broth)" />
-          {[[92, 214, 8], [246, 232, 6], [120, 262, 5], [258, 150, 5], [184, 60, 6], [76, 176, 5], [212, 262, 7]].map(([x, y, r]) => (
-            <circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#F2B65E" opacity="0.6" />
-          ))}
-        </g>
-        <g style={show(has.noodles)} fill="none" strokeLinecap="round" {...stylex.props(s.part)}>
-          {NOODLES.map(path => (
-            <g key={path}>
-              <path d={path} stroke="#C98F33" strokeWidth="13" />
-              <path d={path} stroke="#F8DE96" strokeWidth="9" />
-              <path d={path} stroke="#FFF1C4" strokeWidth="2.5" />
-            </g>
-          ))}
-        </g>
-      </g>
-      <g style={show(has.greens)} {...stylex.props(s.part)}>
-        <rect x="58" y="62" width="54" height="88" rx="3" transform="rotate(-22 85 106)" fill="#18261C" />
-        <path d="M64 74 L100 138 M76 66 L110 128 M60 92 L90 146" stroke="#33493A" strokeWidth="2" transform="rotate(-4 85 106)" />
-      </g>
-      <g style={show(has.pork)} {...stylex.props(s.part)}>
-        {[[210, 110, -24], [180, 128, -14]].map(([x, y, turn]) => (
-          <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}>
-            <ellipse rx="41" ry="32" fill="#7C3B22" />
-            <ellipse rx="36" ry="27" fill="#C98566" />
-            <path d="M-26 2c4-20 40-26 48-6s-18 30-34 20-4-24 10-20 10 14 0 13" fill="none" stroke="#F5D5C0" strokeWidth="7" strokeLinecap="round" />
-          </g>
-        ))}
-      </g>
-      <g style={show(has.eggs)} {...stylex.props(s.part)}>
-        {[[216, 194, 20], [172, 220, 48]].map(([x, y, turn]) => (
-          <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}>
-            <ellipse rx="26" ry="32" fill="#D9C3A0" />
-            <ellipse rx="23.5" ry="29.5" fill="#FFFBF2" />
-            <ellipse cy="3" rx="14" ry="15.5" fill="#F08A1D" />
-            <ellipse cx="-3" cy="-1" rx="7" ry="7" fill="#FFB648" />
-          </g>
-        ))}
-      </g>
-      <g style={show(has.greens)} fill="none" {...stylex.props(s.part)}>
-        {RINGS.map(([x, y, r]) => (
-          <g key={`${x}-${y}`}>
-            <circle cx={x} cy={y} r={r} stroke="#4E9A3C" strokeWidth="4" fill="#DDF0BF" />
-          </g>
-        ))}
-      </g>
-    </svg>
+    <figure {...stylex.props(s.dish, isFinale && s.dishFinale)}>
+      <img src={DISH_PHOTO} alt={DISH_ALT} {...stylex.props(s.dishPhoto)} />
+      {!isFinale && (
+        <figcaption {...stylex.props(s.dishNote, s.num)}>
+          <span>Where this is going</span>
+          <span>{left === 0 ? 'Last step' : `${left} more after this`}</span>
+        </figcaption>
+      )}
+    </figure>
   );
 }
 
@@ -624,7 +558,7 @@ function Mark() {
     <svg viewBox="0 0 38 38" aria-hidden="true" {...stylex.props(s.mark)}>
       <circle cx="19" cy="19" r="19" fill="var(--color-accent)" />
       <path d="M8 19h22a11 11 0 0 1-22 0Z" fill="var(--color-on-accent)" />
-      <path d="M16 16 27 7M21 16l9-5.5" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M11 16c1-5 5-6 7-3 1-4 7-4 7 1 2-1 3 0 3 2" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -678,7 +612,7 @@ export default function RecipeCookMode() {
   const [reached, setReached] = useState(3);
   const [servings, setServings] = useState(4);
   const [system, setSystem] = useState<System>('us');
-  const [gathered, setGathered] = useState<string[]>(['stock', 'kombu', 'shiitake', 'ginger', 'eggs', 'soy', 'mirin', 'sugar', 'garlic', 'sesame']);
+  const [gathered, setGathered] = useState<string[]>(['tomatoes', 'oil', 'garlic', 'salt', 'goodoil', 'stems', 'pepper', 'burrata', 'parmesan']);
   const [timers, setTimers] = useState(TIMERS);
   const [burner, setBurner] = useState(1);
   const [isBig, setIsBig] = useState(false);
@@ -942,18 +876,18 @@ export default function RecipeCookMode() {
                   {step.tip && <p {...stylex.props(s.tip)}>{step.tip}</p>}
                 </div>
                 <div>
-                  <Bowl finished={reached} />
+                  <Dish finished={index} />
                 </div>
               </div>
             </>
           ) : (
             <div {...stylex.props(s.finale)}>
-              <div {...stylex.props(s.finaleBowl)}>
-                <Bowl finished={STEPS.length} />
+              <div {...stylex.props(s.finaleDish)}>
+                <Dish finished={STEPS.length} isFinale />
               </div>
               <h2 {...stylex.props(s.stepTitle)}>Time to eat</h2>
               <span {...stylex.props(s.sub)}>
-                {servings === 1 ? 'One bowl' : `${servings} bowls`} of ramen, while it’s hot
+                {servings === 1 ? 'One bowl' : `${servings} bowls`} of tagliatelle, while it’s hot
               </span>
               <Button label="Cook it again" variant="secondary" size="lg" onClick={restart} />
             </div>
@@ -1018,7 +952,7 @@ export default function RecipeCookMode() {
             <div {...stylex.props(s.header)}>
               <Mark />
               <div {...stylex.props(s.grow)}>
-                <h1 {...stylex.props(s.title)}>Weeknight shoyu ramen</h1>
+                <h1 {...stylex.props(s.title)}>Burst tomato tagliatelle</h1>
                 <span {...stylex.props(s.sub)}>Naomi Ito, 45 minutes</span>
               </div>
               {isWide && (

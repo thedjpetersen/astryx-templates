@@ -24,7 +24,8 @@
  * Color: the order side is always the shop's green, so its text is always light.
  *
  * Fixture policy: an order placed Tuesday, July 14, 2026, paid with public test
- * card numbers. Product pictures are drawn in SVG. No clocks or randomness.
+ * card numbers. Product photographs ship with the site under
+ * public/images. No clocks or randomness.
  */
 
 import {
@@ -56,7 +57,7 @@ import {
 
 // ============= ORDER =============
 
-type ItemId = 'candle' | 'fire' | 'carrier' | 'mist';
+type ItemId = 'candle' | 'napkins' | 'pack' | 'vase';
 interface Item {
   id: ItemId;
   name: string;
@@ -65,9 +66,9 @@ interface Item {
 }
 const ITEMS: Item[] = [
   {id: 'candle', name: 'Douglas fir candle', detail: '8 oz, burns 50 hours', cents: 2800},
-  {id: 'fire', name: 'Fire starter kit', detail: 'Flint, steel, and tinder', cents: 3400},
-  {id: 'carrier', name: 'Log carrier', detail: 'Waxed canvas, moss', cents: 7200},
-  {id: 'mist', name: 'Cedar room mist', detail: 'Goes with the candle', cents: 1800},
+  {id: 'napkins', name: 'Linen napkins, three', detail: 'Washed flax, undyed', cents: 3400},
+  {id: 'pack', name: 'Trail rucksack', detail: 'Waxed canvas, moss', cents: 14800},
+  {id: 'vase', name: 'Bud vase', detail: 'Goes with the candle', cents: 1800},
 ];
 
 interface Code {
@@ -290,7 +291,7 @@ const s = stylex.create({
   foldOpen: {display: 'block'},
   items: {listStyle: 'none', margin: 0, padding: 0, marginBlockStart: {default: 28, [STACK]: 14}},
   item: {display: 'flex', alignItems: 'center', gap: 14, paddingBlock: 9},
-  art: {width: 56, height: 56, borderRadius: 14, flexShrink: 0, display: 'block'},
+  art: {position: 'relative', width: 72, height: 72, borderRadius: 14, flexShrink: 0, display: 'block'},
   itemName: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 600},
   soft: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--ff-side-soft)'},
   itemEnd: {
@@ -702,77 +703,54 @@ const s = stylex.create({
   walletCard: {display: 'block', width: '100%', height: 'auto'},
 });
 
-// ============= PICTURES =============
+// ============= PHOTOGRAPHS =============
 
-const ART: Record<ItemId, ReactNode> = {
-  candle: (
-    <>
-      <rect width="56" height="56" fill="#F3D9A8" />
-      <ellipse cx="28" cy="47" rx="17" ry="3" fill="#D9B878" />
-      <rect x="15" y="21" width="26" height="26" rx="4" fill="#A65A1F" />
-      <path d="M15 25a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v3H15Z" fill="#FBEBCB" />
-      <rect x="19" y="32" width="18" height="10" rx="1.500" fill="#FFF8EA" />
-      <path d="M28 33.500l3.500 5h-7ZM28 36l4 5h-8Z" fill="#1A5A3E" />
-      <path d="M28 21v-4" stroke="#4A2A10" strokeWidth="1.500" strokeLinecap="round" />
-      <path d="M28 7c3 4 4 6 4 8a4 4 0 0 1-8 0c0-2 1-4 4-8Z" fill="#F0762B" />
-      <path d="M28 12c1.500 2 2 3 2 4a2 2 0 0 1-4 0c0-1 .5-2 2-4Z" fill="#FFE08A" />
-    </>
-  ),
-  fire: (
-    <>
-      <rect width="56" height="56" fill="#F2B49A" />
-      <path d="M9 26h38v17a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4Z" fill="#2B3A44" />
-      <path d="M9 26h38l-3-7H12Z" fill="#3F5360" />
-      <rect x="21" y="32" width="14" height="9" rx="2" fill="#E8EEF0" />
-      <path d="M24.500 38.500c0-2 2-2.500 2-4.500 2 1 1.500 2 2.500 2.500.5-.5.5-1 .5-1.500 1.500 1.500 2 2.500 2 3.500" fill="none" stroke="#E0572C" strokeWidth="1.600" strokeLinecap="round" />
-      <path d="M17 17l9-8 4 3-8 7Z" fill="#7C8A92" />
-      <path d="M31 17c0-5 3-8 8-8v3.500c-3 0-4.500 1.500-4.500 4.500Z" fill="#C9D2D6" />
-      <path d="M29.500 6.500l1.500-3M33 7.500l3-2" stroke="#FFF1C9" strokeWidth="1.800" strokeLinecap="round" />
-    </>
-  ),
-  carrier: (
-    <>
-      <rect width="56" height="56" fill="#C9DDB9" />
-      <path d="M17 26c0-22 22-22 22 0" fill="none" stroke="#7A4A22" strokeWidth="3" />
-      <g fill="#A9713F" stroke="#7A4A22" strokeWidth="1.200">
-        <circle cx="19" cy="25" r="5.500" />
-        <circle cx="30" cy="23" r="6" />
-        <circle cx="39" cy="26" r="4.500" />
-      </g>
-      <g fill="none" stroke="#E2BE8E" strokeWidth="1.200">
-        <circle cx="19" cy="25" r="2.500" />
-        <circle cx="30" cy="23" r="3" />
-        <circle cx="39" cy="26" r="1.800" />
-      </g>
-      <path d="M8 27h40l-4 17a4 4 0 0 1-4 3H16a4 4 0 0 1-4-3Z" fill="#4C6A3E" />
-      <path d="M17 27v20M39 27v20" stroke="#7A4A22" strokeWidth="3" />
-      <path d="M8 27h40l-.9 4H8.900Z" fill="#5D7F4C" />
-    </>
-  ),
-  mist: (
-    <>
-      <rect width="56" height="56" fill="#CFE0E8" />
-      <rect x="19" y="21" width="18" height="27" rx="4" fill="#7FA08E" />
-      <rect x="19" y="31" width="18" height="10" fill="#F6F8F4" />
-      <path d="M28 32.500l3 4h-6Z" fill="#1A5A3E" />
-      <rect x="27.400" y="36" width="1.200" height="3" fill="#1A5A3E" />
-      <rect x="23.500" y="16" width="9" height="5" rx="1" fill="#24332C" />
-      <path d="M22 10h11v6H24.500l-2.500-2Z" fill="#24332C" />
-      <g fill="#FFFFFF">
-        <circle cx="17" cy="11" r="1.500" />
-        <circle cx="13" cy="8" r="1.500" />
-        <circle cx="13" cy="14" r="1.500" />
-        <circle cx="8.500" cy="11" r="1.500" />
-      </g>
-    </>
-  ),
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  /** Width over height of the source. */
+  ratio: number;
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Fills its nearest positioned ancestor and keeps the point of interest centered at any shape. */
+function Photo({shot, alt = ''}: {shot: Shot; alt?: string}) {
+  const wide = `(max(100cqw, 100cqh * ${shot.ratio}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw / ${shot.ratio}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.plate)} style={plate} />
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  plate: {position: 'absolute', display: 'block', maxWidth: 'none', objectFit: 'cover'},
+});
+
+const HEARTH = {file: 'smb/smb-interior-design-studio', ratio: 16 / 9};
+
+const SHOTS: Record<ItemId, Shot> = {
+  candle: {...HEARTH, x: 0.571, y: 0.772, zoom: 7},
+  napkins: {file: 'smb/smb-artisan-boutique-shop', ratio: 16 / 9, x: 0.685, y: 0.605, zoom: 4.2},
+  pack: {file: 'catalog/ecom-backpack', ratio: 4 / 3, x: 0.49, y: 0.49, zoom: 1.2},
+  vase: {...HEARTH, x: 0.668, y: 0.765, zoom: 8},
 };
 
 function Art({id}: {id: ItemId}) {
   return (
-    <svg viewBox="0 0 56 56" aria-hidden="true" {...stylex.props(s.art)}>
-      {ART[id]}
-    </svg>
+    <span {...stylex.props(s.art)}>
+      <Photo shot={SHOTS[id]} />
+    </span>
   );
 }
 
@@ -1004,7 +982,7 @@ const EMPTY = {email: 'rowan.ashby@example.com', number: '', expiry: '', securit
 export default function HostedCheckoutFlowTemplate() {
   const isStacked = useMediaQuery('(max-width: 959px)');
   // ---- the order ----
-  const [cart, setCart] = useState<Partial<Record<ItemId, number>>>({candle: 2, fire: 1, carrier: 1});
+  const [cart, setCart] = useState<Partial<Record<ItemId, number>>>({candle: 2, napkins: 1, pack: 1});
   const [code, setCode] = useState<Code | null>(CODES[0]);
   const [isTypingCode, setIsTypingCode] = useState(false);
   const [codeText, setCodeText] = useState('');
@@ -1281,13 +1259,13 @@ export default function HostedCheckoutFlowTemplate() {
                   <span {...stylex.props(s.itemEnd)}>
                     {dollars(item.cents * amount)}
                     {amount > 1 && <span {...stylex.props(s.soft)}>{dollars(item.cents)} each</span>}
-                    {item.id === 'mist' && !isPaid && (
+                    {item.id === 'vase' && !isPaid && (
                       <button
                         type="button"
                         disabled={isBusy}
                         {...stylex.props(s.sideButton, s.sideLink)}
                         style={{display: 'flex', marginInlineStart: 'auto'}}
-                        onClick={() => add('mist', -1)}>
+                        onClick={() => add('vase', -1)}>
                         Remove
                       </button>
                     )}
@@ -1295,9 +1273,9 @@ export default function HostedCheckoutFlowTemplate() {
                 </li>
               );
             })}
-            {!cart.mist && !isPaid && (
+            {!cart.vase && !isPaid && (
               <li {...stylex.props(s.item)}>
-                <Art id="mist" />
+                <Art id="vase" />
                 <div {...stylex.props(s.grow)}>
                   <span {...stylex.props(s.itemName)}>{ITEMS[3].name}</span>
                   <span {...stylex.props(s.soft)}>
@@ -1309,7 +1287,7 @@ export default function HostedCheckoutFlowTemplate() {
                   aria-label={`Add ${ITEMS[3].name}`}
                   disabled={isBusy}
                   {...stylex.props(s.sideButton)}
-                  onClick={() => add('mist', 1)}>
+                  onClick={() => add('vase', 1)}>
                   Add
                 </button>
               </li>

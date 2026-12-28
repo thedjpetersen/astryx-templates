@@ -367,7 +367,7 @@ const s = stylex.create({
 
   // ---- the chef ----
   chef: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 6fr) minmax(0, 5fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 80, rowGap: 32, alignItems: 'center'},
-  chefArt: {display: 'block', width: '100%', height: 'auto', borderRadius: 4},
+  chefPhoto: {display: 'block', width: {default: '100%', [PHONE]: 'calc(100% + 40px)'}, maxWidth: 'none', height: 'auto', aspectRatio: {default: '1 / 1', [STACK]: '4 / 3', [PHONE]: '1 / 1'}, objectFit: 'cover', objectPosition: '66% 50%', marginInline: {default: 0, [PHONE]: -20}, borderRadius: {default: 4, [PHONE]: 0}},
   prose: {margin: 0, marginBlockStart: 20, fontSize: 18, lineHeight: '29px', textWrap: 'pretty'},
 
   // ---- finding us ----
@@ -388,6 +388,7 @@ const s = stylex.create({
 
 /** The photograph this page is built around. */
 const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-restaurant-bistro.webp`;
+const CHEF_PHOTO = `${import.meta.env.BASE_URL}images/catalog/smb-chef-plating.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 
@@ -458,7 +459,7 @@ function Menu() {
       </div>
       <div {...stylex.props(s.menuGrid)}>
         <div {...stylex.props(s.carte)}>
-          {shown.length === 0 && <p {...stylex.props(s.empty)}>Nothing on this menu is all of those. Tell Odile when you book and she will cook you something.</p>}
+          {shown.length === 0 && <p {...stylex.props(s.empty)}>Nothing on this menu is all of those. Tell us when you book and Teo will cook you something.</p>}
           {COURSES.map(course => {
             const dishes = course.dishes.filter(isShown);
             if (dishes.length === 0) return null;
@@ -741,73 +742,6 @@ function Reserve() {
   );
 }
 
-// ============= THE CHEF =============
-
-function ChefPicture() {
-  return (
-    <svg viewBox="0 0 680 560" role="img" aria-label="Odile at the stove, finishing a pan of morels" {...stylex.props(s.chefArt)}>
-      <defs>
-        <linearGradient id="od-wall" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#F3C98A" />
-          <stop offset="1" stopColor="#B8652F" />
-        </linearGradient>
-        <radialGradient id="od-flame">
-          <stop offset="0" stopColor="#FFE9A8" stopOpacity="0.95" />
-          <stop offset="1" stopColor="#FF9A3D" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <rect width="680" height="560" fill="url(#od-wall)" />
-      <path d={Array.from({length: 9}, (_, r) => `M0 ${r * 48 + 8}h680`).join('')} stroke="#FFFFFF" strokeWidth="2" opacity="0.22" />
-      <path d={Array.from({length: 9}, (_, r) => Array.from({length: 8}, (__, c) => `M${c * 96 + (r % 2) * 48} ${r * 48 + 8}v48`).join('')).join('')} stroke="#FFFFFF" strokeWidth="2" opacity="0.22" />
-      <path d="M0 74h680" stroke="#3A2316" strokeWidth="8" />
-      {[70, 160, 470, 560, 630].map((x, i) => (
-        <g key={x} transform={`translate(${x} 74)`}>
-          <path d="M0 0v34" stroke="#3A2316" strokeWidth="5" />
-          {i % 2 === 0 ? <path d="M-32 60a32 32 0 0 1 64 0c0 20-14 34-32 34s-32-14-32-34ZM-4 24h8v14h-8Z" fill="#B7522B" /> : <path d="M-24 40h48v52c0 6-4 10-10 10h-28c-6 0-10-4-10-10Z" fill="#8A3C1E" />}
-          {i % 2 === 0 && <path d="M-20 54a22 22 0 0 1 22-20" stroke="#FFC79B" strokeWidth="5" strokeLinecap="round" fill="none" opacity="0.8" />}
-        </g>
-      ))}
-      <circle cx="470" cy="400" r="210" fill="url(#od-flame)" />
-
-      {/* Odile */}
-      <path d="M128 560c-8-150 30-226 128-238 96 10 140 80 136 238Z" fill="#FBF7EC" />
-      <path d="M196 560l10-206c24 16 74 16 100 0l14 206Z" fill="#1C4B38" />
-      <path d="M208 352l-14-28M304 352l14-28" stroke="#1C4B38" strokeWidth="11" />
-      <path d="M226 270h60v66c-16 14-44 14-60 0Z" fill="#A86B45" />
-      <path d="M190 190c0-52 28-78 68-78 38 0 64 26 64 66 0 12 14 26 12 32-2 5-10 6-12 8 0 40-16 66-54 66-46 0-78-38-78-94Z" fill="#C2855B" />
-      <path d="M180 214c-26-78 14-130 78-130 46 0 76 26 74 62-34-10-66-6-86 12-12 12-14 34-26 50-10 14-26 16-40 6Z" fill="#2A1712" />
-      <circle cx="184" cy="108" r="36" fill="#2A1712" />
-      <path d="M176 130c30-40 110-56 156 6-6 10-10 12-14 14-40-32-94-24-124 12Z" fill="#A92B2E" />
-      <circle cx="298" cy="186" r="4.500" fill="#22140F" />
-      <path d="M284 170c8-6 18-6 26-1" stroke="#22140F" strokeWidth="4" strokeLinecap="round" fill="none" />
-      <path d="M280 236c12 8 26 6 36-4" stroke="#7A3B2A" strokeWidth="4.500" strokeLinecap="round" fill="none" />
-      <circle cx="222" cy="216" r="6" fill="#F0D9A0" />
-      <path d="M150 432c20 50 100 50 190 6" stroke="#EFE7D4" strokeWidth="52" strokeLinecap="round" fill="none" />
-      <path d="M336 440l44-10" stroke="#C2855B" strokeWidth="34" strokeLinecap="round" />
-
-      {/* the pan and the stove */}
-      <path d="M366 424l70 8" stroke="#2A2522" strokeWidth="15" strokeLinecap="round" />
-      <path d="M424 420h196c-4 40-24 56-98 56s-94-16-98-56Z" fill="#36302C" />
-      <ellipse cx="522" cy="420" rx="98" ry="17" fill="#5A4A3A" />
-      <ellipse cx="522" cy="420" rx="86" ry="12" fill="#E2B05C" />
-      {[462, 490, 516, 544, 574].map((x, i) => (
-        <g key={x} transform={`translate(${x} ${i % 2 === 0 ? 414 : 420})`}>
-          <path d="M-5 0h10v10h-10Z" fill="#F3DDB0" />
-          <path d="M-13 2c0-22 6-30 13-30s13 8 13 30c-8 5-18 5-26 0Z" fill="#6E4527" />
-          <path d="M-6-8l5 6M4-14l-6 7M8-3l-6 4" stroke="#3F2513" strokeWidth="2.500" />
-        </g>
-      ))}
-      <path d="M494 372c-18-30 16-40 0-74M546 376c-16-28 18-42 2-78" stroke="#FFFFFF" strokeWidth="8" strokeLinecap="round" opacity="0.5" fill="none" />
-      <path d="M396 476h284v84H396Z" fill="#241D1A" />
-      <path d="M396 476h284v12H396Z" fill="#4A3D36" />
-      <path d="M470 476c0-10 6-14 8-22 6 8 10 12 10 22ZM514 476c0-12 6-16 8-26 6 10 10 14 10 26ZM558 476c0-10 6-14 8-22 6 8 10 12 10 22Z" fill="#6EC3F0" />
-      <circle cx="440" cy="524" r="12" fill="#D6A84C" />
-      <circle cx="486" cy="524" r="12" fill="#D6A84C" />
-      <circle cx="532" cy="524" r="12" fill="#D6A84C" />
-    </svg>
-  );
-}
-
 // ============= THE MAP =============
 
 function StreetMap({way, onWay}: {way: Way; onWay: (way: Way) => void}) {
@@ -932,11 +866,11 @@ export default function SmbRestaurantBistro() {
         </section>
 
         <section id="od-chef" {...stylex.props(s.wrap, s.section, s.chef)}>
-          <ChefPicture />
+          <img src={CHEF_PHOTO} alt="Teo Marchetti bent over a plate under the copper lamps, setting herbs on sliced meat with tweezers" width={1024} height={768} {...stylex.props(s.chefPhoto)} />
           <div>
-            <h2 {...stylex.props(s.h2)}>Odile still does the pans</h2>
+            <h2 {...stylex.props(s.h2)}>Odile counts, Teo cooks</h2>
             <p {...stylex.props(s.prose)}>Odile Marchetti grew up over her mother’s charcuterie in Lyon and swore she would never cook. She was an accountant for six years, and she says that is why we are still open.</p>
-            <p {...stylex.props(s.prose)}>There are four people in the kitchen and nobody shouts. If you want to see it, ask for table 11. It is close enough to get flour on you.</p>
+            <p {...stylex.props(s.prose)}>Her brother Teo has the stove. He puts the herbs on with tweezers and would rather you did not mention it. There are four people in the kitchen and nobody shouts. If you want to see it, ask for table 11. It is close enough to get flour on you.</p>
           </div>
         </section>
 

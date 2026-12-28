@@ -10,13 +10,14 @@
  * it are the measurements and the reviews. On phones the price and the Add
  * button move into the Layout footer.
  *
- * The watch is one parametric SVG. Dial, case, strap and size are inputs, so
+ * The watch is one studio photograph with its dial, case and strap traced, so
  * the stage, the thumbnails, the dial buttons, the bag and the review photos
- * are all the same drawing. Being vectors, the magnifier shows real detail.
+ * all dye the same picture. Only the wrist view is drawn: it is a fit diagram,
+ * to scale, and works out how much of your wrist each size covers.
  *
  * Interaction contract:
  *   dial, strap, size    repaint every view and change price and stock
- *   thumbnails, arrows   front, side, back, night, wrist
+ *   thumbnails, arrows   front, crown, strap, night, wrist
  *   Magnify              a loupe that follows the pointer, a finger, or arrows
  *   wrist view           a slider for your wrist says how much each size covers
  *   sold out size        Add becomes "Email me when it is back"
@@ -27,7 +28,8 @@
  *   <1024px   one column, thumbnails under the stage
  *   <720px    footer bar holds price and Add; breadcrumb is dropped
  *
- * Fixture policy: fixed stock, prices and reviews. No clock, no network.
+ * Fixture policy: fixed stock, prices and reviews. No clock. Photographs ship
+ * with the site under public/images.
  */
 
 import {useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
@@ -50,10 +52,10 @@ import {BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, Shopp
 
 // ============= PRODUCT =============
 
-type WayId = 'loden' | 'chalk' | 'slate' | 'ember';
+type WayId = 'loden' | 'tide' | 'slate' | 'ember';
 type StrapId = 'sand' | 'navy' | 'black' | 'olive' | 'tan' | 'brown';
 type SizeId = 36 | 39 | 42;
-type ViewId = 'front' | 'side' | 'back' | 'night' | 'wrist';
+type ViewId = 'front' | 'crown' | 'strap' | 'night' | 'wrist';
 
 interface Metal {
   hi: string;
@@ -62,7 +64,7 @@ interface Metal {
   edge: string;
 }
 
-const STEEL: Metal = {hi: '#F7F9FA', mid: '#B4BCC2', lo: '#7B858D', edge: '#5C656C'};
+const TITANIUM: Metal = {hi: '#E4E1DC', mid: '#A8A39C', lo: '#716C66', edge: '#4E4A46'};
 const BLACK: Metal = {hi: '#6B7178', mid: '#3A3F45', lo: '#212529', edge: '#15181B'};
 const BRONZE: Metal = {hi: '#F0D3A8', mid: '#BC8F58', lo: '#7F5B33', edge: '#5B4023'};
 
@@ -76,18 +78,19 @@ interface Way {
   hand: string;
   strap: StrapId;
   stock: Record<SizeId, number>;
+  /** What to dye on the photograph. Loden is the watch as it was shot. */
+  dyes: Tint[];
 }
 
 const WAYS: Record<WayId, Way> = {
-  loden: {name: 'Loden', metal: STEEL, metalName: 'steel case', dial: '#34493E', rim: '#1F2D26', ink: '#F4EEDF', hand: '#E9A53A', strap: 'sand', stock: {36: 12, 39: 9, 42: 3}},
-  chalk: {name: 'Chalk', metal: STEEL, metalName: 'steel case', dial: '#F1ECE1', rim: '#D5CDBD', ink: '#23282D', hand: '#C8452D', strap: 'navy', stock: {36: 0, 39: 21, 42: 16}},
-  slate: {name: 'Slate', metal: BLACK, metalName: 'black case', dial: '#2A2F35', rim: '#16191C', ink: '#EEF0F1', hand: '#F0663A', strap: 'black', stock: {36: 7, 39: 4, 42: 0}},
-  ember: {name: 'Ember', metal: BRONZE, metalName: 'bronze case', dial: '#A5482D', rim: '#6E2A17', ink: '#FCF1DF', hand: '#F7D48C', strap: 'tan', stock: {36: 2, 39: 14, 42: 8}},
+  loden: {name: 'Loden', metal: TITANIUM, metalName: 'titanium case', dial: '#3F3E30', rim: '#26261D', ink: '#E9F5D8', hand: '#E9F5D8', strap: 'tan', stock: {36: 12, 39: 9, 42: 3}, dyes: []},
+  tide: {name: 'Tide', metal: TITANIUM, metalName: 'titanium case', dial: '#23425F', rim: '#142A3E', ink: '#E6F1F6', hand: '#E6F1F6', strap: 'navy', stock: {36: 0, 39: 21, 42: 16}, dyes: [{part: 'dial', hex: '#2C557C'}]},
+  slate: {name: 'Slate', metal: BLACK, metalName: 'black case', dial: '#2A2F35', rim: '#16191C', ink: '#EEF0F1', hand: '#EEF0F1', strap: 'black', stock: {36: 7, 39: 4, 42: 0}, dyes: [{part: 'dial', hex: '#3E444B'}, {part: 'case', hex: '#33373C'}]},
+  ember: {name: 'Ember', metal: BRONZE, metalName: 'bronze case', dial: '#8A3A24', rim: '#5A2114', ink: '#FCF1DF', hand: '#FCF1DF', strap: 'tan', stock: {36: 2, 39: 14, 42: 8}, dyes: [{part: 'dial', hex: '#A5482D'}, {part: 'case', hex: '#B98548'}]},
 };
 
 interface Strap {
   name: string;
-  kind: 'canvas' | 'leather';
   base: string;
   dark: string;
   thread: string;
@@ -95,12 +98,12 @@ interface Strap {
 }
 
 const STRAPS: Record<StrapId, Strap> = {
-  sand: {name: 'Sand canvas', kind: 'canvas', base: '#C4A97F', dark: '#93794F', thread: '#E6D6B8', extra: 0},
-  navy: {name: 'Navy canvas', kind: 'canvas', base: '#35495F', dark: '#1F2E3F', thread: '#6C839C', extra: 0},
-  black: {name: 'Black canvas', kind: 'canvas', base: '#373B40', dark: '#1D2023', thread: '#6A7078', extra: 0},
-  olive: {name: 'Olive canvas', kind: 'canvas', base: '#69734F', dark: '#434B30', thread: '#A3AC87', extra: 0},
-  tan: {name: 'Tan leather', kind: 'leather', base: '#B0713F', dark: '#7A4A24', thread: '#EBCFA4', extra: 30},
-  brown: {name: 'Brown leather', kind: 'leather', base: '#66432F', dark: '#3E271A', thread: '#C49C78', extra: 30},
+  tan: {name: 'Saddle leather', base: '#7C4A2D', dark: '#4C2A17', thread: '#D9B98C', extra: 0},
+  sand: {name: 'Sand leather', base: '#B8956A', dark: '#7D6242', thread: '#EBDCC0', extra: 0},
+  navy: {name: 'Navy leather', base: '#2F4664', dark: '#1B2B40', thread: '#8FA3BC', extra: 0},
+  olive: {name: 'Olive leather', base: '#5C6238', dark: '#393D21', thread: '#B4B88C', extra: 0},
+  black: {name: 'Black bridle leather', base: '#33353A', dark: '#1A1B1E', thread: '#7C8087', extra: 30},
+  brown: {name: 'Oxblood bridle leather', base: '#6E2B2E', dark: '#421719', thread: '#C98F8A', extra: 30},
 };
 
 const WAY_IDS = Object.keys(WAYS) as WayId[];
@@ -114,15 +117,135 @@ const BASE_PRICE = 395;
 
 const VIEWS: {id: ViewId; name: string}[] = [
   {id: 'front', name: 'Front'},
-  {id: 'side', name: 'Side'},
-  {id: 'back', name: 'Back'},
+  {id: 'crown', name: 'Crown'},
+  {id: 'strap', name: 'Strap'},
   {id: 'night', name: 'At night'},
   {id: 'wrist', name: 'On your wrist'},
 ];
 
+// ============= PHOTOGRAPHS =============
+
+/** Outlines of the parts a finish may recolor, traced on the source photograph, with their mean lightness (0 to 255). */
+const OUTLINES = {
+  dial: {luma: 86, d: 'M501 185 458 179 421 182 391 190 357 206 331 224 305 250 290 270 272 303 263 329 257 363 258 403 268 443 282 471 300 495 324 517 355 535 389 546 430 550 460 547 477 543 504 533 536 515 553 502 574 481 594 454 610 423 622 380 624 339 620 310 608 275 589 244 568 221 557 212 532 197z'},
+  case: {luma: 89, d: 'M398 99 354 136 315 179 274 219 241 266 224 304 214 344 211 391 214 421 218 435 227 535 239 597 243 601 262 604 269 578 289 552 321 571 345 582 372 590 402 595 424 596 458 593 486 587 511 578 511 582 495 591 490 678 493 681 539 690 601 589 659 482 650 442 658 422 661 424 664 455 669 461 699 465 722 439 719 390 682 382 669 391 666 390 669 343 671 341 686 364 689 365 672 253 678 166 659 145 631 150 611 185 604 191 586 175 559 158 535 147 509 139 479 134 455 133 436 134 398 141 397 137 420 96zM603 518 587 542 562 555 559 554 600 517zM501 184 532 196 568 220 590 244 609 275 619 302 625 339 623 380 611 423 595 454 575 481 553 503 536 516 504 534 460 548 430 551 399 549 365 540 336 526 313 509 290 484 278 466 267 443 261 424 256 395 257 354 266 316 281 283 299 256 323 230 357 205 391 189 421 181 458 178z'},
+  strap: {luma: 36, d: 'M275 574 265 597 265 601 300 630 399 664 480 683 486 682 488 637 487 622 379 600 301 572 277 572zM451 79 424 101 414 121 414 125 504 139 562 161 610 195 612 195 616 191 644 151 648 147 652 147 661 152 676 184 684 293 686 376 690 379 696 379 704 382 724 396 724 444 712 457 699 468 663 466 660 469 645 500 613 558 613 561 639 589 644 591 698 600 746 598 769 609 774 609 799 596 846 539 894 462 927 374 929 365 934 312 911 276 877 246 875 242 868 200 865 191 839 163 762 150 758 146 746 114 740 108 713 89 621 66 543 53 490 58z'},
+} as const;
+
+type PartId = keyof typeof OUTLINES;
+
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  size: [number, number];
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+const lightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255);
+};
+const gray = (value: number) => `rgb(${Math.round(value)}, ${Math.round(value)}, ${Math.round(value)})`;
+
+/** Dyes one traced part. The first pass scales it lighter or darker, so shadows stay black; the second sets the hue and keeps every fold and highlight. */
+interface Tint {
+  part: PartId;
+  hex: string;
+}
+
+function Dye({part, hex}: Tint) {
+  const {d, luma} = OUTLINES[part];
+  const target = lightness(hex);
+  const isDarker = target < luma;
+  const shift = isDarker ? gray(255 * Math.max(0.42, target / luma)) : gray(255 * Math.min(0.58, 1 - luma / target));
+  return (
+    <g fillRule="evenodd">
+      <path d={d} fill={shift} style={{mixBlendMode: isDarker ? 'multiply' : 'color-dodge'}} />
+      <path d={d} fill={hex} fillOpacity={0.88} style={{mixBlendMode: 'color'}} />
+    </g>
+  );
+}
+
+/**
+ * Fills its nearest positioned ancestor with one shot and keeps the point of
+ * interest centered at any shape. `dyes` recolor traced parts, and children are
+ * drawn over the photograph in its own pixels.
+ */
+function Photo({shot, dyes = [], alt = '', isMasked = false, children}: {shot: Shot; dyes?: Tint[]; alt?: string; isMasked?: boolean; children?: ReactNode}) {
+  const [w, h] = shot.size;
+  const wide = `(max(100cqw, 100cqh * ${w / h}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw * ${h / w}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <span {...stylex.props(ph.plate)} style={plate}>
+        <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.image, isMasked && ph.dialOnly)} />
+        {(dyes.length > 0 || children) && (
+          <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true" {...stylex.props(ph.over)}>
+            {dyes.map(tint => (
+              <Dye key={tint.part} {...tint} />
+            ))}
+            {children}
+          </svg>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  /** Set --zoom on a hovered ancestor to lean in. */
+  plate: {position: 'absolute', display: 'block', isolation: 'isolate', transform: 'scale(var(--zoom, 1))', transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  image: {display: 'block', width: '100%', height: '100%', maxWidth: 'none', objectFit: 'cover'},
+  dialOnly: {clipPath: 'polygon(39.3% 26.7%, 47.5% 26.2%, 54.6% 31.2%, 58.7% 40.5%, 58.5% 51.9%, 54.1% 62.0%, 46.7% 68.3%, 38.2% 68.7%, 31.1% 63.3%, 27.2% 54.0%, 27.6% 42.6%, 32.0% 32.7%)'},
+  over: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+});
+
 // ============= THE WATCH =============
 
-/** Drawn around 0,0 with a case radius of 100, so 1 unit is 0.195 mm at 39 mm. */
+const WATCH = {file: 'catalog/ecom-fieldwatch', size: [1024, 768] as [number, number]};
+
+const SHOTS: Record<Exclude<ViewId, 'wrist'>, Shot> = {
+  front: {...WATCH, x: 0.545, y: 0.46, zoom: 1.12},
+  crown: {...WATCH, x: 0.645, y: 0.49, zoom: 2.1},
+  strap: {...WATCH, x: 0.79, y: 0.42, zoom: 1.9},
+  night: {...WATCH, x: 0.44, y: 0.47, zoom: 1.5},
+};
+
+const dyesOf = (wayId: WayId, strapId: StrapId): Tint[] => (strapId === 'tan' ? WAYS[wayId].dyes : [...WAYS[wayId].dyes, {part: 'strap', hex: STRAPS[strapId].base}]);
+
+/** The photograph with the lights off: everything drops to near black but the lume, which was already the brightest thing on the dial. */
+function NightPhoto({shot, alt = ''}: {shot: Shot; alt?: string}) {
+  return (
+    <span {...stylex.props(night.room)}>
+      <Photo shot={shot} alt={alt} />
+      <span {...stylex.props(night.dark)} />
+      <span {...stylex.props(night.glow, night.halo)}>
+        <Photo shot={shot} isMasked />
+      </span>
+      <span {...stylex.props(night.glow)}>
+        <Photo shot={shot} isMasked />
+      </span>
+    </span>
+  );
+}
+
+const night = stylex.create({
+  room: {position: 'absolute', inset: 0, display: 'block', isolation: 'isolate', overflow: 'hidden', borderRadius: 'inherit', backgroundColor: '#050807'},
+  dark: {position: 'absolute', inset: 0, backgroundColor: 'rgba(4, 9, 8, 0.8)'},
+  glow: {position: 'absolute', inset: 0, mixBlendMode: 'screen', filter: 'brightness(0.68) contrast(4.6) saturate(1.1) hue-rotate(28deg)'},
+  halo: {filter: 'brightness(0.68) contrast(4.6) saturate(1.8) hue-rotate(28deg) blur(7px)', opacity: 0.8},
+});
+
+/** The fit diagram is drawn around 0,0 with a case radius of 100, so 1 unit is 0.195 mm at 39 mm. */
 
 function polar(radius: number, degrees: number) {
   const a = ((degrees - 90) * Math.PI) / 180;
@@ -136,15 +259,7 @@ function StrapHalf({strap, isTail = false}: {strap: Strap; isTail?: boolean}) {
     <g transform={isTail ? 'scale(1 -1)' : undefined}>
       <path d="M-49 -88 L-46 -280 H46 L49 -88z" fill={strap.base} />
       <path d="M49 -88 L46 -280 H38 L41 -88z M-49 -88 L-46 -280 H-42 L-45 -88z" fill={strap.dark} opacity="0.5" />
-      {strap.kind === 'canvas' ? (
-        <g stroke={strap.dark} strokeWidth="0.8" opacity="0.5">
-          {range(34).map(i => (
-            <path key={i} d={`M-47 ${-92 - i * 5.6} H47`} />
-          ))}
-        </g>
-      ) : (
-        <path d="M-30 -120 q8 -30 2 -60 M22 -130 q-6 -40 4 -90 M-4 -140 q6 -30 0 -80" fill="none" stroke={strap.dark} strokeWidth="1" opacity="0.35" />
-      )}
+      <path d="M-30 -120 q8 -30 2 -60 M22 -130 q-6 -40 4 -90 M-4 -140 q6 -30 0 -80" fill="none" stroke={strap.dark} strokeWidth="1" opacity="0.35" />
       <path d="M-40 -92 L-37.5 -280 M40 -92 L37.5 -280" stroke={strap.thread} strokeWidth="2.2" strokeDasharray="7 4" strokeLinecap="round" />
       <path d="M-49 -88 L-48.4 -126 H48.4 L49 -88z" fill="#000000" opacity="0.2" />
       {isTail && range(5).map(i => <ellipse key={i} cx="0" cy={-150 - i * 24} rx="3.4" ry="4.4" fill={strap.dark} />)}
@@ -188,15 +303,12 @@ function Crown({metal}: {metal: Metal}) {
 const HOUR_AT = 304.5;
 const MINUTE_AT = 54;
 
-function WatchFront({way, strap, isNight = false, isTicking = false}: {way: Way; strap: Strap; isNight?: boolean; isTicking?: boolean}) {
+function WatchFront({way, strap, isTicking = false}: {way: Way; strap: Strap; isTicking?: boolean}) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const {metal} = way;
-  const glow = '#9AF7C6';
-  const ink = isNight ? glow : way.ink;
-  const quiet = isNight ? 0 : 0.75;
+  const {metal, ink} = way;
   return (
     <g>
-      <g opacity={isNight ? 0.16 : 1}>
+      <g>
         <StrapHalf strap={strap} />
         <StrapHalf strap={strap} isTail />
         <CaseBody metal={metal} id={id} />
@@ -206,16 +318,16 @@ function WatchFront({way, strap, isNight = false, isTicking = false}: {way: Way;
         <circle r="93" fill={`url(#${id}-r)`} />
         <circle r="87" fill={metal.edge} />
       </g>
-      <circle r="85" fill={isNight ? '#0C1512' : way.rim} />
-      <circle r="79" fill={isNight ? '#0A1210' : way.dial} />
-      <g stroke={way.ink} opacity={quiet}>
+      <circle r="85" fill={way.rim} />
+      <circle r="79" fill={way.dial} />
+      <g stroke={way.ink} opacity="0.75">
         {range(60).map(i => {
           const [x1, y1] = polar(83.5, i * 6);
           const [x2, y2] = polar(i % 5 === 0 ? 77 : 79.5, i * 6);
           return <path key={i} d={`M${x1} ${y1} L${x2} ${y2}`} strokeWidth={i % 5 === 0 ? 1.8 : 0.8} />;
         })}
       </g>
-      <g fill={ink} style={isNight ? {filter: `drop-shadow(0 0 3px ${glow})`} : undefined}>
+      <g fill={ink}>
         <path d="M-5.5 -74 h11 l-5.5 10.5z" />
         {range(11).map(i => {
           const [x, y] = polar(72, (i + 1) * 30);
@@ -230,7 +342,7 @@ function WatchFront({way, strap, isNight = false, isTicking = false}: {way: Way;
           );
         })}
       </g>
-      <g fill={way.ink} opacity={quiet} fontFamily="var(--font-family-body)" textAnchor="middle">
+      <g fill={way.ink} opacity="0.75" fontFamily="var(--font-family-body)" textAnchor="middle">
         <circle r="44.5" fill="none" stroke={way.ink} strokeWidth="0.5" opacity="0.5" />
         {range(12).map(i => {
           const [x, y] = polar(38.5, (i + 1) * 30);
@@ -250,15 +362,15 @@ function WatchFront({way, strap, isNight = false, isTicking = false}: {way: Way;
           100 M
         </text>
       </g>
-      <g style={isNight ? {filter: `drop-shadow(0 0 3px ${glow})`} : undefined}>
+      <g>
         <g transform={`rotate(${HOUR_AT})`}>
-          <path d="M-1.6 9 L-1.6 -14 L-4.4 -22 L-3 -42 L0 -49 L3 -42 L4.4 -22 L1.6 -14 L1.6 9z" fill={ink} stroke={isNight ? 'none' : way.rim} strokeWidth="0.9" />
+          <path d="M-1.6 9 L-1.6 -14 L-4.4 -22 L-3 -42 L0 -49 L3 -42 L4.4 -22 L1.6 -14 L1.6 9z" fill={ink} stroke={way.rim} strokeWidth="0.9" />
         </g>
         <g transform={`rotate(${MINUTE_AT})`}>
-          <path d="M-1.6 11 L-1.6 -16 L-3.4 -26 L-2.4 -66 L0 -74 L2.4 -66 L3.4 -26 L1.6 -16 L1.6 11z" fill={ink} stroke={isNight ? 'none' : way.rim} strokeWidth="0.9" />
+          <path d="M-1.6 11 L-1.6 -16 L-3.4 -26 L-2.4 -66 L0 -74 L2.4 -66 L3.4 -26 L1.6 -16 L1.6 11z" fill={ink} stroke={way.rim} strokeWidth="0.9" />
         </g>
       </g>
-      <g opacity={isNight ? 0.2 : 1}>
+      <g>
         <g {...stylex.props(s.second, isTicking && s.ticking)}>
           <path d="M-0.8 22 L-0.5 -76 H0.5 L0.8 22z" fill={way.hand} />
           <circle cy="17" r="3.6" fill={way.hand} />
@@ -267,106 +379,6 @@ function WatchFront({way, strap, isNight = false, isTicking = false}: {way: Way;
         <circle r="1.8" fill={way.rim} />
         <path d="M-72 -46 A86 86 0 0 1 -20 -83 L46 70 A84 84 0 0 1 10 83z" fill="#FFFFFF" opacity="0.055" />
       </g>
-    </g>
-  );
-}
-
-function WatchSide({way, strap}: {way: Way; strap: Strap}) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const {metal} = way;
-  return (
-    <g transform="translate(0 -34)">
-      <g fill="none" strokeLinecap="round">
-        <path d="M112 34 C160 44 182 92 176 190 V420" stroke={strap.dark} strokeWidth="15" />
-        <path d="M112 31 C162 41 187 92 181 190 V420" stroke={strap.base} strokeWidth="9" />
-        <path d="M-112 34 C-160 44 -182 92 -176 190 V420" stroke={strap.dark} strokeWidth="15" />
-        <path d="M-112 31 C-162 41 -187 92 -181 190 V420" stroke={strap.base} strokeWidth="9" />
-      </g>
-      <defs>
-        <linearGradient id={`${id}-s`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={metal.hi} />
-          <stop offset="0.4" stopColor={metal.mid} />
-          <stop offset="1" stopColor={metal.lo} />
-        </linearGradient>
-      </defs>
-      <path d="M-80 -21 Q0 -39 80 -21z" fill="#B4CDD6" />
-      <path d="M-66 -23 Q-20 -33 10 -31" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M-94 -11 L-90 -22 H90 L94 -11z" fill={metal.hi} stroke={metal.edge} strokeWidth="0.7" />
-      <path d="M-99 -11 H99 C104 0 116 18 124 36 Q124 42 117 41 C108 36 102 28 92 25 H-92 C-102 28 -108 36 -117 41 Q-124 42 -124 36 C-116 18 -104 0 -99 -11z" fill={`url(#${id}-s)`} stroke={metal.edge} strokeWidth="0.7" />
-      <path d="M-97 -4 H97" stroke={metal.hi} strokeWidth="1.4" opacity="0.7" />
-      <path d="M-78 25 H78 L72 36 H-72z" fill={metal.lo} />
-      <circle cy="7" r="15" fill={metal.lo} />
-      <circle cy="7" r="13.4" fill={metal.mid} />
-      <g stroke={metal.edge} strokeWidth="1.5">
-        {range(24).map(i => {
-          const [x1, y1] = polar(14.6, i * 15);
-          const [x2, y2] = polar(11.4, i * 15);
-          return <path key={i} d={`M${x1} ${y1 + 7} L${x2} ${y2 + 7}`} />;
-        })}
-      </g>
-      <text y="10.6" textAnchor="middle" fontSize="10" fontWeight="700" fill={metal.edge} fontFamily="var(--font-family-body)">
-        T
-      </text>
-      <g stroke="var(--rule)" strokeWidth="1.1" fill="var(--rule)">
-        <path d="M-140 -31 V-6 M-140 11 V36 M-145 -31 h10 M-145 36 h10" fill="none" />
-        <text x="-140" y="6" textAnchor="middle" fontSize="11" fontWeight="600" stroke="none" fontFamily="var(--font-family-body)">
-          11.4 mm
-        </text>
-      </g>
-    </g>
-  );
-}
-
-function WatchBack({way, strap, size}: {way: Way; strap: Strap; size: SizeId}) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const {metal} = way;
-  return (
-    <g>
-      <StrapHalf strap={{...strap, base: strap.dark, dark: strap.dark}} />
-      <StrapHalf strap={{...strap, base: strap.dark, dark: strap.dark}} isTail />
-      <CaseBody metal={metal} id={id} />
-      <g transform="scale(-1 1)">
-        <Crown metal={metal} />
-      </g>
-      <circle r="100" fill={`url(#${id}-m)`} stroke={metal.edge} strokeWidth="0.8" />
-      <circle r="90" fill={`url(#${id}-r)`} stroke={metal.edge} strokeWidth="0.6" />
-      <defs>
-        <path id={`${id}-t`} d="M0 73 A73 73 0 1 1 0.1 73" />
-      </defs>
-      <text fontSize="8.2" fontWeight="600" letterSpacing="1.75" fill={metal.edge} fontFamily="var(--font-family-body)">
-        <textPath href={`#${id}-t`} startOffset="1%">
-          {`TARN FIELDWATCH   ${size} MM   100 M / 10 BAR   SAPPHIRE   No. 0418`}
-        </textPath>
-      </text>
-      {range(6).map(i => {
-        const [x, y] = polar(83, i * 60 + 30);
-        return <rect key={i} x={x - 3} y={y - 3} width="6" height="6" rx="1.4" fill={metal.edge} transform={`rotate(${i * 60 + 30} ${x} ${y})`} />;
-      })}
-      <circle r="60" fill={metal.edge} />
-      <circle r="57" fill="#C9CDCF" />
-      <g stroke="#AEB4B7" strokeWidth="3">
-        {range(9).map(i => (
-          <path key={i} d={`M${-60 + i * 14} 50 L${-30 + i * 14} -56`} clipPath={`url(#${id}-c)`} />
-        ))}
-      </g>
-      <clipPath id={`${id}-c`}>
-        <circle r="57" />
-      </clipPath>
-      {([[-20, 22, 15], [18, 26, 11], [-34, -8, 9], [30, 2, 9]] as const).map(([x, y, r]) => (
-        <g key={`${x}`} transform={`translate(${x} ${y})`}>
-          <circle r={r} fill="none" stroke="#B4863C" strokeWidth="3.4" strokeDasharray="2 1.3" />
-          <circle r={r - 1.6} fill="#D9AE61" />
-          <circle r={r * 0.34} fill="#C9365A" stroke="#8E6A2C" strokeWidth="1.2" />
-        </g>
-      ))}
-      <path d="M-55 -6 A55 55 0 0 1 55 -6 L44 -6 A44 44 0 0 0 26 -22 L8 -8 H-8 L-26 -22 A44 44 0 0 0 -44 -6z" fill="#7D868B" />
-      <path d="M-55 -6 A55 55 0 0 1 55 -6 L49 -6 A49 49 0 0 0 -49 -6z" fill="#A9B0B4" />
-      <text y="-30" textAnchor="middle" fontSize="6.4" fontWeight="600" letterSpacing="1" fill="#EEF1F2" fontFamily="var(--font-family-body)">
-        TARN 26 JEWELS
-      </text>
-      <circle r="9" fill="#5F686D" />
-      <circle r="4" fill="#C9365A" />
-      <path d="M-50 -28 A57 57 0 0 1 -14 -55 L-2 -50 A50 50 0 0 0 -44 -22z" fill="#FFFFFF" opacity="0.18" />
     </g>
   );
 }
@@ -385,7 +397,7 @@ function verdict(girth: number, size: SizeId) {
 
 const UNITS_PER_MM = 200 / 39;
 
-function WatchOnWrist({way, strap, size, girth}: {way: Way; strap: Strap; size: SizeId; girth: number}) {
+function WatchOnWrist({way, strap, size, girth, isTicking}: {way: Way; strap: Strap; size: SizeId; girth: number; isTicking: boolean}) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const half = (wristWidth(girth) * UNITS_PER_MM) / 2;
   return (
@@ -409,7 +421,7 @@ function WatchOnWrist({way, strap, size, girth}: {way: Way; strap: Strap; size: 
           <circle r="130" />
         </clipPath>
         <g clipPath={`url(#${id}-b)`}>
-          <WatchFront way={way} strap={strap} />
+          <WatchFront way={way} strap={strap} isTicking={isTicking} />
         </g>
       </g>
     </g>
@@ -417,25 +429,18 @@ function WatchOnWrist({way, strap, size, girth}: {way: Way; strap: Strap; size: 
 }
 
 function View({view, wayId, strapId, size, girth = 170, isTicking = false}: {view: ViewId; wayId: WayId; strapId: StrapId; size: SizeId; girth?: number; isTicking?: boolean}) {
-  const way = WAYS[wayId];
-  const strap = STRAPS[strapId];
-  const scale = 1.08 * (view === 'side' ? 1 : size / 39);
-  return (
-    <svg viewBox="-190 -190 380 380" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style={{display: 'block'}}>
-      <rect x="-600" y="-600" width="1200" height="1200" fill={view === 'night' ? '#0B1311' : 'var(--stage)'} />
-      {view === 'wrist' ? (
-        <WatchOnWrist way={way} strap={strap} size={size} girth={girth} />
-      ) : (
-        <g transform={`scale(${scale})`}>
-          {view === 'front' && <ellipse cx="5" cy="13" rx="103" ry="103" fill="var(--cast)" />}
-          {view === 'front' && <WatchFront way={way} strap={strap} isTicking={isTicking} />}
-          {view === 'night' && <WatchFront way={way} strap={strap} isNight />}
-          {view === 'side' && <WatchSide way={way} strap={strap} />}
-          {view === 'back' && <WatchBack way={way} strap={strap} size={size} />}
-        </g>
-      )}
-    </svg>
-  );
+  if (view === 'wrist') {
+    return (
+      <svg viewBox="-190 -190 380 380" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style={{display: 'block'}}>
+        <WatchOnWrist way={WAYS[wayId]} strap={STRAPS[strapId]} size={size} girth={girth} isTicking={isTicking} />
+      </svg>
+    );
+  }
+  const shot = SHOTS[view];
+  if (view === 'night') return <NightPhoto shot={shot} alt="The dial glowing in the dark" />;
+  // Larger cases fill more of the frame.
+  const sized = view === 'front' ? {...shot, zoom: shot.zoom * (size / 39)} : shot;
+  return <Photo shot={sized} dyes={dyesOf(wayId, strapId)} alt={`${WAYS[wayId].name} dial, ${WAYS[wayId].metalName}, ${STRAPS[strapId].name.toLowerCase()}`} />;
 }
 
 // ============= REVIEWS =============
@@ -463,81 +468,29 @@ const REVIEW_MEAN = 4.6;
 const FIT_MEAN = 46;
 
 const REVIEWS: Review[] = [
-  {id: 'r1', who: 'Ingrid Solheim', stars: 5, title: 'Reads at a glance, even at 5 am', text: 'I work boats, so I check the time in the dark and in spray. The numerals are big and the lume is still going when I come off shift. The canvas dries over lunch.', size: 39, wayId: 'loden', strapId: 'olive', worn: '8 months', helpful: 64, scene: 'boat'},
+  {id: 'r1', who: 'Ingrid Solheim', stars: 5, title: 'Reads at a glance, even at 5 am', text: 'I work boats, so I check the time in the dark and in spray. The numerals are big and the lume is still going when I come off shift. The strap dries over lunch.', size: 39, wayId: 'loden', strapId: 'olive', worn: '8 months', helpful: 64, scene: 'boat'},
   {id: 'r2', who: 'Marcus Oyelaran', stars: 5, title: 'The 36 is the right size for me', text: 'My wrist is 160 mm and most field watches look like a wall clock on it. This one sits flat and goes under a shirt cuff.', size: 36, wayId: 'ember', strapId: 'tan', worn: '3 months', helpful: 41, scene: 'desk'},
   {id: 'r3', who: 'Hana Kobayashi', stars: 4, title: 'Great watch, stiff leather', text: 'The leather strap took about three weeks to bend properly. After that, no complaints. It gains four seconds a day on me.', size: 39, wayId: 'slate', strapId: 'brown', worn: '5 months', helpful: 29, scene: 'trail'},
   {id: 'r4', who: 'Peter Lindqvist', stars: 5, title: 'Serviced it myself', text: 'The back comes off with a normal key and Tarn posts the parts list. That is why I bought it.', size: 42, wayId: 'slate', strapId: 'black', worn: '1 year', helpful: 52, scene: 'night'},
-  {id: 'r5', who: 'Amara Nwosu', stars: 3, title: 'Lovely, but the crown is small', text: 'I set the time with gloves on at work and the crown is hard to grab. Everything else is as described.', size: 39, wayId: 'chalk', strapId: 'navy', worn: '2 months', helpful: 17},
-  {id: 'r6', who: 'Tomás Rey', stars: 4, title: 'Bronze changes quickly', text: 'Mine went from gold to brown in a month by the sea. I like it. If you want it shiny, buy steel.', size: 42, wayId: 'ember', strapId: 'sand', worn: '6 months', helpful: 22},
+  {id: 'r5', who: 'Amara Nwosu', stars: 3, title: 'Lovely, but the crown is small', text: 'I set the time with gloves on at work and the crown is hard to grab. Everything else is as described.', size: 39, wayId: 'tide', strapId: 'navy', worn: '2 months', helpful: 17},
+  {id: 'r6', who: 'Tomás Rey', stars: 4, title: 'Bronze changes quickly', text: 'Mine went from gold to brown in a month by the sea. I like it. If you want it shiny, buy the titanium.', size: 42, wayId: 'ember', strapId: 'sand', worn: '6 months', helpful: 22},
   {id: 'r7', who: 'Ella Whitcombe', stars: 2, title: 'Too large for me at 42', text: 'I should have used the wrist slider first. Sent it back, and the exchange took nine days.', size: 42, wayId: 'loden', strapId: 'sand', worn: '1 week', helpful: 11},
 ];
 
-const SCENES: Record<SceneId, {alt: string; draw: ReactNode; turn: number}> = {
-  desk: {
-    alt: 'on a wooden desk beside a notebook',
-    turn: -14,
-    draw: (
-      <g>
-        <rect x="-300" y="-300" width="600" height="600" fill="#B98A5E" />
-        <path d="M-300 -120 H300 M-300 10 H300 M-300 130 H300" stroke="#A3764C" strokeWidth="3" />
-        <rect x="40" y="-190" width="190" height="250" rx="6" fill="#F3EDE0" transform="rotate(12)" />
-        <path d="M66 -140 h120 M66 -112 h120 M66 -84 h90" stroke="#C9BFAB" strokeWidth="4" transform="rotate(12)" />
-      </g>
-    ),
-  },
-  trail: {
-    alt: 'on a rock above a valley',
-    turn: 10,
-    draw: (
-      <g>
-        <rect x="-300" y="-300" width="600" height="600" fill="#BFD3DA" />
-        <path d="M-300 20 L-150 -110 L-40 0 L90 -140 L300 30 V300 H-300z" fill="#7E9A92" />
-        <path d="M-300 90 L-60 40 L300 110 V300 H-300z" fill="#55695A" />
-        <path d="M-300 190 Q0 90 300 170 V300 H-300z" fill="#8C8578" />
-      </g>
-    ),
-  },
-  boat: {
-    alt: 'on a coil of rope on deck',
-    turn: 22,
-    draw: (
-      <g>
-        <rect x="-300" y="-300" width="600" height="600" fill="#5E7F8C" />
-        <g fill="none" stroke="#E4D8BE" strokeWidth="24">
-          <circle r="165" />
-          <circle r="205" stroke="#D3C5A6" />
-          <circle r="245" />
-        </g>
-        <circle r="165" fill="none" stroke="#B9AA88" strokeWidth="24" strokeDasharray="3 13" />
-      </g>
-    ),
-  },
-  night: {
-    alt: 'by a campfire',
-    turn: -6,
-    draw: (
-      <g>
-        <rect x="-300" y="-300" width="600" height="600" fill="#26211F" />
-        <circle cx="130" cy="150" r="190" fill="#5C3420" />
-        <circle cx="140" cy="160" r="120" fill="#A65426" />
-        <path d="M150 60 q46 60 18 130 h-60 q-24 -50 24 -80 q14 -20 18 -50" fill="#F2A541" />
-      </g>
-    ),
-  },
+/** How each owner framed their picture. */
+const SCENES: Record<SceneId, {alt: string; shot: Shot}> = {
+  boat: {alt: 'with the dial up close', shot: {...WATCH, x: 0.43, y: 0.44, zoom: 1.75}},
+  desk: {alt: 'with its strap rolled up behind it', shot: {...WATCH, x: 0.55, y: 0.5, zoom: 1}},
+  trail: {alt: 'from the crown side', shot: {...WATCH, x: 0.68, y: 0.5, zoom: 1.7}},
+  night: {alt: 'glowing in the dark', shot: {...WATCH, x: 0.43, y: 0.47, zoom: 1.7}},
 };
 
 function ReviewPhoto({review}: {review: Review}) {
   if (!review.scene) return null;
   const scene = SCENES[review.scene];
-  return (
-    <svg viewBox="-170 -170 340 340" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label={`${review.who}'s watch ${scene.alt}`} style={{display: 'block'}}>
-      {scene.draw}
-      <g transform={`rotate(${scene.turn}) scale(${0.94 * (review.size / 39)})`}>
-        <ellipse cx="10" cy="14" rx="106" ry="106" fill="#000000" opacity="0.2" />
-        <WatchFront way={WAYS[review.wayId]} strap={STRAPS[review.strapId]} />
-      </g>
-    </svg>
-  );
+  const alt = `${review.who}'s watch ${scene.alt}`;
+  if (review.scene === 'night') return <NightPhoto shot={scene.shot} alt={alt} />;
+  return <Photo shot={scene.shot} dyes={dyesOf(review.wayId, review.strapId)} alt={alt} />;
 }
 
 const SPECS: [string, string][] = [
@@ -548,7 +501,7 @@ const SPECS: [string, string][] = [
   ['Thickness', '11.4 mm with the crystal'],
   ['Lug width', '20 mm on every size'],
   ['Water', '100 metres, screw-down crown'],
-  ['Weight', '71 g on canvas'],
+  ['Weight', '71 g on leather'],
 ];
 
 const money = (value: number) => `$${value.toLocaleString('en-US')}`;
@@ -559,8 +512,6 @@ const VARS = {
   '--tarn': 'light-dark(#23566A, #8FC9DD)',
   '--tarn-on': 'light-dark(#FFFFFF, #0B2129)',
   '--stage': 'light-dark(#E7ECEC, #2B3033)',
-  '--cast': 'light-dark(rgba(20, 40, 46, 0.16), rgba(0, 0, 0, 0.4))',
-  '--rule': 'light-dark(#23566A, #A9D8E8)',
   '--arm': 'light-dark(#C99B78, #A37858)',
   '--arm-shade': 'light-dark(#B58663, #8B6245)',
   '--star': 'light-dark(#C98A00, #F2C14E)',
@@ -597,13 +548,13 @@ const s = stylex.create({
 
   gallery: {display: 'flex', flexDirection: {default: 'row', [NARROW]: 'column-reverse'}, gap: {default: 14, [PHONE]: 10}},
   thumbs: {display: 'flex', flexDirection: {default: 'column', [NARROW]: 'row'}, gap: {default: 10, [PHONE]: 8}, flexShrink: 0},
-  thumb: {width: {default: 76, [PHONE]: 'auto'}, flexGrow: {default: 0, [PHONE]: 1}, flexBasis: {default: 'auto', [PHONE]: 0}, aspectRatio: '1 / 1', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'pointer', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
+  thumb: {position: 'relative', width: {default: 76, [PHONE]: 'auto'}, flexGrow: {default: 0, [PHONE]: 1}, flexBasis: {default: 'auto', [PHONE]: 0}, aspectRatio: '1 / 1', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'pointer', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
   thumbOn: {boxShadow: '0 0 0 2px var(--page), 0 0 0 4px var(--color-text-primary)'},
   stage: {position: 'relative', flexGrow: 1, minWidth: 0, height: {default: 'min(740px, calc(100dvh - 160px))', [NARROW]: '560px', [PHONE]: '112vw'}, minHeight: {default: 520, [NARROW]: 0}, maxHeight: {default: 'none', [PHONE]: 440}, borderRadius: {default: 24, [PHONE]: 18}, overflow: 'hidden', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
   stageZoom: {cursor: 'none', touchAction: 'none'},
   stageTop: {position: 'absolute', top: 16, insetInlineStart: 16, insetInlineEnd: 16, display: 'flex', justifyContent: 'flex-end', gap: 8, pointerEvents: 'none'},
-  live: {pointerEvents: 'auto'},
-  arrows: {position: 'absolute', bottom: 16, insetInlineEnd: 16, display: 'flex', gap: 8},
+  live: {pointerEvents: 'auto', borderRadius: 'var(--radius-element)', backgroundColor: 'var(--color-background-popover)'},
+  arrows: {position: 'absolute', bottom: 16, insetInlineEnd: 16, display: 'flex', gap: 2, padding: 2, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--color-background-popover)'},
   loupe: (left: string, top: string) => ({left, top}),
   loupeBase: {position: 'absolute', width: 232, height: 232, marginLeft: -116, marginTop: -116, borderRadius: 116, overflow: 'hidden', pointerEvents: 'none', backgroundColor: 'var(--stage)', boxShadow: '0 0 0 5px var(--color-background-popover), 0 12px 36px rgba(0, 0, 0, 0.34)'},
   lens: (left: string, top: string, width: string, height: string) => ({position: 'absolute', left, top, width, height}),
@@ -619,10 +570,10 @@ const s = stylex.create({
   group: {display: 'flex', flexDirection: 'column', gap: 10},
   legend: {display: 'flex', justifyContent: 'space-between', gap: 10},
   dials: {display: 'flex', gap: 10},
-  dial: {width: 64, height: 64, padding: 0, borderWidth: 0, borderRadius: 32, overflow: 'hidden', cursor: 'pointer', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 6},
+  dial: {position: 'relative', width: 64, height: 64, padding: 0, borderWidth: 0, borderRadius: 32, overflow: 'hidden', cursor: 'pointer', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 6},
   round: {boxShadow: '0 0 0 3px var(--page), 0 0 0 5px var(--color-text-primary)'},
   straps: {display: 'flex', gap: 10},
-  strap: {width: 44, height: 44, padding: 0, borderWidth: 0, borderRadius: 12, overflow: 'hidden', cursor: 'pointer', outline: RING, outlineOffset: 6},
+  strap: {position: 'relative', width: 44, height: 44, padding: 0, borderWidth: 0, borderRadius: 12, overflow: 'hidden', cursor: 'pointer', outline: RING, outlineOffset: 6},
   sizes: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8},
   size: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 6, height: 92, paddingBlock: 10, borderWidth: 1, borderStyle: 'solid', borderColor: {default: 'var(--color-border-emphasized)', [HOVER]: {default: 'var(--color-border-emphasized)', ':hover': 'var(--color-text-secondary)'}}, borderRadius: 14, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', cursor: 'pointer', outline: RING, outlineOffset: 2},
   sizeOn: {borderColor: 'var(--color-text-primary)', boxShadow: 'inset 0 0 0 1px var(--color-text-primary)'},
@@ -648,7 +599,7 @@ const s = stylex.create({
   fitCell: {height: 6, borderRadius: 3, backgroundColor: 'var(--color-border-emphasized)'},
   fitPin: (left: string) => ({position: 'absolute', top: -5, left, width: 16, height: 16, marginLeft: -8, borderRadius: 8, backgroundColor: 'var(--tarn)', boxShadow: '0 0 0 3px var(--page)'}),
   photos: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: {default: 12, [PHONE]: 8}, marginBottom: 12},
-  photo: {aspectRatio: '1 / 1', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'zoom-in', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
+  photo: {position: 'relative', aspectRatio: '1 / 1', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'zoom-in', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
   review: {paddingBlock: 22, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', display: 'flex', flexDirection: 'column', gap: 8},
   reviewTitle: {fontSize: '1.0625rem', fontWeight: 600, lineHeight: '24px'},
   meta: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 2, color: 'var(--color-text-secondary)'},
@@ -659,10 +610,10 @@ const s = stylex.create({
   bag: {display: 'flex', flexDirection: 'column', height: '100%'},
   bagList: {flexGrow: 1, overflowY: 'auto', paddingInline: 20},
   bagRow: {display: 'flex', gap: 14, paddingBlock: 14, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
-  bagArt: {width: 92, height: 92, borderRadius: 12, overflow: 'hidden', flexShrink: 0},
+  bagArt: {position: 'relative', width: 92, height: 92, borderRadius: 12, overflow: 'hidden', flexShrink: 0},
   bagFoot: {padding: 20, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', display: 'flex', flexDirection: 'column', gap: 14},
   light: {position: 'relative', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.4fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}},
-  lightArt: {aspectRatio: '1 / 1'},
+  lightArt: {position: 'relative', aspectRatio: '1 / 1'},
   lightText: {padding: 24, display: 'flex', flexDirection: 'column', gap: 10},
 });
 
@@ -678,17 +629,10 @@ function Stars({value, size = 14}: {value: number; size?: number}) {
   );
 }
 
-function StrapSwatch({strap}: {strap: Strap}) {
-  return (
-    <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true" style={{display: 'block'}}>
-      <rect width="44" height="44" fill={strap.base} />
-      {strap.kind === 'canvas' && <path d={range(11).map(i => `M0 ${i * 4 + 2} H44`).join(' ')} stroke={strap.dark} strokeWidth="1" opacity="0.5" />}
-      <path d="M8 0 V44 M36 0 V44" stroke={strap.thread} strokeWidth="1.8" strokeDasharray="5 3" strokeLinecap="round" />
-    </svg>
-  );
-}
+const FACE: Shot = {...WATCH, x: 0.43, y: 0.47, zoom: 1.75};
+const LEATHER: Shot = {...WATCH, x: 0.715, y: 0.37, zoom: 7};
 
-const ZOOM = 2.5;
+const ZOOM = 2;
 
 function Stage({view, wayId, strapId, size, girth, isZoomed, onZoom, children}: {view: ViewId; wayId: WayId; strapId: StrapId; size: SizeId; girth: number; isZoomed: boolean; onZoom: (isOn: boolean) => void; children: ReactNode}) {
   const ref = useRef<HTMLDivElement>(null);
@@ -770,7 +714,7 @@ function ProductPage() {
   const topRef = useRef<HTMLDivElement>(null);
 
   const [wayId, setWayId] = useState<WayId>('loden');
-  const [strapId, setStrapId] = useState<StrapId>('sand');
+  const [strapId, setStrapId] = useState<StrapId>('tan');
   const [size, setSize] = useState<SizeId>(39);
   const [view, setView] = useState<ViewId>('front');
   const [girth, setGirth] = useState(170);
@@ -911,9 +855,7 @@ function ProductPage() {
                         const isOn = id === wayId;
                         return (
                           <button key={id} type="button" aria-label={`${WAYS[id].name}, ${WAYS[id].metalName}`} aria-pressed={isOn} onClick={() => chooseWay(id)} {...stylex.props(s.dial, isOn && s.round)}>
-                            <svg viewBox="-101 -101 202 202" width="64" height="64" aria-hidden="true" style={{display: 'block'}}>
-                              <WatchFront way={WAYS[id]} strap={STRAPS[WAYS[id].strap]} />
-                            </svg>
+                            <Photo shot={FACE} dyes={WAYS[id].dyes} />
                           </button>
                         );
                       })}
@@ -930,7 +872,7 @@ function ProductPage() {
                         const isOn = id === strapId;
                         return (
                           <button key={id} type="button" aria-label={STRAPS[id].name} aria-pressed={isOn} title={STRAPS[id].name} onClick={() => setStrapId(id)} {...stylex.props(s.strap, isOn && s.round)}>
-                            <StrapSwatch strap={STRAPS[id]} />
+                            <Photo shot={LEATHER} dyes={id === 'tan' ? [] : [{part: 'strap', hex: STRAPS[id].base}]} />
                           </button>
                         );
                       })}

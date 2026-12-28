@@ -7,7 +7,7 @@
  *
  * Frame: LayoutHeader (house name, the evening's five lots) | LayoutContent:
  * the room, then a bidding column. The room is a wall with the lot hung or
- * stood in front of you, its label beside it, and the backs of everyone's
+ * photographed in front of you, its label beside it, and the backs of everyone's
  * heads. Whoever holds the highest bid has their paddle in the air.
  *
  * The auction runs. Every second the room moves: other bidders answer after a
@@ -21,11 +21,11 @@
  * - <1080px: the room is a fixed-height stage above the bidding column.
  * - <=640px: lots shrink to pictures only, and the label goes under the stage.
  *
- * Fixture policy: five drawn lots, authored bidders, waits and limits. The
- * only clock is a one second tick. No randomness, no network assets.
+ * Fixture policy: five photographed lots, authored bidders, waits and limits.
+ * The only clock is a one second tick. No randomness; photographs are local.
  */
 
-import {useEffect, useReducer, useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useReducer, useState, type CSSProperties} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
@@ -51,165 +51,94 @@ interface Lot {
   opens: number;
   /** What each of the others will go to. */
   limits: Partial<Record<Bidder, number>>;
+  /** Hung lots bring their own frame. The rest are shown as a mounted photograph. */
   isHung: boolean;
-  art: ReactNode;
+  photo: Photo;
+}
+
+/** Part of a photograph, as shares of its width and height. */
+type Crop = readonly [left: number, top: number, width: number, height: number];
+interface Photo {
+  src: string;
+  alt: string;
+  /** Width over height of the shown part. */
+  shape: number;
+  crop?: Crop;
+  /** A closer crop for the small picture in the header. */
+  small?: Crop;
+}
+function catalog(name: string): string {
+  return `${import.meta.env.BASE_URL}images/catalog/${name}.webp`;
+}
+function smb(name: string): string {
+  return `${import.meta.env.BASE_URL}images/smb/${name}.webp`;
 }
 
 const LOTS: Lot[] = [
   {
     no: 215,
-    title: 'Jar with swallows',
-    maker: 'Unknown potter, Delft',
-    made: 'About 1690',
-    size: 'Glazed earthenware, 41 cm',
-    story: 'The potter painted seven swallows. Six face left. Nobody has ever explained the seventh.',
+    title: 'Three shelves of stoneware',
+    maker: 'Halloran Pottery, Cornwall',
+    made: '1962 to 1971',
+    size: 'Vases, cups and bowls, tallest 44 cm',
+    story: 'One potter, one kiln and nine winters. The family asks only that they stay together.',
     estimate: [3000, 5000],
     opens: 2400,
     limits: {},
     isHung: false,
-    art: (
-      <svg viewBox="0 0 300 380" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden>
-        <path d="M112 34h76v26c0 16 6 24 24 36 38 26 60 62 60 112 0 66-32 122-66 150H94c-34-28-66-84-66-150 0-50 22-86 60-112 18-12 24-20 24-36Z" fill="#F4F6F5" />
-        <path d="M188 34v26c0 16 6 24 24 36 38 26 60 62 60 112 0 66-32 122-66 150h-32c34-34 56-88 56-148 0-46-14-80-40-108-14-15-18-24-18-44V34Z" fill="#CBD8E2" />
-        <path d="M106 26h88v14h-88z" fill="#24509B" />
-        <path d="M88 96c40 12 84 12 124 0l8 7c-44 16-96 16-140 0ZM40 254c70 22 150 22 220 0l-5 14c-68 20-142 20-210 0ZM92 354h116l-4 10H96Z" fill="#24509B" />
-        <g fill="none" stroke="#24509B" strokeWidth="5" strokeLinecap="round">
-          <path d="M78 214c24-10 34-34 30-60M108 154c10 14 26 20 42 18M94 190c-14-2-24-12-26-26M228 214c-26-8-40-30-36-56M206 188c14 0 24-8 28-20" />
-        </g>
-        <g fill="#24509B">
-          <path d="M120 206c22-20 40-22 58-14 10-10 24-12 36-8-10 4-16 10-20 18-4 14-18 22-34 20l-18 16 2-20c-8-2-16-6-24-12Z" />
-          <path d="M88 142c12-12 24-14 36-8 6-6 14-8 22-4-6 2-10 6-12 12-4 8-12 12-22 10l-10 8 2-10c-6-2-12-4-16-8Z" />
-          <circle cx="68" cy="222" r="9" />
-          <circle cx="236" cy="222" r="9" />
-          <circle cx="62" cy="158" r="8" />
-          <circle cx="240" cy="162" r="8" />
-          <path d="M58 290c14 14 28 14 42 0 14 14 28 14 42 0 14 14 28 14 42 0 14 14 28 14 42 0l-4 14c-14 10-26 10-38 0-14 10-28 10-42 0-14 10-28 10-42 0-12 10-24 10-38 0Z" />
-        </g>
-        <path d="M58 180c4-26 16-46 36-62" fill="none" stroke="#FFFFFF" strokeWidth="9" strokeLinecap="round" />
-      </svg>
-    ),
+    photo: {src: smb('smb-artisan-boutique-shop'), alt: 'Pale and terracotta stoneware on three plaster shelves', shape: 4 / 3, crop: [0.16, 0, 0.75, 1], small: [0.22, 0.02, 0.5, 0.82]},
   },
   {
     no: 216,
     title: 'Lounge chair no. 4',
     maker: 'Ingrid Hallström',
     made: '1956',
-    size: 'Bent ash and wool, 78 cm',
+    size: 'Bent ash and wool, 78 cm',
     story: 'Made for a ferry waiting room in Visby. Four were built. This is the one that didn’t get wet.',
     estimate: [6000, 9000],
     opens: 5000,
     limits: {},
     isHung: false,
-    art: (
-      <svg viewBox="0 0 380 340" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden>
-        <path d="M70 326 118 206M300 326l-28-108" stroke="#7A431C" strokeWidth="13" strokeLinecap="round" />
-        <path d="M112 330 150 214M340 330l-46-116" stroke="#C07A3A" strokeWidth="15" strokeLinecap="round" />
-        <path d="M46 22c30-12 54 0 64 30l42 130c4 12 12 18 24 18h148c20 0 34 12 34 30 0 16-12 26-30 26H140c-26 0-42-12-50-36L36 60c-6-18-4-32 10-38Z" fill="#C4472B" />
-        <path d="M62 40c14-4 24 4 30 20l42 134c6 18 18 28 38 28h148" fill="none" stroke="#E57452" strokeWidth="11" strokeLinecap="round" />
-        <path d="M130 232h206" stroke="#9B3119" strokeWidth="9" strokeLinecap="round" />
-        <path d="M108 148c40-24 110-26 168-12 26 6 38 22 36 40l-2 34" fill="none" stroke="#C07A3A" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    ),
+    photo: {src: catalog('ecom-chair-nordic'), alt: 'A low lounge chair in cream wool with bent ash arms, in window light', shape: 4 / 3, small: [0.3, 0.44, 0.5, 0.56]},
   },
   {
     no: 217,
     title: 'Harbour, last light',
     maker: 'Marguerite Oyelaran',
     made: '1931',
-    size: 'Oil on canvas, 92 by 122 cm',
+    size: 'Oil on canvas, 92 by 122 cm',
     story: 'Painted in one evening from the harbour wall. The sand in the lower left corner is real.',
     estimate: [12000, 18000],
     opens: 9500,
     limits: {p118: 16500, p204: 19000, p331: 13500, p87: 17500},
     isHung: true,
-    art: (
-      <svg viewBox="0 0 480 360" width="100%" height="100%" preserveAspectRatio="none" aria-hidden>
-        <path d="M0 0h480v360H0z" fill="#F2A65A" />
-        <path d="M0 0h480v58c-80 26-150-8-240 12S80 88 0 66Z" fill="#6C4A7E" />
-        <path d="M0 62c90 26 160-10 240-8s160 22 240-2v44c-70 18-140-6-230 4S80 122 0 104Z" fill="#B65C7A" />
-        <path d="M0 102c80 20 160-6 250-10s160 12 230 0v36c-80 10-150-2-230 4S80 150 0 140Z" fill="#E57A5B" />
-        <circle cx="318" cy="150" r="34" fill="#FFE9A8" />
-        <path d="M0 176c40-30 84-40 130-26 30 10 46 24 74 32H0Z" fill="#3E3560" />
-        <path d="M360 184c30-28 74-40 120-38v40Z" fill="#54407A" />
-        <path d="M0 180h480v180H0z" fill="#27557A" />
-        <path d="M0 182c120 8 240-6 480 4v22c-140 8-300-10-480 4Z" fill="#7E6A92" />
-        <g strokeLinecap="round" fill="none">
-          <path d="M284 196h70M296 210h48M276 226h84M300 242h40M288 260h64M306 278h26M292 298h52" stroke="#FFD98A" strokeWidth="7" />
-          <path d="M20 224h70M130 216h80M40 250h50M180 250h70M380 222h72M400 254h54M20 286h90M150 296h80M370 290h90M60 326h110M230 334h100M384 330h70" stroke="#3F7FA6" strokeWidth="7" />
-          <path d="M60 238h50M200 230h40M110 272h60M392 238h40M240 312h40M20 310h40M420 310h44" stroke="#1B3F63" strokeWidth="7" />
-        </g>
-        <path d="M112 90 114 252 52 238c10-60 30-110 60-148Z" fill="#FFF1D6" />
-        <path d="M122 76c34 46 54 104 58 164l-60 12Z" fill="#E9563A" />
-        <path d="M34 252h170c-10 24-28 36-52 36H84c-26 0-42-12-50-36Z" fill="#2A1E33" />
-        <path d="M46 262h144" stroke="#F2A65A" strokeWidth="5" />
-        <path d="M400 132v64h-28c4-26 12-46 28-64Z" fill="#FFF1D6" />
-        <path d="M406 126c18 22 26 46 28 70h-28Z" fill="#FFD98A" />
-        <path d="M362 200h82c-6 12-14 16-26 16h-32c-12 0-20-6-24-16Z" fill="#2A1E33" />
-        <path d="M0 340c60-16 100-10 150 4s110 10 160 16H0Z" fill="#1B2B45" />
-        <path d="M22 344v-44M54 344v-34M92 350v-40" stroke="#1B2B45" strokeWidth="9" strokeLinecap="round" />
-      </svg>
-    ),
+    photo: {src: catalog('life-auction-painting'), alt: 'Oil painting of sailing boats on a gold evening sea, in a carved gilt frame', shape: 1.2, crop: [0.1785, 0.191, 0.643, 0.7145], small: [0.27, 0.32, 0.46, 0.46]},
   },
   {
     no: 218,
-    title: 'Singing bird, clockwork',
-    maker: 'Bontemps workshop, Paris',
-    made: 'About 1880',
-    size: 'Brass, enamel and feather, 34 cm',
-    story: 'Wind it nine turns and it sings for forty seconds. The last owner used it as an alarm clock.',
+    title: 'Field watch, hand wound',
+    maker: 'Aldous & Pike, Biel',
+    made: '1968',
+    size: 'Steel, olive dial, leather strap, 38 mm',
+    story: 'Wound every morning for forty-one years by the same person, at the same window. It gains four seconds a day.',
     estimate: [8000, 12000],
     opens: 6500,
     limits: {p118: 9000, p204: 11500, p331: 12500, p87: 8000},
     isHung: false,
-    art: (
-      <svg viewBox="0 0 300 380" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden>
-        <path d="M150 30v18" stroke="#A87A22" strokeWidth="8" />
-        <circle cx="150" cy="24" r="14" fill="none" stroke="#D9A63A" strokeWidth="8" />
-        <g fill="none" stroke="#D9A63A" strokeWidth="6">
-          <path d="M42 286V160C42 92 92 46 150 46s108 46 108 114v126" />
-          <path d="M80 286V160c0-60 28-112 70-112s70 52 70 112v126M118 286V160c0-62 12-110 32-110s32 48 32 110v126M42 168h216" strokeWidth="4" stroke="#C08F2C" />
-        </g>
-        <path d="M96 234h108" stroke="#8A5A2B" strokeWidth="9" strokeLinecap="round" />
-        <path d="M88 212c-22 4-40 14-52 30 24 2 46-4 66-16Z" fill="#0F7E78" />
-        <path d="M92 206c4-36 34-58 62-54 4-18 20-28 36-24 16 4 24 18 20 34-4 40-34 66-68 66-22 0-40-8-50-22Z" fill="#18A39B" />
-        <path d="M112 206c18 8 44-2 52-30-26-8-50 6-52 30Z" fill="#F2B632" />
-        <path d="M150 222c24-4 46-26 50-54-20 6-40 26-50 54Z" fill="#E9563A" />
-        <circle cx="190" cy="150" r="5.500" fill="#1B1B1B" />
-        <path d="M208 146l24 8-24 8Z" fill="#D9A63A" />
-        <path d="M140 226v10M156 225v10" stroke="#8A5A2B" strokeWidth="5" strokeLinecap="round" />
-        <path d="M28 286h244v18H28z" fill="#D9A63A" />
-        <path d="M40 304h220l12 54H28Z" fill="#2B3F87" />
-        <path d="M58 330c20-16 40 16 60 0s40 16 60 0 40 16 64 0" fill="none" stroke="#F2C860" strokeWidth="5" strokeLinecap="round" />
-        <path d="M18 356h264v16H18z" fill="#C08F2C" />
-        <path d="M270 326h18m0-14v28" stroke="#D9A63A" strokeWidth="8" strokeLinecap="round" />
-      </svg>
-    ),
+    photo: {src: catalog('ecom-fieldwatch'), alt: 'A steel field watch with an olive dial and brown leather strap on dark stone', shape: 4 / 3, small: [0.18, 0.12, 0.56, 0.72]},
   },
   {
     no: 219,
-    title: 'Five rooms',
-    maker: 'Teodor Vance',
+    title: 'The blue coupé',
+    maker: 'Officine Valdarno',
     made: '1964',
-    size: 'Acrylic on linen, 150 by 120 cm',
-    story: 'Vance said it was a plan of the flat he grew up in. The black room is the one he shared.',
+    size: 'Midnight blue over black leather, 4.4 m',
+    story: 'One owner, one colour and 31,000 kilometres. The garage it lived in was heated. The house was not.',
     estimate: [20000, 30000],
     opens: 16000,
     limits: {p118: 24000, p204: 22000, p331: 19000, p87: 29000},
-    isHung: true,
-    art: (
-      <svg viewBox="0 0 400 320" width="100%" height="100%" preserveAspectRatio="none" aria-hidden>
-        <path d="M0 0h400v320H0z" fill="#EFE3CC" />
-        <path d="M18 20h150v176H18z" fill="#D8412F" />
-        <path d="M182 20h84v96h-84z" fill="#F0B429" />
-        <path d="M280 18h102v178H280z" fill="#23407E" />
-        <path d="M182 130h84v66h-84z" fill="#1D1D1F" />
-        <path d="M18 210h364v92H18z" fill="#E8A5A0" />
-        <circle cx="93" cy="108" r="46" fill="#EFE3CC" />
-        <path d="M280 196V96a51 51 0 0 1 102 0v100Z" fill="#6FA8C9" />
-        <path d="M60 302v-46h46v46ZM170 302v-60h60v60Z" fill="#D8412F" />
-        <circle cx="318" cy="256" r="28" fill="#F0B429" />
-      </svg>
-    ),
+    isHung: false,
+    photo: {src: smb('smb-auto-repair-detailing'), alt: 'A midnight blue 1960s coupé with wire wheels on a polished workshop floor', shape: 4 / 3, crop: [0.13, 0.08, 0.69, 0.92], small: [0.2, 0.3, 0.6, 0.6]},
   },
 ];
 
@@ -403,6 +332,17 @@ function Room({leader}: {leader?: Bidder}) {
   );
 }
 
+// ============= PHOTOGRAPHS =============
+
+const WHOLE: Crop = [0, 0, 1, 1];
+
+/** Shows one part of a photograph, filling whatever box it is put in. */
+function Picture({photo, isSmall = false}: {photo: Photo; isSmall?: boolean}) {
+  const [left, top, width, height] = (isSmall ? photo.small : photo.crop) ?? WHOLE;
+  const place = {width: `${100 / width}%`, height: `${100 / height}%`, left: `${(-left / width) * 100}%`, top: `${(-top / height) * 100}%`};
+  return <img src={photo.src} alt={isSmall ? '' : photo.alt} style={place} {...stylex.props(s.photo)} />;
+}
+
 // ============= GAVEL =============
 
 function Gavel({left, isSold}: {left: number; isSold: boolean}) {
@@ -489,7 +429,7 @@ export default function LiveAuctionRoom() {
                       onClick={() => setLooking(isNow ? null : index)}
                       {...stylex.props(s.lot, item.no === seen.no && s.lotOn)}>
                       <span {...stylex.props(s.thumb)}>
-                        <span {...stylex.props(item.isHung ? s.thumbHung : s.thumbStood)}>{item.art}</span>
+                        <Picture photo={item.photo} isSmall />
                       </span>
                       <span {...stylex.props(s.lotText)}>
                         <span {...stylex.props(s.lotNo)}>{item.no}</span>
@@ -510,16 +450,11 @@ export default function LiveAuctionRoom() {
               <section {...stylex.props(s.room)} aria-label={`Lot ${seen.no}`}>
                 <div {...stylex.props(s.light)} />
                 <div {...stylex.props(s.show)}>
-                  {seen.isHung ? (
-                    <div key={seen.no} {...stylex.props(s.frame)}>
-                      <div {...stylex.props(s.mat)}>{seen.art}</div>
+                  <div key={seen.no} {...stylex.props(seen.isHung ? s.frame : s.mount)}>
+                    <div style={{aspectRatio: seen.photo.shape}} {...stylex.props(s.crop)}>
+                      <Picture photo={seen.photo} />
                     </div>
-                  ) : (
-                    <div key={seen.no} {...stylex.props(s.stand)}>
-                      <div {...stylex.props(s.object)}>{seen.art}</div>
-                      <div {...stylex.props(s.plinth)} />
-                    </div>
-                  )}
+                  </div>
                   <div {...stylex.props(s.label)}>
                     <h1 {...stylex.props(s.title)}>{seen.title}</h1>
                     <p {...stylex.props(s.labelLine)}>{seen.maker}</p>
@@ -660,8 +595,6 @@ const brandVars = {
   '--on-you': 'light-dark(#FFFFFF, #08241A)',
   '--lost': 'light-dark(#B5341C, #FF9C7E)',
   '--you-wash': 'light-dark(#DFF1E8, #14362A)',
-  '--plinth': 'light-dark(#F6F6F1, #C9CEC4)',
-  '--plinth-side': 'light-dark(#D5D9CC, #8F978C)',
   '--color-background-surface': 'light-dark(#FFFFFF, #14181A)',
   '--color-accent': 'light-dark(#17211E, #F1EFE8)',
   '--color-on-accent': 'light-dark(#FFFFFF, #17211E)',
@@ -700,9 +633,7 @@ const s = stylex.create({
     outline: {default: 'none', ':focus-visible': '2px solid var(--ink)'},
   },
   lotOn: {backgroundColor: 'var(--wash)', boxShadow: 'inset 0 0 0 2px var(--ink)'},
-  thumb: {display: 'grid', placeItems: 'center', width: {default: 50, [PHONE]: 46}, height: {default: 46, [PHONE]: 40}, borderRadius: 9, backgroundColor: 'var(--wall)', overflow: 'hidden', flexShrink: 0},
-  thumbHung: {display: 'block', width: '100%', height: '100%'},
-  thumbStood: {display: 'block', width: '74%', height: '84%'},
+  thumb: {position: 'relative', display: 'block', width: {default: 50, [PHONE]: 46}, height: {default: 46, [PHONE]: 40}, borderRadius: 9, backgroundColor: 'var(--wall)', overflow: 'hidden', flexShrink: 0},
   lotText: {display: {default: 'flex', '@media (max-width: 900px)': 'none'}, flexDirection: 'column'},
   lotNo: {fontSize: 15, lineHeight: '19px', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
   lotState: {fontSize: 13, lineHeight: '17px', color: 'var(--ink-soft)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
@@ -731,32 +662,26 @@ const s = stylex.create({
     alignItems: 'center',
     gap: {default: 44, [PHONE]: 14},
   },
+  // The carved gilt frame is in the photograph, so this only hangs it on the wall.
   frame: {
-    height: '100%',
-    maxHeight: 520,
-    maxWidth: {default: 'calc(100% - 290px)', [PHONE]: 'calc(100% - 134px)'},
-    aspectRatio: '4 / 3',
+    flexShrink: 0,
+    width: {default: 'min(calc(100% - 270px), calc((100dvh - 330px) * 1.2), 624px)', [STACK]: 'min(calc(100% - 270px), 416px)', [PHONE]: 'calc(100% - 134px)'},
+    boxShadow: '0 30px 50px rgba(10, 20, 15, 0.42), 0 5px 10px rgba(10, 20, 15, 0.34)',
+    animationName: {default: arrive, [REDUCED]: 'none'},
+    animationDuration: '420ms',
+  },
+  mount: {
+    flexShrink: 0,
+    width: {default: 'min(calc(100% - 270px), calc((100dvh - 330px) * 1.2), 624px)', [STACK]: 'min(calc(100% - 270px), 416px)', [PHONE]: 'calc(100% - 134px)'},
     boxSizing: 'border-box',
-    padding: {default: 16, [PHONE]: 8},
-    backgroundImage: 'linear-gradient(135deg, #E9C878, #A87A2E 38%, #D9B25C 60%, #8A6122)',
-    boxShadow: '0 30px 50px rgba(10, 20, 15, 0.38), 0 4px 8px rgba(10, 20, 15, 0.3), inset 0 0 0 3px rgba(80, 50, 10, 0.35)',
+    padding: {default: 14, [PHONE]: 7},
+    backgroundColor: '#FFFFFF',
+    boxShadow: '0 18px 32px rgba(10, 20, 15, 0.26), 0 2px 5px rgba(10, 20, 15, 0.2)',
     animationName: {default: arrive, [REDUCED]: 'none'},
     animationDuration: '420ms',
   },
-  mat: {width: '100%', height: '100%', boxShadow: '0 0 0 3px #5E4116, inset 0 3px 8px rgba(0, 0, 0, 0.4)', overflow: 'hidden'},
-  stand: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    height: {default: 'calc(100% + 84px)', [PHONE]: 'calc(100% + 50px)'},
-    alignSelf: 'flex-start',
-    width: {default: 400, [PHONE]: 180},
-    animationName: {default: arrive, [REDUCED]: 'none'},
-    animationDuration: '420ms',
-  },
-  object: {flexGrow: 1, minHeight: 0, maxHeight: 440, width: '88%', marginBlockEnd: -6, position: 'relative', zIndex: 1, filter: 'drop-shadow(0 8px 10px rgba(10, 20, 15, 0.3))'},
-  plinth: {width: '100%', height: '30%', flexShrink: 0, backgroundImage: 'linear-gradient(90deg, var(--plinth) 74%, var(--plinth-side) 74%)', boxShadow: '0 -1px 0 rgba(10, 20, 15, 0.1)'},
+  crop: {position: 'relative', width: '100%', overflow: 'hidden'},
+  photo: {position: 'absolute', display: 'block', maxWidth: 'none', objectFit: 'fill'},
   label: {
     boxSizing: 'border-box',
     width: {default: 226, [PHONE]: 120},
@@ -768,7 +693,7 @@ const s = stylex.create({
     boxShadow: '0 1px 2px rgba(10, 20, 15, 0.2), 0 8px 16px rgba(10, 20, 15, 0.14)',
   },
   title: {margin: 0, marginBlockEnd: {default: 10, [PHONE]: 5}, fontFamily: SERIF, fontSize: {default: 25, [PHONE]: 17}, lineHeight: {default: '29px', [PHONE]: '20px'}, fontWeight: 400, letterSpacing: '-0.01em', color: '#17211E', textWrap: 'balance'},
-  labelLine: {margin: 0, fontSize: {default: 15, [PHONE]: 13}, lineHeight: {default: '21px', [PHONE]: '17px'}, color: '#4E5A55'},
+  labelLine: {margin: 0, fontSize: {default: 15, [PHONE]: 13}, lineHeight: {default: '21px', [PHONE]: '17px'}, color: '#4E5A55', textWrap: 'balance'},
   labelSize: {display: {default: 'block', [PHONE]: 'none'}},
   labelGuess: {marginBlockStart: {default: 10, [PHONE]: 5}, color: '#17211E', fontVariantNumeric: 'tabular-nums'},
   crowd: {position: 'absolute', overflow: 'visible', insetInline: 0, insetBlockEnd: 0, width: '100%', height: {default: 262, [STACK]: 220, [PHONE]: 116}},

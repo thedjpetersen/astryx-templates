@@ -3,7 +3,7 @@
 'use client';
 
 /**
- * Vacation Rental Listing: one house on a cliff, and everything someone needs to
+ * Vacation Rental Listing: one A-frame in the redwoods, and everything someone needs to
  * decide whether to stay and what it costs.
  *
  * Frame: a slim header, five pictures, then the house on the left and a booking
@@ -20,14 +20,14 @@
  * - <700px: the pictures become a row to swipe, one per screen, and the calendar
  *   shows one month.
  *
- * Color: coral for the button and the chosen nights. The pictures are drawings,
- * so they stay the same in both schemes.
+ * Color: coral for the button and the chosen nights. The pictures are
+ * photographs, so they stay the same in both schemes and carry no text.
  *
  * Fixture policy: today is Tuesday, July 14, 2026. Prices are whole dollars. No
- * clocks, randomness, or network images.
+ * clocks or randomness; the photographs are local files.
  */
 
-import {useId, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useRef, useState, type CSSProperties} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
@@ -56,31 +56,40 @@ import {
 
 // ============= FIXTURES =============
 
-type PhotoId = 'house' | 'living' | 'bedroom' | 'kitchen' | 'deck' | 'bath';
+interface Photo {
+  id: string;
+  title: string;
+  src: string;
+  /** What to keep in view when a tile crops the picture. */
+  focus: string;
+}
+function photo(path: string): string {
+  return `${import.meta.env.BASE_URL}images/${path}.webp`;
+}
 
-const PHOTOS: {id: PhotoId; title: string}[] = [
-  {id: 'house', title: 'The house at sunset'},
-  {id: 'living', title: 'Living room'},
-  {id: 'bedroom', title: 'Upstairs bedroom'},
-  {id: 'kitchen', title: 'Kitchen'},
-  {id: 'deck', title: 'Deck and fire pit'},
-  {id: 'bath', title: 'Bath with a view'},
+const PHOTOS: Photo[] = [
+  {id: 'house', title: 'The house at dusk', src: photo('catalog/life-cabin-retreat'), focus: '62% 50%'},
+  {id: 'living', title: 'Living room', src: photo('smb/smb-interior-design-studio'), focus: '46% 50%'},
+  {id: 'bedroom', title: 'Upstairs bedroom', src: photo('smb/smb-bed-and-breakfast'), focus: '60% 50%'},
+  {id: 'kitchen', title: 'Kitchen', src: photo('smb/smb-home-renovation-after'), focus: '50% 50%'},
+  {id: 'bath', title: 'Green tile bath', src: photo('catalog/smb-bath-after'), focus: '36% 50%'},
+  {id: 'tub', title: 'Cedar tub by the creek', src: photo('smb/smb-spa-massage-studio'), focus: '50% 50%'},
 ];
 
 const AMENITIES: {icon: LucideIcon; label: string}[] = [
-  {icon: WavesIcon, label: 'Path down to the beach'},
-  {icon: FlameIcon, label: 'Fire pit, wood included'},
-  {icon: BathIcon, label: 'Soaking tub'},
+  {icon: WavesIcon, label: 'Path down to the creek'},
+  {icon: FlameIcon, label: 'Wood stove, wood included'},
+  {icon: BathIcon, label: 'Cedar tub under the trees'},
   {icon: CookingPotIcon, label: 'Full kitchen'},
   {icon: LaptopIcon, label: 'Desk and 400 Mbps Wi-Fi'},
   {icon: CarIcon, label: 'Parking for two cars'},
   {icon: WashingMachineIcon, label: 'Washer and dryer'},
 ];
 
-type Topic = 'view' | 'beach' | 'quiet' | 'kitchen';
+type Topic = 'view' | 'creek' | 'quiet' | 'kitchen';
 const TOPICS: {id: Topic; label: string}[] = [
-  {id: 'view', label: 'The view'},
-  {id: 'beach', label: 'The beach'},
+  {id: 'view', label: 'The trees'},
+  {id: 'creek', label: 'The creek'},
   {id: 'quiet', label: 'How quiet it is'},
   {id: 'kitchen', label: 'The kitchen'},
 ];
@@ -97,15 +106,15 @@ const REVIEWS: Review[] = [
     when: 'June 2026',
     parts: [
       {text: 'We came for two nights and stayed four.'},
-      {text: 'You wake up and the whole wall is ocean.', topic: 'view'},
-      {text: 'At night there is nothing but waves.', topic: 'quiet'},
+      {text: 'You wake up and the whole wall is redwoods.', topic: 'view'},
+      {text: 'At night there is nothing but water over stones.', topic: 'quiet'},
     ],
   },
   {
     name: 'Henrik Aune',
     when: 'May 2026',
     parts: [
-      {text: 'The path to the beach takes about six minutes, and coming back up takes ten.', topic: 'beach'},
+      {text: 'The path to the swimming hole takes about six minutes, and coming back up takes ten.', topic: 'creek'},
       {text: 'Bring real shoes.'},
       {text: 'Sharp knives, a good pan, and salt that isn’t from a packet.', topic: 'kitchen'},
     ],
@@ -115,23 +124,23 @@ const REVIEWS: Review[] = [
     when: 'April 2026',
     parts: [
       {text: 'I wrote half a book at that desk.'},
-      {text: 'The neighbors are pelicans.', topic: 'quiet'},
-      {text: 'Watch the fog come in around five, it is better than the sunset.', topic: 'view'},
+      {text: 'The neighbors are owls.', topic: 'quiet'},
+      {text: 'Watch the fog come through the trees around five, it is better than a sunset.', topic: 'view'},
     ],
   },
   {
     name: 'Cole Whitaker',
     when: 'March 2026',
     parts: [
-      {text: 'Our kids lived on the beach and we never saw another family there.', topic: 'beach'},
+      {text: 'Our kids lived in the creek and we never saw another family there.', topic: 'creek'},
       {text: 'We cooked every night because the kitchen made us want to.', topic: 'kitchen'},
     ],
   },
 ];
 
 const NEARBY = [
-  {id: 'beach', name: 'Heron Beach', how: '6 minute walk', x: 196, y: 196},
-  {id: 'light', name: 'Point lighthouse', how: '25 minute walk', x: 116, y: 76},
+  {id: 'pool', name: 'Swimming hole', how: '6 minute walk', x: 178, y: 214},
+  {id: 'grove', name: 'Old redwood grove', how: '25 minute walk', x: 104, y: 72},
   {id: 'town', name: 'Bakery and shops', how: '8 minute drive', x: 468, y: 92},
 ];
 
@@ -240,8 +249,8 @@ const brandVars = {
   '--hs-mark': 'light-dark(#FFE3C2, #5A3E1F)',
   '--hs-shadow': 'light-dark(rgba(60, 30, 20, 0.16), rgba(0, 0, 0, 0.5))',
   '--hs-land': 'light-dark(#E8EBD9, #2B3026)',
-  '--hs-sea': 'light-dark(#BFE0E6, #17333B)',
-  '--hs-sand': 'light-dark(#F4E3BF, #5A4E35)',
+  '--hs-water': 'light-dark(#BFE0E6, #17333B)',
+  '--hs-bank': 'light-dark(#F4E3BF, #5A4E35)',
   '--hs-tree': 'light-dark(#BFD3AC, #3C4B35)',
   '--hs-road': 'light-dark(#FFFFFF, #474B40)',
 } as CSSProperties;
@@ -308,7 +317,7 @@ const s = stylex.create({
   },
   photoFirst: {gridRowEnd: 'span 2'},
   photoLast: {display: {default: 'none', [PHONE]: 'block'}},
-  art: {display: 'block', width: '100%', height: '100%'},
+  art: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
   photosWrap: {position: 'relative'},
   all: {position: 'absolute', insetBlockEnd: 16, insetInlineEnd: 16},
   allButton: {
@@ -640,7 +649,7 @@ const s = stylex.create({
   // ---- picture viewer ----
   viewer: {color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
   viewerHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockEnd: 12},
-  viewerArt: {width: '100%', aspectRatio: '4 / 3', maxHeight: 'calc(94dvh - 200px)', borderRadius: 18, overflow: 'hidden'},
+  viewerArt: {width: '100%', aspectRatio: '16 / 9', maxHeight: 'calc(94dvh - 200px)', borderRadius: 18, overflow: 'hidden'},
   thumbs: {display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 8, marginBlockStart: 12},
   thumb: {
     height: {default: 72, [PHONE]: 44},
@@ -658,251 +667,9 @@ const s = stylex.create({
 
 // ============= PICTURES =============
 
-/** Dusk over the sea, shared by every window in the house. */
-function Sea({x, y, width, height}: {x: number; y: number; width: number; height: number}) {
-  // Each picture can be on the page twice, so its gradients need their own ids.
-  const id = useId();
-  const line = y + height * 0.56;
-  return (
-    <g>
-      <defs>
-        <linearGradient id={`hs-sky-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8FB4D6" />
-          <stop offset="0.6" stopColor="#F7C9A4" />
-          <stop offset="1" stopColor="#FFE3B8" />
-        </linearGradient>
-        <linearGradient id={`hs-sea-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#E9B695" />
-          <stop offset="0.3" stopColor="#7FA8B8" />
-          <stop offset="1" stopColor="#3F7488" />
-        </linearGradient>
-      </defs>
-      <rect x={x} y={y} width={width} height={height * 0.57} fill={`url(#hs-sky-${id})`} />
-      <circle cx={x + width * 0.68} cy={line - height * 0.09} r={height * 0.055} fill="#FFF4D9" />
-      <rect x={x} y={line} width={width} height={height * 0.44} fill={`url(#hs-sea-${id})`} />
-      <path
-        d={`M${x + width * 0.62} ${line + height * 0.05}h${width * 0.12}M${x + width * 0.65} ${line + height * 0.1}h${width * 0.08}M${x + width * 0.6} ${line + height * 0.16}h${width * 0.15}`}
-        stroke="#FFEBCB"
-        strokeWidth="3"
-        strokeLinecap="round"
-        opacity="0.8"
-      />
-      <path
-        d={`M${x} ${line}c${width * 0.08}-${height * 0.09} ${width * 0.2}-${height * 0.08} ${width * 0.3} 0Z`}
-        fill="#7C8AA3"
-      />
-    </g>
-  );
-}
-
-function House() {
-  return (
-    <>
-      <Sea x={0} y={0} width={800} height={600} />
-      <path d="M0 210c60-10 130-6 190 4M430 120c60-12 150-10 210 0" stroke="#FFF1E0" strokeWidth="12" strokeLinecap="round" opacity="0.5" fill="none" />
-      <path d="M800 372c-90-8-160 6-250 4-130-2-190 10-300 34-60 14-120 30-150 62-20 24-28 70-60 128h760Z" fill="#6E7F5A" />
-      <path d="M100 472c-20 24-28 70-60 128h150c-10-50-8-100-90-128Z" fill="#A88B6C" />
-      <path d="M100 472c40 16 58 40 72 72M66 548c30-4 60 4 92 20" stroke="#8B7056" strokeWidth="5" fill="none" strokeLinecap="round" />
-      <path d="M250 410c110-24 170-36 300-34 90 2 160-12 250-4v40c-170-10-360-10-550-2Z" fill="#8A9A6C" />
-      <g fill="#2F4A3C">
-        <path d="m690 372 34-210 34 210Z" />
-        <path d="m738 380 38-262 38 262Z" />
-        <path d="m642 372 24-132 24 132Z" />
-      </g>
-      <path d="M720 366v24M776 372v24M666 366v16" stroke="#5B4335" strokeWidth="8" />
-      <path d="M296 252h330v122H296Z" fill="#B98556" />
-      <path d="M296 252h330v122H296Z" fill="none" />
-      <path d="M560 252h66v122h-66Z" fill="#9A6A42" />
-      <path d="M574 252v122M588 252v122M602 252v122M614 252v122" stroke="#855836" strokeWidth="2.5" />
-      <path d="M310 268h236v106H310Z" fill="#FFD894" />
-      <path d="M310 332h236v42H310Z" fill="#F2B76B" />
-      <path d="M330 346h78v28h-78ZM336 334h20v14h-20Z" fill="#A85B45" />
-      <path d="M470 312v62M456 312h28l-6-18h-16Z" stroke="#7C4F33" strokeWidth="4" fill="#FFF3D3" />
-      <path d="M388 268v106M468 268v106" stroke="#3C3029" strokeWidth="5" />
-      <path d="M310 268h236v106H310Z" fill="none" stroke="#3C3029" strokeWidth="6" />
-      <path d="M392 158h196v82H392Z" fill="#D9C6AE" />
-      <path d="M406 172h120v68H406Z" fill="#FFE1A6" />
-      <path d="M406 172h120v68H406ZM466 172v68" fill="none" stroke="#3C3029" strokeWidth="5" />
-      <path d="M416 226h38v14h-38Z" fill="#7F97A8" />
-      <path d="M372 142h238v17H372Z" fill="#3C3029" />
-      <path d="M264 238h380v17H264Z" fill="#3C3029" />
-      <path d="M560 96h26v48h-26Z" fill="#8E7A68" />
-      <path d="M206 374h440v13H206Z" fill="#C99B69" />
-      <path d="M216 387v40M286 387v30M356 387v24" stroke="#7D5A3A" strokeWidth="7" />
-      <path d="M210 340h86M210 340v34M239 340v34M268 340v34" stroke="#3C3029" strokeWidth="3.5" />
-      <path d="M0 600c60-34 130-50 196-38 90 16 150-30 260-24 130 8 220-26 344-14v76Z" fill="#56694A" />
-      <g stroke="#C9B26B" strokeWidth="4" strokeLinecap="round" fill="none">
-        <path d="M250 556c2-20-6-32-14-40M258 556c0-24 6-34 14-46M560 548c0-18-6-28-14-38M568 548c0-22 8-34 16-42M680 540c0-16-4-26-10-34M690 540c2-18 8-28 16-36" />
-      </g>
-    </>
-  );
-}
-
-function LivingRoom() {
-  return (
-    <>
-      <rect width="800" height="600" fill="#EFE3D3" />
-      <path d="M0 0h800v70H0Z" fill="#D9BD98" />
-      <path d="M0 18h800M0 36h800M0 54h800" stroke="#C8A97F" strokeWidth="2.5" />
-      <Sea x={210} y={90} width={560} height={330} />
-      <path d="M210 90h560v330H210ZM396 90v330M584 90v330" fill="none" stroke="#3C3029" strokeWidth="9" />
-      <path d="M0 440h800v160H0Z" fill="#C79A6B" />
-      <path d="M0 480h800M0 530h800M120 440l-60 160M330 440l-20 160M560 440l24 160M740 440l60 150" stroke="#B4875A" strokeWidth="3" />
-      <path d="M50 90h110v350H50Z" fill="#8E7A68" />
-      <path d="M70 300h70v90H70Z" fill="#2B2320" />
-      <path d="M105 384c-24-4-24-28-8-42 0 10 8 10 8-8 20 14 24 44 0 50Z" fill="#F08A3C" />
-      <path d="M190 545c60-26 420-26 500 0 20 30-520 36-500 0Z" fill="#E9DCC8" />
-      <path d="M270 380h330c14 0 24 10 24 24v92H246v-92c0-14 10-24 24-24Z" fill="#B7604A" />
-      <path d="M226 420c26 0 34 10 34 28v14h352v-14c0-18 8-28 34-28v98H226Z" fill="#C9705A" />
-      <path d="M262 462h172v32H262ZM440 462h170v32H440Z" fill="#D88470" />
-      <path d="m296 402 46-6 8 50-46 6Z" fill="#F4D9B2" />
-      <path d="m530 398 46 8-8 48-46-8Z" fill="#5E7E88" />
-      <path d="M246 518v16M626 518v16" stroke="#3C3029" strokeWidth="8" />
-      <path d="M360 548h150l-10-14H372Z" fill="#7D5A3A" />
-      <path d="M420 534c0-14 26-14 26 0Z" fill="#FFF7EA" />
-      <path d="M716 500h50l-7 56h-36Z" fill="#FBF3E6" />
-      <path d="M741 500c-30-20-42-66-30-100 22 20 32 60 30 100ZM741 500c26-24 40-72 26-116-24 24-32 70-26 116ZM741 500c-4-40 0-90 4-130" fill="#4E7A56" stroke="#3E6347" strokeWidth="3" />
-    </>
-  );
-}
-
-function Bedroom() {
-  return (
-    <>
-      <rect width="800" height="600" fill="#DCE3E1" />
-      <path d="M0 0h230v600H0Z" fill="#C99F70" />
-      <path d="M38 0v600M76 0v600M114 0v600M152 0v600M190 0v600" stroke="#B4895A" strokeWidth="3" />
-      <Sea x={330} y={70} width={410} height={270} />
-      <path d="M330 70h410v270H330ZM534 70v270" fill="none" stroke="#3C3029" strokeWidth="9" />
-      <path d="M284 52h70c10 100-8 220-26 330h-44ZM786 52h-70c-10 100 8 220 26 330h44Z" fill="#F6F0E6" />
-      <path d="M306 60c4 110-2 220-8 318M764 60c-4 110 2 220 8 318" stroke="#DDD3C4" strokeWidth="4" fill="none" />
-      <path d="M0 500h800v100H0Z" fill="#B98C5E" />
-      <path d="M60 280h90v230H60Z" fill="#7D5A3A" />
-      <path d="M120 390h500c30 0 50 20 50 50v90H120Z" fill="#FBF6EE" />
-      <path d="M330 396h290c30 0 50 20 50 50v84H330c-20-40-20-90 0-134Z" fill="#7F9FAE" />
-      <path d="M400 396c-12 44-12 90 0 134M500 396c-10 44-10 90 0 134M590 400c-6 40-6 90 0 130" stroke="#6B8B9B" strokeWidth="4" fill="none" />
-      <path d="M128 352c60-14 100-12 120 0 8 22 6 40-4 54-40 10-80 10-116 2Z" fill="#FFFFFF" />
-      <path d="M160 384c50-14 84-12 104 0 8 18 6 32-4 44-36 8-70 8-100 0Z" fill="#F0E6D8" />
-      <path d="M120 530h550v14H120Z" fill="#7D5A3A" />
-      <path d="M140 544v28M650 544v28" stroke="#5F432B" strokeWidth="12" />
-      <path d="M150 110v66" stroke="#3C3029" strokeWidth="4" />
-      <path d="M112 226c0-32 16-50 38-50s38 18 38 50Z" fill="#FFE8B8" />
-      <path d="M700 452h70v78h-70Z" fill="#9A6A42" />
-      <path d="M716 452v-26h34v26ZM728 426c-6-24 2-36 6-44 6 12 10 26 4 44Z" fill="#D88470" />
-    </>
-  );
-}
-
-function Kitchen() {
-  return (
-    <>
-      <rect width="800" height="600" fill="#F0E7DA" />
-      <path d="M0 210h800v120H0Z" fill="#E2EAE6" />
-      <path d="M0 250h800M0 290h800M50 210v40M130 210v40M210 210v40M530 210v40M610 210v40M690 210v40M770 210v40M90 250v40M170 250v40M570 250v40M650 250v40M730 250v40M50 290v40M130 290v40M210 290v40M530 290v40M610 290v40M690 290v40" stroke="#CBD8D2" strokeWidth="3" />
-      <Sea x={250} y={50} width={260} height={204} />
-      <path d="M250 50h260v204H250ZM380 50v204" fill="none" stroke="#3C3029" strokeWidth="8" />
-      <path d="M36 118h176v13H36ZM556 118h210v13H556Z" fill="#B98556" />
-      <path d="M52 84h30v34H52ZM92 92h26v26H92ZM576 78h24v40h-24ZM612 90h40v28h-40Z" fill="#C9705A" />
-      <path d="M132 78h20v40h-20ZM162 90h34v28h-34ZM668 82h22v36h-22Z" fill="#6D8F97" />
-      <path d="M720 118c-20-14-18-40-4-50 14 10 18 34 4 50Z" fill="#4E7A56" />
-      <path d="M0 330h800v22H0Z" fill="#FFFFFF" />
-      <path d="M0 352h800v150H0Z" fill="#48645C" />
-      <path d="M130 352v150M260 352v150M510 352v150M660 352v150" stroke="#3A534C" strokeWidth="4" />
-      <path d="M100 378h16M160 378h16M480 378h16M630 378h16M690 378h16" stroke="#E0B572" strokeWidth="6" strokeLinecap="round" />
-      <path d="M270 364h230v138H270Z" fill="#2F2A28" />
-      <path d="M292 398h186v84H292Z" fill="#4B4340" />
-      <path d="M294 382h182" stroke="#E0B572" strokeWidth="6" strokeLinecap="round" />
-      <path d="M312 302h76v24h-76ZM392 308h34" fill="#C9705A" stroke="#C9705A" strokeWidth="8" strokeLinecap="round" />
-      <path d="M590 330v-34c0-16 26-16 26 0" stroke="#C99A55" strokeWidth="7" fill="none" strokeLinecap="round" />
-      <path d="M0 502h800v98H0Z" fill="#C79A6B" />
-      <path d="M0 540h800M200 502l-40 98M600 502l40 98" stroke="#B4875A" strokeWidth="3" />
-      <path d="M120 452h560v26H120Z" fill="#B98556" />
-      <path d="M150 478h500v122H150Z" fill="#9A6A42" />
-      <path d="M250 478v122M350 478v122M450 478v122M550 478v122" stroke="#855836" strokeWidth="3" />
-      <path d="M236 420h122c0 24-20 34-61 34s-61-10-61-34Z" fill="#FBF6EE" />
-      <circle cx="270" cy="410" r="15" fill="#E8A33D" />
-      <circle cx="300" cy="404" r="16" fill="#F0B452" />
-      <circle cx="328" cy="411" r="14" fill="#E8A33D" />
-      <path d="M506 418h28v34h-28Z" fill="#DCE8EA" />
-      <path d="M520 418c-26-14-34-44-26-66 16 12 26 38 26 66ZM520 418c22-16 32-42 26-70-18 14-28 40-26 70Z" fill="#6C9A6D" />
-
-    </>
-  );
-}
-
-function Deck() {
-  return (
-    <>
-      <Sea x={0} y={0} width={800} height={600} />
-      <path d="M0 396h800v204H0Z" fill="#A87B52" />
-      <path d="M0 430h800M0 470h800M0 520h800M0 574h800" stroke="#8F6540" strokeWidth="4" />
-      <path d="M0 300h800" stroke="#3C3029" strokeWidth="7" />
-      <path d="M40 300v98M160 300v98M280 300v98M400 300v98M520 300v98M640 300v98M760 300v98" stroke="#3C3029" strokeWidth="5" />
-      <path d="M0 330h800M0 360h800" stroke="#3C3029" strokeWidth="2" opacity="0.6" />
-      <ellipse cx="400" cy="522" rx="150" ry="34" fill="#7A5535" />
-      <path d="M296 462h208l-26 62H322Z" fill="#5A524E" />
-      <ellipse cx="400" cy="462" rx="104" ry="21" fill="#2B2320" />
-      <path d="M400 466c-54-6-54-56-22-90 2 20 18 18 14-26 46 30 66 106 8 116Z" fill="#F08A3C" />
-      <path d="M402 466c-28-4-28-32-8-52 2 12 10 10 10-10 24 20 28 58-2 62Z" fill="#FFD36B" />
-      <path d="M346 462h108" stroke="#6B4A30" strokeWidth="13" strokeLinecap="round" />
-      <g>
-        <path d="M78 336 134 330 158 446 86 452Z" fill="#E8D3B0" />
-        <path d="M84 452h142l12 24H92Z" fill="#D9BE94" />
-        <path d="M98 476v62M228 476v62M80 410h136" stroke="#6B4A30" strokeWidth="10" strokeLinecap="round" />
-        <path d="m104 380 46-4 6 46-46 4Z" fill="#C9705A" />
-      </g>
-      <g transform="translate(800 0) scale(-1 1)">
-        <path d="M78 336 134 330 158 446 86 452Z" fill="#E8D3B0" />
-        <path d="M84 452h142l12 24H92Z" fill="#D9BE94" />
-        <path d="M98 476v62M228 476v62M80 410h136" stroke="#6B4A30" strokeWidth="10" strokeLinecap="round" />
-        <path d="m104 380 46-4 6 46-46 4Z" fill="#5E7E88" />
-      </g>
-      <path d="M0 62c200 66 560 66 800 0" stroke="#3C3029" strokeWidth="3" fill="none" />
-      {[70, 190, 310, 430, 550, 670].map((x, index) => (
-        <circle key={x} cx={x} cy={[88, 106, 115, 115, 104, 88][index]} r="10" fill="#FFF0C4" />
-      ))}
-    </>
-  );
-}
-
-function Bath() {
-  return (
-    <>
-      <rect width="800" height="600" fill="#D5DEDA" />
-      <path d="M0 100h800M0 200h800M0 300h800M0 400h800M100 0v480M200 0v480M700 0v480" stroke="#C2CEC9" strokeWidth="3" />
-      <Sea x={250} y={60} width={410} height={300} />
-      <path d="M250 60h410v300H250Z" fill="none" stroke="#3C3029" strokeWidth="9" />
-      <path d="M0 470h800v130H0Z" fill="#8F9C97" />
-      <path d="M0 520h800M160 470l-50 130M400 470v130M640 470l50 130" stroke="#7F8C87" strokeWidth="3" />
-      <path d="M170 366c40-20 420-20 520 0 8 90-30 168-100 176H280c-72-8-112-86-110-176Z" fill="#FFFFFF" />
-      <path d="M170 366c40-20 420-20 520 0-60 22-460 22-520 0Z" fill="#EAF0EE" />
-      <path d="M206 366c60-12 380-12 446 0-60 12-386 12-446 0Z" fill="#9CC3C9" />
-      <path d="M680 470c0 40-30 66-90 72H280c-40-4-70-30-90-70 60 40 400 50 490-2Z" fill="#E3EAE7" />
-      <path d="M730 500V300c0-34-46-34-46 0v18" stroke="#C99A55" strokeWidth="11" fill="none" strokeLinecap="round" />
-      <path d="M210 350h70l-6 74h-58Z" fill="#F4D9B2" />
-      <path d="M56 430h80v88H56Z" fill="#B98556" />
-      <path d="M74 430v-30h20v30ZM106 430v-42h16v42Z" fill="#C9705A" />
-      <path d="M60 120h70v150H60Z" fill="#FFFFFF" />
-    </>
-  );
-}
-
-const SCENES: Record<PhotoId, () => ReactNode> = {
-  house: House,
-  living: LivingRoom,
-  bedroom: Bedroom,
-  kitchen: Kitchen,
-  deck: Deck,
-  bath: Bath,
-};
-
-function Picture({id}: {id: PhotoId}) {
-  const Scene = SCENES[id];
-  return (
-    <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" {...stylex.props(s.art)} aria-hidden="true">
-      <Scene />
-    </svg>
-  );
+/** One photograph, cropped to its frame. Buttons name it, so alt is only for the viewer. */
+function Picture({photo, alt = ''}: {photo: Photo; alt?: string}) {
+  return <img src={photo.src} alt={alt} draggable={false} style={{objectPosition: photo.focus}} {...stylex.props(s.art)} />;
 }
 
 function Bed({isBunk = false, isWide = false}: {isBunk?: boolean; isWide?: boolean}) {
@@ -998,7 +765,7 @@ export default function VacationRentalListing() {
   const [isShared, setIsShared] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const [topic, setTopic] = useState<Topic | null>(null);
-  const [placeId, setPlaceId] = useState('beach');
+  const [placeId, setPlaceId] = useState('pool');
   const [isBookedNow, setIsBookedNow] = useState(false);
   const calendarRef = useRef<HTMLElement>(null);
 
@@ -1026,13 +793,13 @@ export default function VacationRentalListing() {
     else toCalendar();
   };
   const share = () => {
-    void navigator.clipboard?.writeText('https://hearthstay.example/heron-point').catch(() => undefined);
+    void navigator.clipboard?.writeText('https://hearthstay.example/heron-creek').catch(() => undefined);
     setIsShared(true);
   };
 
   let calendarTitle = 'When do you want to come?';
   if (from !== null && to === null) calendarTitle = 'Now pick the day you leave';
-  if (quote) calendarTitle = `${plural(quote.nights, 'night')} at Heron Point`;
+  if (quote) calendarTitle = `${plural(quote.nights, 'night')} on Heron Creek`;
   let calendarLine = 'Stays start at two nights. A week or more is 10% off.';
   if (from !== null && to !== null) calendarLine = rangeName(from, to);
 
@@ -1040,7 +807,7 @@ export default function VacationRentalListing() {
     <div {...stylex.props(s.card, isFlat && s.cardFlat)}>
       {isBookedNow && quote && from !== null && to !== null ? (
         <div role="status">
-          <h2 {...stylex.props(s.h2)}>You’re going to Heron Point</h2>
+          <h2 {...stylex.props(s.h2)}>You’re going to Heron Creek</h2>
           <p {...stylex.props(s.facts)}>
             {rangeName(from, to)}, {plural(guests, 'guest')}. You pay {money(quote.total)} on {dateName(from)}.
           </p>
@@ -1185,7 +952,7 @@ export default function VacationRentalListing() {
                   aria-label={photo.title}
                   onClick={() => setViewing(index)}
                   {...stylex.props(s.photo, index === 0 && s.photoFirst, index === 5 && s.photoLast)}>
-                  <Picture id={photo.id} />
+                  <Picture photo={photo} />
                 </button>
               ))}
             </div>
@@ -1199,16 +966,16 @@ export default function VacationRentalListing() {
           <div {...stylex.props(s.columns)}>
             <div {...stylex.props(s.story)}>
               <section aria-label="The house">
-                <h1 {...stylex.props(s.h1)}>Cedar house above Heron Point</h1>
+                <h1 {...stylex.props(s.h1)}>A-frame on Heron Creek</h1>
                 <div {...stylex.props(s.facts)}>Mendocino, California. Sleeps 6 in 3 bedrooms, with 2 baths.</div>
                 <a href="#reviews" {...stylex.props(s.rating)}>
                   <StarIcon {...stylex.props(s.star)} aria-hidden="true" />
                   {SCORE} from {REVIEW_COUNT} stays
                 </a>
                 <p {...stylex.props(s.body)}>
-                  A cedar and glass house at the end of a gravel road, sixty feet above the water. Every room
-                  faces the ocean. Light the stove, open the doors, and walk down to a beach that is usually
-                  empty.
+                  A cedar and glass A-frame at the end of a gravel road, sixty feet from the water. Every room
+                  looks into old redwoods. Light the stove, open the doors, and walk down to a creek you will
+                  usually have to yourselves.
                 </p>
                 <div {...stylex.props(s.host)}>
                   <Avatar name="June Castellan" size={48} />
@@ -1348,13 +1115,13 @@ export default function VacationRentalListing() {
 
               <section aria-label="Where it is">
                 <h2 {...stylex.props(s.h2)}>Where it is</h2>
-                <svg viewBox="0 0 640 300" role="img" aria-label="Map of Heron Point" {...stylex.props(s.map)}>
-                  <rect width="640" height="300" fill="var(--hs-sea)" />
-                  <path d="M160 0c-60 40-90 70-40 104 40 26 96 30 100 66s-50 50-30 90c10 20 40 30 50 40h400V0Z" fill="var(--hs-sand)" />
-                  <path d="M176 0c-50 40-78 68-34 96 46 28 100 34 98 74-2 34-48 52-28 86 10 18 36 30 48 44h380V0Z" fill="var(--hs-land)" />
+                <svg viewBox="0 0 640 300" role="img" aria-label="Map of Heron Creek" {...stylex.props(s.map)}>
+                  <rect width="640" height="300" fill="var(--hs-land)" />
                   <g fill="var(--hs-tree)">
-                    <path d="M330 190c30-24 80-20 96 10s-10 54-50 50-70-40-46-60ZM250 40c26-18 70-8 70 18s-40 36-66 22-24-28-4-40ZM520 200c30-20 90-10 90 24s-50 40-80 26-34-34-10-50Z" />
+                    <path d="M0 0h230c-6 34-40 52-86 50s-60 34-90 40-42-8-54-6ZM0 176c40-10 70 8 84 34s6 60 34 90H0ZM330 190c30-24 80-20 96 10s-10 54-50 50-70-40-46-60ZM262 36c26-18 90-12 98 16s-40 36-76 22-42-24-22-38ZM520 200c30-20 90-10 90 24s-50 40-80 26-34-34-10-50Z" />
                   </g>
+                  <path d="M-10 128c50-20 92-6 124 22s72 34 88 66-10 60 30 96" stroke="var(--hs-bank)" strokeWidth="32" fill="none" strokeLinecap="round" />
+                  <path d="M-10 128c50-20 92-6 124 22s72 34 88 66-10 60 30 96" stroke="var(--hs-water)" strokeWidth="19" fill="none" strokeLinecap="round" />
                   <path d="M448 0c-10 60 20 90 10 140s-60 80-50 160M456 112c60-6 120 4 184-14M452 150c-50 10-100-10-150-2" stroke="var(--hs-road)" strokeWidth="9" fill="none" strokeLinecap="round" />
                   <path
                     d={`M296 146Q${(296 + place.x) / 2 + 10} ${(146 + place.y) / 2 - 26} ${place.x} ${place.y}`}
@@ -1464,7 +1231,7 @@ export default function VacationRentalListing() {
             </span>
           </div>
           <div {...stylex.props(s.viewerArt)}>
-            <Picture id={PHOTOS[shownPhoto].id} />
+            <Picture photo={PHOTOS[shownPhoto]} alt={PHOTOS[shownPhoto].title} />
           </div>
           <div {...stylex.props(s.thumbs)}>
             {PHOTOS.map((photo, index) => (
@@ -1475,7 +1242,7 @@ export default function VacationRentalListing() {
                 aria-pressed={index === shownPhoto}
                 onClick={() => setViewing(index)}
                 {...stylex.props(s.thumb, index === shownPhoto && s.thumbOn)}>
-                <Picture id={photo.id} />
+                <Picture photo={photo} />
               </button>
             ))}
           </div>

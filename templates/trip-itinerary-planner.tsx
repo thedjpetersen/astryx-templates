@@ -3,28 +3,31 @@
 'use client';
 
 /**
- * Trip Itinerary Planner — five days in Lisbon as a timed list beside a drawn
+ * Trip Itinerary Planner — five days in Kyoto as a timed list beside a drawn
  * map. Order, stay length, and start time decide every arrival after them.
  *
- * Frame: LayoutPanel start 496: trip, day picker, the day’s stops with the
- * travel between them, and saved places | LayoutContent: the map, framed on
- * the chosen day, with numbered stops and the route.
+ * Frame: LayoutPanel start 496: a photograph of the city with the trip on it,
+ * day picker, the day’s stops with the travel between them, and saved places |
+ * LayoutContent: the map, framed on the chosen day, with numbered stops and
+ * the route.
  *
  * Travel is worked out from the places themselves: short legs are walked,
- * longer ones take a tram or the metro, and crossing the river takes the
- * ferry. Reordering changes the route, the minutes, and the arrivals, and a
- * stop reached after closing says so. "Shorter order" tries every order that
- * keeps the first and last stops in place.
+ * longer ones take a bus, and the far west and south take the train.
+ * Reordering changes the route, the minutes, and the arrivals, and a stop
+ * reached after closing says so. "Shorter order" tries every order that keeps
+ * the first and last stops in place.
  *
  * Responsive contract:
  * - >=1000px: plan and map side by side.
  * - 760 to 999px: the plan narrows to 400.
  * - <760px: the map is a band above the plan, and both stay on screen.
  *
- * Container policy: an open list and a full-bleed map. No cards.
+ * Container policy: an open list and a full-bleed map. No cards. The photograph
+ * scrolls away under the day picker, and its words sit on a dark scrim in both
+ * color schemes.
  *
  * Fixture policy: fixed dates, places, and prices. The map is drawn from fixed
- * coordinates. No clocks, randomness, tiles, or images.
+ * coordinates. No clocks, randomness, or tiles; one local photograph.
  */
 
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent} from 'react';
@@ -41,6 +44,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   BedDoubleIcon,
+  BusFrontIcon,
   FootprintsIcon,
   GripVerticalIcon,
   LandmarkIcon,
@@ -48,15 +52,16 @@ import {
   MinusIcon,
   PlusIcon,
   RouteIcon,
-  ShipIcon,
   ShoppingBagIcon,
   SunsetIcon,
   Trash2Icon,
   TrainFrontIcon,
-  TramFrontIcon,
   UtensilsIcon,
   type LucideIcon,
 } from 'lucide-react';
+
+/** A lantern-lit lane under the cherry trees, below the Yasaka Pagoda. */
+const CITY_PHOTO = `${import.meta.env.BASE_URL}images/catalog/life-kyoto-travel.webp`;
 
 // ============= PLACES =============
 
@@ -78,35 +83,34 @@ interface Place {
   /** Kilometers east and south of the map’s corner. */
   spot: Point;
   stay: number;
-  euros: number;
+  yen: number;
   hours?: readonly [open: number, close: number];
-  isAcross?: boolean;
 }
-const place = (id: string, name: string, kind: Kind, spot: Point, stay: number, euros = 0, hours?: readonly [number, number], isAcross = false): Place => ({
-  id, name, kind, spot, stay, euros, hours, isAcross,
+const place = (id: string, name: string, kind: Kind, spot: Point, stay: number, yen = 0, hours?: readonly [number, number]): Place => ({
+  id, name, kind, spot, stay, yen, hours,
 });
 const PLACES: Place[] = [
-  place('hotel', 'Casa do Jasmim', 'stay', [7.05, 3.0], 30),
-  place('alcantara', 'São Pedro viewpoint', 'view', [6.58, 2.72], 45),
-  place('timeout', 'Time Out Market', 'food', [6.44, 3.7], 90, 24, [at(10), at(24)]),
-  place('castle', 'São Jorge Castle', 'sight', [7.52, 2.88], 90, 15, [at(9), at(21)]),
-  place('luzia', 'Santa Luzia viewpoint', 'view', [7.76, 3.16], 30),
-  place('sal', 'Taberna Sal Grosso', 'food', [8.32, 2.96], 75, 28, [at(12), at(23)]),
-  place('tiles', 'National Tile Museum', 'sight', [9.18, 1.72], 90, 8, [at(10), at(18)]),
-  place('ramiro', 'Cervejaria Ramiro', 'food', [7.32, 2.12], 90, 55, [at(12), at(24)]),
-  place('pasteis', 'Pastéis de Belém', 'food', [1.62, 4.74], 40, 9, [at(8), at(21)]),
-  place('monastery', 'Jerónimos Monastery', 'sight', [1.24, 4.62], 75, 18, [at(9, 30), at(18)]),
-  place('tower', 'Belém Tower', 'sight', [0.35, 5.32], 45, 9, [at(9, 30), at(18)]),
-  place('maat', 'MAAT museum', 'sight', [2.32, 4.86], 75, 11, [at(10), at(19)]),
-  place('lx', 'LX Factory', 'shop', [3.52, 4.12], 90, 25, [at(10), at(23)]),
-  place('gulbenkian', 'Gulbenkian Museum', 'sight', [5.73, 0.29], 120, 14, [at(10), at(18)]),
-  place('estrela', 'Estrela Garden', 'view', [5.24, 2.78], 45),
-  place('ponto', 'Ponto Final', 'food', [5.9, 6.42], 110, 40, [at(12), at(23)], true),
-  place('ladra', 'Feira da Ladra market', 'shop', [8.24, 2.64], 60, 20, [at(9), at(18)]),
-  place('justa', 'Santa Justa Lift', 'sight', [6.98, 3.2], 25, 6, [at(7, 30), at(23)]),
-  place('comercio', 'Praça do Comércio', 'view', [7.24, 3.66], 30),
-  place('graca', 'Graça viewpoint', 'view', [7.86, 2.5], 30),
-  place('vida', 'A Vida Portuguesa', 'shop', [6.86, 3.4], 40, 30, [at(10), at(20)]),
+  place('ryokan', 'Ryokan Shirakawa', 'stay', [10.52, 5.82], 30),
+  place('yasaka', 'Yasaka Shrine', 'view', [10.94, 6.12], 40),
+  place('pontocho', 'Pontochō alley', 'food', [10.04, 6.02], 90, 4800, [at(11, 30), at(23)]),
+  place('kiyomizu', 'Kiyomizu-dera', 'sight', [11.4, 7.22], 90, 500, [at(6), at(18)]),
+  place('nanzen', 'Nanzen-ji', 'sight', [12.16, 5.4], 60, 600, [at(8, 40), at(17)]),
+  place('pagoda', 'Yasaka Pagoda lane', 'view', [10.86, 6.78], 45),
+  place('nishiki', 'Nishiki Market', 'food', [9.52, 6.0], 75, 2500, [at(10), at(18)]),
+  place('bamboo', 'Bamboo grove', 'view', [1.02, 4.7], 40),
+  place('tenryu', 'Tenryū-ji garden', 'sight', [1.36, 4.94], 60, 500, [at(8, 30), at(17)]),
+  place('monkey', 'Iwatayama Monkey Park', 'sight', [1.36, 5.74], 75, 800, [at(9), at(16)]),
+  place('bridge', 'Togetsukyō Bridge', 'view', [1.7, 5.24], 30),
+  place('ryoan', 'Ryōan-ji rock garden', 'sight', [5.31, 2.83], 50, 600, [at(8), at(17)]),
+  place('kinkaku', 'Kinkaku-ji', 'sight', [6.3, 2.36], 60, 500, [at(9), at(17)]),
+  place('nijo', 'Nijō Castle', 'sight', [8.0, 5.08], 90, 1300, [at(8, 45), at(17)]),
+  place('soba', 'Soba near Oike', 'food', [9.08, 5.2], 60, 1800, [at(11), at(15, 30)]),
+  place('inari', 'Fushimi Inari', 'sight', [10.3, 10.3], 150),
+  place('path', 'Philosopher’s Path', 'view', [12.28, 4.5], 45),
+  place('ginkaku', 'Ginkaku-ji', 'sight', [12.58, 3.68], 60, 500, [at(8, 30), at(17)]),
+  place('heian', 'Heian Shrine', 'sight', [11.15, 4.86], 50, 600, [at(8, 30), at(17)]),
+  place('garden', 'Imperial Palace garden', 'view', [9.2, 3.84], 45),
+  place('teramachi', 'Teramachi arcade', 'shop', [9.76, 5.52], 60, 3000, [at(11), at(20)]),
 ];
 const BY_ID = new Map(PLACES.map(item => [item.id, item]));
 const placeOf = (id: string) => BY_ID.get(id) ?? PLACES[0];
@@ -124,32 +128,34 @@ interface Day {
 }
 const stops = (...ids: string[]): Stop[] => ids.map(id => ({id, stay: placeOf(id).stay}));
 const DAYS: Day[] = [
-  {weekday: 'Mon', date: 14, title: 'Land and look around', start: at(15), stops: stops('hotel', 'alcantara', 'timeout')},
-  {weekday: 'Tue', date: 15, title: 'Alfama and the tile museum', start: at(9, 30), stops: stops('castle', 'tiles', 'luzia', 'sal', 'ramiro')},
-  {weekday: 'Wed', date: 16, title: 'Belém by the river', start: at(9), stops: stops('pasteis', 'monastery', 'tower', 'maat', 'lx')},
-  {weekday: 'Thu', date: 17, title: 'Gardens, then across the water', start: at(10), stops: stops('gulbenkian', 'estrela', 'ponto')},
-  {weekday: 'Fri', date: 18, title: 'Nothing planned', start: at(10), stops: []},
+  {weekday: 'Mon', date: 5, title: 'Settle into Gion', start: at(15), stops: stops('ryokan', 'yasaka', 'pontocho')},
+  {weekday: 'Tue', date: 6, title: 'Higashiyama under the blossom', start: at(9), stops: stops('kiyomizu', 'nanzen', 'nishiki', 'pagoda', 'pontocho')},
+  {weekday: 'Wed', date: 7, title: 'Arashiyama by the river', start: at(8, 30), stops: stops('bamboo', 'tenryu', 'monkey', 'bridge', 'ryoan')},
+  {weekday: 'Thu', date: 8, title: 'Gold, a castle, then the gates', start: at(9), stops: stops('kinkaku', 'nijo', 'soba', 'inari')},
+  {weekday: 'Fri', date: 9, title: 'Nothing planned', start: at(10), stops: []},
 ];
 
 // ============= TRAVEL =============
 
 interface Leg {
-  mode: 'walk' | 'tram' | 'metro' | 'ferry';
+  mode: 'walk' | 'bus' | 'train';
   name: string;
   minutes: number;
   km: number;
 }
+/** West of here, Arashiyama is a train ride away. */
+const WEST = 3.5;
 function legOf(from: Place, to: Place): Leg {
   const km = Math.hypot(from.spot[0] - to.spot[0], from.spot[1] - to.spot[1]) * 1.3;
-  if (from.isAcross !== to.isAcross) return {mode: 'ferry', name: 'Ferry from Cais do Sodré', minutes: Math.round(20 + km * 4), km: 0.6};
   const walk = Math.max(3, Math.round((km / 4.7) * 60));
   if (walk <= 22) return {mode: 'walk', name: 'Walk', minutes: walk, km};
   const minutes = Math.round(8 + (km / 15) * 60);
-  if (Math.min(from.spot[1], to.spot[1]) < 1) return {mode: 'metro', name: 'Metro, blue line', minutes, km: 0.5};
-  if (Math.min(from.spot[0], to.spot[0]) < 5) return {mode: 'tram', name: 'Tram 15', minutes, km: 0.4};
-  return {mode: 'tram', name: Math.max(from.spot[0], to.spot[0]) > 8.8 ? 'Bus 794' : 'Tram 28', minutes, km: 0.4};
+  if (Math.min(from.spot[0], to.spot[0]) < WEST) return {mode: 'train', name: 'JR Sagano Line', minutes, km: 0.7};
+  if (Math.max(from.spot[1], to.spot[1]) > 8.5) return {mode: 'train', name: 'Keihan Line', minutes, km: 0.6};
+  if (Math.min(from.spot[1], to.spot[1]) < 3.4) return {mode: 'bus', name: 'Bus 12', minutes, km: 0.4};
+  return {mode: 'bus', name: Math.max(from.spot[0], to.spot[0]) > 11.5 ? 'Bus 5' : 'Bus 100', minutes, km: 0.4};
 }
-const LEG_ICON: Record<Leg['mode'], LucideIcon> = {walk: FootprintsIcon, tram: TramFrontIcon, metro: TrainFrontIcon, ferry: ShipIcon};
+const LEG_ICON: Record<Leg['mode'], LucideIcon> = {walk: FootprintsIcon, bus: BusFrontIcon, train: TrainFrontIcon};
 
 interface Visit {
   stop: Stop;
@@ -229,14 +235,11 @@ function span(minutes: number): string {
 
 // ============= MAP SHAPES =============
 
-const SHORE: Point[] = [
-  [-6, 7.2], [-2.5, 6.2], [-0.5, 5.72], [0.35, 5.48], [1.2, 5.2], [2.3, 5.04], [3, 4.8], [3.75, 4.48], [4.7, 4.22], [5.6, 4.02],
-  [6.45, 3.92], [6.95, 3.9], [7.3, 3.86], [7.75, 3.62], [8.25, 3.3], [8.75, 2.85], [9.3, 2.3], [9.8, 1.6], [10.3, 0.6], [10.7, -0.8], [10.9, -3], [11, -9],
-];
-const SOUTH: Point[] = [
-  [-6, 9.4], [-2, 8.3], [0.5, 7.6], [2, 7.1], [3.2, 6.78], [3.9, 6.66], [5, 6.58], [5.9, 6.34], [6.4, 6.18], [6.72, 6.34], [6.9, 6.85], [7.3, 7.4], [8, 8], [8.8, 8.7], [9.6, 9.6], [12, 13],
-];
-const RIVERSIDE: Point[] = SHORE.filter(([x]) => x > -1 && x < 9.5).map(([x, y]) => [x, y - 0.13] as const);
+const KAMO: Point[] = [[7.9, -3], [8.2, -1], [8.45, 0], [9.1, 1.67], [9.85, 2.9], [10.2, 3.5], [10.22, 4.6], [10.2, 5.6], [9.98, 6.6], [9.8, 7.4], [9.68, 8.4], [9.1, 9.8], [8.2, 11.4], [7.2, 13]];
+const TAKANO: Point[] = [[12.6, -1.5], [12, 0.6], [11.1, 1.9], [10.5, 2.9], [10.2, 3.5]];
+const KATSURA: Point[] = [[-6, 3], [-2.4, 4.7], [-0.4, 4.5], [0.7, 5.12], [1.7, 5.24], [2.5, 5.7], [3.5, 7], [4.3, 8.2], [5, 9.5], [6, 11.2], [7, 13]];
+/** The JR line west, which train legs to Arashiyama follow. */
+const RAIL: Point[] = [[1.9, 4.62], [2.8, 4.45], [4.2, 4.5], [5.4, 4.9], [6.3, 5.15], [7.1, 5.5], [7.5, 6.2], [7.75, 7.2], [8.1, 8], [9, 8.26], [10.1, 8.3]];
 
 /** A smooth line through fixed points (Catmull-Rom as cubic curves). */
 function smooth(points: readonly Point[], isOpen = true): string {
@@ -267,55 +270,62 @@ function sample(points: readonly Point[]): Point[] {
   return found;
 }
 const poly = (points: readonly Point[]) => `M${points.map(point => point.join(' ')).join('L')}Z`;
-const NORTH_LAND = `${smooth(SHORE)}L-6 -9Z`;
-const SOUTH_LAND = `${smooth(SOUTH)}L-6 13Z`;
+const GROUND = 'M-30 -30H45V45H-30Z';
 
 /** Street grids, each turned the way its neighborhood runs. */
 const GRIDS: Array<{id: string; shape: Point[]; size: number; turn: number}> = [
-  {id: 'belem', shape: [[-0.2, 5.4], [0, 4], [2.6, 3.7], [2.8, 4.75], [1.2, 5]], size: 0.17, turn: -7},
-  {id: 'alcantara', shape: [[2.9, 4.65], [2.7, 3.2], [4.55, 2.9], [4.75, 4.1]], size: 0.18, turn: 14},
-  {id: 'lapa', shape: [[4.8, 4.08], [4.62, 2.3], [6, 2.1], [6.28, 3.82]], size: 0.15, turn: -11},
-  {id: 'alto', shape: [[6.32, 3.8], [6.05, 2.3], [6.72, 2.3], [6.86, 3.78]], size: 0.085, turn: 5},
-  {id: 'baixa', shape: [[6.92, 3.76], [6.86, 2.6], [7.26, 2.56], [7.42, 3.72]], size: 0.075, turn: -9},
-  {id: 'alfama', shape: [[7.5, 3.66], [7.34, 2.5], [8.7, 2.1], [8.95, 2.45], [8.1, 3.3]], size: 0.11, turn: 29},
-  {id: 'avenidas', shape: [[5.5, 1.5], [5.3, -3], [7.3, -3], [7.32, 2.4], [6.2, 1.95]], size: 0.16, turn: 4},
-  {id: 'east', shape: [[7.46, 2.3], [7.5, -3], [10.6, -3], [10.2, 0.4], [9.6, 1.6], [8.9, 2.1]], size: 0.2, turn: -17},
-  {id: 'north', shape: [[1.5, 0.8], [0, -3], [5.2, -3], [5.4, 1.5], [3.6, 1.4]], size: 0.24, turn: 9},
-  {id: 'almada', shape: [[4.4, 7], [5.9, 6.6], [6.6, 6.7], [7.6, 8.2], [5, 9]], size: 0.17, turn: -14},
+  {id: 'saga', shape: [[1.05, 4.95], [0.95, 3.6], [3.7, 3.5], [3.8, 5.8], [2.5, 5.6], [1.8, 5.12]], size: 0.17, turn: -14},
+  {id: 'ukyo', shape: [[3.8, 3.6], [5.6, 3], [6.3, 3.1], [6.4, 8.8], [4.7, 8.6], [3.9, 7.1]], size: 0.2, turn: 2},
+  {id: 'nishijin', shape: [[6.5, 2.5], [8.3, 1.4], [9, 1.9], [9.7, 3], [9.7, 3.3], [6.5, 3.4]], size: 0.13, turn: 0},
+  {id: 'nakagyo', shape: [[6.5, 3.5], [10, 3.5], [10.05, 5.6], [9.85, 6.4], [6.5, 6.4]], size: 0.115, turn: 0},
+  {id: 'shimogyo', shape: [[6.5, 6.45], [9.84, 6.45], [9.55, 8.1], [6.5, 8.1]], size: 0.13, turn: 0},
+  {id: 'sakyo', shape: [[10.4, 3.5], [11.3, 2], [12.6, 1.9], [12.7, 4.2], [12.3, 5.2], [11.7, 5.8], [10.4, 5.6]], size: 0.15, turn: 2},
+  {id: 'gion', shape: [[10.38, 5.65], [11.55, 5.9], [11.5, 6.9], [11.4, 7.6], [9.98, 7.9], [10.15, 6.7]], size: 0.1, turn: 7},
+  {id: 'minami', shape: [[5.6, 8.5], [9.4, 8.5], [8.7, 10.2], [7.6, 12], [6.3, 11.2]], size: 0.19, turn: 0},
+  {id: 'fushimi', shape: [[9.75, 8.7], [11, 8.5], [10.5, 10], [10.6, 13], [7.8, 13], [9.2, 10]], size: 0.15, turn: 11},
 ];
 const AVENUES: Point[][] = [
-  RIVERSIDE,
-  [[6.95, 2.8], [6.12, 1.63], [5.62, 0.8], [5.72, -0.5], [5.9, -3]],
-  [[7.02, 2.72], [7.36, 2], [7.42, 0.6], [7.15, -1], [7.2, -3]],
-  [[4.95, 4], [5.1, 2.98], [5.5, 2.05], [6.12, 1.63]],
-  [[6.12, 1.63], [4.6, 1.9], [3.4, 1.85], [1, 2.4], [-3, 2.7]],
-  [[1.32, 4.96], [1.5, 3.9], [2.3, 3.1], [3.4, 1.85]],
-  [[7.62, 2.95], [8, 2.2], [8.8, 1], [9.3, -0.6], [9.2, -3]],
-  [[6.62, 3.72], [6.6, 3.1], [6.45, 2.5], [6.12, 1.63]],
-  [[3.9, 8.6], [5, 7.6], [6.4, 7], [8, 9.4]],
+  [[3.9, 6.12], [8, 6.12], [10, 6.08], [10.85, 6.12]],
+  [[9.02, 0.9], [9.1, 4], [9.08, 8.1]],
+  [[8.25, -1], [8.28, 5], [8.24, 10.4]],
+  [[9.72, 2.9], [9.82, 5.5], [9.6, 7.9]],
+  [[5.3, 3.4], [9.2, 3.4], [12.5, 3.5]],
+  [[2.4, 4.75], [6, 4.62], [9.1, 4.6], [12, 4.7]],
+  [[6.45, 2.5], [6.5, 5], [6.5, 9.1]],
+  [[3.7, 7.2], [9, 7.14], [11, 7.36], [14, 8.4]],
+  [[11.02, 1.4], [11.02, 4.6], [10.82, 6.1], [10.7, 8.2], [10.2, 9.2]],
+  [[5.2, 9.12], [10.2, 9.08]],
 ];
-const BRIDGE: Point[] = [[3.55, 2.6], [3.72, 4.3], [3.72, 6.9], [3.9, 8.6]];
-const TRAM_28: Point[] = [[5.2, 2.95], [5.7, 3.12], [6.3, 3.34], [6.75, 3.5], [7.2, 3.42], [7.55, 3.24], [7.82, 3.05], [8.02, 2.7], [7.86, 2.36], [7.45, 2.2]];
+const KARASUMA: Point[] = [[9.6, -1], [9.02, 0.9], [9.1, 4], [9.08, 8.1], [9, 9.6], [8.6, 13]];
 const PARKS: string[] = [
-  smooth([[-0.6, 2], [0.4, 1.1], [1.8, 1], [3, 1.5], [3.3, 2.6], [2.4, 3.2], [1, 3.4], [-0.3, 3], [-0.6, 2]], false),
-  poly([[5.72, 0.86], [6.02, 0.74], [6.34, 1.44], [5.98, 1.56]]),
-  poly([[5.1, 2.62], [5.36, 2.58], [5.42, 2.88], [5.14, 2.92]]),
-  smooth([[7.4, 2.82], [7.56, 2.7], [7.68, 2.84], [7.62, 3], [7.46, 3], [7.4, 2.82]], false),
-  poly([[5.58, 0.12], [5.92, 0.1], [5.92, 0.44], [5.62, 0.48]]),
-  poly([[1.02, 4.82], [1.46, 4.78], [1.5, 5.02], [1.04, 5.08]]),
+  // The hills that hold the city on three sides.
+  poly([[13.4, -20], [13.1, 0.6], [12.95, 3], [12.78, 4.3], [12.55, 5.3], [11.95, 6], [11.66, 6.7], [11.72, 7.6], [11.4, 8.6], [11, 9.6], [10.6, 10.2], [11, 11.4], [11.4, 45], [45, 45], [45, -20]]),
+  poly([[-30, -20], [2.7, -20], [2.5, -0.5], [1.7, 2], [0.95, 3.4], [0.82, 4.4], [0.55, 4.86], [-0.4, 4.3], [-2.4, 4.5], [-30, 2.6]]),
+  poly([[-30, 4], [-2.4, 4.95], [-0.4, 4.75], [0.6, 5.3], [1.45, 5.42], [1.8, 5.9], [1.9, 6.8], [1.5, 8], [1, 10], [0.8, 45], [-30, 45]]),
+  poly([[2.9, -20], [3, 0.3], [4.4, 2], [5.3, 2.5], [6.1, 1.9], [6.8, 0.7], [7.5, -0.6], [7.6, -20]]),
+  poly([[8.86, 3.46], [9.56, 3.46], [9.56, 4.54], [8.86, 4.54]]),
+  poly([[7.74, 4.86], [8.2, 4.86], [8.2, 5.3], [7.74, 5.3]]),
+  poly([[9.2, 0.9], [9.6, 0.96], [9.7, 1.7], [9.35, 1.66]]),
+  poly([[10.98, 5.94], [11.44, 5.96], [11.4, 6.36], [10.98, 6.34]]),
 ];
 const DISTRICTS: Array<{name: string; spot: Point; from: number}> = [
-  {name: 'Belém', spot: [1.0, 4.25], from: 60},
-  {name: 'Alcântara', spot: [3.7, 3.6], from: 60},
-  {name: 'Lapa', spot: [5.35, 3.45], from: 90},
-  {name: 'Bairro Alto', spot: [6.5, 3.1], from: 150},
-  {name: 'Baixa', spot: [7.13, 3.42], from: 150},
-  {name: 'Alfama', spot: [7.95, 2.88], from: 90},
-  {name: 'Graça', spot: [8.15, 2.32], from: 120},
-  {name: 'Monsanto', spot: [1.4, 2.2], from: 50},
-  {name: 'Avenidas Novas', spot: [6.5, 0.5], from: 60},
-  {name: 'Beato', spot: [9.0, 0.7], from: 60},
-  {name: 'Almada', spot: [5.8, 7.2], from: 50},
+  {name: 'Arashiyama', spot: [2.5, 4.1], from: 60},
+  {name: 'Ukyō', spot: [4.9, 5.5], from: 50},
+  {name: 'Kita', spot: [7.6, 1.9], from: 50},
+  {name: 'Nishijin', spot: [7.4, 3.1], from: 90},
+  {name: 'Nakagyō', spot: [8.7, 5.75], from: 90},
+  {name: 'Shimogyō', spot: [8.65, 7.5], from: 60},
+  {name: 'Gion', spot: [10.55, 6.35], from: 150},
+  {name: 'Okazaki', spot: [11.4, 5.2], from: 120},
+  {name: 'Higashiyama', spot: [12.3, 7], from: 60},
+  {name: 'Sakyō', spot: [11.6, 2.9], from: 60},
+  {name: 'Minami', spot: [7.6, 9.7], from: 50},
+  {name: 'Fushimi', spot: [9.6, 11], from: 50},
+];
+const RIVERS: Array<{name: string; spot: Point}> = [
+  {name: 'Kamo River', spot: [10.18, 5.02]},
+  {name: 'Kamo River', spot: [9.72, 7.95]},
+  {name: 'Katsura River', spot: [3.4, 6.55]},
 ];
 
 // ============= STYLES =============
@@ -326,11 +336,11 @@ const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
 /** light-dark() lives here because StyleX rewrites it inside stylex.create. */
 const brandVars = {
-  '--color-accent': 'light-dark(#1F4FA3, #A3C3FF)',
-  '--color-text-accent': 'light-dark(#1F4FA3, #A3C3FF)',
-  '--color-icon-accent': 'light-dark(#1F4FA3, #A3C3FF)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #0B2149)',
-  '--color-accent-muted': 'light-dark(rgba(31, 79, 163, 0.08), rgba(163, 195, 255, 0.12))',
+  '--color-accent': 'light-dark(#8E2A4C, #F7B3C6)',
+  '--color-text-accent': 'light-dark(#8E2A4C, #F7B3C6)',
+  '--color-icon-accent': 'light-dark(#8E2A4C, #F7B3C6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0E1C)',
+  '--color-accent-muted': 'light-dark(rgba(142, 42, 76, 0.08), rgba(247, 179, 198, 0.12))',
   '--color-background-body': 'light-dark(#FFFFFF, #14171C)',
   '--color-background-surface': 'light-dark(#FFFFFF, #14171C)',
   '--color-background-card': 'light-dark(#FFFFFF, #14171C)',
@@ -340,8 +350,8 @@ const brandVars = {
   '--color-border-emphasized': 'light-dark(#C6CCD6, #4A5361)',
   '--color-neutral': 'light-dark(rgba(25, 45, 85, 0.065), rgba(225, 235, 255, 0.1))',
   '--color-overlay-hover': 'light-dark(rgba(25, 45, 85, 0.04), rgba(255, 255, 255, 0.045))',
-  '--tp-tram': 'light-dark(#FFC526, #FFCB3D)',
-  '--tp-on-tram': 'light-dark(#241B00, #241B00)',
+  '--tp-petal': 'light-dark(#F6B8C6, #F3A9BB)',
+  '--tp-on-petal': 'light-dark(#3A0E1C, #3A0E1C)',
   '--tp-warn': 'light-dark(#A8430A, #FFB287)',
   '--tp-water': 'light-dark(#B9D7EE, #17304A)',
   '--tp-water-text': 'light-dark(#3D6D94, #7FA9CE)',
@@ -354,8 +364,8 @@ const brandVars = {
   '--tp-place': 'light-dark(#6B665B, #A9AFB8)',
   '--tp-halo': 'light-dark(#F7F5F0, #1B1F24)',
   '--tp-ink': 'light-dark(#1B1F27, #F1F3F7)',
-  '--tp-route-edge': 'light-dark(#1B1F27, #0D0F12)',
-  '--tp-rail-28': 'light-dark(#E0A100, #C79A2B)',
+  '--tp-route-edge': 'light-dark(#5C1830, #2A0A15)',
+  '--tp-subway': 'light-dark(#2F8F5B, #57B583)',
 } as CSSProperties;
 
 const s = stylex.create({
@@ -379,13 +389,18 @@ const s = stylex.create({
     zIndex: 4,
     backgroundColor: 'var(--color-background-surface)',
     paddingInline: {default: 28, [PHONE]: 16},
-    paddingBlockStart: {default: 24, [PHONE]: 14},
+    paddingBlockStart: 14,
     paddingBlockEnd: 14,
     borderBlockEndWidth: 1,
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: 'var(--color-border)',
   },
-  trip: {display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', gap: 14, marginBlockEnd: 20},
+  hero: {position: 'relative', height: {default: 196, [PHONE]: 132}, overflow: 'hidden', backgroundColor: '#1D1512'},
+  heroPhoto: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 42%'},
+  // The photograph is dusk in both schemes, so its scrim and words are too.
+  heroScrim: {position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(to top, rgba(18, 10, 8, 0.9) 0%, rgba(18, 10, 8, 0.78) 34%, rgba(18, 10, 8, 0.1) 72%, rgba(18, 10, 8, 0) 100%)'},
+  trip: {position: 'absolute', insetInline: {default: 28, [PHONE]: 16}, insetBlockEnd: {default: 18, [PHONE]: 12}, display: 'flex', alignItems: 'center', gap: 14, color: '#FFFFFF'},
+  tripSub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'rgba(255, 255, 255, 0.92)'},
   mark: {width: 44, height: 44, flexShrink: 0},
   days: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6},
   day: {
@@ -405,7 +420,7 @@ const s = stylex.create({
     outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
     outlineOffset: 1,
   },
-  dayOn: {backgroundColor: 'var(--tp-tram)', color: 'var(--tp-on-tram)'},
+  dayOn: {backgroundColor: 'var(--tp-petal)', color: 'var(--tp-on-petal)'},
   dayNum: {fontSize: 21, lineHeight: '26px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
   dayDots: {display: 'flex', gap: 3, height: 5, marginBlockStart: 2},
   dayDot: {width: 5, height: 5, borderRadius: 3, backgroundColor: 'currentColor', opacity: 0.75},
@@ -462,8 +477,8 @@ const s = stylex.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'var(--tp-tram)',
-    color: 'var(--tp-on-tram)',
+    backgroundColor: 'var(--tp-petal)',
+    color: 'var(--tp-on-petal)',
     fontSize: 15,
     fontWeight: 750,
     fontVariantNumeric: 'tabular-nums',
@@ -513,8 +528,8 @@ const s = stylex.create({
   },
   legLine: {justifySelf: 'center', width: 6, height: '100%', borderRadius: 3},
   legWalk: {backgroundImage: 'radial-gradient(circle, var(--color-text-secondary) 1.6px, transparent 2px)', backgroundSize: '6px 8px', backgroundPosition: 'center'},
-  legRide: {backgroundColor: 'var(--tp-tram)'},
-  legFerry: {backgroundColor: 'var(--tp-shore)'},
+  legRide: {backgroundColor: 'var(--tp-petal)'},
+  legTrain: {backgroundColor: 'var(--color-accent)'},
   legText: {display: 'flex', alignItems: 'center', gap: 8},
 
   // ---- saved ----
@@ -525,16 +540,16 @@ const s = stylex.create({
   saveName: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 600},
 
   // ---- map ----
-  mapWrap: {position: 'relative', height: '100%', overflow: 'hidden', backgroundColor: 'var(--tp-water)'},
+  mapWrap: {position: 'relative', height: '100%', overflow: 'hidden', backgroundColor: 'var(--tp-land)'},
   map: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
   moving: {transitionProperty: 'transform', transitionDuration: {default: '620ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.7, 0.2, 1)', transformOrigin: '0 0'},
   fading: {transitionProperty: 'opacity', transitionDuration: '240ms'},
   district: {fontSize: 13, fontWeight: 600, fill: 'var(--tp-place)', paintOrder: 'stroke', stroke: 'var(--tp-halo)', strokeWidth: 3.5, strokeLinejoin: 'round', textAnchor: 'middle'},
-  water: {fontSize: 17, fontStyle: 'italic', fontWeight: 500, fill: 'var(--tp-water-text)', textAnchor: 'middle', letterSpacing: '0.04em'},
-  lineText: {fontSize: 13, fontWeight: 750, fill: 'var(--tp-on-tram)', textAnchor: 'middle'},
+  water: {fontSize: 14, fontStyle: 'italic', fontWeight: 600, fill: 'var(--tp-water-text)', textAnchor: 'middle', letterSpacing: '0.02em', paintOrder: 'stroke', stroke: 'var(--tp-halo)', strokeWidth: 4, strokeLinejoin: 'round'},
+  lineText: {fontSize: 13, fontWeight: 750, fill: 'var(--tp-halo)', textAnchor: 'middle'},
   pin: {cursor: 'pointer', outline: 'none'},
   pinRing: {stroke: 'var(--color-accent)', strokeWidth: 3, fill: 'none', opacity: {default: 0, ':is(g:focus-visible > *)': 1}},
-  pinText: {fontSize: 15, fontWeight: 750, fill: 'var(--tp-on-tram)', textAnchor: 'middle', fontVariantNumeric: 'tabular-nums'},
+  pinText: {fontSize: 15, fontWeight: 750, fill: 'var(--tp-on-petal)', textAnchor: 'middle', fontVariantNumeric: 'tabular-nums'},
   label: {fontSize: 14, fontWeight: 650, fill: 'var(--tp-ink)', paintOrder: 'stroke', stroke: 'var(--tp-halo)', strokeWidth: 4.5, strokeLinejoin: 'round', pointerEvents: 'none'},
   labelSaved: {fontWeight: 500, fontSize: 13},
   controls: {
@@ -558,7 +573,7 @@ function Mark() {
     <svg viewBox="0 0 44 44" aria-hidden="true" {...stylex.props(s.mark)}>
       <rect width="44" height="44" rx="12" fill="var(--color-accent)" />
       <path d="M19 9h6M22 9v4" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
-      <path d="M12 17a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v14H12Z" fill="var(--tp-tram)" />
+      <path d="M12 17a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v14H12Z" fill="var(--tp-petal)" />
       <path d="M15 18h6v6h-6ZM23 18h6v6h-6Z" fill="var(--color-accent)" />
       <path d="M12 27h20v5a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2Z" fill="var(--color-on-accent)" />
       <circle cx="22" cy="30.4" r="2" fill="var(--color-accent)" />
@@ -567,18 +582,13 @@ function Mark() {
   );
 }
 
-/** Rides west follow the riverside line instead of cutting across the water. */
+/** Trains west follow the railway instead of cutting across the hills. */
 function legPoints(from: Place, to: Place, mode: Leg['mode']): Point[] {
   const [a, b] = [from.spot, to.spot];
-  if (mode === 'ferry') {
-    const pier: Point = [6.45, 3.86];
-    const landing: Point = [6.38, 6.22];
-    return from.isAcross ? [a, landing, pier, b] : [a, pier, landing, b];
-  }
-  if (mode === 'tram' && Math.min(a[0], b[0]) < 5) {
+  if (mode === 'train' && Math.min(a[0], b[0]) < WEST) {
     const low = Math.min(a[0], b[0]);
     const high = Math.max(a[0], b[0]);
-    const along = RIVERSIDE.filter(([x]) => x > low + 0.15 && x < high - 0.15);
+    const along = RAIL.filter(([x]) => x > low + 0.15 && x < high - 0.15);
     return [a, ...(a[0] < b[0] ? along : [...along].reverse()), b];
   }
   const bend = Math.min(0.16, Math.hypot(a[0] - b[0], a[1] - b[1]) * 0.12);
@@ -629,10 +639,10 @@ function CityMap({
   const ys = spots.map(spot => spot[1]);
   const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const isSmall = size.w < 500;
-  const room = isSmall ? {x: 110, y: 90} : {x: 260, y: 220};
+  const room = isSmall ? {x: 110, y: 118} : {x: 260, y: 220};
   const fit = Math.min((size.w - room.x) / Math.max(0.7, right - left), (size.h - room.y) / Math.max(0.7, bottom - top), 330);
   const k = Math.max(40, fit * zoom);
-  const offset = {x: size.w / 2 - ((left + right) / 2) * k, y: size.h / 2 - ((top + bottom) / 2) * k};
+  const offset = {x: size.w / 2 - ((left + right) / 2) * k, y: size.h / 2 - ((top + bottom) / 2) * k - (isSmall ? 22 : 0)};
   const toScreen = (spot: Point) => ({x: spot[0] * k + offset.x, y: spot[1] * k + offset.y});
 
   // Names take the first free side of their pin, and give way when none is free.
@@ -680,37 +690,35 @@ function CityMap({
 
   return (
     <div ref={wrap} {...stylex.props(s.mapWrap)}>
-      <svg viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label="Map of Lisbon" {...stylex.props(s.map)}>
+      <svg viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label="Map of Kyoto" {...stylex.props(s.map)}>
         <defs>
           {GRIDS.map(grid => (
             <pattern key={grid.id} id={`tp-${grid.id}`} width={grid.size} height={grid.size * 0.72} patternUnits="userSpaceOnUse" patternTransform={`rotate(${grid.turn})`}>
               <path d={`M0 0H${grid.size}M0 0V${grid.size * 0.72}`} stroke="var(--tp-street)" strokeWidth="0.018" fill="none" />
             </pattern>
           ))}
-          <pattern id="tp-base" width="0.34" height="0.26" patternUnits="userSpaceOnUse" patternTransform="rotate(11)">
+          <pattern id="tp-base" width="0.34" height="0.26" patternUnits="userSpaceOnUse" patternTransform="rotate(1)">
             <path d="M0 0H0.34M0 0V0.26" stroke="var(--tp-street)" strokeWidth="0.018" fill="none" />
           </pattern>
         </defs>
         <g style={{transform: `translate(${offset.x}px, ${offset.y}px) scale(${k})`}} {...stylex.props(s.moving)}>
-          <path d={NORTH_LAND} fill="var(--tp-land)" />
-          <path d={SOUTH_LAND} fill="var(--tp-land)" />
-          <path d={NORTH_LAND} fill="url(#tp-base)" />
-          <path d={SOUTH_LAND} fill="url(#tp-base)" />
+          <path d={GROUND} fill="var(--tp-land)" />
+          <path d={GROUND} fill="url(#tp-base)" />
           {GRIDS.map(grid => (
             <g key={grid.id}>
               <path d={poly(grid.shape)} fill="var(--tp-land)" />
               <path d={poly(grid.shape)} fill={`url(#tp-${grid.id})`} />
             </g>
           ))}
-          <path d={smooth(SHORE)} fill="none" stroke="var(--tp-shore)" strokeWidth="0.04" />
-          <path d={smooth(SOUTH)} fill="none" stroke="var(--tp-shore)" strokeWidth="0.04" />
           {PARKS.map(park => <path key={park} d={park} fill="var(--tp-park)" />)}
           <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {[KATSURA, TAKANO, KAMO].map((river, index) => <path key={`bank-${index}`} d={smooth(river)} stroke="var(--tp-shore)" strokeWidth={index === 1 ? 0.13 : 0.22} />)}
+            {[KATSURA, TAKANO, KAMO].map((river, index) => <path key={`river-${index}`} d={smooth(river)} stroke="var(--tp-water)" strokeWidth={index === 1 ? 0.09 : 0.17} />)}
             {AVENUES.map((avenue, index) => <path key={`edge-${index}`} d={smooth(avenue)} stroke="var(--tp-avenue-edge)" strokeWidth="0.062" />)}
             {AVENUES.map((avenue, index) => <path key={`road-${index}`} d={smooth(avenue)} stroke="var(--tp-avenue)" strokeWidth="0.042" />)}
-            <path d={smooth(BRIDGE)} stroke="#B5402B" strokeWidth="0.06" />
-            <path d={smooth(BRIDGE)} stroke="var(--tp-avenue)" strokeWidth="0.022" />
-            <path d={smooth(TRAM_28)} stroke="var(--tp-rail-28)" strokeWidth="0.014" />
+            <path d={smooth(RAIL)} stroke="var(--tp-place)" strokeWidth="0.05" />
+            <path d={smooth(RAIL)} stroke="var(--tp-halo)" strokeWidth="0.022" strokeDasharray="0.12 0.12" strokeLinecap="butt" />
+            <path d={smooth(KARASUMA)} stroke="var(--tp-subway)" strokeWidth="0.022" />
           </g>
           <g fill="none" strokeLinecap="round" strokeLinejoin="round">
             {visits.map((visit, index) => {
@@ -727,8 +735,8 @@ function CityMap({
               }
               return (
                 <g key={key}>
-                  <path d={path} stroke="var(--tp-route-edge)" strokeWidth={8.5 / k} strokeDasharray={visit.leg.mode === 'ferry' ? `${10 / k} ${12 / k}` : undefined} />
-                  <path d={path} stroke="var(--tp-tram)" strokeWidth={5 / k} strokeDasharray={visit.leg.mode === 'ferry' ? `${10 / k} ${12 / k}` : undefined} />
+                  <path d={path} stroke="var(--tp-route-edge)" strokeWidth={8.5 / k} />
+                  <path d={path} stroke="var(--tp-petal)" strokeWidth={5 / k} />
                 </g>
               );
             })}
@@ -740,7 +748,7 @@ function CityMap({
             const point = toScreen(district.spot);
             const box = {left: point.x - district.name.length * 4, right: point.x + district.name.length * 4, top: point.y - 12, bottom: point.y + 4};
             const isCrossed = route.some(({x, y}) => x > box.left - 4 && x < box.right + 4 && y > box.top - 4 && y < box.bottom + 4);
-            const isShown = k >= district.from && !isCrossed && !taken.some(other => hits(box, other));
+            const isShown = box.left > 4 && box.right < size.w - 4 && box.top > 4 && k >= district.from && !isCrossed && !taken.some(other => hits(box, other));
             return (
               <g key={district.name} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
                 <text opacity={isShown ? 0.85 : 0} {...stylex.props(s.district, s.fading)}>{district.name}</text>
@@ -748,22 +756,24 @@ function CityMap({
             );
           })}
           {k > 90 &&
-            [TRAM_28[1], TRAM_28[4], TRAM_28[8]].map(spot => {
-              const point = toScreen(spot);
+            [[9.1, 2.4], [9.1, 4.86], [9.08, 7.3]].map(([x, y]) => {
+              const point = toScreen([x, y]);
               const box = {left: point.x - 14, right: point.x + 14, top: point.y - 10, bottom: point.y + 10};
               if (taken.some(other => hits(box, other))) return null;
               return (
-                <g key={spot[0]} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
-                  <rect x="-14" y="-10" width="28" height="20" rx="6" fill="var(--tp-rail-28)" />
-                  <text y="4.8" {...stylex.props(s.lineText)}>28</text>
+                <g key={y} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
+                  <rect x="-12" y="-10" width="24" height="20" rx="6" fill="var(--tp-subway)" />
+                  <text y="4.8" {...stylex.props(s.lineText)}>K</text>
                 </g>
               );
             })}
-          {[[4.9, 5.3], [8.6, 4.4], [1.2, 6.3]].map(([x, y]) => {
-            const point = toScreen([x, y]);
+          {RIVERS.map(river => {
+            const point = toScreen(river.spot);
+            const box = {left: point.x - 48, right: point.x + 48, top: point.y - 14, bottom: point.y + 5};
+            const isShown = box.left > 4 && box.right < size.w - 4 && box.top > 4 && k > 50 && !taken.some(other => hits(box, other)) && !route.some(({x, y}) => x > box.left && x < box.right && y > box.top && y < box.bottom);
             return (
-              <g key={x} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
-                <text {...stylex.props(s.water)}>Tagus</text>
+              <g key={river.spot[1]} style={{transform: `translate(${point.x}px, ${point.y}px)`}} {...stylex.props(s.moving)}>
+                <text opacity={isShown ? 1 : 0} {...stylex.props(s.water, s.fading)}>{river.name}</text>
               </g>
             );
           })}
@@ -811,8 +821,8 @@ function CityMap({
                 style={{transform: `translate(${point.x}px, ${point.y}px)`}}
                 {...stylex.props(s.pin, s.moving)}>
                 <circle r="22" fill="transparent" />
-                {isOn && <circle r="22" fill="var(--tp-tram)" opacity="0.35" />}
-                <circle r="16" fill="var(--tp-tram)" stroke="var(--tp-route-edge)" strokeWidth="2.5" />
+                {isOn && <circle r="22" fill="var(--tp-petal)" opacity="0.35" />}
+                <circle r="16" fill="var(--tp-petal)" stroke="var(--tp-route-edge)" strokeWidth="2.5" />
                 <text y="5.4" {...stylex.props(s.pinText)}>{index + 1}</text>
                 <circle r="21" {...stylex.props(s.pinRing)} />
               </g>
@@ -843,7 +853,7 @@ export default function TripItineraryPlanner() {
   const isWide = useMediaQuery('(min-width: 1000px)');
   const [days, setDays] = useState(DAYS);
   const [dayIndex, setDayIndex] = useState(1);
-  const [savedIds, setSavedIds] = useState(['ladra', 'justa', 'comercio', 'graca', 'vida']);
+  const [savedIds, setSavedIds] = useState(['path', 'ginkaku', 'heian', 'garden', 'teramachi']);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [lifted, setLifted] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -852,8 +862,8 @@ export default function TripItineraryPlanner() {
   const visits = useMemo(() => schedule(day), [day]);
   const offer = useMemo(() => shorterOrder(day), [day]);
   const saved = savedIds.map(placeOf);
-  const euros = day.stops.reduce((sum, stop) => sum + placeOf(stop.id).euros, 0);
-  const tripEuros = days.reduce((sum, item) => sum + item.stops.reduce((part, stop) => part + placeOf(stop.id).euros, 0), 0);
+  const yen = day.stops.reduce((sum, stop) => sum + placeOf(stop.id).yen, 0);
+  const tripYen = days.reduce((sum, item) => sum + item.stops.reduce((part, stop) => part + placeOf(stop.id).yen, 0), 0);
   const walked = visits.reduce((sum, visit) => sum + (visit.leg?.km ?? 0), 0);
 
   const change = (part: (old: Day) => Partial<Day>) =>
@@ -901,14 +911,18 @@ export default function TripItineraryPlanner() {
 
   const plan = (
     <div {...stylex.props(s.plan)}>
-      <div {...stylex.props(s.planTop)}>
-        <div {...stylex.props(s.trip)}>
+      <div {...stylex.props(s.hero)}>
+        <img src={CITY_PHOTO} alt="A stone lane of wooden townhouses in Kyoto at dusk, lanterns lit, under cherry blossom" {...stylex.props(s.heroPhoto)} />
+        <div {...stylex.props(s.heroScrim)} />
+        <div style={{'--color-text-primary': '#FFFFFF'} as CSSProperties} {...stylex.props(s.trip)}>
           <Mark />
           <div>
-            <Heading level={3} accessibilityLevel={1}>Five days in Lisbon</Heading>
-            <span {...stylex.props(s.sub, s.num)}>September 14 to 18, about €{tripEuros} each</span>
+            <Heading level={3} accessibilityLevel={1}>Five days in Kyoto</Heading>
+            <span {...stylex.props(s.tripSub, s.num)}>April 5 to 9, about ¥{tripYen.toLocaleString('en-US')} each</span>
           </div>
         </div>
+      </div>
+      <div {...stylex.props(s.planTop)}>
         <div role="tablist" aria-label="Day" {...stylex.props(s.days)}>
           {days.map((item, index) => (
             <button
@@ -916,7 +930,7 @@ export default function TripItineraryPlanner() {
               type="button"
               role="tab"
               aria-selected={index === dayIndex}
-              aria-label={`${item.weekday}, September ${item.date}, ${item.stops.length} stops`}
+              aria-label={`${item.weekday}, April ${item.date}, ${item.stops.length} stops`}
               onClick={() => {
                 setDayIndex(index);
                 setSelectedId(null);
@@ -933,10 +947,10 @@ export default function TripItineraryPlanner() {
       </div>
       <div {...stylex.props(s.body)}>
         <div {...stylex.props(s.dayHead)}>
-          <h2 aria-level={isPhone ? 1 : 2} {...stylex.props(s.dayTitle)}>{day.title}</h2>
+          <h2 {...stylex.props(s.dayTitle)}>{day.title}</h2>
           {visits.length > 0 && (
             <span aria-live="polite" {...stylex.props(s.sub, s.num)}>
-              Until {clock(visits[visits.length - 1].leave)}, {walked.toFixed(1)} km on foot, €{euros}
+              Until {clock(visits[visits.length - 1].leave)}, {walked.toFixed(1)} km on foot, ¥{yen.toLocaleString('en-US')}
             </span>
           )}
           {visits.length > 0 && (
@@ -987,8 +1001,8 @@ export default function TripItineraryPlanner() {
                       {...stylex.props(
                         s.legLine,
                         visit.leg.mode === 'walk' && s.legWalk,
-                        (visit.leg.mode === 'tram' || visit.leg.mode === 'metro') && s.legRide,
-                        visit.leg.mode === 'ferry' && s.legFerry,
+                        visit.leg.mode === 'bus' && s.legRide,
+                        visit.leg.mode === 'train' && s.legTrain,
                       )}
                     />
                     <span {...stylex.props(s.legText, s.num)}>
@@ -1004,7 +1018,7 @@ export default function TripItineraryPlanner() {
                     <button type="button" aria-expanded={isOn} onClick={() => setSelectedId(isOn ? null : visit.place.id)} {...stylex.props(s.stopMain)}>
                       <span {...stylex.props(s.stopName)}>{visit.place.name}</span>
                       <span {...stylex.props(s.sub, s.num)}>
-                        {span(visit.stop.stay)}, {visit.place.euros === 0 ? 'free' : `€${visit.place.euros}`}
+                        {span(visit.stop.stay)}, {visit.place.yen === 0 ? 'free' : `¥${visit.place.yen.toLocaleString('en-US')}`}
                       </span>
                       {visit.problem && <span {...stylex.props(visit.problem.startsWith('Opens') ? s.sub : s.warn)}>{visit.problem}</span>}
                     </button>
@@ -1041,7 +1055,7 @@ export default function TripItineraryPlanner() {
                   <span>
                     <span {...stylex.props(s.saveName)}>{item.name}</span>
                     <span {...stylex.props(s.sub, s.num)}>
-                      {day.stops.length === 0 ? `${span(item.stay)}, ${item.euros === 0 ? 'free' : `€${item.euros}`}` : adds <= 0 ? 'On your way' : `${adds} min more travel`}
+                      {day.stops.length === 0 ? `${span(item.stay)}, ${item.yen === 0 ? 'free' : `¥${item.yen.toLocaleString('en-US')}`}` : adds <= 0 ? 'On your way' : `${adds} min more travel`}
                     </span>
                   </span>
                   <Button label="Add" variant="secondary" size={isPhone ? 'lg' : 'md'} onClick={() => add(item.id)} />

@@ -27,10 +27,11 @@
  *   <960px   one column; the cart folds into a bar that shows the total
  *   <480px   city, state and ZIP keep one row; express buttons stack
  *
- * Fixture policy: today is Wednesday, July 8, 2026. No clock, no network.
+ * Fixture policy: today is Wednesday, July 8, 2026. No clock. Photographs ship
+ * with the site under public/images.
  */
 
-import {useId, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useId, useRef, useState, type CSSProperties} from 'react';
 import * as stylex from '@stylexjs/stylex';
 
 import {Button} from '@astryxdesign/core/Button';
@@ -42,74 +43,51 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {BikeIcon, CheckIcon, ChevronDownIcon, CreditCardIcon, LandmarkIcon, LockIcon, MinusIcon, PackageIcon, PlusIcon, ShoppingBagIcon, TagIcon, TruckIcon, XIcon} from 'lucide-react';
 
-// ============= CART ART (80 x 80) =============
+// ============= PHOTOGRAPHS =============
 
-type ItemId = 'kettle' | 'grinder' | 'beans' | 'dripper' | 'papers';
-
-function ItemArt({id}: {id: ItemId}): ReactNode {
-  switch (id) {
-    case 'kettle':
-      return (
-        <g>
-          <path d="M26 40 C10 38 14 22 6 20 L9 15 C22 18 18 32 30 33z" fill="#AEB7B4" />
-          <path d="M56 30 C76 26 76 54 58 54" fill="none" stroke="#2B2F2E" strokeWidth="5" strokeLinecap="round" />
-          <path d="M28 30 H56 L62 62 Q62 66 58 66 H26 Q22 66 22 62z" fill="#DDE3E0" />
-          <path d="M48 30 H56 L62 62 Q62 66 58 66 H50z" fill="#B3BCB8" />
-          <path d="M28 30 Q42 18 56 30z" fill="#C8D0CD" />
-          <circle cx="42" cy="21" r="3.6" fill="#2B2F2E" />
-          <path d="M18 66 H66 V71 H18z" fill="#2B2F2E" />
-          <circle cx="42" cy="68.5" r="1.4" fill="#F0B35C" />
-        </g>
-      );
-    case 'grinder':
-      return (
-        <g>
-          <path d="M28 10 H54 L51 28 H31z" fill="#C7D6D0" opacity="0.65" />
-          <path d="M31 20 H51 L50 28 H32z" fill="#7A4D2E" />
-          <path d="M26 8 H56 V12 H26z" fill="#2B2F2E" />
-          <path d="M27 28 H55 V52 H27z" fill="#F2EDE2" />
-          <path d="M45 28 H55 V52 H45z" fill="#D8D0C0" />
-          <circle cx="38" cy="40" r="6.5" fill="#E4794A" />
-          <path d="M38 40 L42 36" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M30 52 H52 L50 66 H32z" fill="#9DB3AB" />
-          <path d="M31.5 60 H50.8 L50 66 H32z" fill="#6D4529" />
-          <path d="M24 66 H58 V71 H24z" fill="#2B2F2E" />
-        </g>
-      );
-    case 'beans':
-      return (
-        <g>
-          <path d="M22 18 H58 L60 68 Q60 71 57 71 H23 Q20 71 20 68z" fill="#E4794A" />
-          <path d="M48 18 H58 L60 68 Q60 71 57 71 H49z" fill="#BF5B30" />
-          <path d="M22 18 L24 10 H56 L58 18z" fill="#F29A6E" />
-          <path d="M20 16 H60 V20 H20z" fill="#9C4622" />
-          <rect x="26" y="32" width="24" height="26" rx="2" fill="#FBF1E4" />
-          <path d="M38 37 C31 39 31 50 38 52 C45 50 45 39 38 37z M38 37 C35 43 41 46 38 52" fill="#6D4529" stroke="#FBF1E4" strokeWidth="1.2" />
-        </g>
-      );
-    case 'dripper':
-      return (
-        <g>
-          <path d="M20 22 H60 L46 48 H34z" fill="#F2EDE2" />
-          <path d="M50 22 H60 L46 48 H41z" fill="#D8D0C0" />
-          <path d="M27 24 L36 46 M34 24 L39 46 M46 24 L41 46 M53 24 L44 46" stroke="#C5BBA8" strokeWidth="1.4" />
-          <path d="M60 25 C72 24 70 38 56 37" fill="none" stroke="#D8D0C0" strokeWidth="4" />
-          <path d="M24 48 H56 V52 H24z" fill="#F2EDE2" />
-          <path d="M28 54 H52 L55 68 Q55 71 52 71 H28 Q25 71 25 68z" fill="#C7D6D0" opacity="0.7" />
-          <path d="M26 62 H54 L55 68 Q55 71 52 71 H28 Q25 71 25 68z" fill="#6D4529" />
-        </g>
-      );
-    case 'papers':
-      return (
-        <g>
-          <path d="M16 24 H64 L48 62 H32z" fill="#D9CDB6" />
-          <path d="M19 20 H67 L51 58 H35z" fill="#EFE6D4" />
-          <path d="M22 16 H70 L54 54 H38z" fill="#FBF5E9" />
-          <path d="M64 16 L49 54" stroke="#D9CDB6" strokeWidth="1.4" strokeDasharray="2 2" />
-        </g>
-      );
-  }
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  /** Width over height of the source. */
+  ratio: number;
+  x: number;
+  y: number;
+  zoom: number;
 }
+
+/** Fills its nearest positioned ancestor and keeps the point of interest centered at any shape. */
+function Photo({shot, alt = ''}: {shot: Shot; alt?: string}) {
+  const wide = `(max(100cqw, 100cqh * ${shot.ratio}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw / ${shot.ratio}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.plate)} style={plate} />
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  plate: {position: 'absolute', display: 'block', maxWidth: 'none', objectFit: 'cover'},
+});
+
+type ItemId = 'kettle' | 'dripper' | 'carafe' | 'mug' | 'papers';
+
+const POUR = {file: 'catalog/ecom-pourover', ratio: 4 / 3};
+
+const SHOTS: Record<ItemId, Shot> = {
+  kettle: {...POUR, x: 0.2, y: 0.25, zoom: 1.65},
+  dripper: {...POUR, x: 0.552, y: 0.5, zoom: 2.7},
+  carafe: {...POUR, x: 0.575, y: 0.86, zoom: 2.6},
+  mug: {file: 'smb/smb-artisan-boutique-shop', ratio: 16 / 9, x: 0.306, y: 0.57, zoom: 4.6},
+  papers: {...POUR, x: 0.552, y: 0.405, zoom: 3.9},
+};
 
 // ============= DATA (money in cents) =============
 
@@ -121,10 +99,10 @@ interface Item {
 }
 
 const ITEMS: Record<ItemId, Item> = {
-  kettle: {id: 'kettle', name: 'Swan kettle', detail: 'Brushed steel, 0.9 L', price: 14900},
-  grinder: {id: 'grinder', name: 'Single dose grinder', detail: 'Cream, 58 mm burrs', price: 21900},
-  beans: {id: 'beans', name: 'Yirgacheffe beans', detail: '340 g, whole', price: 2150},
-  dripper: {id: 'dripper', name: 'Cone dripper', detail: 'Porcelain, two cups', price: 3200},
+  kettle: {id: 'kettle', name: 'Swan kettle', detail: 'Matte black steel, 0.9 L', price: 14900},
+  dripper: {id: 'dripper', name: 'Cone dripper', detail: 'Speckled stoneware, two cups', price: 3200},
+  carafe: {id: 'carafe', name: 'Pour over carafe', detail: 'Heatproof glass, 600 ml', price: 3800},
+  mug: {id: 'mug', name: 'Counter mug', detail: 'Speckled stoneware, 300 ml', price: 2150},
   papers: {id: 'papers', name: 'Paper filters', detail: '100, unbleached', price: 900},
 };
 
@@ -239,12 +217,12 @@ const s = stylex.create({
   foldOpen: {transform: 'rotate(180deg)'},
   lines: {display: 'flex', flexDirection: 'column', gap: 18},
   line: {display: 'flex', gap: 16},
-  art: {width: 76, height: 76, borderRadius: 16, backgroundColor: 'rgba(255, 255, 255, 0.09)', flexShrink: 0},
+  art: {position: 'relative', width: 88, height: 88, borderRadius: 16, backgroundColor: 'rgba(255, 255, 255, 0.09)', flexShrink: 0},
   lineName: {fontSize: '0.9375rem', fontWeight: 600},
   stepper: {display: 'inline-flex', alignItems: 'center', height: 32, borderRadius: 16, backgroundColor: 'rgba(255, 255, 255, 0.09)'},
   qty: {minWidth: 20, textAlign: 'center', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
   extra: {display: 'flex', alignItems: 'center', gap: 14, padding: 10, paddingInlineEnd: 14, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(255, 255, 255, 0.22)'},
-  extraArt: {width: 52, height: 52, flexShrink: 0},
+  extraArt: {position: 'relative', width: 56, height: 56, borderRadius: 12, flexShrink: 0},
   sums: {display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 20, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'rgba(255, 255, 255, 0.16)'},
   sum: {display: 'flex', justifyContent: 'space-between', gap: 12, fontVariantNumeric: 'tabular-nums'},
   grand: {fontSize: '1.0625rem', lineHeight: '24px', fontWeight: 600, paddingTop: 10},
@@ -371,7 +349,7 @@ export default function CartCheckoutFlow() {
   const [cart, setCart] = useState<CartLine[]>([
     {id: 'kettle', qty: 1},
     {id: 'dripper', qty: 1},
-    {id: 'beans', qty: 2},
+    {id: 'mug', qty: 2},
   ]);
   const [isOpen, setIsOpen] = useState(false);
   const [promo, setPromo] = useState<string | null>(null);
@@ -497,9 +475,9 @@ export default function CartCheckoutFlow() {
                 const item = ITEMS[l.id];
                 return (
                   <div key={l.id} {...stylex.props(s.line)}>
-                    <svg viewBox="-4 -2 88 88" aria-hidden="true" {...stylex.props(s.art)}>
-                      <ItemArt id={l.id} />
-                    </svg>
+                    <div {...stylex.props(s.art)}>
+                      <Photo shot={SHOTS[l.id]} alt={item.name} />
+                    </div>
                     <div {...stylex.props(s.grow)}>
                       <div {...stylex.props(s.between)}>
                         <span {...stylex.props(s.lineName)}>{item.name}</span>
@@ -527,9 +505,9 @@ export default function CartCheckoutFlow() {
 
             {!isLocked && cart.some(l => l.id === 'dripper') && !cart.some(l => l.id === 'papers') && (
               <div {...stylex.props(s.extra)}>
-                <svg viewBox="0 0 84 78" aria-hidden="true" {...stylex.props(s.extraArt)}>
-                  <ItemArt id="papers" />
-                </svg>
+                <div {...stylex.props(s.extraArt)}>
+                  <Photo shot={SHOTS.papers} alt={ITEMS.papers.name} />
+                </div>
                 <div {...stylex.props(s.grow)}>
                   <div {...stylex.props(s.strong)}>Papers for the dripper</div>
                   <div {...stylex.props(s.quiet, s.num)}>100 for {money(ITEMS.papers.price)}</div>
@@ -598,7 +576,7 @@ export default function CartCheckoutFlow() {
         <div>
           <h1 {...stylex.props(s.h1)}>Thanks, {to.name.split(' ')[0]}. It is on its way.</h1>
           <p {...stylex.props(s.prose, s.quiet)} style={{marginTop: 6}}>
-            We sent the receipt to {email}. The beans will be roasted this afternoon.
+            We sent the receipt to {email}. We are packing the stoneware this afternoon.
           </p>
         </div>
         <dl {...stylex.props(s.facts)}>

@@ -3,16 +3,16 @@
 'use client';
 
 /**
- * Storefront Promo & Navigation — the front door of Cairn Supply, an outdoor
- * gear shop: offers, category menus, search, and a bag that all work together.
+ * Storefront Promo & Navigation — the front door of Cairn Supply, a shop for
+ * the trail and the cabin at the end of it: offers, category menus, search, and a bag that all work together.
  *
  * Frame: LayoutHeader with an offer bar (36) over the store bar (64). Category
  * menus and search results open as one full-width sheet under it. LayoutContent
- * scrolls: illustrated sale hero, category tiles, product shelf, two offers,
+ * scrolls: photographic sale hero, category tiles, product shelf, two offers,
  * service facts. The bag is an end Drawer.
  *
  * Every menu link comes from the catalog, so each one leads to real products:
- * picking "Tents" or "Winter trips" filters the shelf and scrolls to it. Offer
+ * picking "Throws" or "Winter trips" filters the shelf and scrolls to it. Offer
  * codes apply from the offer bar, the offer tiles, or the bag, and only take
  * money off the category they are for.
  *
@@ -23,11 +23,12 @@
  *   search gets its own row.
  * - <=640px: products run two across, offers stack. Nothing pans sideways.
  *
- * Container policy: tiles for categories and products, two illustrated offer
- * tiles, plain rows elsewhere.
+ * Container policy: tiles for categories and products, two photographic
+ * offer tiles, plain rows elsewhere.
  *
- * Fixture policy: eighteen products in integer cents, drawn as inline SVG. The
- * offer bar moves on a timer, stops on hover or focus, and never moves when
+ * Fixture policy: eighteen products in integer cents. Photographs ship with the
+ * site under public/images, with the cloth or glaze traced so one shot can
+ * stand in for each color. The offer bar moves on a timer, stops on hover or focus, and never moves when
  * reduced motion is on.
  */
 
@@ -45,10 +46,118 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {useToast} from '@astryxdesign/core/Toast';
 import {ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, MenuIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, SearchIcon, ShoppingBagIcon, XIcon} from 'lucide-react';
 
+// ============= PHOTOGRAPHS =============
+
+/** Outlines of the parts a finish may recolor, traced on the source photograph, with their mean lightness (0 to 255). */
+const OUTLINES = {
+  pack: {luma: 78, d: 'M336 145 321 173 290 298 268 428 275 430 277 437 271 441 267 460 272 464 290 470 316 499 325 499 335 507 334 519 338 528 337 537 339 539 349 539 354 561 352 571 349 568 347 554 343 555 345 589 386 620 426 624 442 608 450 605 461 605 467 595 523 594 534 591 548 592 585 588 623 581 657 570 669 569 684 562 690 556 702 553 701 549 693 548 690 545 688 509 684 508 681 512 679 510 681 503 696 500 695 495 688 488 692 481 688 463 694 458 704 461 709 469 709 484 701 498 706 504 705 518 709 536 708 553 717 559 722 553 723 497 715 493 716 483 724 478 724 469 719 463 724 459 725 401 702 373 697 353 694 352 695 374 701 387 701 394 710 420 712 437 707 441 702 441 692 427 689 427 691 448 679 456 676 453 677 442 672 435 671 398 666 381 668 379 672 384 680 424 684 421 684 406 676 374 673 372 666 378 662 369 661 343 663 341 669 344 668 354 669 358 672 359 673 348 671 344 674 341 692 341 694 339 692 333 674 334 671 331 669 325 671 311 665 301 668 295 673 295 675 300 678 301 686 293 680 259 689 225 609 138 499 138 492 143 488 143 481 138 432 138 430 141 435 145 434 147 414 139zM536 525 545 533 565 529 570 531 570 570 568 576 561 583 557 583 541 570 542 562 536 560 533 556 535 551 534 527zM566 481 569 484 569 490 573 498 570 517 567 520 551 522 542 520 539 516 538 506 541 497 538 485 547 482 556 485 561 480zM484 467 491 469 497 483 506 488 507 511 505 516 496 523 490 520 483 501 481 470zM329 455 343 455 346 458 343 495 339 499 321 491 324 478 324 462zM524 354 533 358 547 357 554 354 559 357 561 383 575 445 575 453 571 461 565 464 559 472 551 471 535 476 530 471 530 452 533 451 546 457 548 450 541 432 535 401 532 397 528 399 525 396 523 380 530 377 530 372 527 371 524 376 522 374 521 358zM546 305 551 309 552 314 546 315 544 318 546 320 554 319 556 322 557 345 554 348 533 350 523 340 527 330 521 319 522 313 527 307zM501 281 503 283 502 313 498 325 499 342 494 391 494 446 500 454 501 460 498 464 486 461 483 457 488 452 487 390 492 382 492 377 489 374 489 350 493 334 496 284zM473 180 484 195 490 188 496 187 509 197 511 207 517 213 526 215 534 221 531 232 527 232 522 228 516 228 514 232 525 236 523 245 532 255 544 293 541 298 528 299 521 303 515 300 508 270 499 253 498 237 491 232 484 233 478 228 478 224 485 218 486 209 471 183zM593 170 607 183 619 181 634 198 641 212 653 218 658 226 654 239 674 284 672 288 666 288 659 293 654 291 651 280 635 248 631 233 623 230 614 221 619 209 592 175z'},
+  jacket: {luma: 79, d: 'M343 122 340 124 340 129 333 142 326 142 316 134 312 134 301 140 292 140 287 132 287 120 289 114 282 114 278 116 252 147 194 181 173 199 163 214 155 214 152 211 152 205 150 204 148 206 148 229 140 235 140 257 138 259 140 264 140 277 137 281 135 301 118 364 110 420 114 538 121 580 135 632 137 646 136 657 138 661 136 678 144 685 150 700 156 685 171 681 187 680 213 683 259 683 300 679 307 677 320 669 332 654 342 655 349 663 356 667 371 668 420 655 433 648 440 636 463 637 493 632 496 629 493 578 481 472 476 449 471 400 456 321 447 252 439 218 432 206 421 195 375 162 366 153z'},
+  denim: {luma: 32, d: 'M826 660 823 648 814 633 788 632 785 629 785 612 788 609 813 608 815 603 813 601 785 602 782 599 772 576 758 566 754 566 749 570 724 572 613 570 593 574 581 585 584 614 578 619 578 629 574 634 574 640 580 644 580 653 583 658 583 671 589 676 607 676 619 679 691 678 722 680 732 678 813 678 825 671z'},
+  strap: {luma: 36, d: 'M275 574 265 597 265 601 300 630 399 664 480 683 486 682 488 637 487 622 379 600 301 572 277 572zM451 79 424 101 414 121 414 125 504 139 562 161 610 195 612 195 616 191 644 151 648 147 652 147 661 152 676 184 684 293 686 376 690 379 696 379 704 382 724 396 724 444 712 457 699 468 663 466 660 469 645 500 613 558 613 561 639 589 644 591 698 600 746 598 769 609 774 609 799 596 846 539 894 462 927 374 929 365 934 312 911 276 877 246 875 242 868 200 865 191 839 163 762 150 758 146 746 114 740 108 713 89 621 66 543 53 490 58z'},
+  boucle: {luma: 179, d: 'M371 450 333 451 291 463 280 472 274 481 271 496 274 545 290 590 300 609 298 615 302 623 309 629 316 627 333 635 364 632 377 627 401 612 400 495 391 465zM251 368 238 397 238 447 240 450 244 451 249 447 295 443 343 431 385 431 407 442 425 463 423 468 425 476 431 482 435 495 434 522 437 668 451 671 478 673 539 668 570 662 579 662 587 664 594 658 633 652 650 643 657 642 670 636 680 625 688 612 695 606 697 602 698 557 696 554 696 548 682 520 667 507 636 494 589 488 538 489 535 486 534 473 536 468 532 464 529 439 524 430 523 420 519 415 512 397 504 383 469 349 457 344 450 343 438 337 430 337 422 332 359 328 305 334 273 347 264 357z'},
+  throw: {luma: 105, d: 'M239 465 236 473 239 484 236 493 231 499 232 507 226 518 226 526 230 531 224 537 224 541 228 544 232 544 235 548 226 552 225 562 235 575 238 575 243 569 247 571 248 587 252 590 259 592 266 586 265 577 267 567 264 558 266 551 271 546 270 497 273 489 273 476 281 471 288 463 299 463 307 469 314 468 317 471 319 480 324 485 327 492 327 504 330 507 344 500 351 504 343 511 343 513 348 515 352 519 352 522 362 532 380 583 380 594 374 631 376 634 383 634 385 636 383 642 386 645 394 646 396 640 400 636 406 635 411 630 419 630 433 616 439 614 448 606 455 606 458 603 457 598 437 578 437 575 439 573 463 573 465 571 466 564 463 556 461 533 451 510 435 497 413 488 396 489 374 480 364 482 354 476 344 476 335 473 320 459 314 456 309 449 301 449 298 445 291 447 278 446 267 448z'},
+  glaze: {luma: 120, d: 'M613 397 611 399 611 418 603 426 575 446 559 473 554 498 560 557 572 590 594 619 624 628 665 631 717 629 750 621 767 598 783 557 786 503 772 455 751 431 730 421 726 417 725 399 723 397z'},
+  grille: {luma: 168, d: 'M298 218 297 483 303 490 315 492 750 512 758 506 761 230 755 222 729 220 305 212zM697 429 713 429 724 434 734 444 739 455 739 471 734 482 724 492 713 497 697 497 686 492 676 482 671 471 671 455 676 444 686 434z'},
+  mugs: {luma: 143, d: 'M474 377 474 414 478 429 486 444 498 453 504 455 544 457 556 455 563 451 576 434 578 428 581 399 581 385 579 379 581 377 595 385 602 397 601 407 598 412 583 421 582 427 584 429 590 429 599 425 608 416 612 405 612 395 609 386 599 375 590 371 584 371 580 376 574 371 542 374 480 371zM757 386 747 375 738 371 732 371 729 374 722 370 700 371 692 374 629 373 624 378 626 424 629 436 641 452 648 456 666 459 701 456 732 430 747 425 756 416 760 405 760 395zM460 388 449 375 440 371 431 371 426 367 396 371 346 370 332 368 327 370 323 375 323 410 326 422 334 437 349 450 407 450 412 448 428 429 443 428 449 425 458 416 462 405zM435 381 445 385 452 397 450 409 445 415 438 419 433 419 431 417 433 383z'},
+  nest: {luma: 110, d: 'M345 364 346 376 357 401 373 416 376 424 380 428 394 429 411 434 458 433 473 424 476 417 480 413 487 411 490 405 500 396 499 389 506 378 514 380 558 380 576 366 582 368 590 385 605 397 631 400 638 395 666 397 685 371 688 362 688 353 682 345 665 340 650 338 609 338 600 340 597 337 599 319 596 314 588 308 562 304 498 304 495 306 483 307 473 315 472 330 474 339 471 342 456 340 401 340 377 343 350 351 347 355 348 359z'},
+} as const;
+
+type PartId = keyof typeof OUTLINES;
+
+/** One crop of one studio photograph: x and y are the point to center, zoom 1 is the whole frame. */
+interface Shot {
+  file: string;
+  size: [number, number];
+  x: number;
+  y: number;
+  zoom: number;
+  part?: PartId;
+}
+
+const lightness = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255);
+};
+const gray = (value: number) => `rgb(${Math.round(value)}, ${Math.round(value)}, ${Math.round(value)})`;
+
+/** Dyes one traced part. The first pass scales it lighter or darker, so shadows stay black; the second sets the hue and keeps every fold and highlight. */
+function Dye({part, hex}: {part: PartId; hex: string}) {
+  const {d, luma} = OUTLINES[part];
+  const target = lightness(hex);
+  const isDarker = target < luma;
+  const shift = isDarker ? gray(255 * Math.max(0.42, target / luma)) : gray(255 * Math.min(0.58, 1 - luma / target));
+  return (
+    <g fillRule="evenodd">
+      <path d={d} fill={shift} style={{mixBlendMode: isDarker ? 'multiply' : 'color-dodge'}} />
+      <path d={d} fill={hex} fillOpacity={0.88} style={{mixBlendMode: 'color'}} />
+    </g>
+  );
+}
+
+/**
+ * Fills its nearest positioned ancestor with one shot and keeps the point of
+ * interest centered at any shape. `dye` recolors the traced part, and children
+ * are drawn over the photograph in its own pixels.
+ */
+function Photo({shot, dye = null, alt = '', children}: {shot: Shot; dye?: string | null; alt?: string; children?: ReactNode}) {
+  const [w, h] = shot.size;
+  const wide = `(max(100cqw, 100cqh * ${w / h}) * ${shot.zoom})`;
+  const tall = `(max(100cqh, 100cqw * ${h / w}) * ${shot.zoom})`;
+  const plate = {
+    width: `calc${wide}`,
+    height: `calc${tall}`,
+    left: `clamp(100cqw - ${wide}, 50cqw - ${wide} * ${shot.x}, 0px)`,
+    top: `clamp(100cqh - ${tall}, 50cqh - ${tall} * ${shot.y}, 0px)`,
+  };
+  return (
+    <span {...stylex.props(ph.frame)}>
+      <span {...stylex.props(ph.plate)} style={plate}>
+        <img src={`${import.meta.env.BASE_URL}images/${shot.file}.webp`} alt={alt} decoding="async" draggable={false} {...stylex.props(ph.image)} />
+        {((dye && shot.part) || children) && (
+          <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true" {...stylex.props(ph.over)}>
+            {dye && shot.part && <Dye part={shot.part} hex={dye} />}
+            {children}
+          </svg>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const ph = stylex.create({
+  frame: {position: 'absolute', inset: 0, display: 'block', overflow: 'hidden', borderRadius: 'inherit', containerType: 'size'},
+  /** Set --zoom on a hovered ancestor to lean in. */
+  plate: {position: 'absolute', display: 'block', isolation: 'isolate', transform: 'scale(var(--zoom, 1))', transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  image: {display: 'block', width: '100%', height: '100%', maxWidth: 'none', objectFit: 'cover'},
+  over: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+});
+
+const CATALOG: [number, number] = [1024, 768];
+const WIDE: [number, number] = [1280, 720];
+
+const SHOTS = {
+  pack: {file: 'catalog/ecom-backpack', size: CATALOG, x: 0.49, y: 0.49, zoom: 1.12, part: 'pack'},
+  jacket: {file: 'catalog/ecom-jacket', size: CATALOG, x: 0.31, y: 0.5, zoom: 1.1, part: 'jacket'},
+  jean: {file: 'catalog/ecom-jacket', size: CATALOG, x: 0.69, y: 0.8, zoom: 2.2, part: 'denim'},
+  watch: {file: 'catalog/ecom-fieldwatch', size: CATALOG, x: 0.54, y: 0.46, zoom: 1.06, part: 'strap'},
+  chair: {file: 'catalog/ecom-chair-nordic', size: CATALOG, x: 0.45, y: 0.72, zoom: 1.24, part: 'boucle'},
+  throw: {file: 'smb/smb-interior-design-studio', size: WIDE, x: 0.27, y: 0.75, zoom: 2.2, part: 'throw'},
+  lamp: {file: 'catalog/ecom-lamp-ceramic', size: CATALOG, x: 0.652, y: 0.47, zoom: 1.12, part: 'glaze'},
+  speaker: {file: 'catalog/life-hardware-speaker', size: WIDE, x: 0.48, y: 0.52, zoom: 1.02, part: 'grille'},
+  kettle: {file: 'catalog/ecom-pourover', size: CATALOG, x: 0.2, y: 0.3, zoom: 1.5},
+  cone: {file: 'catalog/ecom-pourover', size: CATALOG, x: 0.57, y: 0.66, zoom: 1.5},
+  mugs: {file: 'smb/smb-artisan-boutique-shop', size: WIDE, x: 0.425, y: 0.57, zoom: 1.5, part: 'mugs'},
+  bowls: {file: 'catalog/ecom-table-oak', size: CATALOG, x: 0.505, y: 0.49, zoom: 1.95, part: 'nest'},
+} satisfies Record<string, Shot>;
+
+type ShotId = keyof typeof SHOTS;
+
+/** A cabin at dusk, the same in both themes. */
+const HERO: Shot = {file: 'catalog/life-cabin-retreat', size: WIDE, x: 0.62, y: 0.5, zoom: 1};
+
 // ============= FIXTURES =============
 
-type Kind = 'pack' | 'tent' | 'bag' | 'jacket' | 'boot' | 'stove' | 'lamp' | 'bottle' | 'mug';
-type CategoryId = 'packs' | 'shelter' | 'clothing' | 'footwear' | 'camp';
+type CategoryId = 'packs' | 'cabin' | 'clothing' | 'watches' | 'camp';
 type Trip = 'Day hikes' | 'Weekends' | 'Long trails' | 'Winter trips';
 
 interface Product {
@@ -58,32 +167,32 @@ interface Product {
   type: string;
   cents: number;
   was?: number;
-  kind: Kind;
-  /** Main, shade, and accent. */
-  ink: [string, string, string];
+  shot: ShotId;
+  /** Recolors the traced part. Left out, the product is as photographed. */
+  dye?: string;
   trips: Trip[];
   note: string;
 }
 
 const PRODUCTS: Product[] = [
-  {id: 'ridge45', name: 'Ridgeline 45', category: 'packs', type: 'Overnight packs', cents: 21900, kind: 'pack', ink: ['#3E7C62', '#2A5946', '#F0B54A'], trips: ['Weekends', 'Long trails'], note: '45 L, 1.3 kg'},
-  {id: 'scree18', name: 'Scree 18', category: 'packs', type: 'Day packs', cents: 8900, kind: 'pack', ink: ['#D9703E', '#A94F28', '#F6DDB0'], trips: ['Day hikes'], note: '18 L, 480 g'},
-  {id: 'tarn28', name: 'Tarn 28', category: 'packs', type: 'Day packs', cents: 12400, kind: 'pack', ink: ['#4B6FA5', '#334F7B', '#F2C063'], trips: ['Day hikes', 'Weekends'], note: '28 L, 760 g'},
-  {id: 'moraine65', name: 'Moraine 65', category: 'packs', type: 'Overnight packs', cents: 28900, kind: 'pack', ink: ['#7A5C92', '#57406C', '#E9C6F2'], trips: ['Long trails', 'Winter trips'], note: '65 L, 1.8 kg'},
-  {id: 'lantern2', name: 'Lantern House 2', category: 'shelter', type: 'Tents', cents: 27300, was: 39000, kind: 'tent', ink: ['#E08A3C', '#B7652A', '#FFE3A6'], trips: ['Weekends', 'Long trails'], note: 'Sleeps two, 1.6 kg'},
-  {id: 'cirque3', name: 'Cirque 3', category: 'shelter', type: 'Tents', cents: 41300, was: 59000, kind: 'tent', ink: ['#4E8B8B', '#336363', '#F7E1B5'], trips: ['Winter trips'], note: 'Sleeps three, four season'},
-  {id: 'drift0', name: 'Drift 0°', category: 'shelter', type: 'Sleeping bags', cents: 24500, was: 35000, kind: 'bag', ink: ['#3F6FA8', '#2A4D78', '#BFD8F2'], trips: ['Winter trips'], note: 'Down, to 0°F'},
-  {id: 'drift30', name: 'Drift 30°', category: 'shelter', type: 'Sleeping bags', cents: 16100, was: 23000, kind: 'bag', ink: ['#C4543F', '#8E392A', '#F6C9A8'], trips: ['Weekends', 'Long trails'], note: 'Down, to 30°F'},
-  {id: 'squall', name: 'Squall shell', category: 'clothing', type: 'Rain jackets', cents: 18900, kind: 'jacket', ink: ['#E2B33C', '#B5861F', '#4A3A12'], trips: ['Day hikes', 'Weekends', 'Long trails'], note: 'Waterproof, 290 g'},
-  {id: 'hearth', name: 'Hearth parka', category: 'clothing', type: 'Warm jackets', cents: 32900, kind: 'jacket', ink: ['#486B57', '#2F4A3B', '#E8D9B4'], trips: ['Winter trips'], note: 'Recycled down'},
-  {id: 'loft', name: 'Loft hoodie', category: 'clothing', type: 'Warm jackets', cents: 14500, kind: 'jacket', ink: ['#5C7FB2', '#3F5C86', '#E6EEF8'], trips: ['Day hikes', 'Weekends'], note: 'Packs to a fist'},
-  {id: 'talus', name: 'Talus mid', category: 'footwear', type: 'Hiking boots', cents: 17900, kind: 'boot', ink: ['#A9713F', '#5D3F27', '#F1D9A7'], trips: ['Day hikes', 'Weekends', 'Long trails'], note: 'Leather, waterproof'},
-  {id: 'rime', name: 'Rime insulated', category: 'footwear', type: 'Winter boots', cents: 22900, kind: 'boot', ink: ['#5A6B7D', '#36424F', '#DDE8F2'], trips: ['Winter trips'], note: 'To −20°F'},
-  {id: 'wisp', name: 'Wisp stove', category: 'camp', type: 'Cooking', cents: 5900, kind: 'stove', ink: ['#D6583D', '#7E8A8C', '#F5B13C'], trips: ['Weekends', 'Long trails'], note: 'Boils in 3 minutes'},
-  {id: 'enamel', name: 'Enamel mug', category: 'camp', type: 'Cooking', cents: 1600, kind: 'mug', ink: ['#3E7FA6', '#285A78', '#F4F1E6'], trips: ['Weekends'], note: '350 ml'},
-  {id: 'spring', name: 'Spring bottle', category: 'camp', type: 'Water', cents: 3400, kind: 'bottle', ink: ['#5E9E78', '#3B6F51', '#EAF3E3'], trips: ['Day hikes', 'Weekends'], note: '750 ml, steel'},
-  {id: 'glow', name: 'Glow 400', category: 'camp', type: 'Lights', cents: 4900, kind: 'lamp', ink: ['#D9703E', '#39424A', '#FFE59A'], trips: ['Day hikes', 'Long trails', 'Winter trips'], note: '400 lumens, 60 g'},
-  {id: 'wideflask', name: 'Basin bottle', category: 'camp', type: 'Water', cents: 4200, kind: 'bottle', ink: ['#7A6FB0', '#544B82', '#EFEAFB'], trips: ['Long trails', 'Winter trips'], note: '1 L, insulated'},
+  {id: 'ridge45', name: 'Ridgeline 45', category: 'packs', type: 'Overnight packs', cents: 21900, shot: 'pack', trips: ['Weekends', 'Long trails'], note: 'Waxed canvas, 45 L'},
+  {id: 'scree18', name: 'Scree 18', category: 'packs', type: 'Day packs', cents: 8900, shot: 'pack', dye: '#A9512E', trips: ['Day hikes'], note: 'Waxed canvas, 18 L'},
+  {id: 'tarn28', name: 'Tarn 28', category: 'packs', type: 'Day packs', cents: 12400, shot: 'pack', dye: '#40597F', trips: ['Day hikes', 'Weekends'], note: 'Waxed canvas, 28 L'},
+  {id: 'moraine65', name: 'Moraine 65', category: 'packs', type: 'Overnight packs', cents: 28900, shot: 'pack', dye: '#4E5257', trips: ['Long trails', 'Winter trips'], note: 'Waxed canvas, 65 L'},
+  {id: 'halo', name: 'Halo lounge chair', category: 'cabin', type: 'Seating', cents: 62300, was: 89000, shot: 'chair', trips: ['Weekends', 'Winter trips'], note: 'Boucle and white oak'},
+  {id: 'drift', name: 'Drift throw', category: 'cabin', type: 'Throws', cents: 11550, was: 16500, shot: 'throw', trips: ['Weekends', 'Winter trips'], note: 'Lambswool, 130 by 180 cm'},
+  {id: 'pleat', name: 'Pleat lamp', category: 'cabin', type: 'Light and sound', cents: 16800, was: 24000, shot: 'lamp', trips: ['Weekends'], note: 'Stoneware, linen shade'},
+  {id: 'hearthbox', name: 'Hearth speaker', category: 'cabin', type: 'Light and sound', cents: 24430, was: 34900, shot: 'speaker', trips: ['Weekends', 'Winter trips'], note: 'Plays 20 hours unplugged'},
+  {id: 'squall', name: 'Squall jacket', category: 'clothing', type: 'Jackets', cents: 18900, shot: 'jacket', trips: ['Day hikes', 'Weekends', 'Long trails'], note: 'Waxed twill, four pockets'},
+  {id: 'hearth', name: 'Hearth jacket', category: 'clothing', type: 'Jackets', cents: 24900, shot: 'jacket', dye: '#456049', trips: ['Winter trips'], note: 'Twill, lined in wool'},
+  {id: 'loft', name: 'Loft jacket', category: 'clothing', type: 'Jackets', cents: 14500, shot: 'jacket', dye: '#445C82', trips: ['Day hikes', 'Weekends'], note: 'Light twill, unlined'},
+  {id: 'talus', name: 'Talus jean', category: 'clothing', type: 'Denim', cents: 17900, shot: 'jean', trips: ['Day hikes', 'Weekends', 'Long trails'], note: 'Selvedge, 14 oz'},
+  {id: 'cirque', name: 'Cirque field watch', category: 'watches', type: 'Titanium', cents: 39500, shot: 'watch', trips: ['Day hikes', 'Weekends', 'Long trails'], note: 'Automatic, saddle strap'},
+  {id: 'rime', name: 'Rime field watch', category: 'watches', type: 'Cold weather', cents: 42900, shot: 'watch', dye: '#3B3E44', trips: ['Winter trips'], note: 'Runs to −20°F, black strap'},
+  {id: 'wisp', name: 'Wisp kettle', category: 'camp', type: 'Coffee', cents: 5900, shot: 'kettle', trips: ['Weekends', 'Long trails'], note: 'Matte steel, 900 ml'},
+  {id: 'spring', name: 'Spring pour over', category: 'camp', type: 'Coffee', cents: 4200, shot: 'cone', trips: ['Weekends'], note: 'Stoneware cone, glass jug'},
+  {id: 'enamel', name: 'Speckled mugs, three', category: 'camp', type: 'Table', cents: 4800, shot: 'mugs', trips: ['Day hikes', 'Weekends'], note: '300 ml each'},
+  {id: 'basin', name: 'Basin bowls, three', category: 'camp', type: 'Table', cents: 6400, shot: 'bowls', trips: ['Weekends', 'Winter trips'], note: 'Stoneware, they nest'},
 ];
 const productOf = (id: string) => PRODUCTS.find(product => product.id === id) ?? PRODUCTS[0];
 
@@ -100,10 +209,10 @@ interface Category {
 
 const CATEGORIES: Category[] = [
   {id: 'packs', name: 'Packs', hero: 'ridge45', best: ['ridge45', 'scree18'], tint: 'light-dark(#DCE8DF, #24352C)', pitch: 'Fitted to your back in ten minutes, free in every shop', pitchAction: 'See overnight packs', pitchType: 'Overnight packs'},
-  {id: 'shelter', name: 'Shelter', hero: 'lantern2', best: ['lantern2', 'drift30'], tint: 'light-dark(#F6E4CF, #3A2B1B)', pitch: 'Every tent is 30% off through Sunday', pitchAction: 'See tents', pitchType: 'Tents'},
-  {id: 'clothing', name: 'Clothing', hero: 'squall', best: ['squall', 'loft'], tint: 'light-dark(#F3EBCB, #353018)', pitch: 'Shells we will rewaterproof for as long as you own them', pitchAction: 'See rain jackets', pitchType: 'Rain jackets'},
-  {id: 'footwear', name: 'Footwear', hero: 'talus', best: ['talus', 'rime'], tint: 'light-dark(#EADFD3, #332A21)', pitch: 'Trade in old boots and get $25 off a new pair', pitchAction: 'See hiking boots', pitchType: 'Hiking boots'},
-  {id: 'camp', name: 'Camp', hero: 'wisp', best: ['wisp', 'glow'], tint: 'light-dark(#DDE6EE, #232F39)', pitch: 'Dinner for two from one small stove', pitchAction: 'See cooking gear', pitchType: 'Cooking'},
+  {id: 'cabin', name: 'Cabin', hero: 'halo', best: ['halo', 'drift'], tint: 'light-dark(#F6E4CF, #3A2B1B)', pitch: 'Everything for the cabin is 30% off through Sunday', pitchAction: 'See throws', pitchType: 'Throws'},
+  {id: 'clothing', name: 'Clothing', hero: 'squall', best: ['squall', 'loft'], tint: 'light-dark(#F3EBCB, #353018)', pitch: 'Jackets we will rewax for as long as you own them', pitchAction: 'See jackets', pitchType: 'Jackets'},
+  {id: 'watches', name: 'Watches', hero: 'cirque', best: ['cirque', 'rime'], tint: 'light-dark(#EADFD3, #332A21)', pitch: 'Trade in an old watch and get $25 off a new one', pitchAction: 'See titanium', pitchType: 'Titanium'},
+  {id: 'camp', name: 'Camp kitchen', hero: 'wisp', best: ['wisp', 'enamel'], tint: 'light-dark(#DDE6EE, #232F39)', pitch: 'Good coffee for two from one small kettle', pitchAction: 'See coffee gear', pitchType: 'Coffee'},
 ];
 const categoryOf = (id: CategoryId) => CATEGORIES.find(category => category.id === id) ?? CATEGORIES[0];
 const typesOf = (id: CategoryId) => [...new Set(PRODUCTS.filter(product => product.category === id).map(product => product.type))];
@@ -123,7 +232,7 @@ const FREE_SHIPPING = 9900;
 const SHIPPING = 800;
 
 const NOTICES: {text: string; code?: string}[] = [
-  {text: '30% off tents and sleeping bags'},
+  {text: '30% off everything for the cabin'},
   {text: 'Take 20% off any pack with RIDGE20', code: 'RIDGE20'},
   {text: 'Free shipping when you spend $99'},
 ];
@@ -141,7 +250,7 @@ const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 === 0 ? 0
 const shelfTitle = ({category, type, trip}: View) => type ?? (category != null ? `${categoryOf(category).name}${trip == null ? '' : ` for ${trip.toLowerCase()}`}` : 'Everything in the shop');
 
 /** What the shelf shows before anyone picks a menu link. */
-const FEATURED = ['lantern2', 'ridge45', 'squall', 'talus', 'drift30', 'loft', 'enamel', 'glow'].map(productOf);
+const FEATURED = ['ridge45', 'halo', 'squall', 'cirque', 'drift', 'wisp', 'pleat', 'enamel'].map(productOf);
 const matchesView = (product: Product, {category, type, trip}: View) => (category == null || product.category === category) && (type == null || product.type === type) && (trip == null || product.trips.includes(trip));
 
 function searchProducts(query: string): Product[] {
@@ -299,8 +408,8 @@ const s = stylex.create({
   },
   minis: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 'var(--spacing-4)'},
   pitch: {position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--spacing-4)', minHeight: 208, padding: 'var(--spacing-5)', borderRadius: 'var(--radius-container)', overflow: 'hidden'},
-  pitchText: {margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 650, letterSpacing: '-0.012em', maxWidth: 230, textWrap: 'balance'},
-  pitchArt: {position: 'absolute', insetInlineEnd: -14, insetBlockEnd: -18, width: 190, height: 190},
+  pitchText: {position: 'relative', margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 650, letterSpacing: '-0.012em', maxWidth: '52%', textWrap: 'balance'},
+  pitchArt: {position: 'absolute', insetBlock: 0, insetInlineEnd: 0, width: '42%'},
   results: {paddingBlock: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'}},
   resultHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBlockEnd: 'var(--spacing-4)'},
   hint: {
@@ -312,13 +421,13 @@ const s = stylex.create({
   },
   resultGrid: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [COMPACT]: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 'var(--spacing-5)', rowGap: 4},
   result: {display: 'grid', gridTemplateColumns: '64px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, paddingBlock: 8},
-  resultArt: {width: 64, height: 64, padding: 6, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--cs-tile)'},
+  resultArt: {width: 64, height: 64, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--cs-tile)'},
   mark: {backgroundColor: 'transparent', color: 'var(--color-text-accent)', fontWeight: 700},
   scrim: {position: 'absolute', inset: 0, zIndex: 4, backgroundColor: 'var(--cs-scrim)', animationName: {default: stylex.keyframes({from: {opacity: 0}, to: {opacity: 1}}), [REDUCED]: 'none'}, animationDuration: '160ms'},
 
   // ---- hero ----
-  hero: {position: 'relative', height: {default: 456, [PHONE]: 440}, overflow: 'hidden', backgroundColor: '#1D2B45', color: '#FFFFFF'},
-  heroArt: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  hero: {position: 'relative', height: {default: 456, [PHONE]: 440}, overflow: 'hidden', backgroundColor: '#0E1A22', color: '#FFFFFF'},
+  heroShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(90deg, rgba(7, 14, 20, 0.86) 0%, rgba(7, 14, 20, 0.66) 34%, rgba(7, 14, 20, 0) 62%)', [PHONE]: 'linear-gradient(180deg, rgba(7, 14, 20, 0.84) 0%, rgba(7, 14, 20, 0.68) 40%, rgba(7, 14, 20, 0) 66%)'}},
   heroText: {position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingBlockStart: {default: 76, [PHONE]: 36}},
   heroTitle: {margin: 0, color: '#FFFFFF', fontSize: {default: 60, [PHONE]: 40}, lineHeight: {default: '62px', [PHONE]: '43px'}, fontWeight: 700, letterSpacing: '-0.035em', maxWidth: 560, textWrap: 'balance'},
   heroNote: {margin: 0, marginBlockStart: 14, marginBlockEnd: 24, fontSize: 18, lineHeight: '26px', color: '#FFFFFF', maxWidth: {default: 400, [PHONE]: 250}, textWrap: 'pretty'},
@@ -333,25 +442,23 @@ const s = stylex.create({
     outline: {default: 'none', ':focus-visible': '3px solid #FFD58A'},
   },
 
+  // ---- pictures ----
+  art: {position: 'relative', display: 'block', overflow: 'hidden', backgroundColor: 'var(--cs-tile)'},
+  fill: {position: 'absolute', inset: 0, borderRadius: 'inherit'},
+
   // ---- sections ----
   sections: {display: 'flex', flexDirection: 'column', gap: {default: 72, [PHONE]: 48}, paddingBlockStart: {default: 40, [PHONE]: 28}, paddingBlockEnd: {default: 56, [PHONE]: 40}},
   title: {margin: 0, fontSize: {default: 26, [PHONE]: 22}, lineHeight: {default: '32px', [PHONE]: '28px'}, fontWeight: 700, letterSpacing: '-0.02em'},
   tiles: {display: 'grid', gridTemplateColumns: {default: 'repeat(5, minmax(0, 1fr))', [PHONE]: 'repeat(6, minmax(0, 1fr))'}, gap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}},
-  tile: {display: 'flex', flexDirection: 'column', alignItems: 'center', paddingBlock: 'var(--spacing-4)', paddingInline: 'var(--spacing-3)', borderRadius: 'var(--radius-container)', overflow: 'hidden'},
+  tile: {'--zoom': {default: '1', [HOVER]: {default: '1', ':hover': '1.05'}, [REDUCED]: '1'}, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingBlockEnd: 12, borderRadius: 'var(--radius-container)', overflow: 'hidden'},
   tileHalf: {gridColumn: {default: 'auto', [PHONE]: 'span 2'}},
   tileThird: {gridColumn: {default: 'auto', [PHONE]: 'span 3'}},
-  tileArt: {
-    width: '100%',
-    height: {default: 132, [PHONE]: 92},
-    transitionProperty: 'transform',
-    transitionDuration: {default: '220ms', [REDUCED]: '0ms'},
-    transform: {default: 'none', [HOVER]: {default: 'none', [stylex.when.ancestor(':hover')]: 'translateY(-4px) scale(1.03)'}},
-  },
-  tileName: {fontSize: 16, fontWeight: 600, marginBlockStart: 8},
+  tileArt: {width: '100%', height: {default: 148, [PHONE]: 96}},
+  tileName: {fontSize: {default: 16, [PHONE]: 15}, fontWeight: 600, marginBlockStart: 10},
 
   shelfHead: {display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-3)', marginBlockEnd: 'var(--spacing-5)', scrollMarginBlockStart: 24},
   grid: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [COMPACT]: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}, rowGap: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-6)'}},
-  product: {minWidth: 0},
+  product: {'--zoom': {default: '1', [HOVER]: {default: '1', ':hover': '1.04'}, [REDUCED]: '1'}, minWidth: 0},
   productArt: {position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', height: {default: 236, [PHONE]: 168}, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--cs-tile)'},
   miniArt: {height: 128},
   add: {position: 'absolute', insetInlineEnd: 10, insetBlockEnd: 10},
@@ -360,10 +467,10 @@ const s = stylex.create({
 
   offers: {display: 'grid', gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [COMPACT]: 'minmax(0, 1fr)'}, gap: 'var(--spacing-4)'},
   offer: {position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minHeight: {default: 252, [PHONE]: 300}, padding: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-5)'}, borderRadius: 'var(--radius-container)', overflow: 'hidden'},
-  offerTitle: {margin: 0, fontSize: {default: 30, [PHONE]: 26}, lineHeight: {default: '34px', [PHONE]: '30px'}, fontWeight: 700, letterSpacing: '-0.024em', maxWidth: 260, textWrap: 'balance'},
-  offerNote: {margin: 0, marginBlockStart: 8, maxWidth: {default: 270, [PHONE]: 220}},
+  offerTitle: {position: 'relative', margin: 0, fontSize: {default: 30, [PHONE]: 26}, lineHeight: {default: '34px', [PHONE]: '30px'}, fontWeight: 700, letterSpacing: '-0.024em', maxWidth: {default: 260, [PHONE]: '54%'}, textWrap: 'balance'},
+  offerNote: {margin: 0, marginBlockStart: 8, maxWidth: {default: 230, [PHONE]: '52%'}},
   offerEnd: {marginBlockStart: 'auto', paddingBlockStart: 'var(--spacing-4)'},
-  offerArt: {position: 'absolute', insetInlineEnd: {default: 12, [PHONE]: -34}, insetBlockEnd: {default: -26, [PHONE]: -34}, width: {default: 264, [PHONE]: 210}, height: {default: 264, [PHONE]: 210}},
+  offerArt: {position: 'absolute', insetBlock: 0, insetInlineEnd: 0, width: {default: '46%', [PHONE]: '42%'}},
 
   facts: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [COMPACT]: 'repeat(2, minmax(0, 1fr))'}, columnGap: 'var(--spacing-6)', rowGap: 'var(--spacing-6)', paddingBlockStart: 'var(--spacing-6)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
 
@@ -372,7 +479,7 @@ const s = stylex.create({
   shipTrack: {height: 6, marginBlockStart: 8, borderRadius: 3, backgroundColor: 'var(--cs-tile)', overflow: 'hidden'},
   shipFill: {height: '100%', borderRadius: 3, backgroundColor: 'var(--color-accent)', transitionProperty: 'width', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}},
   line: {display: 'grid', gridTemplateColumns: '72px minmax(0, 1fr) auto', columnGap: 14, alignItems: 'center'},
-  lineArt: {width: 72, height: 72, padding: 6, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--cs-tile)'},
+  lineArt: {width: 72, height: 72, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--cs-tile)'},
   qty: {display: 'inline-flex', alignItems: 'center', gap: 4, marginInlineStart: -6, fontVariantNumeric: 'tabular-nums'},
   qtyValue: {minWidth: 20, textAlign: 'center'},
   codeRow: {display: 'flex', alignItems: 'flex-end', gap: 'var(--spacing-2)'},
@@ -386,115 +493,17 @@ const s = stylex.create({
   menuRow: {display: 'flex', alignItems: 'center', gap: 14, width: '100%', minHeight: 64, fontSize: 18, fontWeight: 600, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
   menuSub: {minHeight: 50, fontSize: 16, fontWeight: 500},
   menuTitle: {marginBlockStart: 'var(--spacing-5)', fontSize: 13, color: 'var(--color-text-secondary)'},
-  menuArt: {width: 44, height: 44, borderRadius: 'var(--radius-element)', padding: 4},
+  menuArt: {width: 48, height: 48, borderRadius: 'var(--radius-element)', flexShrink: 0},
   grow: {marginInlineEnd: 'auto'},
 });
 
-// ============= ILLUSTRATIONS =============
-
-const DRAWINGS: Record<Kind, (a: string, b: string, c: string) => ReactNode> = {
-  pack: (a, b, c) => (
-    <>
-      <path d="M47 27c0-15 26-15 26 0" fill="none" stroke={b} strokeWidth="5" />
-      <rect x="21" y="66" width="16" height="33" rx="8" fill={b} />
-      <rect x="83" y="66" width="16" height="33" rx="8" fill={b} />
-      <path d="M29 50c0-18 12-27 31-27s31 9 31 27v42c0 9-6 14-14 14H43c-8 0-14-5-14-14z" fill={a} />
-      <path d="M27 48c0-17 12-26 33-26s33 9 33 26v8c-20 7-46 7-66 0z" fill={b} />
-      <path d="M38 74h44v18c0 5-3 8-8 8H46c-5 0-8-3-8-8z" fill={b} opacity="0.62" />
-      <path d="M44 54v18M76 54v18" stroke={c} strokeWidth="4" strokeLinecap="round" />
-      <path d="M46 80h28" stroke={c} strokeWidth="2.5" strokeLinecap="round" />
-    </>
-  ),
-  tent: (a, b, c) => (
-    <>
-      <path d="M57 26 63 14M63 26 57 14" stroke={b} strokeWidth="3" strokeLinecap="round" />
-      <path d="M60 24 112 98H60z" fill={b} />
-      <path d="M60 24 8 98h72z" fill={a} />
-      <path d="M52 50 62 98H28z" fill={c} />
-      <path d="M52 50 28 98h-6L51 47z" fill={b} />
-      <path d="M8 98 2 102M112 98l6 4" stroke={b} strokeWidth="2.5" strokeLinecap="round" />
-    </>
-  ),
-  bag: (a, b, c) => (
-    <>
-      <path d="M60 10c21 0 30 17 27 38l-9 52c-1 6-8 9-18 9s-17-3-18-9l-9-52C30 27 39 10 60 10z" fill={a} />
-      <path d="M37 66c14 5 32 5 46 0M40 83c12 4 28 4 40 0M35 49c5 3 10 4 15 5M85 49c-5 3-10 4-15 5" fill="none" stroke={b} strokeWidth="2.5" strokeLinecap="round" />
-      <ellipse cx="60" cy="33" rx="16" ry="17" fill={b} />
-      <path d="M49 38c3-12 19-12 22 0 0 8-22 8-22 0z" fill={c} />
-      <path d="M74 44c4 12 2 30-2 44" fill="none" stroke={c} strokeWidth="2.5" strokeLinecap="round" />
-    </>
-  ),
-  jacket: (a, b, c) => (
-    <>
-      <path d="M41 32 26 41 13 86c-1 4 1 7 5 8l8 2c4 1 6-1 7-5l6-21v32c0 3 2 5 5 5h32c3 0 5-2 5-5V70l6 21c1 4 3 6 7 5l8-2c4-1 6-4 5-8L94 41 79 32z" fill={a} />
-      <path d="M41 32C39 12 50 8 60 8s21 4 19 24c-6 10-32 10-38 0z" fill={b} />
-      <path d="M49 30c0-9 4-13 11-13s11 4 11 13c-4 6-18 6-22 0z" fill={c} opacity="0.9" />
-      <path d="M60 39v68" stroke={c} strokeWidth="2.5" />
-      <path d="m46 80 7-9M74 80l-7-9" stroke={b} strokeWidth="3" strokeLinecap="round" />
-      <path d="M39 100h42" stroke={b} strokeWidth="4" />
-    </>
-  ),
-  boot: (a, b, c) => (
-    <>
-      <path d="M36 20h32l2 34c3 9 14 11 25 15 9 3 13 9 13 18v5H30V56z" fill={a} />
-      <path d="M34 14h36c2 0 3 1 3 3v9H33v-9c0-2-1-3 1-3z" fill={b} />
-      <path d="M84 65c13 4 24 9 24 22v5H80c-3-9-2-19 4-27z" fill={b} opacity="0.55" />
-      <path d="M30 78c10 0 14 6 14 14H30z" fill={b} opacity="0.55" />
-      <path d="M26 91h84v6c0 5-3 8-8 8h-6l-3-3h-8l-3 3h-8l-3-3h-8l-3 3H34c-5 0-8-3-8-8z" fill={b} />
-      <path d="m56 36 14-3M57 46l15-3M61 56l14-5M68 65l12-7" stroke={c} strokeWidth="3.4" strokeLinecap="round" />
-    </>
-  ),
-  stove: (a, b, c) => (
-    <>
-      <path d="M60 46C46 38 50 26 60 12c10 14 14 26 0 34z" fill={c} />
-      <path d="M60 46c-6-4-5-11 0-18 5 7 6 14 0 18z" fill={a} />
-      <path d="M34 40h8l6 14M86 40h-8l-6 14" fill="none" stroke={b} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-      <rect x="44" y="50" width="32" height="7" rx="3.5" fill={b} />
-      <rect x="55" y="56" width="10" height="14" fill={b} />
-      <path d="M65 63h15" stroke={b} strokeWidth="4" strokeLinecap="round" />
-      <path d="M34 84c0-9 10-15 26-15s26 6 26 15v17c0 5-3 8-8 8H42c-5 0-8-3-8-8z" fill={a} />
-      <path d="M34 88h52v10H34z" fill={c} opacity="0.85" />
-    </>
-  ),
-  lamp: (a, b, c) => (
-    <>
-      <path d="M22 58C14 24 40 16 60 16s46 8 38 42" fill="none" stroke={a} strokeWidth="11" strokeLinecap="round" />
-      <path d="M22 58C14 24 40 16 60 16s46 8 38 42" fill="none" stroke={b} strokeWidth="2" strokeDasharray="7 7" opacity="0.55" />
-      <path d="M28 56h64c6 0 9 4 9 9v18c0 8-5 13-13 13H32c-8 0-13-5-13-13V65c0-5 3-9 9-9z" fill={b} />
-      <circle cx="60" cy="76" r="14" fill={c} />
-      <circle cx="60" cy="76" r="6.5" fill="#FFFFFF" opacity="0.75" />
-      <circle cx="88" cy="70" r="4" fill={a} />
-      <circle cx="33" cy="76" r="6" fill={c} opacity="0.4" />
-    </>
-  ),
-  bottle: (a, b, c) => (
-    <>
-      <path d="M50 16c0-10 20-10 20 0" fill="none" stroke={b} strokeWidth="5" />
-      <rect x="45" y="15" width="30" height="15" rx="4" fill={b} />
-      <path d="M46 32h28c8 4 12 11 12 19v48c0 6-4 10-10 10H44c-6 0-10-4-10-10V51c0-8 4-15 12-19z" fill={a} />
-      <path d="M34 63h52v22H34z" fill={c} />
-      <path d="m46 80 8-11 6 7 4-5 9 9z" fill={b} />
-      <path d="M42 50c1-5 4-8 7-10" stroke={c} strokeWidth="3.4" strokeLinecap="round" fill="none" />
-    </>
-  ),
-  mug: (a, b, c) => (
-    <>
-      <path d="M80 52c22-4 24 34-1 32" fill="none" stroke={b} strokeWidth="8" />
-      <path d="M26 42h58v46c0 9-5 14-14 14H40c-9 0-14-5-14-14z" fill={a} />
-      <ellipse cx="55" cy="42" rx="29" ry="8" fill={c} />
-      <ellipse cx="55" cy="43" rx="23" ry="5" fill={b} />
-      <path d="M45 27c-5-6 5-9 0-16M63 27c-5-6 5-9 0-16" fill="none" stroke={b} strokeWidth="3" strokeLinecap="round" opacity="0.5" />
-      <path d="m38 82 10-14 7 9 5-6 11 11z" fill={c} opacity="0.9" />
-    </>
-  ),
-};
+// ============= PICTURES =============
 
 function Art({product, xstyle}: {product: Product; xstyle?: stylex.StyleXStyles}) {
-  const [a, b, c] = product.ink;
   return (
-    <svg viewBox="0 0 120 120" aria-hidden="true" {...stylex.props(xstyle)}>
-      {DRAWINGS[product.kind](a, b, c)}
-    </svg>
+    <span {...stylex.props(s.art, xstyle)}>
+      <Photo shot={SHOTS[product.shot]} dye={product.dye} />
+    </span>
   );
 }
 
@@ -505,57 +514,6 @@ function CairnMark() {
       <path d="M11 4.6c2.8-1.5 7-1 8 1.2.8 2-1.6 3.4-4.6 3.4-3.2 0-5.8-3-3.4-4.600z" />
       <path d="M7.200 12.600c3.600-2.300 13-2.200 15.200.4 1.900 2.400-1.900 4.300-7.400 4.300-5.800 0-11-2.400-7.800-4.700z" />
       <path d="M3.600 21.700c4.200-3 18.600-3 22.400 0 3 2.500-2 5.100-11 5.100S.4 24 3.600 21.700z" />
-    </svg>
-  );
-}
-
-/** Dusk in the mountains with one lit tent. A picture, so it looks the same in both themes. */
-function HeroScene() {
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const stars = [[610, 60], [700, 110], [770, 44], [842, 92], [930, 36], [1010, 96], [1080, 52], [1160, 118], [1236, 40], [1330, 84], [1392, 30], [560, 130], [890, 150], [1290, 150]];
-  const pines = [[640, 1], [676, 0.76], [716, 1.16], [752, 0.7], [1296, 1.24], [1340, 0.9], [1378, 1.42], [1420, 1.06]];
-  return (
-    <svg viewBox={isPhone ? '756 0 400 456' : '0 0 1440 456'} preserveAspectRatio="xMaxYMax slice" aria-hidden="true" {...stylex.props(s.heroArt)}>
-      <defs>
-        <linearGradient id="cs-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#1A2747" />
-          <stop offset="0.5" stopColor="#4B4A78" />
-          <stop offset="0.8" stopColor="#D0796A" />
-          <stop offset="1" stopColor="#F2B27A" />
-        </linearGradient>
-        <radialGradient id="cs-glow">
-          <stop offset="0" stopColor="#FFD98C" stopOpacity="0.75" />
-          <stop offset="1" stopColor="#FFD98C" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="cs-tent" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#F19A48" />
-          <stop offset="1" stopColor="#FFD37F" />
-        </linearGradient>
-      </defs>
-      <rect width="1440" height="456" fill="url(#cs-sky)" />
-      {stars.filter(([x, y]) => !isPhone || y < 60 || x > 1010).map(([x, y], index) => (
-        <circle key={x} cx={x} cy={y} r={index % 3 === 0 ? 1.8 : 1.100} fill="#FFF3DA" opacity={index % 2 === 0 ? 0.9 : 0.6} />
-      ))}
-      <circle cx="1112" cy="150" r="30" fill="#FFE9C2" />
-      <path d="M0 330 150 262l90 40 170-110 120 84 96-54 150 96 128-134 88 66 116-120 160 144 92-58 100 74v202H0z" fill="#6A5B86" />
-      <path d="m1108 130 88 79-40-6-28-26-22 24-38-8z" fill="#E9B9A4" opacity="0.85" />
-      {!isPhone && <path d="m904 184 88 66-34 6-30-22-22 14-30-8z" fill="#E9B9A4" opacity="0.85" />}
-      <path d="M0 372c130-44 220-60 330-40s190 40 300 10 200-66 330-40 250 60 480 0v154H0z" fill="#3D4468" />
-      <path d="M0 404c180-34 330-30 500-12s300 26 470 0 300-34 470-8v72H0z" fill="#25344A" />
-      <ellipse cx="1010" cy="392" rx="210" ry="84" fill="url(#cs-glow)" />
-      <path d="M1010 306 1096 408H1010z" fill="#B9602B" />
-      <path d="M1010 306 918 408h122z" fill="url(#cs-tent)" />
-      <path d="M998 342 1014 408h-48z" fill="#FFF0C4" />
-      <path d="m1005 306 9-13M1015 306l-9-13" stroke="#7A3E1E" strokeWidth="3" strokeLinecap="round" />
-      <path d="M978 408c0-10 3-15 7-15s7 5 7 15z" fill="#6B3B2A" />
-      <circle cx="985" cy="388" r="5" fill="#6B3B2A" />
-      {pines.map(([x, scale]) => (
-        <g key={x} transform={`translate(${x} 414) scale(${scale})`} fill="#16241F">
-          <path d="M0-112 16-78H8l14 30h-8l16 34H-30l16-34h-8l14-30h-8z" />
-          <rect x="-3" y="-16" width="6" height="18" />
-        </g>
-      ))}
-      <path d="M0 424c240-20 520-22 760-10s480 8 680-8v50H0z" fill="#16241F" />
     </svg>
   );
 }
@@ -588,7 +546,7 @@ function ProductTile({product, isMini = false, onAdd}: {product: Product; isMini
   return (
     <div {...stylex.props(s.product)}>
       <div {...stylex.props(s.productArt, isMini && s.miniArt)}>
-        <Art product={product} xstyle={isMini ? sizes.mini : sizes.full} />
+        <Art product={product} xstyle={s.fill} />
         <span {...stylex.props(s.add)}>
           <IconButton size={isMini ? 'sm' : 'md'} variant="primary" label={`Add ${product.name} to bag`} icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={() => onAdd(product.id)} />
         </span>
@@ -599,11 +557,6 @@ function ProductTile({product, isMini = false, onAdd}: {product: Product; isMini
     </div>
   );
 }
-
-const sizes = stylex.create({
-  full: {width: {default: 156, [PHONE]: 116}, height: {default: 156, [PHONE]: 116}},
-  mini: {width: 92, height: 92},
-});
 
 function NoticeBar({onCode}: {onCode: (code: string) => void}) {
   const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -691,7 +644,7 @@ function CategorySheet({category, onView, onAdd}: MenuProps) {
   );
 }
 
-const HINTS = ['Tents', 'Winter', 'Rain jacket', 'Bottle'];
+const HINTS = ['Throws', 'Winter', 'Jacket', 'Mugs'];
 
 function SearchSheet({query, onQuery, onAdd}: {query: string; onQuery: (query: string) => void; onAdd: (id: string) => void}) {
   const found = searchProducts(query);
@@ -714,7 +667,7 @@ function SearchSheet({query, onQuery, onAdd}: {query: string; onQuery: (query: s
         )}
       </div>
       {!isEmpty && found.length === 0 ? (
-        <EmptyState isCompact title={`Nothing matches “${query.trim()}”`} description="Try a kind of gear, like tent, or a trip, like winter." actions={<Button label="Clear search" onClick={() => onQuery('')} />} />
+        <EmptyState isCompact title={`Nothing matches “${query.trim()}”`} description="Try a kind of gear, like jacket, or a trip, like winter." actions={<Button label="Clear search" onClick={() => onQuery('')} />} />
       ) : (
         <div {...stylex.props(s.resultGrid)}>
           {shown.map(product => (
@@ -753,9 +706,7 @@ function PhoneMenu({onView, onClose}: {onView: (view: View) => void; onClose: ()
           {CATEGORIES.map(item => (
             <li key={item.id}>
               <button type="button" onClick={() => setOpenId(item.id)} {...stylex.props(s.plain, s.menuRow)}>
-                <span {...stylex.props(s.menuArt)} style={{backgroundColor: item.tint}}>
-                  <Art product={productOf(item.hero)} />
-                </span>
+                <Art product={productOf(item.hero)} xstyle={s.menuArt} />
                 <span {...stylex.props(s.grow)}>{item.name}</span>
                 <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
               </button>
@@ -1038,12 +989,13 @@ export default function StorefrontPromoNavigation() {
         }
         content={
           <LayoutContent padding={0}>
-            <section aria-label="Shelter sale" {...stylex.props(s.hero)}>
-              <HeroScene />
+            <section aria-label="Cabin sale" {...stylex.props(s.hero)}>
+              <Photo shot={HERO} alt="A lit A-frame cabin beside a stream, deep in a forest at dusk" />
+              <span aria-hidden="true" {...stylex.props(s.heroShade)} />
               <div {...stylex.props(s.wrap, s.heroText)}>
-                <h1 {...stylex.props(s.heroTitle)}>30% off a night outside</h1>
-                <p {...stylex.props(s.heroNote)}>Every tent and sleeping bag, through Sunday, October 4.</p>
-                <button type="button" onClick={() => showView({category: 'shelter'})} {...stylex.props(s.plain, s.heroButton)}>
+                <h1 {...stylex.props(s.heroTitle)}>30% off a night at the cabin</h1>
+                <p {...stylex.props(s.heroNote)}>Every chair, lamp and throw, through Sunday, October 4.</p>
+                <button type="button" onClick={() => showView({category: 'cabin'})} {...stylex.props(s.plain, s.heroButton)}>
                   Shop the sale
                 </button>
               </div>
@@ -1052,7 +1004,7 @@ export default function StorefrontPromoNavigation() {
             <div {...stylex.props(s.wrap, s.sections)}>
               <section aria-label="Categories" {...stylex.props(s.tiles)}>
                 {CATEGORIES.map((category, index) => (
-                  <button key={category.id} type="button" onClick={() => showView({category: category.id})} style={{backgroundColor: category.tint}} {...stylex.props(stylex.defaultMarker(), s.plain, s.tile, index < 3 ? s.tileHalf : s.tileThird)}>
+                  <button key={category.id} type="button" onClick={() => showView({category: category.id})} style={{backgroundColor: category.tint}} {...stylex.props(s.plain, s.tile, index < 3 ? s.tileHalf : s.tileThird)}>
                     <Art product={productOf(category.hero)} xstyle={s.tileArt} />
                     <span {...stylex.props(s.tileName)}>{category.name}</span>
                   </button>
@@ -1079,7 +1031,7 @@ export default function StorefrontPromoNavigation() {
               <section aria-label="Offer codes" {...stylex.props(s.offers)}>
                 {[
                   {code: 'RIDGE20', title: '20% off any pack', text: 'Day packs to big haulers.', art: 'moraine65', category: 'packs' as const},
-                  {code: 'LAYER15', title: '15% off rain and warm layers', text: 'Shells, hoodies, and parkas.', art: 'hearth', category: 'clothing' as const},
+                  {code: 'LAYER15', title: '15% off jackets and denim', text: 'Twill, wool, and selvedge.', art: 'hearth', category: 'clothing' as const},
                 ].map(item => {
                   const isOn = offer?.code === item.code;
                   return (

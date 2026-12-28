@@ -19,7 +19,8 @@
  *   <1024px   one column; Transcript becomes the first tab
  *   <768px    the player stacks: title, waveform, then 44px transport
  *
- * Fixture policy: fixed text, seeded waveform, inline SVG artwork, no audio.
+ * Fixture policy: fixed text, seeded waveform, one local studio photograph, no
+ * audio.
  */
 
 import {
@@ -219,7 +220,7 @@ const plainText = (s: Sentence) => s.words.join(' ');
 
 // ============= STYLES =============
 
-/** Colors sampled from the cover. Inline because StyleX rewrites light-dark(). */
+/** Colors sampled from the lit wall in the studio photograph. Inline because StyleX rewrites light-dark(). */
 const ART_VARS = {
   '--ear-ink': 'light-dark(#AF3A14, #FF9D74)',
   '--ear-on': 'light-dark(#FFFFFF, #2C0F04)',
@@ -284,26 +285,24 @@ const s = stylex.create({
     borderInlineEndStyle: 'solid',
     borderInlineEndColor: 'var(--color-border)',
   },
-  episodeHead: {
-    display: 'grid',
-    gridTemplateColumns: {default: '152px minmax(0, 1fr)', [PHONE]: '112px minmax(0, 1fr)'},
-    columnGap: {default: 20, [PHONE]: 16},
-    alignItems: 'end',
-    padding: {default: 24, [PHONE]: 16},
-    paddingBottom: {default: 16, [PHONE]: 12},
-  },
-  cover: {display: 'block', width: '100%', aspectRatio: '1', borderRadius: 'var(--radius-element)', boxShadow: 'var(--shadow-high)'},
-  showName: {color: 'var(--ear-ink)', fontWeight: 600},
+  /** The studio photograph, with the episode set over its dark table. */
+  episodeHead: {position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: {default: 292, [NARROW]: 300, [PHONE]: 212}, flexShrink: 0, overflow: 'hidden', backgroundColor: '#160D0A', color: '#FFFFFF'},
+  studio: {position: 'absolute', insetInline: 0, top: 0, width: '100%', height: {default: 252, [NARROW]: '100%'}, display: 'block', objectFit: 'cover', objectPosition: {default: '62% 40%', [NARROW]: '50% 34%', [PHONE]: '60% 30%'}},
+  studioShade: {position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(rgba(22, 13, 10, 0) 34%, rgba(22, 13, 10, 0.8) 66%, #160D0A 86%)'},
+  episodeWords: {position: 'relative', paddingInline: {default: 24, [PHONE]: 16}, paddingBottom: {default: 18, [PHONE]: 14}},
+  showName: {color: '#FFB48F', fontWeight: 600},
+  episodeMeta: {fontSize: '0.875rem', lineHeight: '20px', color: 'rgba(255, 255, 255, 0.8)', fontVariantNumeric: 'tabular-nums'},
   title: {
     marginBlock: 4,
+    color: '#FFFFFF',
     fontFamily: 'var(--font-family-heading)',
-    fontSize: {default: '1.75rem', [PHONE]: '1.375rem'},
-    lineHeight: {default: '32px', [PHONE]: '26px'},
+    fontSize: {default: '1.875rem', [PHONE]: '1.5rem'},
+    lineHeight: {default: '34px', [PHONE]: '28px'},
     fontWeight: 700,
     letterSpacing: '-0.02em',
     textWrap: 'balance',
   },
-  actions: {display: 'flex', alignItems: 'center', gap: 8, paddingInline: {default: 24, [PHONE]: 16}, paddingBottom: 16},
+  actions: {display: 'flex', alignItems: 'center', gap: 8, paddingInline: {default: 24, [PHONE]: 16}, paddingTop: {default: 16, [PHONE]: 12}, paddingBottom: {default: 16, [PHONE]: 12}},
   brandButton: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -491,7 +490,7 @@ const s = stylex.create({
     backgroundColor: 'var(--color-background-surface)',
   },
   nowPlaying: {display: 'flex', alignItems: 'center', gap: 12, minWidth: 0},
-  thumb: {display: 'block', width: {default: 56, [PHONE]: 40}, height: {default: 56, [PHONE]: 40}, borderRadius: 'var(--radius-inner)', flexShrink: 0},
+  thumb: {display: 'block', width: {default: 56, [PHONE]: 40}, height: {default: 56, [PHONE]: 40}, borderRadius: 'var(--radius-inner)', flexShrink: 0, objectFit: 'cover', objectPosition: '78% 50%'},
   center: {display: 'flex', flexDirection: {default: 'column', [PHONE]: 'column-reverse'}, gap: 6, minWidth: 0},
   transport: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: {default: 12, [PHONE]: 24}},
   skip: {
@@ -568,39 +567,7 @@ const s = stylex.create({
 
 // ============= ARTWORK =============
 
-/** Signal Path cover: one signal bending through five bands. */
-function Cover({xstyle}: {xstyle?: stylex.StyleXStyles}) {
-  return (
-    <svg viewBox="0 0 200 200" role="img" aria-label="Signal Path cover art" {...stylex.props(xstyle)}>
-      <defs>
-        <linearGradient id="sp-sky" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#FFB37A" />
-          <stop offset="0.5" stopColor="#E8552B" />
-          <stop offset="1" stopColor="#8E1F2F" />
-        </linearGradient>
-      </defs>
-      <rect width="200" height="200" rx="10" fill="url(#sp-sky)" />
-      {[0, 1, 2, 3, 4, 5, 6].map(i => (
-        <path
-          key={i}
-          d={`M-10 ${70 + i * 15} C 40 ${70 + i * 15}, 52 ${30 + i * 20}, 92 ${52 + i * 15} S 150 ${118 + i * 7}, 210 ${64 + i * 16}`}
-          fill="none"
-          stroke={i === 3 ? '#FFF3E6' : '#3B0D1E'}
-          strokeWidth={i === 3 ? 6 : 4}
-          strokeLinecap="round"
-          opacity={i === 3 ? 1 : 0.28 + i * 0.06}
-        />
-      ))}
-      <circle cx="146" cy="46" r="20" fill="#FFF3E6" />
-      <text x="16" y="34" fill="#FFF3E6" fontFamily="var(--font-family-heading)" fontWeight="800" fontSize="19" letterSpacing="-0.4">
-        Signal
-      </text>
-      <text x="16" y="54" fill="#FFF3E6" fontFamily="var(--font-family-heading)" fontWeight="800" fontSize="19" letterSpacing="-0.4">
-        Path
-      </text>
-    </svg>
-  );
-}
+const STUDIO = `${import.meta.env.BASE_URL}images/catalog/life-podcast-studio.webp`;
 
 function EarshotMark() {
   return (
@@ -1062,15 +1029,14 @@ function EpisodePlayer() {
       <div {...stylex.props(s.body)}>
         <aside aria-label="Episode" {...stylex.props(s.episode)}>
           <div {...stylex.props(s.episodeHead)}>
-            <Cover xstyle={s.cover} />
-            <div>
+            <img src={STUDIO} alt="The Signal Path studio: two microphones over a walnut table, headphones, and a slatted wall lit from below" width={1280} height={720} {...stylex.props(s.studio)} />
+            <span aria-hidden {...stylex.props(s.studioShade)} />
+            <div {...stylex.props(s.episodeWords)}>
               <div {...stylex.props(s.showName)}>{EPISODE.show}</div>
               <h1 {...stylex.props(s.title)}>{EPISODE.title}</h1>
-              <Text type="supporting" color="secondary">
-                Episode {EPISODE.number}, {Math.round(DURATION / 60)} min
-                <br />
-                {EPISODE.date}
-              </Text>
+              <div {...stylex.props(s.episodeMeta)}>
+                Episode {EPISODE.number}, {Math.round(DURATION / 60)} min, {EPISODE.date}
+              </div>
             </div>
           </div>
           <div {...stylex.props(s.actions)}>
@@ -1086,7 +1052,11 @@ function EpisodePlayer() {
               onClick={() => setIsFollowingShow(v => !v)}
             />
           </div>
-          <div {...stylex.props(s.blurb)}>{EPISODE.blurb}</div>
+          <div {...stylex.props(s.blurb)}>
+            <Text type="body" color="secondary">
+              {EPISODE.blurb}
+            </Text>
+          </div>
           <div {...stylex.props(s.tabs)}>
             <TabList value={view} onChange={value => setTab(value as TabId)} aria-label="Episode details">
               {isNarrow && <Tab value="transcript" label="Transcript" />}
@@ -1110,7 +1080,7 @@ function EpisodePlayer() {
 
       <footer aria-label="Player" {...stylex.props(s.player)}>
         <div {...stylex.props(s.nowPlaying)}>
-          <Cover xstyle={s.thumb} />
+          <img src={STUDIO} alt="" width={1280} height={720} {...stylex.props(s.thumb)} />
           <div {...stylex.props(s.grow)}>
             <div {...stylex.props(s.truncate)} style={{fontWeight: 600}}>
               {chapter.title}
