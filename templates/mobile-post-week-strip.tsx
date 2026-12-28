@@ -3,2534 +3,516 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Cadenza creator week of Mon Jul
- *   6 – Sun Jul 12, 2026 (the suite's frozen "today" is Sat Jul 4, which
- *   belongs to the PRIOR week — so the 'Today' chip scrolls to Monday, the
- *   week's first day, and no strip letter gets today styling; deliberate,
- *   see TODAY note at the DAYS fixture). 15 scheduled posts (per-day
- *   3+2+0+4+3+1+2 = 15 = navBar '· 15 posts' = Queue badge = strip dots),
- *   per-platform Lens 5 + Pulse 4 + Echo 4 + Boards 2 = 15 (Settings rows
- *   derive the same counts live), 7 best-time heat windows (exactly 5
- *   posts sit inside their day's window), 14 idea rows (6 + 8 = 14). No
- *   Date.now(), no Math.random(), no network media — thumbnails are
- *   id-derived gradient blocks.
- * @output Cadenza — Week Planner: a 390px MOBILE weekly publish planner.
- *   NavBar (7-tick brand mark · 'Jul 6–12 · 15 posts' · Today chip) over a
- *   pinned 64px WeekDensityStrip — 7 merged column buttons stacking up to
- *   4 platform-colored 6px dots over best-time heat shading — then 7 day
- *   sections of 72px SlotCard media rows with a ConflictRibbon replacing
- *   the divider between Thu's 9:00/9:20 pair, a 4-tab tabBar (Queue badge
- *   15), and a sticky toast dock. Signature move: long-press-dragging a
- *   SlotCard between day sections lifts a dragLayer clone, leaves a dashed
- *   ReslotGhost at the origin, renders a badge-carrying landing outline
- *   (best-time halo when the landing time falls in the hover day's heat
- *   window), and live-rebalances the pinned strip's projected dots
- *   mid-gesture; the drop commits ONE store update that moves strip dots,
- *   rewrites both day headers' counts, re-sorts the Queue tab, and
- *   unmounts the ribbon if a conflict member moved — with a full
- *   non-gesture path (ellipsis → action sheet → two-detent MoveSheet)
- *   through the identical update call.
- * @position Page template; emitted by `astryx template mobile-post-week-strip`
+ * Cadenza: a cellist's week of posts, laid over when people are listening.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome: no status bar,
- *   notch, home indicator, or bezel — the navBar at y=0 is the first
- *   pixel). All overlays (scrim, sheets, action sheet, dragLayer) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While a
- *   sheet is open, shell locks to {height:'100dvh', overflow:'hidden'} and
- *   restores on close. The toast dock is STICKY-IN-FLOW (bottom 76, above
- *   the 64px tabBar + 12) per the foundations amendment — shell-absolute
- *   would pin to the document bottom on this tall scrolling surface.
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 16 / 76 for 48px-thumb media rows);
- *   no desktop Layout frames, no side asides, no multi-column tables.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT (Cadenza violet — the spec hex #7C5CFF is quarantined to
- *   this pair's derivation comment); sanctioned non-brand literals are the
- *   four platform dot/pill pairs, the conflict-ribbon pair, the dashed
- *   ghost-outline pair, and the switch OFF-track pair — every one with
- *   contrast math at the declaration (≥3:1 interactive-boundary rule from
- *   the foundations amendment).
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 24px
- *   section gaps · 8px chip gaps; navBar 52px sticky top z20
- *   (paddingInline 8, grid '1fr auto 1fr', hairline ALWAYS ON — chosen
- *   variant, no scroll-under wiring); WeekDensityStrip 64px sticky top:52
- *   z19 (same blur surface, 7 flex:1 merged column buttons, 4px gaps, 40px
- *   dot zone, 6px dots at 2px gap, 11/500 day letters); rows 44px utility
- *   (settings/empty-day) / 60px two-line (queue, ideas) / 72px media
- *   (48px thumb radius 12, 12px gap, divider inset 76 = 16 pad + 48 thumb
- *   + 12 gap); sectionHeader 13/600 uppercase 0.06em at 32px inset, 20px
- *   top / 8px bottom; ConflictRibbon 32px replacing exactly one divider;
- *   tabBar 64px sticky bottom z20 (24px icon over 11/500 label, 4px gap,
- *   badge pill min-width 16 at top −4 right −8); toastDock sticky bottom
- *   76 z30; sheet detents 55% medium / calc(100% − 56px) large, 24px
- *   grabber zone with 36×5 pill, 52px sheet header, sticky 48px Move
- *   button; actionSheet insetInline 16 bottom 16, 56px verb rows, Cancel
- *   its own card. TYPE (Figtree via --font-family-body): 17/600 nav+sheet
- *   titles · 16/500 row primaries · 16/400 body · 13/400 secondary ·
- *   11/500 overlines, tab labels, strip letters · 10/600 badge + platform
- *   pills; nothing under 11px except the two sanctioned 10px pill styles
- *   per the badge contract; tabular-nums on every mutating numeral.
- *   Touch: every target ≥44×44 with ≥8px clearance or merged full-row /
- *   full-column (strip columns ≈38px wide at 320 but 64px tall single
- *   merged buttons; ribbon is one full-card-width merged button); every
- *   gesture has a visible button path (ellipsis → Move to… sheet mirrors
- *   the drag; grabber click + X + Escape mirror sheet drag).
+ * Frame: one phone column. The week | the board: seven days across, morning to
+ * night down, shaded by how many followers are online, with every post sitting
+ * at its time | the posts for the chosen day | one button to add.
  *
- * Responsive contract:
- * - Fluid 320–430px: strip columns flex:1 (≈37.7px at 320 — legal, merged
- *   64px-tall buttons); SlotCard titles ellipsize single-line; meta lines
- *   ellipsize with badge pills flex-shrink:0; ribbon text truncates before
- *   its 'Space out' button shrinks (min-width 44); MoveSheet day chips
- *   wrap below ~360px; navBar '· 15 posts' suffix hides below 350px
- *   CONTAINER width (title alone remains). overflowX:'clip' is backstop.
- * - Desktop stage (~1045px): measured via useElementWidth on the wrapper
- *   (container width, not viewport) — at ≥720px the shell becomes a
- *   centered phone column (maxWidth 430, marginInline auto, borderInline
- *   hairline); sticky chrome and absolute overlays stay inside the column
- *   because they anchor to shell. No adaptive relayout.
- * - All motion is transform/opacity; prefers-reduced-motion kills the
- *   sheet slide (fade), drag-clone scale, and best-time halo glow — the
- *   dashed outline alone still encodes the target.
+ * A post can be dragged to any day and time on the board, or moved from its
+ * sheet. The shading, the best open slot, the warning about posts too close
+ * together and the day list all follow from where the posts are.
+ *
+ * Responsive contract: fills the screen up to 430px; wider than that the
+ * column stays 430px in the middle of the page.
+ *
+ * Container policy: the board is full width. The day list is rows, no cards.
+ *
+ * Fixture policy: the week of Monday, July 6. Times are minutes after midnight.
  */
 
-import {useCallback, useEffect, useReducer, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
-  RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 
-import {
-  CalendarRangeIcon,
-  LightbulbIcon,
-  ListOrderedIcon,
-  MoreHorizontalIcon,
-  Settings2Icon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Slider} from '@astryxdesign/core/Slider';
+import {ChevronRightIcon, PlusIcon, SparklesIcon, Trash2Icon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair with the
-// contrast math. The spec brand #7C5CFF fails 4.5:1 on white (≈3.9:1), so
-// the quarantined pair shifts each side toward its scheme's readable end —
-// that derivation is the ONLY place the raw spec hex appears.
-// ---------------------------------------------------------------------------
+// ============= THE WEEK =============
 
-// THE quarantined brand literal (Cadenza violet, derived from #7C5CFF).
-// #6C4BF4 on #FFFFFF ≈ 5.3:1 (passes 4.5:1 as text); #A78BFF on the dark
-// card (~#1C1C1E) ≈ 6.3:1.
-const BRAND_ACCENT = 'light-dark(#6C4BF4, #A78BFF)';
-// Text over a BRAND_ACCENT fill. Light: #FFFFFF on #6C4BF4 ≈ 5.3:1. Dark:
-// white on #A78BFF fails (~1.9:1), so the dark side flips to near-black
-// violet — #221643 on #A78BFF ≈ 6.2:1.
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #221643)';
-// Best-time heat band — PASSIVE decorative shading only (the dots carry
-// the load data), so the passive-separator exemption applies; it is never
-// an interactive boundary.
-const HEAT_FILL = 'light-dark(rgba(108, 75, 244, 0.14), rgba(167, 139, 255, 0.20))';
-// Dashed ReslotGhost / landing outline — an INTERACTIVE boundary, so the
-// amendment's ≥3:1-vs-actual-surface rule applies: #8B7BD8 on the white
-// card ≈ 3.6:1; #7E6BD0 on the dark card (~#1C1C1E) ≈ 4.0:1.
-const GHOST_DASH = 'light-dark(#8B7BD8, #7E6BD0)';
-// Best-time halo around the landing outline — decorative glow on top of
-// the already-≥3:1 dashed outline; removed entirely under reduced motion.
-const HALO = 'light-dark(rgba(108, 75, 244, 0.25), rgba(167, 139, 255, 0.30))';
-// Platform dot/pill pairs — dots render on the strip's blur surface (≈
-// body background) and pills on cards; all four pass 3:1 on BOTH:
-// Lens   #C2337A on #FFF ≈ 5.2:1 · #F27AB8 on #1C1C1E ≈ 6.7:1
-// Pulse  #1D6FD1 on #FFF ≈ 4.9:1 · #6FB1F5 on #1C1C1E ≈ 7.5:1
-// Echo   #0E7A6C on #FFF ≈ 5.2:1 · #4FD1BE on #1C1C1E ≈ 9.1:1
-// Boards #9A5B00 on #FFF ≈ 5.4:1 · #F0A73C on #1C1C1E ≈ 8.4:1
-const LENS = 'light-dark(#C2337A, #F27AB8)';
-const PULSE = 'light-dark(#1D6FD1, #6FB1F5)';
-const ECHO = 'light-dark(#0E7A6C, #4FD1BE)';
-const BOARDS = 'light-dark(#9A5B00, #F0A73C)';
-// ConflictRibbon fill + text: #B3261E on #FDECEC ≈ 5.7:1; #F2B8B5 on
-// #3A1F22 ≈ 8.8:1 — both clear 4.5:1 for the 11px label.
-const RIBBON_BG = 'light-dark(#FDECEC, #3A1F22)';
-const RIBBON_TEXT = 'light-dark(#B3261E, #F2B8B5)';
-// Switch OFF track — a rest-state interactive fill, so ≥3:1 vs its actual
-// surface (the white/dark card) per the amendment: rgba(21,17,12,0.48)
-// over #FFF ≈ #8F8D8C ≈ 3.2:1; rgba(255,255,255,0.42) over #1C1C1E ≈
-// #7B7B7D ≈ 4.0:1. (The foundations' lighter wash fails ≈1.2:1 — that is
-// exactly the batch-2 finding class; corrected here with the math.)
-const SWITCH_OFF_TRACK = 'light-dark(rgba(21, 17, 12, 0.48), rgba(255, 255, 255, 0.42))';
-// Sheet/action-sheet scrim per the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-// Brand-tinted washes for chips / marks.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, visually-hidden h1,
-// sheet slide-in, and the reduced-motion guard. Transitions animate
-// transform/opacity only and collapse to instant under reduced motion.
-// ---------------------------------------------------------------------------
-
-const CADENZA_CSS = `
-.cdz-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.cdz-btn:disabled { cursor: default; }
-.cdz-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.cdz-anim { transition: transform 240ms ease, opacity 240ms ease; }
-.cdz-fade { transition: opacity 240ms ease; }
-@keyframes cdz-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.cdz-sheet-in { animation: cdz-sheet-in 240ms ease; }
-.cdz-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cdz-anim, .cdz-fade { transition: none; }
-  .cdz-sheet-in { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES — kit vocabulary names are binding: shell, navBar, tabBar, tabItem,
-// sheetScrim, sheet, listCard, rowDivider, sectionHeader, toastDock.
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Measured wrapper — useElementWidth watches CONTAINER width (the demo's
-  // desktop stage is ~1045px inside a 1440px window, so viewport queries
-  // alone cannot tell the two stages apart).
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while a sheet is open — absolute overlays anchor to the
-  // visible screen; restored on close.
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  // Desktop stage ≥720px container width: centered phone column.
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; paddingInline 8 so the 44px slots
-  // optically align content to the 16px gutter. Hairline ALWAYS ON.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  brandSlot: {width: 44, height: 44, display: 'grid', placeItems: 'center'},
-  navTitleWrap: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 6,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  navTitle: {fontSize: 17, fontWeight: 600},
-  navTitleSuffix: {
-    fontSize: 13,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // 'Today' chip — 32px pill inside a 44px-tall hit.
-  todayChipHit: {height: 44, display: 'flex', alignItems: 'center', paddingInline: 4},
-  todayChip: {
-    height: 32,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 12,
-    borderRadius: 999,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  // WEEK DENSITY STRIP — 64px sticky top:52 z19, same blur surface as the
-  // navBar, 7 flex:1 merged column buttons with 4px gaps.
-  strip: {
-    position: 'sticky',
-    top: 52,
-    zIndex: 19,
-    height: 64,
-    display: 'flex',
-    gap: 4,
-    paddingInline: 16,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  // One merged 64px-tall column button — legal at 320px (≈37.7px wide)
-  // because height ≥44 and the whole column is a single target.
-  stripCol: {
-    position: 'relative',
-    flex: 1,
-    minWidth: 0,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    borderRadius: 8,
-  },
-  // 2px BRAND inset ring on the drag hover target column.
-  stripColHover: {boxShadow: `inset 0 0 0 2px ${BRAND_ACCENT}`},
-  stripLetter: {
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    zIndex: 1,
-  },
-  // 40px dot zone below the letter; heat band anchors to its bottom.
-  stripDotZone: {
-    position: 'relative',
-    width: '100%',
-    height: 40,
-    display: 'flex',
-    flexDirection: 'column-reverse',
-    alignItems: 'center',
-    gap: 2,
-    paddingBottom: 3,
-  },
-  stripHeatBand: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    background: HEAT_FILL,
-    borderRadius: '4px 4px 0 0',
-    pointerEvents: 'none',
-  },
-  stripDot: {width: 6, height: 6, borderRadius: '50%', flexShrink: 0, zIndex: 1},
-  // 6px '+' overflow glyph — stress-only (fixture caps at 4 dots; reach it
-  // by duplicating a Thu post).
-  stripPlusDot: {
-    width: 8,
-    height: 8,
-    flexShrink: 0,
-    zIndex: 1,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 9,
-    fontWeight: 700,
-    lineHeight: 1,
-    color: BRAND_ACCENT,
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: 24},
-  // sectionHeader — 13/600 uppercase 0.06em at 32px inset (16 gutter + 16
-  // card pad), 20px top / 8px bottom; trailing count 13/400 tabular.
-  sectionHeader: {
-    margin: '20px 0 8px',
-    paddingInline: 32,
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  sectionHeaderText: {
-    margin: 0,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  sectionHeaderCount: {
-    fontSize: 13,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // Inset-grouped listCard — 16px gutter inset, 12px radius, hairline.
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  // Media-row divider inset 76 = 16 pad + 48 thumb + 12 gap.
-  rowDividerDeep: {height: 1, background: 'var(--color-border)', marginInlineStart: 76},
-  // SLOT CARD — 72px media row; ellipsis is a SIBLING 44×44 button.
-  slotWrap: {display: 'flex', alignItems: 'center', paddingInlineEnd: 8},
-  slotRow: {
-    flex: 1,
-    minWidth: 0,
-    height: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    touchAction: 'pan-y',
-  },
-  // ReslotGhost — origin row at 40% opacity with the dashed ≥3:1 outline.
-  slotGhost: {opacity: 0.4, outline: `1.5px dashed ${GHOST_DASH}`, outlineOffset: -4, borderRadius: 12},
-  thumb: {
-    width: 48,
-    height: 48,
-    flexShrink: 0,
-    borderRadius: 12,
-  },
-  slotText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  slotTitle: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  slotMeta: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  bestDot: {width: 6, height: 6, borderRadius: '50%', background: BRAND_ACCENT, flexShrink: 0},
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  // Landing outline — 56px dashed row carrying the dragged post's pills;
-  // halo added when the landing time falls inside the hover day's window.
-  landingRow: {
-    height: 56,
-    margin: 8,
-    borderRadius: 12,
-    outline: `1.5px dashed ${GHOST_DASH}`,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 12,
-  },
-  landingHalo: {boxShadow: `0 0 0 4px ${HALO}`},
-  // 16px platform/time pills, 10/600 (sanctioned badge size).
-  pill: {
-    height: 16,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 6,
-    borderRadius: 999,
-    fontSize: 10,
-    fontWeight: 600,
-    color: BRAND_FILL_TEXT,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  // Empty-day inline row — 44px utility row inside the listCard.
-  emptyRow: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    paddingInlineEnd: 8,
-  },
-  emptyRowText: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  addBtn: {
-    height: 36,
-    paddingInline: 12,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  // CONFLICT RIBBON — 32px band replacing exactly one rowDivider; the
-  // whole full-card-width band is ONE merged <button> (merge clause: a
-  // single full-row target), with a 2px left rule in the ribbon text
-  // color and the trailing 'Space out' verb (min-width 44).
-  conflictRibbon: {
-    width: '100%',
-    height: 32,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 14,
-    paddingInlineEnd: 16,
-    background: RIBBON_BG,
-    borderInlineStart: `2px solid ${RIBBON_TEXT}`,
-  },
-  ribbonLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 11,
-    fontWeight: 500,
-    color: RIBBON_TEXT,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    textAlign: 'start',
-  },
-  ribbonAction: {
-    minWidth: 44,
-    fontSize: 13,
-    fontWeight: 600,
-    color: RIBBON_TEXT,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  // QUEUE — 32px in-card day subheaders + 60px two-line rows.
-  queueGroupHeader: {
-    height: 32,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 16,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    background: 'var(--color-background-muted)',
-  },
-  twoLineRow: {
-    width: '100%',
-    minHeight: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  twoLineText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  // IDEAS.
-  loadMoreRow: {
-    width: '100%',
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 16,
-    fontWeight: 500,
-    color: BRAND_ACCENT,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  terminalCaption: {
-    marginTop: 16,
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // SETTINGS — 44px utility rows; whole row is the switch target.
-  settingsRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  settingsLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    fontWeight: 400,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    textAlign: 'start',
-  },
-  settingsMeta: {
-    fontSize: 16,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  platformDot: {width: 10, height: 10, borderRadius: '50%', flexShrink: 0},
-  switchTrack: {
-    position: 'relative',
-    width: 51,
-    height: 31,
-    borderRadius: 999,
-    flexShrink: 0,
-  },
-  switchThumb: {
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    width: 27,
-    height: 27,
-    borderRadius: '50%',
-    background: '#FFFFFF',
-    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
-  },
-  // TAB BAR — exactly 64px, 4 tabs flex:1, sticky bottom z20.
-  tabBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    display: 'flex',
-    height: 64,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabItemActive: {color: BRAND_ACCENT},
-  tabIconWrap: {position: 'relative', display: 'inline-flex'},
-  tabLabel: {fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap'},
-  tabLabelActive: {fontWeight: 600},
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -8,
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 999,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // TOAST DOCK — STICKY-IN-FLOW (foundations amendment): height 0 anchor
-  // pinned 76px above the viewport bottom (64px tabBar + 12), z30. The
-  // spec said absolute; on this tall scrolling surface absolute would pin
-  // to the DOCUMENT bottom — deviation noted in the final summary.
-  toastDock: {
-    position: 'sticky',
-    bottom: 76,
-    zIndex: 30,
-    height: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    paddingInline: 16,
-    pointerEvents: 'none',
-  },
-  toast: {
-    position: 'absolute',
-    bottom: 0,
-    maxWidth: 'calc(100% - 32px)',
-    minHeight: 48,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    pointerEvents: 'auto',
-  },
-  toastMsg: {
-    fontSize: 13,
-    fontWeight: 500,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  toastRule: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  toastUndo: {
-    minWidth: 44,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  // MOVE SHEET — scrim z40 + sheet z41, absolute inside shell.
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-    touchAction: 'none',
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {fontSize: 17, fontWeight: 600, textAlign: 'center', margin: 0},
-  sheetBody: {flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px'},
-  sheetFooter: {
-    flexShrink: 0,
-    padding: 16,
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-  },
-  moveBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  sheetSectionLabel: {
-    margin: '12px 0 8px',
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  // Day radiogroup — 36px chips, 8px gap, wraps below ~360px.
-  dayChipsRow: {display: 'flex', flexWrap: 'wrap', gap: 8},
-  dayChip: {
-    height: 36,
-    paddingInline: 12,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-  },
-  dayChipOn: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  // Time utility row + inline panel with 96×32 steppers.
-  timeRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginTop: 8,
-  },
-  timeRowLabel: {fontSize: 16, fontWeight: 400},
-  timePill: {
-    height: 36,
-    paddingInline: 12,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 8,
-    background: 'var(--color-background-muted)',
-    fontSize: 16,
-    fontWeight: 400,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  timePanel: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    padding: '4px 12px',
-    marginTop: 4,
-  },
-  stepRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-  },
-  stepLabel: {flex: 1, minWidth: 0, fontSize: 16, fontWeight: 400},
-  stepTrack: {
-    width: 96,
-    height: 32,
-    display: 'flex',
-    borderRadius: 8,
-    background: 'var(--color-background-muted)',
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  stepHalf: {
-    flex: 1,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 16,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-  },
-  stepHairline: {width: 1, background: 'var(--color-border)'},
-  stepValue: {
-    minWidth: 64,
-    textAlign: 'end',
-    fontSize: 16,
-    fontWeight: 400,
-    fontVariantNumeric: 'tabular-nums',
-    flexShrink: 0,
-  },
-  // ACTION SHEET — insetInline 16 bottom 16 z41 (sheet layer), two cards
-  // 8px apart, 56px verb rows, destructive last, Cancel its own card.
-  actionSheetWrap: {
-    position: 'absolute',
-    insetInline: 16,
-    bottom: 16,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  actionCard: {
-    background: 'var(--color-background-card)',
-    borderRadius: 16,
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-    overflow: 'hidden',
-  },
-  actionHeader: {
-    padding: '14px 16px',
-    textAlign: 'center',
-    fontSize: 13,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  actionRow: {
-    width: '100%',
-    height: 56,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 17,
-    fontWeight: 500,
-  },
-  actionRowDestructive: {color: 'var(--color-error)'},
-  actionCancel: {
-    width: '100%',
-    height: 56,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 17,
-    fontWeight: 600,
-  },
-  actionDivider: {height: 1, background: 'var(--color-border)'},
-  // DRAG LAYER — absolute z35 clone while dragging (transform-only).
-  dragLayer: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 35,
-    pointerEvents: 'none',
-    overflow: 'hidden',
-  },
-  dragClone: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    height: 72,
-    paddingInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 8px 32px var(--color-shadow)',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — one frozen week, dual fields everywhere ({timeMin, timeLabel}).
-// CROSS-CHECK LEDGER (verified by hand): per-day 3+2+0+4+3+1+2 = 15 posts =
-// navBar '· 15 posts' = Queue badge = sum of strip dots. Per-platform Lens
-// 5 + Pulse 4 + Echo 4 + Boards 2 = 15 (Settings derives the same counts
-// from the live rows). Exactly 5 posts sit inside their day's best-time
-// window: Mon 6:15 PM (1095 ∈ 1020–1200), Thu 6:30 PM (1110 ∈ 1020–1200),
-// Fri 12:30 PM (750 ∈ 660–780), Sat 10:00 AM (600 ∈ 540–660), Sun 8:00 PM
-// (1200 ∈ 1140–1260). Ideas: 6 rendered + 8 on load-more = 14. Thu's
-// 9:00/9:20 pair (Δ20 ≤ 30 min) is the live ConflictRibbon.
-// ---------------------------------------------------------------------------
-
-type PlatformId = 'lens' | 'pulse' | 'echo' | 'boards';
-
-const PLATFORMS: Record<PlatformId, {name: string; color: string}> = {
-  lens: {name: 'Lens', color: LENS},
-  pulse: {name: 'Pulse', color: PULSE},
-  echo: {name: 'Echo', color: ECHO},
-  boards: {name: 'Boards', color: BOARDS},
-};
-
-const PLATFORM_ORDER: PlatformId[] = ['lens', 'pulse', 'echo', 'boards'];
-
-interface DayMeta {
-  idx: number;
-  letter: string;
-  chip: string; // MoveSheet radiogroup chip
-  header: string; // 'MON JUL 6'
-  long: string; // 'Monday'
-  toastName: string; // 'Mon' for toast strings
-  heatScore: number; // 0–100 → band height % of the 40px dot zone
-  windowStart: number; // minutes since midnight, inclusive
-  windowEnd: number; // inclusive
-  windowLabel: string; // 'best time 6–9 PM'
-  windowAria: string; // 'best time 6 to 9 PM'
-}
-
-// TODAY NOTE: the suite's frozen "today" is Sat Jul 4, 2026 — the week
-// BEFORE this planner's Mon Jul 6 – Sun Jul 12 range. Deliberate: the
-// 'Today' chip therefore scrolls to Monday (the week's first day) and NO
-// strip letter carries today styling; heat and load stay the only two
-// channels in the strip.
-const DAYS: DayMeta[] = [
-  {idx: 0, letter: 'M', chip: 'Mon', header: 'MON JUL 6', long: 'Monday', toastName: 'Mon', heatScore: 55, windowStart: 1020, windowEnd: 1200, windowLabel: '5–8 PM', windowAria: '5 to 8 PM'},
-  {idx: 1, letter: 'T', chip: 'Tue', header: 'TUE JUL 7', long: 'Tuesday', toastName: 'Tue', heatScore: 40, windowStart: 720, windowEnd: 840, windowLabel: '12–2 PM', windowAria: '12 to 2 PM'},
-  // Wed: zero posts + the WEEK'S TALLEST band (80) — heat and load are
-  // independent channels (stress fixture 2); canonical drag target.
-  {idx: 2, letter: 'W', chip: 'Wed', header: 'WED JUL 8', long: 'Wednesday', toastName: 'Wed', heatScore: 80, windowStart: 1080, windowEnd: 1260, windowLabel: '6–9 PM', windowAria: '6 to 9 PM'},
-  {idx: 3, letter: 'T', chip: 'Thu', header: 'THU JUL 9', long: 'Thursday', toastName: 'Thu', heatScore: 70, windowStart: 1020, windowEnd: 1200, windowLabel: '5–8 PM', windowAria: '5 to 8 PM'},
-  {idx: 4, letter: 'F', chip: 'Fri', header: 'FRI JUL 10', long: 'Friday', toastName: 'Fri', heatScore: 60, windowStart: 660, windowEnd: 780, windowLabel: '11 AM–1 PM', windowAria: '11 AM to 1 PM'},
-  // Sat: single-post day over the week's SHORTEST band (35) — ribbon logic
-  // must never fire on singletons (stress fixture 4).
-  {idx: 5, letter: 'S', chip: 'Sat', header: 'SAT JUL 11', long: 'Saturday', toastName: 'Sat', heatScore: 35, windowStart: 540, windowEnd: 660, windowLabel: '9–11 AM', windowAria: '9 to 11 AM'},
-  {idx: 6, letter: 'S', chip: 'Sun', header: 'SUN JUL 12', long: 'Sunday', toastName: 'Sun', heatScore: 45, windowStart: 1140, windowEnd: 1260, windowLabel: '7–9 PM', windowAria: '7 to 9 PM'},
-];
+type Platform = 'lens' | 'pulse' | 'echo' | 'boards';
+type Art = 'cello' | 'keys' | 'score' | 'metronome' | 'stage' | 'rosin';
 
 interface Post {
   id: string;
+  day: number;
+  time: number;
+  platform: Platform;
+  art: Art;
   title: string;
-  dayIdx: number;
-  timeMin: number; // minutes since midnight — single source for ordering
-  timeLabel: string; // dual field, always fmtTime(timeMin)
-  platform: PlatformId;
-  thumbSeed: number; // drives the deterministic gradient thumbnail
 }
+
+const PLATFORMS: Record<Platform, {name: string; color: string}> = {
+  lens: {name: 'Lens', color: '#BC1F6E'},
+  pulse: {name: 'Pulse', color: '#2456CC'},
+  echo: {name: 'Echo', color: '#0B7461'},
+  boards: {name: 'Boards', color: '#A84B08'},
+};
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const FIRST_DATE = 6;
+const START = 6 * 60;
+const END = 23 * 60;
+const HOURS = (END - START) / 60;
+const HOUR_PX = 19;
+const BOARD_PX = HOURS * HOUR_PX;
+/** Closer than this and followers see two in a row. */
+const TOO_CLOSE = 60;
 
 const POSTS: Post[] = [
-  // Mon ×3
-  {id: 'post_mon_a', title: 'Warm-up loop breakdown', dayIdx: 0, timeMin: 450, timeLabel: '7:30 AM', platform: 'pulse', thumbSeed: 3},
-  {id: 'post_mon_b', title: 'Studio tour pt 1', dayIdx: 0, timeMin: 720, timeLabel: '12:00 PM', platform: 'lens', thumbSeed: 7},
-  {id: 'post_mon_c', title: 'Chord voicing Q&A', dayIdx: 0, timeMin: 1095, timeLabel: '6:15 PM', platform: 'echo', thumbSeed: 11},
-  // Tue ×2
-  {id: 'post_tue_a', title: 'Gear shelf pinboard', dayIdx: 1, timeMin: 540, timeLabel: '9:00 AM', platform: 'boards', thumbSeed: 2},
-  {id: 'post_tue_b', title: 'Practice-room reel', dayIdx: 1, timeMin: 1065, timeLabel: '5:45 PM', platform: 'lens', thumbSeed: 9},
-  // Wed ×0 — empty-day inline row.
-  // Thu ×4 — densest day, dots at the strip's 4-dot cap; 9:00/9:20 is the
-  // conflict pair (Δ20 min ≤ 30).
-  {id: 'post_thu_a', title: 'Metronome myths', dayIdx: 3, timeMin: 540, timeLabel: '9:00 AM', platform: 'pulse', thumbSeed: 5},
-  {id: 'post_thu_b', title: 'Duet stitch: Aria M.', dayIdx: 3, timeMin: 560, timeLabel: '9:20 AM', platform: 'lens', thumbSeed: 1},
-  {id: 'post_thu_c', title: 'Loop pack teaser', dayIdx: 3, timeMin: 780, timeLabel: '1:00 PM', platform: 'echo', thumbSeed: 8},
-  {id: 'post_thu_d', title: 'Live riff — best-time slot', dayIdx: 3, timeMin: 1110, timeLabel: '6:30 PM', platform: 'lens', thumbSeed: 4},
-  // Fri ×3
-  {id: 'post_fri_a', title: 'Friday finger drills', dayIdx: 4, timeMin: 495, timeLabel: '8:15 AM', platform: 'echo', thumbSeed: 10},
-  {id: 'post_fri_b', title: 'Mix before/after', dayIdx: 4, timeMin: 750, timeLabel: '12:30 PM', platform: 'pulse', thumbSeed: 6},
-  {id: 'post_fri_c', title: 'Setlist mood board', dayIdx: 4, timeMin: 1140, timeLabel: '7:00 PM', platform: 'boards', thumbSeed: 0},
-  // Sat ×1 — the delete-with-Undo four-way-consistency fixture (stress 6).
-  {id: 'post_sat_a', title: 'Saturday session vlog', dayIdx: 5, timeMin: 600, timeLabel: '10:00 AM', platform: 'pulse', thumbSeed: 12},
-  // Sun ×2
-  {id: 'post_sun_a', title: 'Week recap carousel', dayIdx: 6, timeMin: 690, timeLabel: '11:30 AM', platform: 'lens', thumbSeed: 13},
-  {id: 'post_sun_b', title: 'Sunday unwind set', dayIdx: 6, timeMin: 1200, timeLabel: '8:00 PM', platform: 'echo', thumbSeed: 14},
+  {id: 'a', day: 0, time: 480, platform: 'lens', art: 'cello', title: 'Monday warm-up, no talking'},
+  {id: 'b', day: 0, time: 750, platform: 'pulse', art: 'metronome', title: 'What 60 beats a minute feels like'},
+  {id: 'c', day: 0, time: 1140, platform: 'echo', art: 'stage', title: 'Rehearsal room, one take'},
+  {id: 'd', day: 1, time: 510, platform: 'boards', art: 'score', title: 'How I mark bowings'},
+  {id: 'e', day: 1, time: 1110, platform: 'lens', art: 'keys', title: 'Finding the tenor clef on a piano'},
+  {id: 'f', day: 3, time: 540, platform: 'lens', art: 'rosin', title: 'Rosin: how much is too much'},
+  {id: 'g', day: 3, time: 560, platform: 'pulse', art: 'cello', title: 'Third position in 40 seconds'},
+  {id: 'h', day: 3, time: 780, platform: 'echo', art: 'metronome', title: 'Slow practice, full hour'},
+  {id: 'i', day: 3, time: 1110, platform: 'pulse', art: 'stage', title: 'Backstage at the Alder'},
+  {id: 'j', day: 4, time: 465, platform: 'echo', art: 'cello', title: 'Morning scales, C minor'},
+  {id: 'k', day: 4, time: 720, platform: 'lens', art: 'score', title: 'A page turn gone wrong'},
+  {id: 'l', day: 4, time: 1200, platform: 'pulse', art: 'stage', title: 'Doors open in ten minutes'},
+  {id: 'm', day: 5, time: 660, platform: 'boards', art: 'rosin', title: 'What is in my case'},
+  {id: 'n', day: 6, time: 600, platform: 'lens', art: 'keys', title: 'Sunday duet with my dad'},
+  {id: 'o', day: 6, time: 1125, platform: 'echo', art: 'cello', title: 'The Swan, start to finish'},
 ];
 
-// 58-char alt title — the 320px single-line ellipsis stress (fixture 3);
-// rendered as idea_01 so the narrowest stage exercises truncation.
-const TITLE_STRESS_58 = 'Duet stitch: Aria M. — layered harmony pass, room mics on';
-
-interface Idea {
-  id: string;
-  title: string;
-  tag: string;
-}
-
-// 14 ideas: 6 rendered + 'Show 8 more' → terminal 'All 14 ideas' (6+8=14).
-const IDEAS: Idea[] = [
-  {id: 'idea_01', title: TITLE_STRESS_58, tag: 'Duet · 45s'},
-  {id: 'idea_02', title: 'Pedalboard signal-chain walkthrough', tag: 'Longform · 6 min'},
-  {id: 'idea_03', title: 'One chord, five genres', tag: 'Reel · 30s'},
-  {id: 'idea_04', title: 'Room-mic vs DI shootout', tag: 'Comparison · 90s'},
-  {id: 'idea_05', title: 'Practice journal, week 27', tag: 'Carousel · 8 slides'},
-  {id: 'idea_06', title: 'Fan riff challenge picks', tag: 'Compilation · 2 min'},
-  {id: 'idea_07', title: 'Tuning by ear, no pedal', tag: 'Tutorial · 60s'},
-  {id: 'idea_08', title: 'Setlist teardown: Rooftop set', tag: 'Longform · 9 min'},
-  {id: 'idea_09', title: 'Broken-string save, slow-mo', tag: 'Clip · 15s'},
-  {id: 'idea_10', title: 'Chord substitutions cheat sheet', tag: 'Carousel · 6 slides'},
-  {id: 'idea_11', title: 'Warm-up routine with a metronome app', tag: 'Reel · 45s'},
-  {id: 'idea_12', title: 'Studio cable management, honestly', tag: 'Clip · 30s'},
-  {id: 'idea_13', title: 'Q&A: switching to heavier gauge', tag: 'Live · 20 min'},
-  {id: 'idea_14', title: 'Loop pack v2 preview', tag: 'Teaser · 20s'},
+const IDEAS: {art: Art; platform: Platform; title: string}[] = [
+  {art: 'cello', platform: 'lens', title: 'Why my A string keeps snapping'},
+  {art: 'score', platform: 'boards', title: 'Fingerings for the Elgar opening'},
+  {art: 'stage', platform: 'pulse', title: 'Tuning in a cold hall'},
+  {art: 'keys', platform: 'echo', title: 'Playing along with my first student'},
 ];
 
-// Deterministic muted gradient pairs for thumbnails — indexed thumbSeed %
-// 5, angle from the seed; no external images anywhere.
-const THUMB_GRADS: string[] = [
-  `linear-gradient(135deg, light-dark(#D9CFF7, #3A2E63), light-dark(#B7A6EE, #574593))`,
-  `linear-gradient(160deg, light-dark(#F2D3E2, #55283F), light-dark(#E0A9C7, #7C3F60))`,
-  `linear-gradient(120deg, light-dark(#CFE3F5, #23405C), light-dark(#A9C9EA, #38618A))`,
-  `linear-gradient(145deg, light-dark(#CFEDE7, #1F4A44), light-dark(#A5D8CE, #2F6B62))`,
-  `linear-gradient(150deg, light-dark(#F4E3C8, #4E3A1B), light-dark(#E5C795, #74562A))`,
-];
-
-function thumbStyle(seed: number): CSSProperties {
-  return {...styles.thumb, background: THUMB_GRADS[seed % THUMB_GRADS.length]};
+/** Share of followers online, 0 to 1. A quick morning, a lunch bump, a long evening. */
+const PULL = [0.7, 0.62, 1, 0.8, 0.66, 0.42, 0.56];
+function online(day: number, time: number) {
+  const h = time / 60;
+  const hill = (at: number, wide: number) => Math.exp(-(((h - at) / wide) ** 2));
+  return Math.min(1, PULL[day] * (hill(19.2, 2.3) + 0.5 * hill(8.2, 1.4) + 0.38 * hill(12.5, 1.5)));
 }
 
-// ---------------------------------------------------------------------------
-// FORMATTERS + DERIVED SELECTORS — pure, deterministic; aggregates are
-// NEVER stored, always derived from `posts` in render.
-// ---------------------------------------------------------------------------
-
-/** Minutes-since-midnight → '6:30 PM'. Wraps within one day. */
-function fmtTime(min: number): string {
-  const clamped = ((min % 1440) + 1440) % 1440;
-  const h24 = Math.floor(clamped / 60);
-  const m = clamped % 60;
-  const suffix = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+function clock(min: number) {
+  const h = Math.floor(min / 60);
+  return `${((h + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-function postCount(n: number): string {
-  return n === 1 ? '1 post' : `${n} posts`;
+function neighbor(posts: Post[], post: Post): Post | undefined {
+  return posts.find(p => p.id !== post.id && p.day === post.day && Math.abs(p.time - post.time) < TOO_CLOSE);
 }
 
-/** Posts of one day, sorted by time (ties by id for determinism). */
-function postsForDay(posts: Post[], dayIdx: number): Post[] {
-  return posts
-    .filter(post => post.dayIdx === dayIdx)
-    .sort((a, b) => a.timeMin - b.timeMin || a.id.localeCompare(b.id));
-}
-
-/** Per-day counts 0..6 — the strip dots, headers, and aria all read this. */
-function perDayCounts(posts: Post[]): number[] {
-  const counts = [0, 0, 0, 0, 0, 0, 0];
-  for (const post of posts) counts[post.dayIdx] += 1;
-  return counts;
-}
-
-/** True when a post sits inside its own day's best-time window. */
-function inBestTime(post: Post): boolean {
-  const day = DAYS[post.dayIdx];
-  return post.timeMin >= day.windowStart && post.timeMin <= day.windowEnd;
-}
-
-/**
- * Conflict pairs: ADJACENT same-day posts (sorted by time) ≤30 min apart.
- * Fixture: exactly one — Thu 9:00/9:20 (Δ20). Sat's singleton can never
- * pair (stress fixture 4). Returned as [earlierId, laterId, gapMin].
- */
-function conflictPairs(posts: Post[]): Array<{earlier: Post; later: Post; gapMin: number}> {
-  const pairs: Array<{earlier: Post; later: Post; gapMin: number}> = [];
-  for (const day of DAYS) {
-    const dayPosts = postsForDay(posts, day.idx);
-    for (let i = 0; i < dayPosts.length - 1; i++) {
-      const gapMin = dayPosts[i + 1].timeMin - dayPosts[i].timeMin;
-      if (gapMin <= 30) pairs.push({earlier: dayPosts[i], later: dayPosts[i + 1], gapMin});
+/** The busiest hour of the week with nothing within three hours of it. */
+function bestSlot(posts: Post[]): {day: number; time: number} | null {
+  let best: {day: number; time: number; value: number} | null = null;
+  for (let day = 0; day < 7; day += 1) {
+    for (let time = 7 * 60; time <= 22 * 60; time += 30) {
+      if (posts.some(p => p.day === day && Math.abs(p.time - time) < 180)) continue;
+      const value = online(day, time);
+      if (value > 0.3 && (best === null || value > best.value)) best = {day, time, value};
     }
   }
-  return pairs;
+  return best;
 }
 
-/** Per-platform counts — Settings' trailing meta derives these live. */
-function perPlatformCounts(posts: Post[]): Record<PlatformId, number> {
-  const counts: Record<PlatformId, number> = {lens: 0, pulse: 0, echo: 0, boards: 0};
-  for (const post of posts) counts[post.platform] += 1;
-  return counts;
-}
+const TOKENS = {
+  '--plum': 'light-dark(#9A1658, #FF9CC8)',
+  '--fill': 'light-dark(#9A1658, #F28AB9)',
+  '--on-fill': 'light-dark(#FFFFFF, #2B0718)',
+  '--heat': 'light-dark(#F05A9D, #E8488F)',
+  '--ground': 'light-dark(#FFF7FA, #1A1417)',
+  '--tint': 'light-dark(#FFE6F0, #45202F)',
+  '--close': 'light-dark(#9A4A00, #FFB765)',
+} as CSSProperties;
 
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — useReducer store in the root component. `posts` is the
-// single source of truth; EVERY aggregate on screen (strip dots, day
-// counts, Queue badge, navBar suffix, platform rows, ribbon) derives from
-// it in render. Two actions: a shallow 'patch' and the post-mutation
-// 'update' (the update(id, patch) helper) — the drag drop, the MoveSheet
-// Move button, 'Space out', delete, duplicate, and Undo ALL route through
-// the same reducer.
-// ---------------------------------------------------------------------------
+type Sheet = {kind: 'post'; id: string} | {kind: 'add'; day: number; time: number};
 
-type TabId = 'week' | 'queue' | 'ideas' | 'settings';
-
-const TAB_ORDER: TabId[] = ['week', 'queue', 'ideas', 'settings'];
-
-interface DragState {
-  postId: string;
-  originDay: number;
-  hoverDay: number | null;
-}
-
-type UndoSnapshot =
-  | {kind: 'move'; postId: string; dayIdx: number; timeMin: number}
-  | {kind: 'remove'; post: Post; index: number}
-  | {kind: 'add'; postId: string};
-
-interface ToastState {
-  seq: number;
-  msg: string;
-  undo: UndoSnapshot | null;
-}
-
-interface CadenzaState {
-  posts: Post[];
-  activeTab: TabId;
-  // Push-stack slot per the per-tab persistence contract — this surface is
-  // root-only on all four tabs, so every entry stays 'root'.
-  screenByTab: Record<TabId, 'root'>;
-  scrollByTab: Record<TabId, number>;
-  drag: DragState | null;
-  openSheet: null | 'move' | 'actions';
-  sheetDetent: 'medium' | 'large';
-  sheetPostId: string | null;
-  moveDraft: {dayIdx: number; timeMin: number};
-  timePanelOpen: boolean;
-  toast: ToastState | null;
-  ideasShown: 6 | 14;
-  settings: {bestTimeHints: boolean; conflictAlerts: boolean; weeklyDigest: boolean};
-}
-
-const INITIAL_STATE: CadenzaState = {
-  posts: POSTS,
-  activeTab: 'week',
-  screenByTab: {week: 'root', queue: 'root', ideas: 'root', settings: 'root'},
-  scrollByTab: {week: 0, queue: 0, ideas: 0, settings: 0},
-  drag: null,
-  openSheet: null,
-  sheetDetent: 'medium',
-  sheetPostId: null,
-  moveDraft: {dayIdx: 0, timeMin: 540},
-  timePanelOpen: false,
-  toast: null,
-  ideasShown: 6,
-  settings: {bestTimeHints: true, conflictAlerts: true, weeklyDigest: false},
-};
-
-type CadenzaAction =
-  | {type: 'patch'; patch: Partial<CadenzaState>}
-  | {type: 'updatePost'; id: string; patch: Partial<Pick<Post, 'dayIdx' | 'timeMin'>>}
-  | {type: 'insertPost'; post: Post; index: number}
-  | {type: 'removePost'; id: string};
-
-function cadenzaReducer(state: CadenzaState, action: CadenzaAction): CadenzaState {
-  switch (action.type) {
-    case 'patch':
-      return {...state, ...action.patch};
-    case 'updatePost':
-      // THE one mutation path — drag drop and MoveSheet both land here.
-      // timeLabel is recomputed so the dual fields can never diverge.
-      return {
-        ...state,
-        posts: state.posts.map(post =>
-          post.id === action.id
-            ? {
-                ...post,
-                ...action.patch,
-                timeLabel: fmtTime(action.patch.timeMin ?? post.timeMin),
-              }
-            : post,
-        ),
-      };
-    case 'insertPost': {
-      const posts = state.posts.slice();
-      posts.splice(Math.min(action.index, posts.length), 0, action.post);
-      return {...state, posts};
-    }
-    case 'removePost':
-      return {...state, posts: state.posts.filter(post => post.id !== action.id)};
-    default:
-      return state;
-  }
-}
-
-/**
- * Container-width hook (grid-feeder-console pattern): the desktop stage is
- * ~1045px inside a 1440px window, so only a ResizeObserver on the shell
- * wrapper can tell the 390px mobile stage from the desktop stage.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-// ---------------------------------------------------------------------------
-// FOCUS UTILITIES — sheets trap focus while open; Escape closes the topmost
-// overlay only; focus restores to the opener on every close path.
-// ---------------------------------------------------------------------------
-
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-/** The demo's page scroller (.preview-wrap) — per-tab scroll restore. */
-function getScroller(shell: HTMLElement | null): HTMLElement | null {
-  return (shell?.closest('.preview-wrap') as HTMLElement | null) ?? (document.scrollingElement as HTMLElement | null);
-}
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — 24px Cadenza glyph in the 44×44 nav slot: seven ascending
-// 2px ticks, the 7th replaced by a play triangle; stroke follows text.
-// ---------------------------------------------------------------------------
-
-function CadenzaMark() {
-  return (
-    <span style={styles.brandSlot} aria-hidden>
-      <svg width={24} height={24} viewBox="0 0 24 24" fill="none" aria-hidden>
-        {[0, 1, 2, 3, 4, 5].map(i => (
-          <line
-            key={i}
-            x1={2.5 + i * 3}
-            y1={20}
-            x2={2.5 + i * 3}
-            y2={16 - i * 2}
-            stroke="var(--color-text-primary)"
-            strokeWidth={2}
-            strokeLinecap="round"
-          />
-        ))}
-        <path d="M20 6.5 L20 20 L23.5 13.25 Z" fill="var(--color-text-primary)" transform="translate(-2.5 -1)" />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// WEEK DENSITY STRIP — 7 merged column buttons. Dots stack bottom-up in
-// slot-time order (column-reverse); heat band height = heatScore% of the
-// 40px dot zone. During a drag the PROJECTED counts render (origin −1,
-// hover +1) — derived only, committed on drop.
-// ---------------------------------------------------------------------------
-
-interface WeekDensityStripProps {
-  posts: Post[];
-  drag: DragState | null;
-  showHeat: boolean;
-  conflictDays: Set<number>;
-  onColumnTap: (dayIdx: number) => void;
-}
-
-function WeekDensityStrip({posts, drag, showHeat, conflictDays, onColumnTap}: WeekDensityStripProps) {
-  const counts = perDayCounts(posts);
-  const projected = counts.slice();
-  if (drag != null && drag.hoverDay != null) {
-    projected[drag.originDay] -= 1;
-    projected[drag.hoverDay] += 1;
-  }
-  return (
-    <div style={styles.strip} role="group" aria-label="Week density, Monday July 6 to Sunday July 12">
-      {DAYS.map(day => {
-        const count = projected[day.idx];
-        // Dots render in slot-time order bottom-up; during a hover
-        // projection the moved post is approximated by the dragged post's
-        // platform appended at the top of the hover stack.
-        const dayPosts = postsForDay(posts, day.idx);
-        let dotPlatforms = dayPosts.map(post => post.platform);
-        if (drag != null && drag.hoverDay != null) {
-          const dragged = posts.find(post => post.id === drag.postId);
-          if (drag.originDay === day.idx) {
-            dotPlatforms = dotPlatforms.filter((_, i) => dayPosts[i].id !== drag.postId);
-          }
-          if (drag.hoverDay === day.idx && dragged != null && drag.originDay !== day.idx) {
-            dotPlatforms = [...dotPlatforms, dragged.platform];
-          }
-        }
-        const overflow = dotPlatforms.length > 4; // stress-only: fixture caps at 4
-        const visible = overflow ? dotPlatforms.slice(0, 3) : dotPlatforms;
-        const conflictSuffix = conflictDays.has(day.idx) ? ', 1 conflict' : '';
-        const isHover = drag != null && drag.hoverDay === day.idx;
-        return (
-          <button
-            key={day.idx}
-            type="button"
-            className="cdz-btn cdz-focusable"
-            style={isHover ? {...styles.stripCol, ...styles.stripColHover} : styles.stripCol}
-            aria-label={`${day.long}, ${postCount(count)}, best time ${day.windowAria}${conflictSuffix}`}
-            onClick={() => onColumnTap(day.idx)}>
-            <span style={styles.stripLetter} aria-hidden>
-              {day.letter}
-            </span>
-            <span style={styles.stripDotZone} aria-hidden>
-              {showHeat ? (
-                <span style={{...styles.stripHeatBand, height: `${(day.heatScore / 100) * 40}px`}} />
-              ) : null}
-              {visible.map((platform, i) => (
-                <span key={i} style={{...styles.stripDot, background: PLATFORMS[platform].color}} />
-              ))}
-              {overflow ? <span style={styles.stripPlusDot}>+</span> : null}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SLOT CARD — 72px media row <button> (accessible name = title) with the
-// SIBLING 44×44 ellipsis. Long-press 450ms (cancelled by 8px movement or
-// pointerup) lifts the dragLayer clone; the origin row stays in flow as
-// the 40%-opacity dashed ReslotGhost. Row tap (no drag) opens the same
-// action sheet as the ellipsis — the gesture never gates anything.
-// ---------------------------------------------------------------------------
-
-interface SlotCardProps {
-  post: Post;
-  isGhost: boolean;
-  showBestDot: boolean;
-  onOpenActions: (postId: string, opener: HTMLElement) => void;
-  onDragStart: (postId: string, originDay: number, x: number, y: number, grabDX: number, grabDY: number, width: number) => void;
-  onDragMove: (x: number, y: number) => void;
-  onDragEnd: (commit: boolean) => void;
-  dragActive: boolean;
-}
-
-function SlotCard({post, isGhost, showBestDot, onOpenActions, onDragStart, onDragMove, onDragEnd, dragActive}: SlotCardProps) {
-  const timerRef = useRef<number | null>(null);
-  const startRef = useRef({x: 0, y: 0});
-  const liftedRef = useRef(false);
-  const movedRef = useRef(false);
-  const rowRef = useRef<HTMLButtonElement | null>(null);
-
-  const clearTimer = () => {
-    if (timerRef.current != null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    startRef.current = {x: event.clientX, y: event.clientY};
-    movedRef.current = false;
-    liftedRef.current = false;
-    const target = event.currentTarget;
-    const pointerId = event.pointerId;
-    const rect = target.getBoundingClientRect();
-    const grabDX = startRef.current.x - rect.left;
-    const grabDY = startRef.current.y - rect.top;
-    clearTimer();
-    // 450ms long-press per the gesture contract; 8px movement cancels.
-    timerRef.current = window.setTimeout(() => {
-      liftedRef.current = true;
-      target.setPointerCapture(pointerId);
-      onDragStart(post.id, post.dayIdx, startRef.current.x, startRef.current.y, grabDX, grabDY, rect.width);
-    }, 450);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const dx = event.clientX - startRef.current.x;
-    const dy = event.clientY - startRef.current.y;
-    if (!liftedRef.current) {
-      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-        movedRef.current = true;
-        clearTimer();
-      }
-      return;
-    }
-    onDragMove(event.clientX, event.clientY);
-  };
-  const onPointerUp = () => {
-    clearTimer();
-    if (liftedRef.current) {
-      liftedRef.current = false;
-      movedRef.current = true; // suppress the click that follows pointerup
-      onDragEnd(true);
-    }
-  };
-  const onPointerCancel = () => {
-    clearTimer();
-    if (liftedRef.current) {
-      liftedRef.current = false;
-      onDragEnd(false);
-    }
-  };
-  const onClick = (event: {currentTarget: HTMLElement}) => {
-    if (movedRef.current) {
-      movedRef.current = false;
-      return;
-    }
-    onOpenActions(post.id, event.currentTarget);
-  };
-
-  const day = DAYS[post.dayIdx];
-  const ghostStyle = isGhost || dragActive ? styles.slotGhost : null;
-  return (
-    <div style={{...styles.slotWrap, ...ghostStyle}}>
-      <button
-        ref={rowRef}
-        type="button"
-        className="cdz-btn cdz-focusable"
-        style={styles.slotRow}
-        aria-label={`${post.title}, ${day.toastName} ${post.timeLabel}, ${PLATFORMS[post.platform].name}${showBestDot ? ', in best-time window' : ''}`}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerCancel}
-        onClick={onClick}>
-        <span style={thumbStyle(post.thumbSeed)} aria-hidden />
-        <span style={styles.slotText}>
-          <span style={styles.slotTitle}>{post.title}</span>
-          <span style={styles.slotMeta}>
-            {showBestDot ? <span style={styles.bestDot} aria-hidden /> : null}
-            {post.timeLabel} · {PLATFORMS[post.platform].name}
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        className="cdz-btn cdz-focusable"
-        style={styles.iconBtn}
-        aria-label={`Actions for ${post.title}`}
-        aria-haspopup="dialog"
-        onClick={event => onOpenActions(post.id, event.currentTarget)}>
-        <Icon icon={MoreHorizontalIcon} size="md" color="inherit" />
-      </button>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CONFLICT RIBBON — 32px band replacing exactly one rowDivider between two
-// same-day posts ≤30 min apart. The WHOLE band is one merged <button>
-// (full-card-width single target per the merge clause); its accessible
-// name states the full consequence; the visible label is aria-hidden.
-// 'Space out' moves the LATER post to its own time + 60 min (the spec's
-// worked example 9:20 → 10:20 appears three times, so that law wins over
-// the once-stated 'earlier + 60' phrasing — noted as spec reconciliation).
-// ---------------------------------------------------------------------------
-
-interface ConflictRibbonProps {
-  gapMin: number;
-  laterLabel: string;
-  spacedLabel: string;
-  onSpaceOut: () => void;
-}
-
-function ConflictRibbon({gapMin, laterLabel, spacedLabel, onSpaceOut}: ConflictRibbonProps) {
-  return (
-    <button
-      type="button"
-      className="cdz-btn cdz-focusable"
-      style={styles.conflictRibbon}
-      aria-label={`Space out — move ${laterLabel} post to ${spacedLabel}`}
-      onClick={onSpaceOut}>
-      <span style={styles.ribbonLabel} aria-hidden>
-        {gapMin} min apart
-      </span>
-      <span style={styles.ribbonAction} aria-hidden>
-        Space out
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// MOVE SHEET — the two-detent bottom sheet (55% / calc(100% − 56px)) per
-// the sheet contract: 24px grabber zone with the 36×5 pill as a real
-// 'Resize sheet' button (click toggles detents — drag-between-detents is
-// optional garnish and deliberately not wired), 52px header with 44×44 X,
-// content = the ONE legal inner scroller (7-chip day radiogroup with
-// arrow keys + a 44px time utility row whose 36px pill toggles an inline
-// panel of hour/minute stepper tracks — no drum wheels, no native
-// pickers), sticky 48px BRAND 'Move' footer. Confirm routes through the
-// IDENTICAL commitMove the drag path uses — one code path, two entrances.
-// ---------------------------------------------------------------------------
-
-interface MoveSheetProps {
-  post: Post;
-  draft: {dayIdx: number; timeMin: number};
-  detent: 'medium' | 'large';
-  timePanelOpen: boolean;
-  reducedMotion: boolean;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  onDraft: (draft: {dayIdx: number; timeMin: number}) => void;
-  onTogglePanel: () => void;
-  onToggleDetent: () => void;
-  onClose: () => void;
-  onCommit: () => void;
-}
-
-function MoveSheet({post, draft, detent, timePanelOpen, reducedMotion, sheetRef, onDraft, onTogglePanel, onToggleDetent, onClose, onCommit}: MoveSheetProps) {
-  const onChipKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
-    const next = (draft.dayIdx + delta + 7) % 7;
-    onDraft({...draft, dayIdx: next});
-    const chips = event.currentTarget.querySelectorAll<HTMLElement>('button[role="radio"]');
-    chips[next]?.focus();
-  };
-  const stepTime = (delta: number) => {
-    onDraft({...draft, timeMin: ((draft.timeMin + delta) % 1440 + 1440) % 1440});
-  };
-  const onSpinKeyDown = (step: number) => (event: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      stepTime(step);
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      stepTime(-step);
-    }
-  };
-  return (
-    <div
-      ref={sheetRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="cdz-move-title"
-      tabIndex={-1}
-      className={reducedMotion ? 'cdz-fade' : 'cdz-sheet-in'}
-      onKeyDown={event => {
-        trapTabKey(event, sheetRef.current);
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          // Escape collapses the inline time panel first, then the sheet.
-          if (timePanelOpen) onTogglePanel();
-          else onClose();
-        }
-      }}
-      style={{...styles.sheet, height: detent === 'medium' ? '55%' : 'calc(100% - 56px)'}}>
-      <button
-        type="button"
-        className="cdz-btn cdz-focusable"
-        style={styles.grabberZone}
-        aria-label="Resize sheet"
-        onClick={onToggleDetent}>
-        <span style={styles.grabberPill} aria-hidden />
-      </button>
-      <div style={styles.sheetHeader}>
-        <span aria-hidden />
-        <h2 id="cdz-move-title" style={styles.sheetTitle}>
-          Move post
-        </h2>
-        <button type="button" className="cdz-btn cdz-focusable" style={styles.iconBtn} aria-label="Close sheet" onClick={onClose}>
-          <Icon icon={XIcon} size="md" color="inherit" />
-        </button>
-      </div>
-      <div style={styles.sheetBody}>
-        <div style={styles.sheetSectionLabel}>Day</div>
-        <div style={styles.dayChipsRow} role="radiogroup" aria-label="Target day" onKeyDown={onChipKeyDown}>
-          {DAYS.map(day => {
-            const checked = draft.dayIdx === day.idx;
-            return (
-              <button
-                key={day.idx}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                tabIndex={checked ? 0 : -1}
-                className="cdz-btn cdz-focusable"
-                style={checked ? {...styles.dayChip, ...styles.dayChipOn} : styles.dayChip}
-                onClick={() => onDraft({...draft, dayIdx: day.idx})}>
-                {day.chip}
-              </button>
-            );
-          })}
-        </div>
-        <div style={styles.timeRow}>
-          <span style={styles.timeRowLabel}>Time</span>
-          <button
-            type="button"
-            className="cdz-btn cdz-focusable"
-            style={styles.timePill}
-            aria-expanded={timePanelOpen}
-            aria-label={`Time, ${fmtTime(draft.timeMin)}`}
-            onClick={onTogglePanel}>
-            {fmtTime(draft.timeMin)}
-          </button>
-        </div>
-        {timePanelOpen ? (
-          <div style={styles.timePanel}>
-            <div style={styles.stepRow}>
-              <span style={styles.stepLabel}>Hour</span>
-              <span style={styles.stepTrack}>
-                <button type="button" className="cdz-btn cdz-focusable" style={styles.stepHalf} aria-label="Decrease hour" onClick={() => stepTime(-60)}>
-                  −
-                </button>
-                <span style={styles.stepHairline} aria-hidden />
-                <button type="button" className="cdz-btn cdz-focusable" style={styles.stepHalf} aria-label="Increase hour" onClick={() => stepTime(60)}>
-                  +
-                </button>
-              </span>
-              <span
-                style={styles.stepValue}
-                role="spinbutton"
-                tabIndex={0}
-                className="cdz-focusable"
-                aria-label="Hour"
-                aria-valuenow={Math.floor(draft.timeMin / 60)}
-                aria-valuemin={0}
-                aria-valuemax={23}
-                aria-valuetext={fmtTime(draft.timeMin)}
-                onKeyDown={onSpinKeyDown(60)}>
-                {fmtTime(draft.timeMin).split(':')[0]} {draft.timeMin >= 720 ? 'PM' : 'AM'}
-              </span>
-            </div>
-            <div style={{height: 1, background: 'var(--color-border)'}} />
-            <div style={styles.stepRow}>
-              <span style={styles.stepLabel}>Minutes</span>
-              <span style={styles.stepTrack}>
-                <button type="button" className="cdz-btn cdz-focusable" style={styles.stepHalf} aria-label="Decrease minutes by 15" onClick={() => stepTime(-15)}>
-                  −
-                </button>
-                <span style={styles.stepHairline} aria-hidden />
-                <button type="button" className="cdz-btn cdz-focusable" style={styles.stepHalf} aria-label="Increase minutes by 15" onClick={() => stepTime(15)}>
-                  +
-                </button>
-              </span>
-              <span
-                style={styles.stepValue}
-                role="spinbutton"
-                tabIndex={0}
-                className="cdz-focusable"
-                aria-label="Minutes, steps of 15"
-                aria-valuenow={draft.timeMin % 60}
-                aria-valuemin={0}
-                aria-valuemax={59}
-                onKeyDown={onSpinKeyDown(15)}>
-                :{String(draft.timeMin % 60).padStart(2, '0')}
-              </span>
-            </div>
-          </div>
-        ) : null}
-        <div style={{...styles.sheetSectionLabel, marginTop: 16}}>Moving</div>
-        <div style={{display: 'flex', alignItems: 'center', gap: 8, minHeight: 24, flexWrap: 'wrap'}}>
-          <span style={{...styles.pill, background: PLATFORMS[post.platform].color}}>{PLATFORMS[post.platform].name}</span>
-          <span style={{fontSize: 13, color: 'var(--color-text-secondary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>
-            {post.title}
-          </span>
-        </div>
-      </div>
-      <div style={styles.sheetFooter}>
-        <button type="button" className="cdz-btn cdz-focusable" style={styles.moveBtn} onClick={onCommit}>
-          Move
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ROW ACTION SHEET — the verb picker per the actionSheet contract: two
-// stacked cards 8px apart at insetInline 16 / bottom 16; card one holds
-// the context header + 56px centered verb rows (destructive LAST, no
-// icons); card two is the lone Cancel row. Focus lands on Cancel (safe
-// default), Tab is trapped, every close path restores the opener.
-// ---------------------------------------------------------------------------
-
-interface RowActionSheetProps {
-  post: Post;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  cancelRef: RefObject<HTMLButtonElement | null>;
-  onMoveTo: () => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-  onCancel: () => void;
-}
-
-function RowActionSheet({post, sheetRef, cancelRef, onMoveTo, onDuplicate, onDelete, onCancel}: RowActionSheetProps) {
-  return (
-    <div
-      ref={sheetRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Actions for ${post.title}`}
-      tabIndex={-1}
-      className="cdz-sheet-in"
-      style={styles.actionSheetWrap}
-      onKeyDown={event => {
-        trapTabKey(event, sheetRef.current);
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          onCancel();
-        }
-      }}>
-      <div style={styles.actionCard}>
-        <div style={styles.actionHeader}>
-          {post.title} · {DAYS[post.dayIdx].toastName} {post.timeLabel}
-        </div>
-        <div style={styles.actionDivider} />
-        <button type="button" className="cdz-btn cdz-focusable" style={styles.actionRow} onClick={onMoveTo}>
-          Move to…
-        </button>
-        <div style={styles.actionDivider} />
-        <button type="button" className="cdz-btn cdz-focusable" style={styles.actionRow} onClick={onDuplicate}>
-          Duplicate
-        </button>
-        <div style={styles.actionDivider} />
-        <button
-          type="button"
-          className="cdz-btn cdz-focusable"
-          style={{...styles.actionRow, ...styles.actionRowDestructive}}
-          onClick={onDelete}>
-          Delete
-        </button>
-      </div>
-      <div style={styles.actionCard}>
-        <button ref={cancelRef} type="button" className="cdz-btn cdz-focusable" style={styles.actionCancel} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — Cadenza Week Planner.
-// ---------------------------------------------------------------------------
-
-const TAB_META: Array<{id: TabId; label: string; icon: typeof CalendarRangeIcon}> = [
-  {id: 'week', label: 'Week', icon: CalendarRangeIcon},
-  {id: 'queue', label: 'Queue', icon: ListOrderedIcon},
-  {id: 'ideas', label: 'Ideas', icon: LightbulbIcon},
-  {id: 'settings', label: 'Settings', icon: Settings2Icon},
-];
-
-const H1_BY_TAB: Record<TabId, string> = {
-  week: 'Cadenza — Week of July 6',
-  queue: 'Cadenza — Queue',
-  ideas: 'Cadenza — Ideas',
-  settings: 'Cadenza — Settings',
-};
+// ============= SCREEN =============
 
 export default function MobilePostWeekStripTemplate() {
-  // Container-width column decision: ≥720px of WRAPPER width → centered
-  // 430px phone column (desktop stage); viewport query is the first-frame
-  // fallback before the ResizeObserver reports. <350px hides the navBar
-  // '· 15 posts' suffix (container-safe conditional, not viewport).
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  const hideSuffix = wrapWidth > 0 && wrapWidth < 350;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [posts, setPosts] = useState(POSTS);
+  const [day, setDay] = useState(3);
+  const [drag, setDrag] = useState<{id: string; day: number; time: number} | null>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+  useEffect(() => {
+    if (toast === null) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
-  const [state, dispatch] = useReducer(cadenzaReducer, INITIAL_STATE);
-  const patch = useCallback((p: Partial<CadenzaState>) => dispatch({type: 'patch', patch: p}), []);
-  // THE update(id, patch) helper — every post mutation funnels through it.
-  const updatePost = useCallback(
-    (id: string, p: Partial<Pick<Post, 'dayIdx' | 'timeMin'>>) => dispatch({type: 'updatePost', id, patch: p}),
-    [],
-  );
+  const board = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
 
-  // Transient drag pointer position — React state for render, but the
-  // geometry (grab offset, clone width, shell origin) lives in a ref
-  // (rerender-use-ref-transient-values: only x/y need to paint).
-  const [dragPos, setDragPos] = useState({x: 0, y: 0});
-  const dragMetaRef = useRef({grabDX: 0, grabDY: 0, width: 0, shellLeft: 0, shellTop: 0});
+  const live = drag ? posts.map(p => (p.id === drag.id ? {...p, day: drag.day, time: drag.time} : p)) : posts;
+  const slot = bestSlot(live);
+  const dayPosts = live.filter(p => p.day === day).sort((a, b) => a.time - b.time);
+  const editing = sheet?.kind === 'post' ? posts.find(p => p.id === sheet.id) : undefined;
 
-  // Focus + geometry plumbing.
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const actionCancelRef = useRef<HTMLButtonElement | null>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const dayRefs = useRef<Array<HTMLElement | null>>([null, null, null, null, null, null, null]);
-  const toastSeqRef = useRef(0);
-  const dupSeqRef = useRef(0);
-  const pendingDayScrollRef = useRef<number | null>(null);
-  const firstNewIdeaRef = useRef<HTMLButtonElement | null>(null);
-  const hoverDayRef = useRef<number | null>(null);
+  const change = (next: Post[], text: string) => {
+    const before = posts;
+    setPosts(next);
+    setToast({text, undo: () => setPosts(before)});
+  };
+  const move = (id: string, patch: Partial<Post>) => setPosts(ps => ps.map(p => (p.id === id ? {...p, ...patch} : p)));
 
-  const {posts, activeTab, drag, openSheet, toast, settings} = state;
-
-  // DERIVED — never stored (rerender-derived-state-no-effect).
-  const counts = perDayCounts(posts);
-  const queueBadge = posts.length; // = navBar suffix; move keeps it at 15
-  const conflicts = settings.conflictAlerts ? conflictPairs(posts) : [];
-  const conflictDays = new Set(conflicts.map(pair => pair.earlier.dayIdx));
-  const platformCounts = perPlatformCounts(posts);
-  const sheetPost = state.sheetPostId != null ? posts.find(post => post.id === state.sheetPostId) ?? null : null;
-  const draggedPost = drag != null ? posts.find(post => post.id === drag.postId) ?? null : null;
-
-  const showToast = useCallback(
-    (msg: string, undo: UndoSnapshot | null = null) => {
-      toastSeqRef.current += 1;
-      patch({toast: {seq: toastSeqRef.current, msg, undo}});
-    },
-    [patch],
-  );
-
-  // SCROLL HELPERS — the demo's .preview-wrap owns page scroll; day jumps
-  // offset by the 116px sticky stack (52 navBar + 64 strip).
-  const scrollToDay = useCallback((dayIdx: number) => {
-    const section = dayRefs.current[dayIdx];
-    const scroller = getScroller(shellRef.current);
-    if (section == null || scroller == null) return;
-    const scrollerTop = scroller.getBoundingClientRect == null ? 0 : scroller.getBoundingClientRect().top;
-    const delta = section.getBoundingClientRect().top - scrollerTop - 124;
-    scroller.scrollTop += delta;
-  }, []);
-
-  // TAB SWITCH — per-tab persistence: record the scroller's scrollTop on
-  // exit, restore on entry; open sheets close (an overlay belongs to its
-  // moment); re-tapping the active tab scrolls to top (the one legal
-  // reset).
-  const selectTab = useCallback(
-    (tab: TabId) => {
-      const scroller = getScroller(shellRef.current);
-      if (tab === activeTab) {
-        if (scroller != null) scroller.scrollTop = 0;
-        return;
-      }
-      const scrollPatch = {...state.scrollByTab, [activeTab]: scroller?.scrollTop ?? 0};
-      patch({activeTab: tab, scrollByTab: scrollPatch, openSheet: null, sheetPostId: null, timePanelOpen: false, drag: null});
-      requestAnimationFrame(() => {
-        const nextScroller = getScroller(shellRef.current);
-        if (nextScroller == null) return;
-        nextScroller.scrollTop = scrollPatch[tab] ?? 0;
-        const pendingDay = pendingDayScrollRef.current;
-        if (pendingDay != null && tab === 'week') {
-          pendingDayScrollRef.current = null;
-          scrollToDay(pendingDay);
-        }
-      });
-    },
-    [activeTab, patch, scrollToDay, state.scrollByTab],
-  );
-
-  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-    event.preventDefault();
-    const index = TAB_ORDER.indexOf(activeTab);
-    const next = TAB_ORDER[(index + (event.key === 'ArrowRight' ? 1 : -1) + 4) % 4];
-    selectTab(next);
-    document.getElementById(`cdz-tab-${next}`)?.focus();
+  const spaceOut = (post: Post) => {
+    let time = post.time;
+    while (posts.some(p => p.id !== post.id && p.day === post.day && Math.abs(p.time - time) < TOO_CLOSE) && time < END - 30) time += 5;
+    change(posts.map(p => (p.id === post.id ? {...p, time} : p)), `Moved to ${clock(time)}`);
   };
 
-  // SHEET LIFECYCLE — focus moves in with preventScroll (amendment: plain
-  // .focus() scroll-reveals the animating sheet inside the locked
-  // overflow-hidden column and beaches it mid-screen).
-  useEffect(() => {
-    if (openSheet === 'move') sheetRef.current?.focus({preventScroll: true});
-    else if (openSheet === 'actions') actionCancelRef.current?.focus({preventScroll: true});
-    if (openSheet != null && shellRef.current != null) shellRef.current.scrollTop = 0;
-  }, [openSheet]);
-
-  const closeSheet = useCallback(() => {
-    patch({openSheet: null, sheetPostId: null, timePanelOpen: false});
-    openerRef.current?.focus();
-  }, [patch]);
-
-  const openActions = useCallback(
-    (postId: string, opener: HTMLElement) => {
-      openerRef.current = opener;
-      patch({openSheet: 'actions', sheetPostId: postId});
-    },
-    [patch],
-  );
-
-  // MUTATIONS — every path lands in updatePost / insertPost / removePost,
-  // and every consequence elsewhere (strip dots, day counts, Queue badge
-  // and order, ribbon, Settings platform rows) is derived in render.
-  // NOTE: a MOVE keeps queueBadge at 15 — move, not delete.
-  const commitMove = useCallback(
-    (post: Post, dayIdx: number, timeMin: number) => {
-      const undo: UndoSnapshot = {kind: 'move', postId: post.id, dayIdx: post.dayIdx, timeMin: post.timeMin};
-      updatePost(post.id, {dayIdx, timeMin});
-      showToast(`Moved to ${DAYS[dayIdx].toastName} ${fmtTime(timeMin)}`, undo);
-    },
-    [showToast, updatePost],
-  );
-
-  const onMoveTo = useCallback(() => {
-    if (sheetPost == null) return;
-    patch({openSheet: 'move', sheetDetent: 'medium', timePanelOpen: false, moveDraft: {dayIdx: sheetPost.dayIdx, timeMin: sheetPost.timeMin}});
-  }, [patch, sheetPost]);
-
-  const onMoveCommit = useCallback(() => {
-    if (sheetPost == null) return;
-    commitMove(sheetPost, state.moveDraft.dayIdx, state.moveDraft.timeMin);
-    closeSheet();
-  }, [closeSheet, commitMove, sheetPost, state.moveDraft]);
-
-  const onDuplicate = useCallback(() => {
-    if (sheetPost == null) return;
-    dupSeqRef.current += 1;
-    const copy: Post = {
-      ...sheetPost,
-      id: `${sheetPost.id}_copy${dupSeqRef.current}`,
-      timeMin: sheetPost.timeMin + 30,
-      timeLabel: fmtTime(sheetPost.timeMin + 30),
-    };
-    const index = posts.findIndex(post => post.id === sheetPost.id) + 1;
-    dispatch({type: 'insertPost', post: copy, index});
-    showToast(`Duplicated — ${posts.length + 1} posts this week`, {kind: 'add', postId: copy.id});
-    closeSheet();
-  }, [closeSheet, posts, sheetPost, showToast]);
-
-  // Delete executes IMMEDIATELY with Undo (undoOverConfirm) — badge,
-  // strip dot, and day header all drop by 1 and restore together
-  // (stress fixture 6, the four-way consistency check).
-  const onDelete = useCallback(() => {
-    if (sheetPost == null) return;
-    const index = posts.findIndex(post => post.id === sheetPost.id);
-    dispatch({type: 'removePost', id: sheetPost.id});
-    showToast(`Deleted “${sheetPost.title}”`, {kind: 'remove', post: sheetPost, index});
-    patch({openSheet: null, sheetPostId: null});
-    // The opener row is gone; focus returns to the day's strip column.
-    openerRef.current = null;
-  }, [patch, posts, sheetPost, showToast]);
-
-  const onUndo = useCallback(() => {
-    const undo = toast?.undo;
-    if (undo == null) return;
-    if (undo.kind === 'move') {
-      updatePost(undo.postId, {dayIdx: undo.dayIdx, timeMin: undo.timeMin});
-      showToast('Restored');
-    } else if (undo.kind === 'remove') {
-      dispatch({type: 'insertPost', post: undo.post, index: undo.index});
-      showToast('Restored');
-    } else {
-      dispatch({type: 'removePost', id: undo.postId});
-      showToast('Removed');
-    }
-  }, [showToast, toast, updatePost]);
-
-  // 'Space out' — later post moves to ITS OWN time + 60 (9:20 → 10:20; the
-  // spec's thrice-repeated worked example wins over the once-stated
-  // 'earlier + 60' phrasing).
-  const onSpaceOut = useCallback(
-    (later: Post) => {
-      const undo: UndoSnapshot = {kind: 'move', postId: later.id, dayIdx: later.dayIdx, timeMin: later.timeMin};
-      updatePost(later.id, {timeMin: later.timeMin + 60});
-      showToast(`Spaced out — moved to ${fmtTime(later.timeMin + 60)}`, undo);
-    },
-    [showToast, updatePost],
-  );
-
-  // Empty-day 'Add' / idea-row scheduling — appends the idea as a post at
-  // the target day's window start + 30 (deterministic), with add-Undo.
-  const scheduleIdea = useCallback(
-    (idea: Idea, ideaIndex: number, dayIdx: number | null) => {
-      let target = dayIdx;
-      if (target == null) {
-        // Idea rows pick the emptiest day (ties → earliest).
-        const liveCounts = perDayCounts(posts);
-        target = liveCounts.indexOf(Math.min(...liveCounts));
-      }
-      const day = DAYS[target];
-      const timeMin = day.windowStart + 30;
-      dupSeqRef.current += 1;
-      const post: Post = {
-        id: `post_idea_${idea.id}_${dupSeqRef.current}`,
-        title: idea.title,
-        dayIdx: target,
-        timeMin,
-        timeLabel: fmtTime(timeMin),
-        platform: PLATFORM_ORDER[ideaIndex % 4],
-        thumbSeed: ideaIndex,
-      };
-      dispatch({type: 'insertPost', post, index: posts.length});
-      showToast(`Scheduled for ${day.toastName} · ${fmtTime(timeMin)}`, {kind: 'add', postId: post.id});
-    },
-    [posts, showToast],
-  );
-
-  const onLoadMoreIdeas = useCallback(() => {
-    patch({ideasShown: 14});
-    showToast('8 more ideas loaded');
-    requestAnimationFrame(() => firstNewIdeaRef.current?.focus({preventScroll: false}));
-  }, [patch, showToast]);
-
-  // DRAG WIRING — SlotCard owns the 450ms lift; the page owns hover-day
-  // hit-testing against the 7 day-section rects and the commit.
-  const onDragStart = useCallback(
-    (postId: string, originDay: number, x: number, y: number, grabDX: number, grabDY: number, width: number) => {
-      const shellRect = shellRef.current?.getBoundingClientRect();
-      dragMetaRef.current = {grabDX, grabDY, width, shellLeft: shellRect?.left ?? 0, shellTop: shellRect?.top ?? 0};
-      hoverDayRef.current = null;
-      setDragPos({x, y});
-      patch({drag: {postId, originDay, hoverDay: null}});
-    },
-    [patch],
-  );
-  const onDragMove = useCallback(
-    (x: number, y: number) => {
-      setDragPos({x, y});
-      let hover: number | null = null;
-      for (const day of DAYS) {
-        const section = dayRefs.current[day.idx];
-        if (section == null) continue;
-        const rect = section.getBoundingClientRect();
-        if (y >= rect.top && y < rect.bottom) {
-          hover = day.idx;
-          break;
-        }
-      }
-      if (hover !== hoverDayRef.current) {
-        hoverDayRef.current = hover;
-        // Crossing a boundary re-derives the strip's projected dots.
-        patch({drag: state.drag == null ? null : {...state.drag, hoverDay: hover}});
-      }
-    },
-    [patch, state.drag],
-  );
-  const onDragEnd = useCallback(
-    (commit: boolean) => {
-      const current = state.drag;
-      patch({drag: null});
-      hoverDayRef.current = null;
-      if (!commit || current == null || current.hoverDay == null || current.hoverDay === current.originDay) return;
-      const post = posts.find(p => p.id === current.postId);
-      if (post == null) return;
-      // Day moves KEEP the slot time — Thu 6:30 PM → Wed lands at 6:30 PM,
-      // inside Wed's 6–9 PM window (the halo demo).
-      commitMove(post, current.hoverDay, post.timeMin);
-    },
-    [commitMove, patch, posts, state.drag],
-  );
-
-  // Escape cancels an in-flight drag (clone returns; instant — the clone
-  // simply unmounts, transform/opacity only).
-  useEffect(() => {
-    if (drag == null) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        hoverDayRef.current = null;
-        patch({drag: null});
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [drag, patch]);
-
-  // RENDER HELPERS -----------------------------------------------------------
-
-  const renderWeek = () => (
-    <>
-      {DAYS.map(day => {
-        const dayPosts = postsForDay(posts, day.idx);
-        const isLandingDay = drag != null && drag.hoverDay === day.idx && draggedPost != null;
-        const landingIndex = isLandingDay
-          ? dayPosts.filter(post => post.id !== draggedPost.id && post.timeMin < draggedPost.timeMin).length
-          : -1;
-        const landingInWindow =
-          isLandingDay && draggedPost.timeMin >= day.windowStart && draggedPost.timeMin <= day.windowEnd;
-        const rows: ReactNode[] = [];
-        const visiblePosts = dayPosts;
-        visiblePosts.forEach((post, index) => {
-          if (isLandingDay && index === landingIndex && draggedPost.id !== post.id) {
-            rows.push(
-              <div
-                key={`landing-${day.idx}`}
-                style={{...styles.landingRow, ...(landingInWindow && !reducedMotion ? styles.landingHalo : null)}}
-                aria-hidden>
-                <span style={{...styles.pill, background: PLATFORMS[draggedPost.platform].color}}>
-                  {PLATFORMS[draggedPost.platform].name}
-                </span>
-                <span style={{...styles.pill, background: 'var(--color-background-muted)', color: 'var(--color-text-primary)'}}>
-                  {draggedPost.timeLabel}
-                </span>
-              </div>,
-            );
-          }
-          if (index > 0) {
-            const prev = visiblePosts[index - 1];
-            const pair = conflicts.find(c => c.earlier.id === prev.id && c.later.id === post.id);
-            if (pair != null) {
-              // The ribbon REPLACES exactly this one rowDivider.
-              rows.push(
-                <ConflictRibbon
-                  key={`ribbon-${prev.id}`}
-                  gapMin={pair.gapMin}
-                  laterLabel={pair.later.timeLabel}
-                  spacedLabel={fmtTime(pair.later.timeMin + 60)}
-                  onSpaceOut={() => onSpaceOut(pair.later)}
-                />,
-              );
-            } else {
-              rows.push(<div key={`div-${post.id}`} style={styles.rowDividerDeep} />);
-            }
-          }
-          rows.push(
-            <SlotCard
-              key={post.id}
-              post={post}
-              isGhost={false}
-              dragActive={drag != null && drag.postId === post.id}
-              showBestDot={settings.bestTimeHints && inBestTime(post)}
-              onOpenActions={openActions}
-              onDragStart={onDragStart}
-              onDragMove={onDragMove}
-              onDragEnd={onDragEnd}
-            />,
-          );
-        });
-        if (isLandingDay && landingIndex >= visiblePosts.length) {
-          rows.push(
-            <div
-              key={`landing-${day.idx}`}
-              style={{...styles.landingRow, ...(landingInWindow && !reducedMotion ? styles.landingHalo : null)}}
-              aria-hidden>
-              <span style={{...styles.pill, background: PLATFORMS[draggedPost.platform].color}}>
-                {PLATFORMS[draggedPost.platform].name}
-              </span>
-              <span style={{...styles.pill, background: 'var(--color-background-muted)', color: 'var(--color-text-primary)'}}>
-                {draggedPost.timeLabel}
-              </span>
-            </div>,
-          );
-        }
-        return (
-          <section
-            key={day.idx}
-            ref={el => {
-              dayRefs.current[day.idx] = el;
-            }}>
-            <div style={styles.sectionHeader}>
-              <h2 style={styles.sectionHeaderText}>{day.header}</h2>
-              <span style={styles.sectionHeaderCount}>{postCount(counts[day.idx])}</span>
-            </div>
-            <div style={styles.listCard}>
-              {rows.length > 0 ? (
-                rows
-              ) : (
-                <div style={styles.emptyRow}>
-                  <span style={styles.emptyRowText}>No posts — best time {day.windowLabel}</span>
-                  <button
-                    type="button"
-                    className="cdz-btn cdz-focusable"
-                    style={styles.addBtn}
-                    aria-label={`Add a post to ${day.long}`}
-                    onClick={() => scheduleIdea(IDEAS[0], 0, day.idx)}>
-                    Add
-                  </button>
-                </div>
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </>
-  );
-
-  const renderQueue = () => {
-    const ordered = DAYS.flatMap(day => postsForDay(posts, day.idx));
-    return (
-      <>
-        <div style={styles.sectionHeader}>
-          <h2 style={styles.sectionHeaderText}>This week</h2>
-          <span style={styles.sectionHeaderCount}>{postCount(queueBadge)}</span>
-        </div>
-        <div style={styles.listCard}>
-          {DAYS.filter(day => counts[day.idx] > 0).map((day, groupIndex) => (
-            <div key={day.idx}>
-              {groupIndex > 0 ? <div style={styles.rowDivider} /> : null}
-              <div style={styles.queueGroupHeader}>{day.header}</div>
-              {postsForDay(posts, day.idx).map((post, index) => (
-                <div key={post.id}>
-                  {index > 0 ? <div style={styles.rowDivider} /> : null}
-                  <button
-                    type="button"
-                    className="cdz-btn cdz-focusable"
-                    style={styles.twoLineRow}
-                    aria-label={`${post.title}, ${day.toastName} ${post.timeLabel} — show in week`}
-                    onClick={() => {
-                      pendingDayScrollRef.current = post.dayIdx;
-                      selectTab('week');
-                    }}>
-                    <span style={styles.twoLineText}>
-                      <span style={styles.slotTitle}>{post.title}</span>
-                      <span style={styles.slotMeta}>
-                        {settings.bestTimeHints && inBestTime(post) ? <span style={styles.bestDot} aria-hidden /> : null}
-                        {post.timeLabel} · {PLATFORMS[post.platform].name}
-                      </span>
-                    </span>
-                    <span style={{...styles.pill, background: PLATFORMS[post.platform].color}}>
-                      {PLATFORMS[post.platform].name}
-                    </span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </>
-    );
+  const follow = (e: PointerEvent, id: string) => {
+    const r = board.current?.getBoundingClientRect();
+    if (!r) return;
+    const d = Math.min(6, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * 7)));
+    const raw = START + ((e.clientY - r.top) / HOUR_PX) * 60;
+    setDrag({id, day: d, time: Math.min(END - 30, Math.max(START + 30, Math.round(raw / 15) * 15))});
+    setDay(d);
+  };
+  const grab = (e: PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    moved.current = false;
+  };
+  const drop = (post: Post) => {
+    if (drag && moved.current) change(posts.map(p => (p.id === post.id ? {...p, day: drag.day, time: drag.time} : p)), `Moved to ${DAYS[drag.day]}, ${clock(drag.time)}`);
+    setDrag(null);
   };
 
-  const renderIdeas = () => (
-    <>
-      <div style={styles.sectionHeader}>
-        <h2 style={styles.sectionHeaderText}>Idea backlog</h2>
-        <span style={styles.sectionHeaderCount}>{state.ideasShown} of 14</span>
-      </div>
-      <div style={styles.listCard}>
-        {IDEAS.slice(0, state.ideasShown).map((idea, index) => (
-          <div key={idea.id}>
-            {index > 0 ? <div style={styles.rowDivider} /> : null}
-            <button
-              ref={index === 6 ? firstNewIdeaRef : undefined}
-              type="button"
-              className="cdz-btn cdz-focusable"
-              style={styles.twoLineRow}
-              aria-label={`Schedule idea: ${idea.title}`}
-              onClick={() => scheduleIdea(idea, index, null)}>
-              <span style={styles.twoLineText}>
-                <span style={styles.slotTitle}>{idea.title}</span>
-                <span style={styles.slotMeta}>{idea.tag}</span>
-              </span>
-            </button>
-          </div>
-        ))}
-        {state.ideasShown === 6 ? (
-          <>
-            <div style={styles.rowDivider} />
-            <button type="button" className="cdz-btn cdz-focusable" style={styles.loadMoreRow} onClick={onLoadMoreIdeas}>
-              Show 8 more
-            </button>
-          </>
-        ) : null}
-      </div>
-      {state.ideasShown === 14 ? <div style={styles.terminalCaption}>All 14 ideas</div> : null}
-    </>
-  );
-
-  const renderSettings = () => (
-    <>
-      <div style={styles.sectionHeader}>
-        <h2 style={styles.sectionHeaderText}>Connected platforms</h2>
-        <span style={styles.sectionHeaderCount}>{postCount(queueBadge)}</span>
-      </div>
-      <div style={styles.listCard}>
-        {PLATFORM_ORDER.map((platformId, index) => (
-          <div key={platformId}>
-            {index > 0 ? <div style={styles.rowDivider} /> : null}
-            <button
-              type="button"
-              className="cdz-btn cdz-focusable"
-              style={styles.settingsRow}
-              aria-label={`${PLATFORMS[platformId].name}, ${platformCounts[platformId]} scheduled this week`}
-              onClick={() => showToast(`${PLATFORMS[platformId].name}: ${platformCounts[platformId]} scheduled this week`)}>
-              <span style={{...styles.platformDot, background: PLATFORMS[platformId].color}} aria-hidden />
-              <span style={styles.settingsLabel}>{PLATFORMS[platformId].name}</span>
-              <span style={styles.settingsMeta}>{platformCounts[platformId]} scheduled</span>
-            </button>
-          </div>
-        ))}
-      </div>
-      <div style={styles.sectionHeader}>
-        <h2 style={styles.sectionHeaderText}>Planner</h2>
-        <span aria-hidden />
-      </div>
-      <div style={styles.listCard}>
-        {(
-          [
-            {key: 'bestTimeHints', label: 'Best-time hints'},
-            {key: 'conflictAlerts', label: 'Conflict warnings'},
-            {key: 'weeklyDigest', label: 'Weekly digest email'},
-          ] as const
-        ).map((row, index) => {
-          const checked = settings[row.key];
-          return (
-            <div key={row.key}>
-              {index > 0 ? <div style={styles.rowDivider} /> : null}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={checked}
-                className="cdz-btn cdz-focusable"
-                style={styles.settingsRow}
-                onClick={() => patch({settings: {...settings, [row.key]: !checked}})}>
-                <span style={styles.settingsLabel}>{row.label}</span>
-                <span
-                  style={{...styles.switchTrack, background: checked ? BRAND_ACCENT : SWITCH_OFF_TRACK}}
-                  aria-hidden>
-                  <span
-                    className="cdz-anim"
-                    style={{...styles.switchThumb, transform: checked ? 'translateX(20px)' : undefined}}
-                  />
-                </span>
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </>
-  );
-
-  // ---------------------------------------------------------------------------
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(openSheet != null ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
+  const add = (idea: (typeof IDEAS)[number], at: {day: number; time: number}) => {
+    setSheet(null);
+    setDay(at.day);
+    change([...posts, {...idea, id: `new-${posts.length}-${at.day}-${at.time}`, day: at.day, time: at.time}], `Added for ${DAYS[at.day]}, ${clock(at.time)}`);
   };
 
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{CADENZA_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        <h1 className="cdz-vh">{H1_BY_TAB[activeTab]}</h1>
+    <div style={TOKENS} {...stylex.props(styles.page)}>
+      <main {...stylex.props(styles.phone)}>
+        <div {...stylex.props(styles.scroll, styles.pad)}>
+          <header {...stylex.props(styles.head)}>
+            <div>
+              <h1 {...stylex.props(styles.title)}>July 6 to 12</h1>
+              <p {...stylex.props(styles.sub)}>
+                {drag ? `${DAYS[drag.day]}, ${clock(drag.time)}: ${Math.round(online(drag.day, drag.time) * 100)}% online` : `${posts.length} posts lined up`}
+              </p>
+            </div>
+            <Mark />
+          </header>
 
-        {/* NAV BAR — 52px sticky, hairline always on. */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <CadenzaMark />
-          </div>
-          <div style={styles.navTitleWrap}>
-            <span style={styles.navTitle}>Jul 6–12</span>
-            {hideSuffix ? null : <span style={styles.navTitleSuffix}>· {postCount(queueBadge)}</span>}
-          </div>
-          <div style={styles.navTrailing}>
-            <span style={styles.todayChipHit}>
-              <button
-                type="button"
-                className="cdz-btn cdz-focusable"
-                style={styles.todayChip}
-                // TODAY (Sat Jul 4) is in the prior week → jump to Monday,
-                // the week's first day (see TODAY NOTE at DAYS).
-                aria-label="Jump to Monday, the first day of this week"
-                onClick={() => {
-                  if (activeTab !== 'week') {
-                    pendingDayScrollRef.current = 0;
-                    selectTab('week');
-                  } else {
-                    scrollToDay(0);
-                  }
-                }}>
-                Today
-              </button>
-            </span>
-          </div>
-        </header>
-
-        {/* WEEK DENSITY STRIP — pinned under the navBar on every tab so
-            the drag projection is always in the same sightline. */}
-        <WeekDensityStrip
-          posts={posts}
-          drag={drag}
-          showHeat={settings.bestTimeHints}
-          conflictDays={conflictDays}
-          onColumnTap={dayIdx => {
-            if (activeTab !== 'week') {
-              pendingDayScrollRef.current = dayIdx;
-              selectTab('week');
-            } else {
-              scrollToDay(dayIdx);
-            }
-          }}
-        />
-
-        <main style={styles.main}>
-          {activeTab === 'week'
-            ? renderWeek()
-            : activeTab === 'queue'
-              ? renderQueue()
-              : activeTab === 'ideas'
-                ? renderIdeas()
-                : renderSettings()}
-        </main>
-
-        {/* TOAST DOCK — the ONE polite live region; sticky-in-flow 76px
-            above the viewport bottom; no auto-dismiss timers (a new
-            mutation replaces it, ending the prior undo window). */}
-        <div style={styles.toastDock} aria-live="polite">
-          {toast != null ? (
-            <div style={styles.toast}>
-              <span style={styles.toastMsg}>{toast.msg}</span>
-              {toast.undo != null ? (
-                <>
-                  <span style={styles.toastRule} aria-hidden />
-                  <button type="button" className="cdz-btn cdz-focusable" style={styles.toastUndo} onClick={onUndo}>
-                    Undo
+          <div {...stylex.props(styles.boardWrap)}>
+            <div {...stylex.props(styles.axis)} aria-hidden="true">
+              {[9, 12, 15, 18, 21].map(h => <span key={h} {...stylex.props(styles.axisLabel)} style={{top: (h * 60 - START) / 60 * HOUR_PX}}>{h === 12 ? 'Noon' : `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`}</span>)}
+            </div>
+            <div {...stylex.props(styles.boardMain)}>
+              <div {...stylex.props(styles.dayHead)} role="tablist" aria-label="Day">
+                {DAYS.map((d, i) => (
+                  <button key={d} type="button" role="tab" aria-selected={day === i} aria-label={`${d}, ${live.filter(p => p.day === i).length} posts`} {...stylex.props(styles.day, day === i && styles.dayOn)} onClick={() => setDay(i)}>
+                    {d.slice(0, 1)}
+                    <span {...stylex.props(styles.dayNumber, day === i && styles.dayNumberOn)}>{FIRST_DATE + i}</span>
                   </button>
-                </>
-              ) : null}
+                ))}
+              </div>
+              <div ref={board} {...stylex.props(styles.board)} style={{height: BOARD_PX}}>
+                <Heat day={day} />
+                {slot ? (
+                  <button type="button" aria-label={`Best open slot: ${DAYS[slot.day]}, ${clock(slot.time)}`} {...stylex.props(styles.slot)} style={{left: `${((slot.day + 0.5) / 7) * 100}%`, top: ((slot.time - START) / 60) * HOUR_PX}} onClick={() => setSheet({kind: 'add', ...slot})}>
+                    <span {...stylex.props(styles.slotRing)}><Icon icon={PlusIcon} size="sm" /></span>
+                  </button>
+                ) : null}
+                {live.map(p => {
+                  const near = neighbor(live, p);
+                  const held = drag?.id === p.id;
+                  const nudge = near ? (near.time > p.time || (near.time === p.time && near.id > p.id) ? -7 : 7) : 0;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-label={`${p.title}, ${DAYS[p.day]} ${clock(p.time)}, ${PLATFORMS[p.platform].name}`}
+                      {...stylex.props(styles.pin, held && styles.pinHeld)}
+                      style={{left: `calc(${((p.day + 0.5) / 7) * 100}% + ${nudge}px)`, top: ((p.time - START) / 60) * HOUR_PX}}
+                      onPointerDown={grab}
+                      onPointerMove={e => {
+                        if (e.buttons !== 1) return;
+                        if (!moved.current && Math.abs(e.movementX) + Math.abs(e.movementY) < 2) return;
+                        moved.current = true;
+                        follow(e, p.id);
+                      }}
+                      onPointerUp={() => drop(p)}
+                      onPointerCancel={() => setDrag(null)}
+                      onClick={() => {
+                        setDay(p.day);
+                        if (!moved.current) setSheet({kind: 'post', id: p.id});
+                        moved.current = false;
+                      }}
+                    >
+                      <span {...stylex.props(styles.dot, near && styles.dotClose)} style={{backgroundColor: PLATFORMS[p.platform].color}}><Glyph platform={p.platform} /></span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <section aria-label={DAYS[day]} {...stylex.props(styles.section)}>
+            <h2 {...stylex.props(styles.h2)}>{DAYS[day]}</h2>
+            {dayPosts.length === 0 ? (
+              <div {...stylex.props(styles.none)}>
+                <p {...stylex.props(styles.emptyText)}>Nothing planned{slot?.day === day ? `, and ${clock(slot.time)} is your best open slot this week.` : '.'}</p>
+                <button type="button" {...stylex.props(styles.secondary)} onClick={() => setSheet({kind: 'add', day, time: slot?.day === day ? slot.time : 19 * 60})}>Pick an idea</button>
+              </div>
+            ) : (
+              <ul {...stylex.props(styles.list)}>
+                {dayPosts.map((p, i) => {
+                  const close = i > 0 && p.time - dayPosts[i - 1].time < TOO_CLOSE;
+                  return (
+                    <li key={p.id}>
+                      {close ? (
+                        <div {...stylex.props(styles.warn)}>
+                          <span>Only {p.time - dayPosts[i - 1].time} min apart</span>
+                          <button type="button" {...stylex.props(styles.warnButton)} onClick={() => spaceOut(p)}>Space out</button>
+                        </div>
+                      ) : null}
+                      <button type="button" {...stylex.props(styles.row)} onClick={() => setSheet({kind: 'post', id: p.id})}>
+                        <Thumb art={p.art} size={60} />
+                        <span {...stylex.props(styles.rowText)}>
+                          <span {...stylex.props(styles.rowTitle)}>{p.title}</span>
+                          <span {...stylex.props(styles.sub, styles.rowSub)}>
+                            <span {...stylex.props(styles.tiny)} style={{backgroundColor: PLATFORMS[p.platform].color}}><Glyph platform={p.platform} /></span>
+                            {PLATFORMS[p.platform].name}, {clock(p.time)}
+                          </span>
+                        </span>
+                        <span {...stylex.props(styles.chevron)}><Icon icon={ChevronRightIcon} size="sm" /></span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div {...stylex.props(styles.toast)}>
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? <button type="button" {...stylex.props(styles.toastButton)} onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button> : null}
             </div>
           ) : null}
         </div>
 
-        {/* TAB BAR — 64px, 4 tabs, arrow-key tablist, Queue badge derives
-            from posts.length (delete 15→14, Undo →15). */}
-        <nav style={styles.tabBar} role="tablist" aria-label="Cadenza sections" onKeyDown={onTabKeyDown}>
-          {TAB_META.map(tab => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`cdz-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                tabIndex={isActive ? 0 : -1}
-                className="cdz-btn cdz-focusable"
-                style={isActive ? {...styles.tabItem, ...styles.tabItemActive} : styles.tabItem}
-                onClick={() => selectTab(tab.id)}>
-                <span style={styles.tabIconWrap}>
-                  <Icon icon={tab.icon} size="lg" color="inherit" />
-                  {tab.id === 'queue' ? (
-                    <span style={styles.tabBadge} aria-label={`${queueBadge} queued posts`}>
-                      {queueBadge}
-                    </span>
-                  ) : null}
-                </span>
-                <span style={isActive ? {...styles.tabLabel, ...styles.tabLabelActive} : styles.tabLabel}>{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div {...stylex.props(styles.bar)}>
+          <button type="button" {...stylex.props(styles.primary, styles.wide)} onClick={() => setSheet({kind: 'add', ...(slot ?? {day, time: 19 * 60})})}>
+            <Icon icon={SparklesIcon} size="sm" />
+            {slot ? `Fill ${DAYS[slot.day]}, ${clock(slot.time)}` : 'Add a post'}
+          </button>
+        </div>
+      </main>
 
-        {/* DRAG LAYER — absolute z35 clone, transform-only follow; scale
-            1.02 dropped under reduced motion. */}
-        {drag != null && draggedPost != null ? (
-          <div style={styles.dragLayer} aria-hidden>
-            <div
-              style={{
-                ...styles.dragClone,
-                width: dragMetaRef.current.width,
-                transform: `translate(${dragPos.x - dragMetaRef.current.shellLeft - dragMetaRef.current.grabDX}px, ${
-                  dragPos.y - dragMetaRef.current.shellTop - dragMetaRef.current.grabDY
-                }px)${reducedMotion ? '' : ' scale(1.02)'}`,
-              }}>
-              <span style={thumbStyle(draggedPost.thumbSeed)} />
-              <span style={styles.slotText}>
-                <span style={styles.slotTitle}>{draggedPost.title}</span>
-                <span style={styles.slotMeta}>
-                  {draggedPost.timeLabel} · {PLATFORMS[draggedPost.platform].name}
-                </span>
-              </span>
+      <BottomSheet height="hug" label="Move post" isOpen={editing !== undefined} onOpenChange={o => { if (!o) setSheet(null); }}>
+        {editing ? (
+          <div style={TOKENS} {...stylex.props(styles.sheet)}>
+            <div {...stylex.props(styles.sheetTop)}>
+              <Thumb art={editing.art} size={76} />
+              <div {...stylex.props(styles.rowText)}>
+                <Heading level={2}>{editing.title}</Heading>
+                <p {...stylex.props(styles.sub)}>{PLATFORMS[editing.platform].name}</p>
+              </div>
+            </div>
+            <DayPicker value={editing.day} onPick={d => { move(editing.id, {day: d}); setDay(d); }} />
+            <p {...stylex.props(styles.when)}>{clock(editing.time)}<span {...stylex.props(styles.sub)}>{Math.round(online(editing.day, editing.time) * 100)}% of followers online</span></p>
+            <div {...stylex.props(styles.meter)} aria-hidden="true">
+              {Array.from({length: 48}, (_, i) => <span key={i} {...stylex.props(styles.meterBar)} style={{height: `${8 + online(editing.day, START + ((END - START) * i) / 47) * 92}%`}} />)}
+            </div>
+            <Slider label="Time" isLabelHidden min={START + 30} max={END - 30} step={15} value={editing.time} valueDisplay="none" formatValue={clock} onChange={(time: number) => move(editing.id, {time})} width="100%" />
+            {neighbor(posts, editing) ? <p role="status" {...stylex.props(styles.closeNote)}>Less than an hour from “{neighbor(posts, editing)?.title}”</p> : null}
+            <div {...stylex.props(styles.actions)}>
+              <button type="button" aria-label="Delete this post" {...stylex.props(styles.secondary)} onClick={() => { setSheet(null); change(posts.filter(p => p.id !== editing.id), `Deleted “${editing.title}”`); }}><Icon icon={Trash2Icon} size="sm" /></button>
+              <button type="button" {...stylex.props(styles.primary, styles.wide)} onClick={() => setSheet(null)}>Done</button>
             </div>
           </div>
         ) : null}
+      </BottomSheet>
 
-        {/* OVERLAYS — scrim + one sheet at a time; scrim click closes. */}
-        {openSheet != null ? <div style={styles.sheetScrim} onClick={closeSheet} aria-hidden /> : null}
-        {openSheet === 'actions' && sheetPost != null ? (
-          <RowActionSheet
-            post={sheetPost}
-            sheetRef={sheetRef}
-            cancelRef={actionCancelRef}
-            onMoveTo={onMoveTo}
-            onDuplicate={onDuplicate}
-            onDelete={onDelete}
-            onCancel={closeSheet}
-          />
+      <BottomSheet height="hug" label="Add a post" isOpen={sheet?.kind === 'add'} onOpenChange={o => { if (!o) setSheet(null); }}>
+        {sheet?.kind === 'add' ? (
+          <div style={TOKENS} {...stylex.props(styles.sheet)}>
+            <Heading level={2}>{DAYS[sheet.day]}, {clock(sheet.time)}</Heading>
+            <p {...stylex.props(styles.sub)}>{Math.round(online(sheet.day, sheet.time) * 100)}% of followers online. Which idea goes here?</p>
+            <ul {...stylex.props(styles.list)}>
+              {IDEAS.filter(i => !posts.some(p => p.title === i.title)).map(idea => (
+                <li key={idea.title}>
+                  <button type="button" {...stylex.props(styles.row, styles.rowFlush)} onClick={() => add(idea, sheet)}>
+                    <Thumb art={idea.art} size={60} />
+                    <span {...stylex.props(styles.rowText)}>
+                      <span {...stylex.props(styles.rowTitle)}>{idea.title}</span>
+                      <span {...stylex.props(styles.sub)}>For {PLATFORMS[idea.platform].name}</span>
+                    </span>
+                    <span {...stylex.props(styles.plus)}><Icon icon={PlusIcon} size="sm" /></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
-        {openSheet === 'move' && sheetPost != null ? (
-          <MoveSheet
-            post={sheetPost}
-            draft={state.moveDraft}
-            detent={state.sheetDetent}
-            timePanelOpen={state.timePanelOpen}
-            reducedMotion={reducedMotion}
-            sheetRef={sheetRef}
-            onDraft={draft => patch({moveDraft: draft})}
-            onTogglePanel={() => patch({timePanelOpen: !state.timePanelOpen})}
-            onToggleDetent={() => patch({sheetDetent: state.sheetDetent === 'medium' ? 'large' : 'medium'})}
-            onClose={closeSheet}
-            onCommit={onMoveCommit}
-          />
-        ) : null}
-      </div>
+      </BottomSheet>
     </div>
   );
 }
+
+function DayPicker({value, onPick}: {value: number; onPick: (d: number) => void}) {
+  return (
+    <div role="radiogroup" aria-label="Day" {...stylex.props(styles.picker)}>
+      {DAYS.map((d, i) => (
+        <button key={d} type="button" role="radio" aria-checked={value === i} aria-label={d} {...stylex.props(styles.pick, value === i && styles.pickOn)} onClick={() => onPick(i)}>{d.slice(0, 3)}</button>
+      ))}
+    </div>
+  );
+}
+
+/** One soft column per day; darker where more followers are online. */
+function Heat({day}: {day: number}) {
+  return (
+    <svg viewBox={`0 0 700 ${BOARD_PX}`} preserveAspectRatio="none" aria-hidden="true" {...stylex.props(styles.heat)}>
+      <defs>
+        {DAYS.map((d, i) => (
+          <linearGradient key={d} id={`cadenza-heat-${i}`} x1="0" y1="0" x2="0" y2="1">
+            {Array.from({length: 18}, (_, h) => <stop key={h} offset={h / 17} stopColor="var(--heat)" stopOpacity={0.06 + online(i, START + ((END - START) * h) / 17) * 0.72} />)}
+          </linearGradient>
+        ))}
+      </defs>
+      {DAYS.map((d, i) => (
+        <g key={d}>
+          <rect x={i * 100 + 3} width="94" height={BOARD_PX} fill="var(--ground)" />
+          <rect x={i * 100 + 3} width="94" height={BOARD_PX} fill={`url(#cadenza-heat-${i})`} opacity={i === day ? 1 : 0.62} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function Glyph({platform}: {platform: Platform}) {
+  return (
+    <svg width="60%" height="60%" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {platform === 'lens' ? <><circle cx="8" cy="8" r="5.500" /><circle cx="8" cy="8" r="1.500" fill="#fff" /></> : null}
+      {platform === 'pulse' ? <path d="M1.500 9h3l2-6 3 10 2-4h3" /> : null}
+      {platform === 'echo' ? <path d="M3 6.500v3M6.300 3.500v9M9.700 5.500v5M13 7v2" /> : null}
+      {platform === 'boards' ? <path d="M2.500 2.500h4.500v7H2.500zM10 2.500h3.500V6H10zM10 9h3.500v4.500H10zM2.500 12.500H7" /> : null}
+    </svg>
+  );
+}
+
+/** A fermata over a waveform's worth of bars. */
+function Mark() {
+  return (
+    <svg width="46" height="40" viewBox="0 0 46 40" role="img" aria-label="Cadenza">
+      <path d="M4 25a19 19 0 0 1 38 0" fill="none" stroke="var(--fill)" strokeWidth="6" strokeLinecap="round" /><circle cx="23" cy="25" r="5" fill="var(--heat)" />
+      <path d="M4 36h38" stroke="var(--fill)" strokeWidth="4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Thumb({art, size}: {art: Art; size: number}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" {...stylex.props(styles.thumb)}>
+      {art === 'cello' ? (
+        <>
+          <rect width="64" height="64" fill="#F2B95A" />
+          <path d="M30 2h5v24h-5z" fill="#3B1A12" /><path d="M32.500 22c8 0 10 5 8.500 10-1 3-1 5 1 8 4 7 1 18-9.500 18S19 47 23 40c2-3 2-5 1-8-1.500-5 .5-10 8.500-10z" fill="#8E3517" />
+          <path d="M27 38q-2 4 0 8M38 38q2 4 0 8" stroke="#3B1A12" strokeWidth="1.800" fill="none" /><path d="M31 6v44M34 6v44" stroke="#F8E3B8" strokeWidth=".9" /><path d="M29 49h7v3h-7z" fill="#3B1A12" /><path d="M6 54 58 30" stroke="#FFF6DF" strokeWidth="2.500" />
+        </>
+      ) : null}
+      {art === 'keys' ? (
+        <>
+          <rect width="64" height="64" fill="#223A5E" /><path d="M0 24h64v40H0z" fill="#F7F3EA" /><path d="M13 24v40M26 24v40M39 24v40M52 24v40" stroke="#B9B2A3" strokeWidth="1.500" />
+          <path d="M8 24h9v23H8zM22 24h9v23h-9zM47 24h9v23h-9z" fill="#16181D" /><circle cx="32.500" cy="54" r="3.500" fill="#E8488F" /><circle cx="50" cy="13" r="6" fill="#F2B95A" />
+        </>
+      ) : null}
+      {art === 'score' ? (
+        <>
+          <rect width="64" height="64" fill="#CFE0D5" /><path d="M10 8h44v50H10z" fill="#FFFDF6" transform="rotate(-5 32 32)" />
+          <g transform="rotate(-5 32 32)" stroke="#59564F" strokeWidth="1"><path d="M15 18h34M15 22h34M15 26h34M15 40h34M15 44h34M15 48h34" /><g fill="#1F1D1A" stroke="none"><circle cx="21" cy="25" r="2.600" /><circle cx="30" cy="21" r="2.600" /><circle cx="40" cy="23" r="2.600" /><circle cx="25" cy="46" r="2.600" /><circle cx="38" cy="42" r="2.600" /></g><path d="M18 34q14-7 28 0" stroke="#D6286F" strokeWidth="2.500" fill="none" strokeLinecap="round" /></g>
+        </>
+      ) : null}
+      {art === 'metronome' ? (
+        <>
+          <rect width="64" height="64" fill="#E9695A" /><path d="M24 10h16l9 46H15z" fill="#4A1E19" /><path d="M27 15h10l5 27H22z" fill="#F6D9B0" /><path d="M32 42 45 12" stroke="#1F0E0B" strokeWidth="2" /><path d="M38 21l6 2.500-2.500 6-6-2.500z" fill="#1F0E0B" />
+        </>
+      ) : null}
+      {art === 'stage' ? (
+        <>
+          <rect width="64" height="64" fill="#2A1540" /><path d="M32 0 10 52h44z" fill="#F6D36B" opacity=".55" /><ellipse cx="32" cy="53" rx="24" ry="6" fill="#F6D36B" /><path d="M0 0h12q2 30-6 64H0zM64 0H52q-2 30 6 64h6z" fill="#B3224F" /><circle cx="32" cy="29" r="5" fill="#1A0C2A" /><path d="M24 52q0-16 8-16t8 16z" fill="#1A0C2A" />
+        </>
+      ) : null}
+      {art === 'rosin' ? (
+        <>
+          <rect width="64" height="64" fill="#3F7F86" /><circle cx="32" cy="34" r="19" fill="#5B2A0E" /><circle cx="32" cy="34" r="14" fill="#E08A1E" /><path d="M23 30q8-8 17-3" stroke="#FFD58A" strokeWidth="3" fill="none" strokeLinecap="round" /><path d="M4 16 60 8" stroke="#F4EBDD" strokeWidth="3.500" />
+        </>
+      ) : null}
+    </svg>
+  );
+}
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '2px'} as const;
+const rise = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'none'}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain'},
+  sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  list: {margin: 0, padding: 0, listStyleType: 'none'},
+  sheet: {display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', paddingBottom: '8px'},
+  emptyText: {margin: 0, fontSize: '16px', lineHeight: '23px', color: 'var(--color-text-secondary)'},
+  primary: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', minHeight: '50px', paddingInline: '22px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'var(--fill)', color: 'var(--on-fill)', fontSize: '17px', fontWeight: 650, cursor: 'pointer', transform: {default: 'none', ':active': 'scale(0.98)'}, opacity: {default: 1, ':disabled': 0.45}, ...focus},
+  secondary: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', minHeight: '50px', paddingInline: '18px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '16px', fontWeight: 600, cursor: 'pointer', ...focus},
+  toast: {display: 'flex', alignItems: 'center', minHeight: '52px', paddingInlineStart: '18px', paddingInlineEnd: '4px', borderRadius: '16px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', pointerEvents: 'auto', animationName: {default: rise, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '220ms'},
+  toastText: {flex: 1, minWidth: 0, paddingBlock: '10px', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
+  toastButton: {height: '44px', paddingInline: '16px', borderWidth: 0, borderRadius: '12px', backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid currentColor'}, outlineOffset: '-4px'},
+  pad: {paddingBottom: '16px'},
+  head: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '16px', paddingTop: '14px', paddingBottom: '10px'},
+  title: {margin: 0, fontSize: '30px', lineHeight: '36px', fontWeight: 700, letterSpacing: '-0.025em'},
+  boardWrap: {display: 'flex', paddingInlineEnd: '10px'},
+  axis: {position: 'relative', width: '50px', flexShrink: 0, marginTop: '52px'},
+  axisLabel: {position: 'absolute', right: '6px', transform: 'translateY(-50%)', fontSize: '12px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  boardMain: {flex: 1, minWidth: 0},
+  dayHead: {display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', height: '52px'},
+  day: {display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 0, borderWidth: 0, borderRadius: '10px', backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '13px', lineHeight: '17px', cursor: 'pointer', ...focus},
+  dayOn: {color: 'var(--color-text-primary)', fontWeight: 700},
+  dayNumber: {display: 'grid', placeItems: 'center', width: '30px', height: '30px', borderRadius: '50%', fontSize: '16px', fontWeight: 600, color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  dayNumberOn: {backgroundColor: 'var(--fill)', color: 'var(--on-fill)'},
+  board: {position: 'relative', borderRadius: '10px', overflow: 'hidden'},
+  heat: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  pin: {position: 'absolute', display: 'grid', placeItems: 'center', width: '44px', height: '44px', marginInlineStart: '-22px', marginTop: '-22px', padding: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'transparent', touchAction: 'none', cursor: 'grab', ...focus},
+  pinHeld: {zIndex: 3, transform: 'scale(1.35)', cursor: 'grabbing'},
+  dot: {display: 'grid', placeItems: 'center', width: '30px', height: '30px', borderRadius: '50%', boxShadow: '0 0 0 2px #fff, 0 2px 6px rgba(40, 6, 24, 0.35)'},
+  dotClose: {boxShadow: '0 0 0 2px #fff, 0 0 0 4px var(--close)'},
+  slot: {position: 'absolute', display: 'grid', placeItems: 'center', width: '44px', height: '44px', marginInlineStart: '-22px', marginTop: '-22px', padding: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'transparent', cursor: 'pointer', ...focus},
+  slotRing: {display: 'grid', placeItems: 'center', width: '32px', height: '32px', boxSizing: 'border-box', borderRadius: '50%', borderWidth: '2px', borderStyle: 'dashed', borderColor: 'var(--plum)', backgroundColor: 'var(--color-background-surface)', color: 'var(--plum)'},
+  section: {paddingTop: '16px'},
+  h2: {margin: 0, paddingInline: '16px', paddingBottom: '6px', fontSize: '20px', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  none: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '12px', paddingInline: '16px'},
+  row: {display: 'flex', alignItems: 'center', gap: '12px', width: '100%', minHeight: '76px', paddingInline: '16px', paddingBlock: 0, borderWidth: 0, backgroundColor: {default: 'transparent', ':active': 'var(--color-overlay-pressed)'}, color: 'inherit', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-3px'},
+  rowFlush: {paddingInline: 0},
+  rowText: {display: 'flex', flexDirection: 'column', gap: '3px', flex: 1, minWidth: 0},
+  rowTitle: {fontSize: '16px', lineHeight: '21px', fontWeight: 650},
+  rowSub: {display: 'flex', alignItems: 'center', gap: '7px'},
+  tiny: {display: 'grid', placeItems: 'center', width: '20px', height: '20px', borderRadius: '50%'},
+  chevron: {color: 'var(--color-text-secondary)'},
+  plus: {display: 'grid', placeItems: 'center', width: '40px', height: '40px', borderRadius: '50%', backgroundColor: 'var(--tint)', color: 'var(--plum)'},
+  thumb: {display: 'block', flexShrink: 0, borderRadius: '14px'},
+  warn: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '44px', paddingInlineStart: '88px', paddingInlineEnd: '6px', color: 'var(--close)', fontSize: '15px', fontWeight: 600},
+  warnButton: {height: '44px', paddingInline: '10px', borderWidth: 0, borderRadius: '12px', backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontWeight: 700, textDecorationLine: 'underline', textUnderlineOffset: '3px', cursor: 'pointer', ...focus},
+  bar: {flexShrink: 0, paddingInline: '16px', paddingTop: '10px', paddingBottom: '16px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  wide: {width: '100%', flex: 1},
+  sheetTop: {display: 'flex', alignItems: 'center', gap: '14px', paddingBottom: '8px'},
+  picker: {display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px'},
+  pick: {height: '46px', padding: 0, borderWidth: 0, borderRadius: '14px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '14px', fontWeight: 600, cursor: 'pointer', ...focus},
+  pickOn: {backgroundColor: 'var(--fill)', color: 'var(--on-fill)'},
+  when: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: 0, paddingTop: '10px', fontSize: '24px', lineHeight: '30px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  meter: {display: 'flex', alignItems: 'flex-end', gap: '2px', height: '56px'},
+  meterBar: {flex: 1, borderRadius: '2px', backgroundColor: 'var(--heat)', transitionProperty: 'height', transitionDuration: '200ms'},
+  closeNote: {margin: 0, color: 'var(--close)', fontSize: '15px', lineHeight: '21px', fontWeight: 600},
+  actions: {display: 'flex', gap: '10px', paddingTop: '10px'},
+  toastDock: {position: 'absolute', insetInline: '12px', bottom: '88px', zIndex: 5, pointerEvents: 'none'},
+});

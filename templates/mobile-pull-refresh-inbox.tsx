@@ -3,1056 +3,400 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Parcelo parcel-updates inbox
- *   frozen mid-morning: 9 seed update rows (5 in motion + 2 delivered + 2
- *   needing attention = 9 ✓) across five invented carriers, plus exactly 3
- *   staged fresh rows that the FIRST refresh prepends (12 total = 8 in
- *   motion + 2 delivered + 2 attention ✓ — the THIS WEEK summary card
- *   derives every count from the live rows array via one kind filter,
- *   never hand-typed). No Date.now(), no Math.random(), no network media
- *   (carrier art = hue-gradient tiles + monograms); every time label is a
- *   fixed string ('8 min ago', 'Yesterday', 'Just now').
- * @output Parcelo — Pull to Refresh Inbox: a 390px MOBILE updates feed
- *   whose centerpiece is pull-to-refresh physics. Pointer-drag down from
- *   rest (the gesture only engages when the page scroller sits at
- *   scrollTop 0, after an 8px slop so row taps stay taps): the content
- *   column translates with rubber-band damping (translate = drag × 0.5,
- *   capped 110px) while a 28px indicator arrow rotates with progress; at
- *   72px the gesture ARMS — the arrow flips to 180°, tints brand, and a
- *   hairline halo pops once. Release below 72px springs the list back;
- *   release past it snaps the list to a 64px holding seat, the arrow
- *   morphs to a spinner (rotation keyframe), and a 1.4s staged timer
- *   completes: refresh #1 prepends 3 new rows (each slides down + fades
- *   from −8px on a 60ms stagger) and posts a '3 new updates' toast;
- *   refresh #2+ posts 'You're all caught up' and settles with an
- *   overshoot bounce. The 44×44 RefreshCw navBar button is the mandatory
- *   button path through the SAME beginRefresh choreography (no drag).
- *   Rows: 48px carrier monogram tile, event title with a status dot,
- *   status line, relative time, unread dot (tapping a row marks it read).
- *   Below: the derived THIS WEEK summary card and a cadence footnote.
- * @position Page template; emitted by `astryx template mobile-pull-refresh-inbox`
+ * Parcelo: every delivery in one list, refreshed by pulling open a box.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the 52px sticky
- *   navBar at y=0 is the first pixel). No sheets on this surface, so the
- *   shell never scroll-locks; position:fixed is banned throughout. ONE
- *   polite toast dock: a zero-height sticky bottom:0 wrapper at the end of
- *   flow with the aria-live region absolute at bottom:16 (no tabBar here);
- *   one toast at a time — a new toast REPLACES the old.
- * Animation contract: transform/opacity only. The drag drives an inline
- *   translateY with transition:none; releases settle via transition
- *   (decelerate cubic-bezier(0.22,1,0.36,1); the caught-up settle swaps in
- *   the overshoot cubic-bezier(0.34,1.56,0.64,1) for the spec'd bounce),
- *   and transitionend chains settling → idle. Spinner / armed halo /
- *   fresh-row entry / toast entry are keyframes in the PTR_CSS constant
- *   (unique `ptr-` class prefix). Reduced motion (matchMedia read once in
- *   a useEffect with a change listener): NO rubber-band — a drag that
- *   crosses the threshold commits an instant refresh, rows appear
- *   instantly, and spinner/halo/stagger are removed entirely (JS gate
- *   plus a prefers-reduced-motion CSS kill).
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#0B7285, #66D9E8) — white glyphs on #0B7285
- *   ≈ 5.9:1; near-black #062A30 on #66D9E8 ≈ 9.5:1; as a bare 8px dot
- *   fill: #0B7285 on the white card ≈ 5.9:1 and #66D9E8 on the ~#1C1C1E
- *   dark card ≈ 8.9:1 — both clear the ≥3:1 bar. Status dots use the
- *   --color-success/-warning/-error tokens and are never color-alone (the
- *   event title carries the words: 'Delivered', 'Delayed'). Carrier tiles
- *   are id-derived hue gradients (white monogram on 45%/26%-lightness
- *   stops ≈ 4.6:1+ in both schemes — poster art, not chrome). Never
- *   var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px
- *   section gaps · 8px chip gaps; navBar 52px sticky top z20 (grid
- *   '1fr auto 1fr', paddingInline 8, always-on hairline); large-title row
- *   52 (28/700) + 13px derived caption; inset-grouped listCards (12px
- *   radius, 1px border, hairline dividers inset 76 after 48px tiles);
- *   72px update rows · 44px summary rows; touch law: every target ≥44×44
- *   (full-width row buttons, 44×44 navBar refresh, 44×44 toast dismiss).
- *   TYPE (--font-family-body): 28/700 large title · 17/600 nav wordmark ·
- *   16/400 body floor · 13/400 meta · 11/500 eyebrows + indicator hint;
- *   tabular-nums on every count and time column.
+ * Frame: one phone column. How many arrive today | the parcels, soonest first |
+ * the ones that already came.
  *
- * Responsive contract:
- * - Fluid 320-430: rows are flex with minWidth 0 — title and status line
- *   ellipsize, the time/unread column never shrinks; the pull indicator
- *   centers with insetInline 0 + margin auto. overflowX:'clip' backstop.
- * - Container >560px (useElementWidth ResizeObserver on the wrapper —
- *   the demo's inline desktop stage is ~1045px wide inside a 1440px
- *   window, so only container width can tell the stages apart): the
- *   shell renders as a centered 430px phone column with borderInline
- *   hairlines on a var(--color-background-muted) backdrop — never a
- *   stretched relayout. The real 390px demo iframe stays fluid.
- * - Gesture coexistence: touchAction is 'pan-down' only while the
- *   scroller rests at top (the browser keeps normal downward scrolling;
- *   the pull owns top overscroll) and 'pan-y' otherwise; pointer capture
- *   starts only after the 8px slop, so taps and upward scrolls pass
- *   through untouched.
+ * Pulling the list down lowers a cardboard box whose flaps open as you go.
+ * Past the point where they stand upright, letting go checks the carriers. The
+ * first check brings news: a truck gets closer, one parcel lands and a new one
+ * turns up. After that there is nothing new, and it says so. The button in the
+ * header does the same thing without the pull.
+ *
+ * Responsive contract: fills the screen up to 430px; wider than that the
+ * column stays 430px in the middle of the page.
+ *
+ * Container policy: rows on the page surface; the next arrival gets the room.
+ *
+ * Fixture policy: fixed parcels, one fixed round of news.
  */
 
-import {useEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  PointerEvent as ReactPointerEvent,
-  RefObject,
-  TransitionEvent as ReactTransitionEvent,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  ArrowDownIcon,
-  LoaderCircleIcon,
-  PackageCheckIcon,
-  PackageIcon,
-  RefreshCwIcon,
-  TriangleAlertIcon,
-  TruckIcon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ChevronRightIcon, RefreshCwIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+// ============= PARCELS =============
 
-// THE quarantined brand literal (Parcelo teal). White glyphs on #0B7285 ≈
-// 5.9:1; near-black #062A30 on #66D9E8 ≈ 9.5:1. As a bare dot fill vs
-// surfaces: #0B7285 on the white card ≈ 5.9:1 and #66D9E8 on the ~#1C1C1E
-// dark card ≈ 8.9:1 — both ≥3:1 for meaningful non-text fills.
-const BRAND_ACCENT = 'light-dark(#0B7285, #66D9E8)';
-// Brand-tinted wash for the navBar brand seat + armed indicator seat.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
+type Pack = 'box' | 'tube' | 'mailer' | 'crate' | 'bag';
+type Stage = 'coming' | 'today' | 'stuck' | 'here';
 
-// ---------------------------------------------------------------------------
-// PULL PHYSICS CONSTANTS — the spec'd numbers, named once.
-// ---------------------------------------------------------------------------
-
-const PULL_DAMPING = 0.5; // translate = drag × 0.5 …
-const PULL_MAX = 110; // … capped at 110px
-const ARM_THRESHOLD = 72; // past this, release commits a refresh
-const HOLD_OFFSET = 64; // holding seat while the spinner runs
-const HOLD_MS = 1400; // staged refresh duration
-const DRAG_SLOP = 8; // px of downward travel before the gesture engages
-const STAGGER_MS = 60; // fresh-row entry stagger
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, visually-hidden text,
-// and the four keyframes (spinner, armed halo, fresh-row entry, toast
-// entry) — transform/opacity only, unique `ptr-` prefix. The
-// prefers-reduced-motion block removes every animation outright (the JS
-// gate already skips the choreography; this is the belt to its braces).
-// ---------------------------------------------------------------------------
-
-const PTR_CSS = `
-.ptr-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.ptr-btn:disabled { cursor: default; }
-.ptr-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.ptr-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@keyframes ptr-spin {
-  to { transform: rotate(360deg); }
-}
-.ptr-spin {
-  animation: ptr-spin 900ms linear infinite;
-  display: grid;
-  place-items: center;
-}
-@keyframes ptr-halo-pop {
-  from { transform: scale(0.55); opacity: 0.9; }
-  to { transform: scale(1.3); opacity: 0; }
-}
-.ptr-halo {
-  animation: ptr-halo-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-@keyframes ptr-row-in {
-  from { transform: translateY(-8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.ptr-row-in {
-  animation: ptr-row-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes ptr-toast-in {
-  from { transform: translateY(12px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.ptr-toast-in {
-  animation: ptr-toast-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ptr-spin, .ptr-halo, .ptr-row-in, .ptr-toast-in { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  // Desktop-stage backdrop behind the centered phone column.
-  wrapDesktop: {background: 'var(--color-background-muted)', minHeight: '100dvh'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 0},
-  navBrandSeat: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  navBrandGlyph: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: BRAND_ACCENT,
-  },
-  iconBtnDisabled: {opacity: 0.35},
-  // PULL ZONE — relative stage owning the indicator + translating column.
-  pullZone: {position: 'relative', flex: 1, display: 'flex', flexDirection: 'column'},
-  // Indicator — absolute in the gap the pulled column reveals.
-  indicatorZone: {
-    position: 'absolute',
-    top: 14,
-    insetInline: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 6,
-    pointerEvents: 'none',
-  },
-  indicatorSeat: {
-    position: 'relative',
-    width: 36,
-    height: 36,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-  },
-  indicatorSeatArmed: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  // 28px arrow glyph — rotation driven inline from pull progress.
-  indicatorArrow: {
-    width: 28,
-    height: 28,
-    display: 'grid',
-    placeItems: 'center',
-    transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  // Hairline halo — mounts once when the gesture arms, pops, fades.
-  indicatorHalo: {
-    position: 'absolute',
-    inset: -4,
-    borderRadius: '50%',
-    border: `1px solid ${BRAND_ACCENT}`,
-    pointerEvents: 'none',
-  },
-  indicatorHint: {
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.04em',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // The translating column — opaque so it covers the indicator at rest.
-  content: {
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-body)',
-    userSelect: 'none',
-    WebkitUserSelect: 'none',
-  },
-  largeTitleRow: {height: 52, display: 'flex', alignItems: 'flex-end', paddingInline: 16},
-  largeTitle: {fontSize: 28, fontWeight: 700, margin: 0, lineHeight: 1.1},
-  feedCaption: {
-    paddingInline: 16,
-    marginTop: 4,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Inset-grouped listCard.
-  listCard: {
-    marginInline: 16,
-    marginTop: 12,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 76},
-  // 72px update row — tile 48 · text col · time/unread col.
-  updateRow: {
-    width: '100%',
-    minHeight: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  carrierTile: {
-    width: 48,
-    height: 48,
-    flexShrink: 0,
-    borderRadius: 12,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-  },
-  rowText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 3},
-  rowTitleLine: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  statusDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  rowTitle: {
-    fontSize: 16,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowDetail: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowTrailing: {
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-end',
-    gap: 6,
-  },
-  rowTime: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  unreadDot: {width: 8, height: 8, borderRadius: '50%', background: BRAND_ACCENT},
-  readDotGhost: {width: 8, height: 8},
-  sectionHeader: {
-    margin: '24px 0 8px',
-    paddingInline: 32,
-    fontSize: 11,
-    fontWeight: 500,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  summaryCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  summaryRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    paddingInline: 16,
-  },
-  summaryDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 42},
-  summaryIcon: {display: 'inline-flex', flexShrink: 0, color: 'var(--color-text-secondary)'},
-  summaryLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  summaryValue: {
-    fontSize: 16,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  footnote: {
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    margin: '16px 16px 0',
-  },
-  spacer24: {height: 24},
-  // TOAST DOCK — zero-height sticky wrapper at flow end; the polite live
-  // region floats 16px above the viewport bottom (no tabBar here).
-  dockWrap: {position: 'sticky', bottom: 0, zIndex: 20},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastHairline: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  toastDismiss: {
-    width: 44,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. The summary card and header caption
-// derive from these arrays at render time; no count is hand-typed twice.
-// ---------------------------------------------------------------------------
-
-type StatusTone = 'accent' | 'success' | 'warning' | 'error' | 'neutral';
-type UpdateKind = 'motion' | 'delivered' | 'attention';
-
-interface UpdateFixture {
+interface Parcel {
   id: string;
-  carrier: string;
-  mono: string;
-  hue: number; // id-derived tile gradient hue — no network media
-  title: string; // event line ('Out for delivery')
-  detail: string; // item · tracking number
-  time: string; // fixed relative label
-  tone: StatusTone;
-  kind: UpdateKind;
-  unread: boolean;
+  name: string;
+  from: string;
+  pack: Pack;
+  color: string;
+  stage: Stage;
+  /** One plain line about where it is. */
+  status: string;
+  /** Stops before yours, for the one out for delivery. */
+  stops?: number;
+  /** What to do about it, when something is needed from you. */
+  ask?: string;
+  steps: [string, string][];
+  fresh?: boolean;
 }
 
-// 9 seed rows: 5 motion + 2 delivered + 2 attention = 9 ✓ (the summary
-// card filters these by kind, so the cross-check lives in the render).
-const BASE_ROWS: UpdateFixture[] = [
-  {id: 'b1', carrier: 'Bluejay Express', mono: 'BJ', hue: 210, title: 'Out for delivery', detail: 'Ceramic pour-over set · BJ-482911', time: '8 min ago', tone: 'accent', kind: 'motion', unread: true},
-  {id: 'b2', carrier: 'Velo Freight', mono: 'VF', hue: 262, title: 'Arrived at local facility', detail: 'Trail runners, size 10 · VF-775210', time: '32 min ago', tone: 'neutral', kind: 'motion', unread: true},
-  {id: 'b3', carrier: 'Nimbus Post', mono: 'NP', hue: 152, title: 'Delivered · front porch', detail: 'Birthday card for June · NP-104428', time: '1 hr ago', tone: 'success', kind: 'delivered', unread: false},
-  {id: 'b4', carrier: 'Cardinal Courier', mono: 'CC', hue: 348, title: 'Delivery attempted', detail: 'Standing desk mat · CC-318772', time: '2 hr ago', tone: 'warning', kind: 'attention', unread: true},
-  {id: 'b5', carrier: 'Metro Parcel', mono: 'MP', hue: 42, title: 'In transit · Chicago, IL', detail: 'Espresso grinder burrs · MP-902185', time: '5 hr ago', tone: 'neutral', kind: 'motion', unread: false},
-  {id: 'b6', carrier: 'Nimbus Post', mono: 'NP', hue: 152, title: 'Customs cleared', detail: 'Linen table runner · NP-661043', time: 'Yesterday', tone: 'neutral', kind: 'motion', unread: false},
-  {id: 'b7', carrier: 'Bluejay Express', mono: 'BJ', hue: 210, title: 'Delayed · weather hold', detail: 'Garden trellis kit · BJ-119306', time: 'Yesterday', tone: 'error', kind: 'attention', unread: false},
-  {id: 'b8', carrier: 'Velo Freight', mono: 'VF', hue: 262, title: 'Label created', detail: 'Watch strap, 20 mm · VF-833559', time: 'Tue', tone: 'neutral', kind: 'motion', unread: false},
-  {id: 'b9', carrier: 'Metro Parcel', mono: 'MP', hue: 42, title: 'Delivered · locker 14', detail: 'Collapsible cat tunnel · MP-556201', time: 'Mon', tone: 'success', kind: 'delivered', unread: false},
+const PARCELS: Parcel[] = [
+  {id: 'grinder', name: 'Coffee grinder', from: 'Pourly', pack: 'box', color: '#C98B4B', stage: 'today', status: '14 stops away', stops: 14, steps: [['Out for delivery', 'Today, 8:12 AM'], ['Left the Oakland hub', 'Today, 5:40 AM'], ['Shipped from Reno', 'Tuesday']]},
+  {id: 'print', name: 'Map of the Sierra', from: 'North Press', pack: 'tube', color: '#5E87A8', stage: 'today', status: 'Arrives by 6 PM', steps: [['Out for delivery', 'Today, 9:05 AM'], ['Arrived in Oakland', 'Yesterday'], ['Shipped from Portland', 'Monday']]},
+  {id: 'boots', name: 'Trail boots', from: 'Outpost', pack: 'box', color: '#6F8F63', stage: 'stuck', status: 'Needs an apartment number', ask: 'Add apartment 4B', steps: [['On hold, address incomplete', 'Today, 7:30 AM'], ['Arrived in Oakland', 'Yesterday'], ['Shipped from Denver', 'Sunday']]},
+  {id: 'seeds', name: 'Tomato seeds', from: 'Dry Creek Farm', pack: 'mailer', color: '#D9674E', stage: 'coming', status: 'Thursday', steps: [['In Sacramento', 'Today, 6:20 AM'], ['Shipped from Davis', 'Yesterday']]},
+  {id: 'chair', name: 'Desk chair', from: 'Homeroom', pack: 'crate', color: '#B9803F', stage: 'coming', status: 'Friday, someone must be home', steps: [['Loaded in Salt Lake City', 'Yesterday'], ['Shipped from Boise', 'Monday']]},
+  {id: 'jacket', name: 'Rain jacket', from: 'Outpost', pack: 'bag', color: '#7C6BB0', stage: 'coming', status: 'Monday', steps: [['Label created', 'Yesterday']]},
+  {id: 'filters', name: 'Paper filters', from: 'Pourly', pack: 'mailer', color: '#8D969E', stage: 'here', status: 'Mailbox, yesterday', steps: [['In your mailbox', 'Yesterday, 2:14 PM'], ['Out for delivery', 'Yesterday, 9:00 AM']]},
+  {id: 'lamp', name: 'Bedside lamp', from: 'Homeroom', pack: 'box', color: '#D9A93F', stage: 'here', status: 'Front desk, Monday', steps: [['Signed for by Dana at the front desk', 'Monday, 11:48 AM']]},
 ];
 
-// The 3 rows the FIRST refresh prepends (the '3 new updates' toast is
-// FRESH_ROWS.length, asserted where it posts). 9 + 3 = 12 = 8 motion +
-// 2 delivered + 2 attention ✓.
-const FRESH_ROWS: UpdateFixture[] = [
-  {id: 'f1', carrier: 'Bluejay Express', mono: 'BJ', hue: 210, title: 'Arriving in 3 stops', detail: 'Ceramic pour-over set · BJ-482911', time: 'Just now', tone: 'accent', kind: 'motion', unread: true},
-  {id: 'f2', carrier: 'Nimbus Post', mono: 'NP', hue: 152, title: 'Picked up by carrier', detail: 'Framed trail map print · NP-718304', time: 'Just now', tone: 'neutral', kind: 'motion', unread: true},
-  {id: 'f3', carrier: 'Cardinal Courier', mono: 'CC', hue: 348, title: 'Rescheduled for tomorrow', detail: 'Standing desk mat · CC-318772', time: 'Just now', tone: 'neutral', kind: 'motion', unread: true},
-];
-
-const FRESH_IDS = new Set(FRESH_ROWS.map(row => row.id));
-
-// Status-dot fills — tokens except the ONE brand literal (math at its
-// declaration). Neutral rows render no dot (the words carry the state).
-const TONE_FILL: Record<Exclude<StatusTone, 'neutral'>, string> = {
-  accent: BRAND_ACCENT,
-  success: 'var(--color-success)',
-  warning: 'var(--color-warning)',
-  error: 'var(--color-error)',
-};
-
-// Tile art from the carrier's fixed hue — white monogram on 45%/26%-
-// lightness stops ≈ 4.6:1+ in both schemes (poster art, not chrome).
-function tileGradient(hue: number): string {
-  return `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`;
+/** What the first refresh finds. */
+function news(now: Parcel[]): Parcel[] {
+  const updated = now.map((p): Parcel => {
+    if (p.id === 'grinder') return {...p, stops: 5, status: '5 stops away', fresh: true, steps: [['5 stops away', 'Just now'], ...p.steps]};
+    if (p.id === 'print') return {...p, stage: 'here', status: 'Front desk, just now', fresh: true, steps: [['Signed for by Dana at the front desk', 'Just now'], ...p.steps]};
+    return p;
+  });
+  return [...updated, {id: 'book', name: 'A used cookbook', from: 'Second Shelf', pack: 'mailer', color: '#3F8E8A', stage: 'coming', status: 'Wednesday', fresh: true, steps: [['Shipped from Eugene', 'Just now']]}];
 }
 
-// ---------------------------------------------------------------------------
-// SHARED HOOKS + SCROLLER UTILITY
-// ---------------------------------------------------------------------------
+const ORDER: Record<Stage, number> = {today: 0, stuck: 1, coming: 2, here: 3};
+/** Pull this far and letting go refreshes. */
+const OPEN_AT = 96;
+const HOLD = 104;
 
-/** Container-width hook — the demo's desktop stage is ~1045px inside a
- * 1440px window, so only a ResizeObserver on the wrapper can tell the two
- * stages apart (viewport queries lie in the inline stage). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
+const TOKENS = {
+  '--teal': 'light-dark(#0A6B70, #6FD3D6)',
+  '--fill': 'light-dark(#0A6B70, #4FBDC1)',
+  '--on-fill': 'light-dark(#FFFFFF, #032224)',
+  '--floor': 'light-dark(#CDE7E6, #173537)',
+  '--road': 'light-dark(#B9CBCB, #46585A)',
+  '--tray': 'light-dark(#EDF2F2, #2E3538)',
+  '--alert': 'light-dark(#A33E08, #FFAE7C)',
+} as CSSProperties;
 
-/** Nearest scrollable ancestor — the demo's stage owns the page scroll,
- * so the pull gesture reads scrollTop against it, not the shell. */
-function getScroller(element: HTMLElement | null): HTMLElement | null {
-  let node = element?.parentElement ?? null;
-  while (node != null) {
-    const overflowY = window.getComputedStyle(node).overflowY;
-    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
-      return node;
-    }
-    node = node.parentElement;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
-}
+type Phase = 'rest' | 'pulling' | 'checking';
 
-// ---------------------------------------------------------------------------
-// TEMPLATE
-// ---------------------------------------------------------------------------
-
-type PullPhase = 'idle' | 'pulling' | 'holding' | 'settling';
-
-interface ToastState {
-  seq: number;
-  text: string;
-}
+// ============= SCREEN =============
 
 export default function MobilePullRefreshInboxTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth > 560 : isWideViewport;
-
-  // Reduced motion — read via matchMedia in an effect (with a change
-  // listener) per the animation contract; gates ALL choreography in JS.
-  const [reducedMotion, setReducedMotion] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReducedMotion(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-
-  // ---- Feed state ---------------------------------------------------------
-  const [rows, setRows] = useState<UpdateFixture[]>(BASE_ROWS);
-  const [freshVisible, setFreshVisible] = useState(false); // fresh rows inserted?
-  const [lastChecked, setLastChecked] = useState('26 min ago');
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastSeqRef = useRef(0);
-  const refreshCountRef = useRef(0);
-
-  // ---- Pull state machine -------------------------------------------------
-  const [phase, setPhase] = useState<PullPhase>('idle');
+  const [parcels, setParcels] = useState(PARCELS);
+  const [checked, setChecked] = useState(0);
+  const [phase, setPhase] = useState<Phase>('rest');
   const [pull, setPull] = useState(0);
-  const [springSettle, setSpringSettle] = useState(false); // caught-up bounce
-  const armed = phase === 'pulling' && pull >= ARM_THRESHOLD;
-
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const startYRef = useRef<number | null>(null);
-  const engagedRef = useRef(false);
-  const pullRef = useRef(0); // mirror for release decisions
-  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [atTop, setAtTop] = useState(true);
-
-  // Track whether the page scroller rests at top — gates the gesture and
-  // flips touchAction so normal scrolling never fights the pull.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   useEffect(() => {
-    const scroller = getScroller(shellRef.current);
-    if (scroller == null) {
-      return undefined;
-    }
-    const isDocument = scroller === document.scrollingElement;
-    const target: EventTarget = isDocument ? window : scroller;
-    const onScroll = () => setAtTop(scroller.scrollTop <= 0);
-    onScroll();
-    target.addEventListener('scroll', onScroll, {passive: true});
-    return () => target.removeEventListener('scroll', onScroll);
+    if (toast === null) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const distance = useRef(0);
+  const busy = useRef(false);
+
+  const check = () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPhase('checking');
+    setPull(HOLD);
+    scroller.current?.scrollTo({top: 0});
+  };
+
+  useEffect(() => {
+    if (phase !== 'checking') return;
+    const t = window.setTimeout(() => {
+      setParcels(now => (checked === 0 ? news(now) : now.map(p => ({...p, fresh: false}))));
+      setToast({text: checked === 0 ? 'Three updates' : 'Nothing new since last time'});
+      setChecked(n => n + 1);
+      setPhase('rest');
+      setPull(0);
+      busy.current = false;
+    }, 1400);
+    return () => window.clearTimeout(t);
+  }, [phase, checked, setToast]);
+
+  // Touch and mouse share one path. The list only gives way when it is already at the top.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let from: number | null = null;
+    const start = (y: number) => { from = el.scrollTop <= 0 && !busy.current ? y : null; };
+    const drag = (y: number, e: Event) => {
+      if (from === null) return;
+      const d = y - from;
+      if (d < 8 && distance.current === 0) return;
+      if (e.cancelable) e.preventDefault();
+      distance.current = Math.max(0, 150 * (1 - Math.exp(-Math.max(0, d - 8) / 170)));
+      setPhase('pulling');
+      setPull(distance.current);
+    };
+    const end = () => {
+      from = null;
+      if (distance.current === 0) return;
+      const far = distance.current >= OPEN_AT;
+      distance.current = 0;
+      // The tap that would follow a pull is not a tap.
+      const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+      el.addEventListener('click', swallow, true);
+      window.setTimeout(() => el.removeEventListener('click', swallow, true), 60);
+      if (far) {
+        busy.current = true;
+        setPhase('checking');
+        setPull(HOLD);
+      } else {
+        setPhase('rest');
+        setPull(0);
+      }
+    };
+    const ts = (e: TouchEvent) => start(e.touches[0].clientY);
+    const tm = (e: TouchEvent) => drag(e.touches[0].clientY, e);
+    const md = (e: MouseEvent) => start(e.clientY);
+    const mm = (e: MouseEvent) => { if (e.buttons === 1) drag(e.clientY, e); };
+    el.addEventListener('touchstart', ts, {passive: true});
+    el.addEventListener('touchmove', tm, {passive: false});
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('mousedown', md);
+    window.addEventListener('mousemove', mm);
+    window.addEventListener('mouseup', end);
+    return () => {
+      el.removeEventListener('touchstart', ts);
+      el.removeEventListener('touchmove', tm);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+      el.removeEventListener('mousedown', md);
+      window.removeEventListener('mousemove', mm);
+      window.removeEventListener('mouseup', end);
+    };
   }, []);
 
-  // Clear the staged refresh timer on unmount.
-  useEffect(
-    () => () => {
-      if (holdTimerRef.current != null) {
-        clearTimeout(holdTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const postToast = (text: string) => {
-    toastSeqRef.current += 1;
-    setToast({seq: toastSeqRef.current, text}); // replaces any prior toast
+  const sorted = [...parcels].sort((a, b) => ORDER[a.stage] - ORDER[b.stage]);
+  const today = parcels.filter(p => p.stage === 'today');
+  const next = today.find(p => p.stops !== undefined);
+  const open = parcels.find(p => p.id === openId);
+  const see = (id: string) => {
+    setOpenId(id);
+    setParcels(ps => ps.map(p => (p.id === id ? {...p, fresh: false} : p)));
   };
 
-  /** Shared refresh RESULT — both the gesture and the button path land
-   * here. First completion prepends the 3 staged rows; later ones report
-   * the caught-up state. */
-  const applyRefreshResult = () => {
-    const isFirst = refreshCountRef.current === 0;
-    refreshCountRef.current += 1;
-    if (isFirst) {
-      setRows(previous => [...FRESH_ROWS, ...previous]);
-      setFreshVisible(true);
-      postToast(`${FRESH_ROWS.length} new updates`);
-    } else {
-      setSpringSettle(true); // settle bounce via the overshoot bezier
-      postToast("You're all caught up");
-    }
-    setLastChecked('just now');
-  };
-
-  /** Shared refresh CHOREOGRAPHY — snap to the 64px holding seat, spin
-   * for 1.4s, then apply the result and settle. Reduced motion: instant
-   * result, no holding phase at all. */
-  const beginRefresh = () => {
-    if (phase === 'holding' || phase === 'settling') {
-      return;
-    }
-    if (reducedMotion) {
-      setPhase('idle');
-      setPull(0);
-      applyRefreshResult();
-      return;
-    }
-    setPhase('holding');
-    setPull(0);
-    holdTimerRef.current = setTimeout(() => {
-      holdTimerRef.current = null;
-      applyRefreshResult();
-      setPhase('settling');
-    }, HOLD_MS);
-  };
-
-  // ---- Pointer physics ----------------------------------------------------
-  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (phase !== 'idle') {
-      return;
-    }
-    const scroller = getScroller(shellRef.current);
-    if (scroller != null && scroller.scrollTop > 0) {
-      return;
-    }
-    startYRef.current = event.clientY;
-    engagedRef.current = false;
-  };
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const startY = startYRef.current;
-    if (startY == null) {
-      return;
-    }
-    const dy = event.clientY - startY;
-    if (!engagedRef.current) {
-      if (dy < -6) {
-        startYRef.current = null; // user is scrolling up — not ours
-        return;
-      }
-      if (dy <= DRAG_SLOP) {
-        return; // inside the tap slop
-      }
-      engagedRef.current = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      if (!reducedMotion) {
-        setPhase('pulling');
-      }
-    }
-    const damped = Math.min(Math.max(dy - DRAG_SLOP, 0) * PULL_DAMPING, PULL_MAX);
-    if (reducedMotion) {
-      // No rubber-band: crossing the threshold commits instantly.
-      if (damped >= ARM_THRESHOLD) {
-        startYRef.current = null;
-        engagedRef.current = false;
-        applyRefreshResult();
-      }
-      return;
-    }
-    pullRef.current = damped;
-    setPull(damped);
-  };
-
-  const settleBack = () => {
-    if (pullRef.current < 1) {
-      // Nothing to transition — no transitionend would fire.
-      setPhase('idle');
-      setPull(0);
-      return;
-    }
-    setPhase('settling');
-    setPull(0);
-  };
-
-  const handlePointerEnd = () => {
-    const wasEngaged = engagedRef.current;
-    startYRef.current = null;
-    engagedRef.current = false;
-    if (!wasEngaged || reducedMotion) {
-      return;
-    }
-    if (pullRef.current >= ARM_THRESHOLD) {
-      pullRef.current = 0;
-      beginRefresh(); // past the armed threshold — commit
-    } else {
-      settleBack(); // below threshold — spring back
-    }
-  };
-
-  // transitionend chains settling → idle (per the animation contract).
-  const handleContentTransitionEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
-    if (event.propertyName !== 'transform' || event.target !== event.currentTarget) {
-      return;
-    }
-    if (phase === 'settling') {
-      setPhase('idle');
-      setSpringSettle(false);
-    }
-  };
-
-  const handleRowTap = (id: string) => {
-    setRows(previous =>
-      previous.map(row => (row.id === id && row.unread ? {...row, unread: false} : row)),
+  const group = (title: string, stage: Stage) => {
+    const items = sorted.filter(p => p.stage === stage);
+    if (items.length === 0) return null;
+    return (
+      <section aria-label={title}>
+        <h2 {...stylex.props(styles.h2)}>{title}</h2>
+        <ul {...stylex.props(styles.list)}>
+          {items.map(p => (
+            <li key={p.id} {...stylex.props(p.fresh && styles.arrive)}>
+              <button type="button" {...stylex.props(styles.row)} onClick={() => see(p.id)}>
+                <span {...stylex.props(styles.tray)}><PackArt pack={p.pack} color={p.color} size={56} /></span>
+                <span {...stylex.props(styles.rowText)}>
+                  <span {...stylex.props(styles.name)}>{p.name}{p.fresh ? <span role="img" aria-label="New" {...stylex.props(styles.dot)} /> : null}</span>
+                  <span {...stylex.props(styles.sub, stage === 'stuck' && styles.alert)}>{p.status}</span>
+                </span>
+                <span {...stylex.props(styles.chevron)}><Icon icon={ChevronRightIcon} size="sm" /></span>
+              </button>
+              {p.id === next?.id ? <Road stops={p.stops ?? 0} /> : null}
+            </li>
+          ))}
+        </ul>
+      </section>
     );
   };
 
-  // ---- Derived counts (never hand-typed) ----------------------------------
-  const motionCount = rows.filter(row => row.kind === 'motion').length;
-  const deliveredCount = rows.filter(row => row.kind === 'delivered').length;
-  const attentionCount = rows.filter(row => row.kind === 'attention').length;
-  const unreadCount = rows.filter(row => row.unread).length;
-
-  // ---- Transform + transition for the translating column ------------------
-  const contentTransform =
-    phase === 'pulling'
-      ? `translateY(${pull}px)`
-      : phase === 'holding'
-        ? `translateY(${HOLD_OFFSET}px)`
-        : 'translateY(0px)';
-  const contentTransition =
-    reducedMotion || phase === 'pulling' || phase === 'idle'
-      ? 'none'
-      : phase === 'holding'
-        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
-        : springSettle
-          ? 'transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1)' // settle bounce
-          : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
-
-  const indicatorVisible = !reducedMotion && phase !== 'idle';
-  const pullProgress = Math.min(pull / ARM_THRESHOLD, 1);
-  const indicatorOpacity =
-    phase === 'pulling' ? Math.min(pull / 48, 1) : phase === 'holding' ? 1 : 0;
-  // Arrow rotates with progress, then FLIPS to 180° once armed.
-  const arrowRotation = armed ? 180 : Math.round(pullProgress * 140);
-
-  const busy = phase === 'holding' || phase === 'settling';
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-  const wrapStyle: CSSProperties = {
-    ...styles.wrap,
-    ...(isDesktopColumn ? styles.wrapDesktop : null),
-  };
+  const COUNT = ['Nothing', 'One parcel', 'Two parcels', 'Three parcels'];
 
   return (
-    <div ref={wrapRef} style={wrapStyle}>
-      <style>{PTR_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        {/* NAV BAR — brand seat · wordmark · 44×44 refresh (button path) */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <span style={styles.navBrandSeat} aria-hidden>
-              <span style={styles.navBrandGlyph}>
-                <Icon icon={PackageIcon} size="sm" color="inherit" />
-              </span>
-            </span>
+    <div style={TOKENS} {...stylex.props(styles.page)}>
+      <main {...stylex.props(styles.phone)}>
+        <header {...stylex.props(styles.head)}>
+          <div>
+            <h1 {...stylex.props(styles.title)}>{COUNT[today.length]} today</h1>
+            <p {...stylex.props(styles.checkedAt)}>{phase === 'checking' ? 'Asking the carriers' : checked === 0 ? 'Checked at 9:41' : 'Checked just now'}</p>
           </div>
-          <h1 style={styles.navTitle}>Parcelo</h1>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="ptr-btn ptr-focusable"
-              style={{...styles.iconBtn, ...(busy ? styles.iconBtnDisabled : null)}}
-              onClick={beginRefresh}
-              disabled={busy}
-              aria-label="Refresh updates">
-              <Icon icon={RefreshCwIcon} size="md" color="inherit" />
-            </button>
-          </div>
+          <button type="button" aria-label="Check for updates" disabled={phase === 'checking'} {...stylex.props(styles.iconButton, styles.refresh)} onClick={check}><Icon icon={RefreshCwIcon} size="md" /></button>
         </header>
 
-        {/* PULL ZONE — indicator behind, translating column in front */}
-        <div style={styles.pullZone}>
-          <div
-            style={{
-              ...styles.indicatorZone,
-              opacity: indicatorOpacity,
-              transition: phase === 'pulling' ? 'none' : 'opacity 180ms ease',
-            }}
-            aria-hidden>
-            {indicatorVisible ? (
-              <>
-                <span
-                  style={{
-                    ...styles.indicatorSeat,
-                    ...(armed || phase === 'holding' ? styles.indicatorSeatArmed : null),
-                  }}>
-                  {phase === 'holding' ? (
-                    <span className="ptr-spin">
-                      <Icon icon={LoaderCircleIcon} size="md" color="inherit" />
-                    </span>
-                  ) : (
-                    <span
-                      style={{
-                        ...styles.indicatorArrow,
-                        transform: `rotate(${arrowRotation}deg)`,
-                      }}>
-                      <Icon icon={ArrowDownIcon} size="md" color="inherit" />
-                    </span>
-                  )}
-                  {armed ? <span className="ptr-halo" style={styles.indicatorHalo} /> : null}
-                </span>
-                <span style={styles.indicatorHint}>
-                  {phase === 'holding'
-                    ? 'CHECKING CARRIERS'
-                    : armed
-                      ? 'RELEASE TO UPDATE'
-                      : 'PULL TO UPDATE'}
-                </span>
-              </>
-            ) : null}
+        <div {...stylex.props(styles.stage)}>
+          <div aria-hidden="true" {...stylex.props(styles.floor)}>
+            <OpeningBox open={phase === 'checking' ? 1 : Math.min(1, pull / OPEN_AT)} lift={Math.min(0, pull - HOLD)} busy={phase === 'checking'} />
           </div>
-
-          <div
-            style={{
-              ...styles.content,
-              transform: contentTransform,
-              transition: contentTransition,
-              touchAction: atTop && phase !== 'holding' ? 'pan-down' : 'pan-y',
-            }}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
-            onTransitionEnd={handleContentTransitionEnd}>
-            <div style={styles.largeTitleRow}>
-              <h2 style={styles.largeTitle}>Updates</h2>
+          <div ref={scroller} {...stylex.props(styles.scroll, styles.sheetTop, phase !== 'pulling' && styles.settle)} style={{transform: `translateY(${pull}px)`}}>
+            <div {...stylex.props(styles.inner, phase === 'pulling' && styles.held)}>
+              {group('Out for delivery', 'today')}
+              {group('Needs you', 'stuck')}
+              {group('On the way', 'coming')}
+              {group('Already here', 'here')}
             </div>
-            <p style={styles.feedCaption}>
-              {rows.length} updates · {unreadCount} unread · checked {lastChecked}
-            </p>
-
-            {/* UPDATE ROWS — 72px, tile 48, dividers inset 76 */}
-            <div style={styles.listCard}>
-              {rows.map((row, index) => {
-                const isFresh = freshVisible && FRESH_IDS.has(row.id);
-                return (
-                  <div
-                    key={row.id}
-                    className={isFresh && !reducedMotion ? 'ptr-row-in' : undefined}
-                    style={
-                      isFresh && !reducedMotion
-                        ? {animationDelay: `${index * STAGGER_MS}ms`}
-                        : undefined
-                    }>
-                    {index > 0 ? <div style={styles.rowDivider} /> : null}
-                    <button
-                      type="button"
-                      className="ptr-btn ptr-focusable"
-                      style={styles.updateRow}
-                      onClick={() => handleRowTap(row.id)}>
-                      <span
-                        style={{...styles.carrierTile, background: tileGradient(row.hue)}}
-                        aria-hidden>
-                        {row.mono}
-                      </span>
-                      <span style={styles.rowText}>
-                        <span style={styles.rowTitleLine}>
-                          {row.tone !== 'neutral' ? (
-                            <span
-                              style={{...styles.statusDot, background: TONE_FILL[row.tone]}}
-                              aria-hidden
-                            />
-                          ) : null}
-                          <span
-                            style={{...styles.rowTitle, fontWeight: row.unread ? 600 : 500}}>
-                            {row.title}
-                          </span>
-                        </span>
-                        <span style={styles.rowDetail}>
-                          {row.detail} · {row.carrier}
-                        </span>
-                      </span>
-                      <span style={styles.rowTrailing}>
-                        <span style={styles.rowTime}>{row.time}</span>
-                        {row.unread ? (
-                          <span style={styles.unreadDot} aria-hidden />
-                        ) : (
-                          <span style={styles.readDotGhost} aria-hidden />
-                        )}
-                        {row.unread ? <span className="ptr-vh">Unread</span> : null}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* THIS WEEK — every value derives from the rows array */}
-            <h3 style={styles.sectionHeader}>This week</h3>
-            <div style={styles.summaryCard}>
-              <div style={styles.summaryRow}>
-                <span style={styles.summaryIcon}>
-                  <Icon icon={TruckIcon} size="sm" color="inherit" />
-                </span>
-                <span style={styles.summaryLabel}>In motion</span>
-                <span style={styles.summaryValue}>{motionCount}</span>
-              </div>
-              <div style={styles.summaryDivider} />
-              <div style={styles.summaryRow}>
-                <span style={{...styles.summaryIcon, color: 'var(--color-success)'}}>
-                  <Icon icon={PackageCheckIcon} size="sm" color="inherit" />
-                </span>
-                <span style={styles.summaryLabel}>Delivered</span>
-                <span style={styles.summaryValue}>{deliveredCount}</span>
-              </div>
-              <div style={styles.summaryDivider} />
-              <div style={styles.summaryRow}>
-                <span style={{...styles.summaryIcon, color: 'var(--color-warning)'}}>
-                  <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-                </span>
-                <span style={styles.summaryLabel}>Needs attention</span>
-                <span style={styles.summaryValue}>{attentionCount}</span>
-              </div>
-            </div>
-
-            <p style={styles.footnote}>Parcelo checks carriers every 15 minutes.</p>
-            <div style={styles.spacer24} />
           </div>
         </div>
 
-        {/* TOAST DOCK — the single polite live region; new toast replaces */}
-        <div style={styles.dockWrap}>
-          <div style={styles.toastRegion} role="status" aria-live="polite">
-            {toast != null ? (
-              <div
-                key={toast.seq}
-                className={reducedMotion ? undefined : 'ptr-toast-in'}
-                style={styles.toast}>
-                <span style={styles.toastText}>{toast.text}</span>
-                <span style={styles.toastHairline} aria-hidden />
-                <button
-                  type="button"
-                  className="ptr-btn ptr-focusable"
-                  style={styles.toastDismiss}
-                  onClick={() => setToast(null)}
-                  aria-label="Dismiss notification">
-                  <Icon icon={XIcon} size="sm" color="inherit" />
-                </button>
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div {...stylex.props(styles.toast)}>
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? <button type="button" {...stylex.props(styles.toastButton)} onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button> : null}
+            </div>
+          ) : null}
+        </div>
+      </main>
+
+      <BottomSheet height="hug" label={open?.name ?? 'Parcel'} isOpen={open !== undefined} onOpenChange={o => { if (!o) setOpenId(null); }}>
+        {open ? (
+          <div style={TOKENS} {...stylex.props(styles.sheet)}>
+            <div {...stylex.props(styles.sheetHead)}>
+              <PackArt pack={open.pack} color={open.color} size={92} />
+              <div>
+                <Heading level={2}>{open.name}</Heading>
+                <p {...stylex.props(styles.sub)}>From {open.from}</p>
+                <p {...stylex.props(styles.now, open.stage === 'stuck' && styles.alert)}>{open.status}</p>
               </div>
+            </div>
+            <ol {...stylex.props(styles.steps)}>
+              {open.steps.map(([what, when], i) => (
+                <li key={what} {...stylex.props(styles.step)}>
+                  {i < open.steps.length - 1 ? <span aria-hidden="true" {...stylex.props(styles.thread)} /> : null}
+                  <span aria-hidden="true" {...stylex.props(styles.bead, i === 0 && styles.beadNow)} />
+                  <span {...stylex.props(i === 0 && styles.stepNow)}>{what}</span>
+                  <span {...stylex.props(styles.sub)}>{when}</span>
+                </li>
+              ))}
+            </ol>
+            {open.ask ? (
+              <button
+                type="button"
+                {...stylex.props(styles.primary)}
+                onClick={() => {
+                  const before = parcels;
+                  setParcels(ps => ps.map(p => (p.id === open.id ? {...p, stage: 'coming', status: 'Friday', ask: undefined, steps: [['Address fixed', 'Just now'], ...p.steps]} : p)));
+                  setOpenId(null);
+                  setToast({text: `${open.name} will come Friday`, undo: () => setParcels(before)});
+                }}
+              >
+                {open.ask}
+              </button>
             ) : null}
           </div>
-        </div>
-      </div>
+        ) : null}
+      </BottomSheet>
     </div>
   );
 }
+
+/** The truck's distance to your door, one mark per stop. */
+function Road({stops}: {stops: number}) {
+  const x = (n: number) => 318 - n * 19;
+  return (
+    <div {...stylex.props(styles.road)}>
+      <svg viewBox="0 0 358 62" role="img" aria-label={`${stops} stops before yours`} {...stylex.props(styles.roadArt)}>
+        <path d="M6 52H352" stroke="var(--road)" strokeWidth="6" strokeLinecap="round" />
+        <path d={`M${x(stops)} 52H318`} stroke="var(--teal)" strokeWidth="6" strokeLinecap="round" />
+        {Array.from({length: stops}, (_, i) => <circle key={i} cx={x(i)} cy="52" r="1.800" fill="var(--color-background-surface)" />)}
+        <g transform="translate(318 0)"><path d="M-18 48V24L2 8l20 16v24z" fill="#D9674E" /><path d="M-23 27 2 6l25 21" fill="none" stroke="#8D3524" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /><path d="M-4 48V34H8v14z" fill="#FFE7B0" /></g>
+        <g {...stylex.props(styles.truck)} style={{transform: `translateX(${x(stops) - 44}px)`}}>
+          <path d="M0 20q0-4 4-4h26v28H0z" fill="#F0B23F" /><path d="M30 23h10q3 0 5 3l6 9v9H30z" fill="#0A6B70" /><path d="M34 27h6l5 8H34z" fill="#CFEDEE" /><path d="M6 27h16M14 21v12" stroke="#A87411" strokeWidth="2.500" /><circle cx="11" cy="46" r="6" fill="#20292B" /><circle cx="40" cy="46" r="6" fill="#20292B" /><circle cx="11" cy="46" r="2.200" fill="#C7D0D1" /><circle cx="40" cy="46" r="2.200" fill="#C7D0D1" />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+/** Flaps start shut over the box and swing out as the list comes down. */
+function OpeningBox({open, lift, busy}: {open: number; lift: number; busy: boolean}) {
+  const a = open * 118;
+  return (
+    <svg width="150" height="104" viewBox="0 0 150 104" style={{transform: `translateY(${lift * 0.6}px)`}} {...stylex.props(styles.block)}>
+      <ellipse cx="75" cy="99" rx="56" ry="5" fill="#000" opacity=".16" />
+      <path d="M33 46h84v14H33z" fill="#6E4520" />
+      {open > 0.6 ? (
+        <>
+          <g {...stylex.props(busy && styles.bob)}><rect x="46" y="22" width="26" height="34" rx="3" fill="#F4EEE2" transform="rotate(-10 59 39)" /><path d="M46 26l14 10 11-14" stroke="#B9AF9B" strokeWidth="2" fill="none" /></g>
+          <g {...stylex.props(busy && styles.bob, busy && styles.bobLate)}><rect x="78" y="26" width="24" height="30" rx="4" fill="#D9674E" transform="rotate(8 90 41)" /><path d="M89 26v30" stroke="#fff" strokeWidth="3" transform="rotate(8 90 41)" /></g>
+        </>
+      ) : null}
+      <path d="M30 50h90v44q0 4-4 4H34q-4 0-4-4z" fill="#C98B4B" /><path d="M67 50h16v48H67z" fill="#E4BC8A" /><path d="M96 82h14M96 88h9" stroke="#8A5A29" strokeWidth="2.500" strokeLinecap="round" />
+      <g transform={`rotate(${-a} 30 50)`}><path d="M30 46h44v5H30z" fill="#B47838" /></g>
+      <g transform={`rotate(${a} 120 50)`}><path d="M76 46h44v5H76z" fill="#A86D2F" /></g>
+    </svg>
+  );
+}
+
+function PackArt({pack, color, size}: {pack: Pack; color: string; size: number}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" {...stylex.props(styles.block)}>
+      {pack === 'box' ? <><path d="M32 12 56 23v23L32 57 8 46V23z" fill={color} /><path d="M32 34 56 23v23L32 57z" fill="#000" opacity=".2" /><path d="M32 12 56 23 32 34 8 23z" fill="#fff" opacity=".28" /><path d="M20 17.500 44 28.500v8l-6 2.700v-8L14 20.300z" fill="#fff" opacity=".6" /></> : null}
+      {pack === 'tube' ? <><path d="M12 40 44 12l9 11-32 28z" fill={color} /><path d="M17 46 49 18l4 5-32 28z" fill="#000" opacity=".18" /><ellipse cx="16.500" cy="45.500" rx="5" ry="7.500" transform="rotate(-41 16.500 45.500)" fill="#F4EEE2" /><path d="M26 28l9 11M37 18l9 11" stroke="#fff" strokeWidth="3" opacity=".7" /></> : null}
+      {pack === 'mailer' ? <><rect x="7" y="17" width="50" height="33" rx="4" fill={color} /><path d="M7 21q0-4 4-4h42q4 0 4 4L32 38z" fill="#000" opacity=".18" /><path d="M8 19 32 36l24-17" fill="none" stroke="#fff" strokeWidth="2.500" opacity=".75" /><circle cx="32" cy="35" r="5" fill="#fff" /></> : null}
+      {pack === 'crate' ? <><rect x="9" y="6" width="46" height="52" rx="3" fill={color} /><path d="M9 6h46v7H9zM9 51h46v7H9z" fill="#000" opacity=".22" /><path d="M13 15 51 49" stroke="#000" strokeOpacity=".22" strokeWidth="6" /><path d="M23 6v52M41 6v52" stroke="#fff" strokeOpacity=".35" strokeWidth="2" /></> : null}
+      {pack === 'bag' ? <><path d="M12 14q20 5 40 0l3 40q-23 6-46 0z" fill={color} /><path d="M12 14q20 5 40 0l.6 7q-20 5-41.200 0z" fill="#000" opacity=".22" /><rect x="20" y="28" width="24" height="16" rx="2" fill="#fff" opacity=".9" /><path d="M24 33h16M24 38h10" stroke="#667" strokeWidth="2" /></> : null}
+    </svg>
+  );
+}
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '2px'} as const;
+const rise = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'none'}});
+const land = stylex.keyframes({from: {opacity: 0, transform: 'translateY(-18px)'}, to: {opacity: 1, transform: 'none'}});
+const float = stylex.keyframes({'0%': {transform: 'none'}, '50%': {transform: 'translateY(-13px) rotate(-4deg)'}, '100%': {transform: 'none'}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain'},
+  sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  list: {margin: 0, padding: 0, listStyleType: 'none'},
+  block: {display: 'block', flexShrink: 0},
+  sheet: {display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', paddingBottom: '8px'},
+  iconButton: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', padding: 0, flexShrink: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: {default: 'transparent', ':active': 'var(--color-overlay-pressed)'}, color: 'inherit', cursor: 'pointer', ...focus},
+  primary: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', minHeight: '50px', paddingInline: '22px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'var(--fill)', color: 'var(--on-fill)', fontSize: '17px', fontWeight: 650, cursor: 'pointer', transform: {default: 'none', ':active': 'scale(0.98)'}, opacity: {default: 1, ':disabled': 0.45}, ...focus},
+  toastDock: {position: 'absolute', insetInline: '12px', bottom: '16px', zIndex: 5, pointerEvents: 'none'},
+  toast: {display: 'flex', alignItems: 'center', minHeight: '52px', paddingInlineStart: '18px', paddingInlineEnd: '4px', borderRadius: '16px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', pointerEvents: 'auto', animationName: {default: rise, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '220ms'},
+  toastText: {flex: 1, minWidth: 0, paddingBlock: '10px', fontSize: '15px', lineHeight: '20px', fontWeight: 550},
+  toastButton: {height: '44px', paddingInline: '16px', borderWidth: 0, borderRadius: '12px', backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid currentColor'}, outlineOffset: '-4px'},
+  head: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, paddingInlineStart: '16px', paddingInlineEnd: '10px', paddingTop: '16px', paddingBottom: '14px', backgroundColor: 'var(--floor)'},
+  title: {margin: 0, fontSize: '30px', lineHeight: '36px', fontWeight: 700, letterSpacing: '-0.025em'},
+  checkedAt: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  refresh: {opacity: {default: 1, ':disabled': 0.4}},
+  stage: {position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', backgroundColor: 'var(--floor)'},
+  floor: {position: 'absolute', insetInline: 0, top: 0, display: 'flex', justifyContent: 'center', height: '110px', overflow: 'hidden'},
+  sheetTop: {position: 'relative', borderStartStartRadius: '24px', borderStartEndRadius: '24px', backgroundColor: 'var(--color-background-surface)', userSelect: 'none'},
+  settle: {transitionProperty: 'transform', transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(.3,1.25,.5,1)'},
+  inner: {paddingTop: '6px', paddingBottom: '84px'},
+  held: {pointerEvents: 'none'},
+  h2: {margin: 0, paddingInline: '16px', paddingTop: '16px', paddingBottom: '4px', fontSize: '18px', lineHeight: '24px', fontWeight: 700, letterSpacing: '-0.01em'},
+  arrive: {animationName: {default: land, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '420ms'},
+  row: {display: 'flex', alignItems: 'center', gap: '14px', width: '100%', minHeight: '78px', paddingInline: '16px', paddingBlock: 0, borderWidth: 0, backgroundColor: {default: 'transparent', ':active': 'var(--color-overlay-pressed)'}, color: 'inherit', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-3px'},
+  tray: {display: 'grid', placeItems: 'center', width: '64px', height: '64px', flexShrink: 0, borderRadius: '18px', backgroundColor: 'var(--tray)'},
+  rowText: {display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0},
+  name: {display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px', lineHeight: '22px', fontWeight: 650},
+  dot: {width: '9px', height: '9px', borderRadius: '50%', backgroundColor: 'var(--teal)'},
+  alert: {color: 'var(--alert)', fontWeight: 650},
+  chevron: {color: 'var(--color-text-secondary)'},
+  road: {paddingInline: '16px', paddingTop: '4px', paddingBottom: '10px'},
+  roadArt: {display: 'block', width: '100%', overflow: 'visible'},
+  truck: {transitionProperty: 'transform', transitionDuration: {default: '1100ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(.4,0,.2,1)'},
+  bob: {animationName: {default: float, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '700ms', animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out', transformBox: 'fill-box', transformOrigin: 'center'},
+  bobLate: {animationDelay: '220ms'},
+  sheetHead: {display: 'flex', alignItems: 'center', gap: '16px'},
+  now: {margin: 0, paddingTop: '4px', fontSize: '16px', lineHeight: '22px', fontWeight: 650},
+  steps: {margin: 0, padding: 0, paddingTop: '10px', paddingBottom: '8px', listStyleType: 'none'},
+  step: {position: 'relative', display: 'flex', flexDirection: 'column', paddingInlineStart: '30px', paddingBottom: '16px', fontSize: '16px', lineHeight: '22px'},
+  stepNow: {fontWeight: 650},
+  bead: {position: 'absolute', left: '4px', top: '5px', width: '12px', height: '12px', borderRadius: '50%', backgroundColor: 'var(--road)'},
+  beadNow: {backgroundColor: 'var(--teal)', boxShadow: '0 0 0 4px var(--floor)'},
+  thread: {position: 'absolute', left: '9px', top: '10px', bottom: '-10px', width: '2px', backgroundColor: 'var(--road)'},
+});
