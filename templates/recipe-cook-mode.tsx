@@ -29,7 +29,7 @@
  * interval. No clock reads or randomness; one local photograph.
  */
 
-import {useEffect, useState, type CSSProperties} from 'react';
+import {useEffect, useState} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {BottomSheet} from '@astryxdesign/core/BottomSheet';
@@ -233,24 +233,6 @@ const PHONE = '@media (max-width: 759px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const SERIF = '"Iowan Old Style", Charter, "Palatino Linotype", Palatino, "Source Serif 4", "Noto Serif", Georgia, var(--font-family-heading)';
 
-/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
-const brandVars = {
-  '--color-accent': 'light-dark(#35692C, #A5D893)',
-  '--color-text-accent': 'light-dark(#35692C, #A5D893)',
-  '--color-icon-accent': 'light-dark(#35692C, #A5D893)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #11260C)',
-  '--color-accent-muted': 'light-dark(rgba(53, 105, 44, 0.1), rgba(165, 216, 147, 0.13))',
-  '--color-background-body': 'light-dark(#F3F5F1, #111310)',
-  '--color-background-surface': 'light-dark(#FFFFFF, #181B17)',
-  '--color-background-card': 'light-dark(#FFFFFF, #181B17)',
-  '--color-background-popover': 'light-dark(#FFFFFF, #20241F)',
-  '--color-text-secondary': 'light-dark(#5A6256, #A8B1A3)',
-  '--color-border': 'light-dark(#E1E6DD, #2D322A)',
-  '--color-border-emphasized': 'light-dark(#C3CBBD, #495043)',
-  '--color-neutral': 'light-dark(rgba(40, 60, 35, 0.075), rgba(235, 245, 230, 0.1))',
-  '--color-overlay-hover': 'light-dark(rgba(40, 60, 35, 0.05), rgba(255, 255, 255, 0.05))',
-} as CSSProperties;
-
 const glow = stylex.keyframes({
   '0%': {opacity: 0.35},
   '50%': {opacity: 1},
@@ -445,25 +427,17 @@ const s = stylex.create({
     borderBlockStartColor: 'var(--color-border)',
   },
   next: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
     flexGrow: {default: 0, [PHONE]: 1},
-    minHeight: 52,
     minWidth: 0,
+    minHeight: 52,
+    height: 'auto',
+    gap: 12,
+    paddingBlock: 0,
     paddingInline: 24,
-    borderWidth: 0,
+    whiteSpace: 'normal',
     borderRadius: 26,
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-    fontFamily: 'inherit',
     fontSize: {default: 17, [PHONE]: 16},
     fontWeight: 650,
-    cursor: 'pointer',
-    filter: {default: 'none', ':hover': {default: 'none', [HOVER]: 'brightness(1.08)'}},
-    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
-    outlineOffset: 3,
   },
   finale: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, flexGrow: 1, textAlign: 'center', paddingBlock: 24},
   finaleDish: {width: 'min(560px, 100%)'},
@@ -934,17 +908,20 @@ export default function RecipeCookMode() {
           />
         )}
         {!isOver && (
-          <button type="button" onClick={() => goTo(index + 1)} {...stylex.props(s.next)}>
-            {index === STEPS.length - 1 ? 'Serve it' : `Next: ${STEPS[index + 1].title.toLowerCase()}`}
-            <Icon icon={ArrowRightIcon} size="md" color="inherit" />
-          </button>
+          <Button
+            label={index === STEPS.length - 1 ? 'Serve it' : `Next: ${STEPS[index + 1].title.toLowerCase()}`}
+            variant="primary"
+            endContent={<Icon icon={ArrowRightIcon} size="md" color="inherit" />}
+            onClick={() => goTo(index + 1)}
+            xstyle={s.next}
+          />
         )}
       </div>
     </div>
   );
 
   return (
-    <div {...stylex.props(s.page)} style={brandVars}>
+    <div {...stylex.props(s.page)}>
       <Layout
         height="fill"
         header={

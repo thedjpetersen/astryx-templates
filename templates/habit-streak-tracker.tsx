@@ -221,22 +221,8 @@ const PHONE = '@media (max-width: 759px)';
 const MID = '@media (max-width: 1179px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
-const brandVars = {
-  '--color-accent': 'light-dark(#B4430C, #FFA36B)',
-  '--color-text-accent': 'light-dark(#B4430C, #FFA36B)',
-  '--color-icon-accent': 'light-dark(#B4430C, #FFA36B)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #3A1300)',
-  '--color-accent-muted': 'light-dark(rgba(180, 67, 12, 0.09), rgba(255, 163, 107, 0.13))',
-  '--color-background-body': 'light-dark(#F4F5F6, #101214)',
-  '--color-background-surface': 'light-dark(#FFFFFF, #171A1D)',
-  '--color-background-card': 'light-dark(#FFFFFF, #171A1D)',
-  '--color-background-popover': 'light-dark(#FFFFFF, #22262A)',
-  '--color-text-secondary': 'light-dark(#59626B, #A5AEB7)',
-  '--color-border': 'light-dark(#E2E5E8, #2C3136)',
-  '--color-border-emphasized': 'light-dark(#C5CBD1, #475058)',
-  '--color-neutral': 'light-dark(rgba(30, 45, 60, 0.07), rgba(230, 240, 250, 0.1))',
-  '--color-overlay-hover': 'light-dark(rgba(30, 45, 60, 0.045), rgba(255, 255, 255, 0.045))',
+/** Colors of the pictures, the same in every theme. */
+const artVars = {
   '--hs-empty': 'light-dark(#E5E8EB, #2A2F34)',
   '--hs-on-tone': 'light-dark(#FFFFFF, #101214)',
   '--hs-sky': 'light-dark(#2579C7, #74B8F5)',
@@ -256,7 +242,7 @@ const brandVars = {
   '--hs-flame-3': 'light-dark(#FFE08A, #FFEBAE)',
   '--hs-cold': 'light-dark(#D5D9DD, #3A4148)',
   '--hs-cold-2': 'light-dark(#E9EBED, #2A3036)',
-} as CSSProperties;
+};
 
 const flicker = stylex.keyframes({
   '0%': {transform: 'scale(1, 1) rotate(0deg)'},
@@ -1023,7 +1009,7 @@ export default function HabitStreakTracker() {
   }
 
   return (
-    <div {...stylex.props(s.page)} style={brandVars}>
+    <div {...stylex.props(s.page)} style={artVars as CSSProperties}>
       <Layout
         height="fill"
         start={
