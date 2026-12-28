@@ -3,1439 +3,802 @@
 'use client';
 
 /**
- * @file Threaded Forum Topic — one Q&A discussion read as a nested tree.
- * @input Deterministic fixtures only: one forum topic ('How should we
- *   structure optimistic updates with server actions?') asked by Lena
- *   Ortiz on 2026-06-27, tagged react / server-actions /
- *   state-management, with 1,284 views and 22 seeded replies nested up
- *   to 4 levels deep across 8 authors (the OP, one moderator, six
- *   regulars — the signed-in user is Devon Park). Each reply carries a
- *   fixed ISO timestamp and a base vote tally (one answer sits at -3),
- *   and Priya Raman's top answer is the accepted answer. Four related
- *   threads and a follower count round out the rail. No Date.now(),
- *   Math.random(), or network assets — avatars are initials only;
- *   everything posted at runtime uses the fixed literal timestamp
- *   2026-07-02T18:05:00Z.
- * @output Forum topic page: a sticky LayoutHeader with a back Link, the
- *   topic title, a Solved Badge, tag Tokens, live view/reply/participant
- *   counters, Follow and Bookmark toggles, a top/newest/chronological
- *   sort SegmentedControl, and a 'Jump to best answer' Button that
- *   scrolls to and pulses the accepted reply. LayoutContent scrolls the
- *   nested reply tree: each reply shows an Avatar header with OP/Mod
- *   Badges, body paragraphs, and a footer with upvote/downvote toggles
- *   (scores update live), a Reply button opening an inline composer that
- *   inserts the new reply into the correct branch with a highlight
- *   flash, and a collapse control that folds any subtree into a
- *   descendant-count pill which expands back in place. Sorting genuinely
- *   reorders every sibling group while collapse state persists. A right
- *   300px LayoutPanel holds the topic summary MetadataList (followers
- *   track the header Follow toggle), top participants derived live from
- *   the tree, and related threads.
- * @position Emitted by `astryx template threaded-forum-topic`.
+ * Threaded Forum Topic: one question about bread, its best answer, and the
+ * argument underneath.
  *
- * Frame: Layout height="fill". LayoutHeader is the sticky topic chrome
- * (title row + tags/counters row + sort/jump row). LayoutContent scrolls
- * one centered ~760px column: the reply tree, then a root composer.
- * LayoutPanel end 300 hosts the scrolling summary rail. Nesting draws a
- * 2px thread rule per level instead of heavy cards.
+ * Frame: LayoutHeader (mark, board, follow) | LayoutContent: the topic and its
+ * reply tree 740, and beside it a map of the whole thread that scrolls along.
  *
- * Container policy (discussion-tree archetype): replies are borderless
- * prose blocks behind thread rules — Cards are reserved for the inline
- * composers and the stacked rail fallback; the accepted answer gets a
- * tinted well so it reads as the destination of 'Jump to best answer'.
+ * Every reply hangs off its parent on a drawn rail. Press a rail to fold that
+ * branch, and point at one to see exactly what it holds. The map has one bar per
+ * reply, indented the same way, with a frame around the part on screen.
  *
- * Distinct from issue-detail: this surface is a community Q&A tree
- * ranked by votes, not a ticket with sub-tasks and CI panels. Distinct
- * from mail-thread-reader: replies branch and re-rank; mail is one
- * linear correspondence.
+ * Votes are live, sorting reorders every group of siblings, and a new reply
+ * lands in its own branch.
  *
  * Responsive contract:
- * - >960px  — header | reply column (fill, scrolls) | summary rail 300
- *   (fixed, scrolls vertically). Only the column and rail scroll.
- * - <=960px — the rail leaves the right edge and becomes a collapsible
- *   'About this topic' Card above the tree (closed by default so the
- *   accepted answer stays near the fold); everything in it keeps
- *   working, including the live participant counts.
- * - <=640px — the header sheds the tag Tokens and author titles, the
- *   counters collapse to icon+number pairs, and the sort control plus
- *   'Jump to best answer' wrap onto their own full-width row; nesting
- *   indentation narrows (14px → 8px per level) so depth-4 replies keep
- *   a readable measure at 375px; vote/collapse/reply controls grow to
- *   40px touch targets; nothing is hover-only — every Tooltip annotates
- *   a focusable control and scores stay visible as text.
- * - The header stays pinned at every width; long words in reply bodies
- *   wrap with overflowWrap so no branch forces horizontal scroll.
+ * - >=1100px: topic | map and people 264.
+ * - <1100px: the map goes and people become a row above the replies.
+ * - <=640px: indents shrink from 36 to 20 so the fourth level stays readable.
+ *
+ * Container policy: replies are text on rails. Only the best answer is boxed.
+ *
+ * Color policy: tokens plus blueberry for what you did and green for the answer.
+ *
+ * Fixture policy: fixed posts with ages in minutes. No clocks, randomness, or
+ * network assets.
  */
 
-import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Link} from '@astryxdesign/core/Link';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token, type TokenColor} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {BellIcon, BellRingIcon, BookmarkIcon, CheckIcon, PlusIcon} from 'lucide-react';
 
-import {
-  ArrowBigDownIcon,
-  ArrowBigUpIcon,
-  ArrowLeftIcon,
-  BellIcon,
-  BellOffIcon,
-  BookmarkIcon,
-  CheckCircle2Icon,
-  EyeIcon,
-  MessageSquareIcon,
-  MessagesSquareIcon,
-  MinusIcon,
-  PanelRightIcon,
-  PlusIcon,
-  ReplyIcon,
-  SendIcon,
-  ShieldCheckIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
+// ============= FIXTURES =============
 
-// ---------------------------------------------------------------------------
-// STYLES — plain CSS properties with semantic tokens only.
-// ---------------------------------------------------------------------------
+type Sort = 'best' | 'new' | 'old';
 
-const styles: Record<string, CSSProperties> = {
-  column: {
-    maxWidth: 760,
-    marginInline: 'auto',
-    paddingBlock: 'var(--spacing-4)',
-  },
-  columnCompact: {
-    paddingBlock: 'var(--spacing-3)',
-  },
-  // Summary rail: the panel is fixed at 300px, only the list scrolls.
-  railScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  headerWrap: {flexWrap: 'wrap', rowGap: 'var(--spacing-2)'},
-  metaWrap: {flexWrap: 'wrap', rowGap: 'var(--spacing-1)'},
-  // <=640px: sort + jump take their own full-width row.
-  controlsRow: {width: '100%'},
-  // Nested branches hang behind a 2px thread rule; indentation narrows
-  // below 640px so depth-4 replies keep a readable measure at 375px.
-  childrenWrap: {
-    marginLeft: 14,
-    paddingLeft: 'var(--spacing-3)',
-    borderLeft: '2px solid var(--color-border)',
-  },
-  childrenWrapCompact: {
-    marginLeft: 8,
-    paddingLeft: 'var(--spacing-2)',
-    borderLeft: '2px solid var(--color-border)',
-  },
-  // Each reply block can flash (new insert) or pulse (jump to best
-  // answer) — both fade back through the background transition.
-  replyBlock: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-    backgroundColor: 'transparent',
-    transition: 'background-color 700ms ease, box-shadow 700ms ease',
-  },
-  replyBlockSpotlit: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-    backgroundColor: 'var(--color-accent-muted)',
-    boxShadow: '0 0 0 2px var(--color-accent)',
-    transition: 'background-color 700ms ease, box-shadow 700ms ease',
-  },
-  // The accepted answer reads as a destination: a tinted well that stays
-  // put regardless of sort order.
-  acceptedWell: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-    backgroundColor: 'var(--color-background-green)',
-    transition: 'background-color 700ms ease, box-shadow 700ms ease',
-  },
-  acceptedWellSpotlit: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-    backgroundColor: 'var(--color-background-green)',
-    boxShadow: '0 0 0 2px var(--color-accent)',
-    transition: 'background-color 700ms ease, box-shadow 700ms ease',
-  },
-  replyBody: {overflowWrap: 'anywhere'},
-  // Live vote tally: never wraps, stays visible as text (no hover-only
-  // meaning on the arrow buttons).
-  scoreCell: {
-    minWidth: 24,
-    textAlign: 'center',
-    whiteSpace: 'nowrap',
-  },
-  noWrapCell: {whiteSpace: 'nowrap', flexShrink: 0},
-  // <=640px: sm controls grow to 40px touch targets (glyphs stay sm).
-  iconTapTarget: {width: 40, height: 40},
-  buttonTapTarget: {height: 40},
-  composerCard: {marginTop: 'var(--spacing-2)'},
-  relatedRow: {paddingBlock: 'var(--spacing-2)'},
-};
-
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. The signed-in user is Devon Park.
-// ---------------------------------------------------------------------------
-
-const TOPIC_TITLE =
-  'How should we structure optimistic updates with server actions?';
-const TOPIC_ASKED_AT = '2026-06-27T10:20:00Z';
-const TOPIC_LAST_ACTIVITY = '2026-07-02T08:41:00Z';
-const TOPIC_VIEWS = 1284;
-const BASE_FOLLOWERS = 18;
-const CURRENT_USER_ID = 'devon';
-// Fixed literal timestamp for everything posted at runtime.
-const NOW_TIMESTAMP = '2026-07-02T18:05:00Z';
-
-const TOPIC_TAGS: Array<{label: string; color: TokenColor}> = [
-  {label: 'react', color: 'blue'},
-  {label: 'server-actions', color: 'purple'},
-  {label: 'state-management', color: 'teal'},
-];
-
-type Role = 'op' | 'mod' | 'member';
-
-interface ForumUser {
+interface Person {
   name: string;
-  role: Role;
-  title: string;
+  tint: string;
+  note?: string;
 }
 
-const USERS: Record<string, ForumUser> = {
-  lena: {name: 'Lena Ortiz', role: 'op', title: 'Frontend engineer'},
-  marcus: {name: 'Marcus Reid', role: 'mod', title: 'Community moderator'},
-  priya: {name: 'Priya Raman', role: 'member', title: 'Design systems @ Northwind'},
-  devon: {name: 'Devon Park', role: 'member', title: 'Full-stack dev (you)'},
-  sam: {name: 'Sam Okafor', role: 'member', title: 'Platform team lead'},
-  ivy: {name: 'Ivy Tran', role: 'member', title: 'Performance nerd'},
-  theo: {name: 'Theo Lindqvist', role: 'member', title: 'Indie builder'},
-  noor: {name: 'Noor Haddad', role: 'member', title: 'Staff engineer'},
-  felix: {name: 'Felix Amara', role: 'member', title: 'Distributed-systems tinkerer'},
+const PEOPLE: Record<string, Person> = {
+  wren: {name: 'Wren', tint: '#B4543A', note: 'Asked this'},
+  halima: {name: 'Halima B', tint: '#2F6F57', note: 'Bakes for a living'},
+  otto: {name: 'otto_rye', tint: '#7A5A1E'},
+  june: {name: 'June Park', tint: '#8A4B86'},
+  dev: {name: 'Dev', tint: '#3A6A9C', note: 'Moderator'},
+  sana: {name: 'Sana', tint: '#A33D5E'},
+  bram: {name: 'Bram', tint: '#4F6D2F'},
+  you: {name: 'You', tint: '#4250B5'},
 };
 
-const TOPIC_BODY = [
-  'We have a shared shopping cart edited by multiple tabs and sometimes ' +
-    'multiple people. Every mutation goes through a server action, and the ' +
-    'naive useOptimistic approach falls apart once two updates are in ' +
-    'flight: the second response clobbers the first optimistic patch.',
-  'Do you queue mutations client-side, tag them with ids, or give up and ' +
-    'refetch after every action? Looking for a pattern that survives ' +
-    'slow networks without the UI snapping backwards.',
-];
-
-interface ForumReply {
+interface Reply {
   id: string;
-  parentId: string | null;
-  author: string;
-  /** Fixed ISO timestamp — no clocks. */
-  postedAt: string;
-  /** Base tally before the signed-in user's vote is applied. */
-  score: number;
+  who: string;
+  /** Minutes ago. */
+  age: number;
+  votes: number;
   body: string[];
-  isAccepted?: boolean;
+  kids: Reply[];
 }
 
-const INITIAL_REPLIES: ForumReply[] = [
-  // --- Priya's accepted answer and its branch (depth 1-4) ---
+const TOPIC = {
+  title: 'My loaf rises beautifully, then goes flat the moment I tip it out. Why?',
+  body: [
+    'Same recipe four weekends in a row. It doubles in the bowl, looks great in the basket, and then spreads like a pancake when I turn it onto the tray. It still tastes good. It just looks like someone sat on it.',
+    '500g strong white, 375g water, 100g starter, 10g salt. Five hours on the counter at about 25°C, shape, then two hours in the basket. Oven at 240°C with a pot of water.',
+  ],
+  age: 1640,
+  votes: 184,
+};
+
+const BEST = 'r1';
+
+const REPLIES: Reply[] = [
   {
     id: 'r1',
-    parentId: null,
-    author: 'priya',
-    postedAt: '2026-06-27T14:02:00Z',
-    score: 48,
-    isAccepted: true,
+    who: 'halima',
+    age: 1580,
+    votes: 213,
     body: [
-      'Treat the optimistic layer as a reducer over a queue of pending ' +
-        'mutations, not as a single patched snapshot. Every mutation gets a ' +
-        'client id; useOptimistic replays the whole queue on top of the last ' +
-        'confirmed server state.',
-      'When a server action settles, you remove that one mutation from the ' +
-        'queue and keep replaying the rest. Two in-flight edits stop fighting ' +
-        'because neither owns the snapshot — they are both just entries in ' +
-        'the replay log.',
+      'It is overproofed, and it happens in the basket, not the bowl. By the time you tip it out, the dough has already used up most of its strength.',
+      'Put the basket in the fridge overnight instead of leaving it out for two hours. Then press a floured finger in: if the dent fills back slowly and not quite all the way, bake it. If it stays put, you waited too long. Bake straight from the fridge. Cold dough holds its shape while you score it.',
     ],
-  },
-  {
-    id: 'r1a',
-    parentId: 'r1',
-    author: 'lena',
-    postedAt: '2026-06-27T15:10:00Z',
-    score: 12,
-    body: [
-      'This clicked immediately. Rewrote the cart around a pending-mutation ' +
-        'queue and the clobbering is gone — marking this as the answer.',
-    ],
-  },
-  {
-    id: 'r1b',
-    parentId: 'r1',
-    author: 'theo',
-    postedAt: '2026-06-27T18:22:00Z',
-    score: 6,
-    body: [
-      'How do you roll back when one mutation in the middle of the queue ' +
-        'fails? Dropping it changes what every later entry replays on top of.',
-    ],
-  },
-  {
-    id: 'r1b1',
-    parentId: 'r1b',
-    author: 'priya',
-    postedAt: '2026-06-27T19:05:00Z',
-    score: 14,
-    body: [
-      'That is the nice part: you just delete the failed entry and replay. ' +
-        'Later mutations were written against optimistic state anyway, so ' +
-        'replaying them over the corrected base is exactly the semantics you ' +
-        'want. Surface a toast for the dropped one so the user knows.',
-    ],
-  },
-  {
-    id: 'r1b1a',
-    parentId: 'r1b1',
-    author: 'theo',
-    postedAt: '2026-06-28T09:12:00Z',
-    score: 3,
-    body: [
-      'Confirmed — tried it with a forced 500 on the second of three queued ' +
-        'edits and the other two replayed cleanly. Only edge case left is a ' +
-        'delete racing an edit of the same line item.',
-    ],
-  },
-  {
-    id: 'r1c',
-    parentId: 'r1',
-    author: 'noor',
-    postedAt: '2026-06-28T11:40:00Z',
-    score: 4,
-    body: [
-      'Worth adding a double-submit guard: disable the control while its ' +
-        'mutation id is still in the queue, or coalesce repeat edits to the ' +
-        'same field into one entry. Saved us a lot of duplicate rows.',
-    ],
-  },
-  // --- Marcus (mod) on idempotency (depth 1-3) ---
-  {
-    id: 'r2',
-    parentId: null,
-    author: 'marcus',
-    postedAt: '2026-06-27T16:45:00Z',
-    score: 23,
-    body: [
-      'Mod hat off, engineer hat on: whatever client pattern you pick, give ' +
-        'every server action an idempotency key derived from the mutation ' +
-        'id. Retries after a timeout are where most "optimistic" bugs ' +
-        'actually live — the server applies the write twice and no client ' +
-        'queue can save you.',
-    ],
-  },
-  {
-    id: 'r2a',
-    parentId: 'r2',
-    author: 'sam',
-    postedAt: '2026-06-27T20:15:00Z',
-    score: 8,
-    body: [
-      'Seconding this. We key ours as `${sessionId}:${mutationId}` and store ' +
-        'the response for 24h — a replay returns the original result instead ' +
-        'of re-applying.',
-    ],
-  },
-  {
-    id: 'r2a1',
-    parentId: 'r2a',
-    author: 'marcus',
-    postedAt: '2026-06-28T08:02:00Z',
-    score: 5,
-    body: [
-      'Exactly. And return the stored response with the same status code — ' +
-        'if the original failed validation, the replay should fail the same ' +
-        'way, not silently succeed.',
-    ],
-  },
-  {
-    id: 'r2b',
-    parentId: 'r2',
-    author: 'ivy',
-    postedAt: '2026-06-28T10:31:00Z',
-    score: 2,
-    body: [
-      'Does the key live in a header or in the action payload? We ended up ' +
-        'threading it through the payload so it survives the framework’s ' +
-        'action serialization.',
-    ],
-  },
-  {
-    id: 'r2c',
-    parentId: 'r2',
-    author: 'felix',
-    postedAt: '2026-06-29T13:27:00Z',
-    score: 1,
-    body: [
-      'Payload for us too. Headers get dropped by one of our proxies when ' +
-        'the action falls back to a full-page POST.',
-    ],
-  },
-  // --- Felix's event-log alternative (depth 1-4) ---
-  {
-    id: 'r3',
-    parentId: null,
-    author: 'felix',
-    postedAt: '2026-06-28T09:55:00Z',
-    score: 15,
-    body: [
-      'Alternative framing: make the cart an event log instead of a ' +
-        'document. The client appends events (add, remove, set-qty) and ' +
-        'renders a fold over confirmed + pending events. Multi-tab and ' +
-        'multi-user then come for free, because merging logs is trivial ' +
-        'compared to merging snapshots.',
-    ],
-  },
-  {
-    id: 'r3a',
-    parentId: 'r3',
-    author: 'ivy',
-    postedAt: '2026-06-28T12:14:00Z',
-    score: 7,
-    body: [
-      'How big does the log get before the fold cost shows up in interaction ' +
-        'latency? Carts are small, but we render the fold on every ' +
-        'keystroke of the quantity input.',
-    ],
-  },
-  {
-    id: 'r3a1',
-    parentId: 'r3a',
-    author: 'felix',
-    postedAt: '2026-06-28T16:48:00Z',
-    score: 6,
-    body: [
-      'Snapshot every N confirmed events and fold only the tail. For a cart ' +
-        'N=50 is generous; the tail is rarely more than the handful of ' +
-        'pending events.',
-    ],
-  },
-  {
-    id: 'r3a1a',
-    parentId: 'r3a1',
-    author: 'ivy',
-    postedAt: '2026-06-29T10:05:00Z',
-    score: 2,
-    body: [
-      'Measured it: 50-event tail folds in ~0.1ms on a mid-range phone. ' +
-        'Fold cost is a non-issue, consider me converted.',
-    ],
-  },
-  {
-    id: 'r3b',
-    parentId: 'r3',
-    author: 'devon',
-    postedAt: '2026-06-29T17:20:00Z',
-    score: 3,
-    body: [
-      'We shipped this shape last quarter. One warning: give events a total ' +
-        'order from the server, not client timestamps, or two tabs can fold ' +
-        'to different carts until the next sync.',
-    ],
-  },
-  // --- Noor's library pointer (depth 1-2) ---
-  {
-    id: 'r4',
-    parentId: null,
-    author: 'noor',
-    postedAt: '2026-06-29T09:12:00Z',
-    score: 7,
-    body: [
-      'If you would rather not hand-roll the queue, the mutation layer in ' +
-        'the usual server-cache libraries already implements replay-on-top ' +
-        'semantics with rollback hooks. You keep server actions as the ' +
-        'transport and let the library own the pending state.',
-    ],
-  },
-  {
-    id: 'r4a',
-    parentId: 'r4',
-    author: 'lena',
-    postedAt: '2026-06-29T11:47:00Z',
-    score: 2,
-    body: [
-      'We looked at that first, but the bundle cost was hard to justify for ' +
-        'one surface. The hand-rolled queue landed at about 80 lines.',
-    ],
-  },
-  // --- Sam's polling take, corrected by the mod (depth 1-2) ---
-  {
-    id: 'r5',
-    parentId: null,
-    author: 'sam',
-    postedAt: '2026-06-30T08:30:00Z',
-    score: -3,
-    body: [
-      'Honestly? Skip optimism entirely and poll the cart every two seconds. ' +
-        'Users do not notice, and you delete a whole class of bugs.',
-    ],
-  },
-  {
-    id: 'r5a',
-    parentId: 'r5',
-    author: 'marcus',
-    postedAt: '2026-06-30T09:18:00Z',
-    score: 9,
-    body: [
-      'They do notice on the checkout path — a two-second-stale quantity is ' +
-        'how you get support tickets about being charged for three of a ' +
-        'thing. Polling also fights the optimistic layer instead of ' +
-        'replacing it: your own writes come back stale mid-flight.',
-    ],
-  },
-  // --- Ivy's benchmark (depth 1-2) ---
-  {
-    id: 'r6',
-    parentId: null,
-    author: 'ivy',
-    postedAt: '2026-07-01T15:36:00Z',
-    score: 4,
-    body: [
-      'Benchmarked the three approaches from this thread on a throttled ' +
-        'Fast-3G profile: queue-replay and event-log both hold 60fps during ' +
-        'triple concurrent edits; snapshot-patching drops frames every time ' +
-        'a response lands. Happy to share the harness.',
-    ],
-  },
-  {
-    id: 'r6a',
-    parentId: 'r6',
-    author: 'lena',
-    postedAt: '2026-07-02T08:41:00Z',
-    score: 1,
-    body: ['Please do — that harness would make a great pinned resource.'],
-  },
-];
-
-const RELATED_THREADS: Array<{
-  id: string;
-  title: string;
-  replies: number;
-  isSolved: boolean;
-}> = [
-  {
-    id: 'rel-1',
-    title: 'useOptimistic vs. useTransition for form-heavy pages',
-    replies: 31,
-    isSolved: true,
-  },
-  {
-    id: 'rel-2',
-    title: 'Idempotency keys for server actions — where to store them?',
-    replies: 14,
-    isSolved: true,
-  },
-  {
-    id: 'rel-3',
-    title: 'Event-sourcing a client cache: war stories?',
-    replies: 42,
-    isSolved: false,
-  },
-  {
-    id: 'rel-4',
-    title: 'Multi-tab state sync without a service worker',
-    replies: 9,
-    isSolved: false,
-  },
-];
-
-// ---------------------------------------------------------------------------
-// SORTING + TREE HELPERS
-// ---------------------------------------------------------------------------
-
-type SortMode = 'top' | 'newest' | 'chronological';
-
-const SORT_LABELS: Record<SortMode, string> = {
-  top: 'Top',
-  newest: 'Newest',
-  chronological: 'Oldest',
-};
-
-/** parentId -> ordered children (insertion order; sorted at render). */
-function buildChildrenMap(replies: ForumReply[]): Map<string | null, ForumReply[]> {
-  const map = new Map<string | null, ForumReply[]>();
-  for (const reply of replies) {
-    const bucket = map.get(reply.parentId);
-    if (bucket === undefined) {
-      map.set(reply.parentId, [reply]);
-    } else {
-      bucket.push(reply);
-    }
-  }
-  return map;
-}
-
-/** All descendants below a reply — powers the collapsed-count pill. */
-function countDescendants(
-  id: string,
-  childrenMap: Map<string | null, ForumReply[]>,
-): number {
-  const children = childrenMap.get(id) ?? [];
-  return children.reduce(
-    (total, child) => total + 1 + countDescendants(child.id, childrenMap),
-    0,
-  );
-}
-
-function toggled(set: ReadonlySet<string>, id: string): Set<string> {
-  const next = new Set(set);
-  if (next.has(id)) {
-    next.delete(id);
-  } else {
-    next.add(id);
-  }
-  return next;
-}
-
-const ROLE_BADGE: Record<Role, {label: string; variant: 'info' | 'purple'} | null> = {
-  op: {label: 'OP', variant: 'info'},
-  mod: {label: 'Mod', variant: 'purple'},
-  member: null,
-};
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function ThreadedForumTopicTemplate() {
-  const [replies, setReplies] = useState<ForumReply[]>(INITIAL_REPLIES);
-  // Signed-in user's vote per reply: +1, -1, or absent.
-  const [myVotes, setMyVotes] = useState<Record<string, 1 | -1>>({});
-  // Collapsed subtrees — keyed by id, so re-sorting preserves the state.
-  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [sortMode, setSortMode] = useState<SortMode>('top');
-  // Inline composer target: a reply id, 'root' for the bottom composer,
-  // or null when every composer is closed. One composer at a time.
-  const [composerFor, setComposerFor] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  // Spotlight = highlight flash on a fresh insert OR the jump-to-best
-  // pulse; one id at a time, cleared by a short timer.
-  const [spotlitId, setSpotlitId] = useState<string | null>(null);
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [isBookmarked, setIsBookmarked] = useState(false);
-
-  const replyRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const spotlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Responsive contract (see file header).
-  const isRailStacked = useMediaQuery('(max-width: 960px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
-
-  // ----- derived state -------------------------------------------------------
-
-  const childrenMap = buildChildrenMap(replies);
-  const acceptedReply = replies.find(reply => reply.isAccepted === true);
-
-  const liveScore = (reply: ForumReply): number =>
-    reply.score + (myVotes[reply.id] ?? 0);
-
-  const sortSiblings = (siblings: ForumReply[]): ForumReply[] => {
-    const sorted = [...siblings];
-    if (sortMode === 'top') {
-      // Accepted answer pins first among top-level answers; the rest
-      // rank by live score, ties broken oldest-first.
-      sorted.sort((a, b) => {
-        if (a.isAccepted === true && b.isAccepted !== true) return -1;
-        if (b.isAccepted === true && a.isAccepted !== true) return 1;
-        const delta = liveScore(b) - liveScore(a);
-        return delta !== 0 ? delta : a.postedAt.localeCompare(b.postedAt);
-      });
-    } else if (sortMode === 'newest') {
-      sorted.sort((a, b) => b.postedAt.localeCompare(a.postedAt));
-    } else {
-      sorted.sort((a, b) => a.postedAt.localeCompare(b.postedAt));
-    }
-    return sorted;
-  };
-
-  const participantIds = new Set<string>(['lena']);
-  for (const reply of replies) {
-    participantIds.add(reply.author);
-  }
-
-  // Post counts per author (topic post counts for the OP) — the rail's
-  // top-participants list re-derives whenever a reply is posted.
-  const postCounts = new Map<string, number>([['lena', 1]]);
-  for (const reply of replies) {
-    postCounts.set(reply.author, (postCounts.get(reply.author) ?? 0) + 1);
-  }
-  const topParticipants = [...postCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 4);
-
-  const followerCount = BASE_FOLLOWERS + (isFollowing ? 1 : 0);
-
-  // ----- interactions --------------------------------------------------------
-
-  const spotlight = (id: string) => {
-    if (spotlightTimer.current !== null) {
-      clearTimeout(spotlightTimer.current);
-    }
-    setSpotlitId(id);
-    spotlightTimer.current = setTimeout(() => setSpotlitId(null), 1800);
-  };
-
-  /** Vote toggles: tap again to remove; switching sides swaps the vote. */
-  const castVote = (id: string, direction: 1 | -1) => {
-    setMyVotes(prev => {
-      const next = {...prev};
-      if (next[id] === direction) {
-        delete next[id];
-      } else {
-        next[id] = direction;
-      }
-      return next;
-    });
-  };
-
-  const toggleCollapsed = (id: string) => {
-    setCollapsedIds(prev => toggled(prev, id));
-  };
-
-  const openComposer = (target: string) => {
-    setComposerFor(prev => (prev === target ? null : target));
-    setDraft('');
-  };
-
-  const closeComposer = () => {
-    setComposerFor(null);
-    setDraft('');
-  };
-
-  /** Insert the draft into the correct branch, flash it, scroll to it. */
-  const postReply = () => {
-    const body = draft.trim();
-    if (composerFor === null || body.length === 0) {
-      return;
-    }
-    const parentId = composerFor === 'root' ? null : composerFor;
-    const newId = `posted-${replies.length + 1}`;
-    setReplies(prev => [
-      ...prev,
+    kids: [
       {
-        id: newId,
-        parentId,
-        author: CURRENT_USER_ID,
-        postedAt: NOW_TIMESTAMP,
-        score: 0,
-        body: [body],
+        id: 'r2',
+        who: 'wren',
+        age: 220,
+        votes: 96,
+        body: ['It worked. Eleven hours in the fridge, straight into the oven, and it went UP. I may have shouted. Marking this as the answer.'],
+        kids: [
+          {id: 'r3', who: 'june', age: 190, votes: 41, body: ['Picture or it did not happen'], kids: [{id: 'r4', who: 'wren', age: 176, votes: 58, body: ['We ate it.'], kids: []}]},
+          {id: 'r5', who: 'halima', age: 160, votes: 34, body: ['Good. Now change one thing at a time and write it down.'], kids: []},
+        ],
       },
-    ]);
-    // A collapsed parent would hide the fresh reply — expand it.
-    if (parentId !== null) {
-      setCollapsedIds(prev => {
-        const next = new Set(prev);
-        next.delete(parentId);
-        return next;
-      });
-    }
-    closeComposer();
-    spotlight(newId);
-    // Defer so the new node has mounted before scrolling.
-    requestAnimationFrame(() => {
-      replyRefs.current[newId]?.scrollIntoView({
-        block: 'center',
-        behavior: 'smooth',
-      });
-    });
+      {
+        id: 'r6',
+        who: 'bram',
+        age: 1490,
+        votes: 27,
+        body: ['Does the fridge trick work with rye in it? Mine turns to soup.'],
+        kids: [
+          {id: 'r7', who: 'otto', age: 1450, votes: 39, body: ['Up to about 20% rye, yes. Past that it ferments faster than the fridge can slow it down. Cut the time in half and use a tin.'], kids: []},
+        ],
+      },
+    ],
+  },
+  {
+    id: 'r8',
+    who: 'otto',
+    age: 1555,
+    votes: 72,
+    body: ['75% water is a lot when you are still learning to shape. Drop to 340g until you get a loaf that stands up, then add it back 10g at a time.'],
+    kids: [
+      {
+        id: 'r9',
+        who: 'sana',
+        age: 1530,
+        votes: 18,
+        body: ['Less water, sure, but the same flour goes further in the UK than in the US. Strong white here is around 12% protein. Check the bag before you change the recipe.'],
+        kids: [{id: 'r10', who: 'otto', age: 1512, votes: 23, body: ['Fair. I always forget not everyone buys flour by the sack.'], kids: []}],
+      },
+      {id: 'r11', who: 'wren', age: 1400, votes: 9, body: ['The bag says 11.8%. Trying 350g next weekend either way.'], kids: []},
+    ],
+  },
+  {
+    id: 'r12',
+    who: 'june',
+    age: 1320,
+    votes: 44,
+    body: ['Nobody has said shaping yet. If the skin is not tight it will spread even when the timing is perfect. Drag it toward you on a bare counter, no flour, until it squeaks.'],
+    kids: [{id: 'r13', who: 'dev', age: 1290, votes: 16, body: ['The squeak is real. I pinned a short clip of it in the shaping thread.'], kids: []}],
+  },
+  {id: 'r14', who: 'bram', age: 410, votes: -6, body: ['Just use yeast.'], kids: [{id: 'r15', who: 'sana', age: 395, votes: 62, body: ['Bram, we have talked about this.'], kids: []}]},
+];
+
+// ============= TREE =============
+
+function sizeOf(reply: Reply): number {
+  return reply.kids.reduce((sum, kid) => sum + 1 + sizeOf(kid), 0);
+}
+
+function flatten(list: Reply[], depth = 0): {reply: Reply; depth: number}[] {
+  return list.flatMap(reply => [{reply, depth}, ...flatten(reply.kids, depth + 1)]);
+}
+
+function sorted(list: Reply[], sort: Sort): Reply[] {
+  const byRank = (a: Reply, b: Reply) => {
+    if (sort === 'new') return a.age - b.age;
+    if (sort === 'old') return b.age - a.age;
+    return b.votes - a.votes;
   };
+  return [...list].sort(byRank).map(reply => ({...reply, kids: sorted(reply.kids, sort)}));
+}
 
-  /** Scroll to the accepted answer and pulse it. */
-  const jumpToBestAnswer = () => {
-    if (acceptedReply === undefined) {
-      return;
-    }
-    spotlight(acceptedReply.id);
-    requestAnimationFrame(() => {
-      replyRefs.current[acceptedReply.id]?.scrollIntoView({
-        block: 'center',
-        behavior: 'smooth',
-      });
-    });
-  };
+function insert(list: Reply[], parent: string | null, reply: Reply): Reply[] {
+  if (parent === null) return [reply, ...list];
+  return list.map(item => (item.id === parent ? {...item, kids: [reply, ...item.kids]} : {...item, kids: insert(item.kids, parent, reply)}));
+}
 
-  // ----- composer ------------------------------------------------------------
+/** The replies on the way down to this one. */
+function parentsOf(list: Reply[], id: string): string[] | null {
+  for (const reply of list) {
+    if (reply.id === id) return [];
+    const below = parentsOf(reply.kids, id);
+    if (below) return [reply.id, ...below];
+  }
+  return null;
+}
 
-  const composerCard = (target: string) => {
-    const replyingTo =
-      target === 'root'
-        ? 'the topic'
-        : USERS[replies.find(reply => reply.id === target)?.author ?? 'lena']
-            .name;
-    return (
-      <Card padding={3} style={styles.composerCard}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Avatar name={USERS[CURRENT_USER_ID].name} size="sm" />
-            <StackItem size="fill">
-              <Text type="label">Replying to {replyingTo}</Text>
-            </StackItem>
-            <Tooltip content="Close composer">
-              <IconButton
-                label="Close composer"
-                size="sm"
-                variant="ghost"
-                style={isCompact ? styles.iconTapTarget : undefined}
-                icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                onClick={closeComposer}
-              />
-            </Tooltip>
-          </HStack>
-          <TextArea
-            label={`Reply to ${replyingTo}`}
-            isLabelHidden
-            rows={3}
-            placeholder="Write your reply — be kind, cite benchmarks…"
-            value={draft}
-            onChange={setDraft}
-          />
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Posting as {USERS[CURRENT_USER_ID].name}
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {draft.length} characters
-            </Text>
-            <Button
-              label="Post reply"
-              variant="primary"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              isDisabled={draft.trim().length === 0}
-              onClick={postReply}
-            />
-          </HStack>
-        </VStack>
-      </Card>
-    );
-  };
+function ageWords(age: number): string {
+  if (age === 0) return 'just now';
+  if (age < 60) return `${age} min ago`;
+  if (age < 1440) return `${Math.floor(age / 60)}h ago`;
+  return 'yesterday';
+}
 
-  // ----- reply tree ----------------------------------------------------------
+// ============= STYLES =============
 
-  const voteCluster = (reply: ForumReply) => {
-    const vote = myVotes[reply.id];
-    const score = liveScore(reply);
-    return (
-      <HStack gap={1} vAlign="center">
-        <Tooltip content={vote === 1 ? 'Remove upvote' : 'Upvote'}>
-          <IconButton
-            label={vote === 1 ? 'Remove upvote' : 'Upvote'}
-            size="sm"
-            variant={vote === 1 ? 'secondary' : 'ghost'}
-            style={isCompact ? styles.iconTapTarget : undefined}
-            icon={
-              <Icon
-                icon={ArrowBigUpIcon}
-                size="sm"
-                color={vote === 1 ? 'accent' : 'secondary'}
-              />
-            }
-            onClick={() => castVote(reply.id, 1)}
-          />
-        </Tooltip>
-        <div style={styles.scoreCell}>
-          <Text
-            type="supporting"
-            weight="semibold"
-            hasTabularNumbers
-            color={score < 0 ? 'secondary' : undefined}>
-            {score}
-          </Text>
-        </div>
-        <Tooltip content={vote === -1 ? 'Remove downvote' : 'Downvote'}>
-          <IconButton
-            label={vote === -1 ? 'Remove downvote' : 'Downvote'}
-            size="sm"
-            variant={vote === -1 ? 'secondary' : 'ghost'}
-            style={isCompact ? styles.iconTapTarget : undefined}
-            icon={
-              <Icon
-                icon={ArrowBigDownIcon}
-                size="sm"
-                color={vote === -1 ? 'accent' : 'secondary'}
-              />
-            }
-            onClick={() => castVote(reply.id, -1)}
-          />
-        </Tooltip>
-      </HStack>
-    );
-  };
+const PALETTE = {
+  '--color-accent': 'light-dark(#3D4BB3, #A5B0FF)',
+  '--color-text-accent': 'light-dark(#3D4BB3, #A5B0FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #141A4A)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131417)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131417)',
+  '--color-background-card': 'light-dark(#F5F5F7, #1E2024)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #24262B)',
+  '--color-text-secondary': 'light-dark(#61646E, #A2A6B1)',
+  '--color-border': 'light-dark(#E3E4E9, #30333A)',
+  '--tf-rail': 'light-dark(#D9DBE2, #393D46)',
+  '--tf-soft': 'light-dark(#E8EAFB, #262B52)',
+  '--tf-best': 'light-dark(#1E7347, #74D6A0)',
+  '--tf-best-soft': 'light-dark(#EAF5EE, #16291F)',
+  '--tf-down': 'light-dark(#B04A1C, #FFA37A)',
+} as CSSProperties;
 
-  const replyHeader = (reply: ForumReply, isCollapsed: boolean) => {
-    const author = USERS[reply.author];
-    const roleBadge = ROLE_BADGE[author.role];
-    const descendants = countDescendants(reply.id, childrenMap);
-    return (
-      <HStack gap={2} vAlign="center" style={styles.metaWrap}>
-        <Avatar name={author.name} size="sm" />
-        <Text type="body" weight="semibold">
-          {author.name}
-        </Text>
-        {roleBadge !== null && (
-          <Badge
-            label={roleBadge.label}
-            variant={roleBadge.variant}
-            icon={
-              author.role === 'mod' ? (
-                <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-              ) : undefined
-            }
-          />
-        )}
-        {reply.author === CURRENT_USER_ID && (
-          <Badge label="You" variant="neutral" />
-        )}
-        {reply.isAccepted === true && (
-          <Badge
-            label="Accepted answer"
-            variant="green"
-            icon={<Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />}
-          />
-        )}
-        {!isCompact && (
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {author.title}
-          </Text>
-        )}
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <div style={styles.noWrapCell}>
-          <Timestamp
-            value={reply.postedAt}
-            format="date_time"
-            hasTooltip={false}
-            color="secondary"
-            type="supporting"
-          />
-        </div>
-        {/* Collapse control: fold the reply + subtree into a count pill. */}
-        <Tooltip
-          content={
-            isCollapsed
-              ? `Expand${descendants > 0 ? ` ${descendants} hidden` : ''}`
-              : 'Collapse this subtree'
-          }>
-          <IconButton
-            label={
-              isCollapsed
-                ? `Expand reply by ${author.name}`
-                : `Collapse reply by ${author.name}`
-            }
-            size="sm"
-            variant="ghost"
-            style={isCompact ? styles.iconTapTarget : undefined}
-            icon={
-              <Icon
-                icon={isCollapsed ? PlusIcon : MinusIcon}
-                size="sm"
-                color="secondary"
-              />
-            }
-            onClick={() => toggleCollapsed(reply.id)}
-          />
-        </Tooltip>
-      </HStack>
-    );
-  };
+const NARROW = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const flash = stylex.keyframes({'0%': {backgroundColor: 'var(--tf-soft)'}, '60%': {backgroundColor: 'var(--tf-soft)'}, '100%': {backgroundColor: 'transparent'}});
 
-  const replyFooter = (reply: ForumReply) => (
-    <HStack gap={2} vAlign="center" style={styles.metaWrap}>
-      {voteCluster(reply)}
-      <Button
-        label={composerFor === reply.id ? 'Cancel reply' : 'Reply'}
-        size="sm"
-        variant="ghost"
-        style={isCompact ? styles.buttonTapTarget : undefined}
-        icon={<Icon icon={ReplyIcon} size="sm" color="inherit" />}
-        onClick={() => openComposer(reply.id)}
-      />
-    </HStack>
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 6, minHeight: 34},
+  brand: {display: 'flex', alignItems: 'center', gap: 11, marginInlineEnd: 'auto', minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '21px', fontWeight: 650},
+  board: {fontSize: 15, lineHeight: '21px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+
+  scroller: {height: '100%', overflowY: 'auto', overflowX: 'hidden'},
+  desk: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 740px) 264px', [NARROW]: 'minmax(0, 740px)'},
+    columnGap: 72,
+    justifyContent: 'center',
+    alignItems: 'start',
+    paddingBlockStart: {default: 32, [PHONE]: 18},
+    paddingBlockEnd: 120,
+    paddingInline: {default: 28, [PHONE]: 16},
+  },
+
+  // ---- topic ----
+  title: {margin: 0, fontSize: {default: 32, [PHONE]: 25}, lineHeight: {default: '40px', [PHONE]: '32px'}, fontWeight: 650, letterSpacing: '-0.025em', textWrap: 'balance'},
+  by: {display: 'flex', alignItems: 'center', gap: 9, marginBlockStart: 14, marginBlockEnd: 14, fontSize: 15, lineHeight: '21px'},
+  byName: {fontWeight: 600},
+  soft: {color: 'var(--color-text-secondary)'},
+  para: {margin: 0, marginBlockEnd: 12, fontSize: 17, lineHeight: '27px', textWrap: 'pretty'},
+  figure: {display: 'block', width: '100%', marginBlockStart: 18, marginBlockEnd: 6, borderRadius: 16, overflow: 'hidden', colorScheme: 'light'},
+  topicActs: {display: 'flex', alignItems: 'center', gap: 6, marginBlockStart: 14},
+
+  // ---- best answer ----
+  best: {marginBlockStart: 26, paddingBlock: 18, paddingInline: {default: 20, [PHONE]: 16}, borderRadius: 16, backgroundColor: 'var(--tf-best-soft)'},
+  bestTop: {display: 'flex', alignItems: 'center', gap: 8, marginBlockEnd: 8, fontSize: 15, lineHeight: '21px'},
+  bestTick: {display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, flexShrink: 0, borderRadius: 11, backgroundColor: 'var(--tf-best)', color: 'var(--color-background-body)'},
+  bestText: {margin: 0, fontSize: 17, lineHeight: '27px', textWrap: 'pretty'},
+  bestGo: {
+    marginBlockStart: 10,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--tf-best)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '21px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    textUnderlineOffset: '3px',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--tf-best)'},
+    outlineOffset: 3,
+  },
+
+  // ---- replies ----
+  bar: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBlockStart: 36, marginBlockEnd: 18},
+  barTitle: {margin: 0, marginInlineEnd: 'auto', fontSize: 19, lineHeight: '26px', fontWeight: 650, letterSpacing: '-0.01em'},
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  item: {position: 'relative'},
+  itemRoot: {marginBlockEnd: 14},
+  itemKid: {paddingInlineStart: {default: 36, [PHONE]: 20}},
+  elbow: {
+    position: 'absolute',
+    top: -4,
+    insetInlineStart: {default: 13, [PHONE]: 11},
+    width: {default: 20, [PHONE]: 8},
+    height: {default: 19, [PHONE]: 17},
+    boxSizing: 'border-box',
+    borderWidth: 0,
+    borderInlineStartWidth: 2,
+    borderBottomWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--rail)',
+    borderEndStartRadius: 10,
+    pointerEvents: 'none',
+  },
+  through: {position: 'absolute', top: -4, bottom: 0, insetInlineStart: {default: 13, [PHONE]: 11}, width: 2, backgroundColor: 'var(--rail)', pointerEvents: 'none'},
+  own: {position: 'relative', borderRadius: 10},
+  ownFlash: {animationName: {default: flash, [REDUCED]: 'none'}, animationDuration: '1.8s'},
+  ownDim: {opacity: 0.32},
+  ownRail: {position: 'absolute', top: {default: 32, [PHONE]: 28}, bottom: 0, insetInlineStart: {default: 13, [PHONE]: 11}, width: 2, backgroundColor: 'var(--rail)', pointerEvents: 'none'},
+  hit: {
+    position: 'absolute',
+    top: {default: 30, [PHONE]: 26},
+    bottom: 0,
+    insetInlineStart: 0,
+    zIndex: 1,
+    width: {default: 28, [PHONE]: 24},
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  top: {display: 'flex', alignItems: 'center', gap: 9, minHeight: 28, fontSize: 15, lineHeight: '21px', whiteSpace: 'nowrap', minWidth: 0},
+  name: {fontWeight: 600},
+  nameMine: {color: 'var(--color-accent)'},
+  tag: {color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis'},
+  tagBest: {display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--tf-best)', fontWeight: 600},
+  main: {paddingInlineStart: {default: 37, [PHONE]: 33}, paddingBlockEnd: 8},
+  text: {margin: 0, marginBlockStart: 2, marginBlockEnd: 8, fontSize: 16, lineHeight: '25px', textWrap: 'pretty', overflowWrap: 'anywhere'},
+  acts: {display: 'flex', alignItems: 'center', gap: 4, marginInlineStart: -9},
+  unfold: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 26,
+    paddingInlineStart: 6,
+    paddingInlineEnd: 10,
+    borderWidth: 0,
+    borderRadius: 13,
+    backgroundColor: 'var(--tf-soft)',
+    color: 'var(--color-accent)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+
+  vote: {display: 'inline-flex', alignItems: 'center', height: 32, fontSize: 14, fontWeight: 600},
+  voteBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 32,
+    height: 32,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  up: {color: 'var(--color-accent)'},
+  down: {color: 'var(--tf-down)'},
+  voteNum: {minWidth: 26, textAlign: 'center'},
+
+  compose: {paddingBlockStart: 4, paddingBlockEnd: 14},
+  composeActs: {display: 'flex', gap: 6, marginBlockStart: 8},
+
+  // ---- beside ----
+  side: {display: {default: 'block', [NARROW]: 'none'}, position: 'sticky', top: 32},
+  sideHead: {margin: 0, marginBlockEnd: 12, fontSize: 15, lineHeight: '21px', fontWeight: 600},
+  map: {display: 'block', marginBlockEnd: 34, overflow: 'visible'},
+  mapBar: {cursor: 'pointer', transitionProperty: 'fill, opacity', transitionDuration: '0.15s'},
+  mapFrame: {transitionProperty: {default: 'y, height', [REDUCED]: 'none'}, transitionDuration: '0.12s'},
+  people: {display: 'flex', flexDirection: {default: 'column', [NARROW]: 'row'}, flexWrap: {default: 'nowrap', [NARROW]: 'wrap'}, gap: {default: 1, [NARROW]: 6}},
+  person: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: {default: 'calc(100% + 20px)', [NARROW]: 'auto'},
+    marginInline: {default: -10, [NARROW]: 0},
+    paddingBlock: {default: 6, [NARROW]: 5},
+    paddingInlineStart: {default: 10, [NARROW]: 6},
+    paddingInlineEnd: {default: 10, [NARROW]: 12},
+    borderWidth: 0,
+    borderRadius: {default: 10, [NARROW]: 20},
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)', [NARROW]: 'var(--color-background-card)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '19px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  personOn: {backgroundColor: {default: 'var(--tf-soft)', ':hover': 'var(--tf-soft)', [NARROW]: 'var(--tf-soft)'}},
+  personNote: {display: {default: 'block', [NARROW]: 'none'}, fontSize: 13, lineHeight: '17px', color: 'var(--color-text-secondary)'},
+  personCount: {marginInlineStart: 'auto', color: 'var(--color-text-secondary)'},
+  peopleRow: {display: {default: 'none', [NARROW]: 'block'}, marginBlockEnd: 22},
+  face: {display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: {default: 28, [PHONE]: 24}, height: {default: 28, [PHONE]: 24}, flexShrink: 0, borderRadius: 14, color: '#FFFFFF', fontSize: 13, fontWeight: 650},
+});
+
+// ============= GLYPHS AND ART =============
+
+function Mark() {
+  return (
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="30" height="30" rx="8" fill="#3D4BB3" />
+      <path d="M6 20.5c0-7 3.5-11.5 9-11.5s9 4.5 9 11.5c0 1-.7 1.5-1.5 1.5h-15C6.7 22 6 21.5 6 20.5Z" fill="#FFDCA0" />
+      <path d="M11 13.2l2 3.3M15.2 12.3l2 3.3M19.3 13.6l1.7 3" stroke="#B26A1E" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Face({who}: {who: string}) {
+  const person = PEOPLE[who];
+  return (
+    <span {...stylex.props(s.face)} style={{backgroundColor: person.tint}} aria-hidden="true">
+      {person.name[0].toUpperCase()}
+    </span>
+  );
+}
+
+function Arrow({isDown = false, isOn}: {isDown?: boolean; isOn: boolean}) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style={{transform: isDown ? 'rotate(180deg)' : undefined}}>
+      <path d="M9 2.5 15.2 9H11.5v5.5a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V9H2.8Z" fill={isOn ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** What Wren gets, next to what Wren wants. */
+function LoafFigure() {
+  return (
+    <svg viewBox="0 0 740 268" role="img" aria-label="Two loaves cut in half. The first is wide and flat, the second is tall and round." {...stylex.props(s.figure)}>
+      <rect width="740" height="268" fill="#F3E7D6" />
+      <rect y="202" width="740" height="66" fill="#C89B6B" />
+      <path d="M0 224h740M0 248h740" stroke="#B88857" strokeWidth="2" />
+      <g>
+        <ellipse cx="196" cy="206" rx="150" ry="9" fill="#9A6D40" opacity="0.45" />
+        <path d="M46 194c0-26 58-42 150-42s150 16 150 42c0 8-8 12-20 12H66c-12 0-20-4-20-12Z" fill="#A65F28" />
+        <path d="M58 193c0-20 52-33 138-33s138 13 138 33c0 5-5 7-14 7H72c-9 0-14-2-14-7Z" fill="#FBEBD0" />
+        <g fill="#E3C797">
+          <ellipse cx="104" cy="188" rx="13" ry="4" />
+          <ellipse cx="150" cy="178" rx="17" ry="5" />
+          <ellipse cx="198" cy="190" rx="20" ry="4" />
+          <ellipse cx="236" cy="175" rx="14" ry="4" />
+          <ellipse cx="282" cy="186" rx="16" ry="5" />
+          <ellipse cx="192" cy="172" rx="8" ry="3" />
+        </g>
+      </g>
+      <g>
+        <ellipse cx="548" cy="206" rx="118" ry="9" fill="#9A6D40" opacity="0.45" />
+        <path d="M432 178c-2-70 44-122 108-126 10-8 26-8 34 2 56 10 92 60 90 124-1 18-10 28-28 28H458c-17 0-26-10-26-28Z" fill="#A65F28" />
+        <path d="M540 52c-20 10-34 24-42 42 18-16 40-26 70-28 6-8 6-12 6-12-8-10-24-10-34-2Z" fill="#D9954B" />
+        <path d="M444 178c-2-60 40-106 104-106s106 44 104 106c0 14-7 21-20 21H464c-13 0-20-7-20-21Z" fill="#FBEBD0" />
+        <g fill="#E3C797">
+          <ellipse cx="500" cy="128" rx="13" ry="10" />
+          <ellipse cx="552" cy="106" rx="16" ry="12" />
+          <ellipse cx="604" cy="134" rx="12" ry="9" />
+          <ellipse cx="478" cy="168" rx="11" ry="8" />
+          <ellipse cx="534" cy="156" rx="18" ry="11" />
+          <ellipse cx="588" cy="174" rx="14" ry="9" />
+          <ellipse cx="626" cy="168" rx="8" ry="6" />
+          <ellipse cx="574" cy="138" rx="7" ry="6" />
+          <ellipse cx="514" cy="184" rx="8" ry="5" />
+          <ellipse cx="524" cy="96" rx="7" ry="5" />
+        </g>
+      </g>
+      <g fill="#6B4524" fontFamily="var(--font-family-body)" fontSize="17" fontWeight="600" textAnchor="middle">
+        <text x="196" y="128">Mine</text>
+        <text x="548" y="36">Everyone else’s</text>
+      </g>
+    </svg>
+  );
+}
+
+// ============= VOTES =============
+
+interface VoteProps {
+  id: string;
+  base: number;
+  mine: number;
+  onVote: (id: string, way: number) => void;
+}
+
+function Vote({id, base, mine, onVote}: VoteProps) {
+  return (
+    <span {...stylex.props(s.vote)}>
+      <button type="button" aria-label="Upvote" aria-pressed={mine === 1} onClick={() => onVote(id, mine === 1 ? 0 : 1)} {...stylex.props(s.voteBtn, mine === 1 && s.up)}>
+        <Arrow isOn={mine === 1} />
+      </button>
+      <span {...stylex.props(s.voteNum, mine === 1 && s.up, mine === -1 && s.down)}>{base + mine}</span>
+      <button type="button" aria-label="Downvote" aria-pressed={mine === -1} onClick={() => onVote(id, mine === -1 ? 0 : -1)} {...stylex.props(s.voteBtn, mine === -1 && s.down)}>
+        <Arrow isDown isOn={mine === -1} />
+      </button>
+    </span>
+  );
+}
+
+function Compose({label, onSend, onCancel}: {label: string; onSend: (text: string) => void; onCancel: () => void}) {
+  const [text, setText] = useState('');
+  return (
+    <div {...stylex.props(s.compose)}>
+      <TextArea label={label} isLabelHidden placeholder={label} rows={3} width="100%" value={text} onChange={setText} hasAutoFocus />
+      <div {...stylex.props(s.composeActs)}>
+        <Button label="Reply" variant="primary" isDisabled={!text.trim()} onClick={() => onSend(text.trim())} />
+        <Button label="Cancel" variant="ghost" onClick={onCancel} />
+      </div>
+    </div>
+  );
+}
+
+// ============= MAP =============
+
+const MAP_ROW = 13;
+
+interface MapProps {
+  rows: {reply: Reply; depth: number}[];
+  seen: [number, number];
+  only: string | null;
+  onGo: (id: string) => void;
+}
+
+function ThreadMap({rows, seen, only, onGo}: MapProps) {
+  const height = rows.length * MAP_ROW;
+  return (
+    <svg width="264" height={height} viewBox={`0 0 264 ${height}`} aria-hidden="true" {...stylex.props(s.map)}>
+      {seen[1] >= seen[0] && <rect x="-10" y={seen[0] * MAP_ROW - 3} width="284" height={(seen[1] - seen[0] + 1) * MAP_ROW + 4} rx="8" fill="var(--color-background-card)" {...stylex.props(s.mapFrame)} />}
+      {rows.map(({reply, depth}, index) => {
+        const letters = reply.body.join(' ').length;
+        const width = Math.min(252 - depth * 20, 26 + letters * 0.5);
+        const isBest = reply.id === BEST;
+        const isMine = reply.who === 'you';
+        const isDim = only !== null && reply.who !== only;
+        const fill = isBest ? 'var(--tf-best)' : isMine || reply.who === only ? 'var(--color-accent)' : 'var(--color-text-secondary)';
+        return (
+          <g key={reply.id} onClick={() => onGo(reply.id)} {...stylex.props(s.mapBar)}>
+            <rect x="0" y={index * MAP_ROW} width="264" height={MAP_ROW} fill="transparent" />
+            <rect x={depth * 20} y={index * MAP_ROW + 2} width={width} height="7" rx="3.5" fill={fill} opacity={isDim ? 0.16 : isBest || isMine || reply.who === only ? 1 : 0.42} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ============= PAGE =============
+
+export default function ThreadedForumTopic() {
+  const isNarrow = useMediaQuery('(max-width: 1099px)');
+  const [replies, setReplies] = useState(REPLIES);
+  const [sort, setSort] = useState<Sort>('best');
+  const [votes, setVotes] = useState<Record<string, number>>({r1: 1});
+  const [folded, setFolded] = useState<string[]>([]);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
+  const [only, setOnly] = useState<string | null>(null);
+  const [lit, setLit] = useState<{id: string; key: number} | null>(null);
+  const [isFollowing, setIsFollowing] = useState(true);
+  const [isSaved, setIsSaved] = useState(false);
+  const [seen, setSeen] = useState<[number, number]>([0, -1]);
+
+  const serial = useRef(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const nodes = useRef(new Map<string, HTMLElement>());
+  const goal = useRef<string | null>(null);
+
+  const tree = useMemo(() => sorted(replies, sort), [replies, sort]);
+  const rows = useMemo(() => flatten(tree), [tree]);
+  const count = rows.length;
+  const best = rows.find(row => row.reply.id === BEST)?.reply;
+
+  const people = useMemo(() => {
+    const tally = new Map<string, number>([['wren', 0]]);
+    for (const row of flatten(replies)) tally.set(row.reply.who, (tally.get(row.reply.who) ?? 0) + 1);
+    return [...tally].sort((a, b) => b[1] - a[1]);
+  }, [replies]);
+
+  const vote = (id: string, way: number) => setVotes(map => ({...map, [id]: way}));
+  const fold = (id: string) => setFolded(list => (list.includes(id) ? list.filter(other => other !== id) : [...list, id]));
+
+  const go = useCallback(
+    (id: string) => {
+      const above = parentsOf(replies, id) ?? [];
+      setFolded(list => list.filter(other => !above.includes(other) && other !== id));
+      serial.current += 1;
+      setLit({id, key: serial.current});
+      goal.current = id;
+    },
+    [replies],
   );
 
-  const renderReply = (reply: ForumReply, depth: number): ReactNode => {
-    const isCollapsed = collapsedIds.has(reply.id);
-    const children = sortSiblings(childrenMap.get(reply.id) ?? []);
-    const descendants = countDescendants(reply.id, childrenMap);
-    const isSpotlit = spotlitId === reply.id;
-    const blockStyle =
-      reply.isAccepted === true
-        ? isSpotlit
-          ? styles.acceptedWellSpotlit
-          : styles.acceptedWell
-        : isSpotlit
-          ? styles.replyBlockSpotlit
-          : styles.replyBlock;
+  // Scroll after branches have unfolded, so the target exists.
+  useLayoutEffect(() => {
+    if (!goal.current) return;
+    nodes.current.get(goal.current)?.scrollIntoView({block: 'center', behavior: 'smooth'});
+    goal.current = null;
+  }, [lit]);
 
+  const look = useCallback(() => {
+    const box = scroller.current?.getBoundingClientRect();
+    if (!box) return;
+    let first = -1;
+    let last = -1;
+    rows.forEach(({reply}, index) => {
+      const rect = nodes.current.get(reply.id)?.getBoundingClientRect();
+      if (!rect || rect.bottom < box.top + 20 || rect.top > box.bottom - 20) return;
+      if (first < 0) first = index;
+      last = index;
+    });
+    setSeen(prev => {
+      const next: [number, number] = first < 0 ? [0, -1] : [first, last];
+      return prev[0] === next[0] && prev[1] === next[1] ? prev : next;
+    });
+  }, [rows]);
+
+  useEffect(() => {
+    look();
+    window.addEventListener('resize', look);
+    return () => window.removeEventListener('resize', look);
+  }, [look, folded, replyTo]);
+
+  const send = (parent: string | null, text: string) => {
+    serial.current += 1;
+    const id = `mine-${serial.current}`;
+    setReplies(list => insert(list, parent, {id, who: 'you', age: 0, votes: 1, body: [text], kids: []}));
+    setReplyTo(null);
+    setLit({id, key: serial.current});
+    goal.current = id;
+  };
+
+  const renderReply = (reply: Reply, depth: number, isLast: boolean): ReactNode => {
+    const person = PEOPLE[reply.who];
+    const isFolded = folded.includes(reply.id);
+    const hasKids = reply.kids.length > 0 && !isFolded;
+    const isDim = only !== null && reply.who !== only;
+    const isLit = lit?.id === reply.id;
+    const isPointed = pointed === reply.id;
+    const inside = sizeOf(reply);
     return (
-      <VStack key={reply.id} gap={1}>
-        <div
-          ref={node => {
-            replyRefs.current[reply.id] = node;
-          }}
-          style={blockStyle}>
-          <VStack gap={2}>
-            {replyHeader(reply, isCollapsed)}
-            {isCollapsed ? (
-              // Descendant-count pill — expands the subtree back in place.
-              <Button
-                label={
-                  descendants === 0
-                    ? 'Show reply'
-                    : `Show reply · ${descendants} ${
-                        descendants === 1 ? 'reply' : 'replies'
-                      } hidden`
-                }
-                size="sm"
-                variant="secondary"
-                style={isCompact ? styles.buttonTapTarget : undefined}
-                icon={
-                  <Icon icon={MessageSquareIcon} size="sm" color="inherit" />
-                }
-                onClick={() => toggleCollapsed(reply.id)}
-              />
-            ) : (
-              <>
-                <VStack gap={2} style={styles.replyBody}>
-                  {reply.body.map((paragraph, index) => (
-                    <Text key={index} type="body">
-                      {paragraph}
-                    </Text>
-                  ))}
-                </VStack>
-                {replyFooter(reply)}
-              </>
-            )}
-          </VStack>
-        </div>
-        {!isCollapsed && composerFor === reply.id && composerCard(reply.id)}
-        {!isCollapsed && children.length > 0 && (
+      <li key={reply.id} {...stylex.props(s.item, depth === 0 ? s.itemRoot : s.itemKid)}>
+        {depth > 0 && <span {...stylex.props(s.elbow)} />}
+        {depth > 0 && !isLast && <span {...stylex.props(s.through)} />}
+        <div style={{'--rail': isPointed ? 'var(--color-accent)' : 'var(--tf-rail)', position: 'relative'} as CSSProperties}>
           <div
-            style={
-              isCompact ? styles.childrenWrapCompact : styles.childrenWrap
-            }>
-            <VStack gap={2}>
-              {children.map(child => renderReply(child, depth + 1))}
-            </VStack>
+            key={isLit ? lit.key : 'still'}
+            ref={el => {
+              if (el) nodes.current.set(reply.id, el);
+              else nodes.current.delete(reply.id);
+            }}
+            {...stylex.props(s.own, isLit && s.ownFlash, isDim && s.ownDim)}>
+            {hasKids && <span {...stylex.props(s.ownRail)} />}
+            <div {...stylex.props(s.top)}>
+              <Face who={reply.who} />
+              <span {...stylex.props(s.name, reply.who === 'you' && s.nameMine)}>{person.name}</span>
+              {reply.id === BEST ? (
+                <span {...stylex.props(s.tagBest)}>
+                  <Icon icon={CheckIcon} size="sm" color="inherit" />
+                  Best answer
+                </span>
+              ) : reply.who === 'wren' ? (
+                <span {...stylex.props(s.tag)}>asked this</span>
+              ) : null}
+              <span {...stylex.props(s.tag)}>{ageWords(reply.age)}</span>
+              {isFolded && (
+                <button type="button" onClick={() => fold(reply.id)} {...stylex.props(s.unfold)}>
+                  <Icon icon={PlusIcon} size="xsm" color="inherit" />
+                  {inside > 0 ? `${inside + 1} replies` : 'Show'}
+                </button>
+              )}
+            </div>
+            {!isFolded && (
+              <div {...stylex.props(s.main)}>
+                {reply.body.map((words, index) => (
+                  <p key={index} {...stylex.props(s.text)}>
+                    {words}
+                  </p>
+                ))}
+                <div {...stylex.props(s.acts)}>
+                  <Vote id={reply.id} base={reply.votes} mine={votes[reply.id] ?? 0} onVote={vote} />
+                  <Button label="Reply" variant="ghost" size="sm" onClick={() => setReplyTo(replyTo === reply.id ? null : reply.id)} />
+                  <MoreMenu
+                    label={`More for ${person.name}`}
+                    size="sm"
+                    variant="ghost"
+                    items={[
+                      {label: 'Fold this branch', onClick: () => fold(reply.id)},
+                      {label: `Highlight ${person.name}`, onClick: () => setOnly(reply.who)},
+                    ]}
+                  />
+                </div>
+                {replyTo === reply.id && <Compose label={`Reply to ${person.name}`} onSend={text => send(reply.id, text)} onCancel={() => setReplyTo(null)} />}
+              </div>
+            )}
           </div>
-        )}
-      </VStack>
+          {!isFolded && (
+            <button type="button" aria-label={`Fold ${person.name} and ${inside} replies`} onClick={() => fold(reply.id)} onPointerEnter={() => setPointed(reply.id)} onPointerLeave={() => setPointed(null)} {...stylex.props(s.hit)} />
+          )}
+          {hasKids && <ul {...stylex.props(s.list)}>{reply.kids.map((kid, index) => renderReply(kid, depth + 1, index === reply.kids.length - 1))}</ul>}
+        </div>
+      </li>
     );
   };
 
-  const topLevelReplies = sortSiblings(childrenMap.get(null) ?? []);
-
-  // ----- header --------------------------------------------------------------
-
-  const counters = (
-    <HStack gap={3} vAlign="center" style={styles.metaWrap}>
-      <HStack gap={1} vAlign="center">
-        <Icon icon={EyeIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {TOPIC_VIEWS.toLocaleString('en-US')}
-          {isCompact ? '' : ' views'}
-        </Text>
-      </HStack>
-      <HStack gap={1} vAlign="center">
-        <Icon icon={MessageSquareIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {replies.length}
-          {isCompact ? '' : ' replies'}
-        </Text>
-      </HStack>
-      <HStack gap={1} vAlign="center">
-        <Icon icon={UsersIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {participantIds.size}
-          {isCompact ? '' : ' participants'}
-        </Text>
-      </HStack>
-    </HStack>
+  const peopleList = (
+    <div {...stylex.props(s.people)}>
+      {people.map(([who, made]) => (
+        <button key={who} type="button" aria-pressed={only === who} onClick={() => setOnly(only === who ? null : who)} {...stylex.props(s.person, only === who && s.personOn)}>
+          <Face who={who} />
+          <span>
+            {PEOPLE[who].name}
+            {PEOPLE[who].note && <span {...stylex.props(s.personNote)}>{PEOPLE[who].note}</span>}
+          </span>
+          <span {...stylex.props(s.personCount)}>{made}</span>
+        </button>
+      ))}
+    </div>
   );
-
-  const sortControl = (
-    <SegmentedControl
-      label="Sort replies"
-      size="sm"
-      value={sortMode}
-      onChange={value => setSortMode(value as SortMode)}>
-      <SegmentedControlItem value="top" label={SORT_LABELS.top} />
-      <SegmentedControlItem value="newest" label={SORT_LABELS.newest} />
-      <SegmentedControlItem
-        value="chronological"
-        label={SORT_LABELS.chronological}
-      />
-    </SegmentedControl>
-  );
-
-  const jumpButton = (
-    <Button
-      label="Jump to best answer"
-      size="sm"
-      variant="secondary"
-      style={isCompact ? styles.buttonTapTarget : undefined}
-      icon={<Icon icon={CheckCircle2Icon} size="sm" color="green" />}
-      onClick={jumpToBestAnswer}
-    />
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Link href="#forum" label="Back to forum">
-            <Icon icon={ArrowLeftIcon} size="sm" color="secondary" />
-          </Link>
-          <StackItem size="fill">
-            <Heading level={1} maxLines={isCompact ? 2 : 1}>
-              {TOPIC_TITLE}
-            </Heading>
-          </StackItem>
-          <Tooltip content={isFollowing ? 'Unfollow topic' : 'Follow topic'}>
-            <IconButton
-              label={isFollowing ? 'Unfollow topic' : 'Follow topic'}
-              size="sm"
-              variant={isFollowing ? 'secondary' : 'ghost'}
-              style={isCompact ? styles.iconTapTarget : undefined}
-              icon={
-                <Icon
-                  icon={isFollowing ? BellIcon : BellOffIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              }
-              onClick={() => setIsFollowing(prev => !prev)}
-            />
-          </Tooltip>
-          <Tooltip content={isBookmarked ? 'Remove bookmark' : 'Bookmark topic'}>
-            <IconButton
-              label={isBookmarked ? 'Remove bookmark' : 'Bookmark topic'}
-              size="sm"
-              variant={isBookmarked ? 'secondary' : 'ghost'}
-              style={isCompact ? styles.iconTapTarget : undefined}
-              icon={<Icon icon={BookmarkIcon} size="sm" color="inherit" />}
-              onClick={() => setIsBookmarked(prev => !prev)}
-            />
-          </Tooltip>
-        </HStack>
-        <HStack gap={2} vAlign="center" style={styles.headerWrap}>
-          <Badge
-            label="Solved"
-            variant="green"
-            icon={<Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />}
-          />
-          {!isCompact &&
-            TOPIC_TAGS.map(tag => (
-              <Token
-                key={tag.label}
-                label={tag.label}
-                size="sm"
-                color={tag.color}
-              />
-            ))}
-          <StackItem size="fill">
-            <span />
-          </StackItem>
-          {counters}
-        </HStack>
-        {/* <=640px: sort + jump wrap to their own full-width row. */}
-        {isCompact ? (
-          <HStack gap={2} vAlign="center" style={styles.controlsRow}>
-            <StackItem size="fill">{sortControl}</StackItem>
-            {jumpButton}
-          </HStack>
-        ) : (
-          <HStack gap={2} vAlign="center">
-            <Text type="supporting" color="secondary">
-              Sort replies
-            </Text>
-            {sortControl}
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            {jumpButton}
-          </HStack>
-        )}
-      </VStack>
-    </LayoutHeader>
-  );
-
-  // ----- topic post ----------------------------------------------------------
-
-  const topicPost = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center" style={styles.metaWrap}>
-        <Avatar name={USERS.lena.name} size="sm" />
-        <Text type="body" weight="semibold">
-          {USERS.lena.name}
-        </Text>
-        <Badge label="OP" variant="info" />
-        {!isCompact && (
-          <Text type="supporting" color="secondary">
-            {USERS.lena.title}
-          </Text>
-        )}
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <div style={styles.noWrapCell}>
-          <Timestamp
-            value={TOPIC_ASKED_AT}
-            format="date_time"
-            hasTooltip={false}
-            color="secondary"
-            type="supporting"
-          />
-        </div>
-      </HStack>
-      <VStack gap={2} style={styles.replyBody}>
-        {TOPIC_BODY.map((paragraph, index) => (
-          <Text key={index} type="body">
-            {paragraph}
-          </Text>
-        ))}
-      </VStack>
-    </VStack>
-  );
-
-  // ----- rail ----------------------------------------------------------------
-
-  const railSummary = (
-    <MetadataList label={{position: 'start', width: 96}}>
-      <MetadataListItem label="Asked">
-        <Timestamp value={TOPIC_ASKED_AT} format="date" hasTooltip={false} />
-      </MetadataListItem>
-      <MetadataListItem label="Last activity">
-        <Timestamp
-          value={TOPIC_LAST_ACTIVITY}
-          format="date"
-          hasTooltip={false}
-        />
-      </MetadataListItem>
-      <MetadataListItem label="Views">
-        <Text type="supporting" hasTabularNumbers>
-          {TOPIC_VIEWS.toLocaleString('en-US')}
-        </Text>
-      </MetadataListItem>
-      <MetadataListItem label="Replies">
-        <Text type="supporting" hasTabularNumbers>
-          {replies.length}
-        </Text>
-      </MetadataListItem>
-      <MetadataListItem label="Followers">
-        <Text type="supporting" hasTabularNumbers>
-          {followerCount}
-          {isFollowing ? ' · including you' : ''}
-        </Text>
-      </MetadataListItem>
-      <MetadataListItem label="Status">
-        <Badge
-          label="Solved"
-          variant="green"
-          icon={<Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />}
-        />
-      </MetadataListItem>
-    </MetadataList>
-  );
-
-  const railParticipants = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={UsersIcon} size="sm" color="secondary" />
-        <Text type="label">Top participants</Text>
-      </HStack>
-      <VStack gap={2}>
-        {topParticipants.map(([userId, count]) => {
-          const user = USERS[userId];
-          const roleBadge = ROLE_BADGE[user.role];
-          return (
-            <HStack key={userId} gap={2} vAlign="center">
-              <Avatar name={user.name} size="sm" />
-              <StackItem size="fill">
-                <HStack gap={1} vAlign="center" style={styles.metaWrap}>
-                  <Text type="supporting" weight="semibold" maxLines={1}>
-                    {user.name}
-                  </Text>
-                  {roleBadge !== null && (
-                    <Badge label={roleBadge.label} variant={roleBadge.variant} />
-                  )}
-                </HStack>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {count} {count === 1 ? 'post' : 'posts'}
-              </Text>
-            </HStack>
-          );
-        })}
-      </VStack>
-    </VStack>
-  );
-
-  const railRelated = (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={MessagesSquareIcon} size="sm" color="secondary" />
-        <Text type="label">Related threads</Text>
-      </HStack>
-      <VStack gap={0}>
-        {RELATED_THREADS.map((thread, index) => (
-          <VStack key={thread.id} gap={0}>
-            <div style={styles.relatedRow}>
-              <VStack gap={1}>
-                <Link href={`#${thread.id}`} type="supporting">
-                  {thread.title}
-                </Link>
-                <HStack gap={2} vAlign="center">
-                  <StatusDot
-                    variant={thread.isSolved ? 'success' : 'neutral'}
-                    label={thread.isSolved ? 'Solved' : 'Open'}
-                  />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {thread.isSolved ? 'Solved' : 'Open'} · {thread.replies}{' '}
-                    replies
-                  </Text>
-                </HStack>
-              </VStack>
-            </div>
-            {index < RELATED_THREADS.length - 1 && <Divider />}
-          </VStack>
-        ))}
-      </VStack>
-    </VStack>
-  );
-
-  const railContent = (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <Heading level={2}>Topic summary</Heading>
-        {railSummary}
-      </VStack>
-      <Divider />
-      {railParticipants}
-      <Divider />
-      {railRelated}
-    </VStack>
-  );
-
-  // ----- root composer -------------------------------------------------------
-
-  const rootComposer =
-    composerFor === 'root' ? (
-      composerCard('root')
-    ) : (
-      <Button
-        label="Write a reply"
-        variant="secondary"
-        icon={<Icon icon={ReplyIcon} size="sm" color="inherit" />}
-        onClick={() => openComposer('root')}
-      />
-    );
-
-  // ----- page ----------------------------------------------------------------
 
   return (
-    <Layout
-      height="fill"
-      header={header}
-      end={
-        isRailStacked ? undefined : (
-          <LayoutPanel width={300} padding={0} label="Topic summary">
-            <div style={styles.railScroll}>{railContent}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent>
-          <div
-            style={
-              isCompact
-                ? {...styles.column, ...styles.columnCompact}
-                : styles.column
-            }>
-            <VStack gap={4}>
-              {/* <=960px: the rail's single-pane fallback — a collapsible
-                  card, closed so the accepted answer stays near the fold. */}
-              {isRailStacked && (
-                <Card padding={3}>
-                  <Collapsible
-                    defaultIsOpen={false}
-                    trigger={
-                      <HStack gap={2} vAlign="center">
-                        <Icon
-                          icon={PanelRightIcon}
-                          size="sm"
-                          color="secondary"
-                        />
-                        <Text type="label">About this topic</Text>
-                        <Text type="supporting" color="secondary">
-                          summary, participants, related
-                        </Text>
-                      </HStack>
-                    }>
-                    {railContent}
-                  </Collapsible>
-                </Card>
-              )}
-
-              {topicPost}
-              <Divider />
-
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Heading level={2}>
-                    {replies.length} replies · sorted by{' '}
-                    {SORT_LABELS[sortMode]}
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <span {...stylex.props(s.brandName)}>Crumb</span>
+                <span {...stylex.props(s.board)}>Sourdough</span>
+              </div>
+              <IconButton label={isSaved ? 'Saved' : 'Save'} tooltip={isSaved ? 'Saved' : 'Save'} variant="ghost" aria-pressed={isSaved} icon={<Icon icon={BookmarkIcon} size="sm" color={isSaved ? 'accent' : 'primary'} fill={isSaved ? 'currentColor' : 'none'} />} onClick={() => setIsSaved(on => !on)} />
+              <Button label={isFollowing ? 'Following' : 'Follow'} variant={isFollowing ? 'secondary' : 'primary'} icon={<Icon icon={isFollowing ? BellRingIcon : BellIcon} size="sm" />} onClick={() => setIsFollowing(on => !on)} />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div ref={scroller} onScroll={look} {...stylex.props(s.scroller)}>
+              <div {...stylex.props(s.desk)}>
+                <main>
+                  <Heading level={1} xstyle={s.title}>
+                    {TOPIC.title}
                   </Heading>
-                </StackItem>
-              </HStack>
+                  <div {...stylex.props(s.by)}>
+                    <Face who="wren" />
+                    <span {...stylex.props(s.byName)}>Wren</span>
+                    <span {...stylex.props(s.soft)}>{ageWords(TOPIC.age)}</span>
+                  </div>
+                  {TOPIC.body.map(words => (
+                    <p key={words} {...stylex.props(s.para)}>
+                      {words}
+                    </p>
+                  ))}
+                  <LoafFigure />
+                  <div {...stylex.props(s.topicActs)} style={{marginInlineStart: -9}}>
+                    <Vote id="topic" base={TOPIC.votes} mine={votes.topic ?? 0} onVote={vote} />
+                    <Button label="Reply" variant="ghost" size="sm" onClick={() => setReplyTo(replyTo === 'topic' ? null : 'topic')} />
+                  </div>
+                  {replyTo === 'topic' && <Compose label="Reply to Wren" onSend={text => send(null, text)} onCancel={() => setReplyTo(null)} />}
 
-              <VStack gap={3}>
-                {topLevelReplies.map(reply => renderReply(reply, 0))}
-              </VStack>
+                  {best && (
+                    <section {...stylex.props(s.best)} aria-label="Best answer">
+                      <div {...stylex.props(s.bestTop)}>
+                        <span {...stylex.props(s.bestTick)}>
+                          <Icon icon={CheckIcon} size="sm" color="inherit" />
+                        </span>
+                        <span {...stylex.props(s.byName)}>Halima’s answer fixed it</span>
+                      </div>
+                      <p {...stylex.props(s.bestText)}>{best.body[0]}</p>
+                      <button type="button" onClick={() => go(BEST)} {...stylex.props(s.bestGo)}>
+                        Read the rest and {sizeOf(best)} replies
+                      </button>
+                    </section>
+                  )}
 
-              {rootComposer}
-            </VStack>
-          </div>
-        </LayoutContent>
-      }
-    />
+                  <div {...stylex.props(s.bar)}>
+                    <h2 {...stylex.props(s.barTitle)}>{only ? `${people.find(([who]) => who === only)?.[1] ?? 0} from ${PEOPLE[only].name}` : `${count} replies`}</h2>
+                    {only && <Button label="Show everyone" variant="ghost" onClick={() => setOnly(null)} />}
+                    <SegmentedControl label="Sort" value={sort} onChange={value => setSort(value as Sort)}>
+                      <SegmentedControlItem value="best" label="Top" />
+                      <SegmentedControlItem value="new" label="New" />
+                      <SegmentedControlItem value="old" label="Old" />
+                    </SegmentedControl>
+                  </div>
+                  {isNarrow && <div {...stylex.props(s.peopleRow)}>{peopleList}</div>}
+                  <ul {...stylex.props(s.list)}>{tree.map((reply, index) => renderReply(reply, 0, index === tree.length - 1))}</ul>
+                </main>
+
+                <aside {...stylex.props(s.side)}>
+                  <h2 {...stylex.props(s.sideHead)}>The whole thread</h2>
+                  <ThreadMap rows={rows} seen={seen} only={only} onGo={go} />
+                  {!isNarrow && (
+                    <>
+                      <h2 {...stylex.props(s.sideHead)}>People</h2>
+                      {peopleList}
+                    </>
+                  )}
+                </aside>
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }

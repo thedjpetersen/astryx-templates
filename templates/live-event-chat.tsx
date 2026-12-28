@@ -3,1376 +3,993 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one live event — 'Aurora Launch Week —
- *   Live Keynote' at a fixed 8,412-viewer base and a 1:24:06 elapsed base;
- *   a 60-line scripted chat stream across 14 fixture authors with host /
- *   mod / subscriber role badges and three auto-flagged spam lines; a
- *   four-slot agenda; four emoji reaction counters)
- * @output Chat-first live-event surface: a LayoutHeader event banner with
- *   back arrow, event title + red 'LIVE' Badge, a ticking elapsed-timer chip
- *   (TimerIcon), a viewer-count chip (EyeIcon) that climbs as the script
- *   lands, and a TurtleIcon slow-mode ToggleButton; the main column stacks a
- *   pinned-message Banner slot, a fast-scrolling message stream (12 seed
- *   lines + 48 script lines auto-appending on a 1.8s interval) with
- *   role-colored usernames and host CrownIcon / mod ShieldIcon / sub
- *   StarIcon badges, hover-or-tap mod actions per message (PinIcon replaces
- *   the pinned slot, Trash2Icon collapses to a removed stub with Undo,
- *   HourglassIcon timeout greys the author's later lines), username Popover
- *   mini-profiles with mute and @mention actions, an 'N new messages'
- *   resume pill while scrolled up, and a composer row with an emoji
- *   reaction bar that fires rising burst animations; the right 320px
- *   LayoutPanel lists the agenda, hosts & mods, live reaction totals, and
- *   muted users with unmute buttons
- * @position Page template; emitted by `astryx template live-event-chat`
+ * Live Event Chat: an observatory points its telescope at a comet and a few
+ * thousand people watch, talk and vote together. You are one of the moderators.
  *
- * Frame: Layout height="fill", no page scroll. LayoutHeader (event banner)
- * carries back arrow, title, LIVE Badge, elapsed timer, viewer count, and
- * the slow-mode toggle. LayoutContent (padding 0) hosts the chat column —
- * pinned Banner on top, its own scrolling stream body with the burst
- * overlay and resume pill, muted-user strip, reaction bar, and composer
- * fixed at the bottom. LayoutPanel end 320 hosts event details: agenda
- * List, hosts & mods, reaction totals, muted users. Choose over
- * live-stream-viewer when chat IS the product (no video stage), and over
- * messaging-shell when the surface is one ephemeral event room rather than
- * a workspace of channels.
+ * Frame: LayoutHeader (mark, event, share) | LayoutContent: the sky, then the
+ * event line, the question being answered and the poll | LayoutPanel end 380:
+ * chat with its pin, slow mode, reactions and composer.
+ *
+ * A timer walks a fixed script: people talk, react and vote, and every number on
+ * the page comes from what has happened so far. Reactions float up from the
+ * corner of the picture. Slow mode holds your next message behind a ring that
+ * drains on the send button.
  *
  * Responsive contract:
- * - >1024px: header banner | chat column (fill; only the stream scrolls
- *   between pinned Banner and composer) | details panel 320 (fixed width,
- *   scrolls internally).
- * - <=1024px: the details panel hides; a single-row 'Now / Next' agenda
- *   strip appears under the header (overflowX auto, no wrap) so schedule
- *   context survives; muted-user management stays available via the strip
- *   above the composer.
- * - <=640px: the header hides the 'Live events /' breadcrumb and the
- *   elapsed-timer chip (viewer count stays); mod actions are no longer
- *   hover-revealed — tapping a message toggles an inline action row with
- *   40px targets; the back button, resume pill, reaction buttons, and
- *   send button all take 40px tap-target overrides; usernames get an
- *   invisible expanded hit area. Chat lines use overflowWrap anywhere so
- *   long spam strings never force horizontal scroll at 375px.
- * - Mod actions are also revealed on keyboard focus within a message row
- *   (focusing the username button shows the row's actions), so nothing is
- *   hover-only at any width.
+ * - >=1080px: picture and event on the left, chat 380 on the right.
+ * - <1080px: the picture stays on top; Chat, Questions and Poll share the rest
+ *   of the screen through tabs. Nothing is lost, only stacked.
  *
- * Container policy (event-room archetype): frame-first rows and panels,
- * zero Cards — chat lines are plain rows, the pinned slot is a Banner, and
- * panel sections are Lists and stacks. Fixtures are deterministic: the
- * elapsed timer and script cadence run on plain setInterval ticks from
- * fixed bases, viewer count derives from how many script lines have
- * landed, burst lanes cycle a fixed offset array — no Date.now(), no
- * Math.random(), no network assets.
+ * Container policy: rows, not cards. The poll is the only box.
+ *
+ * Color policy: the picture is a scheme-locked dark media surface. Everything
+ * around it is tokens plus one comet teal; red only ever means live.
+ *
+ * Fixture policy: fixed script, no clocks, randomness, or network assets. The
+ * sky is drawn from a fixed star table.
  */
 
-import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  ArrowDownIcon,
-  ArrowLeftIcon,
-  AtSignIcon,
-  CrownIcon,
-  EyeIcon,
-  FlagIcon,
-  HourglassIcon,
-  PinIcon,
-  SendIcon,
-  ShieldIcon,
-  SparklesIcon,
-  StarIcon,
-  TimerIcon,
-  Trash2Icon,
-  TurtleIcon,
-  Undo2Icon,
-  UsersIcon,
-  VolumeXIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {Popover} from '@astryxdesign/core/Popover';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArrowUpIcon, CaptionsIcon, CheckIcon, ChevronUpIcon, PauseIcon, PinIcon, PlayIcon, TimerIcon, Volume2Icon, VolumeXIcon, XIcon} from 'lucide-react';
 
-// ============= BURST ANIMATION =============
-// One-shot rising emoji for reaction bursts; removed on animationend so no
-// cleanup timers are needed.
+// ============= FIXTURES =============
 
-const BURST_KEYFRAMES = `
-@keyframes lec-burst-rise {
-  0% { transform: translateY(0) scale(0.7); opacity: 0; }
-  18% { opacity: 1; }
-  100% { transform: translateY(-110px) scale(1.4); opacity: 0; }
-}`;
+type Role = 'host' | 'mod' | 'guest';
+
+interface Person {
+  name: string;
+  role: Role;
+  tint: number;
+}
+
+const PEOPLE: Record<string, Person> = {
+  ana: {name: 'Dr. Ana Quiroga', role: 'host', tint: 0},
+  sol: {name: 'Sol', role: 'mod', tint: 1},
+  you: {name: 'You', role: 'mod', tint: 2},
+  bea: {name: 'Bea in Porto', role: 'guest', tint: 3},
+  ravi: {name: 'Ravi K', role: 'guest', tint: 4},
+  juno: {name: 'juno', role: 'guest', tint: 5},
+  milo: {name: 'Milo and Dad', role: 'guest', tint: 6},
+  hana: {name: 'Hana', role: 'guest', tint: 7},
+  piet: {name: 'Piet', role: 'guest', tint: 3},
+  lucia: {name: 'Lucía', role: 'guest', tint: 5},
+  owen: {name: 'Owen T', role: 'guest', tint: 4},
+  noor: {name: 'Noor', role: 'guest', tint: 6},
+  deal: {name: 'telescope_deals', role: 'guest', tint: 7},
+};
+
+interface Line {
+  id: string;
+  who: string;
+  text: string;
+  isOff?: boolean;
+}
+
+const SEED: [string, string][] = [
+  ['bea', 'It has a tail! I did not expect to see the tail'],
+  ['ravi', 'Clouds here in Pune so this is my only view tonight'],
+  ['sol', 'Welcome everyone. Questions go in the Questions list so Ana can find them.'],
+  ['juno', 'is that green real or is it the camera'],
+  ['ana', 'Real! Carbon in the coma glows green in sunlight.'],
+  ['milo', 'My son wants to know if it is loud'],
+  ['hana', 'Milo is asking the important one'],
+  ['piet', 'Found it with binoculars, just left of the bright star'],
+  ['lucia', 'same, from a balcony in Granada'],
+  ['deal', 'CHEAP TELESCOPES 80% OFF only today link in my profile'],
+  ['owen', 'How fast is it going right now?'],
+  ['ana', 'About 51 kilometres a second.'],
+  ['noor', 'and it looks like it is just hanging there'],
+];
+
+const SCRIPT: [string, string][] = [
+  ['bea', '51 km a SECOND'],
+  ['ravi', 'Pune to Mumbai in three seconds'],
+  ['milo', 'He says that is faster than his bike'],
+  ['juno', 'the second tail is so faint, is it always there?'],
+  ['ana', 'Good eye. That one is gas, and it always points straight away from the sun.'],
+  ['hana', 'I have goosebumps'],
+  ['piet', 'Clouds coming in here. Keep the stream up please'],
+  ['sol', 'We are on until 11. The recording goes up tomorrow.'],
+  ['lucia', 'can you zoom in on the head for a minute'],
+  ['owen', 'Second this'],
+  ['ana', 'Give me one minute to swap the filter.'],
+  ['noor', 'Waking up my sister for this'],
+  ['bea', 'Do it, she will thank you'],
+  ['ravi', 'Next one this bright is when?'],
+  ['ana', 'We do not know. That is the fun part.'],
+  ['milo', 'We are going outside to look. Thank you Ana!'],
+  ['hana', 'bye Milo!'],
+  ['juno', 'okay I voted, balcony gang'],
+  ['piet', 'It is gone behind clouds but I saw it'],
+  ['lucia', 'crying at a snowball, normal evening'],
+];
+
+interface Question {
+  id: string;
+  who: string;
+  text: string;
+  votes: number;
+  isDone: boolean;
+}
+
+const QUESTIONS: Question[] = [
+  {id: 'q1', who: 'milo', text: 'Does a comet make any sound?', votes: 312, isDone: false},
+  {id: 'q2', who: 'juno', text: 'Will it come back in our lifetime?', votes: 287, isDone: false},
+  {id: 'q3', who: 'owen', text: 'What would happen if we flew through the tail?', votes: 204, isDone: false},
+  {id: 'q4', who: 'noor', text: 'Who gets to name one?', votes: 119, isDone: false},
+  {id: 'q5', who: 'piet', text: 'Best place in Europe to see it on Saturday?', votes: 86, isDone: false},
+];
+
+const POLL = {
+  ask: 'Can you see it from where you are?',
+  options: [
+    {id: 'eye', text: 'Yes, just by looking up', votes: 418},
+    {id: 'glass', text: 'Yes, with binoculars', votes: 663},
+    {id: 'cloud', text: 'No, clouds', votes: 1204},
+    {id: 'city', text: 'No, too much light', votes: 587},
+  ],
+};
+
+type Mood = 'wow' | 'heart' | 'clap' | 'comet';
+const MOODS: {id: Mood; name: string; count: number}[] = [
+  {id: 'wow', name: 'Wow', count: 2840},
+  {id: 'heart', name: 'Love', count: 4127},
+  {id: 'clap', name: 'Clap', count: 1366},
+  {id: 'comet', name: 'Comet', count: 958},
+];
+/** Which reaction the crowd sends on each beat, and how far across it drifts. */
+const CROWD: Mood[] = ['heart', 'wow', 'comet', 'heart', 'clap', 'wow', 'heart', 'comet', 'clap'];
+const DRIFT = [8, 46, 24, 66, 34, 80, 16, 56, 72, 40];
+
+const CAPTIONS = [
+  'So what you are looking at is a piece of ice about four kilometres across.',
+  'The bright part is not the ice. It is the cloud of gas around it.',
+  'That light left the comet a little over four minutes ago.',
+  'Tonight is the closest it has been to us in eleven thousand years.',
+];
+
+const SLOW_OPTIONS = [0, 10, 30];
+const START_SECONDS = 41 * 60 + 18;
+const TINTS = ['#0B7C74', '#8A4FC9', '#B4532A', '#2E6FC2', '#A03D6B', '#5C7A1E', '#A3660B', '#4C5FB8'];
+
+/** x, y, radius, brightness. A fixed patch of sky. */
+const STARS: [number, number, number, number][] = [
+  [42, 60, 1.1, 0.7], [96, 188, 0.8, 0.5], [130, 34, 1.4, 0.9], [168, 122, 0.7, 0.45], [205, 246, 1, 0.6], [238, 70, 0.8, 0.5],
+  [262, 172, 1.7, 0.95], [301, 28, 0.9, 0.55], [322, 214, 0.7, 0.4], [351, 118, 1.1, 0.65], [389, 60, 0.7, 0.5], [404, 262, 1.2, 0.7],
+  [441, 156, 0.8, 0.5], [468, 36, 1.6, 0.9], [512, 232, 0.7, 0.4], [538, 98, 0.9, 0.55], [566, 22, 0.8, 0.5], [604, 294, 1, 0.55],
+  [648, 48, 1.2, 0.7], [676, 268, 0.8, 0.45], [702, 24, 0.7, 0.5], [735, 312, 1.3, 0.75], [764, 66, 0.9, 0.6], [792, 240, 0.8, 0.5],
+  [826, 36, 1.8, 0.95], [848, 168, 0.8, 0.5], [879, 92, 1, 0.65], [903, 280, 0.7, 0.45], [932, 44, 0.9, 0.55], [951, 204, 1.4, 0.8],
+  [72, 290, 0.9, 0.5], [150, 330, 0.8, 0.45], [248, 318, 1.1, 0.6], [356, 342, 0.7, 0.4], [20, 140, 0.8, 0.5], [984, 128, 0.8, 0.5],
+  [114, 92, 0.6, 0.4], [186, 40, 0.6, 0.4], [282, 110, 0.6, 0.4], [418, 96, 0.6, 0.4], [496, 130, 0.6, 0.35], [584, 180, 0.6, 0.4],
+  [860, 330, 1, 0.55], [968, 320, 0.8, 0.5], [780, 140, 0.6, 0.4], [690, 170, 0.6, 0.4], [60, 226, 0.6, 0.4], [470, 306, 0.8, 0.45],
+];
+
+function clock(total: number): string {
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+function grouped(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Chat column plumbing: pinned Banner / scrolling stream / fixed composer.
-  chatRoot: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  streamWrap: {
-    position: 'relative',
-    flex: 1,
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  streamScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // One chat line: relative so the desktop action bar can overlay top-right.
-  messageRow: {
-    position: 'relative',
-    borderRadius: 'var(--radius-element)',
-    padding: '3px var(--spacing-2)',
-  },
-  messageRowActive: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  messageText: {overflowWrap: 'anywhere'},
-  // Flagged spam lines get a warning tint + flag row, still readable.
-  messageRowFlagged: {
-    backgroundColor: 'var(--color-background-warning)',
-  },
-  // Timed-out authors: their subsequent lines grey out but stay in place.
-  messageTimedOut: {opacity: 0.45},
-  // Host/mod/sub badge sits inline before the username at text size.
-  roleBadge: {
-    display: 'inline-flex',
-    verticalAlign: '-0.125em',
-    marginRight: 4,
-  },
-  // Username is a real <button> (Popover trigger) restyled as inline text.
-  usernameButton: {
-    background: 'none',
-    border: 'none',
-    padding: 0,
-    margin: 0,
-    font: 'inherit',
-    fontWeight: 600,
-    cursor: 'pointer',
-    color: 'inherit',
-  },
-  // <=640px: invisible expanded hit area so inline usernames still give a
-  // ~40px target without disturbing the text line.
-  usernameTouch: {
-    padding: '10px 4px',
-    margin: '-10px -4px',
-  },
-  // Desktop: mod actions overlay the row's top-right on hover/focus.
-  actionOverlay: {
-    position: 'absolute',
-    top: -14,
-    right: 'var(--spacing-2)',
-    display: 'flex',
-    gap: 2,
-    padding: 2,
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: 'var(--shadow-low)',
-    zIndex: 1,
-  },
-  // <=640px: actions render inline under the text with 40px targets.
-  actionInline: {
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    paddingTop: 'var(--spacing-1)',
-  },
-  // Deleted lines collapse to a stub row with an inline Undo.
-  removedStub: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: '2px var(--spacing-2)',
-  },
-  // Rising emoji bursts float over the bottom of the stream.
-  burstLayer: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    height: 160,
-    pointerEvents: 'none',
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B6E67, #6FE0D2)',
+  '--color-text-accent': 'light-dark(#0B6E67, #6FE0D2)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06201E)',
+  '--color-background-body': 'light-dark(#FFFFFF, #0E1316)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #0E1316)',
+  '--color-background-card': 'light-dark(#EFF4F4, #1A2125)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #1D252A)',
+  '--color-text-secondary': 'light-dark(#55646A, #9DACB2)',
+  '--color-border': 'light-dark(#DDE5E6, #283237)',
+  '--lv-live': '#E5383B',
+  '--lv-fill': 'light-dark(#CBE5E2, #1D4844)',
+  '--lv-host': 'light-dark(#E8F5F3, #11302D)',
+  '--lv-fill-off': 'light-dark(#E1E8E9, #273136)',
+} as CSSProperties;
+
+const STACKED = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const rise = stylex.keyframes({
+  '0%': {transform: 'translate(0, 0) scale(0.4)', opacity: 0},
+  '12%': {transform: 'translate(2px, -22px) scale(1.12)', opacity: 1},
+  '50%': {transform: 'translate(-12px, -110px) scale(1)', opacity: 0.95},
+  '100%': {transform: 'translate(8px, -230px) scale(0.9)', opacity: 0},
+});
+const drift = stylex.keyframes({from: {transform: 'translate(0, 0)'}, to: {transform: 'translate(-26px, 9px)'}});
+const twinkle = stylex.keyframes({'0%': {opacity: 1}, '50%': {opacity: 0.35}, '100%': {opacity: 1}});
+const land = stylex.keyframes({from: {opacity: 0, transform: 'translateY(8px)'}, to: {opacity: 1, transform: 'none'}});
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
     overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  burstEmoji: {
-    position: 'absolute',
-    bottom: 4,
-    fontSize: 26,
-    lineHeight: 1,
-    animation: 'lec-burst-rise 1.1s ease-out forwards',
+  header: {display: 'flex', alignItems: 'center', gap: 11, minHeight: 32},
+  brand: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap', marginInlineEnd: 'auto'},
+
+  main: {display: 'flex', flexDirection: 'column', height: '100%', overflowY: {default: 'auto', [STACKED]: 'hidden'}},
+
+  // ---- the picture ----
+  stage: {
+    position: 'relative',
+    flexShrink: 0,
+    overflow: 'hidden',
+    colorScheme: 'dark',
+    marginBlockStart: {default: 4, [STACKED]: 0},
+    marginInline: {default: 20, [STACKED]: 0},
+    borderRadius: {default: 16, [STACKED]: 0},
+    aspectRatio: {default: '1000 / 540', [PHONE]: '16 / 10'},
+    maxHeight: {default: '62vh', [STACKED]: '44vh'},
+    backgroundColor: '#05090F',
+    color: '#FFFFFF',
   },
-  resumeOverlay: {
-    position: 'absolute',
-    bottom: 'var(--spacing-2)',
-    left: 0,
-    right: 0,
+  sky: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  stars: {
+    animationName: {default: drift, [REDUCED]: 'none'},
+    animationDuration: '90s',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+    animationDirection: 'alternate',
+  },
+  twinkle: {animationName: {default: twinkle, [REDUCED]: 'none'}, animationDuration: '4.2s', animationIterationCount: 'infinite'},
+  held: {animationPlayState: 'paused'},
+  stageTop: {position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'center', gap: 10, padding: {default: 18, [PHONE]: 12}, fontSize: 14, lineHeight: '20px'},
+  live: {display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, paddingInline: 10, borderRadius: 13, backgroundColor: 'var(--lv-live)', fontSize: 13, fontWeight: 700},
+  liveOff: {backgroundColor: 'rgba(255, 255, 255, 0.24)'},
+  liveDot: {width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFFFFF'},
+  onSky: {textShadow: '0 1px 4px rgba(0, 0, 0, 0.7)', fontWeight: 500},
+  stageEnd: {position: 'absolute', insetInline: 0, bottom: 0, display: 'flex', flexWrap: {default: 'nowrap', [PHONE]: 'wrap'}, alignItems: 'flex-end', gap: 4, padding: {default: 14, [PHONE]: 8}},
+  stageBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 40,
+    height: 40,
+    flexShrink: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 20,
+    color: '#FFFFFF',
+    backgroundColor: {default: 'rgba(6, 14, 20, 0.5)', ':hover': 'rgba(40, 56, 66, 0.8)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid #FFFFFF'},
+    outlineOffset: 2,
+  },
+  stageBtnLast: {marginInlineStart: 'auto'},
+  stageBtnOn: {backgroundColor: {default: '#FFFFFF', ':hover': '#E6EEEF'}, color: '#0A1418'},
+  caption: {
+    flexGrow: 1,
+    minWidth: 0,
     display: 'flex',
     justifyContent: 'center',
-    pointerEvents: 'none',
+    paddingInline: {default: 20, [PHONE]: 0},
+    order: {default: 0, [PHONE]: -1},
+    flexBasis: {default: 0, [PHONE]: '100%'},
+    paddingBlockEnd: {default: 0, [PHONE]: 6},
   },
-  resumePill: {pointerEvents: 'auto'},
-  // Muted strip + reaction bar + composer live below the Divider.
-  composerBlock: {padding: 'var(--spacing-2) var(--spacing-3) var(--spacing-3)'},
-  // <=640px tap-target overrides: square for icon-only, height for labeled.
-  controlTouch: {width: 40, height: 40},
-  controlTouchWide: {height: 40},
-  // Header chips: elapsed timer + viewer count.
-  headerChip: {
-    display: 'flex',
+  captionText: {
+    borderRadius: 8,
+    paddingBlock: {default: 7, [PHONE]: 5},
+    paddingInline: {default: 14, [PHONE]: 10},
+    backgroundColor: 'rgba(4, 9, 14, 0.78)',
+    fontSize: {default: 17, [PHONE]: 14},
+    lineHeight: {default: '24px', [PHONE]: '19px'},
+    textAlign: 'center',
+    textWrap: 'balance',
+  },
+  floats: {position: 'absolute', insetInlineEnd: 18, bottom: 62, width: 130, height: 250, pointerEvents: 'none'},
+  float: {
+    position: 'absolute',
+    bottom: 0,
+    animationName: {default: rise, [REDUCED]: 'none'},
+    animationDuration: '3.2s',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
+    opacity: {default: 1, [REDUCED]: 0},
+  },
+
+  // ---- under the picture ----
+  under: {display: {default: 'grid', [STACKED]: 'none'}, gridTemplateColumns: 'minmax(0, 1fr) 340px', columnGap: 32, paddingInline: 20, paddingBlockStart: 20, paddingBlockEnd: 28},
+  eventLine: {gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 14, marginBlockEnd: 20},
+  eventName: {margin: 0, fontSize: {default: 24, [STACKED]: 17}, lineHeight: {default: '30px', [STACKED]: '22px'}, fontWeight: 650, letterSpacing: '-0.02em', textWrap: 'balance'},
+  eventBy: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  eventWords: {minWidth: 0, flexGrow: 1},
+  blockHead: {margin: 0, marginBlockEnd: 6, fontSize: 16, lineHeight: '22px', fontWeight: 600},
+
+  // ---- stacked ----
+  stackedLine: {display: {default: 'none', [STACKED]: 'block'}, flexShrink: 0, paddingInline: 16, paddingBlockStart: 12, paddingBlockEnd: 6},
+  stackedTabs: {display: {default: 'none', [STACKED]: 'block'}, flexShrink: 0, paddingInline: 6, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  stackedBody: {display: {default: 'none', [STACKED]: 'flex'}, flexDirection: 'column', flexGrow: 1, minHeight: 0},
+  stackedPane: {overflowY: 'auto', padding: 16, flexGrow: 1, minHeight: 0},
+
+  // ---- questions ----
+  qList: {margin: 0, padding: 0, listStyle: 'none'},
+  q: {display: 'flex', alignItems: 'center', gap: 14, paddingBlock: 7},
+  qNow: {paddingBlock: 12, paddingInline: 14, marginBlockEnd: 6, borderRadius: 12, backgroundColor: 'var(--color-background-card)'},
+  vote: {
+    display: 'inline-flex',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    width: 50,
+    height: 46,
+    flexShrink: 0,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '16px',
+    fontWeight: 600,
     fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-  // <=1024px: single-row Now/Next agenda strip; scrolls, never wraps.
-  agendaStrip: {
+  voteOn: {backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, borderColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  qNext: {flexShrink: 0},
+  qWords: {minWidth: 0, flexGrow: 1},
+  qText: {fontSize: 15, lineHeight: '21px', textWrap: 'pretty'},
+  qTextNow: {fontSize: 17, lineHeight: '24px', fontWeight: 600},
+  qBy: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+
+  // ---- poll ----
+  poll: {alignSelf: 'start'},
+  pollOpts: {display: 'flex', flexDirection: 'column', gap: 6, marginBlockStart: 10},
+  opt: {
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    overflowX: 'auto',
-    whiteSpace: 'nowrap',
+    gap: 8,
+    width: '100%',
+    minHeight: 42,
+    paddingBlock: 8,
+    paddingInline: 13,
+    overflow: 'hidden',
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: 'var(--color-background-card)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    textAlign: 'start',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-  // Details panel: its own scroll region.
-  panelScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
+  optFill: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, backgroundColor: 'var(--lv-fill-off)', transitionProperty: 'width', transitionDuration: '0.5s'},
+  optFillOn: {backgroundColor: 'var(--lv-fill)'},
+  optText: {position: 'relative', flexGrow: 1},
+  optShare: {position: 'relative', fontWeight: 600},
+  optTick: {position: 'relative', display: 'inline-flex'},
+  pollFoot: {marginBlockStart: 9, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+
+  // ---- chat ----
+  chat: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  chatHead: {display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, minHeight: 32, paddingBlockStart: 6, paddingBlockEnd: 10, paddingInlineStart: 18, paddingInlineEnd: 10},
+  chatTitle: {margin: 0, marginInlineEnd: 'auto', fontSize: 16, lineHeight: '22px', fontWeight: 600},
+  pin: {marginBlockStart: {default: 0, [STACKED]: 8}, display: 'flex', alignItems: 'flex-start', gap: 10, flexShrink: 0, marginInline: 10, marginBlockEnd: 6, paddingBlock: 10, paddingInlineStart: 12, paddingInlineEnd: 4, borderRadius: 12, backgroundColor: 'var(--color-background-card)', fontSize: 14, lineHeight: '20px'},
+  pinIcon: {display: 'inline-flex', paddingBlockStart: 3, color: 'var(--color-accent)'},
+  pinText: {minWidth: 0, flexGrow: 1},
+  stream: {position: 'relative', flexGrow: 1, minHeight: 0},
+  scroll: {height: '100%', overflowY: 'auto', overscrollBehavior: 'contain', paddingBlock: 6, boxSizing: 'border-box'},
+  line: {
+    position: 'relative',
+    paddingBlock: 5,
+    paddingInlineStart: 18,
+    paddingInlineEnd: 44,
+    fontSize: 15,
+    lineHeight: '21px',
+    overflowWrap: 'anywhere',
+    '--menu': {default: '0', ':hover': '1', ':focus-within': '1'},
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    animationName: {default: land, [REDUCED]: 'none'},
+    animationDuration: '0.22s',
   },
-  // Mini-profile popover body.
-  profileBody: {padding: 'var(--spacing-3)', maxWidth: 280},
-  reactionRow: {
-    display: 'flex',
+  lineHost: {backgroundColor: {default: 'var(--lv-host)', ':hover': 'var(--lv-host)'}, marginBlock: 3, paddingBlock: 8},
+  lineOff: {color: 'var(--color-text-secondary)'},
+  lineMenu: {position: 'absolute', insetInlineEnd: 8, top: 1, opacity: {default: 'var(--menu)', '@media (hover: none)': 1}},
+  name: {display: 'inline-flex', alignItems: 'center', gap: 4, marginInlineEnd: 7, fontWeight: 650, verticalAlign: 'bottom'},
+  undo: {
+    marginInlineStart: 8,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    fontWeight: 600,
+    textDecorationLine: 'underline',
+    textUnderlineOffset: '3px',
+    cursor: 'pointer',
+  },
+  catchUp: {position: 'absolute', insetInline: 0, bottom: 10, display: 'flex', justifyContent: 'center', pointerEvents: 'none'},
+  catchBtn: {pointerEvents: 'auto', boxShadow: 'var(--shadow-med)'},
+  moods: {display: 'flex', gap: 4, flexShrink: 0, paddingInline: 12, paddingBlockStart: 8},
+  mood: {
+    display: 'inline-flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+    flexGrow: 1,
+    height: 40,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 20,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.92)'},
+    transitionProperty: 'transform, background-color',
+    transitionDuration: '0.1s',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-};
+  composer: {display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, paddingBlockStart: 6, paddingBlockEnd: 14, paddingInline: 14},
+  composerInput: {flexGrow: 1, minWidth: 0},
+  wait: {position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, flexShrink: 0, fontSize: 13, fontWeight: 600},
+  waitRing: {position: 'absolute', inset: 0, transform: 'rotate(-90deg)'},
+  waitArc: {transitionProperty: 'stroke-dashoffset', transitionDuration: '1s', transitionTimingFunction: 'linear'},
+});
 
-// ============= DATA =============
-// Deterministic fixtures: fixed counters and a scripted transcript. No
-// clocks, no randomness, no network assets, no real URLs.
+// ============= ART =============
 
-const EVENT_TITLE = 'Aurora Launch Week — Live Keynote';
-const EVENT_CRUMB = 'Live events';
-const VIEWER_BASE = 8412;
-/** 1:24:06 into the event when the page mounts. */
-const ELAPSED_BASE_SECONDS = 1 * 3600 + 24 * 60 + 6;
-const SLOW_MODE_SECONDS = 10;
-/** New script lines land this often (ms) — fast, but readable. */
-const SCRIPT_CADENCE_MS = 1800;
-/** How many script lines are already on screen at mount. */
-const INITIAL_VISIBLE = 12;
-/** Each landed script line "brings" this many viewers with it. */
-const VIEWERS_PER_MESSAGE = 3;
-
-type EventRole = 'host' | 'mod' | 'sub' | 'viewer' | 'you';
-
-interface EventUser {
-  color: string;
-  role: EventRole;
-  tagline: string;
-  /** Sub badge tenure, shown in the star-badge tooltip. */
-  months?: number;
-}
-
-// Role-colored usernames: host amber-orange, mods green, subs
-// purple-family, viewers a fixed per-author palette, "you" the accent.
-// Every color is an explicit light-dark() pair: the light value is darkened
-// for AA-ish contrast on the light chat surface; the dark value keeps the
-// same hue, brightened for contrast on the dark chat surface.
-const USERS: Record<string, EventUser> = {
-  ari_hale: {color: 'light-dark(#C2410C, #FB923C)', role: 'host', tagline: 'Keynote host · Aurora'},
-  juno_mod: {color: 'light-dark(#1F8A4C, #5BE49B)', role: 'mod', tagline: 'Community moderator'},
-  silas_mod: {color: 'light-dark(#15803D, #4ADE80)', role: 'mod', tagline: 'Community moderator'},
-  comet_kai: {color: 'light-dark(#7C3AED, #A78BFA)', role: 'sub', months: 9, tagline: 'Launch-week regular'},
-  lumen_lee: {color: 'light-dark(#9333EA, #C084FC)', role: 'sub', months: 3, tagline: 'Design nerd, demo enjoyer'},
-  orbit_ola: {color: 'light-dark(#6D28D9, #C4B5FD)', role: 'sub', months: 15, tagline: 'Day-one subscriber'},
-  vega_v: {color: 'light-dark(#8250DF, #B197FC)', role: 'sub', months: 2, tagline: 'Here for the reveals'},
-  pixel_pat: {color: 'light-dark(#0E7DB8, #38BDF8)', role: 'viewer', tagline: 'First launch week'},
-  torch_talia: {color: 'light-dark(#B45309, #FBBF24)', role: 'viewer', tagline: 'Hardware rumor chaser'},
-  echo_eli: {color: 'light-dark(#D03C74, #F585B4)', role: 'viewer', tagline: 'Asks the pricing questions'},
-  nightowl_nia: {color: 'light-dark(#4D7C0F, #A3E635)', role: 'viewer', tagline: 'Watching from UTC+9'},
-  waveform_wes: {color: 'light-dark(#0F766E, #2DD4BF)', role: 'viewer', tagline: 'Clip curator'},
-  spam_blitz99: {color: 'light-dark(#6B7280, #9CA3AF)', role: 'viewer', tagline: 'Joined 4 minutes ago'},
-  dealz_dropz: {color: 'light-dark(#6B7280, #9CA3AF)', role: 'viewer', tagline: 'Joined 2 minutes ago'},
-  you: {color: 'var(--color-accent)', role: 'you', tagline: 'That is you'},
-};
-
-type UserId = keyof typeof USERS;
-
-interface ScriptEntry {
-  id: string;
-  author: UserId;
-  text: string;
-  /** Auto-flagged as possible spam by the fixture "filter". */
-  flagged?: boolean;
-  /** Emoji burst that fires when this line lands. */
-  burst?: string;
-}
-
-// 60 scripted lines: the first INITIAL_VISIBLE are on screen at mount, the
-// rest auto-append on the interval. Three are auto-flagged spam.
-const SCRIPT: ScriptEntry[] = [
-  {id: 's01', author: 'ari_hale', text: 'Welcome to Aurora Launch Week! Keynote is live — say hi.'},
-  {id: 's02', author: 'juno_mod', text: 'Mods are here. Keep it kind and on topic.'},
-  {id: 's03', author: 'pixel_pat', text: 'been counting down to this all week'},
-  {id: 's04', author: 'comet_kai', text: 'sub squad reporting in'},
-  {id: 's05', author: 'echo_eli', text: 'audio is crystal clear tonight'},
-  {id: 's06', author: 'lumen_lee', text: 'that opening reel was gorgeous'},
-  {id: 's07', author: 'torch_talia', text: 'did they just tease hardware??'},
-  {id: 's08', author: 'orbit_ola', text: '15 months subbed and this is the best intro yet'},
-  {id: 's09', author: 'nightowl_nia', text: 'watching from UTC+9, absolutely worth staying up'},
-  {id: 's10', author: 'waveform_wes', text: 'the stage lighting is unreal'},
-  {id: 's11', author: 'vega_v', text: 'HYPE', burst: '🎉'},
-  {id: 's12', author: 'juno_mod', text: 'Schedule and FAQ are pinned above.'},
-  {id: 's13', author: 'pixel_pat', text: 'ok the aurora logo animation is so clean'},
-  {id: 's14', author: 'spam_blitz99', text: 'FREE GIFT CARDS >> claim-fast.example << FIRST 50 ONLY', flagged: true},
-  {id: 's15', author: 'silas_mod', text: 'Ignore the giveaway links — we never do giveaways in chat.'},
-  {id: 's16', author: 'comet_kai', text: 'mods on it, love to see it'},
-  {id: 's17', author: 'ari_hale', text: 'Demo time. This is the part I have been waiting for.'},
-  {id: 's18', author: 'torch_talia', text: 'DEMO DEMO DEMO', burst: '🔥'},
-  {id: 's19', author: 'echo_eli', text: 'the latency numbers on that slide are wild'},
-  {id: 's20', author: 'lumen_lee', text: '4ms?? on stage wifi??'},
-  {id: 's21', author: 'nightowl_nia', text: 'chat is moving so fast'},
-  {id: 's22', author: 'waveform_wes', text: 'someone clip that transition'},
-  {id: 's23', author: 'orbit_ola', text: 'clipped it already, will post after'},
-  {id: 's24', author: 'vega_v', text: 'the crowd audio when it worked first try'},
-  {id: 's25', author: 'pixel_pat', text: 'ship it tonight please'},
-  {id: 's26', author: 'dealz_dropz', text: 'aurora merch 90% off dm me b4 mods delete', flagged: true},
-  {id: 's27', author: 'juno_mod', text: 'That one is fake too. Report and move on.'},
-  {id: 's28', author: 'comet_kai', text: 'live Q&A at 7:30, right?'},
-  {id: 's29', author: 'silas_mod', text: 'Yes — drop questions with a Q: prefix and we will queue them.'},
-  {id: 's30', author: 'torch_talia', text: 'Q: does the sync engine work offline?'},
-  {id: 's31', author: 'echo_eli', text: 'Q: pricing for education accounts?'},
-  {id: 's32', author: 'ari_hale', text: 'Seeing great questions already — keep them coming.', burst: '👏'},
-  {id: 's33', author: 'lumen_lee', text: 'the roadmap slide has THREE new regions'},
-  {id: 's34', author: 'nightowl_nia', text: 'tokyo region finally!!'},
-  {id: 's35', author: 'waveform_wes', text: 'this keynote is pacing so well'},
-  {id: 's36', author: 'orbit_ola', text: 'they rehearsed this one for sure'},
-  {id: 's37', author: 'vega_v', text: 'goosebumps at the reveal music'},
-  {id: 's38', author: 'pixel_pat', text: 'viewer count keeps climbing, deserved'},
-  {id: 's39', author: 'spam_blitz99', text: 'CLICK MY PROFILE FOR VIP ACCESS!!! limited!!', flagged: true},
-  {id: 's40', author: 'silas_mod', text: 'Third strike. Handling it.'},
-  {id: 's41', author: 'comet_kai', text: 'thank you mods, chat feels great tonight'},
-  {id: 's42', author: 'torch_talia', text: 'the pricing is actually lower than the leak said'},
-  {id: 's43', author: 'echo_eli', text: 'free tier includes sync?? huge'},
-  {id: 's44', author: 'lumen_lee', text: 'HUGE', burst: '🚀'},
-  {id: 's45', author: 'nightowl_nia', text: 'my whole team is going to want this'},
-  {id: 's46', author: 'waveform_wes', text: 'okay the migration tool demo sold me'},
-  {id: 's47', author: 'orbit_ola', text: 'one-click import looked instant'},
-  {id: 's48', author: 'vega_v', text: 'they know their audience'},
-  {id: 's49', author: 'ari_hale', text: 'Q&A starts in five minutes — stretch break!'},
-  {id: 's50', author: 'pixel_pat', text: 'perfect timing for tea'},
-  {id: 's51', author: 'comet_kai', text: 'the countdown overlay is a nice touch'},
-  {id: 's52', author: 'torch_talia', text: 'chat speedrun any% while we wait'},
-  {id: 's53', author: 'echo_eli', text: 'Q: will the beta invites go out this week?'},
-  {id: 's54', author: 'lumen_lee', text: 'crossing fingers for beta access'},
-  {id: 's55', author: 'nightowl_nia', text: 'the pinned FAQ answers the beta question btw'},
-  {id: 's56', author: 'juno_mod', text: 'Good catch — beta invites roll out Friday, per the FAQ.'},
-  {id: 's57', author: 'waveform_wes', text: 'FRIDAY??', burst: '🎉'},
-  {id: 's58', author: 'orbit_ola', text: 'best keynote of the year, calling it'},
-  {id: 's59', author: 'vega_v', text: 'see everyone in the Q&A'},
-  {id: 's60', author: 'ari_hale', text: 'Back in two — queue questions with Q: and we will get through as many as we can.'},
-];
-
-interface PinnedMessage {
-  author: UserId;
-  text: string;
-}
-
-const INITIAL_PINNED: PinnedMessage = {
-  author: 'juno_mod',
-  text: 'Schedule + FAQ: aurora.example/launch-week — Q&A at 7:30, prefix questions with Q:',
-};
-
-interface AgendaSlot {
-  time: string;
-  label: string;
-  state: 'done' | 'now' | 'next' | 'later';
-}
-
-const AGENDA: AgendaSlot[] = [
-  {time: '6:00', label: 'Opening reel', state: 'done'},
-  {time: '6:15', label: 'Keynote + live demos', state: 'now'},
-  {time: '7:30', label: 'Community Q&A', state: 'next'},
-  {time: '8:00', label: 'Roadmap deep dive', state: 'later'},
-];
-
-const CREW: UserId[] = ['ari_hale', 'juno_mod', 'silas_mod'];
-
-const REACTION_EMOJIS = ['🎉', '🔥', '👏', '🚀'] as const;
-type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
-
-const INITIAL_REACTIONS: Record<ReactionEmoji, number> = {
-  '🎉': 124,
-  '🔥': 86,
-  '👏': 210,
-  '🚀': 57,
-};
-
-// Burst horizontal lanes (percent), cycled by burst id — no randomness.
-const BURST_LANES = [16, 72, 38, 84, 52, 24];
-
-// ============= HELPERS =============
-
-function formatElapsed(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const mm = String(minutes).padStart(2, '0');
-  const ss = String(seconds).padStart(2, '0');
-  return `${hours}:${mm}:${ss}`;
-}
-
-function formatCount(count: number): string {
-  return count.toLocaleString('en-US');
-}
-
-function displayName(userId: UserId): string {
-  return userId === 'you' ? 'you' : userId;
-}
-
-// ============= TYPES =============
-
-interface LiveMessage extends ScriptEntry {
-  /** Stable append order; used for timeout "subsequent messages" checks. */
-  seq: number;
-}
-
-interface Burst {
-  id: number;
-  emoji: string;
-  /** Horizontal lane in percent, cycled from BURST_LANES. */
-  lane: number;
-}
-
-// ============= ROLE BADGE =============
-
-/**
- * Host crown / mod shield / sub star badge, inline before the username.
- * The inline-flex span keeps the badge on the text line and centers it at
- * text size (Tooltip's display:contents wrapper would otherwise let the
- * raw svg break the line).
- */
-function RoleBadge({user}: {user: EventUser}) {
-  if (user.role === 'host') {
-    return (
-      <Tooltip content="Event host">
-        <span style={styles.roleBadge}>
-          <Icon icon={CrownIcon} size="xsm" color="warning" />
-        </span>
-      </Tooltip>
-    );
-  }
-  if (user.role === 'mod') {
-    return (
-      <Tooltip content="Moderator">
-        <span style={styles.roleBadge}>
-          <Icon icon={ShieldIcon} size="xsm" color="success" />
-        </span>
-      </Tooltip>
-    );
-  }
-  if (user.role === 'sub' && user.months != null) {
-    return (
-      <Tooltip content={`Subscriber · ${user.months}-month badge`}>
-        <span style={styles.roleBadge}>
-          <Icon icon={StarIcon} size="xsm" color="secondary" />
-        </span>
-      </Tooltip>
-    );
-  }
-  return null;
-}
-
-// ============= MESSAGE ROW =============
-
-interface MessageRowProps {
-  message: LiveMessage;
-  isActive: boolean;
-  isTimedOut: boolean;
-  isProfileOpen: boolean;
-  messageCount: number;
-  isMuted: boolean;
-  isCompact: boolean;
-  onActivate: () => void;
-  onDeactivate: () => void;
-  onToggleTap: () => void;
-  onProfileOpenChange: (isOpen: boolean) => void;
-  onPin: () => void;
-  onDelete: () => void;
-  onTimeout: () => void;
-  onClearTimeout: () => void;
-  onMute: () => void;
-  onUnmute: () => void;
-  onMention: () => void;
-}
-
-/**
- * One live chat line: role badge, colored username (a Popover trigger for
- * the mini profile), message text, and mod actions. Desktop reveals the
- * action bar on hover or keyboard focus as a floating overlay; <=640px it
- * renders inline with 40px targets after a tap on the row.
- */
-function MessageRow({
-  message,
-  isActive,
-  isTimedOut,
-  isProfileOpen,
-  messageCount,
-  isMuted,
-  isCompact,
-  onActivate,
-  onDeactivate,
-  onToggleTap,
-  onProfileOpenChange,
-  onPin,
-  onDelete,
-  onTimeout,
-  onClearTimeout,
-  onMute,
-  onUnmute,
-  onMention,
-}: MessageRowProps) {
-  const user = USERS[message.author];
-  const isSelf = message.author === 'you';
-
-  const rowStyle: CSSProperties = {
-    ...styles.messageRow,
-    ...(message.flagged ? styles.messageRowFlagged : undefined),
-    ...(isActive && !message.flagged ? styles.messageRowActive : undefined),
-    ...(isTimedOut ? styles.messageTimedOut : undefined),
-  };
-
-  const actionButtonSize = isCompact ? 'md' : 'sm';
-  const actionTouch = isCompact ? styles.controlTouch : undefined;
-
-  const actions = (
-    <>
-      <IconButton
-        label={`Pin message from ${displayName(message.author)}`}
-        tooltip="Pin message"
-        icon={<Icon icon={PinIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size={actionButtonSize}
-        onClick={onPin}
-        style={actionTouch}
-      />
-      <IconButton
-        label={`Delete message from ${displayName(message.author)}`}
-        tooltip="Delete message"
-        icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-        variant="ghost"
-        size={actionButtonSize}
-        onClick={onDelete}
-        style={actionTouch}
-      />
-      {!isSelf && (
-        <IconButton
-          label={
-            isTimedOut
-              ? `Clear timeout for ${displayName(message.author)}`
-              : `Timeout ${displayName(message.author)}`
-          }
-          tooltip={isTimedOut ? 'Clear timeout' : 'Timeout user (greys later messages)'}
-          icon={<Icon icon={HourglassIcon} size="sm" color="inherit" />}
-          variant="ghost"
-          size={actionButtonSize}
-          onClick={isTimedOut ? onClearTimeout : onTimeout}
-          style={actionTouch}
-        />
-      )}
-    </>
-  );
-
-  const profileContent = (
-    <div style={styles.profileBody}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={displayName(message.author)} size="md" />
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <HStack gap={1} vAlign="center">
-                <Text type="label">{displayName(message.author)}</Text>
-                {user.role === 'host' && <Token label="Host" size="sm" color="orange" />}
-                {user.role === 'mod' && <Token label="Mod" size="sm" color="green" />}
-                {user.role === 'sub' && user.months != null && (
-                  <Token label={`Sub · ${user.months}mo`} size="sm" color="purple" />
-                )}
-              </HStack>
-              <Text type="supporting" color="secondary" size="xsm">
-                {user.tagline}
-              </Text>
-            </VStack>
-          </StackItem>
-        </HStack>
-        <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-          {messageCount} message{messageCount === 1 ? '' : 's'} this event
-        </Text>
-        {isTimedOut && (
-          <Banner
-            status="warning"
-            container="section"
-            title="In timeout"
-            description="Later messages from this user are greyed."
-          />
-        )}
-        {!isSelf && (
-          <HStack gap={2}>
-            <Button
-              label={isMuted ? 'Unmute' : 'Mute'}
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={VolumeXIcon} size="sm" color="inherit" />}
-              onClick={isMuted ? onUnmute : onMute}
-              style={isCompact ? styles.controlTouchWide : undefined}
-            />
-            <Button
-              label="Mention"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={AtSignIcon} size="sm" color="inherit" />}
-              onClick={onMention}
-              style={isCompact ? styles.controlTouchWide : undefined}
-            />
-            {isTimedOut && (
-              <Button
-                label="Clear timeout"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={HourglassIcon} size="sm" color="inherit" />}
-                onClick={onClearTimeout}
-                style={isCompact ? styles.controlTouchWide : undefined}
-              />
-            )}
-          </HStack>
-        )}
-      </VStack>
-    </div>
-  );
-
+function Mark() {
   return (
-    <div
-      style={rowStyle}
-      onMouseEnter={isCompact ? undefined : onActivate}
-      onMouseLeave={isCompact ? undefined : onDeactivate}
-      onFocus={isCompact ? undefined : onActivate}
-      onClick={isCompact ? onToggleTap : undefined}>
-      {message.flagged && (
-        <HStack gap={1} vAlign="center">
-          <Icon icon={FlagIcon} size="xsm" color="warning" />
-          <Text type="supporting" color="secondary" size="xsm">
-            Auto-flagged as possible spam
-          </Text>
-        </HStack>
-      )}
-      <div style={styles.messageText}>
-        <Text type="supporting">
-          <RoleBadge user={user} />
-          <Popover
-            label={`Profile: ${displayName(message.author)}`}
-            width={280}
-            isOpen={isProfileOpen}
-            onOpenChange={onProfileOpenChange}
-            content={profileContent}>
-            <button
-              type="button"
-              style={{
-                ...styles.usernameButton,
-                ...(isCompact ? styles.usernameTouch : undefined),
-                color: user.color,
-              }}
-              onClick={event => event.stopPropagation()}>
-              {displayName(message.author)}
-            </button>
-          </Popover>
-          {': '}
-          {message.text}
-          {isTimedOut && (
-            <span style={{marginLeft: 6, display: 'inline-flex', verticalAlign: '-0.125em'}}>
-              <Token label="timed out" size="sm" color="gray" />
-            </span>
-          )}
-        </Text>
-      </div>
-      {isActive && !isCompact && <div style={styles.actionOverlay}>{actions}</div>}
-      {isActive && isCompact && (
-        <div style={styles.actionInline} onClick={event => event.stopPropagation()}>
-          {actions}
-        </div>
-      )}
-    </div>
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="30" height="30" rx="8" fill="#0A2A33" />
+      <path d="M19.5 12.8 5.5 22.5M17 9.5 7.5 14.5M22 16 12.5 24" stroke="#6FE0D2" strokeWidth="1.7" strokeLinecap="round" opacity="0.65" />
+      <circle cx="20.5" cy="10.8" r="4.2" fill="#E9FFFB" />
+    </svg>
   );
 }
 
-// ============= DETAILS PANEL =============
-
-/**
- * The 320px event-details rail: agenda with the live slot highlighted,
- * hosts & mods, live reaction totals (shared state with the reaction bar),
- * and muted users with unmute buttons.
- */
-function DetailsPanel({
-  reactions,
-  mutedUsers,
-  onUnmute,
-}: {
-  reactions: Record<ReactionEmoji, number>;
-  mutedUsers: ReadonlySet<UserId>;
-  onUnmute: (userId: UserId) => void;
-}) {
+function MoodArt({id, size}: {id: Mood; size: number}) {
   return (
-    <div style={styles.panelScroll}>
-      <VStack gap={4}>
-        <VStack gap={2}>
-          <HStack gap={1} vAlign="center">
-            <Icon icon={TimerIcon} size="sm" color="secondary" />
-            <Heading level={6} accessibilityLevel={2}>
-              Agenda
-            </Heading>
-          </HStack>
-          <List density="compact" hasDividers={false}>
-            {AGENDA.map(slot => (
-              <ListItem
-                key={slot.time}
-                label={slot.label}
-                description={slot.time}
-                startContent={
-                  slot.state === 'now' ? (
-                    <StatusDot variant="success" label="Happening now" />
-                  ) : slot.state === 'done' ? (
-                    <StatusDot variant="neutral" label="Finished" />
-                  ) : (
-                    <StatusDot variant="accent" label="Upcoming" />
-                  )
-                }
-                endContent={
-                  slot.state === 'now' ? (
-                    <Badge label="Now" variant="success" />
-                  ) : slot.state === 'next' ? (
-                    <Badge label="Next" variant="neutral" />
-                  ) : undefined
-                }
-              />
-            ))}
-          </List>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={1} vAlign="center">
-            <Icon icon={UsersIcon} size="sm" color="secondary" />
-            <Heading level={6} accessibilityLevel={2}>
-              Hosts &amp; mods
-            </Heading>
-          </HStack>
-          <List density="compact" hasDividers={false}>
-            {CREW.map(userId => (
-              <ListItem
-                key={userId}
-                label={displayName(userId)}
-                description={USERS[userId].tagline}
-                startContent={<Avatar name={displayName(userId)} size="sm" />}
-                endContent={
-                  USERS[userId].role === 'host' ? (
-                    <Token label="Host" size="sm" color="orange" />
-                  ) : (
-                    <Token label="Mod" size="sm" color="green" />
-                  )
-                }
-              />
-            ))}
-          </List>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={1} vAlign="center">
-            <Icon icon={SparklesIcon} size="sm" color="secondary" />
-            <Heading level={6} accessibilityLevel={2}>
-              Live reactions
-            </Heading>
-          </HStack>
-          <VStack gap={1}>
-            {REACTION_EMOJIS.map(emoji => (
-              <HStack key={emoji} gap={2} vAlign="center">
-                <span aria-hidden style={{fontSize: 18, lineHeight: 1}}>
-                  {emoji}
-                </span>
-                <StackItem size="fill">
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {formatCount(reactions[emoji])}
-                  </Text>
-                </StackItem>
-              </HStack>
-            ))}
-          </VStack>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={1} vAlign="center">
-            <Icon icon={VolumeXIcon} size="sm" color="secondary" />
-            <Heading level={6} accessibilityLevel={2}>
-              Muted by you
-            </Heading>
-          </HStack>
-          {mutedUsers.size === 0 ? (
-            <Text type="supporting" color="secondary">
-              No one muted. Click a username to mute.
-            </Text>
-          ) : (
-            <VStack gap={1}>
-              {[...mutedUsers].map(userId => (
-                <HStack key={userId} gap={2} vAlign="center">
-                  <StackItem size="fill">
-                    <Text type="supporting">{displayName(userId)}</Text>
-                  </StackItem>
-                  <Button
-                    label="Unmute"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                    onClick={() => onUnmute(userId)}
-                  />
-                </HStack>
-              ))}
-            </VStack>
-          )}
-        </VStack>
-      </VStack>
-    </div>
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{display: 'block', overflow: 'visible'}}>
+      {id === 'heart' && <path d="M12 20.5C5 15.6 2.5 12.3 2.5 8.7A4.9 4.9 0 0 1 12 6.8a4.9 4.9 0 0 1 9.5 1.9c0 3.6-2.5 6.9-9.5 11.8Z" fill="#F2545B" />}
+      {id === 'wow' && (
+        <>
+          <circle cx="12" cy="12" r="10" fill="#FFC83D" />
+          <ellipse cx="8.4" cy="9.6" rx="1.4" ry="1.9" fill="#5C3B08" />
+          <ellipse cx="15.6" cy="9.6" rx="1.4" ry="1.9" fill="#5C3B08" />
+          <ellipse cx="12" cy="16.2" rx="2.5" ry="3.1" fill="#5C3B08" />
+        </>
+      )}
+      {id === 'clap' && (
+        <>
+          <path d="M8.3 20.7c-3.3-1.7-5.4-5.2-4.6-7.8l2.2-5.1c.4-1 1.7-1 2 .1l.3 2.4 4.9-5.4c.8-.9 2.2.2 1.5 1.2l-3 4.3 4.7-4c.9-.8 2.1.5 1.3 1.4l-4 4.6 4.2-2.5c1-.6 1.9.8 1 1.5l-6.3 8.3c-1.2 1.5-2.7 1.8-4.2 1Z" fill="#FFB27A" />
+          <path d="M17.2 3.2l.5-2M20.5 5.3l1.7-1.2M21.6 8.7l2 .1" stroke="#FFC83D" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      )}
+      {id === 'comet' && (
+        <>
+          <path d="M15.8 6.2 1.8 17.8l3.4 1.5L3.9 22.5 19 9.4Z" fill="#54CDBE" opacity="0.75" />
+          <circle cx="17.6" cy="7.2" r="4.7" fill="#D8FFF8" stroke="#2FA899" strokeWidth="1.2" />
+        </>
+      )}
+    </svg>
   );
+}
+
+function Sky({isHeld}: {isHeld: boolean}) {
+  return (
+    <svg viewBox="0 0 1000 540" preserveAspectRatio="xMidYMax slice" aria-hidden="true" {...stylex.props(s.sky)}>
+      <defs>
+        <linearGradient id="lv-night" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#050A16" />
+          <stop offset="0.55" stopColor="#0D2438" />
+          <stop offset="0.82" stopColor="#1F4C58" />
+          <stop offset="1" stopColor="#5E7A6A" />
+        </linearGradient>
+        <linearGradient id="lv-dust" gradientUnits="userSpaceOnUse" x1="640" y1="150" x2="318" y2="318">
+          <stop offset="0" stopColor="#F3FFE9" stopOpacity="0.95" />
+          <stop offset="0.25" stopColor="#CFF5DE" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#9CD9D0" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="lv-gas" gradientUnits="userSpaceOnUse" x1="640" y1="150" x2="268" y2="156">
+          <stop offset="0" stopColor="#9FE4FF" stopOpacity="0.75" />
+          <stop offset="1" stopColor="#6FB6FF" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id="lv-coma">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="0.16" stopColor="#E8FFF3" />
+          <stop offset="0.42" stopColor="#7DF0C4" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#3FCBA4" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="lv-milky" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#5C7FA8" stopOpacity="0.3" />
+          <stop offset="1" stopColor="#5C7FA8" stopOpacity="0" />
+        </radialGradient>
+        <filter id="lv-soft" x="-20%" y="-40%" width="140%" height="180%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+      </defs>
+      <rect width="1000" height="540" fill="url(#lv-night)" />
+      <ellipse cx="250" cy="130" rx="460" ry="110" transform="rotate(-24 250 130)" fill="url(#lv-milky)" />
+      <g {...stylex.props(s.stars, isHeld && s.held)}>
+        {STARS.map(([x, y, r, o], index) => (
+          <circle key={index} cx={x} cy={y} r={r} fill="#EAF4FF" opacity={o} />
+        ))}
+        <g {...stylex.props(s.twinkle, isHeld && s.held)}>
+          <circle cx="826" cy="36" r="2.3" fill="#FFFFFF" />
+          <circle cx="468" cy="36" r="2" fill="#FFE9C9" />
+          <circle cx="720" cy="196" r="2.6" fill="#FFF4DC" />
+        </g>
+      </g>
+      <g>
+        <path d="M642 146 C510 140 350 138 190 132 L186 190 C350 178 510 168 642 157Z" fill="url(#lv-gas)" filter="url(#lv-soft)" />
+        <path d="M646 146 C560 188 400 246 196 286 C206 336 236 384 276 414 C440 344 580 254 654 160Z" fill="url(#lv-dust)" filter="url(#lv-soft)" />
+        <circle cx="646" cy="151" r="58" fill="url(#lv-coma)" />
+        <circle cx="646" cy="151" r="6.5" fill="#FFFFFF" />
+      </g>
+      <path d="M0 446 L70 424 L128 436 L214 392 L282 420 L352 402 L430 438 L520 418 L604 444 L690 412 L760 432 L850 398 L922 428 L1000 408 V540 H0Z" fill="#14303A" />
+      <path d="M0 492 L110 466 L230 484 L360 458 L500 486 L640 462 L742 478 L880 466 L1000 482 V540 H0Z" fill="#0A1B22" />
+      <g>
+        <path d="M790 470 V436 H878 V470Z" fill="#0E242C" />
+        <path d="M784 437 a50 48 0 0 1 100 0Z" fill="#17353F" />
+        <path d="M822 390 L798 437 H818 L838 389.5Z" fill="#FFCF87" opacity="0.9" />
+        <path d="M784 437 a50 48 0 0 1 100 0" fill="none" stroke="#3D6A74" strokeWidth="1.5" />
+        <path d="M784 437 H884" stroke="#3D6A74" strokeWidth="2.5" />
+        <rect x="846" y="448" width="11" height="22" rx="1" fill="#FFCF87" opacity="0.8" />
+        <path d="M722 470 V452 H768 V470Z" fill="#0E242C" />
+        <rect x="730" y="457" width="7" height="6" fill="#FFCF87" opacity="0.6" />
+        <rect x="744" y="457" width="7" height="6" fill="#FFCF87" opacity="0.6" />
+      </g>
+      <g fill="#050E12">
+        <circle cx="152" cy="462" r="5" />
+        <path d="M146 484c0-10 2-15 6-15s6 5 6 15Z" />
+        <circle cx="170" cy="468" r="4" />
+        <path d="M165 486c0-8 2-12 5-12s5 4 5 12Z" />
+        <circle cx="320" cy="455" r="5" />
+        <path d="M314 477c0-10 2-15 6-15s6 5 6 15Z" />
+        <path d="M325 460 L338 449" stroke="#050E12" strokeWidth="3.5" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
+}
+
+function RoleGlyph({role}: {role: Role}) {
+  if (role === 'guest') return null;
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" role="img" aria-label={role === 'host' ? 'Host' : 'Moderator'}>
+      {role === 'host' ? (
+        <path d="M8 1.5 9.9 5.6 14.3 6.1 11 9.1 11.9 13.5 8 11.3 4.1 13.5 5 9.1 1.7 6.1 6.1 5.6Z" fill="currentColor" />
+      ) : (
+        <path d="M8 1.3 13.5 3.2V7.6c0 3.3-2.2 5.7-5.5 7.1C4.7 13.3 2.5 10.9 2.5 7.6V3.2Z" fill="currentColor" />
+      )}
+    </svg>
+  );
+}
+
+function tintOf(who: string): CSSProperties {
+  const hex = TINTS[PEOPLE[who].tint];
+  return {color: `light-dark(${hex}, color-mix(in oklab, ${hex} 48%, white))`};
 }
 
 // ============= PAGE =============
 
-export default function LiveEventChatTemplate() {
-  // --- stream state ---
-  const [messages, setMessages] = useState<LiveMessage[]>(() =>
-    SCRIPT.slice(0, INITIAL_VISIBLE).map((entry, index) => ({...entry, seq: index})),
-  );
-  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
-  const [pinned, setPinned] = useState<PinnedMessage | null>(INITIAL_PINNED);
-  /** userId -> seq at timeout; that user's messages at/after it grey out. */
-  const [timeoutAt, setTimeoutAt] = useState<Partial<Record<UserId, number>>>({});
-  const [mutedUsers, setMutedUsers] = useState<ReadonlySet<UserId>>(new Set());
-  const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
-  const [profileMessageId, setProfileMessageId] = useState<string | null>(null);
+interface Float {
+  id: number;
+  mood: Mood;
+  x: number;
+}
 
-  // --- follow / resume-pill state ---
-  const [isPaused, setIsPaused] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
+type Pane = 'chat' | 'questions' | 'poll';
 
-  // --- composer state ---
+export default function LiveEventChat() {
+  const isStacked = useMediaQuery('(max-width: 1079px)');
+  const [beat, setBeat] = useState(0);
+  const [seconds, setSeconds] = useState(START_SECONDS);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(true);
+  const [hasCaptions, setHasCaptions] = useState(true);
+  const [lines, setLines] = useState<Line[]>(() => SEED.map(([who, text], index) => ({id: `s${index}`, who, text})));
+  const [pinned, setPinned] = useState<{who: string; text: string} | null>({who: 'ana', text: 'Closest pass is at 10:14 tonight. Look low in the west, left of the bright star.'});
+  const [questions, setQuestions] = useState(QUESTIONS);
+  const [upvoted, setUpvoted] = useState<string[]>([]);
+  const [choice, setChoice] = useState<string | null>(null);
+  const [extra, setExtra] = useState<Record<string, number>>({});
+  const [moods, setMoods] = useState<Record<Mood, number>>({wow: 2840, heart: 4127, clap: 1366, comet: 958});
+  const [floats, setFloats] = useState<Float[]>([]);
+  const [slow, setSlow] = useState(10);
+  const [wait, setWait] = useState(0);
   const [draft, setDraft] = useState('');
-  const [slowMode, setSlowMode] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-
-  // --- reactions / bursts ---
-  const [reactions, setReactions] = useState(INITIAL_REACTIONS);
-  const [bursts, setBursts] = useState<Burst[]>([]);
-
-  // --- clocks (interval ticks from fixed bases; no Date.now) ---
-  const [elapsedSeconds, setElapsedSeconds] = useState(ELAPSED_BASE_SECONDS);
+  const [pane, setPane] = useState<Pane>('chat');
+  const [missed, setMissed] = useState(0);
+  const [isShared, setIsShared] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scriptCursor = useRef(INITIAL_VISIBLE);
-  const pausedRef = useRef(false);
-  const burstIdRef = useRef(0);
+  const isAtEnd = useRef(true);
+  const serial = useRef(0);
 
-  // Responsive contract (see file header).
-  const isStacked = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+  const watching = 8412 + beat * 7;
 
-  useEffect(() => {
-    pausedRef.current = isPaused;
-  }, [isPaused]);
-
-  // Elapsed event timer: +1s ticks from the fixed 1:24:06 base.
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setElapsedSeconds(seconds => seconds + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
+  const toss = useCallback((mood: Mood, x: number) => {
+    serial.current += 1;
+    const id = serial.current;
+    setFloats(list => [...list.slice(-14), {id, mood, x}]);
+    setMoods(counts => ({...counts, [mood]: counts[mood] + 1}));
   }, []);
 
-  // Slow-mode cooldown countdown between sends.
-  useEffect(() => {
-    if (cooldown === 0) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setCooldown(seconds => seconds - 1);
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [cooldown]);
-
-  const spawnBurst = (emoji: string) => {
-    const id = burstIdRef.current++;
-    const lane = BURST_LANES[id % BURST_LANES.length];
-    setBursts(prev => [...prev.slice(-5), {id, emoji, lane}]);
-  };
-
-  // Scripted stream: append the next line every SCRIPT_CADENCE_MS until the
-  // 60-line script is exhausted. While scrolled up, landings accrue on the
-  // resume pill instead of yanking the viewport.
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const next = SCRIPT[scriptCursor.current];
-      if (next == null) {
-        window.clearInterval(timer);
-        return;
-      }
-      scriptCursor.current += 1;
-      setMessages(prev => [...prev, {...next, seq: prev.length}]);
-      if (pausedRef.current) {
-        setPendingCount(count => count + 1);
-      }
-      if (next.burst != null) {
-        setReactions(prev => {
-          const emoji = next.burst as ReactionEmoji;
-          return prev[emoji] == null ? prev : {...prev, [emoji]: prev[emoji] + 1};
-        });
-        spawnBurst(next.burst);
-      }
-    }, SCRIPT_CADENCE_MS);
+      if (isPlaying) setSeconds(n => n + 1);
+      setWait(n => Math.max(0, n - 1));
+    }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [isPlaying]);
 
-  // Auto-follow pins the newest line unless the reader scrolled away.
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el != null && !isPaused) {
-      el.scrollTop = el.scrollHeight;
+    if (!isPlaying) return undefined;
+    const timer = window.setInterval(() => setBeat(n => n + 1), 900);
+    return () => window.clearInterval(timer);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (beat === 0) return;
+    toss(CROWD[beat % CROWD.length], DRIFT[beat % DRIFT.length]);
+    const option = POLL.options[[2, 1, 2, 0, 3, 2, 1][beat % 7]].id;
+    setExtra(map => ({...map, [option]: (map[option] ?? 0) + 1 + (beat % 3)}));
+    if (beat % 3 === 0) {
+      const [who, text] = SCRIPT[(beat / 3 - 1) % SCRIPT.length];
+      setLines(list => [...list.slice(-80), {id: `b${beat}`, who, text}]);
+      if (!isAtEnd.current) setMissed(n => n + 1);
     }
-  }, [messages, isPaused]);
+  }, [beat, toss]);
 
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (el == null) {
-      return;
-    }
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-    if (atBottom) {
-      setIsPaused(false);
-      setPendingCount(0);
-    } else {
-      setIsPaused(true);
-    }
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (box && isAtEnd.current) box.scrollTop = box.scrollHeight;
+  }, [lines, pane, isStacked]);
+
+  const onScroll = () => {
+    const box = scrollRef.current;
+    if (!box) return;
+    isAtEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 32;
+    if (isAtEnd.current) setMissed(0);
   };
 
-  const resumeFollow = () => {
-    setIsPaused(false);
-    setPendingCount(0);
-    const el = scrollRef.current;
-    if (el != null) {
-      el.scrollTop = el.scrollHeight;
-    }
+  const catchUp = () => {
+    isAtEnd.current = true;
+    setMissed(0);
+    // Jump, not glide: a glide reports 'not at the end' on the way and drops the next message.
+    scrollRef.current?.scrollTo({top: scrollRef.current.scrollHeight});
   };
 
-  // --- mod actions ---
-
-  const pinMessage = (message: LiveMessage) => {
-    setPinned({author: message.author, text: message.text});
-  };
-
-  const deleteMessage = (id: string) => {
-    setDeletedIds(prev => new Set(prev).add(id));
-  };
-
-  const undoDelete = (id: string) => {
-    setDeletedIds(prev => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-  };
-
-  const timeoutUser = (userId: UserId) => {
-    setTimeoutAt(prev => ({...prev, [userId]: messages.length}));
-  };
-
-  const clearTimeoutFor = (userId: UserId) => {
-    setTimeoutAt(prev => {
-      const next = {...prev};
-      delete next[userId];
-      return next;
-    });
-  };
-
-  const muteUser = (userId: UserId) => {
-    setMutedUsers(prev => new Set(prev).add(userId));
-    setProfileMessageId(null);
-  };
-
-  const unmuteUser = (userId: UserId) => {
-    setMutedUsers(prev => {
-      const next = new Set(prev);
-      next.delete(userId);
-      return next;
-    });
-  };
-
-  const mentionUser = (userId: UserId) => {
-    setDraft(prev => {
-      const mention = `@${displayName(userId)} `;
-      return prev.startsWith(mention) ? prev : mention + prev;
-    });
-    setProfileMessageId(null);
-  };
-
-  // --- composer ---
-
-  const composerLocked = slowMode && cooldown > 0;
-
-  const sendMessage = () => {
+  const send = () => {
     const text = draft.trim();
-    if (text.length === 0 || composerLocked) {
-      return;
-    }
-    setMessages(prev => [
-      ...prev,
-      {id: `you-${prev.length}`, author: 'you', text, seq: prev.length},
-    ]);
+    if (!text || wait > 0) return;
+    serial.current += 1;
+    isAtEnd.current = true;
+    setLines(list => [...list, {id: `me${serial.current}`, who: 'you', text}]);
     setDraft('');
-    resumeFollow();
-    if (slowMode) {
-      setCooldown(SLOW_MODE_SECONDS);
-    }
+    setWait(slow);
   };
 
-  const react = (emoji: ReactionEmoji) => {
-    setReactions(prev => ({...prev, [emoji]: prev[emoji] + 1}));
-    spawnBurst(emoji);
+  const upvote = (id: string) => {
+    const has = upvoted.includes(id);
+    setUpvoted(has ? upvoted.filter(other => other !== id) : [...upvoted, id]);
+    setQuestions(list => list.map(q => (q.id === id ? {...q, votes: q.votes + (has ? -1 : 1)} : q)));
   };
 
-  // --- derived ---
+  const open = useMemo(() => questions.filter(q => !q.isDone), [questions]);
+  const [answering, ...queue] = useMemo(() => {
+    const [first, ...rest] = open;
+    return first ? [first, ...[...rest].sort((a, b) => b.votes - a.votes)] : [];
+  }, [open]);
 
-  const viewerCount = VIEWER_BASE + (messages.length - INITIAL_VISIBLE) * VIEWERS_PER_MESSAGE;
-  const messageCountByUser = messages.reduce<Partial<Record<UserId, number>>>(
-    (counts, message) => {
-      counts[message.author] = (counts[message.author] ?? 0) + 1;
-      return counts;
-    },
-    {},
+  const finish = (id: string) => {
+    setQuestions(list => {
+      const rest = list.filter(q => q.id !== id && !q.isDone).sort((a, b) => b.votes - a.votes);
+      return [...rest, ...list.filter(q => q.isDone), ...list.filter(q => q.id === id).map(q => ({...q, isDone: true}))];
+    });
+  };
+
+  const tally = POLL.options.map(option => ({...option, votes: option.votes + (extra[option.id] ?? 0) + (choice === option.id ? 1 : 0)}));
+  const total = tally.reduce((sum, option) => sum + option.votes, 0);
+  const caption = CAPTIONS[Math.floor(beat / 5) % CAPTIONS.length];
+
+  const eventWords = (
+    <div {...stylex.props(s.eventWords)}>
+      <h2 {...stylex.props(s.eventName)}>Comet Halvorsen, the closest pass</h2>
+      <div {...stylex.props(s.eventBy)}>with Dr. Ana Quiroga at Cerro Alto Observatory</div>
+    </div>
   );
-  const visibleMessages = messages.filter(message => !mutedUsers.has(message.author));
-  const nowSlot = AGENDA.find(slot => slot.state === 'now');
-  const nextSlot = AGENDA.find(slot => slot.state === 'next');
 
-  const chatColumn = (
-    <div style={styles.chatRoot}>
-      <style>{BURST_KEYFRAMES}</style>
-
-      {/* Pinned slot: always visible above the stream; pin replaces it. */}
-      {pinned != null && (
-        <Banner
-          status="info"
-          container="section"
-          icon={<Icon icon={PinIcon} size="sm" color="inherit" />}
-          title={`Pinned by ${displayName(pinned.author)}`}
-          description={pinned.text}
-          isDismissable
-          onDismiss={() => setPinned(null)}
-        />
-      )}
-
-      {/* <=1024px: Now/Next agenda strip replaces the hidden details panel. */}
-      {isStacked && (
-        <>
-          <div style={styles.agendaStrip}>
-            {nowSlot != null && (
-              <>
-                <StatusDot variant="success" label="Happening now" />
-                <Text type="supporting" color="secondary">
-                  Now · {nowSlot.label}
-                </Text>
-              </>
-            )}
-            {nextSlot != null && (
-              <Text type="supporting" color="secondary">
-                Next · {nextSlot.label} at {nextSlot.time}
-              </Text>
-            )}
-          </div>
-          <Divider />
-        </>
-      )}
-
-      <div style={styles.streamWrap}>
-        <div
-          ref={scrollRef}
-          onScroll={handleScroll}
-          style={styles.streamScroll}
-          aria-label="Event chat messages">
-          {visibleMessages.map(message =>
-            deletedIds.has(message.id) ? (
-              <div key={message.id} style={styles.removedStub}>
-                <Icon icon={Trash2Icon} size="xsm" color="secondary" />
-                <Text type="supporting" color="secondary" size="xsm">
-                  Message removed by moderator
-                </Text>
-                <Button
-                  label="Undo"
-                  variant="ghost"
-                  size="sm"
-                  icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-                  onClick={() => undoDelete(message.id)}
-                  style={isCompact ? styles.controlTouchWide : undefined}
-                />
-              </div>
-            ) : (
-              <MessageRow
-                key={message.id}
-                message={message}
-                isActive={activeMessageId === message.id}
-                isTimedOut={
-                  timeoutAt[message.author] != null &&
-                  message.seq >= (timeoutAt[message.author] as number)
-                }
-                isProfileOpen={profileMessageId === message.id}
-                messageCount={messageCountByUser[message.author] ?? 0}
-                isMuted={mutedUsers.has(message.author)}
-                isCompact={isCompact}
-                onActivate={() => setActiveMessageId(message.id)}
-                onDeactivate={() =>
-                  setActiveMessageId(current => (current === message.id ? null : current))
-                }
-                onToggleTap={() =>
-                  setActiveMessageId(current => (current === message.id ? null : message.id))
-                }
-                onProfileOpenChange={isOpen =>
-                  setProfileMessageId(isOpen ? message.id : null)
-                }
-                onPin={() => pinMessage(message)}
-                onDelete={() => deleteMessage(message.id)}
-                onTimeout={() => timeoutUser(message.author)}
-                onClearTimeout={() => clearTimeoutFor(message.author)}
-                onMute={() => muteUser(message.author)}
-                onUnmute={() => unmuteUser(message.author)}
-                onMention={() => mentionUser(message.author)}
-              />
-            ),
-          )}
+  const questionList = answering ? (
+    <ul {...stylex.props(s.qList)}>
+      <li {...stylex.props(s.q, s.qNow)}>
+        <div {...stylex.props(s.qWords)}>
+          <div {...stylex.props(s.qBy)}>Ana is answering {PEOPLE[answering.who].name}</div>
+          <div {...stylex.props(s.qText, s.qTextNow)}>{answering.text}</div>
         </div>
-
-        {/* Rising emoji bursts over the bottom of the stream. */}
-        <div style={styles.burstLayer} aria-hidden>
-          {bursts.map(burst => (
-            <span
-              key={burst.id}
-              style={{...styles.burstEmoji, left: `${burst.lane}%`}}
-              onAnimationEnd={() =>
-                setBursts(prev => prev.filter(item => item.id !== burst.id))
-              }>
-              {burst.emoji}
-            </span>
-          ))}
-        </div>
-
-        {isPaused && (
-          <div style={styles.resumeOverlay}>
-            <div style={styles.resumePill}>
-              <Button
-                label={
-                  pendingCount > 0
-                    ? `${pendingCount} new message${pendingCount === 1 ? '' : 's'}`
-                    : 'Chat paused — jump to latest'
-                }
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={ArrowDownIcon} size="sm" color="inherit" />}
-                onClick={resumeFollow}
-                style={isCompact ? styles.controlTouchWide : undefined}
-              />
+        <Button label="Next" variant="secondary" xstyle={s.qNext} onClick={() => finish(answering.id)} />
+      </li>
+      {queue.map(q => {
+        const isOn = upvoted.includes(q.id);
+        return (
+          <li key={q.id} {...stylex.props(s.q)}>
+            <button type="button" aria-pressed={isOn} aria-label={`Upvote, ${q.votes} votes`} onClick={() => upvote(q.id)} {...stylex.props(s.vote, isOn && s.voteOn)}>
+              <Icon icon={ChevronUpIcon} size="sm" color="inherit" />
+              {q.votes}
+            </button>
+            <div {...stylex.props(s.qWords)}>
+              <div {...stylex.props(s.qText)}>{q.text}</div>
+              <div {...stylex.props(s.qBy)}>{PEOPLE[q.who].name}</div>
             </div>
+          </li>
+        );
+      })}
+    </ul>
+  ) : (
+    <p {...stylex.props(s.eventBy)}>
+      Every question has been answered.
+      <button type="button" {...stylex.props(s.undo)} onClick={() => setQuestions(QUESTIONS)}>
+        Bring them back
+      </button>
+    </p>
+  );
+
+  const poll = (
+    <section {...stylex.props(s.poll)} aria-label="Poll">
+      <h3 {...stylex.props(s.blockHead)}>{POLL.ask}</h3>
+      <div {...stylex.props(s.pollOpts)}>
+        {tally.map(option => {
+          const isMine = choice === option.id;
+          const share = Math.round((option.votes / total) * 100);
+          return (
+            <button key={option.id} type="button" aria-pressed={isMine} onClick={() => setChoice(isMine ? null : option.id)} {...stylex.props(s.opt)}>
+              <span {...stylex.props(s.optFill, isMine && s.optFillOn)} style={{width: `${share}%`}} />
+              <span {...stylex.props(s.optText)}>{option.text}</span>
+              {isMine && (
+                <span {...stylex.props(s.optTick)}>
+                  <Icon icon={CheckIcon} size="sm" color="accent" label="Your vote" />
+                </span>
+              )}
+              <span {...stylex.props(s.optShare)}>{share}%</span>
+            </button>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.pollFoot)}>{grouped(total)} votes</div>
+    </section>
+  );
+
+  const menuFor = (line: Line) => [
+    {label: 'Pin', onClick: () => setPinned({who: line.who, text: line.text})},
+    {label: 'Reply', onClick: () => setDraft(`@${PEOPLE[line.who].name} `)},
+    {label: 'Remove', onClick: () => setLines(list => list.map(other => (other.id === line.id ? {...other, isOff: true} : other)))},
+  ];
+
+  const slowLabel = slow === 0 ? 'Slow mode off' : `Slow mode ${slow}s`;
+  const slowItems = SLOW_OPTIONS.map(value => ({
+    label: value === 0 ? 'Slow mode off' : `One message every ${value} seconds`,
+    icon: value === slow ? <Icon icon={CheckIcon} size="sm" /> : <span style={{width: 16}} />,
+    onClick: () => {
+      setSlow(value);
+      setWait(n => Math.min(n, value));
+    },
+  }));
+
+  const chat: ReactNode = (
+    <div {...stylex.props(s.chat)}>
+      {!isStacked && (
+        <div {...stylex.props(s.chatHead)}>
+          <h2 {...stylex.props(s.chatTitle)}>Chat</h2>
+          <DropdownMenu button={{label: slowLabel, variant: 'ghost'}} hasChevron alignment="end" items={slowItems} />
+        </div>
+      )}
+      {pinned && (
+        <div {...stylex.props(s.pin)}>
+          <span {...stylex.props(s.pinIcon)}>
+            <Icon icon={PinIcon} size="sm" color="inherit" label="Pinned" />
+          </span>
+          <div {...stylex.props(s.pinText)}>
+            <span {...stylex.props(s.name)} style={tintOf(pinned.who)}>
+              {PEOPLE[pinned.who].name}
+              <RoleGlyph role={PEOPLE[pinned.who].role} />
+            </span>
+            {pinned.text}
+          </div>
+          <IconButton label="Unpin" size="sm" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setPinned(null)} />
+        </div>
+      )}
+      <div {...stylex.props(s.stream)}>
+        <div ref={scrollRef} onScroll={onScroll} role="log" aria-label="Chat messages" tabIndex={0} {...stylex.props(s.scroll)}>
+          {lines.map(line => {
+            const person = PEOPLE[line.who];
+            if (line.isOff) {
+              return (
+                <div key={line.id} {...stylex.props(s.line, s.lineOff)}>
+                  Message removed
+                  <button type="button" {...stylex.props(s.undo)} onClick={() => setLines(list => list.map(other => (other.id === line.id ? {...other, isOff: false} : other)))}>
+                    Undo
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <div key={line.id} {...stylex.props(s.line, person.role === 'host' && s.lineHost)}>
+                <span {...stylex.props(s.name)} style={tintOf(line.who)}>
+                  {person.name}
+                  <RoleGlyph role={person.role} />
+                </span>
+                {line.text}
+                <span {...stylex.props(s.lineMenu)}>
+                  <MoreMenu label={`Message from ${person.name}`} size="sm" variant="ghost" alignment="end" items={menuFor(line)} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {missed > 0 && (
+          <div {...stylex.props(s.catchUp)}>
+            <Button label={`${missed} new`} variant="primary" xstyle={s.catchBtn} onClick={catchUp} />
           </div>
         )}
       </div>
-
-      <Divider />
-
-      <div style={styles.composerBlock}>
-        <VStack gap={2}>
-          {/* Muted strip: quick unmute without opening the panel. */}
-          {mutedUsers.size > 0 && (
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Text type="supporting" color="secondary" size="xsm">
-                Muted:
-              </Text>
-              {[...mutedUsers].map(userId => (
-                <Button
-                  key={userId}
-                  label={displayName(userId)}
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                  onClick={() => unmuteUser(userId)}
-                  style={isCompact ? styles.controlTouchWide : undefined}
-                />
-              ))}
-            </HStack>
-          )}
-
-          {/* Reaction bar: live counters + burst on every press. */}
-          <div style={styles.reactionRow}>
-            {REACTION_EMOJIS.map(emoji => (
-              <Button
-                key={emoji}
-                label={`${emoji} ${formatCount(reactions[emoji])}`}
-                variant="ghost"
-                size="sm"
-                onClick={() => react(emoji)}
-                style={isCompact ? styles.controlTouchWide : undefined}
+      <div {...stylex.props(s.moods)}>
+        {MOODS.map((mood, index) => (
+          <button key={mood.id} type="button" aria-label={mood.name} onClick={() => toss(mood.id, 14 + index * 20)} {...stylex.props(s.mood)}>
+            <MoodArt id={mood.id} size={22} />
+            {grouped(moods[mood.id])}
+          </button>
+        ))}
+      </div>
+      <div {...stylex.props(s.composer)}>
+        {isStacked && <DropdownMenu button={{label: slowLabel, variant: 'ghost', size: 'lg', isIconOnly: true, icon: <Icon icon={TimerIcon} size="sm" />}} hasChevron={false} placement="above" alignment="start" items={slowItems} />}
+        <div {...stylex.props(s.composerInput)}>
+          <TextInput label="Message" isLabelHidden size="lg" width="100%" placeholder={wait > 0 ? `You can post again in ${wait}s` : 'Say something'} value={draft} onChange={setDraft} onEnter={send} />
+        </div>
+        {wait > 0 ? (
+          <span {...stylex.props(s.wait)} role="timer" aria-label={`${wait} seconds until you can post`}>
+            <svg viewBox="0 0 36 36" aria-hidden="true" {...stylex.props(s.waitRing)}>
+              <circle cx="18" cy="18" r="16" fill="none" stroke="var(--color-border)" strokeWidth="3" />
+              <circle
+                cx="18"
+                cy="18"
+                r="16"
+                fill="none"
+                stroke="var(--color-accent)"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray="100.5"
+                strokeDashoffset={100.5 * (1 - (wait - 1) / Math.max(slow - 1, 1))}
+                {...stylex.props(s.waitArc)}
               />
-            ))}
-          </div>
-
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <TextInput
-                label="Send a message"
-                isLabelHidden
-                value={draft}
-                onChange={setDraft}
-                onEnter={sendMessage}
-                isDisabled={composerLocked}
-                placeholder={
-                  composerLocked
-                    ? `Slow mode — you can chat again in ${cooldown}s`
-                    : 'Send a message'
-                }
-                startIcon={<Icon icon={AtSignIcon} size="sm" color="secondary" />}
-                size="md"
-              />
-            </StackItem>
-            <IconButton
-              label="Send message"
-              tooltip="Send message"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              variant="primary"
-              size="md"
-              isDisabled={draft.trim().length === 0 || composerLocked}
-              onClick={sendMessage}
-              style={isCompact ? styles.controlTouch : undefined}
-            />
-          </HStack>
-          <Text type="supporting" color="secondary" size="xsm" hasTabularNumbers>
-            {slowMode
-              ? cooldown > 0
-                ? `Slow mode on · next message in ${cooldown}s`
-                : `Slow mode on · one message every ${SLOW_MODE_SECONDS}s`
-              : 'Slow mode off · be kind, mods are watching'}
-          </Text>
-        </VStack>
+            </svg>
+            {wait}
+          </span>
+        ) : (
+          <IconButton label="Send" size="lg" variant="primary" isDisabled={!draft.trim()} icon={<Icon icon={ArrowUpIcon} size="sm" />} onClick={send} />
+        )}
       </div>
     </div>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={2} vAlign="center">
-            <IconButton
-              label="Back to events"
-              tooltip="Back to events"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={() => {}}
-              style={isCompact ? styles.controlTouch : undefined}
-            />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    {EVENT_CRUMB} /
-                  </Text>
-                )}
-                <Heading level={1}>{EVENT_TITLE}</Heading>
-                <Badge label="LIVE" variant="error" />
-              </HStack>
-            </StackItem>
-            {!isCompact && (
-              <div style={styles.headerChip}>
-                <Icon icon={TimerIcon} size="sm" color="secondary" />
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {formatElapsed(elapsedSeconds)}
-                </Text>
-              </div>
-            )}
-            <div style={styles.headerChip}>
-              <Icon icon={EyeIcon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatCount(viewerCount)}
-              </Text>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <Heading level={1} xstyle={s.brand}>
+                Skywatch
+              </Heading>
+              <Button label={isShared ? 'Link copied' : 'Share'} variant="secondary" onClick={() => setIsShared(true)} />
             </div>
-            <ToggleButton
-              label="Slow mode"
-              size="sm"
-              icon={<Icon icon={TurtleIcon} size="sm" color="inherit" />}
-              isPressed={slowMode}
-              onPressedChange={pressed => {
-                setSlowMode(pressed);
-                if (!pressed) {
-                  setCooldown(0);
-                }
-              }}
-              tooltip={slowMode ? 'Turn off slow mode' : `Slow mode (${SLOW_MODE_SECONDS}s)`}
-              style={isCompact ? styles.controlTouch : styles.controlTouchWide}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={<LayoutContent padding={0}>{chatColumn}</LayoutContent>}
-      end={
-        isStacked ? undefined : (
-          <LayoutPanel width={320} padding={0} label="Event details">
-            <DetailsPanel
-              reactions={reactions}
-              mutedUsers={mutedUsers}
-              onUnmute={unmuteUser}
-            />
-          </LayoutPanel>
-        )
-      }
-    />
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.main)}>
+              <section {...stylex.props(s.stage)} aria-label="Live picture">
+                <Sky isHeld={!isPlaying} />
+                <div {...stylex.props(s.stageTop)}>
+                  <span {...stylex.props(s.live, !isPlaying && s.liveOff)}>
+                    {isPlaying && <span {...stylex.props(s.liveDot)} />}
+                    {isPlaying ? 'Live' : 'Paused'}
+                  </span>
+                  <span {...stylex.props(s.onSky)}>{grouped(watching)} watching</span>
+                  <span {...stylex.props(s.onSky)} style={{marginInlineStart: 'auto'}}>
+                    {clock(seconds)}
+                  </span>
+                </div>
+                <div {...stylex.props(s.floats)} aria-hidden="true">
+                  {floats.map(float => (
+                    <span key={float.id} {...stylex.props(s.float)} style={{insetInlineStart: `${float.x}%`}}>
+                      <MoodArt id={float.mood} size={30} />
+                    </span>
+                  ))}
+                </div>
+                <div {...stylex.props(s.stageEnd)}>
+                  <button type="button" aria-label={isPlaying ? 'Pause' : 'Play'} onClick={() => setIsPlaying(on => !on)} {...stylex.props(s.stageBtn)}>
+                    <Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" color="inherit" />
+                  </button>
+                  <button type="button" aria-label={isMuted ? 'Turn sound on' : 'Mute'} onClick={() => setIsMuted(on => !on)} {...stylex.props(s.stageBtn)}>
+                    <Icon icon={isMuted ? VolumeXIcon : Volume2Icon} size="sm" color="inherit" />
+                  </button>
+                  <div {...stylex.props(s.caption)} aria-live="off">
+                    {hasCaptions && <span {...stylex.props(s.captionText)}>{caption}</span>}
+                  </div>
+                  <button type="button" aria-label="Captions" aria-pressed={hasCaptions} onClick={() => setHasCaptions(on => !on)} {...stylex.props(s.stageBtn, s.stageBtnLast, hasCaptions && s.stageBtnOn)}>
+                    <Icon icon={CaptionsIcon} size="sm" color="inherit" />
+                  </button>
+                </div>
+              </section>
+
+              {!isStacked && (
+                <div {...stylex.props(s.under)}>
+                  <div {...stylex.props(s.eventLine)}>{eventWords}</div>
+                  <section aria-label="Questions">{questionList}</section>
+                  {poll}
+                </div>
+              )}
+
+              {isStacked && (
+                <>
+                  <div {...stylex.props(s.stackedLine)}>{eventWords}</div>
+                  <div {...stylex.props(s.stackedTabs)}>
+                    <TabList value={pane} onChange={value => setPane(value as Pane)} layout="fill" aria-label="Event">
+                      <Tab value="chat" label="Chat" />
+                      <Tab value="questions" label={`Questions ${open.length}`} />
+                      <Tab value="poll" label="Poll" />
+                    </TabList>
+                  </div>
+                  <div {...stylex.props(s.stackedBody)}>
+                    {pane === 'chat' && chat}
+                    {pane === 'questions' && <div {...stylex.props(s.stackedPane)}>{questionList}</div>}
+                    {pane === 'poll' && <div {...stylex.props(s.stackedPane)}>{poll}</div>}
+                  </div>
+                </>
+              )}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isStacked ? undefined : (
+            <LayoutPanel width={380} padding={0} isScrollable={false} label="Chat">
+              {chat}
+            </LayoutPanel>
+          )
+        }
+      />
+    </div>
   );
 }
