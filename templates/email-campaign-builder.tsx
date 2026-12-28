@@ -3,1311 +3,1290 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — a fixed Petrel Mail campaign draft
- *   (segment condition options with fixed match counts against a 12,400
- *   contact list, an hourly engagement histogram, subject variants, a
- *   pre-send checklist, ISO-adjacent July 2026 timestamps). No clocks, no
- *   randomness, no network media — the email mock is styled divs with CSS
- *   gradient artwork.
- * @output Email Campaign Builder — the campaign-orchestration surface for
- *   Petrel Mail, a fictional email-marketing platform. A 288px step rail
- *   (Setup done, Audience active, Content, Schedule — each with a live
- *   summary line); a scrolling canvas with the audience segment builder
- *   (three condition rows with AND/OR connectors and a live
- *   "4,218 of 12,400 contacts match" chip), the content step (subject +
- *   preheader fields above a styled newsletter mock), and the schedule step
- *   (send-time optimizer card with an hourly engagement histogram
- *   recommending Tue 10:14 AM, and an A/B subject test card with a 20/80
- *   split slider whose recipient counts reconcile with the segment); plus a
- *   pinned pre-send checklist strip (2 pass, 1 warning: missing alt text).
- * @position Page template; emitted by `astryx template email-campaign-builder`
+ * Email Campaign Studio: who gets it, what it says, when it goes, with the real
+ * email in the middle the whole time.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header | start rail 288 (step list + campaign meta strip pinned below)
- *   | content (scrolling canvas: audience section, then a wrap-capable
- *   two-column band — content/email preview beside the schedule cards, in
- *   step order) | footer checklist strip.
- * Container policy: app-shell archetype — frame rows and panels for the
- *   chrome; Cards only for the two genuine summary widgets (send-time
- *   optimizer, A/B subject test). The segment builder is styled rows, the
- *   email mock is a styled artifact div, the step rail is buttons.
- * Color policy: token-pure chrome. ONE brand accent (Petrel goldenrod)
- *   as light-dark(#A16207, #FACC15): wordmark, active step, CTA scope
- *   (re-pins --color-accent to solid #A16207 — white text 4.9:1 in both
- *   schemes), matching-count chip, recommended histogram bar. Exception:
- *   the email preview canvas is scheme-locked LIGHT (colorScheme: 'light',
- *   explicit literals) because the mock renders the actual email artifact,
- *   which ships on a white body regardless of app theme.
+ * Frame: LayoutHeader (mark, campaign, schedule) | LayoutPanel start 384: the
+ * audience, message, and timing editors | LayoutContent: the email in its inbox
+ * | LayoutPanel end 316: whether it will arrive, and what to expect.
+ *
+ * The audience is a real filter over 12,400 generated contacts. The delivery
+ * score reads the words in the message, and every problem has a button that
+ * fixes it or takes you to it. Expected opens come from the audience, the hour,
+ * and the score, so each edit moves the forecast.
  *
  * Responsive contract:
- * - The content/schedule band wraps on its OWN width (flex-basis 460/400),
- *   not a viewport query, so it degrades correctly inside narrow embeds:
- *   wide canvas = content (step 3) left, schedule (step 4) right; narrow
- *   canvas = single column in step order — audience, content (fields above
- *   the mock), schedule; canvas remains one scroll context.
- * - <= 900px: the step rail is dropped; a horizontal step-chip strip
- *   renders at the top of the canvas instead. Header and footer rows wrap
- *   (flexWrap) rather than clip; checklist chips wrap to a second line.
- * - Canvas is the single scroll body (`minHeight: 0` down the flex chain);
- *   header, rail, and checklist footer are pinned.
+ * - >=1200px: editor, email, and checks side by side.
+ * - 760-1199px: editor beside one pane that switches between email and checks.
+ * - <760px: one pane at a time, switched at the top.
+ *
+ * Color: the email keeps its own colors because it is the artifact being sent.
+ *
+ * Fixture policy: a campaign drafted Monday, July 13, 2026. Contacts are seeded.
+ * No clocks, randomness, or network images.
  */
 
-import {
-  useMemo,
-  useState,
-  type CSSProperties,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  CheckIcon,
-  FeatherIcon,
-  FlaskConicalIcon,
-  ImageOffIcon,
-  PlusIcon,
-  SendIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Slider} from '@astryxdesign/core/Slider';
 import {Switch} from '@astryxdesign/core/Switch';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {useToast} from '@astryxdesign/core/Toast';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  CheckIcon,
+  MonitorIcon,
+  MoonIcon,
+  PlusIcon,
+  SmartphoneIcon,
+  SunIcon,
+  XIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// BRAND — Petrel Mail goldenrod. Light side yellow-700, dark side yellow-400.
-// ---------------------------------------------------------------------------
+// ============= AUDIENCE =============
 
-/** Accent for text/icons/strokes: 4.9:1 on white, 11:1 on the dark body. */
-const BRAND_ACCENT = 'light-dark(#A16207, #FACC15)';
-/** Tinted fills only — never text. */
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(161, 98, 7, 0.11), rgba(250, 204, 21, 0.15))';
-/**
- * Solid CTA surface. #A16207 keeps white on-accent text at 4.93:1 in BOTH
- * schemes, so brand-primary Buttons simply re-pin `--color-accent` here.
- */
-const BRAND_SOLID = '#A16207';
-/** Scoped re-pin wrapper style for design-system primary Buttons. */
-const brandCtaScope = {'--color-accent': BRAND_SOLID} as CSSProperties;
+type FieldId = 'opened' | 'bought' | 'country' | 'roast';
+interface Contact {
+  opened: number;
+  bought: number;
+  country: string;
+  roast: string;
+  isOut: boolean;
+}
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+const CONTACTS: Contact[] = (() => {
+  let state = 20260713;
+  const next = () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+  return Array.from({length: 12400}, () => {
+    const keen = next();
+    const place = next();
+    const taste = next();
+    return {
+      opened: Math.floor((1 - keen) ** 1.4 * 180),
+      bought: Math.max(0, Math.floor(keen * 7 - next() * 3)),
+      country: place < 0.61 ? 'us' : place < 0.78 ? 'ca' : place < 0.93 ? 'uk' : 'au',
+      roast: taste < 0.44 ? 'light' : taste < 0.79 ? 'medium' : 'dark',
+      isOut: next() < 0.031,
+    };
+  });
+})();
 
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-
-  // Header ------------------------------------------------------------------
-  brandMark: {
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-    backgroundColor: BRAND_ACCENT_SOFT, color: BRAND_ACCENT,
+const FIELDS: Record<
+  FieldId,
+  {
+    name: string;
+    options: Array<{value: string; label: string}>;
+    test: (contact: Contact, value: string) => boolean;
+  }
+> = {
+  opened: {
+    name: 'Opened mail',
+    options: [
+      {value: '30', label: 'in 30 days'},
+      {value: '60', label: 'in 60 days'},
+      {value: '90', label: 'in 90 days'},
+    ],
+    test: (contact, value) => contact.opened <= Number(value),
   },
-  wordmark: {fontWeight: 700, whiteSpace: 'nowrap'},
-  headerDivider: {alignSelf: 'stretch'},
-
-  // Step rail ---------------------------------------------------------------
-  railRoot: {
-    display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,
+  bought: {
+    name: 'Bought coffee',
+    options: [
+      {value: '1', label: 'at least once'},
+      {value: '3', label: '3 or more bags'},
+      {value: '0', label: 'never'},
+    ],
+    test: (contact, value) =>
+      value === '0' ? contact.bought === 0 : contact.bought >= Number(value),
   },
-  railScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-3)'},
-  railMeta: {
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    padding: 'var(--spacing-3)', flexShrink: 0,
+  country: {
+    name: 'Lives in',
+    options: [
+      {value: 'us', label: 'United States'},
+      {value: 'ca', label: 'Canada'},
+      {value: 'uk', label: 'United Kingdom'},
+      {value: 'au', label: 'Australia'},
+    ],
+    test: (contact, value) => contact.country === value,
   },
-  stepButton: {
-    display: 'flex', gap: 'var(--spacing-3)', width: '100%', textAlign: 'start',
-    background: 'none', border: 'none', font: 'inherit', color: 'inherit',
-    cursor: 'pointer', padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)', boxSizing: 'border-box',
+  roast: {
+    name: 'Usually buys',
+    options: [
+      {value: 'light', label: 'light roasts'},
+      {value: 'medium', label: 'medium roasts'},
+      {value: 'dark', label: 'dark roasts'},
+    ],
+    test: (contact, value) => contact.roast === value,
   },
-  stepButtonActive: {
-    backgroundColor: BRAND_ACCENT_SOFT,
-    boxShadow: `inset 0 0 0 1px ${BRAND_ACCENT}`,
-  },
-  stepGlyphCol: {
-    display: 'flex', flexDirection: 'column', alignItems: 'center',
-    gap: 4, flexShrink: 0,
-  },
-  stepCircle: {
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    width: 24, height: 24, borderRadius: '50%', boxSizing: 'border-box',
-    fontSize: 'var(--font-size-sm)',
-    fontWeight: 'var(--font-weight-semibold)', flexShrink: 0,
-  },
-  stepCircleDone: {backgroundColor: BRAND_ACCENT, color: 'light-dark(#FFFFFF, #422006)'},
-  stepCircleActive: {
-    border: `2px solid ${BRAND_ACCENT}`, color: BRAND_ACCENT,
-  },
-  stepCircleUpcoming: {
-    border: '2px solid var(--color-border-strong, var(--color-border))',
-    color: 'var(--color-text-secondary)',
-  },
-  stepConnector: {
-    width: 2, flex: 1, minHeight: 12, borderRadius: 1,
-    backgroundColor: 'var(--color-border)',
-  },
-  stepBody: {minWidth: 0, paddingBottom: 'var(--spacing-1)'},
-
-  // Compact step-chip strip ---------------------------------------------------
-  stepChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 'var(--spacing-1)',
-    padding: '4px 10px', borderRadius: 999, cursor: 'pointer', font: 'inherit',
-    fontSize: 'var(--font-size-sm)', whiteSpace: 'nowrap',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)', color: 'inherit',
-  },
-  stepChipActive: {
-    backgroundColor: BRAND_ACCENT_SOFT, borderColor: BRAND_ACCENT,
-    color: BRAND_ACCENT, fontWeight: 'var(--font-weight-semibold)',
-  },
-
-  // Canvas ------------------------------------------------------------------
-  canvasScroll: {height: '100%', minHeight: 0, overflowY: 'auto'},
-  canvasColumn: {
-    maxWidth: 1220, margin: '0 auto', boxSizing: 'border-box',
-    padding: 'var(--spacing-4) var(--spacing-5) var(--spacing-8)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)',
-  },
-  section: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-4)',
-  },
-  sectionActive: {boxShadow: `inset 0 0 0 1px ${BRAND_ACCENT}`, borderColor: BRAND_ACCENT},
-  sectionKicker: {
-    color: BRAND_ACCENT, fontSize: 'var(--font-size-xs)',
-    fontWeight: 'var(--font-weight-semibold)', letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-  },
-
-  // Audience builder ----------------------------------------------------------
-  condRow: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  condLead: {width: 104, flexShrink: 0},
-  matchChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    padding: '6px 12px', borderRadius: 999,
-    backgroundColor: BRAND_ACCENT_SOFT, color: BRAND_ACCENT,
-    fontWeight: 'var(--font-weight-semibold)', fontSize: 'var(--font-size-sm)',
-    fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-  },
-
-  // Two-column band (wraps on its own width — no viewport query) --------------
-  band: {
-    display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-4)',
-    alignItems: 'flex-start',
-  },
-  contentCol: {flex: '1 1 460px', minWidth: 0},
-  scheduleCol: {
-    flex: '1 1 400px', minWidth: 0, display: 'flex', flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-
-  // Histogram -----------------------------------------------------------------
-  histWrap: {marginTop: 'var(--spacing-2)'},
-  histBars: {
-    display: 'flex', alignItems: 'flex-end', gap: 3, height: 96,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    paddingInline: 2,
-  },
-  histBar: {
-    flex: 1, borderRadius: '3px 3px 0 0', minWidth: 0,
-    backgroundColor: 'light-dark(rgba(71, 85, 105, 0.28), rgba(148, 163, 184, 0.32))',
-  },
-  histBarPeak: {backgroundColor: BRAND_ACCENT},
-  histXLabels: {
-    display: 'flex', paddingInline: 2, marginTop: 4,
-  },
-  histXLabel: {
-    flex: 1, textAlign: 'center', fontSize: 11,
-    color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums',
-  },
-
-  // A/B test --------------------------------------------------------------
-  variantChip: {
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    width: 22, height: 22, borderRadius: 6, flexShrink: 0,
-    fontSize: 12, fontWeight: 700,
-    backgroundColor: BRAND_ACCENT_SOFT, color: BRAND_ACCENT,
-  },
-  splitRow: {paddingInline: 4},
-
-  // Checklist footer ------------------------------------------------------
-  checkChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6,
-    padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap',
-    fontSize: 'var(--font-size-sm)', fontVariantNumeric: 'tabular-nums',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  checkChipPass: {
-    color: 'light-dark(#15803D, #4ADE80)',
-    backgroundColor: 'light-dark(rgba(21, 128, 61, 0.08), rgba(74, 222, 128, 0.10))',
-  },
-  checkChipWarn: {
-    color: 'light-dark(#92400E, #FCD34D)',
-    backgroundColor: 'light-dark(rgba(217, 119, 6, 0.10), rgba(252, 211, 77, 0.12))',
-    borderColor: 'light-dark(rgba(146, 64, 14, 0.35), rgba(252, 211, 77, 0.35))',
-  },
-  // Email preview (scheme-locked LIGHT artifact — explicit literals only;
-  // the mock is the email as subscribers see it, always a white body) -------
-  previewHead: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    flexWrap: 'wrap', marginBottom: 'var(--spacing-3)',
-  },
-  inboxLine: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    marginBottom: 'var(--spacing-3)', minWidth: 0,
-  },
-  emailCanvas: {
-    colorScheme: 'light',
-    backgroundColor: '#FFFFFF', color: '#374151',
-    border: '1px solid light-dark(#E2E8F0, #52525B)',
-    borderRadius: 'var(--radius-container)',
-    width: '100%', maxWidth: 620, marginInline: 'auto',
-    padding: '24px 28px', boxSizing: 'border-box',
-    display: 'flex', flexDirection: 'column', gap: 16,
-    fontSize: 14, lineHeight: '22px',
-  },
-  emailHeaderRow: {
-    display: 'flex', alignItems: 'baseline', justifyContent: 'space-between',
-    gap: 12, flexWrap: 'wrap',
-  },
-  emailWordmark: {
-    color: '#A16207', fontWeight: 800, fontSize: 18, letterSpacing: '0.01em',
-  },
-  emailIssueTag: {color: '#6B7280', fontSize: 12},
-  emailHero: {
-    height: 168, borderRadius: 8, position: 'relative', overflow: 'hidden',
-    background:
-      'linear-gradient(135deg, #FDE68A 0%, #D97706 55%, #92400E 100%)',
-  },
-  altWarnChip: {
-    position: 'absolute', insetBlockStart: 8, insetInlineStart: 8,
-    display: 'inline-flex', alignItems: 'center', gap: 4,
-    padding: '2px 8px', borderRadius: 999,
-    backgroundColor: '#FEF3C7', color: '#92400E',
-    fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
-    border: '1px solid rgba(146, 64, 14, 0.35)',
-  },
-  emailH1: {
-    margin: 0, fontSize: 22, lineHeight: '28px', fontWeight: 700,
-    color: '#111827',
-  },
-  emailP: {margin: 0},
-  emailCta: {
-    alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center',
-    backgroundColor: '#A16207', color: '#FFFFFF', fontWeight: 600,
-    fontSize: 14, lineHeight: '20px', padding: '10px 18px', borderRadius: 6,
-  },
-  emailRule: {border: 'none', borderTop: '1px solid #E5E7EB', margin: 0},
-  emailSectionLabel: {
-    margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: '0.08em',
-    textTransform: 'uppercase', color: '#6B7280',
-  },
-  emailArticleRow: {display: 'flex', gap: 12, alignItems: 'flex-start'},
-  emailThumb: {
-    width: 64, height: 64, borderRadius: 8, flexShrink: 0,
-    position: 'relative', overflow: 'hidden',
-  },
-  thumbWarnDot: {
-    position: 'absolute', insetBlockEnd: 4, insetInlineStart: 4,
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    width: 18, height: 18, borderRadius: '50%',
-    backgroundColor: '#FEF3C7', color: '#92400E',
-    border: '1px solid rgba(146, 64, 14, 0.35)',
-  },
-  emailArticleTitle: {
-    margin: 0, fontSize: 14, fontWeight: 600, color: '#111827',
-    lineHeight: '20px',
-  },
-  emailArticleBlurb: {margin: 0, fontSize: 13, lineHeight: '19px', color: '#6B7280'},
-  emailFooterBlock: {textAlign: 'center', fontSize: 12, lineHeight: '18px', color: '#6B7280'},
-  emailFooterLink: {color: '#6B7280', textDecoration: 'underline'},
 };
+const FIELD_IDS = Object.keys(FIELDS) as FieldId[];
 
-// ---------------------------------------------------------------------------
-// FIXTURES — deterministic; every count reconciles (see computeMatchCount)
-// ---------------------------------------------------------------------------
-
-const TOTAL_CONTACTS = 12400;
-
-type StepId = 'setup' | 'audience' | 'content' | 'schedule';
-
-const STEP_ORDER: {id: StepId; title: string}[] = [
-  {id: 'setup', title: 'Setup'},
-  {id: 'audience', title: 'Audience'},
-  {id: 'content', title: 'Content'},
-  {id: 'schedule', title: 'Schedule'},
-];
-
-type FieldKey = 'activity' | 'tags' | 'location';
-type OperatorKey = 'is' | 'isnot';
-type ConnectorKey = 'and' | 'or';
-
-interface Condition {
-  id: string;
-  connector: ConnectorKey; // ignored on the first row
-  field: FieldKey;
-  operator: OperatorKey;
+interface Rule {
+  id: number;
+  field: FieldId;
   value: string;
 }
 
-const FIELD_OPTIONS = [
-  {value: 'activity', label: 'Campaign activity'},
-  {value: 'tags', label: 'Tag'},
-  {value: 'location', label: 'Location'},
-];
+// ============= TIMING =============
 
-const OPERATOR_OPTIONS = [
-  {value: 'is', label: 'is'},
-  {value: 'isnot', label: 'is not'},
-];
+type DayId = 'tue' | 'wed' | 'thu' | 'sat';
+const DAYS: Record<DayId, {name: string; date: string; lift: number}> = {
+  tue: {name: 'Tuesday', date: 'July 14', lift: 1},
+  wed: {name: 'Wednesday', date: 'July 15', lift: 0.95},
+  thu: {name: 'Thursday', date: 'July 16', lift: 0.97},
+  sat: {name: 'Saturday', date: 'July 18', lift: 0.78},
+};
+const DAY_IDS = Object.keys(DAYS) as DayId[];
+const FIRST_HOUR = 6;
+/** Share of people who open, by the hour it was sent. */
+const HOURS = [0.21, 0.28, 0.34, 0.39, 0.42, 0.38, 0.33, 0.3, 0.29, 0.27, 0.28, 0.31, 0.35, 0.33, 0.27, 0.2];
+const hourName = (hour: number) =>
+  `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'AM' : 'PM'}`;
+const rateAt = (day: DayId, hour: number) => HOURS[hour - FIRST_HOUR] * DAYS[day].lift;
 
-/**
- * Fixed match counts per value against the 12,400-contact list. Combined
- * counts assume independence: AND multiplies by the ratio, OR adds the
- * non-overlapping remainder. The default three rows (opened last 5 AND tag
- * Product updates AND location United States) round to exactly 4,218.
- */
-const VALUE_OPTIONS: Record<FieldKey, {value: string; label: string; matches: number}[]> = {
-  activity: [
-    {value: 'opened-5', label: 'Opened any of the last 5 campaigns', matches: 7750},
-    {value: 'clicked-5', label: 'Clicked any of the last 5 campaigns', matches: 3995},
-    {value: 'opened-last', label: 'Opened the last campaign', matches: 5166},
-  ],
-  tags: [
-    {value: 'product-updates', label: 'Product updates', matches: 8472},
-    {value: 'beta-testers', label: 'Beta testers', matches: 1940},
-    {value: 'vip', label: 'VIP customers', matches: 620},
-  ],
-  location: [
-    {value: 'us', label: 'United States', matches: 9878},
-    {value: 'ca', label: 'Canada', matches: 1320},
-    {value: 'uk', label: 'United Kingdom', matches: 984},
-  ],
+// ============= MESSAGE =============
+
+const NAME = '{first name}';
+interface Message {
+  subject: string;
+  second: string;
+  preview: string;
+  headline: string;
+  body: string;
+  button: string;
+  alt: string;
+}
+const START: Message = {
+  subject: `${NAME}, the summer roast is here`,
+  second: 'It tastes like peaches',
+  preview: 'A washed Ethiopian with peach and jasmine, roasted Thursday.',
+  headline: 'Summer, in a bag',
+  body: 'This one took us four months to find. It is a washed Ethiopian from the Gedeb hills, light enough to drink iced and sweet enough to skip the sugar.\n\nWe roasted 600 bags, so act now if you want one before the weekend.',
+  button: 'Get a bag',
+  alt: '',
 };
 
-const INITIAL_CONDITIONS: Condition[] = [
-  {id: 'c1', connector: 'and', field: 'activity', operator: 'is', value: 'opened-5'},
-  {id: 'c2', connector: 'and', field: 'tags', operator: 'is', value: 'product-updates'},
-  {id: 'c3', connector: 'and', field: 'location', operator: 'is', value: 'us'},
+const READERS = [
+  {id: 'Dana', email: 'dana@fielder.co'},
+  {id: 'Marcus', email: 'marcus.w@postbox.net'},
+  {id: 'Yuki', email: 'yuki@tanaka.studio'},
 ];
 
-function conditionMatches(c: Condition): number {
-  const opt = VALUE_OPTIONS[c.field].find(v => v.value === c.value);
-  const matches = opt ? opt.matches : 0;
-  return c.operator === 'isnot' ? TOTAL_CONTACTS - matches : matches;
+/** Phrases that spam filters weigh, with something plainer to say. */
+const RISKY: Array<{phrase: string; instead: string}> = [
+  {phrase: 'act now', instead: 'order soon'},
+  {phrase: 'risk free', instead: 'easy to return'},
+  {phrase: '100% free', instead: 'on us'},
+  {phrase: 'winner', instead: 'favorite'},
+  {phrase: '!!!', instead: '.'},
+];
+
+type FixTarget = 'alt' | 'subject' | 'preview' | 'body';
+interface Check {
+  id: string;
+  ok: boolean;
+  cost: number;
+  title: string;
+  detail: string;
+  fix?: {label: string; target: FixTarget; patch?: Partial<Message>};
 }
 
-function computeMatchCount(conditions: Condition[]): number {
-  const combined = conditions.reduce((acc, c, i) => {
-    const m = conditionMatches(c);
-    const ratio = m / TOTAL_CONTACTS;
-    if (i === 0) return m;
-    return c.connector === 'and' ? acc * ratio : acc + m - acc * ratio;
-  }, 0);
-  return Math.round(combined);
+function runChecks(message: Message): Check[] {
+  const words = `${message.subject} ${message.headline} ${message.body}`.toLowerCase();
+  const risky = RISKY.find(item => words.includes(item.phrase));
+  const swap = (text: string) =>
+    risky
+      ? text.replace(new RegExp(risky.phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), risky.instead)
+      : text;
+  const letters = message.subject.replace(NAME, '').replace(/[^a-z]/gi, '');
+  const isLoud = letters.length > 6 && letters === letters.toUpperCase();
+  return [
+    {
+      id: 'words',
+      ok: !risky,
+      cost: 12,
+      title: risky ? `“${risky.phrase}” looks like spam` : 'No spammy phrases',
+      detail: risky ? `Say “${risky.instead}” instead.` : '',
+      fix: {
+        label: 'Reword it',
+        target: 'body',
+        patch: {
+          subject: swap(message.subject),
+          headline: swap(message.headline),
+          body: swap(message.body),
+        },
+      },
+    },
+    {
+      id: 'alt',
+      ok: message.alt.trim() !== '',
+      cost: 9,
+      title: message.alt.trim() ? 'Picture is described' : 'The picture has no description',
+      detail: message.alt.trim() ? '' : 'One in three people reads with pictures off.',
+      fix: {label: 'Describe it', target: 'alt'},
+    },
+    {
+      id: 'subject',
+      ok: message.subject.trim() !== '' && message.subject.length <= 50 && !isLoud,
+      cost: 10,
+      title: isLoud
+        ? 'The subject is all capitals'
+        : message.subject.trim() === ''
+          ? 'There is no subject'
+          : message.subject.length > 50
+            ? 'The subject is too long for a phone'
+            : 'Subject fits on a phone',
+      detail: message.subject.length > 50 ? 'Keep it under 50 letters.' : '',
+      fix: {label: 'Edit subject', target: 'subject'},
+    },
+    {
+      id: 'preview',
+      ok: message.preview.trim() !== '',
+      cost: 5,
+      title: message.preview.trim() ? 'Preview line is written' : 'There is no preview line',
+      detail: message.preview.trim() ? '' : 'Inboxes will show the first words of the email.',
+      fix: {label: 'Write one', target: 'preview'},
+    },
+    {id: 'domain', ok: true, cost: 0, title: 'halyard.coffee is verified', detail: ''},
+    {id: 'leave', ok: true, cost: 0, title: 'Easy to unsubscribe', detail: ''},
+  ];
 }
 
-const numberFmt = new Intl.NumberFormat('en-US');
-const fmt = (n: number) => numberFmt.format(n);
+const count = (value: number) => Math.round(value).toLocaleString('en-US');
 
-/** Avg open rate (%) by send hour, last 90 days of Petrel sends. */
-const HOURLY_ENGAGEMENT: {hour: number; label: string; rate: number}[] = [
-  {hour: 6, label: '6a', rate: 9},
-  {hour: 7, label: '7a', rate: 13},
-  {hour: 8, label: '8a', rate: 18},
-  {hour: 9, label: '9a', rate: 26},
-  {hour: 10, label: '10a', rate: 38},
-  {hour: 11, label: '11a', rate: 33},
-  {hour: 12, label: '12p', rate: 29},
-  {hour: 13, label: '1p', rate: 24},
-  {hour: 14, label: '2p', rate: 21},
-  {hour: 15, label: '3p', rate: 17},
-  {hour: 16, label: '4p', rate: 14},
-  {hour: 17, label: '5p', rate: 12},
-  {hour: 18, label: '6p', rate: 15},
-  {hour: 19, label: '7p', rate: 11},
-  {hour: 20, label: '8p', rate: 8},
-];
-const PEAK_HOUR = 10; // Tue, Jul 7, 10:14 AM EDT — max of HOURLY_ENGAGEMENT
-const HIST_MAX_RATE = 40; // y-axis ceiling; peak bar is 38%
+// ============= STYLES =============
 
-const CHECKLIST: {id: string; status: 'pass' | 'warning'; label: string}[] = [
-  {id: 'links', status: 'pass', label: 'All 12 links verified'},
-  {id: 'unsub', status: 'pass', label: 'Unsubscribe footer present'},
-  {id: 'alt', status: 'warning', label: '2 images missing alt text'},
-];
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-/** Gradient stand-ins for article thumbnails (locked-light email canvas). */
-const EMAIL_ARTICLES = [
-  {
-    id: 'a1',
-    title: 'Segment builder leaves beta',
-    blurb: 'Three-condition logic with AND/OR connectors is now on every plan.',
-    gradient: 'linear-gradient(135deg, #14B8A6 0%, #134E4A 100%)',
-    missingAlt: true,
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': '#FFC02E',
+  '--color-text-accent': 'light-dark(#825400, #FFCB57)',
+  '--color-icon-accent': 'light-dark(#825400, #FFCB57)',
+  '--color-on-accent': '#291B00',
+  '--color-accent-muted': 'light-dark(#FFF0CC, #3D3013)',
+  '--color-background-body': 'light-dark(#F1F1EE, #111210)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A1B19)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A1B19)',
+  '--color-text-secondary': 'light-dark(#60615B, #A9AAA3)',
+  '--color-border': 'light-dark(#E3E3DE, #31322E)',
+  '--color-border-emphasized': 'light-dark(#C8C8C1, #4C4D48)',
+  '--color-neutral': 'light-dark(#E4E4DE, #292A27)',
+  '--pm-dot': 'light-dark(#DFDFD9, #353631)',
+  '--pm-ok': 'light-dark(#1E7B4C, #6FD3A0)',
+  '--pm-bad': 'light-dark(#B23B16, #FF9E7A)',
+  '--pm-bad-soft': 'light-dark(#FDEBE4, #3B211A)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  {
-    id: 'a2',
-    title: 'Deliverability report: June',
-    blurb: 'Inbox placement held at 98.2% across the Petrel network last month.',
-    gradient: 'linear-gradient(135deg, #A78BFA 0%, #312E81 100%)',
-    missingAlt: false,
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 36},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
   },
-];
 
-// ---------------------------------------------------------------------------
-// STEP RAIL
-// ---------------------------------------------------------------------------
+  // ---- editor ----
+  switchBar: {
+    paddingInline: 16,
+    paddingBlock: 10,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  tabs: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 2,
+    paddingInline: 10,
+    paddingBlockStart: 6,
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  editor: {display: 'flex', flexDirection: 'column', gap: 20, padding: 20},
+  big: {
+    margin: 0,
+    marginBlockEnd: 4,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 34,
+    lineHeight: '40px',
+    fontWeight: 680,
+    letterSpacing: '-0.022em',
+  },
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 650},
+  dots: {display: 'block', width: '100%', height: 'auto', marginBlockStart: 14},
+  rules: {listStyle: 'none', margin: 0, padding: 0},
+  rule: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) 32px',
+    alignItems: 'center',
+    gap: 6,
+    paddingBlock: 6,
+  },
+  and: {paddingBlock: 2, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  test: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: 'var(--color-neutral)',
+  },
+  insert: {marginBlockStart: -12},
 
-interface StepNavProps {
-  activeStep: StepId;
-  onSelect: (id: StepId) => void;
-  summaries: Record<StepId, string>;
-}
+  // ---- hours ----
+  hours: {display: 'flex', alignItems: 'flex-end', gap: 3, height: 168},
+  hour: {
+    position: 'relative',
+    flexGrow: 1,
+    flexBasis: 0,
+    height: '100%',
+    display: 'flex',
+    alignItems: 'flex-end',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 5,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-text-primary)'},
+  },
+  hourBar: {
+    display: 'block',
+    width: '100%',
+    borderRadius: 5,
+    backgroundColor: 'var(--color-border-emphasized)',
+    transitionProperty: 'height, background-color',
+    transitionDuration: {default: '200ms', [REDUCED]: '0ms'},
+  },
+  hourOn: {backgroundColor: 'var(--color-accent)'},
+  hourAxis: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginBlockStart: 6,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
 
-function stepStatus(id: StepId, activeStep: StepId): 'done' | 'active' | 'upcoming' {
-  if (id === 'setup') return 'done';
-  return id === activeStep ? 'active' : 'upcoming';
-}
+  // ---- stage ----
+  stage: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 16,
+    minHeight: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 16,
+    paddingInline: {default: 24, [PHONE]: 12},
+    backgroundColor: 'var(--color-background-body)',
+  },
+  stageBar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    width: '100%',
+    maxWidth: 640,
+  },
+  stageTools: {display: 'flex', alignItems: 'center', gap: 8},
 
-function StepRail({activeStep, onSelect, summaries}: StepNavProps) {
+  // ---- the email itself ----
+  mail: {
+    width: '100%',
+    maxWidth: 640,
+    borderRadius: 20,
+    overflow: 'hidden',
+    boxShadow: '0 1px 2px rgba(20, 20, 10, 0.08), 0 14px 36px rgba(20, 20, 10, 0.1)',
+    transitionProperty: 'max-width',
+    transitionDuration: {default: '260ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)',
+  },
+  mailPhone: {maxWidth: 375},
+  inbox: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
+    columnGap: 12,
+    padding: 16,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--m-line)',
+    backgroundColor: 'var(--m-page)',
+    color: 'var(--m-ink)',
+  },
+  sender: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: '#143B34',
+  },
+  mailFrom: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 650},
+  mailSubject: {display: 'block', fontSize: 15, lineHeight: '21px', overflowWrap: 'anywhere'},
+  mailPreview: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--m-soft)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  mailTime: {fontSize: 13, lineHeight: '21px', color: 'var(--m-soft)', whiteSpace: 'nowrap'},
+  mailBody: {backgroundColor: 'var(--m-page)', color: 'var(--m-ink)'},
+  hero: {display: 'block', width: '100%', height: 'auto'},
+  copy: {paddingInline: 32, paddingBlockStart: 28, paddingBlockEnd: 32},
+  copyPhone: {paddingInline: 20},
+  mailTitle: {
+    margin: 0,
+    color: 'var(--m-ink)',
+    fontFamily: 'Georgia, "Iowan Old Style", serif',
+    fontSize: 38,
+    lineHeight: '44px',
+    fontWeight: 600,
+    letterSpacing: '-0.015em',
+    overflowWrap: 'anywhere',
+  },
+  mailText: {
+    margin: 0,
+    color: 'var(--m-ink)',
+    marginBlockStart: 14,
+    maxWidth: 500,
+    fontSize: 17,
+    lineHeight: '27px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  mailButton: {
+    display: 'inline-block',
+    marginBlockStart: 22,
+    paddingBlock: 13,
+    paddingInline: 24,
+    borderRadius: 10,
+    backgroundColor: 'var(--m-button)',
+    color: 'var(--m-on-button)',
+    fontSize: 17,
+    lineHeight: '22px',
+    fontWeight: 650,
+  },
+  mailFoot: {
+    paddingInline: 32,
+    paddingBlock: 18,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--m-line)',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--m-soft)',
+  },
+  editable: {
+    cursor: 'pointer',
+    borderRadius: 6,
+    outlineWidth: 2,
+    outlineStyle: 'solid',
+    outlineColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: '#FFC02E'},
+    },
+    outlineOffset: 4,
+  },
+
+  // ---- checks ----
+  checks: {display: 'flex', flexDirection: 'column', gap: 30, padding: 20},
+  score: {display: 'flex', alignItems: 'center', gap: 16},
+  ring: {position: 'relative', width: 92, height: 92, flexShrink: 0},
+  ringSvg: {display: 'block', width: '100%', height: '100%', transform: 'rotate(-90deg)'},
+  ringTrack: {fill: 'none', stroke: 'var(--color-neutral)', strokeWidth: 9},
+  ringFill: {
+    fill: 'none',
+    strokeWidth: 9,
+    strokeLinecap: 'round',
+    transitionProperty: 'stroke-dashoffset, stroke',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  ringText: {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 30,
+    fontWeight: 680,
+    letterSpacing: '-0.02em',
+  },
+  scoreTitle: {margin: 0, fontSize: 19, lineHeight: '25px', fontWeight: 660, textWrap: 'balance'},
+  checkList: {listStyle: 'none', margin: 0, padding: 0, marginBlockStart: 18},
+  problem: {
+    padding: 14,
+    marginBlockEnd: 8,
+    borderRadius: 14,
+    backgroundColor: 'var(--pm-bad-soft)',
+    fontSize: 15,
+    lineHeight: '21px',
+  },
+  problemTitle: {display: 'block', fontWeight: 650, color: 'var(--pm-bad)'},
+  problemAct: {marginBlockStart: 10},
+  pass: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingBlock: 5,
+    fontSize: 15,
+    lineHeight: '21px',
+  },
+  passMark: {display: 'inline-flex', color: 'var(--pm-ok)'},
+  forecast: {margin: 0, display: 'grid', rowGap: 14, marginBlockStart: 12},
+  forecastRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 12, fontSize: 15, lineHeight: '21px'},
+  forecastValue: {margin: 0, fontWeight: 650},
+  bar: {
+    gridColumn: '1 / -1',
+    height: 8,
+    marginBlockStart: 6,
+    borderRadius: 4,
+    backgroundColor: 'var(--color-neutral)',
+    overflow: 'hidden',
+  },
+  barFill: {
+    display: 'block',
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: 'var(--color-accent)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '320ms', [REDUCED]: '0ms'},
+  },
+  landing: {display: 'flex', justifyContent: 'space-between', paddingBlock: 5, fontSize: 15, lineHeight: '21px'},
+
+  // ---- send ----
+  confirm: {display: 'flex', flexDirection: 'column', gap: 18, padding: 16},
+  confirmText: {margin: 0, fontSize: 16, lineHeight: '24px', textWrap: 'pretty'},
+  confirmEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+/** The email's own two palettes, for light and dark inboxes. */
+const MAIL_LIGHT = {
+  '--m-page': '#FFFFFF',
+  '--m-ink': '#1C2320',
+  '--m-soft': '#646C68',
+  '--m-line': '#E8EAE8',
+  '--m-button': '#143B34',
+  '--m-on-button': '#FFFFFF',
+} as CSSProperties;
+const MAIL_DARK = {
+  '--m-page': '#171B1A',
+  '--m-ink': '#EEF2F0',
+  '--m-soft': '#A2ABA7',
+  '--m-line': '#2C3331',
+  '--m-button': '#F7B9A0',
+  '--m-on-button': '#2D1108',
+} as CSSProperties;
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <nav style={styles.railRoot} aria-label="Campaign steps">
-      <div style={styles.railScroll}>
-        <VStack gap={1}>
-          {STEP_ORDER.map((step, i) => {
-            const status = stepStatus(step.id, activeStep);
-            const isActive = step.id === activeStep;
-            const circleStyle =
-              status === 'done'
-                ? styles.stepCircleDone
-                : status === 'active'
-                  ? styles.stepCircleActive
-                  : styles.stepCircleUpcoming;
-            return (
-              <button
-                key={step.id}
-                type="button"
-                onClick={() => onSelect(step.id)}
-                aria-current={isActive ? 'step' : undefined}
-                style={{
-                  ...styles.stepButton,
-                  ...(isActive ? styles.stepButtonActive : null),
-                }}>
-                <span style={styles.stepGlyphCol} aria-hidden>
-                  <span style={{...styles.stepCircle, ...circleStyle}}>
-                    {status === 'done' ? (
-                      <Icon icon={CheckIcon} size="xsm" color="inherit" />
-                    ) : (
-                      i + 1
-                    )}
-                  </span>
-                  {i < STEP_ORDER.length - 1 ? (
-                    <span style={styles.stepConnector} />
-                  ) : null}
-                </span>
-                <span style={styles.stepBody}>
-                  <VStack gap={0.5}>
-                    <HStack gap={2} vAlign="center">
-                      <Text type="label" size="sm">
-                        {step.title}
-                      </Text>
-                      {status === 'done' ? (
-                        <Badge label="Done" variant="success" />
-                      ) : null}
-                      {status === 'active' ? (
-                        <Badge label="Editing" variant="yellow" />
-                      ) : null}
-                    </HStack>
-                    <Text type="supporting" color="secondary" maxLines={2}>
-                      {summaries[step.id]}
-                    </Text>
-                  </VStack>
-                </span>
-              </button>
-            );
-          })}
-        </VStack>
-      </div>
-      <div style={styles.railMeta}>
-        <VStack gap={1}>
-          <Text type="supporting" color="secondary">
-            Created Jul 1, 2026 · by Dana Okafor
-          </Text>
-          <Text type="supporting" color="secondary">
-            Draft autosaved today, 9:42 AM
-          </Text>
-        </VStack>
-      </div>
-    </nav>
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="#FFC02E" />
+      <path d="M5 11.500c4.500-.5 7.500 1.500 10 5.500 2.500-4 5.500-6 10-5.500-3.500 1.500-6 5-10 10.500-4-5.500-6.500-9-10-10.500Z" fill="#291B00" />
+    </svg>
   );
 }
 
-function StepChips({activeStep, onSelect, summaries}: StepNavProps) {
+/** Every dot is 40 contacts. Filled ones will get this email. */
+function Crowd({share}: {share: number}) {
+  const columns = 31;
+  const total = 310;
+  const lit = Math.round(share * total);
   return (
-    <nav aria-label="Campaign steps">
-      <HStack gap={2} wrap="wrap" vAlign="center">
-        {STEP_ORDER.map((step, i) => {
-          const status = stepStatus(step.id, activeStep);
-          const isActive = step.id === activeStep;
-          return (
-            <button
-              key={step.id}
-              type="button"
-              onClick={() => onSelect(step.id)}
-              aria-current={isActive ? 'step' : undefined}
-              title={summaries[step.id]}
-              style={{
-                ...styles.stepChip,
-                ...(isActive ? styles.stepChipActive : null),
-              }}>
-              {status === 'done' ? (
-                <Icon icon={CheckIcon} size="xsm" color="inherit" />
-              ) : (
-                <span aria-hidden>{i + 1}.</span>
-              )}
-              {step.title}
-            </button>
-          );
-        })}
-      </HStack>
-    </nav>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AUDIENCE SEGMENT BUILDER
-// ---------------------------------------------------------------------------
-
-interface AudienceSectionProps {
-  conditions: Condition[];
-  onConditionsChange: Dispatch<SetStateAction<Condition[]>>;
-  matchCount: number;
-  isActive: boolean;
-}
-
-function nextConditionId(conditions: Condition[]): string {
-  let n = 1;
-  while (conditions.some(c => c.id === `c${n}`)) n += 1;
-  return `c${n}`;
-}
-
-function AudienceSection({
-  conditions,
-  onConditionsChange,
-  matchCount,
-  isActive,
-}: AudienceSectionProps) {
-  const patch = (id: string, changes: Partial<Condition>) => {
-    onConditionsChange(prev =>
-      prev.map(c => (c.id === id ? {...c, ...changes} : c)),
-    );
-  };
-  const changeField = (id: string, field: FieldKey) => {
-    patch(id, {field, operator: 'is', value: VALUE_OPTIONS[field][0].value});
-  };
-  const removeRow = (id: string) => {
-    onConditionsChange(prev =>
-      prev.length > 1 ? prev.filter(c => c.id !== id) : prev,
-    );
-  };
-  const addRow = () => {
-    onConditionsChange(prev =>
-      prev.length >= 5
-        ? prev
-        : [
-            ...prev,
-            {
-              id: nextConditionId(prev),
-              connector: 'and',
-              field: 'tags',
-              operator: 'is',
-              value: VALUE_OPTIONS.tags[0].value,
-            },
-          ],
-    );
-  };
-  const matchPct = Math.round((matchCount / TOTAL_CONTACTS) * 100);
-
-  return (
-    <section
-      aria-label="Audience segment builder"
-      style={{...styles.section, ...(isActive ? styles.sectionActive : null)}}>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <VStack gap={0.5}>
-              <span style={styles.sectionKicker}>Step 2 · Audience</span>
-              <Heading level={4} accessibilityLevel={2}>
-                Who gets this campaign
-              </Heading>
-            </VStack>
-          </StackItem>
-          <span style={styles.matchChip}>
-            <Icon icon={UsersIcon} size="sm" color="inherit" />
-            {fmt(matchCount)} of {fmt(TOTAL_CONTACTS)} contacts match
-          </span>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Segment of the Petrel Digest list · {matchPct}% of your audience.
-          Counts update as you edit conditions.
-        </Text>
-        <Divider />
-        <VStack gap={2}>
-          {conditions.map((cond, i) => (
-            <div key={cond.id} style={styles.condRow}>
-              <span style={styles.condLead}>
-                {i === 0 ? (
-                  <Text type="label" size="sm" color="secondary">
-                    Contacts who
-                  </Text>
-                ) : (
-                  <SegmentedControl
-                    label={`Connector for condition ${i + 1}`}
-                    value={cond.connector}
-                    onChange={value =>
-                      patch(cond.id, {connector: value as ConnectorKey})
-                    }
-                    size="sm">
-                    <SegmentedControlItem label="AND" value="and" />
-                    <SegmentedControlItem label="OR" value="or" />
-                  </SegmentedControl>
-                )}
-              </span>
-              <Selector
-                label={`Condition ${i + 1} field`}
-                isLabelHidden
-                options={FIELD_OPTIONS}
-                value={cond.field}
-                onChange={value => changeField(cond.id, value as FieldKey)}
-                size="sm"
-                width={180}
-              />
-              <Selector
-                label={`Condition ${i + 1} operator`}
-                isLabelHidden
-                options={OPERATOR_OPTIONS}
-                value={cond.operator}
-                onChange={value =>
-                  patch(cond.id, {operator: value as OperatorKey})
-                }
-                size="sm"
-                width={104}
-              />
-              <div style={{flex: 1, minWidth: 240}}>
-                <Selector
-                  label={`Condition ${i + 1} value`}
-                  isLabelHidden
-                  options={VALUE_OPTIONS[cond.field].map(v => ({
-                    value: v.value,
-                    label: v.label,
-                  }))}
-                  value={cond.value}
-                  onChange={value => patch(cond.id, {value: value as string})}
-                  size="sm"
-                  width="100%"
-                />
-              </div>
-              <IconButton
-                icon={<Icon icon={XIcon} size="sm" />}
-                label={`Remove condition ${i + 1}`}
-                variant="ghost"
-                size="sm"
-                isDisabled={conditions.length === 1}
-                onClick={() => removeRow(cond.id)}
-              />
-            </div>
-          ))}
-        </VStack>
-        <HStack gap={2}>
-          <Button
-            label="Add condition"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={PlusIcon} size="sm" />}
-            isDisabled={conditions.length >= 5}
-            onClick={addRow}
+    <svg viewBox={`0 0 ${columns * 11 - 3} 107`} aria-hidden="true" {...stylex.props(s.dots)}>
+      {Array.from({length: total}, (_, i) => {
+        const column = Math.floor(i / 10);
+        return (
+          <circle
+            key={i}
+            cx={column * 11 + 4}
+            cy={(i % 10) * 11 + 4}
+            r="3.600"
+            style={{fill: i < lit ? 'var(--color-accent)' : 'var(--pm-dot)'}}
           />
-        </HStack>
-      </VStack>
-    </section>
+        );
+      })}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// CONTENT STEP — subject/preheader fields above the newsletter mock
-// ---------------------------------------------------------------------------
-
-function EmailPreviewMock() {
+function CoffeeArt() {
   return (
-    <div style={styles.emailCanvas} aria-label="Email body preview">
-      <div style={styles.emailHeaderRow}>
-        <span style={styles.emailWordmark}>Petrel</span>
-        <span style={styles.emailIssueTag}>July Product Digest · No. 31</span>
-      </div>
-      <div style={styles.emailHero} role="img" aria-label="Hero image placeholder (missing alt text)">
-        <span style={styles.altWarnChip}>
-          <Icon icon={ImageOffIcon} size="xsm" color="inherit" />
-          Missing alt text
+    <svg viewBox="0 0 640 270" aria-hidden="true" {...stylex.props(s.hero)}>
+      <rect width="640" height="270" fill="#F7B9A0" />
+      <circle cx="456" cy="118" r="74" fill="#F2673F" />
+      <path d="M0 206c104-34 206-30 320-6s214 22 320-8v78H0Z" fill="#1F574C" />
+      <path d="M0 236c116-26 214-18 326-4s206 10 314-10v48H0Z" fill="#143B34" />
+      <g transform="translate(150 34)">
+        <path d="M12 22h116l8 176a10 10 0 0 1-10 10H14a10 10 0 0 1-10-10Z" fill="#FFF6EC" />
+        <path d="M12 22 18 4h104l6 18Z" fill="#E9DCCB" />
+        <rect x="22" y="58" width="96" height="104" rx="8" fill="#F2673F" />
+        <circle cx="70" cy="98" r="22" fill="#FFD9A0" />
+        <path d="M22 122c18-8 32-8 48 0s32 8 48 0v32a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8Z" fill="#143B34" />
+        <text x="70" y="186" fontSize="15" fontWeight="700" fill="#143B34" textAnchor="middle" fontFamily="Georgia, serif">Gedeb</text>
+      </g>
+      <g transform="translate(330 128)">
+        <path d="M0 12h78l-8 84a10 10 0 0 1-10 9H18a10 10 0 0 1-10-9Z" fill="#FFFFFF" opacity="0.94" />
+        <path d="M4 38h70l-5 56a7 7 0 0 1-7 6H17a7 7 0 0 1-7-6Z" fill="#8A3F1D" />
+        <rect x="16" y="28" width="20" height="20" rx="4" fill="#FFE9DD" opacity="0.8" transform="rotate(-9 26 38)" />
+        <rect x="42" y="32" width="18" height="18" rx="4" fill="#FFE9DD" opacity="0.65" transform="rotate(12 51 41)" />
+        <path d="M54 12 66-22" stroke="#143B34" strokeWidth="5" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
+}
+
+interface EmailProps {
+  message: Message;
+  subject: string;
+  reader: string;
+  isPhone: boolean;
+  isDark: boolean;
+  hasPictures: boolean;
+  time: string;
+  onEdit: (target: string) => void;
+}
+
+function Email({message, subject, reader, isPhone, isDark, hasPictures, time, onEdit}: EmailProps) {
+  const fill = (text: string) => text.split(NAME).join(reader);
+  return (
+    <article
+      aria-label="Email preview"
+      {...stylex.props(s.mail, isPhone && s.mailPhone)}
+      style={isDark ? MAIL_DARK : MAIL_LIGHT}>
+      <div {...stylex.props(s.inbox)}>
+        <span aria-hidden="true" {...stylex.props(s.sender)}>
+          <svg viewBox="0 0 24 24" width="24" height="24">
+            <path d="M12 3v18M6 8h12M8 21c-3-2-4-5-3-8M16 21c3-2 4-5 3-8" fill="none" stroke="#F7B9A0" strokeWidth="2" strokeLinecap="round" />
+          </svg>
         </span>
-      </div>
-      <h1 style={styles.emailH1}>Meet Send-time Autopilot</h1>
-      <p style={styles.emailP}>
-        Petrel now watches when each subscriber actually opens and reads, then
-        delivers your campaign in that window — no more guessing between the
-        Tuesday-morning myth and your gut. Autopilot is rolling out to every
-        Flightpath plan this week.
-      </p>
-      <span style={styles.emailCta}>Read the full digest</span>
-      <hr style={styles.emailRule} />
-      <p style={styles.emailSectionLabel}>Also this month</p>
-      {EMAIL_ARTICLES.map(article => (
-        <div key={article.id} style={styles.emailArticleRow}>
-          <div
-            style={{...styles.emailThumb, background: article.gradient}}
-            role="img"
-            aria-label={
-              article.missingAlt
-                ? 'Article thumbnail (missing alt text)'
-                : `${article.title} thumbnail`
-            }>
-            {article.missingAlt ? (
-              <span style={styles.thumbWarnDot} title="Missing alt text">
-                <Icon icon={ImageOffIcon} size="xsm" color="inherit" />
-              </span>
-            ) : null}
-          </div>
-          <div>
-            <p style={styles.emailArticleTitle}>{article.title}</p>
-            <p style={styles.emailArticleBlurb}>{article.blurb}</p>
-          </div>
-        </div>
-      ))}
-      <hr style={styles.emailRule} />
-      <div style={styles.emailFooterBlock}>
-        © 2026 Petrel Mail · 410 Harbor Light Ave, Portland, ME 04101
-        <br />
-        <span style={styles.emailFooterLink}>Unsubscribe</span>
-        {' · '}
-        <span style={styles.emailFooterLink}>Email preferences</span>
-      </div>
-    </div>
-  );
-}
-
-interface ContentSectionProps {
-  subjectA: string;
-  onSubjectAChange: (value: string) => void;
-  preheader: string;
-  onPreheaderChange: (value: string) => void;
-  isActive: boolean;
-}
-
-function ContentSection({
-  subjectA,
-  onSubjectAChange,
-  preheader,
-  onPreheaderChange,
-  isActive,
-}: ContentSectionProps) {
-  return (
-    <section
-      aria-label="Content and email preview"
-      style={{...styles.section, ...(isActive ? styles.sectionActive : null)}}>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <VStack gap={0.5}>
-              <span style={styles.sectionKicker}>Step 3 · Content</span>
-              <Heading level={4} accessibilityLevel={2}>
-                Subject &amp; email body
-              </Heading>
-            </VStack>
-          </StackItem>
-          <Badge label="Draft saved 9:42 AM" variant="neutral" />
-        </HStack>
-        <TextInput
-          label="Subject line (Variant A)"
-          value={subjectA}
-          onChange={onSubjectAChange}
-          size="sm"
-        />
-        <TextInput
-          label="Preheader"
-          value={preheader}
-          onChange={onPreheaderChange}
-          description="Preview text shown after the subject in most inboxes."
-          size="sm"
-        />
-        <div style={styles.inboxLine}>
-          <Text type="label" size="sm" maxLines={1}>
-            Petrel Crew — {subjectA}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {preheader}
-          </Text>
-        </div>
-        <EmailPreviewMock />
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SCHEDULE STEP — send-time optimizer + A/B subject test cards
-// ---------------------------------------------------------------------------
-
-interface SendTimeCardProps {
-  matchCount: number;
-  sendMode: string;
-  onSendModeChange: (value: string) => void;
-}
-
-function SendTimeCard({matchCount, sendMode, onSendModeChange}: SendTimeCardProps) {
-  return (
-    <Card>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={SparklesIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={5} accessibilityLevel={3}>
-              Send-time optimizer
-            </Heading>
-          </StackItem>
-          <Badge label="Recommended" variant="yellow" />
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CalendarClockIcon} size="md" color="secondary" />
-          <VStack gap={0.5}>
-            <Text type="label" hasTabularNumbers>
-              Tue, Jul 7 · 10:14 AM EDT
-            </Text>
-            <Text type="supporting" color="secondary">
-              Best predicted engagement for {fmt(matchCount)} recipients
-            </Text>
-          </VStack>
-        </HStack>
-        <div style={styles.histWrap}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Avg open rate by send hour · last 90 days
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              peak 38% at 10a
-            </Text>
-          </HStack>
-          <div
-            style={styles.histBars}
-            role="img"
-            aria-label="Histogram of average open rate by send hour; peak 38 percent at 10 AM, lowest 8 percent at 8 PM">
-            {HOURLY_ENGAGEMENT.map(bucket => (
-              <div
-                key={bucket.hour}
-                title={`${bucket.label}: ${bucket.rate}%`}
-                style={{
-                  ...styles.histBar,
-                  ...(bucket.hour === PEAK_HOUR ? styles.histBarPeak : null),
-                  height: `${(bucket.rate / HIST_MAX_RATE) * 100}%`,
-                }}
-              />
-            ))}
-          </div>
-          <div style={styles.histXLabels} aria-hidden>
-            {HOURLY_ENGAGEMENT.map(bucket => (
-              <span key={bucket.hour} style={styles.histXLabel}>
-                {bucket.hour % 2 === 0 ? bucket.label : ''}
-              </span>
-            ))}
-          </div>
-        </div>
-        <RadioList
-          label="Delivery strategy"
-          value={sendMode}
-          onChange={onSendModeChange}>
-          <RadioListItem
-            label="Optimize per contact (recommended)"
-            description="Each contact gets the send inside their own peak window."
-            value="optimized"
-          />
-          <RadioListItem
-            label="Send to everyone at 10:14 AM"
-            description="One blast at the network-wide peak hour."
-            value="fixed"
-          />
-          <RadioListItem
-            label="Pick a custom time"
-            description="Choose your own date and hour on the next step."
-            value="custom"
-          />
-        </RadioList>
-      </VStack>
-    </Card>
-  );
-}
-
-interface AbTestCardProps {
-  subjectA: string;
-  subjectB: string;
-  onSubjectBChange: (value: string) => void;
-  split: number;
-  onSplitChange: (value: number) => void;
-  isEnabled: boolean;
-  onEnabledChange: (value: boolean) => void;
-  matchCount: number;
-}
-
-function AbTestCard({
-  subjectA,
-  subjectB,
-  onSubjectBChange,
-  split,
-  onSplitChange,
-  isEnabled,
-  onEnabledChange,
-  matchCount,
-}: AbTestCardProps) {
-  const variantACount = Math.round((matchCount * split) / 100);
-  const variantBCount = matchCount - variantACount;
-  return (
-    <Card>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={FlaskConicalIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={5} accessibilityLevel={3}>
-              A/B subject test
-            </Heading>
-          </StackItem>
-          <Switch
-            label="Enable A/B subject test"
-            isLabelHidden
-            value={isEnabled}
-            onChange={onEnabledChange}
-          />
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.variantChip} aria-hidden>
-            A
+        <span {...stylex.props(s.grow)}>
+          <span {...stylex.props(s.mailFrom)}>Halyard Coffee</span>
+          <span {...stylex.props(s.mailSubject, s.editable)} onClick={() => onEdit('subject')}>
+            {fill(subject) || 'No subject'}
           </span>
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text type="label" size="sm" maxLines={1}>
-                {subjectA}
-              </Text>
-              <Text type="supporting" color="secondary">
-                Uses the Content step subject line
-              </Text>
-            </VStack>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {split}% · {fmt(variantACount)}
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.variantChip} aria-hidden>
-            B
+          <span {...stylex.props(s.mailPreview)}>
+            {fill(message.preview) || fill(message.body)}
           </span>
-          <StackItem size="fill">
-            <TextInput
-              label="Variant B subject line"
-              isLabelHidden
-              value={subjectB}
-              onChange={onSubjectBChange}
-              isDisabled={!isEnabled}
-              size="sm"
-            />
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {100 - split}% · {fmt(variantBCount)}
-          </Text>
-        </HStack>
-        <div style={styles.splitRow}>
-          <Slider
-            label="Split between variants"
-            value={split}
-            onChange={onSplitChange}
-            min={10}
-            max={90}
-            step={5}
-            isDisabled={!isEnabled}
-            formatValue={value => `A ${value}% / B ${100 - value}%`}
-            valueDisplay="text"
-            marks={[
-              {value: 20, label: '20/80'},
-              {value: 50, label: '50/50'},
-              {value: 80, label: '80/20'},
-            ]}
-          />
+        </span>
+        <span {...stylex.props(s.mailTime)}>{time}</span>
+      </div>
+      <div {...stylex.props(s.mailBody)}>
+        {hasPictures ? (
+          <CoffeeArt />
+        ) : (
+          <div {...stylex.props(s.copy)} style={{paddingBlockEnd: 0}}>
+            <span {...stylex.props(s.mailPreview)} style={{whiteSpace: 'normal'}}>
+              {message.alt || 'Picture with no description'}
+            </span>
+          </div>
+        )}
+        <div {...stylex.props(s.copy, isPhone && s.copyPhone)}>
+          <h2 {...stylex.props(s.mailTitle, s.editable)} onClick={() => onEdit('headline')}>
+            {fill(message.headline)}
+          </h2>
+          <p {...stylex.props(s.mailText, s.editable)} onClick={() => onEdit('body')}>
+            {fill(message.body)}
+          </p>
+          {message.button.trim() !== '' && (
+            <span {...stylex.props(s.mailButton)} onClick={() => onEdit('button')}>
+              {message.button}
+            </span>
+          )}
         </div>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {fmt(variantACount)} + {fmt(variantBCount)} = {fmt(matchCount)}{' '}
-          recipients · opens tracked per variant for 4 hours.
-        </Text>
-      </VStack>
-    </Card>
+        <div {...stylex.props(s.mailFoot, isPhone && s.copyPhone)}>
+          Halyard Coffee, 41 Wharf Street, Portland, Maine
+          <br />
+          <span style={{textDecoration: 'underline'}}>Unsubscribe</span>
+        </div>
+      </div>
+    </article>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MAIN
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
+
+type Pane = 'edit' | 'email' | 'checks';
 
 export default function EmailCampaignBuilderTemplate() {
-  const toast = useToast();
-  const isCompact = useMediaQuery('(max-width: 900px)');
+  const isWide = useMediaQuery('(min-width: 1200px)');
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const [tab, setTab] = useState('audience');
+  const [pane, setPane] = useState<Pane>('email');
+  const [rules, setRules] = useState<Rule[]>([
+    {id: 1, field: 'opened', value: '60'},
+    {id: 2, field: 'bought', value: '1'},
+  ]);
+  const [nextRule, setNextRule] = useState(3);
+  const [message, setMessage] = useState(START);
+  const [hasTest, setHasTest] = useState(false);
+  const [testShare, setTestShare] = useState(20);
+  const [version, setVersion] = useState('a');
+  const [day, setDay] = useState<DayId>('tue');
+  const [hour, setHour] = useState(10);
+  const [reader, setReader] = useState('Dana');
+  const [device, setDevice] = useState('desktop');
+  const [isDark, setIsDark] = useState(false);
+  const [hasPictures, setHasPictures] = useState(true);
+  const [isAsking, setIsAsking] = useState(false);
+  const [isScheduled, setIsScheduled] = useState(false);
 
-  const [activeStep, setActiveStep] = useState<StepId>('audience');
-  const [conditions, setConditions] = useState<Condition[]>(INITIAL_CONDITIONS);
-  const [subjectA, setSubjectA] = useState('Send-time Autopilot is here');
-  const [subjectB, setSubjectB] = useState('Stop guessing when to hit send');
-  const [preheader, setPreheader] = useState(
-    'Plus: the segment builder leaves beta, and July product notes.',
-  );
-  const [split, setSplit] = useState(20);
-  const [sendMode, setSendMode] = useState('optimized');
-  const [isAbEnabled, setIsAbEnabled] = useState(true);
+  const {matched, reachable, places} = useMemo(() => {
+    const found = CONTACTS.filter(contact =>
+      rules.every(rule => FIELDS[rule.field].test(contact, rule.value)),
+    );
+    return {
+      matched: found.length,
+      reachable: found.filter(contact => !contact.isOut).length,
+      places: FIELDS.country.options.map(place => ({
+        ...place,
+        people: found.filter(contact => !contact.isOut && contact.country === place.value).length,
+      })),
+    };
+  }, [rules]);
 
-  const matchCount = useMemo(() => computeMatchCount(conditions), [conditions]);
+  const checks = runChecks(message);
+  const problems = checks.filter(check => !check.ok);
+  const score = 100 - problems.reduce((sum, check) => sum + check.cost, 0);
+  const inboxShare = Math.min(0.99, 0.5 + score / 205);
+  const opens = reachable * inboxShare * rateAt(day, hour);
+  const clicks = opens * (message.button.trim() ? 0.21 : 0.04);
+  const testers = Math.round((reachable * testShare) / 100 / 2) * 2;
 
-  const summaries: Record<StepId, string> = {
-    setup: 'Petrel Crew · hello@petrel.email',
-    audience: `Engaged product readers · ${fmt(matchCount)} recipients`,
-    content: isAbEnabled
-      ? '2 subject variants · July digest body'
-      : '1 subject line · July digest body',
-    schedule:
-      sendMode === 'custom'
-        ? 'Custom time · not set'
-        : 'Suggested Tue, Jul 7 · 10:14 AM EDT',
+  const edit = (patch: Partial<Message>) => setMessage(prev => ({...prev, ...patch}));
+  const goTo = (target: string) => {
+    setTab('message');
+    setPane('edit');
+    // The field mounts with the tab, so focus it on the next frame.
+    window.requestAnimationFrame(() => document.getElementById(`mail-${target}`)?.focus());
   };
+  const changeRule = (id: number, patch: Partial<Rule>) =>
+    setRules(prev => prev.map(rule => (rule.id === id ? {...rule, ...patch} : rule)));
+  const unused = FIELD_IDS.filter(field => !rules.some(rule => rule.field === field));
 
-  const warningCount = CHECKLIST.filter(c => c.status === 'warning').length;
-  const passCount = CHECKLIST.length - warningCount;
+  const when = `${DAYS[day].name} at ${hourName(hour)}`;
 
-  const contentSection = (
-    <ContentSection
-      subjectA={subjectA}
-      onSubjectAChange={setSubjectA}
-      preheader={preheader}
-      onPreheaderChange={setPreheader}
-      isActive={activeStep === 'content'}
+  // ---- editors ----
+  const audience = (
+    <div {...stylex.props(s.editor)}>
+      <section aria-label="Audience size">
+        <p aria-live="polite" {...stylex.props(s.big)}>
+          {count(reachable)} people
+        </p>
+        <span {...stylex.props(s.small)}>
+          {count(matched)} of {count(CONTACTS.length)} match. {count(matched - reachable)} of them
+          unsubscribed.
+        </span>
+        <Crowd share={reachable / CONTACTS.length} />
+      </section>
+      <section aria-label="Who gets it">
+        <h2 {...stylex.props(s.h2)}>Everyone who</h2>
+        {rules.length === 0 && (
+          <p {...stylex.props(s.small)} style={{margin: '6px 0 0'}}>
+            is on your list. Add a rule to narrow it down.
+          </p>
+        )}
+        <ul {...stylex.props(s.rules)}>
+          {rules.map(rule => (
+            <li key={rule.id} {...stylex.props(s.rule)}>
+              <Selector
+                label="Rule"
+                isLabelHidden
+                width="100%"
+                value={rule.field}
+                onChange={value =>
+                  changeRule(rule.id, {
+                    field: value as FieldId,
+                    value: FIELDS[value as FieldId].options[0].value,
+                  })
+                }
+                options={FIELD_IDS.filter(
+                  field => field === rule.field || unused.includes(field),
+                ).map(field => ({value: field, label: FIELDS[field].name}))}
+              />
+              <Selector
+                label={FIELDS[rule.field].name}
+                isLabelHidden
+                width="100%"
+                value={rule.value}
+                onChange={value => changeRule(rule.id, {value})}
+                options={FIELDS[rule.field].options}
+              />
+              <IconButton
+                label={`Remove ${FIELDS[rule.field].name}`}
+                size="sm"
+                variant="ghost"
+                icon={<Icon icon={XIcon} size="sm" />}
+                onClick={() => setRules(prev => prev.filter(item => item.id !== rule.id))}
+              />
+            </li>
+          ))}
+        </ul>
+        {unused.length > 0 && (
+          <div style={{marginBlockStart: 8}}>
+            <Button
+              label="Add a rule"
+              icon={<Icon icon={PlusIcon} size="sm" />}
+              onClick={() => {
+                setRules(prev => [
+                  ...prev,
+                  {id: nextRule, field: unused[0], value: FIELDS[unused[0]].options[0].value},
+                ]);
+                setNextRule(nextRule + 1);
+              }}
+            />
+          </div>
+        )}
+      </section>
+      {reachable > 0 && !rules.some(rule => rule.field === 'country') && (
+        <section aria-label="Where they live">
+          <h2 {...stylex.props(s.h2)}>Where they live</h2>
+          <dl {...stylex.props(s.forecast)}>
+            {places.map(place => (
+              <div key={place.value} {...stylex.props(s.forecastRow)}>
+                <dt {...stylex.props(s.quiet)}>{place.label}</dt>
+                <dd {...stylex.props(s.forecastValue)}>{count(place.people)}</dd>
+                <span aria-hidden="true" {...stylex.props(s.bar)}>
+                  <span
+                    {...stylex.props(s.barFill)}
+                    style={{width: `${(place.people / reachable) * 100}%`}}
+                  />
+                </span>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+    </div>
+  );
+
+  const field = (
+    id: keyof Message,
+    label: string,
+    extra: {placeholder?: string; description?: string} = {},
+  ) => (
+    <TextInput
+      id={`mail-${id}`}
+      label={label}
+      width="100%"
+      value={message[id]}
+      onChange={value => edit({[id]: value})}
+      {...extra}
     />
   );
 
-  const scheduleSection = (
-    <section
-      aria-label="Schedule"
-      style={{
-        ...styles.section,
-        ...(activeStep === 'schedule' ? styles.sectionActive : null),
-      }}>
-      <VStack gap={3}>
-        <VStack gap={0.5}>
-          <span style={styles.sectionKicker}>Step 4 · Schedule</span>
-          <Heading level={4} accessibilityLevel={2}>
-            When it goes out
-          </Heading>
-        </VStack>
-        <SendTimeCard
-          matchCount={matchCount}
-          sendMode={sendMode}
-          onSendModeChange={setSendMode}
+  const writing = (
+    <div {...stylex.props(s.editor)}>
+      {field('subject', hasTest ? 'Subject A' : 'Subject')}
+      <div {...stylex.props(s.insert)}>
+        <Button
+          label="Add their first name"
+          size="sm"
+          variant="ghost"
+          isDisabled={message.subject.includes(NAME)}
+          onClick={() => edit({subject: `${NAME}, ${message.subject}`})}
         />
-        <AbTestCard
-          subjectA={subjectA}
-          subjectB={subjectB}
-          onSubjectBChange={setSubjectB}
-          split={split}
-          onSplitChange={setSplit}
-          isEnabled={isAbEnabled}
-          onEnabledChange={setIsAbEnabled}
-          matchCount={matchCount}
-        />
-      </VStack>
-    </section>
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <span style={styles.brandMark}>
-            <Icon icon={FeatherIcon} size="sm" color="inherit" />
-          </span>
-          <Text type="label" style={styles.wordmark}>
-            Petrel Mail
-          </Text>
-        </HStack>
-        <Divider orientation="vertical" style={styles.headerDivider} />
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={1} maxLines={1}>
-              July Product Digest — Wave 2
-            </Heading>
-            <Badge label="Draft" variant="neutral" />
-            {!isCompact ? (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                To: Engaged product readers · {fmt(matchCount)} of{' '}
-                {fmt(TOTAL_CONTACTS)}
-              </Text>
-            ) : null}
-          </HStack>
-        </StackItem>
-        <HStack gap={2} vAlign="center">
-          <Button
-            label="Send test"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={SendIcon} size="sm" />}
-            onClick={() =>
-              toast({body: 'Test email sent to dana@petrel.email'})
-            }
+      </div>
+      {hasTest && field('second', 'Subject B')}
+      <Switch
+        label="Try two subjects"
+        value={hasTest}
+        onChange={value => {
+          setHasTest(value);
+          setVersion('a');
+        }}
+      />
+      {hasTest && (
+        <div {...stylex.props(s.test)}>
+          <Slider
+            label="People in the test"
+            width="100%"
+            min={10}
+            max={50}
+            step={5}
+            value={testShare}
+            onChange={setTestShare}
+            formatValue={value => `${value}%`}
+            valueDisplay="text"
           />
-          <Button label="Save & exit" variant="secondary" size="sm" />
-          <span style={brandCtaScope}>
-            <Button
-              label="Review & schedule"
-              variant="primary"
-              size="sm"
-              onClick={() => setActiveStep('schedule')}
-            />
+          <span {...stylex.props(s.small)}>
+            {count(testers / 2)} people see each subject. Four hours later the better one goes to
+            the other {count(reachable - testers)}.
           </span>
-        </HStack>
-      </HStack>
-    </LayoutHeader>
+        </div>
+      )}
+      {field('preview', 'Preview line')}
+      {field('headline', 'Headline')}
+      <TextArea
+        id="mail-body"
+        label="Body"
+        width="100%"
+        rows={7}
+        value={message.body}
+        onChange={value => edit({body: value})}
+      />
+      {field('button', 'Button')}
+      {field('alt', 'Picture description', {placeholder: 'What the picture shows'})}
+    </div>
   );
 
-  const footer = (
-    <LayoutFooter hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <Text type="label" size="sm">
-          Pre-send checklist
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {passCount} passed · {warningCount} warning
-        </Text>
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            {CHECKLIST.map(item => (
-              <span
-                key={item.id}
-                style={{
-                  ...styles.checkChip,
-                  ...(item.status === 'pass'
-                    ? styles.checkChipPass
-                    : styles.checkChipWarn),
-                }}>
-                <Icon
-                  icon={
-                    item.status === 'pass' ? CheckCircle2Icon : TriangleAlertIcon
-                  }
-                  size="sm"
-                  color="inherit"
+  const bestHour = FIRST_HOUR + HOURS.indexOf(Math.max(...HOURS));
+  const timing = (
+    <div {...stylex.props(s.editor)}>
+      <section aria-label="Send time">
+        <p {...stylex.props(s.big)}>{hourName(hour)}</p>
+        <span {...stylex.props(s.small)}>
+          {hour === bestHour
+            ? 'When your readers open the most'
+            : `${Math.round((1 - HOURS[hour - FIRST_HOUR] / HOURS[bestHour - FIRST_HOUR]) * 100)}% fewer opens than ${hourName(bestHour)}`}
+        </span>
+      </section>
+      <Selector
+        label="Day"
+        width="100%"
+        value={day}
+        onChange={value => setDay(value as DayId)}
+        options={DAY_IDS.map(id => ({value: id, label: `${DAYS[id].name}, ${DAYS[id].date}`}))}
+      />
+      <section aria-label="Hour">
+        <h2 {...stylex.props(s.h2)} style={{marginBlockEnd: 12}}>
+          Share of people who open
+        </h2>
+        <div role="group" aria-label="Pick an hour" {...stylex.props(s.hours)}>
+          {HOURS.map((_, i) => {
+            const at = FIRST_HOUR + i;
+            const rate = rateAt(day, at);
+            return (
+              <button
+                key={at}
+                type="button"
+                aria-pressed={at === hour}
+                aria-label={`${hourName(at)}, ${Math.round(rate * 100)}% open`}
+                title={`${hourName(at)}, ${Math.round(rate * 100)}%`}
+                {...stylex.props(s.hour)}
+                onClick={() => setHour(at)}>
+                <span
+                  {...stylex.props(s.hourBar, at === hour && s.hourOn)}
+                  style={{height: `${(rate / 0.44) * 100}%`}}
                 />
-                {item.label}
-              </span>
-            ))}
-            <Button
-              label="Review alt text"
-              variant="ghost"
-              size="sm"
-              onClick={() => setActiveStep('content')}
-            />
-          </HStack>
-        </StackItem>
-        <Text type="supporting" color="secondary">
-          Resolve the warning before scheduling.
-        </Text>
-      </HStack>
-    </LayoutFooter>
+              </button>
+            );
+          })}
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.hourAxis)}>
+          <span>6 AM</span>
+          <span>Noon</span>
+          <span>9 PM</span>
+        </div>
+      </section>
+      {hour !== bestHour && (
+        <div>
+          <Button label={`Use ${hourName(bestHour)}`} onClick={() => setHour(bestHour)} />
+        </div>
+      )}
+    </div>
   );
+
+  const editor = (
+    <div>
+      <div {...stylex.props(s.tabs)}>
+        <TabList value={tab} onChange={setTab} aria-label="Campaign" layout="fill" hasDivider>
+          <Tab value="audience" label="Audience" />
+          <Tab value="message" label="Message" />
+          <Tab value="timing" label="Timing" />
+        </TabList>
+      </div>
+      {tab === 'audience' ? audience : tab === 'message' ? writing : timing}
+    </div>
+  );
+
+  const email = (
+    <div {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.stageBar)}>
+        <Selector
+          label="Preview as"
+          isLabelHidden
+          variant="ghost"
+          value={reader}
+          onChange={setReader}
+          options={READERS.map(person => ({value: person.id, label: `As ${person.id} sees it`}))}
+        />
+        <div {...stylex.props(s.stageTools)}>
+          {hasTest && (
+            <SegmentedControl label="Subject" value={version} onChange={setVersion}>
+              <SegmentedControlItem value="a" label="A" />
+              <SegmentedControlItem value="b" label="B" />
+            </SegmentedControl>
+          )}
+          <Button
+            label={hasPictures ? 'Hide pictures' : 'Show pictures'}
+            variant="ghost"
+            onClick={() => setHasPictures(!hasPictures)}
+          />
+          <IconButton
+            label={isDark ? 'Show a light inbox' : 'Show a dark inbox'}
+            tooltip={isDark ? 'Light inbox' : 'Dark inbox'}
+            variant="ghost"
+            icon={<Icon icon={isDark ? SunIcon : MoonIcon} size="sm" />}
+            onClick={() => setIsDark(!isDark)}
+          />
+          {!isPhone && (
+            <SegmentedControl label="Screen" value={device} onChange={setDevice}>
+              <SegmentedControlItem
+                value="desktop"
+                label="Computer"
+                isLabelHidden
+                icon={<Icon icon={MonitorIcon} size="sm" />}
+              />
+              <SegmentedControlItem
+                value="phone"
+                label="Phone"
+                isLabelHidden
+                icon={<Icon icon={SmartphoneIcon} size="sm" />}
+              />
+            </SegmentedControl>
+          )}
+        </div>
+      </div>
+      <Email
+        message={message}
+        subject={hasTest && version === 'b' ? message.second : message.subject}
+        reader={reader}
+        isPhone={isPhone || device === 'phone'}
+        isDark={isDark}
+        hasPictures={hasPictures}
+        time={hourName(hour)}
+        onEdit={goTo}
+      />
+    </div>
+  );
+
+  const ringColor = score >= 90 ? 'var(--pm-ok)' : score >= 75 ? 'var(--color-accent)' : 'var(--pm-bad)';
+  const inboxes: Array<[string, string]> = [
+    ['Gmail', score >= 90 ? 'Inbox' : score >= 70 ? 'Promotions' : 'Spam'],
+    ['Outlook', score >= 75 ? 'Inbox' : 'Junk'],
+    ['Apple Mail', score >= 65 ? 'Inbox' : 'Junk'],
+  ];
+  const report: ReactNode = (
+    <div {...stylex.props(s.checks)}>
+      <section aria-label="Delivery">
+        <div {...stylex.props(s.score)}>
+          <div {...stylex.props(s.ring)}>
+            <svg viewBox="0 0 92 92" aria-hidden="true" {...stylex.props(s.ringSvg)}>
+              <circle cx="46" cy="46" r="40" {...stylex.props(s.ringTrack)} />
+              <circle
+                cx="46"
+                cy="46"
+                r="40"
+                pathLength={100}
+                strokeDasharray="100"
+                strokeDashoffset={100 - score}
+                {...stylex.props(s.ringFill)}
+                style={{stroke: ringColor}}
+              />
+            </svg>
+            <span {...stylex.props(s.ringText)}>{score}</span>
+          </div>
+          <h2 aria-live="polite" {...stylex.props(s.scoreTitle)}>
+            {problems.length === 0
+              ? 'It should reach the inbox'
+              : problems.length === 1
+                ? 'One thing could hold it back'
+                : `${problems.length} things could hold it back`}
+          </h2>
+        </div>
+        <ul {...stylex.props(s.checkList)}>
+          {problems.map(check => (
+            <li key={check.id} {...stylex.props(s.problem)}>
+              <span {...stylex.props(s.problemTitle)}>{check.title}</span>
+              {check.detail}
+              {check.fix && (
+                <div {...stylex.props(s.problemAct)}>
+                  <Button
+                    label={check.fix.label}
+                    size="sm"
+                    onClick={() => {
+                      if (check.fix?.patch) edit(check.fix.patch);
+                      else if (check.fix) goTo(check.fix.target);
+                    }}
+                  />
+                </div>
+              )}
+            </li>
+          ))}
+          {checks
+            .filter(check => check.ok)
+            .map(check => (
+              <li key={check.id} {...stylex.props(s.pass)}>
+                <span {...stylex.props(s.passMark)}>
+                  <Icon icon={CheckIcon} size="sm" color="inherit" />
+                </span>
+                {check.title}
+              </li>
+            ))}
+        </ul>
+      </section>
+      <section aria-label="Where it lands">
+        <h2 {...stylex.props(s.h2)}>Where it lands</h2>
+        <div style={{marginBlockStart: 6}}>
+          {inboxes.map(([name, place]) => (
+            <div key={name} {...stylex.props(s.landing)}>
+              <span {...stylex.props(s.quiet)}>{name}</span>
+              <strong style={{fontWeight: 650}}>{place}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section aria-label="What to expect">
+        <h2 {...stylex.props(s.h2)}>What to expect</h2>
+        <dl {...stylex.props(s.forecast)}>
+          {[
+            {name: 'Reach the inbox', value: reachable * inboxShare},
+            {name: 'Open it', value: opens},
+            {name: `Tap “${message.button || 'a link'}”`, value: clicks},
+          ].map(item => (
+            <div key={item.name} {...stylex.props(s.forecastRow)}>
+              <dt {...stylex.props(s.quiet)}>{item.name}</dt>
+              <dd {...stylex.props(s.forecastValue)}>{count(item.value)}</dd>
+              <span aria-hidden="true" {...stylex.props(s.bar)}>
+                <span
+                  {...stylex.props(s.barFill)}
+                  style={{width: `${reachable > 0 ? (item.value / reachable) * 100 : 0}%`}}
+                />
+              </span>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  );
+
+  const shownPane: Pane = !isPhone && pane === 'edit' ? 'email' : pane;
+  const middle =
+    isWide || shownPane === 'email' ? email : shownPane === 'checks' ? report : editor;
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
-        header={header}
-        footer={footer}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Summer roast
+                </Heading>
+                <span {...stylex.props(s.small)}>{isScheduled ? `Goes out ${when}` : 'Draft'}</span>
+              </div>
+              {isScheduled ? (
+                <Button label="Back to draft" onClick={() => setIsScheduled(false)} />
+              ) : (
+                <Button
+                  label={isPhone ? 'Schedule' : `Schedule for ${when}`}
+                  variant="primary"
+                  isDisabled={reachable === 0}
+                  onClick={() => setIsAsking(true)}
+                />
+              )}
+            </div>
+          </LayoutHeader>
+        }
         start={
-          !isCompact ? (
-            <LayoutPanel width={288} padding={0} hasDivider label="Campaign steps">
-              <StepRail
-                activeStep={activeStep}
-                onSelect={setActiveStep}
-                summaries={summaries}
-              />
+          isPhone ? undefined : (
+            <LayoutPanel hasDivider width={384} padding={0} role="region" label="Editor">
+              {editor}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Preview">
+            {!isWide && (
+              <div {...stylex.props(s.switchBar)}>
+                <SegmentedControl
+                  label="Show"
+                  layout="fill"
+                  value={shownPane}
+                  onChange={value => setPane(value as Pane)}>
+                  {isPhone ? <SegmentedControlItem value="edit" label="Edit" /> : null}
+                  <SegmentedControlItem value="email" label="Email" />
+                  <SegmentedControlItem value="checks" label={`Checks, ${score}`} />
+                </SegmentedControl>
+              </div>
+            )}
+            {middle}
+          </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel
+              hasDivider
+              width={316}
+              padding={0}
+              role="complementary"
+              label="Delivery and forecast">
+              {report}
             </LayoutPanel>
           ) : undefined
         }
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.canvasScroll}>
-              <div style={styles.canvasColumn}>
-                {isCompact ? (
-                  <StepChips
-                    activeStep={activeStep}
-                    onSelect={setActiveStep}
-                    summaries={summaries}
-                  />
-                ) : null}
-                <AudienceSection
-                  conditions={conditions}
-                  onConditionsChange={setConditions}
-                  matchCount={matchCount}
-                  isActive={activeStep === 'audience'}
-                />
-                <div style={styles.band}>
-                  <div style={styles.contentCol}>{contentSection}</div>
-                  <div style={styles.scheduleCol}>{scheduleSection}</div>
-                </div>
-              </div>
-            </div>
-          </LayoutContent>
-        }
       />
+      <Dialog isOpen={isAsking} onOpenChange={setIsAsking} width={440} purpose="form">
+        <DialogHeader title={`Send ${when}?`} onOpenChange={setIsAsking} />
+        <div {...stylex.props(s.confirm)}>
+          <p {...stylex.props(s.confirmText)}>
+            It goes to {count(reachable)} people, and about {count(opens)} should open it.
+            {problems.length > 0 &&
+              ` ${problems.length === 1 ? 'One check is' : `${problems.length} checks are`} still open.`}
+          </p>
+          <div {...stylex.props(s.confirmEnd)}>
+            <Button label="Not yet" variant="ghost" onClick={() => setIsAsking(false)} />
+            <Button
+              label="Schedule it"
+              variant="primary"
+              onClick={() => {
+                setIsScheduled(true);
+                setIsAsking(false);
+              }}
+            />
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

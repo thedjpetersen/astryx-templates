@@ -3,1623 +3,1567 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (the 'Cadence Club' athlete feed for
- *   Dana Whitfield: 7 activity records spanning Mon Jun 29 – Fri Jul 3 2026
- *   with fixed distances/times/paces/elevations, hand-plotted SVG route
- *   polylines over 3 reusable map scenes, fixed kudos counts + facepile
- *   name lists, canned comment threads, a weekly snapshot (32.4 of 40 km
- *   goal, per-day bars that sum exactly to 32.4), and a July climbing
- *   challenge at 3,400 of 5,000 m = 68% whose top-contributor meters match
- *   the elevation figures on the feed cards — no clocks, no randomness,
- *   no network media)
- * @output Strava-style fitness social feed for the fictional 'Cadence Club'
- *   brand (orange accent): a 64px top nav (accent brand mark, Home /
- *   Explore / Challenges / Clubs nav buttons with an accent active
- *   underline, athlete search, accent 'Record' CTA, Avatar), a 300px left
- *   rail (profile snapshot card + weekly
- *   progress card with an SVG distance-vs-goal ring and 7-day mini bars),
- *   a center feed of activity cards — each with athlete header row, route
- *   map rendered as an SVG polyline over a muted map-tile scene,
- *   distance / pace / time / elevation stat row, optional crown
- *   segment-achievement callout or PR badge, and a kudos + comment row
- *   with AvatarGroup facepile, working kudos ToggleButton, and expandable
- *   comment thread with composer — and a 320px right rail (club climbing
- *   challenge card at 68% with contributor leaderboard + suggested
- *   athletes with Follow toggles)
- * @position Page template; emitted by `astryx template fitness-activity-feed`
+ * Fitness Activity Feed: what the club did this week, as routes you can trace.
  *
- * Frame: root 100dvh div > Layout height="fill"; LayoutHeader pins the nav;
- * LayoutContent is the single page scroller. Inside it a 1360px-max centered
- * flex row: left rail 300px (sticky), feed column flexible (max 680px),
- * right rail 320px (sticky).
+ * Frame: LayoutHeader (mark, filter, add) over one scrolling page of three
+ * columns: your week 264 | the feed 600 | the club climb and people 288.
+ *
+ * Every route is sampled once and everything reads from those samples: the line
+ * on the map, the climb, the pace of each mile, and the totals. Running a
+ * finger along the chart moves a dot along the map; choosing a mile thickens
+ * that stretch of road. Adding an activity changes your week and the club climb.
  *
  * Responsive contract:
- * - >1180px: full three-column layout; rails stick under the nav while the
- *   feed scrolls.
- * - <=1180px: the right rail leaves the frame; the challenge card re-homes
- *   to the bottom of the left rail so the 68% surface never disappears.
- * - <=860px: both rails leave the frame; the weekly-progress and challenge
- *   cards render stacked above the feed, the nav drops the TabList and the
- *   search input (search collapses to an IconButton), and stat rows wrap.
+ * - >=1180px: three columns; the side columns stay put while the feed scrolls.
+ * - 820-1179px: your week and the club climb share one side column.
+ * - <820px: your week, the feed, then the club climb in one column.
  *
- * Container policy (consumer social-feed archetype): design-system Cards are
- * the genuine content unit here — each feed activity and each rail widget is
- * a Card; the nav chrome is frame-first custom paint. Route maps are inline
- * SVG scenes (muted tile base, water/park shapes, street grid) so the feed
- * is asset-free and deterministic.
+ * Container policy: an activity is the one kind of card. Side columns are plain.
  *
- * Color policy: ONE brand accent — Cadence Club orange
- * light-dark(#C2410C, #FB923C) — reserved for the brand mark, the Record
- * CTA, the active nav underline, the route polylines, the goal ring /
- * week bars, and kudos-given emphasis. Text on the accent uses
- * light-dark(#FFFFFF, #431407) (AA in both schemes). Map scenes use fixed
- * light-dark() literal pairs (tile base, water, park, street) because they
- * imitate map tiles, not UI chrome; everything else is token-pure so both
- * schemes pass.
+ * Fixture policy: the week of July 6, 2026, in miles and feet. Maps are drawn
+ * in SVG from fixed points. No clocks, randomness, or network images.
  */
 
-import {useState, type CSSProperties} from 'react';
-
 import {
-  ActivityIcon,
-  BellIcon,
-  BellOffIcon,
-  BikeIcon,
-  BookmarkIcon,
-  CrownIcon,
-  FlagIcon,
-  FootprintsIcon,
-  MedalIcon,
-  MessageCircleIcon,
-  MountainIcon,
-  PlusIcon,
-  SearchIcon,
-  Share2Icon,
-  ThumbsUpIcon,
-  TimerIcon,
-  UserPlusIcon,
-  UsersIcon,
-} from 'lucide-react';
+  useMemo,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {
-  AvatarGroup,
-  AvatarGroupOverflow,
-} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
+import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {MessageCircleIcon, PlusIcon, ThumbsUpIcon, TrophyIcon} from 'lucide-react';
 
-// ============= BRAND CONSTANTS =============
-// Cadence Club orange — the ONE brand accent (light 700-weight / dark
-// 400-weight). ON_ACCENT clears AA on the accent in both schemes.
+// ============= ROUTES =============
 
-const BRAND_ACCENT = 'light-dark(#C2410C, #FB923C)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(194, 65, 12, 0.10), rgba(251, 146, 60, 0.14))';
-const BRAND_ACCENT_BORDER =
-  'light-dark(rgba(194, 65, 12, 0.32), rgba(251, 146, 60, 0.38))';
-const ON_ACCENT = 'light-dark(#FFFFFF, #431407)';
+const MAP_W = 640;
+const MAP_H = 300;
+const SAMPLES = 200;
 
-// Map-tile scene literals (imitating basemap tiles, not UI chrome — see the
-// header Color policy block). Streets are near-white on the light tile and
-// faint light strokes on the dark tile, exactly like muted map styles.
-const MAP_BASE = 'light-dark(#EDEFE9, #21252B)';
-const MAP_WATER = 'light-dark(#D3E2EE, #24343F)';
-const MAP_PARK = 'light-dark(#DEE9D3, #273428)';
-const MAP_STREET = 'light-dark(#FFFFFF, rgba(231, 236, 243, 0.09))';
-const ROUTE_HALO = 'light-dark(rgba(255, 255, 255, 0.92), rgba(10, 12, 16, 0.62))';
-const ROUTE_START = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-const ROUTE_END = 'light-dark(#1F2937, #E7EAF0)';
+type Point = [number, number];
+type SceneId = 'headlands' | 'bay' | 'city' | 'hills';
+interface Route {
+  scene: SceneId;
+  points: Point[];
+  isLoop: boolean;
+  /** Share of the way around, and the height there in feet. */
+  heights: Point[];
+}
 
-// ============= FIXTURES =============
+const ROUTES: Record<SceneId, Route> = {
+  headlands: {
+    scene: 'headlands',
+    isLoop: true,
+    points: [
+      [508, 250], [470, 232], [430, 242], [388, 214], [344, 222], [300, 190], [258, 204],
+      [214, 172], [188, 128], [222, 92], [270, 104], [306, 70], [356, 88], [402, 60],
+      [446, 92], [482, 130], [462, 172], [496, 208],
+    ],
+    heights: [
+      [0, 60], [0.12, 210], [0.2, 180], [0.36, 560], [0.44, 480], [0.58, 830], [0.7, 520],
+      [0.78, 610], [0.92, 190], [1, 60],
+    ],
+  },
+  bay: {
+    scene: 'bay',
+    isLoop: true,
+    points: [
+      [104, 214], [112, 150], [160, 98], [228, 72], [306, 46], [394, 56], [468, 82], [536, 122],
+      [552, 186], [506, 238], [424, 252], [338, 244], [262, 262], [174, 256],
+    ],
+    heights: [
+      [0, 20], [0.14, 60], [0.26, 320], [0.35, 140], [0.5, 410], [0.62, 90], [0.8, 180],
+      [0.9, 30], [1, 20],
+    ],
+  },
+  city: {
+    scene: 'city',
+    isLoop: false,
+    points: [
+      [84, 92], [142, 118], [208, 112], [272, 140], [342, 156], [404, 150], [476, 186],
+      [548, 214], [540, 224], [468, 197], [402, 161], [340, 167], [268, 151], [206, 123],
+      [140, 129], [92, 106],
+    ],
+    heights: [[0, 12], [0.2, 26], [0.36, 14], [0.5, 48], [0.66, 12], [0.84, 30], [1, 12]],
+  },
+  hills: {
+    scene: 'hills',
+    isLoop: false,
+    points: [
+      [86, 246], [150, 252], [214, 232], [250, 196], [206, 168], [262, 142], [330, 164],
+      [384, 142], [346, 104], [410, 82], [478, 108], [534, 72],
+    ],
+    heights: [
+      [0, 110], [0.16, 150], [0.34, 480], [0.42, 420], [0.6, 760], [0.68, 700], [0.86, 1080],
+      [1, 1010],
+    ],
+  },
+};
 
-const YOU = 'Dana Whitfield';
+interface Sample {
+  x: number;
+  y: number;
+  /** Miles from the start. */
+  at: number;
+  feet: number;
+  /** Seconds from the start. */
+  time: number;
+}
+
+/** One smooth curve through every point. */
+function curve(points: Point[], isLoop: boolean, t: number): Point {
+  const spans = isLoop ? points.length : points.length - 1;
+  const place = Math.min(t, 0.99999) * spans;
+  const i = Math.floor(place);
+  const f = place - i;
+  const get = (index: number): Point =>
+    isLoop
+      ? points[(index + points.length) % points.length]
+      : points[Math.min(points.length - 1, Math.max(0, index))];
+  const [a, b, c, d] = [get(i - 1), get(i), get(i + 1), get(i + 2)];
+  const mix = (k: 0 | 1) =>
+    0.5 *
+    (2 * b[k] +
+      (c[k] - a[k]) * f +
+      (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * f * f +
+      (3 * b[k] - a[k] - 3 * c[k] + d[k]) * f * f * f);
+  return [mix(0), mix(1)];
+}
+
+function heightAt(heights: Point[], t: number): number {
+  const next = heights.findIndex(([at]) => at >= t);
+  if (next <= 0) return heights[0][1];
+  const [fromAt, from] = heights[next - 1];
+  const [toAt, to] = heights[next];
+  const f = (t - fromAt) / (toAt - fromAt);
+  const eased = (1 - Math.cos(f * Math.PI)) / 2;
+  return from + (to - from) * eased + Math.sin(t * 70) * 3;
+}
+
+/** Distance, height, and time at 201 even steps, scaled to the real totals. */
+function sampleRoute(route: Route, miles: number, seconds: number, drag: number): Sample[] {
+  const raw = Array.from({length: SAMPLES + 1}, (_, i) => curve(route.points, route.isLoop, i / SAMPLES));
+  const steps = raw.map((point, i) =>
+    i === 0 ? 0 : Math.hypot(point[0] - raw[i - 1][0], point[1] - raw[i - 1][1]),
+  );
+  const length = steps.reduce((sum, step) => sum + step, 0);
+  let gone = 0;
+  let effort = 0;
+  const out = raw.map((point, i): Sample => {
+    gone += steps[i];
+    const at = (gone / length) * miles;
+    return {x: point[0], y: point[1], at, feet: heightAt(route.heights, gone / length), time: 0};
+  });
+  // Uphill costs time and downhill gives a little back.
+  const efforts = out.map((sample, i) => {
+    if (i === 0) return 0;
+    const run = sample.at - out[i - 1].at;
+    const grade = (sample.feet - out[i - 1].feet) / Math.max(run * 5280, 1);
+    effort += run * Math.max(0.55, 1 + grade * (grade > 0 ? drag : drag * 0.45));
+    return effort;
+  });
+  return out.map((sample, i) => ({...sample, time: (efforts[i] / effort) * seconds}));
+}
+
+const climbOf = (samples: Sample[]) =>
+  Math.round(
+    samples.reduce(
+      (sum, sample, i) => (i === 0 ? 0 : sum + Math.max(0, sample.feet - samples[i - 1].feet)),
+      0,
+    ) / 10,
+  ) * 10;
+
+interface Split {
+  from: number;
+  to: number;
+  /** Seconds per mile. */
+  pace: number;
+}
+function timeAt(samples: Sample[], mile: number): number {
+  const next = samples.findIndex(sample => sample.at >= mile);
+  if (next <= 0) return next === 0 ? 0 : samples[samples.length - 1].time;
+  const a = samples[next - 1];
+  const b = samples[next];
+  return a.time + ((mile - a.at) / (b.at - a.at)) * (b.time - a.time);
+}
+function splitsOf(samples: Sample[], step: number): Split[] {
+  const total = samples[samples.length - 1].at;
+  const out: Split[] = [];
+  for (let from = 0; from < total - 0.01; from += step) {
+    const to = Math.min(from + step, total);
+    out.push({from, to, pace: (timeAt(samples, to) - timeAt(samples, from)) / (to - from)});
+  }
+  return out;
+}
+
+const linePath = (samples: Sample[]) =>
+  samples.map((sample, i) => `${i === 0 ? 'M' : 'L'}${sample.x.toFixed(1)} ${sample.y.toFixed(1)}`).join('');
+
+// ============= PEOPLE AND ACTIVITIES =============
+
+type PersonId = 'wren' | 'maya' | 'tom' | 'priya' | 'ade' | 'lucia' | 'sol';
+const PEOPLE: Record<PersonId, string> = {
+  wren: 'Wren Calloway',
+  maya: 'Maya Lindqvist',
+  tom: 'Tom Ferreira',
+  priya: 'Priya Raman',
+  ade: 'Ade Balogun',
+  lucia: 'Lucia Marsh',
+  sol: 'Sol Whitaker',
+};
+const ME: PersonId = 'wren';
+
+type Hair = 'long' | 'short' | 'bun' | 'curly';
+/** Background, skin, hair color, shirt, and how they wear their hair. */
+const LOOKS: Record<PersonId, [string, string, string, string, Hair]> = {
+  wren: ['#FFD9B8', '#E9B48E', '#8A3B1E', '#C73E0A', 'bun'],
+  maya: ['#CFE3F2', '#F2CBAA', '#D9A441', '#2B5F8A', 'long'],
+  tom: ['#D5E6CC', '#D9A078', '#3B2A20', '#3F6B4C', 'short'],
+  priya: ['#F6D3DC', '#B4774E', '#231A1C', '#8C2F55', 'long'],
+  ade: ['#FBE3A1', '#7A4A2E', '#1D1614', '#1F5E63', 'curly'],
+  lucia: ['#DCD6F2', '#E3AF86', '#4A2C22', '#5A4699', 'curly'],
+  sol: ['#CDE8E3', '#F0C6A2', '#9C9A96', '#24504A', 'short'],
+};
+const HAIR: Record<Hair, string> = {
+  long: '<path d="M10 19c0-15 20-15 20 0v13H10Z"/>',
+  short: '<path d="M11.500 19c-1-14 18-14 17 0-1-4-3-6-6-6-4 1-9 1-11 6Z"/>',
+  bun: '<circle cx="20" cy="6.500" r="4"/><path d="M11 20c-1-14 19-14 18 0Z"/>',
+  curly: '<circle cx="13" cy="15" r="5"/><circle cx="20" cy="11" r="6"/><circle cx="27" cy="15" r="5"/><circle cx="12" cy="20" r="3.500"/><circle cx="28" cy="20" r="3.500"/>',
+};
+/** A small drawn portrait, as an image Avatar can show. */
+function portrait(id: PersonId): string {
+  const [back, skin, hair, shirt, style] = LOOKS[id];
+  const fringe =
+    style === 'short'
+      ? ''
+      : `<path fill="${hair}" d="M13 18c0-9 14-9 14 0-3-1-5-2-6-4-2 2-4 3-8 4Z"/>`;
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${back}"/><g fill="${hair}">${HAIR[style]}</g><path fill="${shirt}" d="M6 42c0-9 6-12 14-12s14 3 14 12Z"/><path fill="${skin}" d="M16.500 25h7v5.500a3.500 3.500 0 0 1-7 0Z"/><ellipse cx="20" cy="20" rx="7" ry="8" fill="${skin}"/>${fringe}</svg>`,
+  )}`;
+}
+const FACES = Object.fromEntries(
+  (Object.keys(LOOKS) as PersonId[]).map(id => [id, portrait(id)]),
+) as Record<PersonId, string>;
+
+const first = (id: PersonId) => PEOPLE[id].split(' ')[0];
 
 type Sport = 'run' | 'ride';
-
-interface MapScene {
-  /** SVG path for a water body, drawn under the street grid. */
-  water?: string;
-  /** Park blocks (greenspace) in the 320x180 viewBox. */
-  parks: ReadonlyArray<{x: number; y: number; w: number; h: number}>;
-  /** Vertical / horizontal street coordinates. */
-  streetsX: readonly number[];
-  streetsY: readonly number[];
-}
-
-interface Achievement {
-  kind: 'crown' | 'pr';
-  title: string;
-  detail: string;
-}
-
-interface FeedComment {
-  author: string;
-  text: string;
-  timeLabel: string;
-}
-
-interface FeedActivity {
+interface Activity {
   id: string;
-  athlete: string;
-  isOwn: boolean;
+  by: PersonId;
   sport: Sport;
   title: string;
-  /** e.g. 'July 3, 2026 at 6:12 AM' */
-  dateLabel: string;
-  location: string;
-  distance: string; // '10.1 km'
-  paceLabel: 'Pace' | 'Speed';
-  pace: string; // '4:42 /km' | '26.0 km/h'
-  movingTime: string; // '47:32'
-  elevation: string; // '86 m'
-  /** Meters of climbing as a number, reconciled with the challenge card. */
-  elevationM: number;
-  sceneIndex: number;
-  /** Route polyline in the 320x180 map viewBox. */
-  route: string;
-  achievement?: Achievement;
-  hasPrBadge?: boolean;
-  withLabel?: string;
-  kudosBase: number;
-  kudosFaces: readonly string[];
-  comments: readonly FeedComment[];
+  note?: string;
+  when: string;
+  /** 0 is Monday. */
+  day: number;
+  miles: number;
+  seconds: number;
+  route?: SceneId;
+  best?: string;
+  kudos: PersonId[];
+  comments: Array<{by: PersonId; text: string}>;
 }
 
-// Three reusable basemap scenes; each activity references one by index so
-// every card's map is deterministic and asset-free.
-const MAP_SCENES: readonly MapScene[] = [
+const FEED: Activity[] = [
   {
-    // Riverfront: river hugging the right edge, one big park block.
-    water:
-      'M252 0 C 238 34, 258 74, 244 112 C 234 142, 250 166, 244 180 L 320 180 L 320 0 Z',
-    parks: [{x: 34, y: 94, w: 74, h: 54}],
-    streetsX: [40, 88, 136, 184, 232],
-    streetsY: [36, 76, 116, 156],
-  },
-  {
-    // Gorge / canal: water band along the bottom, two green blocks.
-    water:
-      'M0 148 C 56 130, 118 158, 198 140 C 258 126, 296 142, 320 132 L 320 180 L 0 180 Z',
-    parks: [
-      {x: 22, y: 18, w: 66, h: 44},
-      {x: 148, y: 24, w: 54, h: 38},
-    ],
-    streetsX: [56, 112, 168, 224, 280],
-    streetsY: [40, 84],
-  },
-  {
-    // Inland grid: no water, two parks (one wraps the track oval).
-    parks: [
-      {x: 104, y: 62, w: 104, h: 70},
-      {x: 250, y: 22, w: 52, h: 40},
-    ],
-    streetsX: [36, 78, 120, 200, 242, 284],
-    streetsY: [30, 70, 110, 150],
-  },
-];
-
-// Feed reconciliation contract:
-// - Dana's four activities (Jun 29, Jul 1, Jul 2, Jul 3) sum to the weekly
-//   card: 8.2 + 6.4 + 7.7 + 10.1 = 32.4 km; 40:19 + 38:56 + 42:10 + 47:32 =
-//   2h 49m; elevation 0 + 272 + 54 + 86 = 412 m.
-// - July-dated elevation (272 + 54 + 86 = 412 m) is Dana's line on the
-//   challenge leaderboard; Maya's 618 m and Priya's 402 m match their cards.
-// - Facepile faces + AvatarGroupOverflow count always equal the kudos count.
-const ACTIVITIES: readonly FeedActivity[] = [
-  {
-    id: 'a1',
-    athlete: YOU,
-    isOwn: true,
+    id: 'headlands',
+    by: 'maya',
     sport: 'run',
-    sceneIndex: 0,
-    title: 'Friday Tempo — Riverfront Loop',
-    dateLabel: 'July 3, 2026 at 6:12 AM',
-    location: 'Ashford Riverfront',
-    distance: '10.1 km',
-    paceLabel: 'Pace',
-    pace: '4:42 /km',
-    movingTime: '47:32',
-    elevation: '86 m',
-    elevationM: 86,
-    route:
-      '62,142 60,110 64,84 82,70 110,64 148,60 186,62 214,72 228,96 226,120 210,138 178,146 142,150 106,150 78,148 62,142',
-    kudosBase: 12,
-    kudosFaces: ['Maya Okafor', 'Jonah Reyes', 'Priya Natarajan'],
+    title: 'Headlands before work',
+    note: 'Fog the whole way up, then blue sky at the top.',
+    when: 'Today at 6:12 AM',
+    day: 4,
+    miles: 8.2,
+    seconds: 4386,
+    route: 'headlands',
+    best: 'Her fastest climb up Hawk Hill, by 22 seconds',
+    kudos: ['tom', 'ade', 'lucia', 'priya'],
     comments: [
-      {
-        author: 'Maya Okafor',
-        text: 'Strong negative split — race pace is coming along.',
-        timeLabel: '2h ago',
-      },
-      {
-        author: 'Jonah Reyes',
-        text: 'Riverfront at sunrise is unbeatable. Same loop tomorrow?',
-        timeLabel: '1h ago',
-      },
+      {by: 'tom', text: 'That second climb is no joke. Save me a spot Tuesday?'},
+      {by: 'maya', text: 'Yes! Meeting at the bridge, 6 sharp.'},
     ],
   },
   {
-    id: 'a2',
-    athlete: 'Maya Okafor',
-    isOwn: false,
+    id: 'bay',
+    by: 'tom',
     sport: 'ride',
-    title: 'Gorge Road Repeats',
-    dateLabel: 'July 2, 2026 at 5:48 PM',
-    location: 'Marrow Gorge',
-    distance: '42.6 km',
-    paceLabel: 'Speed',
-    pace: '26.0 km/h',
-    movingTime: '1:38:12',
-    elevation: '618 m',
-    elevationM: 618,
-    sceneIndex: 1,
-    route:
-      '16,44 48,52 84,40 118,56 152,44 188,60 224,48 258,64 292,52 296,60 262,72 228,58 192,70 156,54 122,66 88,50 52,62 18,54',
-    achievement: {
-      kind: 'crown',
-      title: '2nd fastest time on Ridgeline Sprint',
-      detail: '1:42 — leaderboard #2 of 1,204 athletes',
-    },
-    kudosBase: 31,
-    kudosFaces: ['Jonah Reyes', 'Priya Natarajan', 'Sam Teller'],
-    comments: [
-      {
-        author: 'Sam Teller',
-        text: 'Six repeats in that heat is serious work.',
-        timeLabel: '14h ago',
-      },
-      {
-        author: YOU,
-        text: 'That Ridgeline Sprint time is getting scary. QOM soon.',
-        timeLabel: '13h ago',
-      },
-    ],
+    title: 'Around the bay with the Thursday group',
+    when: 'Yesterday at 5:40 PM',
+    day: 3,
+    miles: 26.4,
+    seconds: 5642,
+    route: 'bay',
+    kudos: ['maya', 'sol'],
+    comments: [{by: 'sol', text: 'Never let me pull into that headwind again.'}],
   },
   {
-    id: 'a3',
-    athlete: 'Jonah Reyes',
-    isOwn: false,
+    id: 'city',
+    by: 'wren',
     sport: 'run',
-    title: 'Track Thursday — 5K Test',
-    dateLabel: 'July 2, 2026 at 6:30 AM',
-    location: 'Kettleburn Track',
-    distance: '5.0 km',
-    paceLabel: 'Pace',
-    pace: '3:49 /km',
-    movingTime: '19:04',
-    elevation: '12 m',
-    elevationM: 12,
-    sceneIndex: 2,
-    route:
-      '156,152 156,122 136,118 124,106 124,90 136,78 158,74 180,76 194,86 196,102 186,114 168,120 156,122',
-    achievement: {
-      kind: 'pr',
-      title: 'New personal record: fastest 5K',
-      detail: '19:04 — 22 seconds faster than March 2026',
-    },
-    hasPrBadge: true,
-    kudosBase: 44,
-    kudosFaces: ['Maya Okafor', 'Priya Natarajan', 'Sam Teller'],
-    comments: [
-      {
-        author: 'Priya Natarajan',
-        text: 'Called it after your 800s last week. Huge.',
-        timeLabel: '22h ago',
-      },
-      {
-        author: YOU,
-        text: 'Massive PR. Sub-19 is right there.',
-        timeLabel: '20h ago',
-      },
-      {
-        author: 'Jonah Reyes',
-        text: 'Thanks all — pacing owed entirely to the Tuesday group.',
-        timeLabel: '19h ago',
-      },
-    ],
-  },
-  {
-    id: 'a4',
-    athlete: YOU,
-    isOwn: true,
-    sport: 'run',
-    title: 'Thursday Easy — Canal Path',
-    dateLabel: 'July 2, 2026 at 7:05 AM',
-    location: 'Ashford Canal District',
-    distance: '7.7 km',
-    paceLabel: 'Pace',
-    pace: '5:29 /km',
-    movingTime: '42:10',
-    elevation: '54 m',
-    elevationM: 54,
-    sceneIndex: 1,
-    route:
-      '24,120 60,112 96,118 132,108 168,114 204,104 240,110 276,100 278,108 242,118 206,112 170,122 134,116 98,126 62,120 26,128',
-    kudosBase: 8,
-    kudosFaces: ['Maya Okafor'],
+    title: 'Easy along the water',
+    when: 'Wednesday at 7:05 AM',
+    day: 2,
+    miles: 5.1,
+    seconds: 2754,
+    route: 'city',
+    kudos: ['maya', 'priya', 'ade'],
     comments: [],
   },
   {
-    id: 'a5',
-    athlete: 'Priya Natarajan',
-    isOwn: false,
-    sport: 'ride',
-    title: 'Sunrise Century Prep',
-    dateLabel: 'July 1, 2026 at 5:55 AM',
-    location: 'Weststrand Flats',
-    distance: '68.4 km',
-    paceLabel: 'Speed',
-    pace: '28.4 km/h',
-    movingTime: '2:24:40',
-    elevation: '402 m',
-    elevationM: 402,
-    sceneIndex: 0,
-    route:
-      '40,160 36,120 44,84 64,56 96,40 136,32 180,32 220,42 248,64 262,96 258,128 240,152 208,166 168,170 128,168 88,166 40,160',
-    withLabel: 'with Sam Teller and 2 others',
-    kudosBase: 27,
-    kudosFaces: ['Maya Okafor', 'Sam Teller'],
-    comments: [
-      {
-        author: 'Sam Teller',
-        text: 'Rotating pulls made that headwind almost fair.',
-        timeLabel: '2d ago',
-      },
-    ],
-  },
-  {
-    id: 'a6',
-    athlete: YOU,
-    isOwn: true,
+    id: 'hills',
+    by: 'priya',
     sport: 'run',
-    title: 'Hollow Ridge Trail',
-    dateLabel: 'July 1, 2026 at 6:20 AM',
-    location: 'Hollow Ridge Preserve',
-    distance: '6.4 km',
-    paceLabel: 'Pace',
-    pace: '6:05 /km',
-    movingTime: '38:56',
-    elevation: '272 m',
-    elevationM: 272,
-    sceneIndex: 2,
-    route:
-      '44,156 60,132 52,108 72,92 66,68 92,56 118,64 142,50 170,58 196,44 224,54 250,40 276,50 292,36',
-    kudosBase: 15,
-    kudosFaces: ['Jonah Reyes', 'Priya Natarajan'],
-    comments: [
-      {
-        author: 'Priya Natarajan',
-        text: '272 m in 6.4 km — that ridge never gives an inch.',
-        timeLabel: '2d ago',
-      },
-    ],
-  },
-  {
-    id: 'a7',
-    athlete: YOU,
-    isOwn: true,
-    sport: 'run',
-    title: 'Track Monday — 6 x 800s',
-    dateLabel: 'June 29, 2026 at 5:58 AM',
-    location: 'Kettleburn Track',
-    distance: '8.2 km',
-    paceLabel: 'Pace',
-    pace: '4:55 /km',
-    movingTime: '40:19',
-    elevation: '0 m',
-    elevationM: 0,
-    sceneIndex: 2,
-    route:
-      '156,148 156,122 136,118 124,106 124,90 136,78 158,74 180,76 194,86 196,102 186,114 168,120 156,122 136,118 124,106 124,90 136,78 158,74',
-    kudosBase: 9,
-    kudosFaces: ['Jonah Reyes', 'Maya Okafor'],
+    title: 'Up Mount Tam, slowly',
+    note: 'Took the bus back down. No regrets.',
+    when: 'Tuesday at 8:30 AM',
+    day: 1,
+    miles: 6.4,
+    seconds: 4224,
+    route: 'hills',
+    kudos: ['maya', 'tom', 'lucia', 'sol', 'ade'],
     comments: [],
   },
 ];
 
-// Weekly snapshot — Mon Jun 29 through Sun Jul 5, 2026. Bars sum to 32.4.
-interface WeekDay {
-  label: string;
-  day: string;
-  km: number;
-  isToday?: boolean;
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const TODAY = 4;
+const GOAL = 25;
+/** Your miles this week that are not in the feed. */
+const OTHER_MILES = [4.6, 0, 0, 6.2, 0, 0, 0];
+
+const CLIMB_GOAL = 60000;
+/** Feet climbed in July before this week. */
+const EARLIER: Partial<Record<PersonId, number>> = {
+  maya: 9420,
+  priya: 8260,
+  tom: 7930,
+  ade: 7480,
+  wren: 3110,
+};
+
+const mapped = (activity: Activity): Sample[] | null =>
+  activity.route
+    ? sampleRoute(
+        ROUTES[activity.route],
+        activity.miles,
+        activity.seconds,
+        activity.sport === 'run' ? 3.4 : 9,
+      )
+    : null;
+
+// ============= HELPERS =============
+
+function clock(seconds: number): string {
+  const all = Math.round(seconds);
+  const hours = Math.floor(all / 3600);
+  const minutes = Math.floor((all % 3600) / 60);
+  const rest = String(all % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
-
-const WEEK_GOAL_KM = 40;
-const WEEK_DONE_KM = 32.4;
-const WEEK_TIME = '2h 49m';
-const WEEK_ELEV_M = 412;
-const WEEK_DAYS: readonly WeekDay[] = [
-  {label: 'M', day: 'Monday Jun 29', km: 8.2},
-  {label: 'T', day: 'Tuesday Jun 30', km: 0},
-  {label: 'W', day: 'Wednesday Jul 1', km: 6.4},
-  {label: 'T', day: 'Thursday Jul 2', km: 7.7},
-  {label: 'F', day: 'Friday Jul 3', km: 10.1, isToday: true},
-  {label: 'S', day: 'Saturday Jul 4', km: 0},
-  {label: 'S', day: 'Sunday Jul 5', km: 0},
-];
-
-// July climbing challenge — club-collective goal. Leaderboard meters sum to
-// the 3,400 m headline (618 + 412 + 402 + 1,968) = 68% of 5,000 m; Maya's,
-// Dana's, and Priya's meters match their July feed cards / weekly totals.
-const CHALLENGE = {
-  name: 'July Climbing Challenge',
-  club: 'Ashford Run Collective',
-  goalM: 5000,
-  doneM: 3400,
-  pct: 68,
-  daysLeft: 28,
-  athletes: 24,
-  leaders: [
-    {name: 'Maya Okafor', meters: 618},
-    {name: YOU, meters: 412},
-    {name: 'Priya Natarajan', meters: 402},
-  ],
-  restLabel: '21 more athletes',
-  restMeters: 1968,
-} as const;
-
-const PROFILE_STATS = [
-  {label: 'Following', value: '128'},
-  {label: 'Followers', value: '212'},
-  {label: 'Activities', value: '641'},
-] as const;
-
-// Details lead with the mutual count so the single-line truncation in the
-// 320px rail never cuts a number in half ("… Collective · 1…").
-const SUGGESTED_ATHLETES = [
-  {name: 'Robbie Calloway', detail: '12 mutuals · Ashford Run Collective'},
-  {name: 'Ines Fontaine', detail: '8 mutuals · rode with Maya Okafor'},
-  {name: 'Theo Brandt', detail: '5 mutuals · Kettleburn Track regular'},
-] as const;
+const speed = (sport: Sport, pace: number) =>
+  sport === 'run' ? `${clock(pace)} a mile` : `${(3600 / pace).toFixed(1)} mph`;
+const feet = (value: number) => Math.round(value).toLocaleString('en-US');
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  headerBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 819px)';
+const MID = '@media (min-width: 820px) and (max-width: 1179px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#C73E0A, #FF8D54)',
+  '--color-text-accent': 'light-dark(#B83807, #FF9C69)',
+  '--color-icon-accent': 'light-dark(#B83807, #FF9C69)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #321002)',
+  '--color-accent-muted': 'light-dark(#FDE8DE, #45251A)',
+  '--color-background-body': 'light-dark(#F0F2F1, #0F1212)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #191D1D)',
+  '--color-background-card': 'light-dark(#FFFFFF, #191D1D)',
+  '--color-text-secondary': 'light-dark(#5B6664, #A4AFAD)',
+  '--color-border': 'light-dark(#DFE4E2, #2C3332)',
+  '--color-border-emphasized': 'light-dark(#C2CBC8, #46504E)',
+  '--color-neutral': 'light-dark(#DFE5E2, #2A3130)',
+  '--cc-land': 'light-dark(#E9EEE2, #232B27)',
+  '--cc-park': 'light-dark(#CFE0C2, #2B3A2F)',
+  '--cc-water': 'light-dark(#B9DCEA, #17323D)',
+  '--cc-road': 'light-dark(#FFFFFF, #37413C)',
+  '--cc-line': 'light-dark(#C4D3B5, #38473B)',
+  '--cc-case': 'light-dark(#FFFFFF, #0F1212)',
+  '--cc-ink': 'light-dark(#1B2422, #F0F5F3)',
+  '--cc-on-ink': 'light-dark(#FFFFFF, #14201D)',
+  '--cc-climb': 'light-dark(#D7DEDB, #35403D)',
+  '--cc-gold': 'light-dark(#8A5A00, #FFCF66)',
+  '--cc-gold-soft': 'light-dark(#FFF2CF, #3C3116)',
+  '--cc-snow': 'light-dark(#FFFFFF, #DCE8E4)',
+  '--cc-hill-1': 'light-dark(#C9D8D3, #2A3936)',
+  '--cc-hill-2': 'light-dark(#8FB0A6, #3E5A52)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  brandMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    flexShrink: 0,
-  },
-  wordmark: {
-    fontSize: 17,
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-    whiteSpace: 'nowrap',
-  },
-  navRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)'},
-  navBtn: {
-    appearance: 'none',
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    padding: '8px 10px',
-    borderRadius: 'var(--radius-control, 8px)',
-  },
-  navBtnActive: {
-    color: BRAND_ACCENT,
-    boxShadow: `inset 0 -2px 0 0 ${BRAND_ACCENT}`,
-    borderEndStartRadius: 0,
-    borderEndEndRadius: 0,
-  },
-  recordBtn: {
-    appearance: 'none',
-    border: 'none',
-    cursor: 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '8px 14px',
-    borderRadius: 999,
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    font: 'inherit',
-    fontSize: 14,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-  },
-  headerSearch: {width: 240},
-  // ---- page columns ----
-  pageRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    gap: 'var(--spacing-4)',
-    width: '100%',
-    maxWidth: 1360,
-    margin: '0 auto',
-    padding: 'var(--spacing-4)',
-    boxSizing: 'border-box',
-  },
-  railLeft: {
-    width: 300,
-    flexShrink: 0,
-    position: 'sticky',
-    insetBlockStart: 'var(--spacing-4)',
-  },
-  railRight: {
-    width: 320,
-    flexShrink: 0,
-    position: 'sticky',
-    insetBlockStart: 'var(--spacing-4)',
-  },
-  feedCol: {flex: 1, minWidth: 0, maxWidth: 680},
-  // ---- map ----
-  mapWrap: {
-    borderRadius: 'var(--radius-container)',
     overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  mapSvg: {display: 'block', width: '100%', height: 'auto'},
-  // ---- stat row ----
-  // Stats wrap as fixed [Distance | Pace] [Time | Elev] pairs so narrow
-  // cards always break into the same 2x2 and no divider dangles at a
-  // line end (run cards used to wrap 3+1 while rides wrapped 2+2).
-  statRow: {
-    display: 'flex',
-    alignItems: 'stretch',
-    columnGap: 'var(--spacing-5)',
-    rowGap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  statPair: {
-    display: 'flex',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-3)',
-  },
-  statBlock: {display: 'flex', flexDirection: 'column', gap: 2},
-  statValue: {
-    fontSize: 20,
-    fontWeight: 600,
-    lineHeight: 1.2,
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
     fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
   },
-  statDivider: {
-    width: 'var(--border-width)',
-    backgroundColor: 'var(--color-border)',
-    alignSelf: 'stretch',
-  },
-  // ---- achievement + PR ----
-  achievement: {
+  header: {
     display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    border: `var(--border-width) solid ${BRAND_ACCENT_BORDER}`,
-  },
-  achievementIcon: {color: BRAND_ACCENT, display: 'inline-flex', marginTop: 2},
-  prChip: {
-    display: 'inline-flex',
     alignItems: 'center',
-    gap: 4,
-    padding: '2px 8px',
-    borderRadius: 999,
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT,
-    fontSize: 11,
+    gap: 12,
+    width: '100%',
+    maxWidth: 1232,
+    marginInline: 'auto',
+    minHeight: 36,
+  },
+  headerSurface: {backgroundColor: 'var(--color-background-surface)'},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  brand: {
+    flexGrow: 1,
+    margin: 0,
+    fontSize: 18,
+    lineHeight: '26px',
     fontWeight: 700,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
+    letterSpacing: '-0.015em',
   },
-  // ---- kudos / comments ----
-  kudosGiven: {color: BRAND_ACCENT},
-  commentRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  commentBubble: {
-    flex: 1,
-    minWidth: 0,
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
+
+  layout: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '264px minmax(0, 600px) 288px',
+      [MID]: '248px minmax(0, 1fr)',
+      [PHONE]: 'minmax(0, 1fr)',
+    },
+    columnGap: {default: 40, [MID]: 28},
+    rowGap: 20,
+    justifyContent: 'center',
+    alignItems: 'start',
+    maxWidth: 1280,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingBlock: {default: 24, [PHONE]: 16},
+    paddingInline: {default: 24, [PHONE]: 12},
   },
-  // ---- weekly progress ring ----
-  ringWrap: {position: 'relative', width: 116, height: 116, flexShrink: 0},
-  ringCenter: {
-    position: 'absolute',
-    inset: 0,
+  side: {
+    position: {default: 'sticky', [PHONE]: 'static'},
+    insetBlockStart: 24,
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0,
+    gap: 36,
+    paddingInline: {default: 0, [PHONE]: 6},
   },
-  ringValue: {
-    fontSize: 22,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    fontVariantNumeric: 'tabular-nums',
+  feed: {display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0},
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 650},
+  small: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
   },
-  // ---- 7-day mini bars ----
-  weekBars: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 'var(--spacing-2)',
-    height: 64,
+  grow: {flexGrow: 1, minWidth: 0},
+
+  // ---- your week ----
+  big: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 40,
+    lineHeight: '46px',
+    fontWeight: 720,
+    letterSpacing: '-0.03em',
   },
-  weekBarCol: {
-    flex: 1,
+  bigUnit: {marginInlineStart: 7, fontSize: 18, fontWeight: 600, letterSpacing: '-0.01em'},
+  goal: {
+    position: 'relative',
+    height: 10,
+    marginBlockStart: 14,
+    marginBlockEnd: 6,
+    borderRadius: 5,
+    backgroundColor: 'var(--cc-climb)',
+    overflow: 'hidden',
+  },
+  goalFill: {
+    display: 'block',
+    height: '100%',
+    borderRadius: 5,
+    backgroundColor: 'var(--color-accent)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  days: {display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBlockStart: 18},
+  day: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 4,
+    height: {default: 122, [PHONE]: 92},
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  dayBar: {
+    width: '100%',
+    marginBlockStart: 3,
+    marginBlockEnd: 6,
+    borderRadius: 6,
+    backgroundColor: 'var(--color-accent)',
+    transitionProperty: 'height',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  dayRest: {height: 4, borderRadius: 2, backgroundColor: 'var(--cc-climb)'},
+  dayNow: {color: 'var(--color-text-primary)', fontWeight: 700},
+
+  // ---- activity ----
+  card: {
+    borderRadius: 22,
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+    boxShadow: 'var(--shadow-low)',
+  },
+  pad: {paddingInline: {default: 20, [PHONE]: 16}},
+  who: {display: 'flex', alignItems: 'center', gap: 10, paddingBlockStart: 16},
+  whoName: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 650},
+  title: {
+    margin: 0,
+    marginBlockStart: 12,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 23,
+    lineHeight: '30px',
+    fontWeight: 700,
+    letterSpacing: '-0.018em',
+    textWrap: 'balance',
+  },
+  note: {margin: 0, marginBlockStart: 2, fontSize: 15, lineHeight: '22px', textWrap: 'pretty'},
+  stats: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: {default: 34, [PHONE]: 22},
+    rowGap: 8,
+    margin: 0,
+    marginBlockStart: 12,
+    marginBlockEnd: 16,
+  },
+  statName: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  statValue: {
+    margin: 0,
+    fontSize: {default: 21, [PHONE]: 19},
+    lineHeight: '27px',
+    fontWeight: 650,
+    letterSpacing: '-0.012em',
+  },
+  unit: {fontSize: 14, fontWeight: 500, letterSpacing: 0},
+  best: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 9,
+    paddingBlock: 9,
+    backgroundColor: 'var(--cc-gold-soft)',
+    color: 'var(--cc-gold)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+  },
+
+  // ---- map ----
+  map: {position: 'relative', aspectRatio: '640 / 300', backgroundColor: 'var(--cc-land)'},
+  mapSvg: {display: 'block', width: '100%', height: '100%'},
+  contour: {fill: 'none', stroke: 'var(--cc-line)', strokeWidth: 1.2},
+  road: {fill: 'none', stroke: 'var(--cc-road)', strokeWidth: 5, strokeLinecap: 'round'},
+  roadSmall: {fill: 'none', stroke: 'var(--cc-road)', strokeWidth: 2.5},
+  routeCase: {
+    fill: 'none',
+    stroke: 'var(--cc-case)',
+    strokeWidth: 8,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  },
+  route: {
+    fill: 'none',
+    stroke: 'var(--color-accent)',
+    strokeWidth: 4.2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  },
+  stretch: {
+    fill: 'none',
+    stroke: 'var(--cc-ink)',
+    strokeWidth: 6.5,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  },
+
+  // ---- chart ----
+  chartHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingBlockStart: 14,
+    minHeight: 32,
+  },
+  readout: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  readStrong: {color: 'var(--color-text-primary)', fontWeight: 650},
+  chart: {
+    position: 'relative',
+    height: 92,
+    marginBlockStart: 10,
+    cursor: 'crosshair',
+    touchAction: 'pan-y',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 4,
+  },
+  chartSvg: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible'},
+  climbArea: {fill: 'var(--cc-climb)'},
+  climbDone: {fill: 'var(--color-accent-muted)'},
+  climbLine: {
+    fill: 'none',
+    stroke: 'var(--color-accent)',
+    strokeWidth: 2,
+    strokeLinejoin: 'round',
+    vectorEffect: 'non-scaling-stroke',
+  },
+  needle: {
+    position: 'absolute',
+    insetBlock: 0,
+    width: 2,
+    marginInlineStart: -1,
+    borderRadius: 1,
+    backgroundColor: 'var(--cc-ink)',
+    pointerEvents: 'none',
+  },
+  splits: {display: 'flex', alignItems: 'flex-end', gap: 4, height: 92, marginBlockStart: 10},
+  split: {
+    minWidth: 0,
+    padding: 0,
     height: '100%',
+    display: 'flex',
+    alignItems: 'flex-end',
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
   },
-  weekBar: {
+  splitBar: {
+    display: 'flex',
+    justifyContent: 'center',
     width: '100%',
-    maxWidth: 22,
-    borderRadius: 3,
-    backgroundColor: BRAND_ACCENT,
+    borderRadius: 6,
+    paddingBlockStart: 5,
+    boxSizing: 'border-box',
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      ':is(button:hover *)': {
+        default: 'var(--color-accent-muted)',
+        [HOVER]: 'var(--color-border-emphasized)',
+      },
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    overflow: 'hidden',
   },
-  weekBarRest: {
-    width: '100%',
-    maxWidth: 22,
-    height: 3,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-border)',
+  splitBest: {
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontWeight: 650,
   },
-  weekBarToday: {
-    boxShadow: `0 0 0 2px var(--color-background-card), 0 0 0 4px ${BRAND_ACCENT_BORDER}`,
+  splitOn: {backgroundColor: 'var(--cc-ink)', color: 'var(--cc-on-ink)', fontWeight: 650},
+  axis: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginBlockStart: 5,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
   },
-  // ---- challenge / leaderboard ----
-  challengeIcon: {
+
+  // ---- kudos ----
+  social: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    marginBlockStart: 14,
+    paddingBlock: 10,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  kudos: {
     display: 'inline-flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  leaderMeters: {
+    gap: 7,
+    minHeight: 36,
+    paddingInline: 13,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {
+      default: 'var(--color-neutral)',
+      ':hover': {default: 'var(--color-neutral)', [HOVER]: 'var(--color-accent-muted)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
     fontVariantNumeric: 'tabular-nums',
-    textAlign: 'end',
-    whiteSpace: 'nowrap',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    transform: {default: 'none', ':active:not(:disabled)': 'scale(0.95)'},
+    transitionProperty: 'transform, background-color',
+    transitionDuration: {default: '130ms', [REDUCED]: '0ms'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-  // ---- misc ----
-  caughtUp: {
-    textAlign: 'center',
-    padding: 'var(--spacing-5) var(--spacing-3)',
+  kudosOn: {
+    backgroundColor: {
+      default: 'var(--color-accent)',
+      ':hover': 'var(--color-accent)',
+    },
+    color: 'var(--color-on-accent)',
   },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
+  faces: {marginInlineStart: 'auto'},
+  talk: {listStyle: 'none', margin: 0, padding: 0, paddingBlockEnd: 6},
+  said: {
+    display: 'grid',
+    gridTemplateColumns: '28px minmax(0, 1fr)',
+    columnGap: 10,
+    paddingBlock: 6,
+    fontSize: 15,
+    lineHeight: '21px',
   },
-};
+  composer: {paddingBlockEnd: 16},
 
-// ============= ROUTE MAP =============
+  // ---- club ----
+  peak: {display: 'block', width: '100%', height: 'auto', marginBlockStart: 12},
+  ranks: {listStyle: 'none', margin: 0, padding: 0, marginBlockStart: 8},
+  rank: {
+    display: 'grid',
+    gridTemplateColumns: '28px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 10,
+    minHeight: 40,
+    fontSize: 15,
+    lineHeight: '21px',
+  },
+  rankMe: {fontWeight: 700},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
 
-/**
- * Muted map-tile placeholder (base, water, parks, street grid) with the
- * activity's route drawn as a haloed accent polyline, start dot (green) and
- * finish dot. All geometry lives in one 320x180 viewBox.
- */
-function RouteMap({activity}: {activity: FeedActivity}) {
-  const scene = MAP_SCENES[activity.sceneIndex];
-  const points = activity.route
-    .split(' ')
-    .map(pair => pair.split(',').map(Number) as [number, number]);
-  const [startX, startY] = points[0];
-  const [endX, endY] = points[points.length - 1];
+  // ---- form ----
+  form: {display: 'grid', gap: 16, padding: 16},
+  pair: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+// ============= MAPS =============
+
+/** Rings of equal height around a hilltop. */
+function Hill({x, y, size, rings, seed}: {x: number; y: number; size: number; rings: number; seed: number}) {
   return (
-    <div style={styles.mapWrap}>
+    <>
+      {Array.from({length: rings}, (_, ring) => {
+        const radius = (size * (ring + 1)) / rings;
+        const path = Array.from({length: 41}, (_, i) => {
+          const angle = (i / 40) * Math.PI * 2;
+          const wobble =
+            1 + 0.16 * Math.sin(angle * 2 + seed) + 0.1 * Math.sin(angle * 3 + seed * 2.3 + ring * 0.12);
+          const px = x + Math.cos(angle) * radius * wobble * 1.35;
+          const py = y + Math.sin(angle) * radius * wobble;
+          return `${i === 0 ? 'M' : 'L'}${px.toFixed(1)} ${py.toFixed(1)}`;
+        }).join('');
+        return <path key={ring} d={`${path}Z`} {...stylex.props(s.contour)} />;
+      })}
+    </>
+  );
+}
+
+function Scene({id}: {id: SceneId}) {
+  const water = {fill: 'var(--cc-water)'};
+  const park = {fill: 'var(--cc-park)'};
+  const scenes: Record<SceneId, ReactNode> = {
+    headlands: (
+      <>
+        <path d="M150 0h330l60 90-40 130-150 40-160-30-80-110Z" style={park} />
+        <Hill x={300} y={140} size={118} rings={7} seed={1.2} />
+        <Hill x={430} y={110} size={74} rings={5} seed={3.1} />
+        <path d="M0 0h116c-6 40 34 66 18 112-14 42 20 74 64 104 52 34 128 36 176 84H0Z" style={water} />
+        <path d="M640 40c-40 30-74 60-84 110s-30 90-20 150" {...stylex.props(s.road)} />
+        <path d="M556 150c-50-4-86 30-130 20M500 300c10-40 0-60 8-90" {...stylex.props(s.roadSmall)} />
+      </>
+    ),
+    bay: (
+      <>
+        <path d="M0 0h180l-40 90-80 60-60 10ZM470 0h170v110l-90-20Z" style={park} />
+        <Hill x={100} y={56} size={64} rings={4} seed={0.4} />
+        <Hill x={560} y={52} size={62} rings={4} seed={2.2} />
+        <path d="M168 176c10-54 74-82 142-90s138 2 176 50 6 78-52 82-104-4-150 10-126 6-116-52Z" style={water} />
+        <path d="M0 236c70-20 90 30 170 40s150-20 240-4 160-10 230 0" {...stylex.props(s.road)} />
+        <path d="M60 0c10 60 40 110 20 180s-20 80-10 120M590 300c-10-60 10-110-10-160s0-100 10-140" {...stylex.props(s.roadSmall)} />
+      </>
+    ),
+    city: (
+      <>
+        <g>
+          {Array.from({length: 13}, (_, i) => (
+            <path key={`a${i}`} d={`M${i * 54 - 40} 80 L${i * 54 - 120} 320`} {...stylex.props(s.roadSmall)} />
+          ))}
+          {Array.from({length: 5}, (_, i) => (
+            <path key={`b${i}`} d={`M-10 ${150 + i * 40} L650 ${268 + i * 40}`} {...stylex.props(s.roadSmall)} />
+          ))}
+        </g>
+        <path d="M236 212l96 17-24 62-94-18ZM470 268l84 16-10 30h-90Z" style={park} />
+        <path d="M0 0h640v196c-50-12-90-46-150-56-60-12-90 8-150-4s-90-40-150-36S70 96 0 66Z" style={water} />
+        <path d="M168 104l6-34h12l-4 36ZM366 138l8-40h12l-6 42ZM448 132l12-36h12l-10 42Z" style={{fill: 'var(--cc-land)'}} />
+      </>
+    ),
+    hills: (
+      <>
+        <path d="M120 0h520v220l-140 40-220-20-150-90Z" style={park} />
+        <Hill x={480} y={92} size={130} rings={8} seed={0.7} />
+        <Hill x={250} y={168} size={86} rings={6} seed={2.6} />
+        <path d="M0 270c60-14 110 0 160 8s110 10 160 22H0Z" style={water} />
+        <path d="M0 210c60 6 100 34 170 40s120 10 200 50M640 250c-60 0-90 20-130 50" {...stylex.props(s.road)} />
+        <path d="M60 0c-10 70 20 130 60 170s30 60 50 80" {...stylex.props(s.roadSmall)} />
+      </>
+    ),
+  };
+  return <>{scenes[id]}</>;
+}
+
+interface RouteMapProps {
+  scene: SceneId;
+  samples: Sample[];
+  marker: number | null;
+  stretch: Split | null;
+  markEvery: number;
+}
+
+function RouteMap({scene, samples, marker, stretch, markEvery}: RouteMapProps) {
+  const start = samples[0];
+  const end = samples[samples.length - 1];
+  const spot = marker === null ? null : samples[marker];
+  const picked = stretch
+    ? samples.filter(sample => sample.at >= stretch.from - 0.02 && sample.at <= stretch.to + 0.02)
+    : [];
+  const signs: Sample[] = [];
+  for (let mile = markEvery; mile < end.at - markEvery * 0.35; mile += markEvery) {
+    const sign = samples.find(sample => sample.at >= mile);
+    if (sign) signs.push(sign);
+  }
+  return (
+    <div {...stylex.props(s.map)}>
       <svg
-        viewBox="0 0 320 180"
-        style={styles.mapSvg}
+        viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+        preserveAspectRatio="xMidYMid slice"
         role="img"
-        aria-label={`Route map: ${activity.title}, ${activity.distance} in ${activity.location}`}>
-        <rect x={0} y={0} width={320} height={180} style={{fill: MAP_BASE}} />
-        {scene.parks.map(park => (
-          <rect
-            key={`${park.x}-${park.y}`}
-            x={park.x}
-            y={park.y}
-            width={park.w}
-            height={park.h}
-            rx={7}
-            style={{fill: MAP_PARK}}
-          />
+        aria-label="Map of the route"
+        {...stylex.props(s.mapSvg)}>
+        <Scene id={scene} />
+        <path d={linePath(samples)} {...stylex.props(s.routeCase)} />
+        <path d={linePath(samples)} {...stylex.props(s.route)} />
+        {picked.length > 1 && <path d={linePath(picked)} {...stylex.props(s.stretch)} />}
+        {signs.map((sign, i) => (
+          <g key={i} transform={`translate(${sign.x} ${sign.y})`}>
+            <circle r="8.500" style={{fill: 'var(--cc-case)'}} />
+            <text
+              y="4"
+              fontSize="11"
+              fontWeight="700"
+              textAnchor="middle"
+              fontFamily="var(--font-family-body)"
+              style={{fill: 'var(--cc-ink)'}}>
+              {(i + 1) * markEvery}
+            </text>
+          </g>
         ))}
-        {scene.water != null ? (
-          <path d={scene.water} style={{fill: MAP_WATER}} />
-        ) : null}
-        {scene.streetsX.map(x => (
-          <line
-            key={`x${x}`}
-            x1={x}
-            y1={0}
-            x2={x}
-            y2={180}
-            strokeWidth={2.5}
-            style={{stroke: MAP_STREET}}
+        <circle cx={end.x} cy={end.y} r="7" style={{fill: 'var(--cc-ink)', stroke: 'var(--cc-case)'}} strokeWidth="2.500" />
+        <circle cx={start.x} cy={start.y} r="7" style={{fill: '#23A05C', stroke: 'var(--cc-case)'}} strokeWidth="2.500" />
+        {spot && (
+          <circle
+            cx={spot.x}
+            cy={spot.y}
+            r="9"
+            style={{fill: 'var(--color-accent)', stroke: 'var(--cc-ink)'}}
+            strokeWidth="3.500"
           />
-        ))}
-        {scene.streetsY.map(y => (
-          <line
-            key={`y${y}`}
-            x1={0}
-            y1={y}
-            x2={320}
-            y2={y}
-            strokeWidth={2.5}
-            style={{stroke: MAP_STREET}}
-          />
-        ))}
-        <polyline
-          points={activity.route}
-          fill="none"
-          strokeWidth={6.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{stroke: ROUTE_HALO}}
-        />
-        <polyline
-          points={activity.route}
-          fill="none"
-          strokeWidth={3}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{stroke: BRAND_ACCENT}}
-        />
-        <circle cx={startX} cy={startY} r={4.5} style={{fill: ROUTE_START, stroke: ROUTE_HALO, strokeWidth: 2}} />
-        <circle cx={endX} cy={endY} r={4.5} style={{fill: ROUTE_END, stroke: ROUTE_HALO, strokeWidth: 2}} />
+        )}
       </svg>
     </div>
   );
 }
 
-// ============= WEEKLY GOAL RING =============
+// ============= CHARTS =============
 
-const RING_R = 48;
-const RING_C = 2 * Math.PI * RING_R;
+interface ClimbChartProps {
+  samples: Sample[];
+  marker: number | null;
+  onMark: (index: number | null) => void;
+}
 
-/** SVG distance-vs-goal ring; progress arc in the brand accent. */
-function GoalRing({doneKm, goalKm}: {doneKm: number; goalKm: number}) {
-  const pct = Math.min(1, doneKm / goalKm);
+function ClimbChart({samples, marker, onMark}: ClimbChartProps) {
+  const total = samples[samples.length - 1].at;
+  const high = Math.max(...samples.map(sample => sample.feet));
+  const low = Math.min(...samples.map(sample => sample.feet));
+  // A flat route should look flat, so the scale never zooms past 200 feet.
+  const room = Math.max(high - low, 200);
+  const xOf = (sample: Sample) => (sample.at / total) * 1000;
+  const yOf = (sample: Sample) => 96 - ((sample.feet - low) / room) * 88;
+  const line = samples
+    .map((sample, i) => `${i === 0 ? 'M' : 'L'}${xOf(sample).toFixed(1)} ${yOf(sample).toFixed(1)}`)
+    .join('');
+  const done = marker === null ? [] : samples.slice(0, marker + 1);
+  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const mile = ((event.clientX - box.left) / box.width) * total;
+    const index = samples.findIndex(sample => sample.at >= mile);
+    onMark(index === -1 ? SAMPLES : Math.max(0, index));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const by = event.key === 'ArrowRight' ? 4 : event.key === 'ArrowLeft' ? -4 : 0;
+    if (by === 0) return;
+    event.preventDefault();
+    onMark(Math.min(SAMPLES, Math.max(0, (marker ?? 0) + by)));
+  };
   return (
-    <div style={styles.ringWrap}>
-      <svg
-        viewBox="0 0 116 116"
-        width={116}
-        height={116}
-        role="img"
-        aria-label={`Weekly distance ${doneKm} of ${goalKm} kilometers, ${Math.round(pct * 100)} percent of goal`}>
-        <circle
-          cx={58}
-          cy={58}
-          r={RING_R}
-          fill="none"
-          strokeWidth={9}
-          style={{stroke: 'var(--color-background-muted)'}}
-        />
-        <circle
-          cx={58}
-          cy={58}
-          r={RING_R}
-          fill="none"
-          strokeWidth={9}
-          strokeLinecap="round"
-          strokeDasharray={`${RING_C * pct} ${RING_C}`}
-          transform="rotate(-90 58 58)"
-          style={{stroke: BRAND_ACCENT}}
-        />
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Place on the route"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(total * 10) / 10}
+      aria-valuenow={marker === null ? 0 : Math.round(samples[marker].at * 10) / 10}
+      aria-valuetext={
+        marker === null
+          ? 'Not on the route'
+          : `Mile ${samples[marker].at.toFixed(1)}, ${feet(samples[marker].feet)} feet`
+      }
+      {...stylex.props(s.chart)}
+      onPointerMove={move}
+      onPointerDown={move}
+      onPointerLeave={() => onMark(null)}
+      onKeyDown={onKeyDown}
+      onBlur={() => onMark(null)}>
+      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.chartSvg)}>
+        <path d={`${line}L1000 100L0 100Z`} {...stylex.props(s.climbArea)} />
+        {done.length > 1 && (
+          <path
+            d={`${done
+              .map((sample, i) => `${i === 0 ? 'M' : 'L'}${xOf(sample).toFixed(1)} ${yOf(sample).toFixed(1)}`)
+              .join('')}L${xOf(done[done.length - 1])} 100L0 100Z`}
+            {...stylex.props(s.climbDone)}
+          />
+        )}
+        <path d={line} {...stylex.props(s.climbLine)} />
       </svg>
-      <div style={styles.ringCenter} aria-hidden="true">
-        <span style={styles.ringValue}>{doneKm}</span>
-        <Text type="supporting" color="secondary">
-          of {goalKm} km
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ============= 7-DAY MINI BARS =============
-
-const WEEK_BAR_MAX_PX = 52;
-const WEEK_MAX_KM = Math.max(...WEEK_DAYS.map(d => d.km));
-
-/** Mon–Sun distance bars; today gets a soft ring. Bars sum to 32.4 km. */
-function WeekBars() {
-  return (
-    <VStack gap={1}>
-      <div style={styles.weekBars}>
-        {WEEK_DAYS.map(day => (
-          <div key={day.day} style={styles.weekBarCol} title={`${day.day}: ${day.km} km`}>
-            {day.km > 0 ? (
-              <div
-                style={{
-                  ...styles.weekBar,
-                  ...(day.isToday ? styles.weekBarToday : undefined),
-                  height: Math.max(
-                    8,
-                    Math.round((day.km / WEEK_MAX_KM) * WEEK_BAR_MAX_PX),
-                  ),
-                }}
-              />
-            ) : (
-              <div style={styles.weekBarRest} />
-            )}
-          </div>
-        ))}
-      </div>
-      <HStack gap={2}>
-        {WEEK_DAYS.map(day => (
-          <StackItem key={day.day} size="fill">
-            <Text
-              type="supporting"
-              color={day.isToday ? 'primary' : 'secondary'}
-              justify="center">
-              {day.label}
-            </Text>
-          </StackItem>
-        ))}
-      </HStack>
-      <span style={styles.visuallyHidden}>
-        {WEEK_DAYS.map(day => `${day.day}: ${day.km} kilometers`).join('; ')}
-      </span>
-    </VStack>
-  );
-}
-
-// ============= STAT ROW =============
-
-function StatBlock({label, value}: {label: string; value: string}) {
-  return (
-    <div style={styles.statBlock}>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-      <span style={styles.statValue}>{value}</span>
-    </div>
-  );
-}
-
-/** Distance / pace-or-speed / time / elevation, divided by hairlines. */
-function ActivityStatRow({activity}: {activity: FeedActivity}) {
-  return (
-    <div style={styles.statRow}>
-      <div style={styles.statPair}>
-        <StatBlock label="Distance" value={activity.distance} />
-        <div style={styles.statDivider} aria-hidden="true" />
-        <StatBlock label={activity.paceLabel} value={activity.pace} />
-      </div>
-      <div style={styles.statPair}>
-        <StatBlock label="Time" value={activity.movingTime} />
-        <div style={styles.statDivider} aria-hidden="true" />
-        <StatBlock label="Elev gain" value={activity.elevation} />
-      </div>
-    </div>
-  );
-}
-
-// ============= ACHIEVEMENT CALLOUT =============
-
-/** Crown segment callout / medal PR callout on the brand-soft tint. */
-function AchievementCallout({achievement}: {achievement: Achievement}) {
-  return (
-    <div style={styles.achievement}>
-      <span style={styles.achievementIcon}>
-        <Icon
-          icon={achievement.kind === 'crown' ? CrownIcon : MedalIcon}
-          size="sm"
-          color="inherit"
+      {marker !== null && (
+        <span
+          {...stylex.props(s.needle)}
+          style={{insetInlineStart: `${(samples[marker].at / total) * 100}%`}}
         />
-      </span>
-      <VStack gap={0}>
-        <Text type="body" weight="bold">
-          {achievement.title}
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {achievement.detail}
-        </Text>
-      </VStack>
+      )}
     </div>
   );
 }
 
-// ============= KUDOS + COMMENTS =============
-
-interface SocialState {
-  gaveKudos: boolean;
-  isExpanded: boolean;
-  draft: string;
-  added: readonly FeedComment[];
+interface PaceBarsProps {
+  sport: Sport;
+  splits: Split[];
+  picked: number | null;
+  onPick: (index: number | null) => void;
 }
 
-const EMPTY_SOCIAL: SocialState = {
-  gaveKudos: false,
-  isExpanded: false,
-  draft: '',
-  added: [],
-};
-
-function KudosSummary({
-  activity,
-  social,
-}: {
-  activity: FeedActivity;
-  social: SocialState;
-}) {
-  const kudosCount = activity.kudosBase + (social.gaveKudos ? 1 : 0);
-  const commentCount = activity.comments.length + social.added.length;
-  const overflow = activity.kudosBase - activity.kudosFaces.length;
+/** One bar per mile, taller when faster. The last bar is only as wide as it is long. */
+function PaceBars({sport, splits, picked, onPick}: PaceBarsProps) {
+  const fastest = Math.min(...splits.map(split => split.pace));
+  const slowest = Math.max(...splits.map(split => split.pace));
   return (
-    <HStack gap={2} vAlign="center">
-      <AvatarGroup size="sm" aria-label={`Athletes who gave kudos`}>
-        {(social.gaveKudos
-          ? [YOU, ...activity.kudosFaces]
-          : [...activity.kudosFaces]
-        ).map(name => (
-          <Avatar key={name} name={name} />
-        ))}
-        {overflow > 0 ? <AvatarGroupOverflow count={overflow} /> : null}
-      </AvatarGroup>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {kudosCount} kudos
-        {commentCount > 0
-          ? ` · ${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`
-          : ''}
-      </Text>
-    </HStack>
+    <div {...stylex.props(s.splits)}>
+      {splits.map((split, i) => {
+        const quick = (slowest - split.pace) / Math.max(slowest - fastest, 1);
+        const wide = split.to - split.from;
+        const isShort = wide < splits[0].to * 0.6;
+        const label = sport === 'run' ? clock(split.pace) : (3600 / split.pace).toFixed(0);
+        return (
+          <button
+            key={split.from}
+            type="button"
+            aria-pressed={picked === i}
+            aria-label={`Mile ${split.from.toFixed(0)} to ${split.to.toFixed(1)}, ${speed(sport, split.pace)}`}
+            {...stylex.props(s.split)}
+            style={{flexGrow: wide, flexBasis: 0}}
+            onMouseEnter={() => onPick(i)}
+            onMouseLeave={() => onPick(null)}
+            onFocus={() => onPick(i)}
+            onBlur={() => onPick(null)}
+            onClick={() => onPick(i)}>
+            <span
+              {...stylex.props(
+                s.splitBar,
+                split.pace === fastest && s.splitBest,
+                picked === i && s.splitOn,
+              )}
+              style={{height: `${40 + quick * 60}%`}}>
+              {isShort ? '' : label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-function CommentThread({
-  activity,
-  social,
-  onDraftChange,
-  onPost,
-}: {
-  activity: FeedActivity;
-  social: SocialState;
-  onDraftChange: (value: string) => void;
-  onPost: () => void;
-}) {
-  const allComments = [...activity.comments, ...social.added];
+// ============= ACTIVITY =============
+
+interface ActivityCardProps {
+  activity: Activity;
+  onKudos: () => void;
+  onComment: (text: string) => void;
+}
+
+function ActivityCard({activity, onKudos, onComment}: ActivityCardProps) {
+  const samples = useMemo(() => mapped(activity), [activity]);
+  const step = activity.sport === 'run' ? 1 : 2;
+  const splits = useMemo(() => (samples ? splitsOf(samples, step) : []), [samples, step]);
+  const [chart, setChart] = useState('climb');
+  const [marker, setMarker] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [isTalking, setIsTalking] = useState(activity.comments.length > 1);
+  const [text, setText] = useState('');
+  const isMine = activity.by === ME;
+  const hasKudos = activity.kudos.includes(ME);
+  const pace = activity.seconds / activity.miles;
+  const spot = samples && marker !== null ? samples[marker] : null;
+  const split = picked === null ? null : splits[picked];
+
+  let readout: ReactNode = null;
+  if (samples && chart === 'climb') {
+    readout = spot ? (
+      <>
+        Mile <span {...stylex.props(s.readStrong)}>{spot.at.toFixed(1)}</span> at{' '}
+        <span {...stylex.props(s.readStrong)}>{feet(spot.feet)} ft</span>
+      </>
+    ) : (
+      `Top of the climb at ${feet(Math.max(...samples.map(sample => sample.feet)))} ft`
+    );
+  } else if (samples) {
+    const best = splits.reduce((a, b) => (b.pace < a.pace ? b : a), splits[0]);
+    const shown = split ?? best;
+    readout = (
+      <>
+        {split ? (step === 1 ? 'Mile' : 'Miles') : step === 1 ? 'Fastest, mile' : 'Fastest, miles'}{' '}
+        <span {...stylex.props(s.readStrong)}>
+          {step === 1 ? Math.floor(shown.from) + 1 : `${shown.from} to ${Math.round(shown.to)}`}
+        </span>{' '}
+        at <span {...stylex.props(s.readStrong)}>{speed(activity.sport, shown.pace)}</span>
+      </>
+    );
+  }
+
+  const send = () => {
+    if (text.trim() === '') return;
+    onComment(text.trim());
+    setText('');
+  };
+
   return (
-    <VStack gap={2}>
-      {allComments.map(comment => (
-        <div key={`${comment.author}-${comment.text}`} style={styles.commentRow}>
-          <Avatar name={comment.author} size="sm" />
-          <div style={styles.commentBubble}>
-            <HStack gap={2} vAlign="center" hAlign="between">
-              <Text type="supporting" weight="bold">
-                {comment.author}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {comment.timeLabel}
-              </Text>
-            </HStack>
-            <Text type="body">{comment.text}</Text>
-          </div>
+    <article aria-label={activity.title} {...stylex.props(s.card)}>
+      <div {...stylex.props(s.pad)}>
+        <div {...stylex.props(s.who)}>
+          <Avatar name={PEOPLE[activity.by]} src={FACES[activity.by]} size={40} />
+          <span {...stylex.props(s.grow)}>
+            <span {...stylex.props(s.whoName)}>{isMine ? 'You' : PEOPLE[activity.by]}</span>
+            <span {...stylex.props(s.small)}>{activity.when}</span>
+          </span>
         </div>
-      ))}
-      <HStack gap={2} vAlign="center">
-        <Avatar name={YOU} size="sm" />
-        <StackItem size="fill">
-          <TextInput
-            label={`Add a comment on ${activity.title}`}
-            isLabelHidden
-            size="sm"
-            width="100%"
-            placeholder="Add a comment..."
-            value={social.draft}
-            onChange={onDraftChange}
+        <h2 {...stylex.props(s.title)}>{activity.title}</h2>
+        {activity.note && <p {...stylex.props(s.note)}>{activity.note}</p>}
+        <dl {...stylex.props(s.stats)}>
+          <div>
+            <dt {...stylex.props(s.statName)}>{activity.sport === 'run' ? 'Ran' : 'Rode'}</dt>
+            <dd {...stylex.props(s.statValue)}>
+              {activity.miles.toFixed(1)} <span {...stylex.props(s.unit)}>mi</span>
+            </dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.statName)}>{activity.sport === 'run' ? 'Pace' : 'Speed'}</dt>
+            <dd {...stylex.props(s.statValue)}>
+              {activity.sport === 'run' ? clock(pace) : (3600 / pace).toFixed(1)}{' '}
+              <span {...stylex.props(s.unit)}>{activity.sport === 'run' ? '/mi' : 'mph'}</span>
+            </dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.statName)}>Time</dt>
+            <dd {...stylex.props(s.statValue)}>{clock(activity.seconds)}</dd>
+          </div>
+          {samples && (
+            <div>
+              <dt {...stylex.props(s.statName)}>Climbed</dt>
+              <dd {...stylex.props(s.statValue)}>
+                {feet(climbOf(samples))} <span {...stylex.props(s.unit)}>ft</span>
+              </dd>
+            </div>
+          )}
+        </dl>
+      </div>
+      {activity.best && (
+        <div {...stylex.props(s.best, s.pad)}>
+          <Icon icon={TrophyIcon} size="sm" color="inherit" />
+          {activity.best}
+        </div>
+      )}
+      {samples && activity.route && (
+        <>
+          <RouteMap
+            scene={activity.route}
+            samples={samples}
+            marker={chart === 'climb' ? marker : null}
+            stretch={chart === 'pace' ? split : null}
+            markEvery={activity.sport === 'run' ? 1 : 5}
           />
-        </StackItem>
-        <Button
-          label="Post"
-          size="sm"
-          variant="secondary"
-          isDisabled={social.draft.trim().length === 0}
-          onClick={onPost}
-        />
-      </HStack>
-    </VStack>
-  );
-}
-
-// ============= ACTIVITY CARD =============
-
-function ActivityCard({
-  activity,
-  social,
-  onSocialChange,
-}: {
-  activity: FeedActivity;
-  social: SocialState;
-  onSocialChange: (
-    id: string,
-    update: (prev: SocialState) => SocialState,
-  ) => void;
-}) {
-  const commentCount = activity.comments.length + social.added.length;
-  const sportIcon = activity.sport === 'run' ? FootprintsIcon : BikeIcon;
-  const sportLabel = activity.sport === 'run' ? 'Run' : 'Ride';
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={activity.athlete} size="md" />
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <HStack gap={2} vAlign="center">
-                <Text type="body" weight="bold" maxLines={1}>
-                  {activity.isOwn ? `${activity.athlete} (you)` : activity.athlete}
-                </Text>
-                {activity.hasPrBadge ? (
-                  <span style={styles.prChip}>
-                    <Icon icon={MedalIcon} size="xsm" color="inherit" />
-                    PR
-                  </span>
-                ) : null}
-              </HStack>
-              <HStack gap={1} vAlign="center">
-                <Icon icon={sportIcon} size="xsm" color="secondary" />
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {sportLabel} · {activity.dateLabel} · {activity.location}
-                </Text>
-              </HStack>
-            </VStack>
-          </StackItem>
-          <MoreMenu
-            label={`Options for ${activity.title}`}
-            size="sm"
-            items={[
-              {label: 'Save route', icon: BookmarkIcon},
-              {label: 'Share activity', icon: Share2Icon},
-              {type: 'divider'},
-              ...(activity.isOwn
-                ? []
-                : [
-                    {label: `Mute ${activity.athlete}`, icon: BellOffIcon},
-                    {label: 'Report activity', icon: FlagIcon},
-                  ]),
-            ]}
-          />
-        </HStack>
-        <VStack gap={0}>
-          <Heading level={3}>{activity.title}</Heading>
-          {activity.withLabel != null ? (
-            <HStack gap={1} vAlign="center">
-              <Icon icon={UsersIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {activity.withLabel}
-              </Text>
-            </HStack>
-          ) : null}
-        </VStack>
-        <ActivityStatRow activity={activity} />
-        <RouteMap activity={activity} />
-        {activity.achievement != null ? (
-          <AchievementCallout achievement={activity.achievement} />
-        ) : null}
-        {/* Strava-style footer: summary line, hairline, then a stable
-            action row — never a content-dependent wrap. */}
-        <KudosSummary activity={activity} social={social} />
-        <Divider />
-        <HStack gap={1} vAlign="center">
-          {activity.isOwn ? null : (
-            <span style={social.gaveKudos ? styles.kudosGiven : undefined}>
-              <ToggleButton
-                label={social.gaveKudos ? 'Kudos given' : 'Give kudos'}
+          <div {...stylex.props(s.pad)}>
+            <div {...stylex.props(s.chartHead)}>
+              <span {...stylex.props(s.readout)}>{readout}</span>
+              <SegmentedControl
+                label="Chart"
                 size="sm"
-                isIconOnly
-                icon={<Icon icon={ThumbsUpIcon} size="sm" color="inherit" />}
-                isPressed={social.gaveKudos}
-                onPressedChange={next =>
-                  onSocialChange(activity.id, prev => ({
-                    ...prev,
-                    gaveKudos: next,
-                  }))
-                }
-                tooltip={social.gaveKudos ? 'Remove kudos' : 'Give kudos'}
-              />
+                value={chart}
+                onChange={value => {
+                  setChart(value);
+                  setMarker(null);
+                  setPicked(null);
+                }}>
+                <SegmentedControlItem value="climb" label="Climb" />
+                <SegmentedControlItem
+                  value="pace"
+                  label={activity.sport === 'run' ? 'Pace' : 'Speed'}
+                />
+              </SegmentedControl>
+            </div>
+            {chart === 'climb' ? (
+              <ClimbChart samples={samples} marker={marker} onMark={setMarker} />
+            ) : (
+              <PaceBars sport={activity.sport} splits={splits} picked={picked} onPick={setPicked} />
+            )}
+            <div aria-hidden="true" {...stylex.props(s.axis)}>
+              <span>Start</span>
+              <span>{activity.miles.toFixed(1)} mi</span>
+            </div>
+          </div>
+        </>
+      )}
+      <div {...stylex.props(s.pad)}>
+        <div {...stylex.props(s.social)}>
+          <button
+            type="button"
+            disabled={isMine}
+            aria-pressed={hasKudos}
+            aria-label={`${hasKudos ? 'Take back kudos' : 'Give kudos'}, ${activity.kudos.length} so far`}
+            {...stylex.props(s.kudos, hasKudos && s.kudosOn)}
+            onClick={onKudos}>
+            <Icon icon={ThumbsUpIcon} size="sm" color="inherit" />
+            {activity.kudos.length}
+          </button>
+          <button
+            type="button"
+            aria-expanded={isTalking}
+            aria-label={`Comments, ${activity.comments.length}`}
+            {...stylex.props(s.kudos)}
+            onClick={() => setIsTalking(!isTalking)}>
+            <Icon icon={MessageCircleIcon} size="sm" color="inherit" />
+            {activity.comments.length}
+          </button>
+          {activity.kudos.length > 0 && (
+            <span {...stylex.props(s.faces)}>
+              <AvatarGroup size={24} aria-label={`Kudos from ${activity.kudos.map(first).join(', ')}`}>
+                {activity.kudos.slice(-5).map(id => (
+                  <Avatar key={id} name={PEOPLE[id]} src={FACES[id]} />
+                ))}
+              </AvatarGroup>
             </span>
           )}
-          <IconButton
-            label={
-              social.isExpanded
-                ? `Hide comments on ${activity.title}`
-                : `Show ${commentCount} comments on ${activity.title}`
-            }
-            icon={<Icon icon={MessageCircleIcon} size="sm" />}
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              onSocialChange(activity.id, prev => ({
-                ...prev,
-                isExpanded: !prev.isExpanded,
-              }))
-            }
-          />
-          <IconButton
-            label={`Share ${activity.title}`}
-            icon={<Icon icon={Share2Icon} size="sm" />}
-            variant="ghost"
-            size="sm"
-          />
-        </HStack>
-        {social.isExpanded ? (
-          <CommentThread
-            activity={activity}
-            social={social}
-            onDraftChange={value =>
-              onSocialChange(activity.id, prev => ({...prev, draft: value}))
-            }
-            onPost={() =>
-              onSocialChange(activity.id, prev => {
-                const text = prev.draft.trim();
-                if (text.length === 0) {
-                  return prev;
-                }
-                return {
-                  ...prev,
-                  draft: '',
-                  added: [
-                    ...prev.added,
-                    {author: YOU, text, timeLabel: 'Just now'},
-                  ],
-                };
-              })
-            }
-          />
-        ) : null}
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= RAIL CARDS =============
-
-function ProfileCard() {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={YOU} size="lg" />
-          <VStack gap={0}>
-            <Text type="body" weight="bold">
-              {YOU}
-            </Text>
-            <Text type="supporting" color="secondary">
-              Ashford, cadence.club/dana
-            </Text>
-          </VStack>
-        </HStack>
-        <Divider />
-        <HStack gap={2}>
-          {PROFILE_STATS.map(stat => (
-            <StackItem key={stat.label} size="fill">
-              <VStack gap={0}>
-                <Text type="supporting" color="secondary" justify="center">
-                  {stat.label}
-                </Text>
-                <Text type="body" weight="bold" justify="center" hasTabularNumbers>
-                  {stat.value}
-                </Text>
-              </VStack>
-            </StackItem>
-          ))}
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
-
-/** Distance-vs-goal ring beside this-week readouts, 7-day bars beneath. */
-function WeeklyProgressCard() {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" hAlign="between">
-          <Heading level={4} accessibilityLevel={2}>
-            This week
-          </Heading>
-          <Badge
-            label={`${Math.round((WEEK_DONE_KM / WEEK_GOAL_KM) * 100)}% of goal`}
-            variant="info"
-          />
-        </HStack>
-        <HStack gap={3} vAlign="center">
-          <GoalRing doneKm={WEEK_DONE_KM} goalKm={WEEK_GOAL_KM} />
-          <VStack gap={2}>
-            <HStack gap={1} vAlign="center">
-              <Icon icon={TimerIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {WEEK_TIME} moving
-              </Text>
-            </HStack>
-            <HStack gap={1} vAlign="center">
-              <Icon icon={MountainIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {WEEK_ELEV_M} m climbed
-              </Text>
-            </HStack>
-            <HStack gap={1} vAlign="center">
-              <Icon icon={ActivityIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                4 activities
-              </Text>
-            </HStack>
-          </VStack>
-        </HStack>
-        <WeekBars />
-      </VStack>
-    </Card>
-  );
-}
-
-/** Club climbing challenge at 68% with a reconciling contributor list. */
-function ChallengeCard() {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.challengeIcon}>
-            <Icon icon={MountainIcon} size="sm" color="inherit" />
-          </span>
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text type="body" weight="bold">
-                {CHALLENGE.name}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {/* NBSP keeps "24 athletes" together when the line wraps. */}
-                {CHALLENGE.club} · {CHALLENGE.athletes}{' '}athletes
-              </Text>
-            </VStack>
-          </StackItem>
-          <Badge label={`${CHALLENGE.daysLeft} days left`} variant="info" />
-        </HStack>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" hAlign="between">
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {CHALLENGE.doneM.toLocaleString('en-US')} of{' '}
-              {CHALLENGE.goalM.toLocaleString('en-US')} m
-            </Text>
-            <Text type="supporting" weight="bold" hasTabularNumbers>
-              {CHALLENGE.pct}%
-            </Text>
-          </HStack>
-          <ProgressBar
-            value={CHALLENGE.pct}
-            label={`${CHALLENGE.name} progress`}
-            isLabelHidden
-          />
-        </VStack>
-        <VStack gap={2}>
-          {CHALLENGE.leaders.map((leader, index) => (
-            <HStack key={leader.name} gap={2} vAlign="center">
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {index + 1}
-              </Text>
-              <Avatar name={leader.name} size="sm" />
-              <StackItem size="fill">
-                <Text type="supporting" maxLines={1}>
-                  {leader.name === YOU ? `${leader.name} (you)` : leader.name}
-                </Text>
-              </StackItem>
-              <Text type="supporting" hasTabularNumbers style={styles.leaderMeters}>
-                {leader.meters} m
-              </Text>
-            </HStack>
-          ))}
-          <HStack gap={2} vAlign="center" hAlign="between">
-            <Text type="supporting" color="secondary">
-              {CHALLENGE.restLabel}
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {CHALLENGE.restMeters.toLocaleString('en-US')} m
-            </Text>
-          </HStack>
-        </VStack>
-      </VStack>
-    </Card>
-  );
-}
-
-/** Suggested athletes with working Follow / Following toggles. */
-function SuggestedCard({
-  following,
-  onToggle,
-}: {
-  following: ReadonlySet<string>;
-  onToggle: (name: string) => void;
-}) {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <Heading level={4} accessibilityLevel={2}>
-          Athletes to follow
-        </Heading>
-        <VStack gap={2}>
-          {SUGGESTED_ATHLETES.map(athlete => {
-            const isFollowing = following.has(athlete.name);
-            return (
-              <HStack key={athlete.name} gap={2} vAlign="center">
-                <Avatar name={athlete.name} size="md" />
-                <StackItem size="fill">
-                  <VStack gap={0}>
-                    <Text type="body" maxLines={1}>
-                      {athlete.name}
-                    </Text>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {athlete.detail}
-                    </Text>
-                  </VStack>
-                </StackItem>
-                <Button
-                  label={isFollowing ? 'Following' : 'Follow'}
-                  size="sm"
-                  variant={isFollowing ? 'secondary' : 'primary'}
-                  icon={
-                    isFollowing ? undefined : (
-                      <Icon icon={UserPlusIcon} size="sm" color="inherit" />
-                    )
-                  }
-                  onClick={() => onToggle(athlete.name)}
-                />
-              </HStack>
-            );
-          })}
-        </VStack>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= TOP NAV =============
-
-const NAV_ITEMS = ['Home', 'Explore', 'Challenges', 'Clubs'] as const;
-
-function TopNav({
-  activeNav,
-  onNavChange,
-  isCompact,
-}: {
-  activeNav: string;
-  onNavChange: (item: string) => void;
-  isCompact: boolean;
-}) {
-  const [searchQuery, setSearchQuery] = useState('');
-  return (
-    <div style={styles.headerBar}>
-      <HStack gap={2} vAlign="center">
-        <span style={styles.brandMark} aria-hidden="true">
-          <Icon icon={ActivityIcon} size="sm" color="inherit" />
-        </span>
-        <span style={styles.wordmark}>Cadence Club</span>
-      </HStack>
-      {isCompact ? null : (
-        <nav aria-label="Primary" style={styles.navRow}>
-          {NAV_ITEMS.map(item => (
-            <button
-              key={item}
-              type="button"
-              style={{
-                ...styles.navBtn,
-                ...(item === activeNav ? styles.navBtnActive : undefined),
-              }}
-              aria-current={item === activeNav ? 'page' : undefined}
-              onClick={() => onNavChange(item)}>
-              {item}
-            </button>
-          ))}
-        </nav>
-      )}
-      <div style={{flex: 1}} aria-hidden="true" />
-      {isCompact ? (
-        <IconButton
-          label="Search athletes"
-          icon={<Icon icon={SearchIcon} size="sm" />}
-          variant="ghost"
-          size="sm"
-        />
-      ) : (
-        <div style={styles.headerSearch}>
-          <TextInput
-            label="Search athletes"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            placeholder="Search athletes, segments..."
-            startIcon={<Icon icon={SearchIcon} size="sm" />}
-            value={searchQuery}
-            onChange={setSearchQuery}
-          />
         </div>
-      )}
-      <button type="button" style={styles.recordBtn}>
-        <Icon icon={PlusIcon} size="sm" color="inherit" />
-        Record
-      </button>
-      <IconButton
-        label="Notifications"
-        icon={<Icon icon={BellIcon} size="sm" />}
-        variant="ghost"
-        size="sm"
+        {isTalking && (
+          <>
+            <ul {...stylex.props(s.talk)}>
+              {activity.comments.map((comment, i) => (
+                <li key={i} {...stylex.props(s.said)}>
+                  <Avatar name={PEOPLE[comment.by]} src={FACES[comment.by]} size={24} />
+                  <span>
+                    <strong style={{fontWeight: 650}}>
+                      {comment.by === ME ? 'You' : first(comment.by)}
+                    </strong>{' '}
+                    {comment.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div {...stylex.props(s.composer)}>
+              <TextInput
+                label="Say something"
+                isLabelHidden
+                width="100%"
+                placeholder={isMine ? 'Say something' : `Say something to ${first(activity.by)}`}
+                value={text}
+                onChange={setText}
+                onEnter={send}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+// ============= SIDES =============
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M5 20.500 11 10l4.500 7.500L19 12l6 8.500"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <Avatar name={YOU} size="md" />
-    </div>
+    </svg>
+  );
+}
+
+const RIDGE: Point[] = [
+  [8, 132], [44, 112], [72, 116], [104, 84], [130, 90], [168, 48], [192, 56], [232, 14],
+];
+
+/** The club's climb drawn as one mountain, with a flag at how far they are. */
+function Peak({share}: {share: number}) {
+  const lengths = RIDGE.map((point, i) =>
+    i === 0 ? 0 : Math.hypot(point[0] - RIDGE[i - 1][0], point[1] - RIDGE[i - 1][1]),
+  );
+  let left = lengths.reduce((sum, length) => sum + length, 0) * Math.min(share, 1);
+  const trail: Point[] = [RIDGE[0]];
+  for (let i = 1; i < RIDGE.length && left > 0; i++) {
+    const f = Math.min(1, left / lengths[i]);
+    trail.push([
+      RIDGE[i - 1][0] + (RIDGE[i][0] - RIDGE[i - 1][0]) * f,
+      RIDGE[i - 1][1] + (RIDGE[i][1] - RIDGE[i - 1][1]) * f,
+    ]);
+    left -= lengths[i];
+  }
+  const [x, y] = trail[trail.length - 1];
+  const path = (points: Point[]) =>
+    points.map((point, i) => `${i === 0 ? 'M' : 'L'}${point[0]} ${point[1]}`).join('');
+  return (
+    <svg viewBox="0 0 288 140" aria-hidden="true" {...stylex.props(s.peak)}>
+      <path d="M0 140V92l34-34 30 24 40-46 44 60 60 44Z" style={{fill: 'var(--cc-hill-1)'}} />
+      <path d={`${path(RIDGE)}L288 78V140H8Z`} style={{fill: 'var(--cc-hill-2)'}} />
+      <path d="M232 14l-19 21 11 7 8-6 11 9 9-9Z" style={{fill: 'var(--cc-snow)'}} />
+      <path
+        d={path(trail)}
+        fill="none"
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{stroke: 'var(--color-accent)'}}
+      />
+      <path d={`M${x} ${y}v-28`} strokeWidth="2.500" strokeLinecap="round" style={{stroke: 'var(--cc-ink)'}} />
+      <path d={`M${x} ${y - 28}l17 6-17 6Z`} style={{fill: 'var(--color-accent)'}} />
+      <circle cx={x} cy={y} r="5" strokeWidth="2.500" style={{fill: 'var(--cc-ink)', stroke: 'var(--cc-case)'}} />
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
 export default function FitnessActivityFeedTemplate() {
-  const isMid = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-  const [activeNav, setActiveNav] = useState<string>('Home');
-  const [filter, setFilter] = useState<'all' | Sport>('all');
-  const [socials, setSocials] = useState<Record<string, SocialState>>({});
-  const [following, setFollowing] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
+  const isWide = useMediaQuery('(min-width: 1180px)');
+  const isPhone = useMediaQuery('(max-width: 819px)');
+  const [feed, setFeed] = useState(FEED);
+  const [filter, setFilter] = useState('all');
+  const [followed, setFollowed] = useState<PersonId[]>([]);
+  const [isAdding, setIsAdding] = useState(false);
+  const [title, setTitle] = useState('');
+  const [sport, setSport] = useState<Sport>('run');
+  const [miles, setMiles] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const [wasSent, setWasSent] = useState(false);
+
+  const shown = feed.filter(activity =>
+    filter === 'all' ? true : filter === 'me' ? activity.by === ME : activity.sport === filter,
   );
 
-  const handleSocialChange = (
-    id: string,
-    update: (prev: SocialState) => SocialState,
-  ) => {
-    setSocials(prev => ({...prev, [id]: update(prev[id] ?? EMPTY_SOCIAL)}));
+  const week = OTHER_MILES.map(
+    (other, day) =>
+      other +
+      feed
+        .filter(activity => activity.by === ME && activity.day === day)
+        .reduce((sum, activity) => sum + activity.miles, 0),
+  );
+  const total = week.reduce((sum, value) => sum + value, 0);
+  const longest = Math.max(...week, 6);
+
+  const climbs = (Object.keys(EARLIER) as PersonId[])
+    .map(id => ({
+      id,
+      feet: feed
+        .filter(activity => activity.by === id)
+        .reduce((sum, activity) => {
+          const samples = mapped(activity);
+          return sum + (samples ? climbOf(samples) : 0);
+        }, EARLIER[id] ?? 0),
+    }))
+    .sort((a, b) => b.feet - a.feet);
+  const clubClimb = climbs.reduce((sum, climb) => sum + climb.feet, 0);
+
+  const change = (id: string, patch: (activity: Activity) => Partial<Activity>) =>
+    setFeed(prev =>
+      prev.map(activity => (activity.id === id ? {...activity, ...patch(activity)} : activity)),
+    );
+
+  const milesValue = Number(miles);
+  const minutesValue = Number(minutes);
+  const isMilesOk = milesValue > 0 && milesValue < 300;
+  const isMinutesOk = minutesValue > 0 && minutesValue < 1440;
+  const add = () => {
+    setWasSent(true);
+    if (!isMilesOk || !isMinutesOk) return;
+    setFeed(prev => [
+      {
+        id: `mine-${prev.length}`,
+        by: ME,
+        sport,
+        title: title.trim() || (sport === 'run' ? 'Run' : 'Ride'),
+        when: 'Just now',
+        day: TODAY,
+        miles: milesValue,
+        seconds: minutesValue * 60,
+        kudos: [],
+        comments: [],
+      },
+      ...prev,
+    ]);
+    setIsAdding(false);
+    setWasSent(false);
+    setTitle('');
+    setMiles('');
+    setMinutes('');
+    if (filter !== 'all' && filter !== 'me' && filter !== sport) setFilter('all');
   };
 
-  const handleFollowToggle = (name: string) => {
-    setFollowing(prev => {
-      const next = new Set(prev);
-      if (next.has(name)) {
-        next.delete(name);
-      } else {
-        next.add(name);
-      }
-      return next;
-    });
-  };
-
-  const visibleActivities =
-    filter === 'all'
-      ? ACTIVITIES
-      : ACTIVITIES.filter(activity => activity.sport === filter);
-
-  const feedColumn = (
-    <div style={styles.feedCol}>
-      <VStack gap={3}>
-        {isCompact ? (
-          <>
-            <WeeklyProgressCard />
-            <ChallengeCard />
-          </>
-        ) : null}
-        <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
-          <Heading level={4} accessibilityLevel={1}>
-            Your feed
-          </Heading>
-          <SegmentedControl
-            value={filter}
-            onChange={value => setFilter(value as 'all' | Sport)}
-            label="Filter feed by sport"
-            size="sm">
-            <SegmentedControlItem value="all" label="All" />
-            <SegmentedControlItem value="run" label="Runs" />
-            <SegmentedControlItem value="ride" label="Rides" />
-          </SegmentedControl>
-        </HStack>
-        {visibleActivities.map(activity => (
-          <ActivityCard
-            key={activity.id}
-            activity={activity}
-            social={socials[activity.id] ?? EMPTY_SOCIAL}
-            onSocialChange={handleSocialChange}
-          />
+  const yourWeek = (
+    <section aria-label="Your week">
+      <h2 {...stylex.props(s.h2)}>Your week</h2>
+      <p {...stylex.props(s.big)}>
+        {total.toFixed(1)}
+        <span {...stylex.props(s.bigUnit)}>miles</span>
+      </p>
+      <div aria-hidden="true" {...stylex.props(s.goal)}>
+        <span
+          {...stylex.props(s.goalFill)}
+          style={{width: `${Math.min(100, (total / GOAL) * 100)}%`}}
+        />
+      </div>
+      <span {...stylex.props(s.small)}>
+        {total >= GOAL
+          ? `You passed your ${GOAL} mile goal`
+          : `${(GOAL - total).toFixed(1)} to go to reach ${GOAL}`}
+      </span>
+      <div {...stylex.props(s.days)}>
+        {week.map((value, day) => (
+          <div
+            key={DAY_NAMES[day]}
+            aria-label={`${DAY_NAMES[day]}, ${value.toFixed(1)} miles`}
+            {...stylex.props(s.day, day === TODAY && s.dayNow)}>
+            {value > 0 && <span>{value.toFixed(1)}</span>}
+            <span
+              {...stylex.props(s.dayBar, value === 0 && s.dayRest)}
+              style={value > 0 ? {height: `${(value / longest) * 62}%`} : undefined}
+            />
+            <span>{DAY_NAMES[day][0]}</span>
+          </div>
         ))}
-        <div style={styles.caughtUp}>
-          <Text type="supporting" color="secondary">
-            You're all caught up — {visibleActivities.length}{' '}
-            {filter === 'all'
-              ? 'activities'
-              : filter === 'run'
-                ? 'runs'
-                : 'rides'}{' '}
-            since Monday.
-          </Text>
-        </div>
-      </VStack>
-    </div>
+      </div>
+    </section>
+  );
+
+  const club = (
+    <>
+      <section aria-label="July climb">
+        <h2 {...stylex.props(s.h2)}>The club is climbing Denali, twice</h2>
+        <span {...stylex.props(s.small)}>
+          {feet(clubClimb)} of {feet(CLIMB_GOAL)} ft by July 31
+        </span>
+        <Peak share={clubClimb / CLIMB_GOAL} />
+        <ol {...stylex.props(s.ranks)}>
+          {climbs.map(climb => (
+            <li key={climb.id} {...stylex.props(s.rank, climb.id === ME && s.rankMe)}>
+              <Avatar name={PEOPLE[climb.id]} src={FACES[climb.id]} size={24} />
+              <span {...stylex.props(s.clip)}>{climb.id === ME ? 'You' : PEOPLE[climb.id]}</span>
+              <span>{feet(climb.feet)} ft</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <section aria-label="People near you">
+        <h2 {...stylex.props(s.h2)}>They run where you run</h2>
+        <ul {...stylex.props(s.ranks)}>
+          {(['lucia', 'sol'] as PersonId[]).map(id => {
+            const isOn = followed.includes(id);
+            return (
+              <li key={id} {...stylex.props(s.rank)} style={{minHeight: 48}}>
+                <Avatar name={PEOPLE[id]} src={FACES[id]} size={24} />
+                <span {...stylex.props(s.clip)}>{PEOPLE[id]}</span>
+                <Button
+                  label={isOn ? 'Following' : 'Follow'}
+                  aria-label={`${isOn ? 'Unfollow' : 'Follow'} ${PEOPLE[id]}`}
+                  size="sm"
+                  variant={isOn ? 'ghost' : 'secondary'}
+                  onClick={() =>
+                    setFollowed(isOn ? followed.filter(other => other !== id) : [...followed, id])
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </>
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader>
-            <TopNav
-              activeNav={activeNav}
-              onNavChange={setActiveNav}
-              isCompact={isCompact}
-            />
+          <LayoutHeader hasDivider xstyle={s.headerSurface}>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <h1 {...stylex.props(s.brand)}>Cadence Club</h1>
+              <Button
+                label="Add activity"
+                variant="primary"
+                icon={<Icon icon={PlusIcon} size="sm" />}
+                onClick={() => setIsAdding(true)}
+              />
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent>
-            <div style={styles.pageRow}>
-              {isCompact ? null : (
-                <div style={styles.railLeft}>
-                  <VStack gap={3}>
-                    <ProfileCard />
-                    <WeeklyProgressCard />
-                    {isMid ? <ChallengeCard /> : null}
-                  </VStack>
-                </div>
-              )}
-              {feedColumn}
-              {isMid ? null : (
-                <div style={styles.railRight}>
-                  <VStack gap={3}>
-                    <ChallengeCard />
-                    <SuggestedCard
-                      following={following}
-                      onToggle={handleFollowToggle}
-                    />
-                  </VStack>
-                </div>
-              )}
+          <LayoutContent padding={0} role="main" label="Feed">
+            <div {...stylex.props(s.layout)}>
+              <div {...stylex.props(s.side)}>
+                {yourWeek}
+                {!isWide && !isPhone && club}
+              </div>
+              <div {...stylex.props(s.feed)}>
+                <SegmentedControl label="Show" layout="fill" value={filter} onChange={setFilter}>
+                  <SegmentedControlItem value="all" label="All" />
+                  <SegmentedControlItem value="me" label="You" />
+                  <SegmentedControlItem value="run" label="Runs" />
+                  <SegmentedControlItem value="ride" label="Rides" />
+                </SegmentedControl>
+                {shown.length === 0 && (
+                  <EmptyState
+                    title="Nothing here yet"
+                    description="Activities show up as soon as someone adds one."
+                  />
+                )}
+                {shown.map(activity => (
+                  <ActivityCard
+                    key={activity.id}
+                    activity={activity}
+                    onKudos={() =>
+                      change(activity.id, prev => ({
+                        kudos: prev.kudos.includes(ME)
+                          ? prev.kudos.filter(id => id !== ME)
+                          : [...prev.kudos, ME],
+                      }))
+                    }
+                    onComment={text =>
+                      change(activity.id, prev => ({comments: [...prev.comments, {by: ME, text}]}))
+                    }
+                  />
+                ))}
+              </div>
+              {(isWide || isPhone) && <div {...stylex.props(s.side)}>{club}</div>}
             </div>
           </LayoutContent>
         }
       />
+      <Dialog isOpen={isAdding} onOpenChange={setIsAdding} width={440} purpose="form">
+        <DialogHeader title="Add activity" onOpenChange={setIsAdding} />
+        <form
+          {...stylex.props(s.form)}
+          onSubmit={event => {
+            event.preventDefault();
+            add();
+          }}>
+          <Selector
+            label="What did you do?"
+            width="100%"
+            value={sport}
+            onChange={value => setSport(value as Sport)}
+            options={[
+              {value: 'run', label: 'Run'},
+              {value: 'ride', label: 'Ride'},
+            ]}
+          />
+          <TextInput
+            label="Name"
+            width="100%"
+            placeholder={sport === 'run' ? 'Lunch run' : 'Lunch ride'}
+            value={title}
+            onChange={setTitle}
+          />
+          <div {...stylex.props(s.pair)}>
+            <TextInput
+              label="Miles"
+              width="100%"
+              placeholder="3.1"
+              value={miles}
+              onChange={setMiles}
+              status={
+                wasSent && !isMilesOk ? {type: 'error', message: 'Enter the distance.'} : undefined
+              }
+            />
+            <TextInput
+              label="Minutes"
+              width="100%"
+              placeholder="28"
+              value={minutes}
+              onChange={setMinutes}
+              status={
+                wasSent && !isMinutesOk ? {type: 'error', message: 'Enter the time.'} : undefined
+              }
+            />
+          </div>
+          <div {...stylex.props(s.formEnd)}>
+            <Button label="Cancel" variant="ghost" onClick={() => setIsAdding(false)} />
+            <Button label="Add" variant="primary" type="submit" />
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

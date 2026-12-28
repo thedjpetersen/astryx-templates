@@ -3,690 +3,766 @@
 'use client';
 
 /**
- * @file app-rating-prompt.tsx
- * @input Deterministic fixtures only: one fictional journaling app,
- *   "Fable Ink" (plum accent), a fixed 5-item star-label ladder
- *   ('Not great' → 'Love it'), three feedback category chips
- *   (Bugs / Missing feature / Confusing), and fixed prompt copy for the
- *   ask, low-rating, and high-rating branches. No clocks, no randomness,
- *   no network assets.
- * @output In-App Rating Flow — three side-by-side specimens of the same
- *   Fable Ink rate-us card, each frozen at a different point in the flow:
- *   specimen 01 is the initial ask ('Enjoying Fable Ink?') with five
- *   tappable stars shown in a 4-star hover-preview state and a Not-now
- *   link; specimen 02 is the low-rating branch (3 stars selected) with a
- *   revealed feedback textarea, toggleable category chips, and a plum
- *   Send-feedback button; specimen 03 is the high-rating branch (5 stars)
- *   with the 'mind leaving a review?' ask, a plum store CTA, and a Maybe
- *   later link. Each card is live: tapping stars re-branches it
- *   (1–3 → feedback form, 4–5 → review ask), chips toggle, send/dismiss
- *   resolve into confirmation states. Mono caption labels sit UNDER each
- *   specimen.
- * @position Block template; emitted by `astryx template app-rating-prompt`
+ * In-App Rating Prompt: the moment a journaling app asks how it is doing, right
+ * after someone finishes an entry.
  *
- * Frame: no app shell — this is an INDIVIDUAL SMALL EXPERIENCE. A
- * full-bleed stage div (minHeight 100dvh, token muted wash with one soft
- * plum radial tint) centers a small header and a wrapping specimen row;
- * each specimen is a 360px-wide prompt card (the width the card would
- * have inside a ~390px phone viewport) with its mono caption row BELOW
- * the card. All three cards share one RatingPromptCard component seeded
- * with different initial state, so geometry stays registered across
- * specimens.
+ * Frame: the finished journal page fills the screen; the prompt is a Dialog
+ * over it, centered on desktop and docked to the bottom edge on a phone.
+ *
+ * The stars answer to a tap, a slide, or the arrow keys, and the ink bottle
+ * reacts to each one. The rating picks the next question: 1 or 2 asks what went
+ * wrong, 3 or 4 asks what is missing, 5 helps write a store review from the
+ * things you tap. Changing the stars changes the question in place.
  *
  * Responsive contract:
- * - >=1200px: the three specimens sit side by side, top-aligned, centered.
- * - <1200px: the specimen row flex-wraps (2+1, then a single stacked
- *   column); each card keeps width:min(360px, 100%) so nothing clips at
- *   375px.
- * - Stars are 44px tap targets; chips and buttons are >=36px tall with
- *   full-width primary CTAs. Hover preview is mouse-only sugar
- *   (onMouseEnter/Leave); taps drive every state change, so touch never
- *   strands functionality.
+ * - >680px: 440px prompt over a 640px page column.
+ * - <=680px: the prompt spans the bottom edge; stars stay 52px wide.
  *
- * Container policy (specimen-gallery archetype): the prompt card, star
- * buttons, category chips, and brand CTAs are hand-rolled buttons/divs in
- * the repo style-object idiom because they are the product's in-app
- * dialog chrome — no design-system Cards. Astryx supplies text primitives
- * (Heading, Text), stacks, Icon, and the feedback TextArea.
- *
- * Color policy: ONE brand accent — Fable Ink plum,
- * light-dark(#86198F, #E879F9) — used for the wordmark feather, filled
- * stars (hover preview at reduced opacity), selected category chips, and
- * the primary CTAs; text on the accent uses the paired ON_ACCENT literal
- * (white on deep plum in light, near-black plum in dark; both AA). The
- * stage adds one ACCENT_SOFT radial tint over the token muted background.
- * Everything else — card surfaces, borders, text, empty stars — stays
- * token-pure so both schemes work.
+ * Fixture policy: one journal entry from July 9, 2026. No clocks or randomness.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {HStack, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Dialog} from '@astryxdesign/core/Dialog';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {
-  CheckIcon,
-  FeatherIcon,
-  HeartIcon,
-  SendIcon,
-  StarIcon,
-  StoreIcon,
-  XIcon,
-} from 'lucide-react';
-
-// ============= BRAND CONSTANTS =============
-// Fable Ink: token-pure card on a muted stage; ONE plum accent.
-
-const ACCENT = 'light-dark(#86198F, #E879F9)';
-const ACCENT_SOFT = 'light-dark(rgba(134,25,143,0.10), rgba(232,121,249,0.14))';
-const ON_ACCENT = 'light-dark(#FFFFFF, #2E0431)';
+import {ArrowUpRightIcon, CheckIcon, StarIcon, XIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
-// Fixed copy; the star ladder drives both the hover preview line and the
-// post-select branch (1–3 → feedback, 4–5 → review ask).
 
-const STAR_LABELS = [
-  'Not great',
-  'Could be better',
-  "It's okay",
-  'Really good',
-  'Love it',
-] as const;
+const RATING_WORDS = ['', 'Not for me', 'Could be better', 'It’s okay', 'Really good', 'I love it'];
 
-const HIGH_RATING_THRESHOLD = 4;
+type Branch = 'wrong' | 'missing' | 'review';
+const branchFor = (stars: number): Branch =>
+  stars <= 2 ? 'wrong' : stars <= 4 ? 'missing' : 'review';
 
-const FEEDBACK_CATEGORIES = [
-  {id: 'bugs', label: 'Bugs'},
-  {id: 'missing', label: 'Missing feature'},
-  {id: 'confusing', label: 'Confusing'},
-] as const;
+interface Option {
+  id: string;
+  label: string;
+  /** Shown right away when we can already help. */
+  help?: string;
+  /** Sentence this choice adds to a review draft. */
+  line?: string;
+}
+const QUESTIONS: Record<Branch, {title: string; options: Option[]; placeholder: string}> = {
+  wrong: {
+    title: 'What went wrong?',
+    placeholder: 'What were you trying to do?',
+    options: [
+      {
+        id: 'lost',
+        label: 'I lost an entry',
+        help: 'Deleted entries stay in Recently deleted for 30 days, so it may still be there.',
+      },
+      {id: 'crash', label: 'It crashed'},
+      {id: 'slow', label: 'It’s slow'},
+      {
+        id: 'sync',
+        label: 'It didn’t sync',
+        help: 'Sync pauses in low power mode. Your writing is safe on this phone until then.',
+      },
+      {id: 'price', label: 'It costs too much'},
+    ],
+  },
+  missing: {
+    title: 'What would make it a five?',
+    placeholder: 'Anything else you wish it did?',
+    options: [
+      {id: 'photos', label: 'Photos in entries'},
+      {id: 'hand', label: 'Handwriting'},
+      {id: 'search', label: 'Better search'},
+      {id: 'themes', label: 'More paper styles'},
+      {id: 'share', label: 'Shared journals'},
+    ],
+  },
+  review: {
+    title: 'Would you tell other people?',
+    placeholder: 'Tap what you like, or write your own',
+    options: [
+      {id: 'quiet', label: 'It’s quiet', line: 'Nothing beeps at me. It is just a page and my words.'},
+      {id: 'habit', label: 'I write daily', line: 'I have written every day since I got it.'},
+      {id: 'look', label: 'How it looks', line: 'The pages look like a real notebook.'},
+      {id: 'private', label: 'It’s private', line: 'My entries are locked, and I trust that.'},
+    ],
+  },
+};
 
-type CategoryId = (typeof FEEDBACK_CATEGORIES)[number]['id'];
-
-const ASK_TITLE = 'Enjoying Fable Ink?';
-const ASK_SUBTITLE = '14 entries this month — that’s a streak worth keeping.';
-const LOW_TITLE = 'Thanks for being honest.';
-const LOW_SUBTITLE = 'What could we do better?';
-const FEEDBACK_PLACEHOLDER =
-  'Tell us what got in the way — a bug, a missing tool, anything…';
-const HIGH_TITLE = 'Glad the ink is flowing!';
-const HIGH_SUBTITLE = 'Mind leaving a quick review? It helps other journalers find us.';
+const ENTRY = [
+  'Took the coast road instead of the highway. It added forty minutes and I would do it again. The fog sat right on the water and the hills came up out of it like something still being drawn.',
+  'Stopped at the farm stand in Pescadero. The woman there remembered me from last summer, or was kind enough to say so. Bought too many strawberries. Ate most of them before Half Moon Bay.',
+  'I keep thinking about what Theo said, that you can tell how a week went by how you drive home from it. This was a coast road week.',
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Muted token stage with one soft plum radial tint; centers everything.
-  stage: {
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 680px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#8E1F6B, #F3A3D6)',
+  '--color-text-accent': 'light-dark(#8E1F6B, #F3A3D6)',
+  '--color-icon-accent': 'light-dark(#8E1F6B, #F3A3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0A2B)',
+  '--color-accent-muted': 'light-dark(#F8E3F0, #46213A)',
+  '--color-background-body': 'light-dark(#FFFFFF, #171418)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #221E24)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #221E24)',
+  '--color-text-secondary': 'light-dark(#665D65, #B5ABB4)',
+  '--color-border': 'light-dark(#E8E2E7, #3A343D)',
+  '--color-border-emphasized': 'light-dark(#CFC5CD, #574F5A)',
+  '--color-neutral': 'light-dark(#F3EEF2, #322C35)',
+  '--fi-star-off': 'light-dark(#E9E1E7, #3D3640)',
+  '--fi-star-line': 'light-dark(#A694A2, #857A88)',
+  '--color-overlay': 'light-dark(rgba(58, 28, 50, 0.44), rgba(8, 5, 8, 0.66))',
+  '--fi-star': 'light-dark(#F0A818, #FFC24A)',
+  '--fi-star-edge': 'light-dark(#C98205, #FFC24A)',
+  '--fi-ink': 'light-dark(#8E1F6B, #C94E9F)',
+  '--fi-ink-deep': 'light-dark(#6B1250, #A23580)',
+  '--fi-glass': 'light-dark(#F3D9EA, #5B2D4B)',
+  '--fi-hill-1': 'light-dark(#E9CFE0, #4B2D42)',
+  '--fi-hill-2': 'light-dark(#CF9CBD, #6E3E5F)',
+  '--fi-hill-3': 'light-dark(#8E1F6B, #C2719F)',
+  '--fi-sky': 'light-dark(#FBF1F7, #251D26)',
+} as CSSProperties;
+
+const pop = stylex.keyframes({
+  '0%': {transform: 'scale(0.72)'},
+  '55%': {transform: 'scale(1.16)'},
+  '100%': {transform: 'scale(1)'},
+});
+const rise = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(8px)'},
+  to: {opacity: 1, transform: 'translateY(0)'},
+});
+
+const s = stylex.create({
+  page: {
     minHeight: '100dvh',
     width: '100%',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+
+  // ---- journal ----
+  bar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    paddingBlock: 14,
+    paddingInline: {default: 24, [PHONE]: 16},
+  },
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brand: {
+    flexGrow: 1,
+    fontSize: 16,
+    lineHeight: '24px',
+    fontWeight: 650,
+  },
+  sheet: {
+    maxWidth: 640,
+    marginInline: 'auto',
     boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage: `radial-gradient(1100px 460px at 50% -80px, ${ACCENT_SOFT}, transparent 70%)`,
+    paddingInline: {default: 24, [PHONE]: 20},
+    paddingBlockStart: {default: 28, [PHONE]: 8},
+    paddingBlockEnd: 80,
+  },
+  art: {display: 'block', width: '100%', height: 'auto', borderRadius: 14},
+  date: {
+    margin: 0,
+    marginBlockStart: 28,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+  },
+  entryTitle: {
+    margin: 0,
+    marginBlockStart: 2,
+    marginBlockEnd: 18,
+    fontFamily: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
+    fontSize: {default: 38, [PHONE]: 32},
+    lineHeight: {default: '46px', [PHONE]: '40px'},
+    fontWeight: 600,
+    letterSpacing: '-0.01em',
+  },
+  prose: {
+    margin: 0,
+    marginBlockEnd: 18,
+    fontFamily: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
+    fontSize: 19,
+    lineHeight: '32px',
+    textWrap: 'pretty',
+  },
+
+  // ---- prompt ----
+  dialog: {
+    animationDuration: '200ms',borderRadius: 26, maxWidth: 'calc(100vw - 16px)'},
+  prompt: {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-6)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
-  },
-  stageHeader: {textAlign: 'center', maxWidth: 560},
-  // Specimen row: three cards side by side, wrapping to a column.
-  specimenRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-6)',
-  },
-  specimen: {
-    width: 'min(360px, 100%)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  // Caption row sits UNDER each card: mono id chip + one-line note.
-  captionRow: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-1)',
-  },
-  captionId: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    backgroundColor: ACCENT_SOFT,
-    borderRadius: 6,
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 2,
-    whiteSpace: 'nowrap',
-  },
-  // The rate-us prompt card: in-app dialog chrome, token-pure surface.
-  promptCard: {
-    width: '100%',
-    boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 20,
-    boxShadow: 'var(--shadow-high)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  brandMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-    flexShrink: 0,
-  },
-  wordmark: {
-    fontWeight: 700,
-    fontSize: 13,
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-primary, inherit)',
-  },
-  dismissButton: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'none',
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-secondary)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    padding: 0,
-  },
-  promptBody: {textAlign: 'center', paddingBlock: 'var(--spacing-1)'},
-  // Star row: five 44px tap targets; fill color carries the state.
-  starRow: {
-    display: 'flex',
-    justifyContent: 'center',
-    gap: 'var(--spacing-1)',
-  },
-  starButton: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'none',
-    backgroundColor: 'transparent',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 44,
-    height: 44,
-    padding: 0,
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  starFilled: {color: ACCENT},
-  starHovered: {color: ACCENT, opacity: 0.45},
-  starHint: {
+    paddingInline: {default: 28, [PHONE]: 20},
+    paddingBlockStart: 28,
+    paddingBlockEnd: 24,
     textAlign: 'center',
-    minHeight: 18,
   },
-  // Category chips: toggleable pills; selected = plum tint + plum text.
-  chipRow: {
+  close: {position: 'absolute', insetBlockStart: 12, insetInlineEnd: 12},
+  bottle: {display: 'block', width: 112, height: 112, overflow: 'visible'},
+  bottleSmall: {width: 72, height: 72},
+  title: {
+    margin: 0,
+    marginBlockStart: 14,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 24,
+    lineHeight: '31px',
+    fontWeight: 680,
+    letterSpacing: '-0.015em',
+    textWrap: 'balance',
+    outline: 'none',
+  },
+  sub: {
+    margin: 0,
+    marginBlockStart: 4,
+    maxWidth: 320,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'balance',
+  },
+  stars: {
+    display: 'flex',
+    justifyContent: 'center',
+    marginBlockStart: 18,
+    borderRadius: 14,
+    touchAction: 'none',
+    userSelect: 'none',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  star: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 56,
+    height: 56,
+  },
+  starSmall: {width: 44, height: 44},
+  starSvg: {
+    display: 'block',
+    width: 46,
+    height: 46,
+    transitionProperty: 'transform',
+    transitionDuration: {default: '140ms', [REDUCED]: '0ms'},
+  },
+  starSvgSmall: {width: 32, height: 32},
+  starNear: {transform: 'scale(1.1)'},
+  starPop: {
+    animationName: {default: pop, [REDUCED]: 'none'},
+    animationDuration: '320ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.3, 1)',
+  },
+  word: {
+    minHeight: 24,
+    marginBlockStart: 4,
+    fontSize: 16,
+    lineHeight: '24px',
+    fontWeight: 600,
+    color: 'var(--color-text-accent)',
+  },
+  wordHint: {fontWeight: 400, color: 'var(--color-text-secondary)'},
+  later: {marginBlockStart: 10},
+
+  // ---- follow-up ----
+  follow: {
+    width: '100%',
+    animationName: {default: rise, [REDUCED]: 'none'},
+    animationDuration: '240ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)',
+  },
+  chips: {
     display: 'flex',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 'var(--spacing-2)',
+    gap: 8,
+    marginBlockStart: 16,
   },
   chip: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    minHeight: 36,
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-secondary)',
-    fontSize: 13,
-    fontWeight: 600,
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 'var(--spacing-1)',
-  },
-  chipSelected: {
-    borderColor: ACCENT,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  // Primary plum CTA (Send feedback / store button): full width, 44px.
-  primaryCta: {
-    appearance: 'none',
-    font: 'inherit',
+    gap: 6,
+    minHeight: 40,
+    paddingInline: 15,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {
+      default: 'var(--color-neutral)',
+      ':hover': {default: 'var(--color-neutral)', [HOVER]: 'var(--color-accent-muted)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
     cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.96)'},
+    transitionProperty: 'transform, background-color',
+    transitionDuration: {default: '120ms', [REDUCED]: '0ms'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  chipOn: {
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontWeight: 600,
+  },
+  help: {
+    margin: 0,
+    marginBlockStart: 14,
+    paddingBlock: 12,
+    paddingInline: 16,
+    borderRadius: 14,
+    backgroundColor: 'var(--color-accent-muted)',
+    fontSize: 15,
+    lineHeight: '22px',
+    textAlign: 'start',
+    textWrap: 'pretty',
+  },
+  note: {marginBlockStart: 16, textAlign: 'start'},
+  reply: {marginBlockStart: 12, textAlign: 'start'},
+  main: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     width: '100%',
-    minHeight: 44,
-    borderRadius: 12,
-    border: 'none',
-    backgroundColor: ACCENT,
-    color: ON_ACCENT,
-    fontSize: 14,
-    fontWeight: 700,
-    paddingInline: 'var(--spacing-3)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2)',
+    minHeight: 50,
+    marginBlockStart: 18,
+    paddingInline: 20,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 650,
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    opacity: {default: 1, ':disabled': 0.4},
+    filter: {default: 'none', ':hover:not(:disabled)': 'brightness(1.08)'},
+    transform: {default: 'none', ':active:not(:disabled)': 'scale(0.985)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-  primaryCtaDisabled: {
-    cursor: 'default',
-    opacity: 0.45,
-  },
-  // Quiet text link (Not now / Maybe later): centered, secondary color.
-  quietLink: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'none',
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-secondary)',
-    fontSize: 13,
-    fontWeight: 600,
-    minHeight: 36,
-    paddingInline: 'var(--spacing-3)',
-    borderRadius: 8,
-    alignSelf: 'center',
-    textDecoration: 'underline',
-    textUnderlineOffset: 3,
-  },
-  // Resolved states (feedback sent / snoozed): tinted confirmation strip.
-  resolvedStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2)',
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-    borderRadius: 12,
-    paddingBlock: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-3)',
-    textAlign: 'center',
-  },
-  resolvedText: {fontSize: 13, fontWeight: 600},
-  charCount: {textAlign: 'end'},
-};
+});
 
-// ============= STAR ROW =============
+// ============= PIECES =============
 
-/**
- * Five 44px star buttons. Fill precedence per star: selected (solid plum)
- * beats hover preview (plum at 45% opacity) beats empty (secondary
- * outline). Hover is mouse-only sugar; taps drive selection everywhere.
- */
-function StarRow({
-  rating,
-  hovered,
-  onSelect,
-  onHover,
-}: {
-  rating: number;
-  hovered: number;
-  onSelect: (value: number) => void;
-  onHover: (value: number) => void;
-}) {
+function Mark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path
+        d="M14 5.5c3.6 4.4 6 7.2 6 10.4a6 6 0 0 1-12 0c0-3.2 2.4-6 6-10.4Z"
+        fill="var(--color-on-accent)"
+      />
+      <path
+        d="M11 16.4a3 3 0 0 0 2.6 2.7"
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/** Mouth for each rating. 0 is the face before anyone has answered. */
+const MOUTHS = [
+  'M49 77 Q56 82 63 77',
+  'M47 82 Q56 71 65 82',
+  'M48 80 Q56 75 64 80',
+  'M49 78 L63 78',
+  'M46 75 Q56 86 66 75',
+  'M44 73 L68 73 Q67 88 56 88 Q45 88 44 73 Z',
+];
+
+/** The ink bottle. Its level, brows, and mouth follow the stars. */
+function Bottle({mood, isSmall}: {mood: number; isSmall?: boolean}) {
+  const level = mood === 0 ? 48 : 64 - mood * 5;
+  const isSad = mood > 0 && mood <= 2;
+  const isGlad = mood === 5;
+  return (
+    <svg
+      viewBox="0 0 112 112"
+      aria-hidden="true"
+      {...stylex.props(s.bottle, isSmall && s.bottleSmall)}>
+      <defs>
+        <clipPath id="fable-bottle">
+          <path d="M42 26h28v8c0 4 3 6 8 9 9 5 14 12 14 23v20c0 10-6 16-16 16H36c-10 0-16-6-16-16V66c0-11 5-18 14-23 5-3 8-5 8-9Z" />
+        </clipPath>
+      </defs>
+      <ellipse cx="56" cy="105" rx="34" ry="4" fill="var(--color-neutral)" />
+      <g clipPath="url(#fable-bottle)">
+        <rect width="112" height="112" fill="var(--fi-glass)" />
+        <path
+          d={`M0 ${level} Q28 ${level - 6} 56 ${level} T112 ${level} V112 H0 Z`}
+          fill="var(--fi-ink)"
+        />
+        <path
+          d="M85 66v18"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          opacity="0.3"
+        />
+      </g>
+      <rect x="38" y="10" width="36" height="17" rx="5" fill="var(--fi-ink-deep)" />
+      <g fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round">
+        {isGlad ? (
+          <>
+            <path d="M37 66 Q42 59 47 66" />
+            <path d="M65 66 Q70 59 75 66" />
+          </>
+        ) : (
+          <>
+            <circle cx="42" cy="66" r="3.6" fill="#fff" stroke="none" />
+            <circle cx="70" cy="66" r="3.6" fill="#fff" stroke="none" />
+          </>
+        )}
+        {isSad && (
+          <>
+            <path d="M36 59 L46 55.5" strokeWidth="2.8" />
+            <path d="M76 59 L66 55.5" strokeWidth="2.8" />
+          </>
+        )}
+        <path d={MOUTHS[mood]} fill={isGlad ? '#fff' : 'none'} />
+      </g>
+      {isGlad && (
+        <g fill="var(--fi-star)">
+          <path d="M8 34l2.4 5.6L16 42l-5.6 2.4L8 50l-2.4-5.6L0 42l5.600-2.4Z" />
+          <path d="M102 16l2 4.700 4.700 2-4.700 2-2 4.700-2-4.700-4.700-2 4.700-2Z" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const STAR =
+  'M24 4.600c1 0 1.900.6 2.300 1.500l4.700 10 10.900 1.500c2.100.3 2.900 2.800 1.400 4.300l-7.900 7.700 1.900 10.900c.4 2.100-1.800 3.600-3.600 2.600L24 37.900l-9.700 5.200c-1.800 1-4-.5-3.600-2.600l1.900-10.900-7.900-7.700c-1.500-1.500-.7-4 1.400-4.300L17 16.100l4.700-10c.4-.9 1.300-1.500 2.300-1.500Z';
+
+interface StarsProps {
+  value: number;
+  preview: number;
+  isSmall: boolean;
+  onPreview: (stars: number) => void;
+  onChange: (stars: number) => void;
+}
+
+/** Five stars as one control: tap one, or slide across and let go. */
+function Stars({value, preview, isSmall, onPreview, onChange}: StarsProps) {
+  const shown = preview || value;
+  const starAt = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return Math.min(5, Math.max(1, Math.ceil(((event.clientX - box.left) / box.width) * 5)));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      event.key === 'ArrowRight' || event.key === 'ArrowUp'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
+          ? -1
+          : 0;
+    if (step !== 0) {
+      event.preventDefault();
+      onChange(Math.min(5, Math.max(1, value + step)));
+    } else if (/^[1-5]$/.test(event.key)) onChange(Number(event.key));
+  };
   return (
     <div
-      style={styles.starRow}
-      role="radiogroup"
-      aria-label="Rate Fable Ink from 1 to 5 stars"
-      onMouseLeave={() => onHover(0)}>
-      {STAR_LABELS.map((label, index) => {
-        const value = index + 1;
-        const isSelected = rating > 0 && value <= rating;
-        const isHoverPreview = rating === 0 && hovered > 0 && value <= hovered;
-        const starStyle = isSelected
-          ? {...styles.starButton, ...styles.starFilled}
-          : isHoverPreview
-            ? {...styles.starButton, ...styles.starHovered}
-            : styles.starButton;
+      role="slider"
+      tabIndex={0}
+      aria-label="Rating"
+      aria-valuemin={1}
+      aria-valuemax={5}
+      aria-valuenow={value || undefined}
+      aria-valuetext={value ? `${value} of 5, ${RATING_WORDS[value]}` : 'Not rated yet'}
+      {...stylex.props(s.stars)}
+      onKeyDown={onKeyDown}
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onPreview(starAt(event));
+      }}
+      onPointerMove={event => onPreview(starAt(event))}
+      onPointerLeave={() => onPreview(0)}
+      onPointerUp={event => {
+        onChange(starAt(event));
+        onPreview(0);
+      }}>
+      {[1, 2, 3, 4, 5].map(star => {
+        const isOn = star <= shown;
+        const isNear = preview === star;
         return (
-          <button
-            key={label}
-            type="button"
-            role="radio"
-            aria-checked={rating === value}
-            aria-label={`${value} star${value === 1 ? '' : 's'} — ${label}`}
-            style={starStyle}
-            onClick={() => onSelect(value)}
-            onMouseEnter={() => onHover(value)}>
-            <StarIcon
-              size={28}
+          <span key={star} {...stylex.props(s.star, isSmall && s.starSmall)}>
+            <svg
+              key={isOn ? 'on' : 'off'}
+              viewBox="0 0 48 48"
               aria-hidden="true"
-              fill={isSelected || isHoverPreview ? 'currentColor' : 'none'}
-              strokeWidth={isSelected || isHoverPreview ? 0 : 1.5}
-            />
-          </button>
+              {...stylex.props(
+                s.starSvg,
+                isSmall && s.starSvgSmall,
+                isNear && s.starNear,
+                isOn && s.starPop,
+              )}
+              style={{animationDelay: `${(star - 1) * 28}ms`}}>
+              <path
+                d={STAR}
+                fill={isOn ? 'var(--fi-star)' : 'var(--fi-star-off)'}
+                stroke={isOn ? 'var(--fi-star-edge)' : 'var(--fi-star-line)'}
+                strokeWidth="1.5"
+              />
+            </svg>
+          </span>
         );
       })}
     </div>
   );
 }
 
-// ============= BRANCH BODIES =============
-
-/**
- * Low-rating branch (1–3 stars): revealed feedback textarea, toggleable
- * category chips, and the plum Send button. Sending resolves the card
- * into a tinted confirmation strip.
- */
-function LowRatingBranch({
-  rating,
-  initialCategories,
-}: {
-  rating: number;
-  initialCategories: readonly CategoryId[];
-}) {
-  const [note, setNote] = useState('');
-  const [selected, setSelected] = useState<ReadonlySet<CategoryId>>(
-    () => new Set(initialCategories),
-  );
-  const [isSent, setIsSent] = useState(false);
-
-  const toggleCategory = (id: CategoryId) => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const canSend = note.trim().length > 0 || selected.size > 0;
-
-  if (isSent) {
-    return (
-      <div style={styles.resolvedStrip}>
-        <CheckIcon size={16} aria-hidden="true" />
-        <span style={styles.resolvedText}>
-          Thanks — your notes went straight to the studio.
-        </span>
-      </div>
-    );
-  }
-
+function CoastArt() {
   return (
-    <VStack gap={3}>
-      <div style={styles.promptBody}>
-        <VStack gap={1}>
-          <Heading level={3} accessibilityLevel={2}>
-            {LOW_TITLE}
-          </Heading>
-          <Text type="supporting" color="secondary">
-            {LOW_SUBTITLE}
-          </Text>
-        </VStack>
-      </div>
-      <div style={styles.chipRow}>
-        {FEEDBACK_CATEGORIES.map(category => {
-          const isOn = selected.has(category.id);
-          return (
-            <button
-              key={category.id}
-              type="button"
-              aria-pressed={isOn}
-              style={
-                isOn ? {...styles.chip, ...styles.chipSelected} : styles.chip
-              }
-              onClick={() => toggleCategory(category.id)}>
-              {isOn ? <CheckIcon size={14} aria-hidden="true" /> : null}
-              {category.label}
-            </button>
-          );
-        })}
-      </div>
-      <TextArea
-        label={`What could be better after a ${rating}-star rating`}
-        isLabelHidden
-        rows={3}
-        placeholder={FEEDBACK_PLACEHOLDER}
-        value={note}
-        onChange={setNote}
+    <svg viewBox="0 0 640 220" aria-hidden="true" {...stylex.props(s.art)}>
+      <rect width="640" height="220" fill="var(--fi-sky)" />
+      <circle cx="492" cy="70" r="30" fill="var(--fi-star)" opacity="0.85" />
+      <path d="M0 126c90-44 150-30 226-8s140 12 210-14 140-22 204 6v110H0Z" fill="var(--fi-hill-1)" />
+      <path d="M0 164c70-40 160-44 236-18s150 26 226 2 124-18 178 0v72H0Z" fill="var(--fi-hill-2)" />
+      <path d="M0 204c120-44 214-42 300-18s190 18 340-12v46H0Z" fill="var(--fi-hill-3)" />
+      <path
+        d="M212 220c30-14 74-16 92-24s-4-16-36-20-44-12-20-20 60-8 84-14"
+        fill="none"
+        stroke="var(--fi-sky)"
+        strokeWidth="5"
+        strokeLinecap="round"
       />
-      <button
-        type="button"
-        disabled={!canSend}
-        style={
-          canSend
-            ? styles.primaryCta
-            : {...styles.primaryCta, ...styles.primaryCtaDisabled}
-        }
-        onClick={() => setIsSent(true)}>
-        <SendIcon size={16} aria-hidden="true" />
-        Send feedback
-      </button>
-    </VStack>
+      <g fill="none" stroke="var(--fi-hill-3)" strokeWidth="2.5" strokeLinecap="round">
+        <path d="M118 58q9-9 17 0q9-9 17 0" />
+        <path d="M168 80q7-7 13 0q7-7 13 0" />
+      </g>
+    </svg>
   );
 }
 
-/**
- * High-rating branch (4–5 stars): the review ask — plum store CTA plus a
- * Maybe-later link that resolves into a snoozed confirmation strip.
- */
-function HighRatingBranch() {
-  const [resolution, setResolution] = useState<'open' | 'store' | 'later'>(
-    'open',
-  );
+// ============= BLOCK =============
 
-  if (resolution !== 'open') {
-    return (
-      <div style={styles.resolvedStrip}>
-        {resolution === 'store' ? (
-          <HeartIcon size={16} aria-hidden="true" fill="currentColor" />
-        ) : (
-          <CheckIcon size={16} aria-hidden="true" />
-        )}
-        <span style={styles.resolvedText}>
-          {resolution === 'store'
-            ? 'Opening the store review sheet — thank you!'
-            : 'No problem — we’ll check in another time.'}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <VStack gap={3}>
-      <div style={styles.promptBody}>
-        <VStack gap={1}>
-          <Heading level={3} accessibilityLevel={2}>
-            {HIGH_TITLE}
-          </Heading>
-          <Text type="supporting" color="secondary">
-            {HIGH_SUBTITLE}
-          </Text>
-        </VStack>
-      </div>
-      <button
-        type="button"
-        style={styles.primaryCta}
-        onClick={() => setResolution('store')}>
-        <StoreIcon size={16} aria-hidden="true" />
-        Rate Fable Ink on the store
-      </button>
-      <button
-        type="button"
-        style={styles.quietLink}
-        onClick={() => setResolution('later')}>
-        Maybe later
-      </button>
-    </VStack>
-  );
-}
-
-// ============= PROMPT CARD =============
-
-/**
- * The whole rate-us card. One component powers all three specimens: the
- * seeded rating decides the branch (0 → ask, 1–3 → feedback form,
- * 4–5 → review ask), and tapping stars re-branches the card live.
- * `initialHovered` freezes specimen 01 in its 4-star hover preview until
- * a real pointer takes over.
- */
-function RatingPromptCard({
-  initialRating = 0,
-  initialHovered = 0,
-  initialCategories = [],
-}: {
-  initialRating?: number;
-  initialHovered?: number;
-  initialCategories?: readonly CategoryId[];
-}) {
-  const [rating, setRating] = useState(initialRating);
-  const [hovered, setHovered] = useState(initialHovered);
-  const [isDismissed, setIsDismissed] = useState(false);
-
-  const previewValue = rating > 0 ? rating : hovered;
-  const hintLabel =
-    previewValue > 0 ? STAR_LABELS[previewValue - 1] : 'Tap a star to rate';
-
-  if (isDismissed) {
-    return (
-      <div style={styles.promptCard}>
-        <div style={styles.resolvedStrip}>
-          <CheckIcon size={16} aria-hidden="true" />
-          <span style={styles.resolvedText}>
-            Dismissed — Fable Ink won’t ask again this month.
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div style={styles.promptCard}>
-      <HStack gap={2} vAlign="center">
-        <span style={styles.brandMark} aria-hidden="true">
-          <Icon icon={FeatherIcon} size="sm" color="inherit" />
-        </span>
-        <span style={styles.wordmark}>Fable Ink</span>
-        <StackItem size="fill" />
-        <button
-          type="button"
-          aria-label="Dismiss rating prompt"
-          style={styles.dismissButton}
-          onClick={() => setIsDismissed(true)}>
-          <XIcon size={16} aria-hidden="true" />
-        </button>
-      </HStack>
-      {rating === 0 ? (
-        <div style={styles.promptBody}>
-          <VStack gap={1}>
-            <Heading level={3} accessibilityLevel={2}>
-              {ASK_TITLE}
-            </Heading>
-            <Text type="supporting" color="secondary">
-              {ASK_SUBTITLE}
-            </Text>
-          </VStack>
-        </div>
-      ) : null}
-      <StarRow
-        rating={rating}
-        hovered={hovered}
-        onSelect={setRating}
-        onHover={setHovered}
-      />
-      <div style={styles.starHint}>
-        <Text type="supporting" color={previewValue > 0 ? undefined : 'secondary'}>
-          {previewValue > 0 ? `${previewValue} — ${hintLabel}` : hintLabel}
-        </Text>
-      </div>
-      {rating === 0 ? (
-        <button
-          type="button"
-          style={styles.quietLink}
-          onClick={() => setIsDismissed(true)}>
-          Not now
-        </button>
-      ) : rating < HIGH_RATING_THRESHOLD ? (
-        <LowRatingBranch rating={rating} initialCategories={initialCategories} />
-      ) : (
-        <HighRatingBranch />
-      )}
-    </div>
-  );
-}
-
-// ============= SPECIMEN WRAPPER =============
-
-/**
- * A specimen column: the prompt card with its mono caption row BELOW it,
- * per the flow-gallery idiom (labels never crowd the card's own header).
- */
-function Specimen({
-  stateId,
-  note,
-  children,
-}: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
-}) {
-  return (
-    <div style={styles.specimen}>
-      {children}
-      <div style={styles.captionRow}>
-        <span style={styles.captionId}>{stateId}</span>
-        <Text type="supporting" color="secondary">
-          {note}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ============= PAGE =============
+type Step = 'ask' | 'follow' | 'thanks';
 
 export default function AppRatingPromptTemplate() {
+  const isPhone = useMediaQuery('(max-width: 680px)');
+  const [isOpen, setIsOpen] = useState(true);
+  const [step, setStep] = useState<Step>('ask');
+  const [stars, setStars] = useState(0);
+  const [preview, setPreview] = useState(0);
+  const [picked, setPicked] = useState<Record<Branch, string[]>>({
+    wrong: [],
+    missing: [],
+    review: [],
+  });
+  const [notes, setNotes] = useState<Record<Branch, string>>({wrong: '', missing: '', review: ''});
+  const [wantsReply, setWantsReply] = useState(true);
+  const [wasRated, setWasRated] = useState(false);
+
+  const branch = branchFor(stars || 5);
+  const question = QUESTIONS[branch];
+  const chosen = picked[branch];
+  const note = notes[branch];
+  const help = question.options.find(option => option.help && chosen.includes(option.id))?.help;
+  const canSend = chosen.length > 0 || note.trim() !== '';
+
+  const rate = (next: number) => {
+    setStars(next);
+    setStep('follow');
+  };
+  const pick = (option: Option) => {
+    const next = chosen.includes(option.id)
+      ? chosen.filter(id => id !== option.id)
+      : [...chosen, option.id];
+    setPicked(prev => ({...prev, [branch]: next}));
+    if (option.line) {
+      // Tapping a reason adds its sentence, and keeps anything typed by hand.
+      const line = option.line;
+      const without = note.replace(line, '').replace(/ {2,}/g, ' ').trim();
+      const text = next.includes(option.id) ? `${without} ${line}`.trim() : without;
+      setNotes(prev => ({...prev, review: text}));
+    }
+  };
+  const open = () => {
+    setStep('ask');
+    setStars(0);
+    setIsOpen(true);
+  };
+  const finish = () => {
+    setWasRated(true);
+    setStep('thanks');
+  };
+
+  const mood = step === 'thanks' ? 5 : preview || stars;
+
   return (
-    <div style={styles.stage}>
-      <div style={styles.stageHeader}>
-        <VStack gap={1} hAlign="center">
-          <Heading level={1}>
-            Fable Ink — in-app rating flow
-          </Heading>
-          <Text type="supporting" color="secondary">
-            Three live specimens of one rate-us card: the initial ask, the
-            low-rating feedback branch, and the high-rating review ask.
-          </Text>
-        </VStack>
-      </div>
-      <div style={styles.specimenRow}>
-        <Specimen
-          stateId="01 · initial ask"
-          note="Resting ask; 4-star hover preview, Not-now escape hatch.">
-          <RatingPromptCard initialHovered={4} />
-        </Specimen>
-        <Specimen
-          stateId="02 · low rating"
-          note="3 stars reveals the feedback form: chips + optional note.">
-          <RatingPromptCard initialRating={3} initialCategories={['missing']} />
-        </Specimen>
-        <Specimen
-          stateId="03 · high rating"
-          note="5 stars asks for a store review, with a Maybe-later out.">
-          <RatingPromptCard initialRating={5} />
-        </Specimen>
-      </div>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <header {...stylex.props(s.bar)}>
+        <Mark />
+        <span {...stylex.props(s.brand)}>Fable Ink</span>
+        {!isOpen && !wasRated && (
+          <Button
+            label="Rate this app"
+            variant="secondary"
+            icon={<Icon icon={StarIcon} size="sm" />}
+            onClick={open}
+          />
+        )}
+        {!isOpen && wasRated && (
+          <Button label="Change my rating" variant="ghost" onClick={open} />
+        )}
+      </header>
+      <main {...stylex.props(s.sheet)}>
+        <CoastArt />
+        <p {...stylex.props(s.date)}>Thursday, July 9</p>
+        <h1 {...stylex.props(s.entryTitle)}>The long way home</h1>
+        {ENTRY.map(text => (
+          <p key={text} {...stylex.props(s.prose)}>
+            {text}
+          </p>
+        ))}
+      </main>
+
+      <Dialog
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        width={isPhone ? 'calc(100vw - 16px)' : 440}
+        maxHeight="calc(100dvh - 16px)"
+        position={isPhone ? {bottom: 8, start: 8, end: 8} : undefined}
+        padding={0}
+        aria-label="Rate Fable Ink"
+        xstyle={s.dialog}>
+        <div {...stylex.props(s.prompt)}>
+          <div {...stylex.props(s.close)}>
+            <IconButton
+              label="Close"
+              variant="ghost"
+              icon={<Icon icon={XIcon} size="sm" />}
+              onClick={() => setIsOpen(false)}
+            />
+          </div>
+          <Bottle mood={mood} isSmall={step === 'follow'} />
+
+          {step === 'ask' && (
+            <>
+              <h2 {...stylex.props(s.title)}>How is Fable Ink so far?</h2>
+              <p {...stylex.props(s.sub)}>That was your 30th entry.</p>
+            </>
+          )}
+
+          {step !== 'thanks' && (
+            <>
+              <Stars
+                value={stars}
+                preview={preview}
+                isSmall={step === 'follow'}
+                onPreview={setPreview}
+                onChange={rate}
+              />
+              <span
+                aria-live="polite"
+                {...stylex.props(s.word, (preview || stars) === 0 && s.wordHint)}>
+                {RATING_WORDS[preview || stars] || 'Tap or slide'}
+              </span>
+            </>
+          )}
+
+          {step === 'ask' && (
+            <div {...stylex.props(s.later)}>
+              <Button label="Not now" variant="ghost" onClick={() => setIsOpen(false)} />
+            </div>
+          )}
+
+          {step === 'follow' && (
+            <div key={branch} {...stylex.props(s.follow)}>
+              <h2 {...stylex.props(s.title)}>{question.title}</h2>
+              <div role="group" aria-label={question.title} {...stylex.props(s.chips)}>
+                {question.options.map(option => {
+                  const isOn = chosen.includes(option.id);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={isOn}
+                      {...stylex.props(s.chip, isOn && s.chipOn)}
+                      onClick={() => pick(option)}>
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {help && <p {...stylex.props(s.help)}>{help}</p>}
+              <div {...stylex.props(s.note)}>
+                <TextArea
+                  label={branch === 'review' ? 'Your review' : 'Tell us more'}
+                  isLabelHidden
+                  width="100%"
+                  rows={branch === 'review' ? 4 : 3}
+                  placeholder={question.placeholder}
+                  value={note}
+                  onChange={value => setNotes(prev => ({...prev, [branch]: value}))}
+                />
+              </div>
+              {branch === 'wrong' && (
+                <div {...stylex.props(s.reply)}>
+                  <CheckboxInput
+                    label="Write back to me"
+                    value={wantsReply}
+                    onChange={setWantsReply}
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={!canSend}
+                {...stylex.props(s.main)}
+                onClick={finish}>
+                {branch === 'review' ? 'Continue to the App Store' : 'Send'}
+                {branch === 'review' && <Icon icon={ArrowUpRightIcon} size="sm" color="inherit" />}
+              </button>
+            </div>
+          )}
+
+          {step === 'thanks' && (
+            <div {...stylex.props(s.follow)}>
+              <h2 {...stylex.props(s.title)}>
+                {branch === 'review' ? 'Thank you, really' : 'Thank you for telling us'}
+              </h2>
+              <p {...stylex.props(s.sub)} style={{marginInline: 'auto'}}>
+                {branch === 'review'
+                  ? 'Your review is copied. Paste it in the App Store when it opens.'
+                  : branch === 'wrong' && wantsReply
+                    ? 'Mina on our team will write back within two days.'
+                    : 'There are four of us, and we read every one.'}
+              </p>
+              <button type="button" {...stylex.props(s.main)} onClick={() => setIsOpen(false)}>
+                <Icon icon={CheckIcon} size="sm" color="inherit" />
+                Back to my journal
+              </button>
+            </div>
+          )}
+        </div>
+      </Dialog>
     </div>
   );
 }

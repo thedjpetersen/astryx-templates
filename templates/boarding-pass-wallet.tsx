@@ -3,832 +3,896 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one Skylark Air flight — SL 214,
- *   SFO → LIS on Tue Jul 14 2026, passenger AVERY MORROW, seat 14A,
- *   group B, gate B22, confirmation SKYQ7F4 — plus the delayed variant of
- *   the same flight: +45 min, gate B22 → C4; the QR pattern is derived
- *   from a charCode-fold hash of the confirmation code, no randomness)
- * @output Wallet-style boarding pass card for the fictional airline
- *   'Skylark Air', presented as a SMALL centered experience: a sky-gradient
- *   airline header strip (wordmark + flight chip), a route hero with big
- *   SFO/LIS airport codes around a plane glyph on a dashed track, a
- *   passenger/seat/group/gate fact grid, a boards-at time chip beside an
- *   amber 'Boarding soon' live status strip with a pulsing dot, a
- *   perforation divider with punched side notches, a deterministic QR-code
- *   SVG with a screen-brightness hint, and an 'Add to wallet' brand CTA
- *   below the card. A second specimen beside it freezes the flight-delay
- *   variant: red status strip, struck-through boarding time and old gate,
- *   new gate C4 highlighted. Mono state-id Token captions label the pair.
- * @position Block template; emitted by `astryx template boarding-pass-wallet`
+ * Boarding Pass Wallet: one flight's pass, and everything the airport changes
+ * about it between check-in and the seat.
  *
- * Frame: no app shell — this is an individual small experience. A full-bleed
- * stage div (minHeight 100dvh, token muted background with a faint brand
- * radial wash) centers a small header line and an HStack of two pass
- * specimens at natural card width (400px), wrapping to a stacked column on
- * narrow viewports. Each specimen is caption (Token + note) over the card;
- * the 'Add to wallet' CTA hangs below specimen 01 only.
+ * Frame: the pass on the left; on the right what is happening now, the times
+ * that matter, the cabin, and every change so far. No app shell.
+ *
+ * Checking for updates moves the trip forward one real event at a time: gate
+ * change, delay, boarding, your group, then a scan that tears the stub off. The
+ * pass, the times, and the seat map all read from that one list of events. A new
+ * seat is printed on the pass until boarding starts.
  *
  * Responsive contract:
- * - Cards are width: min(400px, 100%); the specimen row flexWraps and
- *   centers, so <=880px renders one card per row, still centered.
- * - The stage scrolls vertically when the stacked pair exceeds the
- *   viewport; nothing inside the card scrolls or truncates — the fact grid
- *   is fixed 3-column at card width by design.
- * - The route hero, fact grid, and QR block share the card's inline
- *   padding so all edges align to one gutter.
+ * - >=940px: pass beside the trip.
+ * - <940px: one column, with what is happening now above the pass.
  *
- * Container policy (small-experience archetype): the pass itself is one
- * custom card surface (--color-background-card, high shadow) because the
- * perforation notches and gradient header strip are its anatomy — a
- * design-system Card cannot host punched notches. Everything around it
- * (captions, CTA, stage header) is plain stacked text and Buttons; no
- * nested Cards.
+ * Color: the pass is an object, so it stays cobalt with a white code panel in
+ * both schemes. Everything around it follows the scheme.
  *
- * Color policy: ONE brand accent — Skylark navy
- * light-dark(#1E40AF, #93C5FD) — used for the CTA fill, the confirmation
- * chip, and the boards-at chip tint. The airline header strip is a
- * scheme-locked sky-gradient artwork band (explicit literals, white text
- * over the navy end, a rgba navy plate under the flight chip so white
- * always clears AA); it is pinned with colorScheme: 'dark' and documented
- * here per the locked-surface exception. Status semantics (amber boarding
- * pulse, red delay) use --color-warning / --color-error tokens, not the
- * brand accent. Everything else is token-pure in both schemes.
- *
- * Motion: the live-status dot pulse is a CSS keyframe ring gated by
- * prefers-reduced-motion (falls back to the static dot color).
- *
- * Fixture policy: fixed strings and times only; no clocks, no randomness,
- * no network assets. The QR placeholder is generated from a deterministic
- * LCG seeded by the confirmation code's charCode fold.
+ * Fixture policy: flight SL 214 on Tuesday, July 14, 2026. The code is a real
+ * Aztec symbol for that booking. No clocks or randomness.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  ArrowRightIcon,
-  BirdIcon,
-  CheckIcon,
-  ClockIcon,
-  PlaneIcon,
-  SunMediumIcon,
-  WalletIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Dialog} from '@astryxdesign/core/Dialog';
 import {Icon} from '@astryxdesign/core/Icon';
-import {HStack, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Token} from '@astryxdesign/core/Token';
+import {RefreshCwIcon, ScanLineIcon} from 'lucide-react';
 
-// ============= BRAND CONSTANTS =============
-// Exactly ONE brand accent: Skylark navy. Light side blue-800, dark side
-// blue-300; both directions AA-checked where they touch text (CTA fill
-// carries light-dark text literals below, chips keep text on tokens).
+// ============= FIXTURES =============
 
-const BRAND_ACCENT = 'light-dark(#1E40AF, #93C5FD)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(30,64,175,0.10), rgba(147,197,253,0.14))';
-// Text ON the accent fill: white on navy (light), deep navy on the pale
-// blue-300 fill (dark) — both >= 7:1.
-const ON_ACCENT_TEXT = 'light-dark(#FFFFFF, #0B1B3F)';
-
-// Sky-gradient header strip: scheme-locked artwork band (explicit
-// literals only; colorScheme 'dark' pinned on the strip). White text sits
-// on the navy 60% of the ramp; the flight chip adds its own navy plate.
-const SKY_GRADIENT =
-  'linear-gradient(118deg, #0B1F4E 0%, #16337E 34%, #1D4ED8 68%, #38BDF8 100%)';
-const SKY_TEXT = '#FFFFFF';
-const SKY_TEXT_DIM = 'rgba(226,232,240,0.82)';
-const SKY_CHIP_PLATE = 'rgba(9,20,45,0.52)';
-
-// Stage backdrop — the perforation notches punch "through" the card by
-// painting this exact color, so it is a single flat token surface.
-const STAGE_BG = 'var(--color-background-muted)';
-
-// ============= KEYFRAMES =============
-// One pulse ring for the live-status dot; --bpw-pulse is set per variant
-// (amber for boarding-soon, red for delayed). Reduced motion removes the
-// animation entirely — the static dot still encodes the status.
-
-const GLOBAL_CSS = `
-@keyframes bpw-pulse {
-  0% { box-shadow: 0 0 0 0 var(--bpw-pulse); }
-  70% { box-shadow: 0 0 0 7px transparent; }
-  100% { box-shadow: 0 0 0 0 transparent; }
+type Tone = 'calm' | 'change' | 'go';
+interface TripEvent {
+  at: string;
+  /** Minutes after noon, for the times track. */
+  clock: number;
+  title: string;
+  status: string;
+  detail: string;
+  gate: string;
+  /** Minutes the flight is running behind. */
+  late: number;
+  tone: Tone;
+  boarding: 'closed' | 'A' | 'B' | 'done';
 }
-.bpw-live-dot {
-  animation: bpw-pulse 1.8s ease-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .bpw-live-dot { animation: none; }
-}
-`;
 
-// ============= STYLES (1/2 — stage, card, header, route) =============
+const EVENTS: TripEvent[] = [
+  {
+    at: '4:10 PM',
+    clock: 250,
+    title: 'Checked in, on time at gate B22',
+    status: 'On time at gate B22',
+    detail: 'Boarding starts in an hour and 25 minutes.',
+    gate: 'B22',
+    late: 0,
+    tone: 'calm',
+    boarding: 'closed',
+  },
+  {
+    at: '5:11 PM',
+    clock: 311,
+    title: 'Gate moved from B22 to C4',
+    status: 'Your gate moved to C4',
+    detail: 'It is a 9 minute walk from B22. Boarding starts in 24 minutes.',
+    gate: 'C4',
+    late: 0,
+    tone: 'change',
+    boarding: 'closed',
+  },
+  {
+    at: '5:29 PM',
+    clock: 329,
+    title: 'Leaving 20 minutes late',
+    status: 'Leaving 20 minutes late',
+    detail: 'The plane is still being cleaned. Boarding starts in 26 minutes.',
+    gate: 'C4',
+    late: 20,
+    tone: 'change',
+    boarding: 'closed',
+  },
+  {
+    at: '5:55 PM',
+    clock: 355,
+    title: 'Boarding started with group A',
+    status: 'Group A is boarding',
+    detail: 'You are in group B, so you are next.',
+    gate: 'C4',
+    late: 20,
+    tone: 'calm',
+    boarding: 'A',
+  },
+  {
+    at: '6:02 PM',
+    clock: 362,
+    title: 'Group B called',
+    status: 'Your group is boarding',
+    detail: 'Have this pass ready at gate C4. Doors close at 6:15.',
+    gate: 'C4',
+    late: 20,
+    tone: 'go',
+    boarding: 'B',
+  },
+  {
+    at: '6:06 PM',
+    clock: 366,
+    title: 'Scanned at gate C4',
+    status: 'You’re on board',
+    detail: 'You land in Lisbon at 1:10 tomorrow afternoon.',
+    gate: 'C4',
+    late: 20,
+    tone: 'go',
+    boarding: 'done',
+  },
+];
 
-const styles: Record<string, CSSProperties> = {
-  // --- Stage: full-bleed centered backdrop for the small experience ---
+const BOARDS = 335;
+const DOORS = 355;
+const DEPARTS = 365;
+const ARRIVES = 770;
+
+/** Minutes after noon as a 12-hour time. */
+function clockTime(minutes: number): string {
+  const hour = Math.floor(minutes / 60) % 24;
+  const half = hour % 12 === 0 ? 12 : hour % 12;
+  return `${half}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+const COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const ROWS = [12, 13, 14, 15, 16, 17];
+const EXIT_ROW = 16;
+const TAKEN = new Set([
+  '12A', '12B', '12D', '12E', '12F', '13B', '13C', '13D', '13F', '14B', '14D', '14E', '15A',
+  '15B', '15C', '15E', '16A', '16C', '16D', '16E', '16F', '17A', '17D', '17E',
+]);
+
+/** Aztec symbol for M1MORROW/AVERY ESKYQ7F SFOLISSL 0214 195M014A0042 100. */
+const AZTEC = [
+  '0101001001101010100000010011001',
+  '1100010001111001001111110001100',
+  '0101011111101000011101011010001',
+  '1110101001110001101010011111110',
+  '1011110110101000100001011010100',
+  '0000000001001111100111001011001',
+  '1100011001000010101011100010011',
+  '1110001010111101000000010010000',
+  '1001101111000110000000100000101',
+  '0111011011111111111111100000011',
+  '1101100011000000000001100110110',
+  '0110100001011111111101001100001',
+  '0011001011010000000101011010001',
+  '0011010111010111110101101001111',
+  '1011000001010100010101101101110',
+  '0101010101010101010101010101010',
+  '0110000111010100010101011111010',
+  '1111110001010111110101110111001',
+  '0010100001010000000100000001001',
+  '1100111111011111111101101010001',
+  '1010111001000000000001001100010',
+  '0000111001111111111111111111001',
+  '0111001100100110101110000110010',
+  '1001110000000101011011111110000',
+  '0010110010001000100001001011110',
+  '0011011100001101111111000100110',
+  '0011010010010010100010101101111',
+  '0101010101000001101011101000100',
+  '0100000001010010010000101000010',
+  '0011110110111001100001000010000',
+  '0000010100110000000100001000001',
+];
+const AZTEC_PATH = AZTEC.map((row, y) =>
+  [...row].map((cell, x) => (cell === '1' ? `M${x} ${y}h1v1h-1z` : '')).join(''),
+).join('');
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const STACK = '@media (max-width: 939px)';
+const PHONE = '@media (max-width: 480px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#1A48C4, #8FB2FF)',
+  '--color-text-accent': 'light-dark(#1A48C4, #8FB2FF)',
+  '--color-icon-accent': 'light-dark(#1A48C4, #8FB2FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #081C55)',
+  '--color-accent-muted': 'light-dark(rgba(26, 72, 196, 0.1), rgba(143, 178, 255, 0.17))',
+  '--color-background-body': 'light-dark(#EAF1FA, #0B101B)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #161D2B)',
+  '--color-text-secondary': 'light-dark(#4E5D74, #A5B2C7)',
+  '--color-border': 'light-dark(#CFDBEA, #28334A)',
+  '--color-border-emphasized': 'light-dark(#A9BAD0, #45536E)',
+  '--color-neutral': 'light-dark(rgba(20, 50, 110, 0.09), rgba(200, 216, 255, 0.13))',
+  '--sk-change': 'light-dark(#A84B00, #FFB26B)',
+  '--sk-go': 'light-dark(#11704A, #6FDBA8)',
+  '--sk-seat': 'light-dark(#FFFFFF, #0E1524)',
+  '--sk-taken': 'light-dark(#D3DEEC, #2B3548)',
+  '--sk-hull': 'light-dark(#F8FBFF, #151D2B)',
+  '--sk-shadow': 'light-dark(rgba(16, 42, 110, 0.28), rgba(0, 0, 0, 0.6))',
+} as CSSProperties;
+
+/** Cuts the half-circle notches where the stub meets the pass. */
+const NOTCH_BOTTOM =
+  'radial-gradient(circle 11px at 0 100%, transparent 10.5px, #000 11px) 0 0 / 51% 100% no-repeat, radial-gradient(circle 11px at 100% 100%, transparent 10.5px, #000 11px) 100% 0 / 51% 100% no-repeat';
+const NOTCH_TOP =
+  'radial-gradient(circle 11px at 0 0, transparent 10.5px, #000 11px) 0 0 / 51% 100% no-repeat, radial-gradient(circle 11px at 100% 0, transparent 10.5px, #000 11px) 100% 0 / 51% 100% no-repeat';
+
+const s = stylex.create({
   stage: {
     minHeight: '100dvh',
     width: '100%',
     boxSizing: 'border-box',
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
+    alignItems: {default: 'center', [STACK]: 'flex-start'},
     justifyContent: 'center',
-    gap: 'var(--spacing-6)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
-    backgroundColor: STAGE_BG,
-  },
-  stageHeader: {textAlign: 'center'},
-  specimenRow: {
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-  specimenColumn: {width: 'min(400px, 100%)'},
-  captionRow: {paddingInline: 'var(--spacing-1)'},
-
-  // --- Pass card shell ---
-  card: {
-    width: '100%',
-    boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 16,
-    boxShadow: 'var(--shadow-high)',
-    overflow: 'hidden',
-  },
-
-  // --- Sky-gradient airline header strip (scheme-locked artwork) ---
-  headerStrip: {
-    colorScheme: 'dark',
-    background: SKY_GRADIENT,
-    paddingBlock: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-4)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-  },
-  wordmarkGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 30,
-    height: 30,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    color: SKY_TEXT,
-    flexShrink: 0,
-  },
-  wordmark: {
-    color: SKY_TEXT,
-    fontWeight: 700,
-    fontSize: 15,
-    letterSpacing: '0.08em',
-    lineHeight: 1.2,
-    whiteSpace: 'nowrap',
-  },
-  wordmarkSub: {
-    color: SKY_TEXT_DIM,
-    fontSize: 10,
-    letterSpacing: '0.14em',
-    textTransform: 'uppercase',
-    lineHeight: 1.3,
-  },
-  flightChip: {
-    marginLeft: 'auto',
-    backgroundColor: SKY_CHIP_PLATE,
-    borderRadius: 999,
-    paddingBlock: 4,
-    paddingInline: 'var(--spacing-3)',
-    textAlign: 'center',
-    flexShrink: 0,
-  },
-  flightChipCode: {
-    color: SKY_TEXT,
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 13,
-    fontWeight: 600,
-    lineHeight: 1.3,
-    whiteSpace: 'nowrap',
-  },
-  flightChipLabel: {
-    color: SKY_TEXT_DIM,
-    fontSize: 9,
-    letterSpacing: '0.14em',
-    textTransform: 'uppercase',
-    lineHeight: 1.2,
-  },
-
-  // --- Route hero: SFO —✈— LIS ---
-  routeHero: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-4)',
-    paddingInline: 'var(--spacing-4)',
-  },
-  airportCode: {
-    fontSize: 40,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-    lineHeight: 1.05,
+    paddingBlock: {default: 40, [STACK]: 24},
+    paddingInline: {default: 32, [PHONE]: 16},
+    backgroundColor: 'var(--color-background-body)',
     color: 'var(--color-text-primary)',
-    fontVariantNumeric: 'tabular-nums',
+    fontFamily: 'var(--font-family-body)',
   },
-  airportBlockEnd: {textAlign: 'end'},
-  // Text renders inline; each city/time line needs its own block so
-  // 'San Francisco' and 'Departs 18:05' don't run together on one line.
-  airportMetaLine: {display: 'block'},
-  routeTrack: {
-    flex: 1,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minWidth: 0,
-  },
-  routeDash: {
-    flex: 1,
-    borderTop: '2px dashed var(--color-border)',
-  },
-  routePlane: {
-    display: 'inline-flex',
-    transform: 'rotate(45deg)',
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  routeMetaRow: {
-    display: 'flex',
-    justifyContent: 'center',
-    marginTop: 'calc(var(--spacing-2) * -1)',
-    paddingBottom: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-4)',
-  },
-  // --- Fact grid: passenger / seat / group / gate / terminal / date ---
-  factGrid: {
+  layout: {
     display: 'grid',
-    gridTemplateColumns: '1.6fr 1fr 1fr',
-    rowGap: 'var(--spacing-3)',
-    columnGap: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-4)',
+    width: '100%',
+    maxWidth: {default: 912, [STACK]: 400},
+    gridTemplateColumns: {default: '384px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'},
+    gridTemplateAreas: {
+      default: '"pass now" "pass trip"',
+      [STACK]: '"now" "pass" "trip"',
+    },
+    gridTemplateRows: {default: 'auto 1fr', [STACK]: 'auto'},
+    columnGap: 72,
+    rowGap: 28,
+    alignItems: 'start',
   },
-  factLabel: {
-    fontSize: 10,
-    letterSpacing: '0.12em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    lineHeight: 1.4,
-  },
-  // Third grid column sits against the card's right gutter — right-align
-  // it so GROUP/FLIGHT share the flush edge with the LIS block above.
-  factCellEnd: {textAlign: 'end'},
-  factValue: {
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-    lineHeight: 1.35,
-    whiteSpace: 'nowrap',
-  },
-  factStruck: {
-    textDecoration: 'line-through',
-    color: 'var(--color-text-secondary)',
-    fontWeight: 500,
-  },
-  gateChangedValue: {color: 'var(--color-error)'},
+  areaPass: {gridArea: 'pass'},
+  areaNow: {gridArea: 'now'},
+  areaTrip: {gridArea: 'trip', display: 'flex', flexDirection: 'column', gap: 34},
 
-  // --- Boards-at chip + live status strip ---
-  boardingRow: {
-    display: 'flex',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-4)',
-  },
-  boardsChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    borderRadius: 10,
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  boardsChipText: {
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    lineHeight: 1.3,
-  },
-  statusStrip: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    borderRadius: 10,
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
-  },
-  statusStripWarning: {backgroundColor: 'var(--color-warning-muted)'},
-  statusStripError: {backgroundColor: 'var(--color-error-muted)'},
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-    flexShrink: 0,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: 600,
-    lineHeight: 1.35,
-    color: 'var(--color-text-primary)',
-  },
-  statusSubText: {
-    fontSize: 11,
-    lineHeight: 1.35,
-    color: 'var(--color-text-secondary)',
-  },
-
-  // --- Perforation divider: dashed rule + punched side notches ---
-  perforation: {
-    position: 'relative',
-    height: 0,
-    borderTop: '2px dashed var(--color-border)',
-    marginInline: 'var(--spacing-3)',
-  },
+  // ---- pass ----
+  pass: {isolation: 'isolate', filter: 'drop-shadow(0 18px 32px var(--sk-shadow))'},
+  // Page color behind the notches, so the shadow doesn't fill them in.
+  notches: {position: 'relative', height: 0, zIndex: -1},
   notch: {
     position: 'absolute',
-    top: -9,
-    width: 18,
-    height: 18,
-    borderRadius: 999,
-    backgroundColor: STAGE_BG,
-    border: 'var(--border-width) solid var(--color-border)',
+    insetInlineStart: 0,
+    insetBlockStart: -11,
+    width: 11,
+    height: 22,
+    borderStartEndRadius: 11,
+    borderEndEndRadius: 11,
+    backgroundColor: 'var(--color-background-body)',
   },
-  notchStart: {left: 'calc(var(--spacing-3) * -1 - 9px)'},
-  notchEnd: {right: 'calc(var(--spacing-3) * -1 - 9px)'},
-
-  // --- QR stub ---
-  qrStub: {
+  notchEnd: {insetInlineStart: 'auto', insetInlineEnd: 0, transform: 'scaleX(-1)'},
+  body: {
+    position: 'relative',
+    borderStartStartRadius: 24,
+    borderStartEndRadius: 24,
+    borderEndStartRadius: 4,
+    borderEndEndRadius: 4,
+    backgroundColor: '#1A48C4',
+    color: '#FFFFFF',
+    overflow: 'hidden',
+    mask: NOTCH_BOTTOM,
+  },
+  sky: {position: 'absolute', insetInline: 0, insetBlockStart: 0, width: '100%', height: 268},
+  passPad: {position: 'relative', paddingInline: 24},
+  passHead: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingBlockStart: 20,
+  },
+  airline: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 9,
+    fontSize: 17,
+    lineHeight: '24px',
+    fontWeight: 650,
+    paddingBlockStart: 6,
+  },
+  bird: {width: 28, height: 22},
+  label: {display: 'block', fontSize: 13, lineHeight: '18px', color: '#C9D9FF'},
+  gate: {
+    textAlign: 'end',
+    fontSize: 34,
+    lineHeight: '36px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  route: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 14,
+    marginBlockStart: 92,
+  },
+  code: {
+    display: 'block',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 58,
+    lineHeight: '58px',
+    fontWeight: 700,
+    letterSpacing: '-0.035em',
+  },
+  path: {width: '100%', height: 30, overflow: 'visible'},
+  cities: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginBlockStart: 6,
+    fontSize: 15,
+    lineHeight: '21px',
+  },
+  end: {textAlign: 'end'},
+  time: {fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, auto)',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    margin: 0,
+    marginBlockStart: 24,
+    paddingBlockEnd: 24,
+  },
+  fact: {
+    margin: 0,
+    fontSize: 21,
+    lineHeight: '27px',
+    fontWeight: 650,
+    letterSpacing: '-0.01em',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  was: {
+    marginInlineStart: 6,
+    fontSize: 14,
+    fontWeight: 400,
+    letterSpacing: 0,
+    color: '#C9D9FF',
+    textDecorationLine: 'line-through',
+  },
+  stub: {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-4)',
-    paddingInline: 'var(--spacing-4)',
+    marginBlockStart: -1,
+    paddingBlockStart: 26,
+    paddingBlockEnd: 22,
+    borderStartStartRadius: 4,
+    borderStartEndRadius: 4,
+    borderEndStartRadius: 24,
+    borderEndEndRadius: 24,
+    backgroundColor: '#1A48C4',
+    color: '#FFFFFF',
+    mask: NOTCH_TOP,
+    transformOrigin: '0 0',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '520ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.3, 1.3, 0.5, 1)',
   },
-  qrFrame: {
-    padding: 'var(--spacing-2)',
-    borderRadius: 12,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    color: 'var(--color-text-primary)',
-    lineHeight: 0,
+  stubTorn: {transform: 'translateY(16px) rotate(2.2deg)'},
+  dashes: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInline: 20,
+    height: 2,
+    backgroundImage:
+      'repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0 7px, transparent 7px 14px)',
   },
-  confChip: {
-    fontFamily: 'var(--font-family-code, monospace)',
+  codeButton: {
+    display: 'block',
+    padding: 13,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.98)'},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '120ms', [REDUCED]: '0ms'},
+    outline: {default: 'none', ':focus-visible': '3px solid #FFFFFF'},
+    outlineOffset: 3,
+  },
+  codeSvg: {display: 'block', width: 168, height: 168},
+  codeBig: {width: 'min(72vw, 420px)', height: 'min(72vw, 420px)'},
+  codeNote: {marginBlockStart: 12, fontSize: 14, lineHeight: '20px', color: '#C9D9FF'},
+
+  // ---- now ----
+  h1: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 36, [PHONE]: 29},
+    lineHeight: {default: '42px', [PHONE]: '35px'},
+    fontWeight: 680,
+    letterSpacing: '-0.025em',
+    textWrap: 'balance',
+  },
+  change: {color: 'var(--sk-change)'},
+  go: {color: 'var(--sk-go)'},
+  lead: {
+    margin: 0,
+    marginBlockStart: 6,
+    fontSize: 16,
+    lineHeight: '24px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+
+  // ---- times ----
+  track: {position: 'relative', height: 78},
+  line: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockStart: 34,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'var(--color-border)',
+  },
+  lineDone: {
+    position: 'absolute',
+    insetBlockStart: 34,
+    insetInlineStart: 0,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'var(--color-accent)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+  },
+  stop: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    transform: 'translateX(-50%)',
+    textAlign: 'center',
+    whiteSpace: 'nowrap',
+  },
+  stopEnd: {transform: 'translateX(-100%)', textAlign: 'end'},
+  stopTime: {
+    display: 'block',
+    fontSize: 16,
+    lineHeight: '24px',
+    fontWeight: 650,
     fontVariantNumeric: 'tabular-nums',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    letterSpacing: '0.08em',
   },
-  brightnessHint: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
+  stopName: {
+    display: 'block',
+    marginBlockStart: 24,
+    fontSize: 14,
+    lineHeight: '20px',
     color: 'var(--color-text-secondary)',
   },
-
-  // --- Add-to-wallet CTA (brand navy pill under specimen 01) ---
-  walletButton: {
-    backgroundColor: BRAND_ACCENT,
-    color: ON_ACCENT_TEXT,
-    borderColor: 'transparent',
-    borderRadius: 999,
-    width: '100%',
+  dot: {
+    position: 'absolute',
+    insetBlockStart: 29,
+    width: 14,
+    height: 14,
+    boxSizing: 'border-box',
+    marginInlineStart: -7,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 3,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    backgroundColor: 'var(--color-background-body)',
   },
-  walletButtonAdded: {
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    borderColor: 'transparent',
-    borderRadius: 999,
-    width: '100%',
+  dotDone: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--color-accent)'},
+  dotLast: {marginInlineStart: -14},
+
+  // ---- cabin ----
+  rowHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 32,
+    marginBlockEnd: 8,
   },
-};
+  h2: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 650},
+  aside: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  cabin: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+    columnGap: 6,
+    paddingBlock: 12,
+    paddingInlineStart: 30,
+    paddingInlineEnd: 18,
+    backgroundColor: 'var(--sk-hull)',
+    borderBlockWidth: 3,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+    borderInlineWidth: 0,
+    maskImage: 'linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent)',
+  },
+  column: {display: 'flex', flexDirection: 'column', gap: 4},
+  rowNumber: {
+    textAlign: 'center',
+    fontSize: 13,
+    lineHeight: '24px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  seat: {
+    height: 28,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 7,
+    backgroundColor: {
+      default: 'var(--sk-seat)',
+      ':hover:not(:disabled)': {default: 'var(--sk-seat)', [HOVER]: 'var(--color-accent-muted)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  seatTaken: {
+    borderColor: 'transparent',
+    backgroundColor: 'var(--sk-taken)',
+    color: 'transparent',
+  },
+  seatMine: {
+    borderColor: 'var(--color-accent)',
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontWeight: 700,
+  },
 
-// ============= FIXTURES =============
-// One flight, two frozen moments. Every number that appears twice agrees:
-// boards 17:35 + doors close 17:50 precede the 18:05 departure; the delay
-// shifts all three by exactly +45 min (18:20 / 18:35 / 18:50) and arrival
-// 12:50 +1 → 13:35 +1. No clocks anywhere — these are printed times.
+  // ---- changes ----
+  list: {listStyle: 'none', margin: 0, padding: 0},
+  item: {
+    display: 'grid',
+    gridTemplateColumns: '68px minmax(0, 1fr)',
+    columnGap: 12,
+    paddingBlock: 6,
+    fontSize: 15,
+    lineHeight: '22px',
+  },
+  itemTime: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  itemNow: {fontWeight: 650},
 
-const FLIGHT = {
-  airline: 'SKYLARK AIR',
-  tagline: 'Boarding pass',
-  code: 'SL 214',
-  fromCode: 'SFO',
-  fromCity: 'San Francisco',
-  toCode: 'LIS',
-  toCity: 'Lisbon',
-  duration: '10h 45m · nonstop',
-  date: 'Tue, Jul 14 2026',
-  passenger: 'MORROW / AVERY',
-  seat: '14A',
-  group: 'B',
-  terminal: 'Intl',
-  confirmation: 'SKYQ7F4',
-};
+  // ---- big code ----
+  big: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 18,
+    paddingBlock: 34,
+    paddingInline: 24,
+    backgroundColor: '#FFFFFF',
+    color: '#0B1530',
+    textAlign: 'center',
+  },
+  bigText: {fontSize: 18, lineHeight: '26px', fontWeight: 650},
+  bigDialog: {borderRadius: 28, overflow: 'hidden'},
+});
 
-interface PassVariant {
-  id: string;
-  captionId: string;
-  captionNote: string;
-  gate: string;
-  oldGate?: string;
-  boards: string;
-  oldBoards?: string;
-  departs: string;
-  arrives: string;
-  status: 'warning' | 'error';
-  statusText: string;
-  statusSubText: string;
-}
+// ============= PIECES =============
 
-const ON_TIME: PassVariant = {
-  id: 'on-time',
-  captionId: '01 · boarding-soon',
-  captionNote: 'Live amber strip — boarding opens in 20 minutes.',
-  gate: 'B22',
-  boards: '17:35',
-  departs: '18:05',
-  arrives: '12:50 +1',
-  status: 'warning',
-  statusText: 'Boarding soon',
-  statusSubText: 'Doors close 17:50 · gate B22',
-};
-
-const DELAYED: PassVariant = {
-  id: 'delayed',
-  captionId: '02 · delayed',
-  captionNote: 'Delay variant — +45 min, gate B22 → C4.',
-  gate: 'C4',
-  oldGate: 'B22',
-  boards: '18:20',
-  oldBoards: '17:35',
-  departs: '18:50',
-  arrives: '13:35 +1',
-  status: 'error',
-  statusText: 'Delayed 45 min',
-  statusSubText: 'New gate C4 · doors close 18:35',
-};
-
-// ============= QR PLACEHOLDER =============
-// Deterministic 21×21 module pattern seeded by a charCode fold of the
-// confirmation code: three real finder squares, timing lines, and LCG
-// noise for the data area. It scans as "QR-shaped", not as a real code.
-
-const QR_MODULES = 21;
-
-function isFinderZone(row: number, col: number): boolean {
-  const inBlock = (r0: number, c0: number) =>
-    row >= r0 && row < r0 + 7 && col >= c0 && col < c0 + 7;
-  return inBlock(0, 0) || inBlock(0, QR_MODULES - 7) || inBlock(QR_MODULES - 7, 0);
-}
-
-function isFinderDark(row: number, col: number, r0: number, c0: number): boolean {
-  const r = row - r0;
-  const c = col - c0;
-  const ring = r === 0 || r === 6 || c === 0 || c === 6;
-  const core = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-  return ring || core;
-}
-
-function buildQrCells(seedText: string): boolean[][] {
-  let seed = 0;
-  for (let i = 0; i < seedText.length; i++) {
-    seed = (seed * 31 + seedText.charCodeAt(i)) % 2147483647;
-  }
-  let state = seed || 7;
-  const next = () => {
-    state = (state * 48271) % 2147483647;
-    return state / 2147483647;
-  };
-  const cells: boolean[][] = [];
-  for (let row = 0; row < QR_MODULES; row++) {
-    const line: boolean[] = [];
-    for (let col = 0; col < QR_MODULES; col++) {
-      if (isFinderZone(row, col)) {
-        const r0 = row < 7 ? 0 : QR_MODULES - 7;
-        const c0 = col < 7 ? 0 : QR_MODULES - 7;
-        line.push(isFinderDark(row, col, r0, c0));
-      } else if (row === 6 || col === 6) {
-        line.push((row + col) % 2 === 0); // timing pattern
-      } else {
-        line.push(next() > 0.52);
-      }
-    }
-    cells.push(line);
-  }
-  return cells;
-}
-
-// Hoisted once at module level — the pattern never changes at runtime.
-const QR_CELLS = buildQrCells(FLIGHT.confirmation);
-
-function QrCodeArt() {
+function Code({isBig}: {isBig?: boolean}) {
   return (
     <svg
-      width={126}
-      height={126}
-      viewBox={`0 0 ${QR_MODULES} ${QR_MODULES}`}
-      role="img"
-      aria-label={`Boarding QR code for confirmation ${FLIGHT.confirmation}`}>
-      {QR_CELLS.flatMap((line, row) =>
-        line.map((isDark, col) =>
-          isDark ? (
-            <rect
-              key={`${row}-${col}`}
-              x={col}
-              y={row}
-              width={1}
-              height={1}
-              fill="currentColor"
-            />
-          ) : null,
-        ),
-      )}
+      viewBox="0 0 31 31"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      {...stylex.props(s.codeSvg, isBig && s.codeBig)}>
+      <path d={AZTEC_PATH} fill="#0B1530" />
     </svg>
   );
 }
 
-// ============= PASS SUB-COMPONENTS =============
-
-/** Sky-gradient airline header strip — scheme-locked artwork band. */
-function AirlineHeaderStrip() {
+/** Dawn over the ocean, printed across the top of the pass. */
+function Sky() {
   return (
-    <div style={styles.headerStrip}>
-      <span style={styles.wordmarkGlyph}>
-        <Icon icon={BirdIcon} size="sm" color="inherit" />
-      </span>
-      <div>
-        <div style={styles.wordmark}>{FLIGHT.airline}</div>
-        <div style={styles.wordmarkSub}>{FLIGHT.tagline}</div>
-      </div>
-      <div style={styles.flightChip}>
-        <div style={styles.flightChipCode}>{FLIGHT.code}</div>
-        <div style={styles.flightChipLabel}>Flight</div>
-      </div>
-    </div>
+    <svg viewBox="0 0 384 268" preserveAspectRatio="xMidYMin slice" aria-hidden="true" {...stylex.props(s.sky)}>
+      <defs>
+        <linearGradient id="sk-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#12309A" />
+          <stop offset="0.62" stopColor="#2F63E6" />
+          <stop offset="1" stopColor="#1A48C4" />
+        </linearGradient>
+      </defs>
+      <rect width="384" height="268" fill="url(#sk-sky)" />
+      <circle cx="276" cy="150" r="46" fill="#FFD28A" opacity="0.95" />
+      <path d="M0 150c60-26 118-22 176-4s120 16 208-14v136H0Z" fill="#2657D8" />
+      <path d="M0 178c74-22 146-16 214 0s118 8 170-10v100H0Z" fill="#1A48C4" />
+      <path
+        d="M38 120c40-26 92-34 150-22"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="1.500"
+        strokeDasharray="1 7"
+        strokeLinecap="round"
+        opacity="0.75"
+      />
+      <g transform="translate(200 100) rotate(12) scale(1.050)">
+        <path
+          d="M14 0 3-1.800-4.500-10.500-7-10.500-3-2-10-2.300-12.500-5.500-14-5.500-12.500 0-14 5.500-12.500 5.500-10 2.300-3 2-7 10.500-4.500 10.500 3 1.800Z"
+          fill="#FFFFFF"
+        />
+      </g>
+    </svg>
   );
 }
 
-/** Route hero: big airport codes around a plane glyph on a dashed track. */
-function RouteHero({variant}: {variant: PassVariant}) {
+interface PassProps {
+  event: TripEvent;
+  seat: string;
+  onEnlarge: () => void;
+}
+
+function Pass({event, seat, onEnlarge}: PassProps) {
+  const isTorn = event.boarding === 'done';
+  const isMoved = event.gate !== 'B22';
   return (
-    <>
-      <div style={styles.routeHero}>
-        <div>
-          <div style={styles.airportCode}>{FLIGHT.fromCode}</div>
-          <div style={styles.airportMetaLine}>
-            <Text type="supporting" color="secondary">
-              {FLIGHT.fromCity}
-            </Text>
+    <article aria-label="Boarding pass, SL 214 to Lisbon" {...stylex.props(s.pass)}>
+      <div {...stylex.props(s.body)}>
+        <Sky />
+        <div {...stylex.props(s.passPad)}>
+          <div {...stylex.props(s.passHead)}>
+            <span {...stylex.props(s.airline)}>
+              <svg viewBox="0 0 28 22" aria-hidden="true" {...stylex.props(s.bird)}>
+                <path
+                  d="M1 6.500C6 2 11 3 14 10 17 3 22 2 27 6.500 21 7 18 11 14 20 10 11 7 7 1 6.500Z"
+                  fill="#FFFFFF"
+                />
+              </svg>
+              Skylark
+            </span>
+            <span {...stylex.props(s.end)}>
+              <span {...stylex.props(s.label)}>
+                Gate{isMoved && <s style={{marginInlineStart: 6}}>B22</s>}
+              </span>
+              <span {...stylex.props(s.gate)}>{event.gate}</span>
+            </span>
           </div>
-          <div style={styles.airportMetaLine}>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              Departs {variant.departs}
-            </Text>
+          <div {...stylex.props(s.route)}>
+            <span {...stylex.props(s.code)}>SFO</span>
+            <svg viewBox="0 0 80 30" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.path)}>
+              <path
+                d="M2 18H74M66 10l8 8-8 8"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="2.500"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            <span {...stylex.props(s.code)}>LIS</span>
           </div>
+          <div {...stylex.props(s.cities)}>
+            <span>
+              San Francisco
+              <span {...stylex.props(s.label)}>
+                Leaves <span {...stylex.props(s.time)}>{clockTime(DEPARTS + event.late)} PM</span>
+              </span>
+            </span>
+            <span {...stylex.props(s.end)}>
+              Lisbon
+              <span {...stylex.props(s.label)}>
+                Lands Wed{' '}
+                <span {...stylex.props(s.time)}>{clockTime(ARRIVES + event.late)} PM</span>
+              </span>
+            </span>
+          </div>
+          <dl {...stylex.props(s.facts)}>
+            <div>
+              <dt {...stylex.props(s.label)}>Passenger</dt>
+              <dd {...stylex.props(s.fact)}>A. Morrow</dd>
+            </div>
+            <div>
+              <dt {...stylex.props(s.label)}>
+                Boards{event.late > 0 && <s style={{marginInlineStart: 6}}>5:35</s>}
+              </dt>
+              <dd {...stylex.props(s.fact)}>{clockTime(BOARDS + event.late)}</dd>
+            </div>
+            <div>
+              <dt {...stylex.props(s.label)}>Seat</dt>
+              <dd {...stylex.props(s.fact)}>{seat}</dd>
+            </div>
+            <div>
+              <dt {...stylex.props(s.label)}>Group</dt>
+              <dd {...stylex.props(s.fact)}>B</dd>
+            </div>
+          </dl>
         </div>
-        <div style={styles.routeTrack} aria-hidden="true">
-          <span style={styles.routeDash} />
-          <span style={styles.routePlane}>
-            <Icon icon={PlaneIcon} size="md" color="inherit" />
+      </div>
+      {!isTorn && (
+        <div aria-hidden="true" {...stylex.props(s.notches)}>
+          <span {...stylex.props(s.notch)} />
+          <span {...stylex.props(s.notch, s.notchEnd)} />
+        </div>
+      )}
+      <div {...stylex.props(s.stub, isTorn && s.stubTorn)}>
+        <span aria-hidden="true" {...stylex.props(s.dashes)} />
+        <button
+          type="button"
+          aria-label="Show the code full size"
+          {...stylex.props(s.codeButton)}
+          onClick={onEnlarge}>
+          <Code />
+        </button>
+        <span {...stylex.props(s.codeNote)}>SL 214, booking SKYQ7F</span>
+      </div>
+    </article>
+  );
+}
+
+function Times({event}: {event: TripEvent}) {
+  const start = 250;
+  const last = DEPARTS + 20;
+  const stops = [
+    {name: 'Boards', at: BOARDS + event.late},
+    {name: 'Doors close', at: DOORS + event.late},
+    {name: 'Departs', at: DEPARTS + event.late},
+  ];
+  // Even spacing keeps the three times readable; progress is mapped between them.
+  const places = [36, 68, 100];
+  const knots = [
+    {at: start, place: 0},
+    ...stops.map((stop, i) => ({at: stop.at, place: places[i]})),
+    {at: last + 1, place: 100},
+  ];
+  let done = 0;
+  for (let i = 1; i < knots.length; i++) {
+    const from = knots[i - 1];
+    const to = knots[i];
+    if (event.clock >= from.at && to.at > from.at) {
+      const share = Math.min(1, (event.clock - from.at) / (to.at - from.at));
+      done = from.place + share * (to.place - from.place);
+    }
+  }
+  return (
+    <div {...stylex.props(s.track)}>
+      <span {...stylex.props(s.line)} />
+      <span {...stylex.props(s.lineDone)} style={{width: `${Math.max(done, 2)}%`}} />
+      {stops.map((stop, i) => {
+        const isDone = done >= places[i];
+        const isLast = i === stops.length - 1;
+        return (
+          <span key={stop.name}>
+            <span
+              {...stylex.props(s.dot, isDone && s.dotDone, isLast && s.dotLast)}
+              style={{insetInlineStart: `${places[i]}%`}}
+            />
+            <span
+              {...stylex.props(s.stop, isLast && s.stopEnd)}
+              style={{insetInlineStart: `${places[i]}%`}}>
+              <span {...stylex.props(s.stopTime)}>{clockTime(stop.at)}</span>
+              <span {...stylex.props(s.stopName)}>{stop.name}</span>
+            </span>
           </span>
-          <span style={styles.routeDash} />
-        </div>
-        <div style={styles.airportBlockEnd}>
-          <div style={styles.airportCode}>{FLIGHT.toCode}</div>
-          <div style={styles.airportMetaLine}>
-            <Text type="supporting" color="secondary">
-              {FLIGHT.toCity}
-            </Text>
-          </div>
-          <div style={styles.airportMetaLine}>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              Arrives {variant.arrives}
-            </Text>
-          </div>
-        </div>
-      </div>
-      <div style={styles.routeMetaRow}>
-        <Text type="supporting" color="secondary">
-          {FLIGHT.date} · {FLIGHT.duration}
-        </Text>
-      </div>
-    </>
-  );
-}
-
-/** One labeled cell of the fact grid; `isEnd` right-aligns column 3. */
-function Fact({
-  label,
-  isEnd = false,
-  children,
-}: {
-  label: string;
-  isEnd?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div style={isEnd ? styles.factCellEnd : undefined}>
-      <div style={styles.factLabel}>{label}</div>
-      <div style={styles.factValue}>{children}</div>
+        );
+      })}
     </div>
   );
 }
 
-/** Passenger / seat / group / gate grid; delayed strikes the old gate. */
-function FactGrid({variant}: {variant: PassVariant}) {
-  return (
-    <div style={styles.factGrid}>
-      <Fact label="Passenger">{FLIGHT.passenger}</Fact>
-      <Fact label="Seat">{FLIGHT.seat}</Fact>
-      <Fact label="Group" isEnd>
-        {FLIGHT.group}
-      </Fact>
-      <Fact label="Terminal">{FLIGHT.terminal}</Fact>
-      <Fact label="Gate">
-        {variant.oldGate != null ? (
-          <HStack gap={1} vAlign="center">
-            <span style={styles.factStruck}>{variant.oldGate}</span>
-            <Icon icon={ArrowRightIcon} size="sm" color="secondary" />
-            <span style={styles.gateChangedValue}>{variant.gate}</span>
-          </HStack>
-        ) : (
-          variant.gate
-        )}
-      </Fact>
-      <Fact label="Flight" isEnd>
-        {FLIGHT.code}
-      </Fact>
-    </div>
-  );
+interface CabinProps {
+  seat: string;
+  isLocked: boolean;
+  onPick: (seat: string) => void;
 }
 
-/** Boards-at chip beside the amber/red live status strip. */
-function BoardingStatusRow({variant}: {variant: PassVariant}) {
-  const isWarning = variant.status === 'warning';
-  const stripStyle = isWarning
-    ? {...styles.statusStrip, ...styles.statusStripWarning}
-    : {...styles.statusStrip, ...styles.statusStripError};
-  const dotColor = isWarning ? 'var(--color-warning)' : 'var(--color-error)';
+/** Six rows of the cabin, nose to the left. */
+function Cabin({seat, isLocked, onPick}: CabinProps) {
+  const side = seat.endsWith('A') || seat.endsWith('F') ? 'window' : seat.endsWith('C') || seat.endsWith('D') ? 'aisle' : 'middle';
   return (
-    <div style={styles.boardingRow}>
-      <div style={styles.boardsChip}>
-        <Icon icon={ClockIcon} size="sm" color="inherit" />
-        <span style={styles.boardsChipText}>
-          {variant.oldBoards != null ? (
-            <>
-              Boards <span style={styles.factStruck}>{variant.oldBoards}</span>{' '}
-              {variant.boards}
-            </>
-          ) : (
-            <>Boards {variant.boards}</>
-          )}
+    <section aria-label="Seat">
+      <div {...stylex.props(s.rowHead)}>
+        <h2 {...stylex.props(s.h2)}>
+          Seat {seat}, {side}
+        </h2>
+        <span {...stylex.props(s.aside)}>
+          {isLocked ? 'Seats are final' : 'Tap an open seat to move'}
         </span>
       </div>
-      <div style={stripStyle} role="status">
-        <span
-          className="bpw-live-dot"
-          style={{
-            ...styles.statusDot,
-            backgroundColor: dotColor,
-            ['--bpw-pulse' as string]: dotColor,
-          }}
-        />
-        <div style={{minWidth: 0}}>
-          <div style={styles.statusText}>{variant.statusText}</div>
-          <div style={styles.statusSubText}>{variant.statusSubText}</div>
-        </div>
+      <div {...stylex.props(s.cabin)}>
+        {ROWS.map(row => (
+          <div key={row} {...stylex.props(s.column)}>
+            {[...COLUMNS].reverse().map(letter => {
+              const id = `${row}${letter}`;
+              const isTaken = TAKEN.has(id);
+              const isMine = id === seat;
+              return (
+                <span key={id} style={{display: 'contents'}}>
+                  <button
+                    type="button"
+                    disabled={isTaken || (isLocked && !isMine)}
+                    aria-pressed={isMine}
+                    aria-label={`Seat ${id}${isTaken ? ', taken' : isMine ? ', yours' : ', open'}`}
+                    {...stylex.props(s.seat, isTaken && s.seatTaken, isMine && s.seatMine)}
+                    onClick={() => onPick(id)}>
+                    {letter}
+                  </button>
+                  {letter === 'D' && (
+                    <span {...stylex.props(s.rowNumber)}>
+                      {row === EXIT_ROW ? `${row} exit` : row}
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        ))}
       </div>
-    </div>
+    </section>
   );
 }
 
-/** Perforation divider: dashed rule with punched side notches. */
-function Perforation() {
-  return (
-    <div style={styles.perforation} aria-hidden="true">
-      <span style={{...styles.notch, ...styles.notchStart}} />
-      <span style={{...styles.notch, ...styles.notchEnd}} />
-    </div>
-  );
-}
-
-/** QR stub below the perforation: code art, confirmation, brightness hint. */
-function QrStub() {
-  return (
-    <div style={styles.qrStub}>
-      <div style={styles.qrFrame}>
-        <QrCodeArt />
-      </div>
-      <Text type="supporting" color="secondary">
-        Confirmation <span style={styles.confChip}>{FLIGHT.confirmation}</span>
-      </Text>
-      <span style={styles.brightnessHint}>
-        <Icon icon={SunMediumIcon} size="sm" color="inherit" />
-        <Text type="supporting" color="secondary">
-          Brightness bumps to max at the scanner
-        </Text>
-      </span>
-    </div>
-  );
-}
-
-/** The full wallet pass card for one variant. */
-function BoardingPassCard({variant}: {variant: PassVariant}) {
-  return (
-    <div style={styles.card}>
-      <AirlineHeaderStrip />
-      <RouteHero variant={variant} />
-      <FactGrid variant={variant} />
-      <BoardingStatusRow variant={variant} />
-      <Perforation />
-      <QrStub />
-    </div>
-  );
-}
-
-/** Caption (mono state-id Token + note) over one pass specimen. */
-function PassSpecimen({
-  variant,
-  children,
-}: {
-  variant: PassVariant;
-  children?: ReactNode;
-}) {
-  return (
-    <div style={styles.specimenColumn}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" style={styles.captionRow}>
-          <Token label={variant.captionId} size="sm" color="gray" />
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {variant.captionNote}
-            </Text>
-          </StackItem>
-        </HStack>
-        <BoardingPassCard variant={variant} />
-        {children}
-      </VStack>
-    </div>
-  );
-}
-
-// ============= PAGE =============
+// ============= BLOCK =============
 
 export default function BoardingPassWalletTemplate() {
-  const [isAdded, setIsAdded] = useState(false);
+  const [index, setIndex] = useState(1);
+  const [seat, setSeat] = useState('14A');
+  const [isBig, setIsBig] = useState(false);
+  const event = EVENTS[index];
+  const isLast = index === EVENTS.length - 1;
+  const isMyTurn = event.boarding === 'B';
+  const advance = () => setIndex(isLast ? 0 : index + 1);
+
   return (
-    <div style={styles.stage}>
-      <style>{GLOBAL_CSS}</style>
-      <div style={styles.stageHeader}>
-        <VStack gap={1} hAlign="center">
-          <Heading level={1}>Skylark Air — boarding pass</Heading>
-          <Text type="supporting" color="secondary">
-            wallet card · live status + delay variant · deterministic fixtures
-          </Text>
-        </VStack>
-      </div>
-      <HStack gap={6} style={styles.specimenRow}>
-        <PassSpecimen variant={ON_TIME}>
-          <Button
-            label={isAdded ? 'Added to wallet' : 'Add to wallet'}
-            icon={
-              <Icon
-                icon={isAdded ? CheckIcon : WalletIcon}
-                size="sm"
-                color="inherit"
+    <div {...stylex.props(s.stage)} style={brandVars}>
+      <main {...stylex.props(s.layout)}>
+        <div {...stylex.props(s.areaNow)} aria-live="polite">
+          <h1
+            {...stylex.props(
+              s.h1,
+              event.tone === 'change' && s.change,
+              event.tone === 'go' && s.go,
+            )}>
+            {event.status}
+          </h1>
+          <p {...stylex.props(s.lead)}>{event.detail}</p>
+        </div>
+
+        <div {...stylex.props(s.areaPass)}>
+          <Pass event={event} seat={seat} onEnlarge={() => setIsBig(true)} />
+        </div>
+
+        <div {...stylex.props(s.areaTrip)}>
+          <Times event={event} />
+          <Cabin seat={seat} isLocked={event.boarding !== 'closed'} onPick={setSeat} />
+          <section aria-label="Changes so far">
+            <div {...stylex.props(s.rowHead)}>
+              <h2 {...stylex.props(s.h2)}>Changes so far</h2>
+              <Button
+                label={isMyTurn ? 'Scan at the gate' : isLast ? 'Start again' : 'Check for changes'}
+                variant={isMyTurn ? 'primary' : 'secondary'}
+                icon={<Icon icon={isMyTurn ? ScanLineIcon : RefreshCwIcon} size="sm" />}
+                onClick={advance}
               />
-            }
-            variant="secondary"
-            style={isAdded ? styles.walletButtonAdded : styles.walletButton}
-            onClick={() => setIsAdded(prev => !prev)}
-          />
-        </PassSpecimen>
-        <PassSpecimen variant={DELAYED} />
-      </HStack>
+            </div>
+            <ol reversed {...stylex.props(s.list)}>
+              {EVENTS.slice(0, index + 1)
+                .reverse()
+                .map((item, i) => (
+                  <li key={item.at} {...stylex.props(s.item)}>
+                    <span {...stylex.props(s.itemTime)}>{item.at}</span>
+                    <span {...stylex.props(i === 0 && s.itemNow)}>{item.title}</span>
+                  </li>
+                ))}
+            </ol>
+          </section>
+        </div>
+      </main>
+
+      <Dialog
+        isOpen={isBig}
+        onOpenChange={setIsBig}
+        width={520}
+        padding={0}
+        purpose="info"
+        aria-label="Boarding code"
+        xstyle={s.bigDialog}>
+        <div {...stylex.props(s.big)}>
+          <Code isBig />
+          <span {...stylex.props(s.bigText)}>
+            Gate {event.gate}, seat {seat}
+          </span>
+          <Button label="Done" variant="primary" onClick={() => setIsBig(false)} />
+        </div>
+      </Dialog>
     </div>
   );
 }
