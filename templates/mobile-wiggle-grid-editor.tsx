@@ -3,1541 +3,957 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Slate launcher home screen frozen
- *   at Sun, Jul 12: 23 invented apps total = 20 grid tiles (4×5) + 3 dock
- *   tiles, so the 4-slot dock has EXACTLY ONE free seat at load (the first
- *   drop lands, the second bounces — both dock behaviors reachable);
- *   2 badged tiles (Postbox 4 + Chirp 12 = 16 unread, echoed in the header
- *   caption); every icon is an id-derived hue-gradient tile + 2-letter
- *   monogram. No Date.now(), no Math.random(), no network media. Wiggle
- *   phase offsets are index-derived (-(index × 137 mod 300)ms), confetti-
- *   free — the only timers are the 450ms long-press hold and short settle
- *   cleanups, all cleared in effects/handlers.
- * @output Slate — Wiggle Grid Editor: a 390px MOBILE home-screen grid
- *   editor. NavBar (grid mark · 'Home' · Edit/Done 44px text button — the
- *   button path into and out of edit mode) over a derived caption row
- *   ('23 apps · 16 unread · 1 dock slot free'), then the 4×5 icon grid as
- *   an absolutely-positioned, transform-laid-out slot model. Long-press
- *   any tile (450ms) enters WIGGLE MODE: tiles wiggle via two alternating
- *   ±1.6deg rotate keyframes with per-index NEGATIVE animationDelay so no
- *   two phases align, and each grows a 28px '−' remove chip inside a
- *   44×44 hit. Dragging a tile (pointer capture) scales it 1.08 with a
- *   shadow and follows the finger while every other tile GLIDES around
- *   the hovered slot via transform transitions computed from the slot-
- *   index model; release commits the new order with an overshoot settle
- *   spring. The floating 4-slot dock accepts drops (grid→dock, dock
- *   reorder, dock→grid); a full dock bounces the rejected tile back to
- *   its origin slot with a shake + 'Dock is full' toast. Tapping '−'
- *   shrinks the tile away and the grid reflows closed (Undo toast
- *   restores the exact prior order). In wiggle mode a plain TAP on any
- *   tile opens its Move sheet (Move left/right/up/down · Move to dock /
- *   grid · Remove) — the mandatory button path that commits through the
- *   SAME applyMove/remove updaters as the gestures, so keyboard users
- *   (Enter on a tile) reorder without dragging. Selection order persists
- *   in one orders={grid[],dock[]} state.
- * @position Page template; emitted by `astryx template mobile-wiggle-grid-editor`
+ * Slate, a home screen you can take apart.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the navBar at
- *   y=0 is the first pixel). All overlays (scrim, Move sheet) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While the
- *   Move sheet is open, shell locks to {height:'100dvh', overflow:'hidden'}
- *   and restores on close. ONE polite toast dock (role=status aria-live)
- *   rides the sticky dock wrapper 12px above the floating dock card (the
- *   dock is this surface's tab-bar analogue); one toast at a time — a new
- *   toast REPLACES the old; Undo is a real 44px button.
- * Animation contract: transform/opacity ONLY. The grid is a slot-index
- *   model — tiles are absolutely positioned and placed with translate(),
- *   so reorder/reflow/removal NEVER animate layout properties. Glide =
- *   cubic-bezier(0.22,1,0.36,1) 220ms; drop settle = cubic-bezier(0.34,
- *   1.56,0.64,1) 320ms overshoot; wiggle = two alternating rotate
- *   keyframes; bounce-back = the same drop spring + a translateX shake
- *   keyframe ×1. Reduced motion (matchMedia read in a useEffect with a
- *   change listener + a CSS media backstop): wiggle REMOVED entirely
- *   (chips just appear), reflows/settles instant, removal commits
- *   immediately, and the Move sheet remains the full reorder fallback.
- * Container policy: launcher surface — icon tiles on the body wallpaper,
- *   a blur-surface floating dock card (radius 24), and one bottom Move
- *   sheet (16px radius card, 52px rows, hairline dividers); no desktop
- *   frames, no data tables.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#2563EB, #8AB8FF) — white 13px/600 text on
- *   #2563EB ≈ 5.2:1; near-black #0A1013 on #8AB8FF ≈ 8.9:1; as a bare
- *   ring/fill vs the body surface ≈ 5.2:1 light / ≈ 6.9:1 dark, both ≥3:1.
- *   Sanctioned non-brand literals: ERROR_FILL_TEXT over var(--color-error)
- *   badges (#FFFFFF on #E3193B ≈ 4.7:1; white on #F5394F fails ~3.8:1 so
- *   dark flips to #2B0505 ≈ 4.8:1), and the scrim. Icon art = id-derived
- *   hue gradients (hsl 45%/40% → +40 55%/26%) with white monograms ≈
- *   4.6:1+ in both schemes — poster art, not chrome. Never
- *   var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px grid column gaps · 18px
- *   row gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky top
- *   z20 with always-on hairline; dock card = iconSize+24 tall, sticky
- *   bottom wrapper z20; Move sheet rows 52px. TYPE (via
- *   --font-family-body): 17/600 nav + sheet titles · 16/400 sheet rows ·
- *   13/400 meta · 11/500 tile labels + eyebrow; nothing under 11px;
- *   tabular-nums on every count. Touch law: every target ≥44×44 — tiles
- *   are ≥79px, remove chips are 28px visuals centered in 44×44 buttons,
- *   nav/sheet/toast controls are ≥44px tall.
+ * Frame: the time over the dunes | twenty places for apps | a dock with room for four.
  *
- * Responsive contract:
- * - Fluid 320–430: cellW = (containerW − 3×12)/4 (79 at 390, 68 at 320);
- *   iconSize = clamp(48, cellW−17, 64); labels ellipsize at cell width;
- *   dock slot pitch = (containerW−24)/4. overflowX:'clip' backstop.
- * - The demo's phone artboard is a REAL 390px iframe, but the grid still
- *   measures its own width with useElementWidth (ResizeObserver), never
- *   viewport units. At container widths >560px the shell renders as the
- *   standard centered 430px phone column (marginInline auto, borderInline
- *   hairline) on the muted backdrop — no stretched relayout; the grid
- *   anatomy is deliberately phone geometry.
+ * Hold any app and they all start to wiggle. Drag one and the others make way; take it
+ * to the dock and the dock makes room, until it's full. Tapping instead of dragging
+ * gives you four arrows that do the same thing one step at a time. Anything you take
+ * off waits behind the plus until you want it back.
+ *
+ * Responsive contract: one 430px column at every width, full height. The grid is
+ * measured, so the spacing opens up on taller phones.
+ *
+ * Color policy: the wallpaper is dusk in light mode and night in dark, both deep
+ * enough for white labels. Sheets use tokens.
+ *
+ * Fixture policy: it is always 9:41 on Tuesday, October 14. No clock is read.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
-  RefObject,
-} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import type {CSSProperties, PointerEvent, ReactNode} from 'react';
 
-import {
-  ArrowDownIcon,
-  ArrowDownToLineIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ArrowUpFromLineIcon,
-  ArrowUpIcon,
-  LayoutGridIcon,
-  MinusIcon,
-  Trash2Icon,
-} from 'lucide-react';
+import * as stylex from '@stylexjs/stylex';
+import {ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+const PALETTE = {
+  '--stage': 'light-dark(#2A6489, #0B1026)',
+  '--color-accent': 'light-dark(#A2452B, #FFB08F)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A1206)',
+  '--sky-1': 'light-dark(#1D5378, #080C20)',
+  '--sky-2': 'light-dark(#4A7D95, #1C1D48)',
+  '--sky-3': 'light-dark(#C46F4B, #4A2F66)',
+  '--sun': 'light-dark(#FFD9A0, #F1EBDD)',
+  '--dune-1': 'light-dark(#B0583A, #38264F)',
+  '--dune-2': 'light-dark(#8F402D, #281B3D)',
+  '--dune-3': 'light-dark(#6C2B25, #1B132C)',
+  '--dune-4': 'light-dark(#48191B, #100B1C)',
+} as CSSProperties;
 
-// THE quarantined brand literal (Slate blue). White 13px/600 text on
-// #2563EB ≈ 5.2:1; near-black #0A1013 on #8AB8FF ≈ 8.9:1. As a bare
-// ring/fill: #2563EB on the white body ≈ 5.2:1, #8AB8FF on the ~#141414
-// dark body ≈ 6.9:1 — both ≥3:1 for meaningful non-text marks.
-const BRAND_ACCENT = 'light-dark(#2563EB, #8AB8FF)';
-// Text over a BRAND_ACCENT fill (math above).
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #0A1013)';
-// 12% brand wash for the navBar mark seat / hovered dock slot.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// Text over a var(--color-error) badge fill (house error =
-// light-dark(#E3193B, #F5394F)): #FFFFFF on #E3193B ≈ 4.7:1; white on
-// #F5394F fails (~3.8:1), so the dark side flips to #2B0505 ≈ 4.8:1.
-const ERROR_FILL_TEXT = 'light-dark(#FFFFFF, #2B0505)';
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
+// ============= PHONE =============
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — unique `wge-` prefix. Transform/opacity only. The wiggle is
-// TWO alternating rotate keyframes assigned by index parity; per-index
-// negative animationDelay desynchronizes the phases. Reduced-motion media
-// block is the CSS backstop for the JS matchMedia gate.
-// ---------------------------------------------------------------------------
-
-const WGE_CSS = `
-.wge-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.wge-btn:disabled { cursor: default; }
-.wge-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-/* Slot glide — every non-dragged tile transitions to its recomputed slot
-   (decelerate). Position is ALWAYS transform, never layout. */
-.wge-slot { transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
-/* Drop settle — the released tile springs into its committed slot. */
-.wge-drop { transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-/* The finger-following tile: no transition while dragging. */
-.wge-dragging { transition: none; }
-@keyframes wge-wiggle-a {
-  0% { transform: rotate(-1.6deg); }
-  50% { transform: rotate(1.6deg); }
-  100% { transform: rotate(-1.6deg); }
-}
-@keyframes wge-wiggle-b {
-  0% { transform: rotate(1.6deg); }
-  50% { transform: rotate(-1.6deg); }
-  100% { transform: rotate(1.6deg); }
-}
-.wge-wiggle-a { animation: wge-wiggle-a 300ms ease-in-out infinite; }
-.wge-wiggle-b { animation: wge-wiggle-b 300ms ease-in-out infinite; }
-@keyframes wge-chip-in {
-  0% { transform: scale(0.4); opacity: 0; }
-  70% { transform: scale(1.12); }
-  100% { transform: scale(1); opacity: 1; }
-}
-.wge-chip-in { animation: wge-chip-in 220ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-@keyframes wge-remove-out {
-  to { transform: scale(0.05); opacity: 0; }
-}
-.wge-remove-out {
-  animation: wge-remove-out 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-@keyframes wge-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-6px); }
-  40% { transform: translateX(6px); }
-  60% { transform: translateX(-4px); }
-  80% { transform: translateX(4px); }
-}
-.wge-shake { animation: wge-shake 360ms ease-in-out; }
-@keyframes wge-pop {
-  0% { transform: scale(0.6); opacity: 0.4; }
-  60% { transform: scale(1.08); }
-  100% { transform: scale(1); opacity: 1; }
-}
-.wge-pop { animation: wge-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-@keyframes wge-settle {
-  0% { transform: rotate(-1.2deg); }
-  55% { transform: rotate(0.5deg) scale(0.99); }
-  100% { transform: rotate(0deg) scale(1); }
-}
-.wge-settle { animation: wge-settle 260ms cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes wge-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.wge-sheet-in { animation: wge-sheet-in 200ms cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes wge-toast-in {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.wge-toast-in { animation: wge-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1); }
-.wge-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .wge-slot, .wge-drop { transition: none; }
-  .wge-wiggle-a, .wge-wiggle-b, .wge-chip-in, .wge-shake, .wge-pop,
-  .wge-settle, .wge-sheet-in, .wge-toast-in { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%', background: 'var(--color-background-muted)'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
+const shell = stylex.create({
+  page: {
+    display: 'flex',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
+  },
+  phone: {
     position: 'relative',
+    isolation: 'isolate',
     display: 'flex',
     flexDirection: 'column',
     width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 0},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
+    maxWidth: '430px',
+    height: '100%',
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
+    backgroundColor: 'var(--stage)',
+    boxShadow: {
+      default: 'none',
+      '@media (min-width: 480px)': '0 0 0 1px var(--color-border), var(--shadow-high)',
+    },
   },
-  brandSeat: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  editBtn: {
-    height: 44,
-    minWidth: 44,
-    paddingInline: 10,
+  header: {
     display: 'flex',
+    flexShrink: 0,
     alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    fontSize: 17,
-    fontWeight: 400,
-    color: BRAND_ACCENT,
-    whiteSpace: 'nowrap',
+    gap: '10px',
+    minHeight: '60px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '10px',
+    paddingBlockStart: 'max(4px, env(safe-area-inset-top))',
   },
-  editBtnActive: {fontWeight: 600},
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // Derived caption row — every count flows from the orders state.
-  captionRow: {
-    minHeight: 32,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingInline: 16,
-    marginTop: 8,
+  brand: {margin: 0, fontSize: '17px', lineHeight: '24px', fontWeight: 650},
+  scroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
   },
-  captionText: {
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
+  grow: {flexGrow: 1, minWidth: 0},
+  title: {
+    margin: 0,
+    fontSize: '26px',
+    lineHeight: '32px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+  },
+  section: {margin: 0, fontSize: '17px', lineHeight: '24px', fontWeight: 650},
+  note: {
+    margin: 0,
+    fontSize: '14px',
+    lineHeight: '20px',
     color: 'var(--color-text-secondary)',
     fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
   },
-  // GRID — a relative canvas; tiles are absolute and placed with
-  // translate() from the slot-index model (transform-only reflow).
-  gridCanvas: {position: 'relative', marginInline: 16, marginTop: 12},
-  tileWrap: {position: 'absolute', left: 0, top: 0},
-  tileBtn: {
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    transitionProperty: 'background-color, border-color, color, opacity, transform',
+    transitionDuration: {default: '160ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  round: {width: '44px', height: '44px', flexShrink: 0, borderRadius: '22px'},
+  cta: {height: '50px', borderRadius: '16px', fontSize: '16px', fontWeight: 600},
+  dock: {
+    flexShrink: 0,
+    paddingInline: '16px',
+    paddingBlockStart: '10px',
+    paddingBlockEnd: 'max(18px, env(safe-area-inset-bottom))',
+  },
+  sheetBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '20px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
+  },
+  plain: {margin: 0, padding: 0, listStyleType: 'none'},
+});
+
+/** Sheets stay as wide as the phone, also on a desktop. */
+const SHEET = {maxWidth: 430};
+
+// ============= APPS =============
+
+type AppId = string;
+
+interface App {
+  name: string;
+  color: string;
+  art: ReactNode;
+  badge?: number;
+}
+
+/** Every icon is drawn on a 60 by 60 tile. */
+const APPS: Record<AppId, App> = {
+  postbox: {
+    name: 'Postbox',
+    color: '#E4422F',
+    badge: 4,
+    art: (
+      <>
+        <path d="M16 52V24a14 14 0 0 1 28 0v28Z" fill="#FFFFFF" />
+        <path d="M22 24h16" stroke="#8F1D12" strokeWidth="5" strokeLinecap="round" />
+        <rect x="22" y="33" width="16" height="10" rx="2" fill="#FFD2CB" />
+      </>
+    ),
+  },
+  chirp: {
+    name: 'Chirp',
+    color: '#FFC93C',
+    badge: 12,
+    art: (
+      <>
+        <path d="M12 36c0-14 9-22 20-22 8 0 14 5 14 13 0 12-9 20-20 20-8 0-14-4-14-11Z" fill="#23456B" />
+        <path d="M45 22l9 3-9 5Z" fill="#E4422F" />
+        <circle cx="37" cy="23" r="3" fill="#FFFFFF" />
+        <path d="M16 36c6 5 14 4 18-3" fill="none" stroke="#6FA6DC" strokeWidth="4" strokeLinecap="round" />
+      </>
+    ),
+  },
+  lens: {
+    name: 'Lens',
+    color: '#2B2F3A',
+    art: (
+      <>
+        <circle cx="30" cy="30" r="19" fill="#5A6276" />
+        <circle cx="30" cy="30" r="14" fill="#141722" />
+        <circle cx="30" cy="30" r="9" fill="#3D63C9" />
+        <circle cx="26" cy="26" r="3.500" fill="#CFE0FF" />
+        <circle cx="48" cy="12" r="3" fill="#FFC93C" />
+      </>
+    ),
+  },
+  wayfind: {
+    name: 'Wayfind',
+    color: '#8CCB8B',
+    art: (
+      <>
+        <path d="M0 40C16 30 26 46 60 30v30H0Z" fill="#5FAE72" />
+        <path d="M0 22c18 4 24-10 60-6" fill="none" stroke="#FFFFFF" strokeWidth="6" />
+        <path d="M34 60C32 44 42 40 60 42" fill="none" stroke="#6EC3EE" strokeWidth="7" />
+        <path d="M26 41c-2-6-10-10-10-18a10 10 0 0 1 20 0c0 8-8 12-10 18Z" fill="#E4422F" />
+        <circle cx="26" cy="23" r="4" fill="#FFFFFF" />
+      </>
+    ),
+  },
+  skies: {
+    name: 'Skies',
+    color: '#4FA7E8',
+    art: (
+      <>
+        <circle cx="38" cy="22" r="11" fill="#FFD75E" />
+        <path d="M16 45a9 9 0 0 1 1-18 13 13 0 0 1 24 3 8 8 0 0 1 1 15Z" fill="#FFFFFF" />
+      </>
+    ),
+  },
+  jot: {
+    name: 'Jot',
+    color: '#FFF3D0',
+    art: (
+      <>
+        <path d="M0 0h60v14H0Z" fill="#F2A93B" />
+        <path d="M12 26h30M12 36h22M12 46h14" stroke="#C9B88E" strokeWidth="3" strokeLinecap="round" />
+        <path d="M34 46l3-9 13-13 6 6-13 13Z" fill="#3A3F52" />
+        <path d="M34 46l3-9 6 6Z" fill="#F0C9A0" />
+      </>
+    ),
+  },
+  hum: {
+    name: 'Hum',
+    color: '#E0457B',
+    art: (
+      <>
+        <path d="M25 42V17l21-4v24" fill="none" stroke="#FFFFFF" strokeWidth="4.500" strokeLinejoin="round" />
+        <ellipse cx="19.500" cy="42.500" rx="7.500" ry="6" fill="#FFFFFF" />
+        <ellipse cx="40.500" cy="37.500" rx="7.500" ry="6" fill="#FFFFFF" />
+      </>
+    ),
+  },
+  dates: {
+    name: 'Dates',
+    color: '#FFFFFF',
+    art: (
+      <>
+        <path d="M0 0h60v17H0Z" fill="#E4422F" />
+        <text x="30" y="47" textAnchor="middle" fontSize="28" fontWeight="700" fill="#23262F">
+          14
+        </text>
+      </>
+    ),
+  },
+  album: {
+    name: 'Album',
+    color: '#EDEAF6',
+    art: (
+      <>
+        <rect x="9" y="11" width="33" height="33" rx="4" fill="#B9A7E8" transform="rotate(-8 25 27)" />
+        <rect x="17" y="16" width="34" height="34" rx="4" fill="#FFFFFF" />
+        <path d="M20 19h28v22H20Z" fill="#8ED0F0" />
+        <path d="M20 41l9-12 7 8 4-4 8 8Z" fill="#3E8E63" />
+        <circle cx="41" cy="25" r="3" fill="#FFD75E" />
+      </>
+    ),
+  },
+  tock: {
+    name: 'Tock',
+    color: '#1C1F28',
+    art: (
+      <>
+        <circle cx="30" cy="30" r="21" fill="#FFFFFF" />
+        <path d="M30 13v3M30 44v3M13 30h3M44 30h3" stroke="#1C1F28" strokeWidth="2.500" strokeLinecap="round" />
+        <path d="M30 30l-9-6" stroke="#1C1F28" strokeWidth="4" strokeLinecap="round" />
+        <path d="M30 30l10 12" stroke="#E4722F" strokeWidth="2.500" strokeLinecap="round" />
+        <circle cx="30" cy="30" r="2.800" fill="#E4722F" />
+      </>
+    ),
+  },
+  sums: {
+    name: 'Sums',
+    color: '#3F4A5F',
+    art: (
+      <>
+        <rect x="11" y="10" width="38" height="12" rx="4" fill="#BFE6C8" />
+        {[0, 1, 2].flatMap(row => [0, 1, 2].map(col => <circle key={`${row}${col}`} cx={17 + col * 13} cy={31 + row * 10} r="3.800" fill={col === 2 ? '#F2A93B' : '#FFFFFF'} />))}
+      </>
+    ),
+  },
+  drawer: {
+    name: 'Drawer',
+    color: '#3D77D6',
+    art: (
+      <>
+        <path d="M10 18a4 4 0 0 1 4-4h11l5 6h16a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4Z" fill="#A9CBFF" />
+        <path d="M10 27h40v17a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4Z" fill="#FFFFFF" />
+      </>
+    ),
+  },
+  shelf: {
+    name: 'Shelf',
+    color: '#8A4B2C',
+    art: (
+      <>
+        <path d="M12 14h9v33h-9Z" fill="#FFE0A8" />
+        <path d="M22 19h8v28h-8Z" fill="#6FC1A6" />
+        <path d="M33 18l9-3 9 30-9 3Z" fill="#F2705A" />
+        <path d="M8 48h46" stroke="#4C2412" strokeWidth="5" strokeLinecap="round" />
+      </>
+    ),
+  },
+  pulse: {
+    name: 'Pulse',
+    color: '#FFFFFF',
+    art: (
+      <>
+        <path d="M30 48C14 37 10 29 12 22c3-9 14-9 18-1 4-8 15-8 18 1 2 7-2 15-18 26Z" fill="#F0476C" />
+        <path d="M10 32h11l4-7 6 13 4-6h15" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ),
+  },
+  purse: {
+    name: 'Purse',
+    color: '#20242E',
+    art: (
+      <>
+        <rect x="11" y="13" width="38" height="16" rx="4" fill="#4FA7E8" />
+        <rect x="11" y="19" width="38" height="16" rx="4" fill="#FFC93C" />
+        <rect x="11" y="25" width="38" height="16" rx="4" fill="#F2705A" />
+        <path d="M8 31h13c2 7 16 7 18 0h13v13a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5Z" fill="#6B7388" />
+      </>
+    ),
+  },
+  nest: {
+    name: 'Nest',
+    color: '#F6A04D',
+    art: (
+      <>
+        <path d="M10 30L30 12l20 18" fill="none" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M16 31l14-12 14 12v17H16Z" fill="#FFFFFF" />
+        <path d="M25 48V37a5 5 0 0 1 10 0v11Z" fill="#D9742A" />
+      </>
+    ),
+  },
+  chatter: {
+    name: 'Chatter',
+    color: '#7A3FC2',
+    art: (
+      <>
+        <rect x="24" y="12" width="12" height="22" rx="6" fill="#FFFFFF" />
+        <path d="M17 28a13 13 0 0 0 26 0M30 41v8M22 49h16" fill="none" stroke="#FFFFFF" strokeWidth="3.500" strokeLinecap="round" />
+      </>
+    ),
+  },
+  simmer: {
+    name: 'Simmer',
+    color: '#2F8F83',
+    art: (
+      <>
+        <path d="M22 20c-4-5 4-6 0-11M31 20c-4-5 4-6 0-11M40 20c-4-5 4-6 0-11" fill="none" stroke="#BDEBE2" strokeWidth="3" strokeLinecap="round" />
+        <path d="M13 27h36v14a8 8 0 0 1-8 8H21a8 8 0 0 1-8-8Z" fill="#FFFFFF" />
+        <path d="M6 30h7M49 30h6" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" />
+        <path d="M13 35h36" stroke="#2F8F83" strokeWidth="2.500" />
+      </>
+    ),
+  },
+  cogs: {
+    name: 'Cogs',
+    color: '#8D95A6',
+    art: (
+      <>
+        {[0, 45, 90, 135].map(turn => (
+          <rect key={turn} x="25.500" y="9" width="9" height="42" rx="3" fill="#FFFFFF" transform={`rotate(${turn} 30 30)`} />
+        ))}
+        <circle cx="30" cy="30" r="15" fill="#FFFFFF" />
+        <circle cx="30" cy="30" r="6.500" fill="#8D95A6" />
+      </>
+    ),
+  },
+  ring: {
+    name: 'Ring',
+    color: '#36B25C',
+    art: <path d="M19 12c3-1 5 0 6 3l2 6c1 2 0 4-2 5l-2 2c2 5 5 8 10 10l2-3c1-1 3-2 5-1l6 2c3 1 4 4 3 6-1 5-5 7-10 6C25 45 15 35 12 21c-1-5 2-8 7-9Z" fill="#FFFFFF" />,
+  },
+  natter: {
+    name: 'Natter',
+    color: '#2F7BEA',
+    art: (
+      <>
+        <path d="M30 12c12 0 20 7 20 16s-8 16-20 16c-2 0-4 0-6-1l-10 5 3-9c-4-3-7-6-7-11 0-9 8-16 20-16Z" fill="#FFFFFF" />
+        <g fill="#2F7BEA">
+          <circle cx="21" cy="28" r="2.800" />
+          <circle cx="30" cy="28" r="2.800" />
+          <circle cx="39" cy="28" r="2.800" />
+        </g>
+      </>
+    ),
+  },
+  roam: {
+    name: 'Roam',
+    color: '#F3F6FA',
+    art: (
+      <>
+        <circle cx="30" cy="30" r="21" fill="#2E8FD6" />
+        <path d="M12 22c8 2 10-4 16-3s2 8-3 10-3 9-8 8S9 28 12 22ZM36 38c2-6 12-6 13-2s-6 12-11 10-3-5-2-8Z" fill="#7FCB7A" />
+        <path d="M42 18L33 33l-15 9 9-15Z" fill="#FFFFFF" />
+        <path d="M42 18L33 33l-6-6Z" fill="#E4422F" />
+      </>
+    ),
+  },
+  market: {
+    name: 'Market',
+    color: '#F2705A',
+    art: (
+      <>
+        <path d="M14 24h32l-3 25H17Z" fill="#FFFFFF" />
+        <path d="M22 28v-8a8 8 0 0 1 16 0v8" fill="none" stroke="#8C2C1B" strokeWidth="3.500" strokeLinecap="round" />
+      </>
+    ),
+  },
+};
+
+const GRID_CAP = 20;
+const DOCK_CAP = 4;
+
+interface Home {
+  grid: AppId[];
+  dock: AppId[];
+  away: AppId[];
+}
+
+const START: Home = {
+  grid: ['postbox', 'dates', 'album', 'lens', 'skies', 'wayfind', 'chirp', 'jot', 'hum', 'tock', 'nest', 'pulse', 'purse', 'shelf', 'simmer', 'drawer', 'chatter', 'cogs'],
+  dock: ['ring', 'natter', 'roam'],
+  away: ['sums', 'market'],
+};
+
+type Zone = 'grid' | 'dock';
+
+const zoneOf = (home: Home, id: AppId): Zone => (home.dock.includes(id) ? 'dock' : 'grid');
+
+/** Lift an app out and put it down somewhere. Null when there's no room. */
+function place(home: Home, id: AppId, zone: Zone, index: number): Home | null {
+  const grid = home.grid.filter(each => each !== id);
+  const dock = home.dock.filter(each => each !== id);
+  const target = zone === 'grid' ? grid : dock;
+  if (target.length >= (zone === 'grid' ? GRID_CAP : DOCK_CAP)) return null;
+  target.splice(Math.max(0, Math.min(target.length, index)), 0, id);
+  return {...home, grid, dock};
+}
+
+// ============= WALLPAPER =============
+
+function Wallpaper() {
+  return (
+    <svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMax slice" aria-hidden="true" style={{position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: -1}}>
+      <defs>
+        <linearGradient id="sl-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="var(--sky-1)" />
+          <stop offset="0.5" stopColor="var(--sky-2)" />
+          <stop offset="1" stopColor="var(--sky-3)" />
+        </linearGradient>
+        <linearGradient id="sl-1" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--dune-1)" />
+          <stop offset="1" stopColor="var(--dune-2)" />
+        </linearGradient>
+        <linearGradient id="sl-2" x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="var(--dune-2)" />
+          <stop offset="1" stopColor="var(--dune-3)" />
+        </linearGradient>
+      </defs>
+      <rect width="390" height="560" fill="url(#sl-sky)" />
+      <circle cx="294" cy="424" r="38" fill="var(--sun)" opacity="0.92" />
+      <path d="M0 500C70 470 120 430 190 440s120 50 200 26v400H0Z" fill="url(#sl-1)" />
+      <path d="M190 440c-14 40 30 60 6 110s-70 60-60 120c60-60 130-70 254-90V466c-80 24-130-16-200-26Z" fill="var(--dune-2)" opacity="0.55" />
+      <path d="M0 590c90-46 150 6 230-14s110-60 160-56v340H0Z" fill="url(#sl-2)" />
+      <path d="M230 576c30 30-30 60 10 110 40-60 90-80 150-90v-76c-50-4-90 38-160 56Z" fill="var(--dune-3)" opacity="0.7" />
+      <path d="M0 700c80-30 130 20 210 6s120-46 180-34v180H0Z" fill="var(--dune-4)" />
+    </svg>
+  );
+}
+
+// ============= TILES =============
+
+const TILE_W = 82;
+const TILE_H = 92;
+const DOCK_H = 96;
+
+const t = stylex.create({
+  stage: {position: 'relative', flexGrow: 1, minHeight: 0, touchAction: 'none'},
+  dock: {position: 'absolute', insetInline: '12px', bottom: '14px', height: `${DOCK_H}px`, borderRadius: '32px', backgroundColor: 'rgba(255, 255, 255, 0.2)', backdropFilter: 'blur(24px)', boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.18)'},
+  full: {
+    animationName: stylex.keyframes({'0%, 100%': {transform: 'none'}, '25%': {transform: 'translateX(-7px)'}, '75%': {transform: 'translateX(7px)'}}),
+    animationDuration: '160ms',
+    animationIterationCount: {default: 2, '@media (prefers-reduced-motion: reduce)': 0},
+  },
+  spot: {
+    position: 'absolute',
+    top: 0,
+    insetInlineStart: 0,
+    width: `${TILE_W}px`,
+    height: `${TILE_H}px`,
+    listStyleType: 'none',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '280ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.3, 1.25, 0.5, 1)',
+  },
+  held: {transitionDuration: {default: '0ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, zIndex: 5},
+  wiggle: {
+    height: '100%',
+    animationName: stylex.keyframes({from: {transform: 'rotate(-1.7deg)'}, to: {transform: 'rotate(1.7deg)'}}),
+    animationDuration: '150ms',
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+    animationDirection: 'alternate',
+    animationPlayState: {default: 'running', '@media (prefers-reduced-motion: reduce)': 'paused'},
+  },
+  still: {height: '100%'},
+  app: {
     position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '6px',
     width: '100%',
     height: '100%',
-    display: 'block',
-    borderRadius: 14,
-  },
-  tileIcon: {
-    display: 'grid',
-    placeItems: 'center',
+    paddingBlockStart: '4px',
     color: '#FFFFFF',
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-    marginInline: 'auto',
-  },
-  tileLabel: {
-    marginTop: 6,
-    fontSize: 11,
-    fontWeight: 500,
-    lineHeight: '14px',
+    fontSize: '13px',
+    lineHeight: '17px',
+    fontWeight: 550,
     textAlign: 'center',
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
+    textShadow: '0 1px 3px rgba(0, 0, 0, 0.5)',
+    touchAction: 'none',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    outlineColor: '#FFFFFF',
+    outlineOffset: '-1px',
+    borderRadius: '18px',
   },
-  // Unread badge — var(--color-error) fill; text pair math at
-  // ERROR_FILL_TEXT. Not color-alone: the count digit carries the meaning.
+  icon: {
+    display: 'block',
+    borderRadius: '16px',
+    boxShadow: '0 3px 8px rgba(0, 0, 0, 0.28)',
+    textShadow: 'none',
+    transitionProperty: 'transform, box-shadow, filter',
+    transitionDuration: {default: '180ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  pressed: {filter: 'brightness(0.82)'},
+  lifted: {transform: 'scale(1.16)', boxShadow: '0 16px 30px rgba(0, 0, 0, 0.45)'},
   badge: {
     position: 'absolute',
-    minWidth: 18,
-    height: 18,
-    paddingInline: 5,
-    borderRadius: 999,
-    background: 'var(--color-error)',
-    color: ERROR_FILL_TEXT,
-    fontSize: 11,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
+    insetInlineEnd: '3px',
+    top: '-3px',
+    minWidth: '24px',
+    height: '24px',
+    paddingInline: '7px',
+    borderRadius: '12px',
+    backgroundColor: '#E0241B',
+    fontSize: '14px',
+    lineHeight: '24px',
+    fontWeight: 650,
+    textShadow: 'none',
     fontVariantNumeric: 'tabular-nums',
-    zIndex: 2,
-    pointerEvents: 'none',
   },
-  // Remove chip — 28px visual centered in a 44×44 button hit.
-  chipBtn: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
+  remove: {position: 'absolute', insetInlineStart: '-9px', top: '-15px', width: '44px', height: '44px', display: 'grid', placeItems: 'center', zIndex: 1, borderRadius: '22px', outlineColor: '#FFFFFF', outlineOffset: '-6px'},
+  chip: {
     display: 'grid',
     placeItems: 'center',
-    zIndex: 3,
-    borderRadius: '50%',
+    width: '26px',
+    height: '26px',
+    borderRadius: '13px',
+    backgroundColor: '#F1F1F4',
+    color: '#1B1D24',
+    boxShadow: '0 1px 4px rgba(0, 0, 0, 0.35)',
+    animationName: stylex.keyframes({from: {transform: 'scale(0)'}}),
+    animationDuration: {default: '200ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
   },
-  chipCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    color: 'var(--color-text-primary)',
-    boxShadow: '0 2px 8px var(--color-shadow)',
-  },
-  // Page dots — decorative fixture (aria-hidden).
-  dotsRow: {
-    display: 'flex',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 20,
-  },
-  dot: {width: 7, height: 7, borderRadius: '50%', background: 'var(--color-border)'},
-  dotActive: {background: BRAND_ACCENT},
-  hintCaption: {
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    margin: '12px 16px 0',
-  },
-  // DOCK — sticky bottom wrapper (z20) holding the toast live region and
-  // the floating blur-surface dock card.
-  dockWrap: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    marginTop: 24,
-    paddingTop: 8,
-    paddingBottom: 16,
-  },
-  dockCard: {
-    position: 'relative',
-    marginInline: 16,
-    borderRadius: 24,
-    background: 'color-mix(in srgb, var(--color-background-muted) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    border: '1px solid var(--color-border)',
-  },
-  dockSlotHint: {
-    position: 'absolute',
-    border: '1.5px dashed var(--color-border)',
-  },
-  dockSlotHintActive: {
-    borderColor: BRAND_ACCENT,
-    borderStyle: 'solid',
-    background: BRAND_TINT_12,
-  },
-  // TOAST — the single polite live region, 12px above the dock card.
-  toastRegion: {
-    position: 'absolute',
-    insetInline: 16,
-    zIndex: 30,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
+});
+
+function AppIcon({id, size}: {id: AppId; size: number}) {
+  const app = APPS[id];
+  return (
+    <svg viewBox="0 0 60 60" width={size} height={size} aria-hidden="true" style={{display: 'block', borderRadius: size * 0.26}}>
+      <rect width="60" height="60" fill={app.color} />
+      {app.art}
+    </svg>
+  );
+}
+
+// ============= STYLES =============
+
+const s = stylex.create({
+  bar: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '60px', flexShrink: 0, paddingInline: '16px', paddingBlockStart: 'max(6px, env(safe-area-inset-top))'},
+  pill: {
     display: 'flex',
     alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
+    justifyContent: 'center',
+    gap: '6px',
+    height: '44px',
+    minWidth: '44px',
+    paddingInline: '18px',
+    borderRadius: '22px',
+    color: '#FFFFFF',
+    fontSize: '16px',
+    fontWeight: 650,
+    backgroundColor: {default: 'rgba(255, 255, 255, 0.2)', ':hover': 'rgba(255, 255, 255, 0.3)'},
+    backdropFilter: 'blur(20px)',
+    outlineColor: '#FFFFFF',
   },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastPad: {width: 16, flexShrink: 0},
-  toastHairline: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  toastUndo: {
-    height: 48,
-    minWidth: 44,
-    paddingInline: 14,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-  },
-  // MOVE SHEET — the mandatory button path. Scrim z40, sheet z41.
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheetWrapOuter: {
+  pillOn: {backgroundColor: {default: '#FFFFFF', ':hover': '#FFFFFF'}, color: '#20242E'},
+  only: {paddingInline: 0},
+  top: {flexShrink: 0, height: {default: '112px', '@media (max-height: 740px)': '76px'}, marginBlockStart: {default: 0, '@media (max-height: 740px)': '-12px'}, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFFFFF', paddingInline: '24px', textShadow: '0 1px 8px rgba(0, 0, 0, 0.25)'},
+  clock: {margin: 0, fontSize: {default: '76px', '@media (max-height: 740px)': '46px'}, lineHeight: {default: '78px', '@media (max-height: 740px)': '48px'}, fontWeight: 650, letterSpacing: '-0.045em', fontVariantNumeric: 'tabular-nums'},
+  date: {margin: 0, fontSize: '17px', lineHeight: '24px', fontWeight: 550, color: '#FFFFFF'},
+  tip: {margin: 0, fontSize: '22px', lineHeight: '29px', fontWeight: 650, letterSpacing: '-0.015em', textWrap: 'balance', color: '#FFFFFF'},
+  undo: {minHeight: '44px', paddingInline: '18px', borderRadius: '22px', marginBlockStart: '8px', fontSize: '16px', fontWeight: 650, color: '#FFFFFF', backgroundColor: 'rgba(0, 0, 0, 0.32)', textShadow: 'none', outlineColor: '#FFFFFF'},
+  pad: {display: 'grid', gridTemplateColumns: '64px 84px 64px', gridTemplateRows: '64px 84px 64px', justifyContent: 'center', alignItems: 'center', justifyItems: 'center', gap: '4px'},
+  arrow: {display: 'grid', placeItems: 'center', width: '64px', height: '64px', borderRadius: '32px', backgroundColor: {default: 'var(--color-overlay-hover)', ':hover': 'var(--color-overlay-pressed)'}, opacity: {default: 1, ':disabled': 0.35}},
+  pair: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px'},
+  away: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px'},
+  awayApp: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px', paddingBlock: '8px', borderRadius: '18px', fontSize: '14px', lineHeight: '18px', textAlign: 'center', backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}},
+  open: {
     position: 'absolute',
-    insetInline: 16,
-    bottom: 16,
-    zIndex: 41,
+    inset: 0,
+    zIndex: 10,
     display: 'flex',
     flexDirection: 'column',
-    gap: 8,
-  },
-  sheetCard: {
-    background: 'var(--color-background-card)',
-    borderRadius: 16,
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-    overflow: 'hidden',
-  },
-  sheetHeader: {
-    display: 'flex',
     alignItems: 'center',
-    gap: 12,
-    padding: '12px 16px',
-    borderBottom: '1px solid var(--color-border)',
+    justifyContent: 'center',
+    gap: '18px',
+    animationName: stylex.keyframes({from: {transform: 'scale(0.12)', opacity: 0.4, borderRadius: '90px'}}),
+    animationDuration: {default: '340ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    animationTimingFunction: 'var(--ease-standard)',
   },
-  sheetHeaderIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 9,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-  },
-  sheetHeaderText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 1},
-  sheetHeaderName: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  sheetHeaderMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  sheetRow: {
-    width: '100%',
-    minHeight: 52,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-    fontSize: 16,
-  },
-  sheetRowDisabled: {opacity: 0.35},
-  sheetRowDanger: {color: 'var(--color-error)'},
-  sheetRowGlyph: {display: 'inline-flex', flexShrink: 0, color: 'var(--color-text-secondary)'},
-  sheetRowGlyphDanger: {color: 'var(--color-error)'},
-  sheetHairline: {height: 1, background: 'var(--color-border)'},
-  sheetCancel: {
-    width: '100%',
-    minHeight: 52,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 17,
-    fontWeight: 600,
-  },
-};
+  home: {position: 'absolute', bottom: 0, insetInline: 0, height: '56px', display: 'grid', placeItems: 'center', outlineOffset: '-4px'},
+  homeBar: {width: '140px', height: '5px', borderRadius: '3px', backgroundColor: 'currentColor'},
+});
 
-// ---------------------------------------------------------------------------
-// DATA — 23 deterministic apps: 20 grid + 3 dock (dock capacity 4 ⇒ exactly
-// one free slot at load). 2 badged tiles: Postbox 4 + Chirp 12 = 16 unread.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-type ZoneId = 'grid' | 'dock';
-
-interface AppFixture {
-  id: string;
-  name: string;
-  hue: number; // id-derived art gradient hue — no network media
-  mono: string; // 2-letter monogram, precomputed (deterministic)
-  badge: number | null;
+interface Drag {
+  id: AppId;
+  /** Where the finger is, and where on the tile it took hold. */
+  x: number;
+  y: number;
+  gripX: number;
+  gripY: number;
 }
 
-const APPS: AppFixture[] = [
-  {id: 'postbox', name: 'Postbox', hue: 214, mono: 'Po', badge: 4},
-  {id: 'chirp', name: 'Chirp', hue: 196, mono: 'Ch', badge: 12},
-  {id: 'lumen', name: 'Lumen', hue: 44, mono: 'Lu', badge: null},
-  {id: 'atlas', name: 'Atlas', hue: 152, mono: 'At', badge: null},
-  {id: 'tempo', name: 'Tempo', hue: 332, mono: 'Te', badge: null},
-  {id: 'ledger', name: 'Ledger', hue: 262, mono: 'Le', badge: null},
-  {id: 'skylight', name: 'Skylight', hue: 204, mono: 'Sk', badge: null},
-  {id: 'pantry', name: 'Pantry', hue: 24, mono: 'Pa', badge: null},
-  {id: 'orbit', name: 'Orbit', hue: 234, mono: 'Or', badge: null},
-  {id: 'quill', name: 'Quill', hue: 52, mono: 'Qu', badge: null},
-  {id: 'reelroom', name: 'Reelroom', hue: 286, mono: 'Re', badge: null},
-  {id: 'fitline', name: 'Fitline', hue: 4, mono: 'Fi', badge: null},
-  {id: 'stackpay', name: 'Stackpay', hue: 168, mono: 'St', badge: null},
-  {id: 'dimmer', name: 'Dimmer', hue: 36, mono: 'Di', badge: null},
-  {id: 'waypoint', name: 'Waypoint', hue: 190, mono: 'Wp', badge: null},
-  {id: 'glossary', name: 'Glossary', hue: 302, mono: 'Gl', badge: null},
-  {id: 'huddle', name: 'Huddle', hue: 250, mono: 'Hu', badge: null},
-  {id: 'darkroom', name: 'Darkroom', hue: 20, mono: 'Da', badge: null},
-  {id: 'tidepool', name: 'Tidepool', hue: 176, mono: 'Ti', badge: null},
-  {id: 'almanac', name: 'Almanac', hue: 88, mono: 'Al', badge: null},
-  // Dock three — one dock slot deliberately free at load.
-  {id: 'ringer', name: 'Ringer', hue: 140, mono: 'Ri', badge: null},
-  {id: 'thread', name: 'Thread', hue: 120, mono: 'Th', badge: null},
-  {id: 'lens', name: 'Lens', hue: 268, mono: 'Ln', badge: null},
-];
+export default function MobileWiggleGridEditor() {
+  const [home, setHome] = useState(START);
+  const [isEditing, setIsEditing] = useState(false);
+  const [size, setSize] = useState({w: 390, h: 672});
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [pressed, setPressed] = useState<AppId | null>(null);
+  const [removed, setRemoved] = useState<{id: AppId; before: Home} | null>(null);
+  const [fullCount, setFullCount] = useState(0);
+  const [moving, setMoving] = useState<AppId>('postbox');
+  const [isMoveOpen, setIsMoveOpen] = useState(false);
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [opened, setOpened] = useState<{id: AppId; origin: string} | null>(null);
+  const [seen, setSeen] = useState<AppId[]>([]);
 
-const APP_BY_ID: Record<string, AppFixture> = Object.fromEntries(
-  APPS.map(app => [app.id, app]),
-);
+  const stage = useRef<HTMLUListElement | null>(null);
+  const press = useRef<{id: AppId; x: number; y: number; gripX: number; gripY: number; hasMoved: boolean; wasHeld: boolean} | null>(null);
+  const timer = useRef(0);
 
-interface Orders {
-  grid: string[];
-  dock: string[];
-}
-
-const INITIAL_ORDERS: Orders = {
-  grid: APPS.slice(0, 20).map(app => app.id),
-  dock: APPS.slice(20).map(app => app.id),
-};
-
-const COLS = 4;
-const GAP = 12; // grid column gap (density grid: 12px card gaps)
-const ROW_GAP = 18;
-const DOCK_CAPACITY = 4;
-
-// Icon art from the app's id-derived hue — white monogram on 40%/26%-
-// lightness stops ≈ 4.6:1+ in both schemes (poster art, not chrome).
-function artGradient(hue: number): string {
-  return `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`;
-}
-
-/** Move `id` out of wherever it lives and insert it in `to` at `toIndex`. */
-function applyMove(orders: Orders, id: string, to: ZoneId, toIndex: number): Orders {
-  const grid = orders.grid.filter(other => other !== id);
-  const dock = orders.dock.filter(other => other !== id);
-  const target = to === 'grid' ? grid : dock;
-  target.splice(Math.max(0, Math.min(toIndex, target.length)), 0, id);
-  return {grid, dock};
-}
-
-function applyRemove(orders: Orders, id: string): Orders {
-  return {
-    grid: orders.grid.filter(other => other !== id),
-    dock: orders.dock.filter(other => other !== id),
-  };
-}
-
-/** Display array with a null gap slot inserted at `index` (hover preview). */
-function withGap(order: string[], index: number): Array<string | null> {
-  const copy: Array<string | null> = [...order];
-  copy.splice(Math.max(0, Math.min(index, copy.length)), 0, null);
-  return copy;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-// ---------------------------------------------------------------------------
-// HOOKS
-// ---------------------------------------------------------------------------
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
+  useLayoutEffect(() => {
+    const node = stage.current;
+    if (!node) return undefined;
+    const measure = () => setSize({w: node.clientWidth, h: node.clientHeight});
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
     return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** prefers-reduced-motion via matchMedia in an effect, with change listener. */
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
   }, []);
-  return reduced;
-}
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
-// ---------------------------------------------------------------------------
-// INTERACTION STATE SHAPES
-// ---------------------------------------------------------------------------
+  const column = (size.w - 24) / 4;
+  const dockTop = size.h - 14 - DOCK_H;
+  const row = Math.min(112, (dockTop - 14) / 5);
+  const icon = row < 90 ? 50 : 62;
+  const spotFor = (zone: Zone, index: number) =>
+    zone === 'grid'
+      ? {x: 12 + (index % 4) * column + (column - TILE_W) / 2, y: Math.floor(index / 4) * row + (row < 90 ? 0 : 8)}
+      : {x: size.w / 2 + (index - home.dock.length / 2) * column + (column - TILE_W) / 2, y: dockTop + 4};
 
-interface DragState {
-  id: string;
-  fromZone: ZoneId;
-  fromIndex: number;
-  dx: number;
-  dy: number;
-  over: {zone: ZoneId; index: number};
-  rejected: boolean; // hovering a full dock — commit will bounce
-}
+  const hover = (id: AppId, x: number, y: number) => {
+    const zone: Zone = y > dockTop - 6 ? 'dock' : 'grid';
+    const count = home.dock.includes(id) ? home.dock.length : home.dock.length + 1;
+    const index = zone === 'grid' ? Math.max(0, Math.min(4, Math.floor(y / row))) * 4 + Math.max(0, Math.min(3, Math.floor((x - 12) / column))) : Math.floor((x - size.w / 2) / column + count / 2);
+    if (zoneOf(home, id) === zone && home[zone].indexOf(id) === Math.min(index, home[zone].length - 1)) return;
+    const next = place(home, id, zone, index);
+    if (next) setHome(next);
+  };
 
-interface PressState {
-  id: string;
-  zone: ZoneId;
-  index: number;
-  pointerId: number;
-  startX: number;
-  startY: number;
-  dragStarted: boolean;
-  longPressFired: boolean;
-  // Mutated synchronously on every pointermove so the drop commit never
-  // races React's render flush.
-  over: {zone: ZoneId; index: number};
-  rejected: boolean;
-}
-
-interface ToastState {
-  seq: number;
-  text: string;
-  undoOrders: Orders | null;
-}
-
-interface MenuState {
-  id: string;
-  zone: ZoneId;
-}
-
-type JustMoved = {id: string; kind: 'drop' | 'pop' | 'shake'} | null;
-
-// ---------------------------------------------------------------------------
-// TEMPLATE
-// ---------------------------------------------------------------------------
-
-export default function MobileWiggleGridEditorTemplate(): ReactNode {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 600px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth > 560 : isWideViewport;
-  const reducedMotion = useReducedMotion();
-
-  const [orders, setOrders] = useState<Orders>(INITIAL_ORDERS);
-  const [editMode, setEditMode] = useState(false);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const [menuFor, setMenuFor] = useState<MenuState | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-  const [pressingId, setPressingId] = useState<string | null>(null);
-  const [justMoved, setJustMoved] = useState<JustMoved>(null);
-  const [settling, setSettling] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
-
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const dockCardRef = useRef<HTMLDivElement | null>(null);
-  const pressRef = useRef<PressState | null>(null);
-  const longPressTimer = useRef<number | null>(null);
-  // Set when pointerup already handled a tap, so the trailing click event
-  // is ignored; a click that arrives without it is keyboard activation.
-  const suppressClickRef = useRef(false);
-  const menuOpenerRef = useRef<HTMLElement | null>(null);
-  const menuCancelRef = useRef<HTMLButtonElement | null>(null);
-
-  // GEOMETRY — measured container width, never viewport units.
-  const gridWidth = useElementWidth(gridRef);
-  const contentW = gridWidth > 0 ? gridWidth : 358;
-  const cellW = (contentW - GAP * (COLS - 1)) / COLS;
-  const iconSize = clamp(cellW - 17, 48, 64);
-  const cellH = iconSize + 20; // icon + 6px gap + 14px label line
-  const iconInset = (cellW - iconSize) / 2;
-  const iconRadius = Math.round(iconSize * 0.23);
-  const dockCardH = iconSize + 24;
-  const dockPitch = (contentW - 24) / DOCK_CAPACITY;
-
-  const gridPos = useCallback(
-    (index: number) => ({
-      x: (index % COLS) * (cellW + GAP),
-      y: Math.floor(index / COLS) * (cellH + ROW_GAP),
-    }),
-    [cellW, cellH],
-  );
-  const dockPos = useCallback(
-    (index: number) => ({
-      x: 12 + index * dockPitch + (dockPitch - iconSize) / 2,
-      y: 12,
-    }),
-    [dockPitch, iconSize],
-  );
-
-  // DISPLAY MODEL — while dragging, the dragged id leaves both arrays and a
-  // null gap previews the hovered slot; everyone else glides via transform.
-  const dragId = drag?.id ?? null;
-  const gridBase = dragId == null ? orders.grid : orders.grid.filter(id => id !== dragId);
-  const dockBase = dragId == null ? orders.dock : orders.dock.filter(id => id !== dragId);
-  // While hovering a full dock (rejected), `over` falls back to the origin
-  // slot, so the origin gap stays open for the bounce-back.
-  const gapZone = drag != null ? drag.over.zone : null;
-  const displayGrid: Array<string | null> =
-    gapZone === 'grid' && drag != null ? withGap(gridBase, drag.over.index) : gridBase;
-  const displayDock: Array<string | null> =
-    gapZone === 'dock' && drag != null ? withGap(dockBase, drag.over.index) : dockBase;
-  const gridRows = Math.max(1, Math.ceil(Math.max(displayGrid.length, orders.grid.length) / COLS));
-  const gridHeight = gridRows * cellH + (gridRows - 1) * ROW_GAP;
-
-  // Derived caption — counts flow from the same orders state, never literals.
-  const totalApps = orders.grid.length + orders.dock.length;
-  const unreadTotal = [...orders.grid, ...orders.dock].reduce(
-    (sum, id) => sum + (APP_BY_ID[id]?.badge ?? 0),
-    0,
-  );
-  const dockFree = DOCK_CAPACITY - orders.dock.length;
-
-  const overlayOpen = menuFor != null;
-
-  // TOAST — one polite region; a new toast replaces the old.
-  const pushToast = useCallback((text: string, undoOrders: Orders | null) => {
-    setToast(prev => ({seq: (prev?.seq ?? 0) + 1, text, undoOrders}));
-  }, []);
-
-  const undoToast = useCallback(() => {
-    setToast(prev => {
-      if (prev?.undoOrders != null) {
-        setOrders(prev.undoOrders);
-        return {seq: prev.seq + 1, text: 'Restored', undoOrders: null};
-      }
-      return prev;
-    });
-  }, []);
-
-  // EDIT MODE ----------------------------------------------------------------
-
-  const enterEdit = useCallback(() => {
-    setEditMode(true);
-    pushToast('Wiggle mode — drag to reorder, − to remove', null);
-  }, [pushToast]);
-
-  const exitEdit = useCallback(() => {
-    setEditMode(false);
-    setMenuFor(null);
+  const onDown = (event: PointerEvent, id: AppId) => {
+    if (event.button !== 0) return;
+    const rect = stage.current?.getBoundingClientRect();
+    if (!rect) return;
+    const zone = zoneOf(home, id);
+    const spot = spotFor(zone, home[zone].indexOf(id));
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const grip = {id, x, y, gripX: x - spot.x, gripY: y - spot.y};
+    press.current = {...grip, hasMoved: false, wasHeld: false};
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setPressed(id);
+    window.clearTimeout(timer.current);
+    if (!isEditing) {
+      timer.current = window.setTimeout(() => {
+        if (!press.current) return;
+        press.current.wasHeld = true;
+        setIsEditing(true);
+        setDrag(grip);
+      }, 450);
+    }
+  };
+  const onMove = (event: PointerEvent) => {
+    const now = press.current;
+    const rect = stage.current?.getBoundingClientRect();
+    if (!now || !rect) return;
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    if (!now.hasMoved && Math.hypot(x - now.x, y - now.y) < 7) return;
+    now.hasMoved = true;
+    if (!isEditing) {
+      window.clearTimeout(timer.current);
+      return;
+    }
+    setRemoved(null);
+    setDrag({id: now.id, x, y, gripX: now.gripX, gripY: now.gripY});
+    hover(now.id, x - now.gripX + TILE_W / 2, y - now.gripY + TILE_H / 2);
+  };
+  const onUp = () => {
+    window.clearTimeout(timer.current);
+    if (drag && drag.y > dockTop && zoneOf(home, drag.id) === 'grid') setFullCount(count => count + 1);
     setDrag(null);
-    if (!reducedMotion) {
-      setSettling(true);
+    setPressed(null);
+  };
+  const onTap = (id: AppId, x: number, y: number) => {
+    const was = press.current;
+    press.current = null;
+    if (was && (was.hasMoved || was.wasHeld)) return;
+    if (isEditing) {
+      setMoving(id);
+      setIsMoveOpen(true);
+    } else {
+      setOpened({id, origin: `${x}px ${y}px`});
+      setSeen(all => [...all, id]);
     }
-    pushToast('Layout saved', null);
-  }, [pushToast, reducedMotion]);
-
-  // Synchronized settle after Done — one-shot class, cleared on a timer.
-  useEffect(() => {
-    if (!settling) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setSettling(false), 320);
-    return () => window.clearTimeout(timer);
-  }, [settling]);
-
-  // Drop/pop/shake marker — cleared after the spring finishes.
-  useEffect(() => {
-    if (justMoved == null) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setJustMoved(null), 420);
-    return () => window.clearTimeout(timer);
-  }, [justMoved]);
-
-  // MOVE SHEET (mandatory button path) ----------------------------------------
-
-  const openMenu = useCallback((id: string, zone: ZoneId, opener: HTMLElement | null) => {
-    menuOpenerRef.current = opener ?? (document.activeElement as HTMLElement | null);
-    setMenuFor({id, zone});
-  }, []);
-
-  const closeMenu = useCallback(() => {
-    setMenuFor(null);
-    menuOpenerRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (menuFor != null) {
-      menuCancelRef.current?.focus();
-    }
-  }, [menuFor]);
-
-  // Escape closes the sheet, then exits wiggle mode.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') {
-        return;
-      }
-      if (menuFor != null) {
-        closeMenu();
-      } else if (editMode) {
-        exitEdit();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [menuFor, editMode, closeMenu, exitEdit]);
-
-  // COMMITS — gestures and the Move sheet flow through the SAME updaters.
-
-  const commitMove = useCallback(
-    (id: string, to: ZoneId, toIndex: number, crossedZone: boolean) => {
-      setOrders(prev => applyMove(prev, id, to, toIndex));
-      setJustMoved({id, kind: crossedZone ? 'pop' : 'drop'});
-      const name = APP_BY_ID[id]?.name ?? id;
-      if (crossedZone) {
-        pushToast(to === 'dock' ? `${name} moved to the dock` : `${name} moved to the grid`, null);
-      } else {
-        pushToast(`${name} moved to slot ${Math.min(toIndex, (to === 'dock' ? orders.dock : orders.grid).length - 1) + 1}`, null);
-      }
-    },
-    [pushToast, orders],
-  );
-
-  const commitRemove = useCallback(
-    (id: string) => {
-      const snapshot = orders;
-      setOrders(prev => applyRemove(prev, id));
-      setRemovingId(null);
-      pushToast(`${APP_BY_ID[id]?.name ?? id} removed`, snapshot);
-    },
-    [orders, pushToast],
-  );
-
-  const requestRemove = useCallback(
-    (id: string) => {
-      setMenuFor(null);
-      if (reducedMotion) {
-        commitRemove(id);
-      } else {
-        setRemovingId(id);
-      }
-    },
-    [commitRemove, reducedMotion],
-  );
-
-  // POINTER CHOREOGRAPHY -------------------------------------------------------
-
-  const clearLongPress = useCallback(() => {
-    if (longPressTimer.current != null) {
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  }, []);
-
-  useEffect(() => clearLongPress, [clearLongPress]);
-
-  const hitTest = useCallback(
-    (clientX: number, clientY: number, fromZone: ZoneId, fromIndex: number): {over: {zone: ZoneId; index: number}; rejected: boolean} => {
-      const fallback = {over: {zone: fromZone, index: fromIndex}, rejected: false};
-      const dockEl = dockCardRef.current;
-      if (dockEl != null) {
-        const rect = dockEl.getBoundingClientRect();
-        if (
-          clientY >= rect.top - 8 &&
-          clientY <= rect.bottom + 8 &&
-          clientX >= rect.left &&
-          clientX <= rect.right
-        ) {
-          const dockCount = orders.dock.filter(id => id !== dragId && id !== pressRef.current?.id).length;
-          const currentDockCount = fromZone === 'dock' ? orders.dock.length - 1 : orders.dock.length;
-          if (currentDockCount >= DOCK_CAPACITY) {
-            // Full dock — origin gap stays; the drop will bounce.
-            return {over: {zone: fromZone, index: fromIndex}, rejected: true};
-          }
-          const pitch = (rect.width - 24) / DOCK_CAPACITY;
-          const index = clamp(Math.floor((clientX - rect.left - 12) / pitch), 0, Math.min(dockCount, DOCK_CAPACITY - 1));
-          return {over: {zone: 'dock', index}, rejected: false};
-        }
-      }
-      const gridEl = gridRef.current;
-      if (gridEl != null) {
-        const rect = gridEl.getBoundingClientRect();
-        if (
-          clientX >= rect.left - 8 &&
-          clientX <= rect.right + 8 &&
-          clientY >= rect.top - 24 &&
-          clientY <= rect.bottom + 32
-        ) {
-          const gridCount =
-            fromZone === 'grid' ? orders.grid.length - 1 : orders.grid.length;
-          const rows = Math.max(1, Math.ceil((gridCount + 1) / COLS));
-          const col = clamp(Math.floor((clientX - rect.left) / (cellW + GAP)), 0, COLS - 1);
-          const row = clamp(Math.floor((clientY - rect.top) / (cellH + ROW_GAP)), 0, rows - 1);
-          const index = clamp(row * COLS + col, 0, gridCount);
-          return {over: {zone: 'grid', index}, rejected: false};
-        }
-      }
-      return fallback;
-    },
-    [orders, dragId, cellW, cellH],
-  );
-
-  const onTilePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>, id: string, zone: ZoneId, index: number) => {
-      if (removingId != null) {
-        return;
-      }
-      event.currentTarget.setPointerCapture(event.pointerId);
-      suppressClickRef.current = false;
-      pressRef.current = {
-        id,
-        zone,
-        index,
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        dragStarted: false,
-        longPressFired: false,
-        over: {zone, index},
-        rejected: false,
-      };
-      setPressingId(id);
-      if (!editMode) {
-        clearLongPress();
-        longPressTimer.current = window.setTimeout(() => {
-          longPressTimer.current = null;
-          const press = pressRef.current;
-          if (press != null && press.id === id && !press.dragStarted) {
-            press.longPressFired = true;
-            enterEdit();
-          }
-        }, 450);
-      }
-    },
-    [editMode, enterEdit, clearLongPress, removingId],
-  );
-
-  const onTilePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const press = pressRef.current;
-      if (press == null || event.pointerId !== press.pointerId) {
-        return;
-      }
-      const dx = event.clientX - press.startX;
-      const dy = event.clientY - press.startY;
-      const distance = Math.hypot(dx, dy);
-      const inEdit = editMode || press.longPressFired;
-      if (!press.dragStarted) {
-        if (!inEdit) {
-          if (distance > 8) {
-            clearLongPress();
-          }
-          return;
-        }
-        if (distance > 6) {
-          press.dragStarted = true;
-          setPressingId(null);
-          setMenuFor(null);
-          setDrag({
-            id: press.id,
-            fromZone: press.zone,
-            fromIndex: press.index,
-            dx,
-            dy,
-            over: {zone: press.zone, index: press.index},
-            rejected: false,
-          });
-        }
-        return;
-      }
-      const hit = hitTest(event.clientX, event.clientY, press.zone, press.index);
-      press.over = hit.over;
-      press.rejected = hit.rejected;
-      setDrag(prev =>
-        prev == null ? prev : {...prev, dx, dy, over: hit.over, rejected: hit.rejected},
-      );
-    },
-    [editMode, hitTest, clearLongPress],
-  );
-
-  const onTilePointerUp = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const press = pressRef.current;
-      if (press == null || event.pointerId !== press.pointerId) {
-        return;
-      }
-      clearLongPress();
-      setPressingId(null);
-      pressRef.current = null;
-      if (press.dragStarted) {
-        // COMMIT the drop — press.over/rejected were written synchronously
-        // on the last pointermove, so this never races a render flush.
-        suppressClickRef.current = true; // capture keeps the click target
-        setDrag(null);
-        if (press.rejected) {
-          setJustMoved({id: press.id, kind: 'shake'});
-          pushToast(`Dock is full — ${DOCK_CAPACITY} apps max`, null);
-          return;
-        }
-        const crossed = press.over.zone !== press.zone;
-        const unchanged = !crossed && press.over.index === press.index;
-        if (unchanged) {
-          setJustMoved({id: press.id, kind: 'drop'});
-          return;
-        }
-        commitMove(press.id, press.over.zone, press.over.index, crossed);
-        return;
-      }
-      if (press.longPressFired) {
-        suppressClickRef.current = true;
-        return; // the hold itself entered wiggle mode; not a tap
-      }
-      suppressClickRef.current = true;
-      if (editMode) {
-        openMenu(press.id, press.zone, event.currentTarget);
-        return;
-      }
-      // Demo affordance — a plain tap "opens" the app.
-      pushToast(`Opened ${APP_BY_ID[press.id]?.name ?? press.id}`, null);
-    },
-    [editMode, clearLongPress, commitMove, openMenu, pushToast],
-  );
-
-  const onTilePointerCancel = useCallback(() => {
-    clearLongPress();
-    setPressingId(null);
-    const press = pressRef.current;
-    pressRef.current = null;
-    if (press?.dragStarted) {
-      setDrag(null);
-      setJustMoved({id: press.id, kind: 'drop'});
-    }
-  }, [clearLongPress]);
-
-  // Keyboard path — a click NOT preceded by our pointerup handling is
-  // keyboard activation (Enter/Space) and mirrors the tap.
-  const onTileClick = useCallback(
-    (event: {currentTarget: HTMLButtonElement}, id: string, zone: ZoneId) => {
-      if (suppressClickRef.current) {
-        suppressClickRef.current = false; // pointer tap already handled
-        return;
-      }
-      if (editMode) {
-        openMenu(id, zone, event.currentTarget);
-      } else {
-        pushToast(`Opened ${APP_BY_ID[id]?.name ?? id}`, null);
-      }
-    },
-    [editMode, openMenu, pushToast],
-  );
-
-  // TILE RENDER ---------------------------------------------------------------
-
-  const wiggleClass = (index: number): string =>
-    index % 2 === 0 ? 'wge-wiggle-a' : 'wge-wiggle-b';
-
-  const renderTile = (
-    id: string,
-    zone: ZoneId,
-    index: number,
-    pos: {x: number; y: number},
-    isDragTile: boolean,
-  ): ReactNode => {
-    const app = APP_BY_ID[id];
-    if (app == null) {
-      return null;
-    }
-    const removing = removingId === id;
-    const moved = justMoved?.id === id ? justMoved : null;
-    const wiggling =
-      editMode && !reducedMotion && !isDragTile && !removing && moved == null;
-    const outerX = isDragTile && drag != null ? pos.x + drag.dx : pos.x;
-    const outerY = isDragTile && drag != null ? pos.y + drag.dy : pos.y;
-    const outerClass = isDragTile
-      ? 'wge-dragging'
-      : moved?.kind === 'drop' || moved?.kind === 'shake'
-        ? 'wge-drop'
-        : 'wge-slot';
-    let innerClass = '';
-    if (wiggling) {
-      innerClass = wiggleClass(index);
-    } else if (removing) {
-      innerClass = 'wge-remove-out';
-    } else if (moved?.kind === 'shake') {
-      innerClass = 'wge-shake';
-    } else if (moved?.kind === 'pop' && !reducedMotion) {
-      innerClass = 'wge-pop';
-    } else if (settling) {
-      innerClass = 'wge-settle';
-    }
-    const pressing = pressingId === id && !editMode;
-    const tileW = zone === 'grid' ? cellW : iconSize;
-    const tileH = zone === 'grid' ? cellH : iconSize;
-    const inset = zone === 'grid' ? iconInset : 0;
-    const badgeLabel = app.badge != null ? `, ${app.badge} unread` : '';
-    const editLabel = editMode ? ' — opens move options' : '';
-    return (
-      <div
-        key={id}
-        className={outerClass}
-        style={{
-          ...styles.tileWrap,
-          width: tileW,
-          height: tileH,
-          transform: `translate(${outerX}px, ${outerY}px)`,
-          zIndex: isDragTile ? 50 : moved != null ? 5 : undefined,
-        }}>
-        <div
-          className={innerClass}
-          onAnimationEnd={event => {
-            if (event.animationName === 'wge-remove-out') {
-              commitRemove(id);
-            }
-          }}
-          style={{width: '100%', height: '100%'}}>
-          <button
-            type="button"
-            className="wge-btn wge-focusable"
-            aria-label={`${app.name}${badgeLabel}${editLabel}`}
-            style={{
-              ...styles.tileBtn,
-              touchAction: editMode ? 'none' : 'pan-y',
-            }}
-            onPointerDown={event => onTilePointerDown(event, id, zone, index)}
-            onPointerMove={onTilePointerMove}
-            onPointerUp={onTilePointerUp}
-            onPointerCancel={onTilePointerCancel}
-            onClick={event => onTileClick(event, id, zone)}>
-            <span
-              aria-hidden="true"
-              style={{
-                ...styles.tileIcon,
-                width: iconSize,
-                height: iconSize,
-                borderRadius: iconRadius,
-                background: artGradient(app.hue),
-                fontSize: Math.round(iconSize * 0.32),
-                transform: isDragTile
-                  ? 'scale(1.08)'
-                  : pressing
-                    ? 'scale(0.94)'
-                    : undefined,
-                boxShadow: isDragTile ? '0 12px 28px var(--color-shadow)' : undefined,
-                transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}>
-              {app.mono}
-            </span>
-            {zone === 'grid' ? (
-              <span aria-hidden="true" style={{...styles.tileLabel, display: 'block'}}>
-                {app.name}
-              </span>
-            ) : null}
-          </button>
-          {app.badge != null && !editMode ? (
-            <span
-              aria-hidden="true"
-              style={{...styles.badge, top: -6, right: inset - 6}}>
-              {app.badge}
-            </span>
-          ) : null}
-          {editMode && !isDragTile ? (
-            <button
-              type="button"
-              className={`wge-btn wge-focusable${reducedMotion ? '' : ' wge-chip-in'}`}
-              aria-label={`Remove ${app.name}`}
-              style={{...styles.chipBtn, top: -14, left: inset - 14}}
-              onClick={() => requestRemove(id)}>
-              <span aria-hidden="true" style={styles.chipCircle}>
-                <Icon icon={MinusIcon} size="sm" color="inherit" />
-              </span>
-            </button>
-          ) : null}
-        </div>
-      </div>
-    );
   };
 
-  // MOVE SHEET rows -------------------------------------------------------------
-
-  const renderMenu = (): ReactNode => {
-    if (menuFor == null) {
-      return null;
-    }
-    const app = APP_BY_ID[menuFor.id];
-    if (app == null) {
-      return null;
-    }
-    const zone = menuFor.zone;
-    const order = zone === 'grid' ? orders.grid : orders.dock;
-    const index = order.indexOf(menuFor.id);
-    if (index < 0) {
-      return null;
-    }
-    const length = order.length;
-    const dockFull = orders.dock.length >= DOCK_CAPACITY;
-    interface MenuRow {
-      key: string;
-      label: string;
-      glyph: typeof ArrowUpIcon;
-      disabled: boolean;
-      danger?: boolean;
-      onSelect: () => void;
-    }
-    const move = (to: ZoneId, toIndex: number, crossed: boolean) => {
-      commitMove(menuFor.id, to, toIndex, crossed);
-      closeMenu();
-    };
-    const rows: MenuRow[] =
-      zone === 'grid'
-        ? [
-            {key: 'left', label: 'Move left', glyph: ArrowLeftIcon, disabled: index === 0, onSelect: () => move('grid', index - 1, false)},
-            {key: 'right', label: 'Move right', glyph: ArrowRightIcon, disabled: index >= length - 1, onSelect: () => move('grid', index + 1, false)},
-            {key: 'up', label: 'Move up a row', glyph: ArrowUpIcon, disabled: index < COLS, onSelect: () => move('grid', index - COLS, false)},
-            {key: 'down', label: 'Move down a row', glyph: ArrowDownIcon, disabled: index + COLS > length - 1, onSelect: () => move('grid', index + COLS, false)},
-            {key: 'dock', label: dockFull ? 'Move to dock (dock is full)' : 'Move to dock', glyph: ArrowDownToLineIcon, disabled: dockFull, onSelect: () => move('dock', orders.dock.length, true)},
-            {key: 'remove', label: 'Remove from Home', glyph: Trash2Icon, disabled: false, danger: true, onSelect: () => requestRemove(menuFor.id)},
-          ]
-        : [
-            {key: 'left', label: 'Move left', glyph: ArrowLeftIcon, disabled: index === 0, onSelect: () => move('dock', index - 1, false)},
-            {key: 'right', label: 'Move right', glyph: ArrowRightIcon, disabled: index >= length - 1, onSelect: () => move('dock', index + 1, false)},
-            {key: 'grid', label: 'Move to grid', glyph: ArrowUpFromLineIcon, disabled: false, onSelect: () => move('grid', orders.grid.length, true)},
-            {key: 'remove', label: 'Remove from Home', glyph: Trash2Icon, disabled: false, danger: true, onSelect: () => requestRemove(menuFor.id)},
-          ];
-    return (
-      <>
-        <button
-          type="button"
-          className="wge-btn"
-          aria-label="Close move options"
-          style={styles.sheetScrim}
-          onClick={closeMenu}
-        />
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Move ${app.name}`}
-          className={reducedMotion ? undefined : 'wge-sheet-in'}
-          style={styles.sheetWrapOuter}>
-          <div style={styles.sheetCard}>
-            <div style={styles.sheetHeader}>
-              <span
-                aria-hidden="true"
-                style={{...styles.sheetHeaderIcon, background: artGradient(app.hue)}}>
-                {app.mono}
-              </span>
-              <span style={styles.sheetHeaderText}>
-                <h2 style={styles.sheetHeaderName}>{app.name}</h2>
-                <span style={styles.sheetHeaderMeta}>
-                  {zone === 'grid'
-                    ? `Grid · slot ${index + 1} of ${length}`
-                    : `Dock · slot ${index + 1} of ${length}`}
-                </span>
-              </span>
-            </div>
-            {rows.map((row, rowIndex) => (
-              <div key={row.key}>
-                {rowIndex > 0 ? <div style={styles.sheetHairline} /> : null}
-                <button
-                  type="button"
-                  className="wge-btn wge-focusable"
-                  disabled={row.disabled}
-                  style={{
-                    ...styles.sheetRow,
-                    ...(row.disabled ? styles.sheetRowDisabled : null),
-                    ...(row.danger ? styles.sheetRowDanger : null),
-                  }}
-                  onClick={row.onSelect}>
-                  <span
-                    style={{
-                      ...styles.sheetRowGlyph,
-                      ...(row.danger ? styles.sheetRowGlyphDanger : null),
-                    }}>
-                    <Icon icon={row.glyph} size="sm" color="inherit" />
-                  </span>
-                  {row.label}
-                </button>
-              </div>
-            ))}
-          </div>
-          <div style={styles.sheetCard}>
-            <button
-              type="button"
-              ref={menuCancelRef}
-              className="wge-btn wge-focusable"
-              style={styles.sheetCancel}
-              onClick={closeMenu}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      </>
-    );
+  const remove = (id: AppId) => {
+    setRemoved({id, before: home});
+    setHome({grid: home.grid.filter(each => each !== id), dock: home.dock.filter(each => each !== id), away: [id, ...home.away]});
   };
 
-  // COMPOSITION -----------------------------------------------------------------
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(overlayOpen ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
+  const movingZone = zoneOf(home, moving);
+  const movingIndex = home[movingZone].indexOf(moving);
+  const step = (by: number) => {
+    const next = place(home, moving, movingZone, movingIndex + by);
+    if (next) setHome(next);
   };
+  const lastIndex = home[movingZone].length - 1;
+  const swapZone = () => {
+    const next = movingZone === 'grid' ? place(home, moving, 'dock', DOCK_CAP) : place(home, moving, 'grid', GRID_CAP);
+    if (next) setHome(next);
+  };
+  const isOtherFull = movingZone === 'grid' ? home.dock.length >= DOCK_CAP : home.grid.length >= GRID_CAP;
 
-  const dockHoverIndex =
-    drag != null && !drag.rejected && drag.over.zone === 'dock' ? drag.over.index : null;
+  const openedApp = opened ? APPS[opened.id] : null;
+  const isPale = openedApp ? ['#FFFFFF', '#FFF3D0', '#EDEAF6', '#F3F6FA', '#FFC93C', '#8CCB8B'].includes(openedApp.color) : false;
+  // A fixed order keeps each tile's element in place while it changes slots.
+  const shown = Object.keys(APPS).filter(id => !home.away.includes(id));
 
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{WGE_CSS}</style>
-      <div style={shellStyle}>
-        <h1 className="wge-vh">Slate — Home screen grid editor</h1>
-        {/* NAV BAR — Edit/Done is the 44px button path into wiggle mode. */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <span style={styles.brandSeat}>
-              <span aria-hidden="true" style={styles.brandMark}>
-                <Icon icon={LayoutGridIcon} size="sm" color="inherit" />
-              </span>
-            </span>
-          </div>
-          <p style={styles.navTitle}>Home</p>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="wge-btn wge-focusable"
-              style={{...styles.editBtn, ...(editMode ? styles.editBtnActive : null)}}
-              aria-pressed={editMode}
-              onClick={() => (editMode ? exitEdit() : enterEdit())}>
-              {editMode ? 'Done' : 'Edit'}
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div {...stylex.props(shell.phone)}>
+        <Wallpaper />
+        <header {...stylex.props(s.bar)}>
+          {isEditing ? (
+            <button type="button" aria-label="Add an app" {...stylex.props(shell.tap, s.pill, s.only)} onClick={() => setIsAddOpen(true)}>
+              <Icon icon={PlusIcon} size="md" />
             </button>
-          </div>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            {...stylex.props(shell.tap, s.pill, isEditing && s.pillOn)}
+            onClick={() => {
+              setIsEditing(!isEditing);
+              setRemoved(null);
+              setIsMoveOpen(false);
+            }}>
+            {isEditing ? 'Done' : 'Edit'}
+          </button>
         </header>
-
-        <main style={styles.main}>
-          {/* Derived caption — all three counts flow from orders state. */}
-          <div style={styles.captionRow}>
-            <span style={styles.captionText}>
-              {totalApps} apps · {unreadTotal} unread ·{' '}
-              {dockFree === 1 ? '1 dock slot free' : `${dockFree} dock slots free`}
-            </span>
-          </div>
-
-          {/* THE GRID — slot-index model; absolute tiles, transform layout. */}
-          <div
-            ref={gridRef}
-            style={{
-              ...styles.gridCanvas,
-              height: gridHeight,
-              zIndex: drag?.fromZone === 'grid' ? 30 : undefined,
-            }}>
-            {displayGrid.map((id, index) =>
-              id == null ? null : renderTile(id, 'grid', index, gridPos(index), false),
-            )}
-            {drag != null && drag.fromZone === 'grid'
-              ? renderTile(drag.id, 'grid', drag.fromIndex, gridPos(drag.fromIndex), true)
-              : null}
-          </div>
-
-          {/* Page dots — decorative launcher fixture. */}
-          <div aria-hidden="true" style={styles.dotsRow}>
-            <span style={{...styles.dot, ...styles.dotActive}} />
-            <span style={styles.dot} />
-            <span style={styles.dot} />
-          </div>
-
-          <p style={styles.hintCaption}>
-            {editMode
-              ? 'Drag tiles to reorder or into the dock · tap a tile for move options'
-              : 'Hold any icon to enter wiggle mode'}
-          </p>
-        </main>
-
-        {/* DOCK + TOAST — the sticky bottom dock wrapper. */}
-        <div style={styles.dockWrap}>
-          {/* ONE polite toast — a new toast replaces the old; Undo is real. */}
-          <div
-            role="status"
-            aria-live="polite"
-            style={{...styles.toastRegion, bottom: dockCardH + 12}}>
-            {toast != null ? (
-              <div
-                key={toast.seq}
-                className={reducedMotion ? undefined : 'wge-toast-in'}
-                style={styles.toast}>
-                <span style={styles.toastText}>{toast.text}</span>
-                {toast.undoOrders != null ? (
-                  <>
-                    <span style={styles.toastHairline} />
-                    <button
-                      type="button"
-                      className="wge-btn wge-focusable"
-                      style={styles.toastUndo}
-                      onClick={undoToast}>
-                      Undo
-                    </button>
-                  </>
-                ) : (
-                  <span style={styles.toastPad} />
-                )}
-              </div>
-            ) : null}
-          </div>
-          <div
-            ref={dockCardRef}
-            style={{
-              ...styles.dockCard,
-              height: dockCardH,
-              ...(drag?.rejected
-                ? {borderColor: 'var(--color-error)'}
-                : null),
-            }}>
-            {/* 4 slot hints under the tiles; hovered slot highlights. */}
-            {Array.from({length: DOCK_CAPACITY}, (_, slotIndex) => {
-              const pos = dockPos(slotIndex);
-              return (
-                <span
-                  key={`hint-${slotIndex}`}
-                  aria-hidden="true"
-                  style={{
-                    ...styles.dockSlotHint,
-                    ...(dockHoverIndex === slotIndex ? styles.dockSlotHintActive : null),
-                    width: iconSize,
-                    height: iconSize,
-                    borderRadius: iconRadius,
-                    left: pos.x,
-                    top: pos.y,
-                  }}
-                />
-              );
-            })}
-            {displayDock.map((id, index) =>
-              id == null ? null : renderTile(id, 'dock', index, dockPos(index), false),
-            )}
-            {drag != null && drag.fromZone === 'dock'
-              ? renderTile(drag.id, 'dock', drag.fromIndex, dockPos(drag.fromIndex), true)
-              : null}
-          </div>
+        <div aria-live="polite" {...stylex.props(s.top)}>
+          {isEditing && removed ? (
+            <>
+              <p {...stylex.props(s.tip)}>{APPS[removed.id].name} is off your home screen</p>
+              <button
+                type="button"
+                {...stylex.props(shell.tap, s.undo)}
+                onClick={() => {
+                  setHome(removed.before);
+                  setRemoved(null);
+                }}>
+                Put it back
+              </button>
+            </>
+          ) : isEditing ? (
+            <p {...stylex.props(s.tip)}>Drag an app to move it, or tap it for arrows</p>
+          ) : (
+            <>
+              <p {...stylex.props(s.date)}>Tuesday, October 14</p>
+              <Heading level={1} xstyle={s.clock} style={{color: '#FFFFFF'}}>
+                9:41
+              </Heading>
+            </>
+          )}
         </div>
 
-        {renderMenu()}
+        <ul ref={stage} aria-label="Apps" {...stylex.props(shell.plain, t.stage)}>
+          <li key={`dock-${fullCount}`} aria-hidden="true" {...stylex.props(t.dock, fullCount > 0 && t.full)} />
+          {shown.map((id, i) => {
+            const app = APPS[id];
+            const zone = zoneOf(home, id);
+            const index = home[zone].indexOf(id);
+            const isHeld = drag?.id === id;
+            const spot = isHeld && drag ? {x: drag.x - drag.gripX, y: drag.y - drag.gripY} : spotFor(zone, index);
+            const badge = seen.includes(id) ? undefined : app.badge;
+            return (
+              <li key={id} {...stylex.props(t.spot, isHeld && t.held)} style={{transform: `translate(${spot.x}px, ${spot.y}px)`}}>
+                <div {...stylex.props(isEditing && !isHeld ? t.wiggle : t.still)} style={{animationDelay: `${-((i * 67) % 300)}ms`}}>
+                  <button
+                    type="button"
+                    aria-label={`${app.name}${badge ? `, ${badge} new` : ''}${isEditing ? `, ${zone === 'dock' ? 'dock' : 'place'} ${index + 1}. Move` : ''}`}
+                    {...stylex.props(shell.tap, t.app)}
+                    onContextMenu={event => event.preventDefault()}
+                    onPointerDown={event => onDown(event, id)}
+                    onPointerMove={onMove}
+                    onPointerUp={onUp}
+                    onPointerCancel={onUp}
+                    onClick={() => onTap(id, spot.x + TILE_W / 2, spot.y + (stage.current?.offsetTop ?? 0) + TILE_H / 2)}>
+                    <span {...stylex.props(t.icon, pressed === id && !isEditing && t.pressed, isHeld && t.lifted)}>
+                      <AppIcon id={id} size={icon} />
+                    </span>
+                    <span>{app.name}</span>
+                    {badge != null && <span {...stylex.props(t.badge)}>{badge}</span>}
+                  </button>
+                  {isEditing && !isHeld && (
+                    <button type="button" aria-label={`Take ${app.name} off`} {...stylex.props(shell.tap, t.remove)} onClick={() => remove(id)}>
+                      <span {...stylex.props(t.chip)}>
+                        <Icon icon={MinusIcon} size="sm" strokeWidth={3} />
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {opened && openedApp && (
+          <section aria-label={openedApp.name} {...stylex.props(s.open)} style={{backgroundColor: openedApp.color, transformOrigin: opened.origin, color: isPale ? '#20242E' : '#FFFFFF'}}>
+            <AppIcon id={opened.id} size={148} />
+            <Heading level={2} xstyle={shell.title} style={{color: isPale ? '#20242E' : '#FFFFFF'}}>
+              {openedApp.name}
+            </Heading>
+            <button type="button" aria-label="Back to the home screen" {...stylex.props(shell.tap, s.home)} onClick={() => setOpened(null)}>
+              <span {...stylex.props(s.homeBar)} />
+            </button>
+          </section>
+        )}
       </div>
+
+      <BottomSheet isOpen={isMoveOpen} onOpenChange={setIsMoveOpen} hasScrim={false} label={`Move ${APPS[moving].name}`} height="hug" padding={5} style={SHEET}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <div {...stylex.props(s.pad)}>
+            <span />
+            <button type="button" aria-label="Up a row" disabled={movingZone === 'dock' || movingIndex < 4} {...stylex.props(shell.tap, s.arrow)} onClick={() => step(-4)}>
+              <Icon icon={ArrowUpIcon} size="md" />
+            </button>
+            <span />
+            <button type="button" aria-label="Left" disabled={movingIndex <= 0} {...stylex.props(shell.tap, s.arrow)} onClick={() => step(-1)}>
+              <Icon icon={ArrowLeftIcon} size="md" />
+            </button>
+            <AppIcon id={moving} size={76} />
+            <button type="button" aria-label="Right" disabled={movingIndex >= lastIndex} {...stylex.props(shell.tap, s.arrow)} onClick={() => step(1)}>
+              <Icon icon={ArrowRightIcon} size="md" />
+            </button>
+            <span />
+            <button type="button" aria-label="Down a row" disabled={movingZone === 'dock' || movingIndex + 4 > lastIndex} {...stylex.props(shell.tap, s.arrow)} onClick={() => step(4)}>
+              <Icon icon={ArrowDownIcon} size="md" />
+            </button>
+            <span />
+          </div>
+          <div {...stylex.props(s.pair)}>
+            <Button
+              label={isOtherFull ? (movingZone === 'grid' ? 'Dock is full' : 'Grid is full') : movingZone === 'grid' ? 'Put in the dock' : 'Out of the dock'}
+              variant="secondary"
+              isDisabled={isOtherFull}
+              xstyle={shell.cta}
+              onClick={swapZone}
+            />
+            <Button label="Done" variant="primary" xstyle={shell.cta} onClick={() => setIsMoveOpen(false)} />
+          </div>
+        </div>
+      </BottomSheet>
+
+      <BottomSheet isOpen={isAddOpen} onOpenChange={setIsAddOpen} label="Apps you took off" height="hug" padding={5} style={SHEET}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <div>
+            <Heading level={2} xstyle={shell.title}>
+              {home.away.length === 0 ? 'Everything’s out' : 'Put one back'}
+            </Heading>
+            <p {...stylex.props(shell.note)}>
+              {home.away.length === 0 ? 'Every app you have is on the home screen.' : home.grid.length >= GRID_CAP ? 'The grid is full. Take something off first.' : 'It goes in the first empty place.'}
+            </p>
+          </div>
+          <div {...stylex.props(s.away)}>
+            {home.away.map(id => (
+              <button
+                key={id}
+                type="button"
+                disabled={home.grid.length >= GRID_CAP}
+                {...stylex.props(shell.tap, s.awayApp)}
+                onClick={() => {
+                  const next = place({...home, away: home.away.filter(each => each !== id)}, id, 'grid', GRID_CAP);
+                  if (!next) return;
+                  setHome(next);
+                  setRemoved(null);
+                }}>
+                <AppIcon id={id} size={60} />
+                {APPS[id].name}
+              </button>
+            ))}
+          </div>
+          <Button label="Done" variant="primary" width="100%" xstyle={shell.cta} onClick={() => setIsAddOpen(false)} />
+        </div>
+      </BottomSheet>
     </div>
   );
 }
