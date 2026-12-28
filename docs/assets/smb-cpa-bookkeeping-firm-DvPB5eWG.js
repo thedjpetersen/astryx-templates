@@ -1,0 +1,609 @@
+var e=`// Copyright (c) Meta Platforms, Inc. and affiliates.
+
+'use client';
+
+/**
+ * Local CPA, Tax & Bookkeeping Firm — the site for Okafor & Dale, two
+ * accountants on Main Street.
+ *
+ * Frame: header | the desk, photographed | six receipts and an adding
+ * machine | three plans ruled like a ledger | the year's deadlines by quarter | the
+ * client folder beside a first meeting | footer. The page scrolls as one
+ * document.
+ *
+ * One answer runs through the page: the kind of business. It changes the
+ * prices, the deadlines, and the papers in the folder. Pressing a receipt adds
+ * it to the tape, so the first screen shows the job instead of describing it.
+ *
+ * Responsive contract:
+ * - >=1024px: six receipts beside the adding machine, plans in three ruled columns, deadlines in
+ *   four, folder beside the meeting.
+ * - 768-1023px: receipts above the machine, deadlines two across.
+ * - <768px: one column, the plan switch shows one plan at a time.
+ *
+ * Fixture policy: fixed prices, a fixed "today" of December 28, 2026, and
+ * federal dates moved off weekends, one local photograph. No clocks or randomness.
+ */
+
+import {useRef, useState, type CSSProperties, type RefObject} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Icon} from '@astryxdesign/core/Icon';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, LockIcon, MinusIcon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+const DESK_PHOTO = \`\${import.meta.env.BASE_URL}images/smb/smb-cpa-bookkeeping-firm.webp\`;
+
+type Entity = 'sole' | 'llc' | 'scorp';
+const ENTITIES: {id: Entity; short: string}[] = [
+  {id: 'sole', short: 'Sole prop'},
+  {id: 'llc', short: 'LLC'},
+  {id: 'scorp', short: 'S corp'},
+];
+
+interface Receipt {
+  id: string;
+  shop: string;
+  cents: number;
+  turn: number;
+}
+const RECEIPTS: Receipt[] = [
+  {id: 'flour', shop: 'Flour', cents: 18640, turn: -2.6},
+  {id: 'gas', shop: 'Van gas', cents: 5212, turn: -0.7},
+  {id: 'rent', shop: 'Stall rent', cents: 42000, turn: 1.1},
+  {id: 'boxes', shop: 'Boxes', cents: 9375, turn: 2.9},
+  {id: 'sign', shop: 'New sign', cents: 26500, turn: 0.9},
+  {id: 'lunch', shop: 'Lunch?', cents: 3160, turn: -1.3},
+];
+const money = (cents: number) => (cents / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const dollars = (n: number) => \`$\${n.toLocaleString('en-US')}\`;
+
+type PlanId = 'tidy' | 'steady' | 'whole';
+const PLANS: {id: PlanId; name: string; text: string; base: number; per50: number; rows: boolean[]}[] = [
+  {id: 'tidy', name: 'Tidy books', text: 'We sort and match every transaction, once a month.', base: 190, per50: 14, rows: [true, true, false, false, false]},
+  {id: 'steady', name: 'Books and taxes', text: 'The same, plus your return. Most shops on our street pick this.', base: 340, per50: 20, rows: [true, true, true, true, false]},
+  {id: 'whole', name: 'The whole desk', text: 'We run payroll, pay the bills, and sit with you every month.', base: 640, per50: 26, rows: [true, true, true, true, true]},
+];
+const INCLUDED = ['Every transaction sorted by the 10th', 'Profit and loss you can read', 'Quarterly tax estimates, filed', 'Your yearly return, state and federal', 'Payroll and a monthly meeting'];
+const ENTITY_MONTHLY: Record<Entity, number> = {sole: 0, llc: 45, scorp: 110};
+const ENTITY_RETURN: Record<Entity, {fee: number; form: string}> = {
+  sole: {fee: 380, form: 'Schedule C, filed with your own 1040'},
+  llc: {fee: 720, form: 'Form 1065 and a K-1 for each partner'},
+  scorp: {fee: 940, form: 'Form 1120-S and a K-1 for each owner'},
+};
+function planPrice(id: PlanId, entity: Entity, transactions: number) {
+  const plan = PLANS.find(p => p.id === id) ?? PLANS[0];
+  return plan.base + plan.per50 * Math.round(transactions / 50) + ENTITY_MONTHLY[entity];
+}
+
+interface Deadline {
+  id: string;
+  quarter: number;
+  date: string;
+  /** Days after December 28, 2026. */
+  away: number;
+  what: string;
+  who: Entity[];
+}
+const ALL: Entity[] = ['sole', 'llc', 'scorp'];
+const DEADLINES: Deadline[] = [
+  {id: 'q4', quarter: 0, date: 'Jan 15', away: 18, what: 'Last 2026 estimated payment', who: ALL},
+  {id: 'nec', quarter: 0, date: 'Feb 1', away: 35, what: '1099s to anyone you paid $600 or more', who: ['sole', 'llc']},
+  {id: 'w2', quarter: 0, date: 'Feb 1', away: 35, what: 'W-2s, 1099s, and the last payroll return', who: ['scorp']},
+  {id: '1065', quarter: 0, date: 'Mar 15', away: 77, what: 'Partnership return and K-1s', who: ['llc']},
+  {id: '1120s', quarter: 0, date: 'Mar 15', away: 77, what: 'S corporation return and K-1s', who: ['scorp']},
+  {id: '1040', quarter: 1, date: 'Apr 15', away: 108, what: 'Your own return, or an extension', who: ALL},
+  {id: 'q1', quarter: 1, date: 'Apr 15', away: 108, what: 'First 2027 estimated payment', who: ALL},
+  {id: '941a', quarter: 1, date: 'Apr 30', away: 123, what: 'First payroll return, Form 941', who: ['scorp']},
+  {id: 'q2', quarter: 1, date: 'Jun 15', away: 169, what: 'Second estimated payment', who: ALL},
+  {id: '941b', quarter: 2, date: 'Aug 2', away: 217, what: 'Second payroll return, Form 941', who: ['scorp']},
+  {id: 'q3', quarter: 2, date: 'Sep 15', away: 261, what: 'Third estimated payment', who: ALL},
+  {id: 'ext', quarter: 2, date: 'Sep 15', away: 261, what: 'Business return, if you extended', who: ['llc', 'scorp']},
+  {id: '1040x', quarter: 3, date: 'Oct 15', away: 291, what: 'Your own return, if you extended', who: ALL},
+  {id: '941c', quarter: 3, date: 'Nov 1', away: 308, what: 'Third payroll return, Form 941', who: ['scorp']},
+  {id: 'plan', quarter: 3, date: 'Dec 10', away: 347, what: 'Year-end call, before it is too late to change anything', who: ALL},
+];
+const QUARTERS = ['January to March', 'April to June', 'July to September', 'October to December'];
+
+const PAPERS: {id: string; name: string; hint: string; who: Entity[]}[] = [
+  {id: 'last', name: 'Last year’s return', hint: 'Every page, even the boring ones', who: ALL},
+  {id: 'bank', name: 'Bank and card statements', hint: 'January to December, as PDFs', who: ALL},
+  {id: 'income', name: '1099-K and 1099-NEC forms', hint: 'They arrive in early February', who: ALL},
+  {id: 'miles', name: 'Mileage log', hint: 'A photo of the notebook is fine', who: ['sole', 'llc']},
+  {id: 'agree', name: 'Partnership agreement', hint: 'Signed by everyone on it', who: ['llc']},
+  {id: 'elect', name: 'S election letter', hint: 'The IRS calls it CP261', who: ['scorp']},
+  {id: 'pay', name: 'Payroll summary', hint: 'Including what you paid yourself', who: ['scorp']},
+  {id: 'big', name: 'Receipts over $75', hint: 'The shoebox, if you must', who: ALL},
+];
+
+const PARTNERS = [
+  {id: 'nneka', name: 'Nneka Okafor', note: 'Taxes, and letters from the IRS', back: '#F0C9A8', skin: '#6A402B', hair: '#17110F', shirt: '#14624A'},
+  {id: 'paul', name: 'Paul Dale', note: 'Bookkeeping, and catching up', back: '#B9D3C4', skin: '#EDC2A0', hair: '#B9B2A6', shirt: '#2B3C63'},
+];
+const MEETINGS = ['Tue, Jan 5, 9:00 am', 'Tue, Jan 5, 4:30 pm', 'Thu, Jan 7, 8:00 am', 'Thu, Jan 7, 12:15 pm', 'Fri, Jan 8, 10:00 am', 'Mon, Jan 11, 5:30 pm'];
+
+// ============= THEME =============
+
+const theme = {
+  '--color-accent': 'light-dark(#125A44, #8FD3B4)',
+  '--color-text-accent': 'light-dark(#125A44, #9EDDC0)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06231A)',
+  '--color-accent-muted': 'light-dark(rgba(18, 90, 68, 0.1), rgba(143, 211, 180, 0.15))',
+  '--color-neutral': 'light-dark(rgba(20, 44, 36, 0.07), rgba(224, 240, 231, 0.1))',
+  '--color-background-body': 'light-dark(#F4F9F4, #0D1814)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #2C473A)',
+  '--color-background-card': 'light-dark(#FFFFFF, #22382E)',
+  '--color-text-primary': 'light-dark(#14261F, #E8F2EB)',
+  '--color-text-secondary': 'light-dark(#4C6158, #A3B8AD)',
+  '--color-border': 'light-dark(rgba(18, 90, 68, 0.26), rgba(143, 211, 180, 0.24))',
+  '--color-track': 'light-dark(rgba(20, 44, 36, 0.2), rgba(224, 240, 231, 0.22))',
+  '--size-element-md': '44px',
+  '--size-element-lg': '52px',
+  '--radius-element': '6px',
+  '--text-body-size': '16px',
+  '--text-label-size': '16px',
+  '--text-supporting-size': '15px',
+  '--od-red': 'light-dark(#B92B22, #FF8A7C)',
+  '--od-paper': 'light-dark(#DFEEDF, #14271F)',
+  '--od-rule': 'light-dark(rgba(18, 90, 68, 0.2), rgba(143, 211, 180, 0.16))',
+  '--od-wall': 'light-dark(#CFE3D3, #12231C)',
+  '--od-manila': 'light-dark(#F2D9A6, #C9A768)',
+  '--od-manila2': 'light-dark(#E3C487, #A98A4F)',
+} as CSSProperties;
+
+const SLAB = 'Rockwell, "Rockwell Nova", "Roboto Slab", "Zilla Slab", Georgia, serif';
+const PHONE = '@media (max-width: 767px)';
+const NARROW = '@media (max-width: 1023px)';
+
+const s = stylex.create({
+  root: {minHeight: '100dvh', width: '100%', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
+  wrap: {maxWidth: 1240, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
+  header: {backgroundColor: 'var(--od-wall)'},
+  headerIn: {display: 'flex', alignItems: 'center', gap: 8, height: 76},
+  brand: {marginInlineEnd: 'auto', fontFamily: SLAB, fontWeight: 600, fontSize: 24, letterSpacing: '-0.01em', whiteSpace: 'nowrap'},
+  btn: {paddingInline: 22},
+  hideOnPhone: {display: {default: 'inline-flex', [PHONE]: 'none'}},
+
+  hero: {position: 'relative', overflow: 'hidden', display: 'flex', alignItems: {default: 'center', [NARROW]: 'end'}, minHeight: {default: 'min(calc(100dvh - 250px), 660px)', [NARROW]: 640, [PHONE]: 580}, backgroundColor: '#1C1710', color: '#FFFFFF'},
+  heroPhoto: {position: 'absolute', top: 0, insetInlineEnd: 0, width: {default: '80%', [NARROW]: '100%'}, height: {default: '100%', [NARROW]: '78%'}, display: 'block', objectFit: 'cover', objectPosition: {default: '50% 60%', [PHONE]: '46% 50%'}},
+  heroShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(90deg, #1C1710 20%, rgba(28, 23, 16, 0.82) 34%, rgba(28, 23, 16, 0.32) 48%, rgba(28, 23, 16, 0) 60%)', [NARROW]: 'linear-gradient(rgba(28, 23, 16, 0) 12%, rgba(28, 23, 16, 0.76) 38%, rgba(28, 23, 16, 0.9) 56%, #1C1710 76%)'}},
+  heroWords: {position: 'relative', width: '100%', boxSizing: 'border-box', paddingBlock: {default: '20px 76px', [NARROW]: '0 92px'}},
+  h1: {margin: 0, color: '#FFFFFF', fontFamily: SLAB, fontWeight: 600, fontSize: {default: 82, [PHONE]: 52}, lineHeight: {default: '80px', [PHONE]: '52px'}, letterSpacing: '-0.035em', maxWidth: 460, textWrap: 'balance'},
+  lede: {marginBlock: '20px 28px', fontSize: {default: 20, [PHONE]: 18}, lineHeight: {default: '30px', [PHONE]: '27px'}, maxWidth: 410, color: '#F4EDE0'},
+  heroBtn: {paddingInline: 24},
+
+  tally: {position: 'relative', zIndex: 1, marginBlockStart: -52, display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 320px', [NARROW]: 'minmax(0, 1fr)'}, backgroundColor: 'var(--color-background-card)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 24px 60px -30px rgba(12, 24, 18, 0.55)'},
+  pile: {backgroundColor: 'var(--od-paper)', padding: {default: '24px 28px 30px', [PHONE]: '20px 16px 24px'}},
+  pileHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockEnd: 12},
+  slips: {display: 'grid', gridTemplateColumns: {default: 'repeat(6, minmax(0, 1fr))', [PHONE]: 'repeat(3, minmax(0, 1fr))'}, gap: {default: 12, [PHONE]: 10}},
+  slip: {display: 'flex', flexDirection: 'column', minHeight: 112, padding: '14px 10px 18px', backgroundColor: '#FFFDF4', color: '#14261F', fontSize: 15, lineHeight: '20px', filter: 'drop-shadow(0 2px 4px rgba(20, 38, 31, 0.28))', clipPath: 'polygon(0 0, 100% 0, 100% 93%, 92% 100%, 83% 93%, 75% 100%, 67% 93%, 58% 100%, 50% 93%, 42% 100%, 33% 93%, 25% 100%, 17% 93%, 8% 100%, 0 93%)', transitionProperty: 'transform, opacity', transitionDuration: '0.22s'},
+  slipGone: {backgroundColor: '#E9EBDD'},
+  slipSum: {display: 'block', fontWeight: 700, fontSize: 18, lineHeight: '24px', fontVariantNumeric: 'tabular-nums'},
+  slipGoneSum: {textDecorationLine: 'line-through'},
+  slipNote: {marginBlockStart: 'auto', fontSize: 14, lineHeight: '18px', color: '#4C6158'},
+  machine: {display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 4, padding: {default: '24px 28px', [PHONE]: '20px 16px'}, backgroundColor: '#10291F', color: '#E8F2EB'},
+  machineSum: {fontWeight: 700, fontSize: 50, lineHeight: '56px', letterSpacing: '-0.03em', color: '#A6F0C8', fontVariantNumeric: 'tabular-nums'},
+  machineText: {fontSize: 16, lineHeight: '23px', color: '#BFD3C8'},
+
+  section: {paddingBlock: {default: 104, [PHONE]: 64}},
+  h2: {margin: 0, fontFamily: SLAB, fontWeight: 600, fontSize: {default: 50, [PHONE]: 36}, lineHeight: {default: '53px', [PHONE]: '39px'}, letterSpacing: '-0.03em', textWrap: 'balance', fontVariantNumeric: 'lining-nums'},
+  h3: {margin: 0, fontFamily: SLAB, fontWeight: 600, fontSize: 25, lineHeight: '30px', letterSpacing: '-0.015em', fontVariantNumeric: 'lining-nums'},
+  quiet: {margin: 0, color: 'var(--color-text-secondary)', fontSize: 16, lineHeight: '24px'},
+
+  ask: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 6fr) minmax(0, 5fr)', [NARROW]: 'minmax(0, 1fr)'}, gap: {default: 72, [NARROW]: 32}, alignItems: 'end', marginBlockEnd: 48},
+  askForm: {display: 'flex', flexDirection: 'column', gap: 24},
+  label: {display: 'block', marginBlockEnd: 8, fontSize: 16, fontWeight: 500, color: 'var(--color-text-secondary)'},
+
+  onePlan: {display: {default: 'none', [PHONE]: 'block'}, marginBlockEnd: 16},
+  sheet: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 13fr) repeat(3, minmax(0, 10fr))', [PHONE]: 'minmax(0, 1fr) auto'}, backgroundColor: 'var(--od-paper)', borderTopWidth: 3, borderTopStyle: 'double', borderTopColor: 'var(--color-accent)', borderBottomWidth: 3, borderBottomStyle: 'double', borderBottomColor: 'var(--color-accent)'},
+  cell: {paddingBlock: 16, paddingInline: {default: 20, [NARROW]: 14}, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--od-rule)', borderInlineStartWidth: {default: 1, [PHONE]: 0}, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--od-red)', display: 'flex', alignItems: 'center'},
+  cellFirst: {borderInlineStartWidth: 0},
+  cellTop: {alignItems: 'start', paddingBlock: 24},
+  cellHead: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  cellOn: {backgroundColor: 'var(--color-background-card)'},
+  hideCell: {display: {default: 'flex', [PHONE]: 'none'}},
+  hideAlways: {display: {default: 'block', [PHONE]: 'none'}},
+  price: {display: 'block', marginBlock: '14px 16px', fontFamily: SLAB, fontWeight: 600, fontSize: {default: 46, [NARROW]: 38, [PHONE]: 52}, lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  per: {fontFamily: 'var(--font-family-body)', fontSize: 16, fontWeight: 400, letterSpacing: 0, color: 'var(--color-text-secondary)'},
+  yes: {color: 'var(--color-accent)', display: 'flex', gap: 8, alignItems: 'center', fontSize: 16},
+  no: {color: 'var(--color-text-secondary)', display: 'flex', gap: 8, alignItems: 'center', fontSize: 16},
+
+  yearHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'end', justifyContent: 'space-between', gap: 24, marginBlockEnd: 12},
+  meter: {display: 'flex', gap: 4, height: 12, marginBlock: '26px 34px'},
+  tick: {flexGrow: 1, backgroundColor: 'var(--color-track)', transitionProperty: 'background-color', transitionDuration: '0.25s'},
+  tickOn: {backgroundColor: 'var(--color-accent)'},
+  quarters: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [NARROW]: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 40},
+  quarterName: {margin: '0 0 8px', paddingBlockEnd: 10, borderBottomWidth: 2, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-text-primary)', fontFamily: SLAB, fontWeight: 600, fontSize: 19},
+  due: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: 8, paddingBlock: 14, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--od-rule)', cursor: 'pointer', minHeight: 44},
+  dueDate: {display: 'block', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  dueSoon: {color: 'var(--od-red)'},
+  dueDone: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)', fontWeight: 400},
+
+  bandIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, gap: {default: 64, [NARROW]: 56}, alignItems: 'start'},
+  folder: {position: 'relative', marginBlockStart: 32, color: '#2A2110'},
+  tab: {display: 'inline-flex', alignItems: 'center', gap: 8, height: 46, paddingInline: 20, borderStartStartRadius: 14, borderStartEndRadius: 14, backgroundColor: 'var(--od-manila2)', fontWeight: 600, fontSize: 16},
+  folderBody: {backgroundColor: 'var(--od-manila)', borderRadius: '0 14px 14px 14px', padding: {default: 24, [PHONE]: 14}, boxShadow: 'inset 0 10px 0 var(--od-manila2)', paddingBlockStart: {default: 34, [PHONE]: 26}},
+  papers: {backgroundColor: '#FFFEF8', borderRadius: 4, paddingInline: {default: 22, [PHONE]: 14}, paddingBlock: 6, boxShadow: '0 1px 0 rgba(42, 33, 16, 0.18), 6px 6px 0 -1px #F6F1E2, 6px 7px 0 -1px rgba(42, 33, 16, 0.2)', colorScheme: 'light'},
+  paper: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: 10, paddingBlock: 13, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'rgba(42, 33, 16, 0.14)', cursor: 'pointer'},
+  paperName: {display: 'block', fontWeight: 600, color: '#14261F'},
+  paperHint: {display: 'block', fontSize: 15, lineHeight: '21px', color: '#4C6158'},
+  folderFoot: {marginBlock: '16px 0', fontSize: 16, color: '#2A2110'},
+
+  meet: {display: 'flex', flexDirection: 'column', gap: 24, marginBlockStart: 32},
+  tap: {appearance: 'none', borderWidth: 0, margin: 0, padding: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': 3}, outlineStyle: 'solid', outlineColor: 'var(--color-accent)', outlineOffset: 2},
+  partners: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, gap: 10},
+  partner: {display: 'flex', alignItems: 'center', gap: 14, padding: 12, borderRadius: 10, backgroundColor: 'var(--color-background-card)', lineHeight: '21px', fontSize: 15},
+  partnerOn: {boxShadow: 'inset 0 0 0 3px var(--color-accent)'},
+  partnerName: {display: 'block', fontWeight: 600, fontSize: 17, lineHeight: '23px'},
+  face: {width: 72, height: 72, borderRadius: 6, flexShrink: 0, display: 'block'},
+  slots: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8},
+  slot: {minHeight: 60, lineHeight: '21px', paddingInline: 14, borderRadius: 6, backgroundColor: {default: 'var(--color-background-card)', ':hover': 'var(--color-accent-muted)'}, fontSize: 16, fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  slotDay: {display: 'block', fontSize: 15, fontWeight: 400},
+  slotOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  two: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, gap: 16},
+  bad: {margin: 0, color: 'var(--color-text-error)', fontSize: 16},
+  paperBand: {backgroundColor: 'var(--od-paper)'},
+
+  footer: {backgroundColor: '#0E2A21', color: '#E8F2EB', paddingBlock: 52},
+  footIn: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 20},
+  footText: {margin: 0, color: '#BFD3C8', fontSize: 16, lineHeight: '26px'},
+  footBig: {margin: 0, color: '#FFFFFF', fontFamily: SLAB, fontWeight: 600, fontSize: 27, lineHeight: '34px', maxWidth: 440},
+});
+
+// ============= RECEIPTS =============
+
+function Tally({filed, onToggle, onAll}: {filed: string[]; onToggle: (id: string) => void; onAll: () => void}) {
+  const total = RECEIPTS.filter(r => filed.includes(r.id)).reduce((sum, r) => sum + r.cents, 0);
+  const left = RECEIPTS.length - filed.length;
+  return (
+    <div {...stylex.props(s.tally)}>
+      <div {...stylex.props(s.pile)}>
+        <div {...stylex.props(s.pileHead)}>
+          <h2 {...stylex.props(s.h3)}>Press a receipt</h2>
+          <Button variant="ghost" label={left === 0 ? 'Put them back' : 'Add them all'} onClick={onAll} />
+        </div>
+        <div role="group" aria-label="Receipts" {...stylex.props(s.slips)}>
+          {RECEIPTS.map(r => {
+            const isGone = filed.includes(r.id);
+            return (
+              <button key={r.id} type="button" aria-pressed={isGone} aria-label={\`\${r.shop.replace('?', '')}, \${money(r.cents)} dollars\`} onClick={() => onToggle(r.id)} {...stylex.props(s.tap, s.slip, isGone && s.slipGone)} style={{transform: isGone ? 'translateY(6px)' : \`rotate(\${r.turn}deg)\`}}>
+                {r.shop}
+                <span {...stylex.props(s.slipSum, isGone && s.slipGoneSum)}>{money(r.cents)}</span>
+                <span {...stylex.props(s.slipNote)}>{isGone ? 'Sorted' : 'Loose'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div aria-live="polite" {...stylex.props(s.machine)}>
+        <span {...stylex.props(s.machineText)}>Added up so far</span>
+        <span {...stylex.props(s.machineSum)}>\${money(total)}</span>
+        <span {...stylex.props(s.machineText)}>{left === 0 ? 'The box is empty.' : left === 1 ? 'One left in the box.' : \`\${left} left in the box.\`}</span>
+      </div>
+    </div>
+  );
+}
+
+function PartnerFace({who}: {who: (typeof PARTNERS)[number]}) {
+  return (
+    <svg viewBox="0 0 120 120" aria-hidden="true" {...stylex.props(s.face)}>
+      <rect width="120" height="120" fill={who.back} />
+      {who.id === 'nneka' && <circle cx="60" cy="34" r="27" fill={who.hair} />}
+      <path d="M8 120 Q12 90 46 84 H74 Q108 90 112 120Z" fill={who.shirt} />
+      <path d="M48 70 H72 V88 Q60 100 48 88Z" fill={who.skin} />
+      <path d="M36 50 Q36 24 60 24 Q84 24 84 50 Q84 76 60 86 Q36 76 36 50Z" fill={who.skin} />
+      {who.id === 'nneka' && <path d="M34 50 Q32 20 60 20 Q88 20 86 50 Q80 34 60 32 Q40 34 34 50Z" fill={who.hair} />}
+      {who.id === 'paul' && (
+        <>
+          <path d="M34 48 Q30 34 40 28 Q38 40 38 52Z M86 48 Q90 34 80 28 Q82 40 82 52Z" fill={who.hair} />
+          <path d="M44 66 Q60 58 76 66 Q72 72 60 70 Q48 72 44 66Z" fill={who.hair} />
+          <path d="M42 46 h15 v11 h-15Z M63 46 h15 v11 h-15Z M57 50 h6" fill="none" stroke="#14261F" strokeWidth="2.2" />
+        </>
+      )}
+      <circle cx="50" cy="51" r="2.6" fill="#14100E" />
+      <circle cx="70" cy="51" r="2.6" fill="#14100E" />
+      <path d="M50 73 Q60 80 71 73" stroke="#7E2B20" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// ============= PAGE =============
+
+export default function SmbCpaBookkeepingFirm() {
+  const [filed, setFiled] = useState<string[]>(['flour', 'gas']);
+  const [entity, setEntity] = useState<Entity>('llc');
+  const [transactions, setTransactions] = useState(150);
+  const [planId, setPlanId] = useState<PlanId>('steady');
+  const [doneIds, setDoneIds] = useState<string[]>([]);
+  const [haveIds, setHaveIds] = useState<string[]>(['last']);
+  const [partnerId, setPartnerId] = useState('nneka');
+  const [slot, setSlot] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [isTried, setTried] = useState(false);
+  const [isBooked, setBooked] = useState(false);
+  const priceRef = useRef<HTMLElement>(null);
+  const yearRef = useRef<HTMLElement>(null);
+  const meetRef = useRef<HTMLElement>(null);
+  const go = (ref: RefObject<HTMLElement | null>) => ref.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+
+  const plan = PLANS.find(p => p.id === planId) ?? PLANS[0];
+  const partner = PARTNERS.find(p => p.id === partnerId) ?? PARTNERS[0];
+  const due = DEADLINES.filter(d => d.who.includes(entity));
+  const ticks = due.map(d => doneIds.includes(d.id));
+  const next = due.find(d => !doneIds.includes(d.id));
+  const papers = PAPERS.filter(p => p.who.includes(entity));
+  const have = papers.filter(p => haveIds.includes(p.id)).length;
+  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]);
+  const isAllFiled = filed.length === RECEIPTS.length;
+  const hasMail = email.includes('@');
+  const book = () => {
+    setTried(true);
+    if (slot && name.trim() && hasMail) setBooked(true);
+  };
+
+  const entityPicker = (
+    <SegmentedControl label="Kind of business" value={entity} onChange={value => setEntity(value as Entity)}>
+      {ENTITIES.map(e => (
+        <SegmentedControlItem key={e.id} value={e.id} label={e.short} />
+      ))}
+    </SegmentedControl>
+  );
+
+  return (
+    <div style={theme} {...stylex.props(s.root)}>
+      <header {...stylex.props(s.header)}>
+        <div {...stylex.props(s.wrap, s.headerIn)}>
+          <span {...stylex.props(s.brand)}>Okafor &amp; Dale</span>
+          <Button variant="ghost" xstyle={s.hideOnPhone} label="Prices" onClick={() => go(priceRef)} />
+          <Button variant="ghost" xstyle={s.hideOnPhone} label="Deadlines" onClick={() => go(yearRef)} />
+          <Button variant="primary" xstyle={s.btn} label="Meet us" onClick={() => go(meetRef)} />
+        </div>
+      </header>
+
+      <main>
+        <section {...stylex.props(s.hero)}>
+          <img src={DESK_PHOTO} alt="A walnut desk in late light with a brass lamp, a stack of linen folders, a pen, and a mug" {...stylex.props(s.heroPhoto)} />
+          <div {...stylex.props(s.heroShade)} />
+          <div {...stylex.props(s.wrap, s.heroWords)}>
+            <h1 {...stylex.props(s.h1)}>Bring the shoebox</h1>
+            <p {...stylex.props(s.lede)}>{isAllFiled ? 'That is six. A shop your size makes about 150 a month, and we sort every one of them by the 10th.' : 'We do books and taxes for the shops on Main Street. Press a receipt and see how it feels to have one less.'}</p>
+            <Button variant="primary" size="lg" xstyle={s.heroBtn} label="See what it costs" onClick={() => go(priceRef)} style={{backgroundColor: '#FFFFFF', color: '#125A44'}} />
+          </div>
+        </section>
+        <div {...stylex.props(s.wrap)}>
+          <Tally filed={filed} onToggle={id => setFiled(before => toggle(before, id))} onAll={() => setFiled(isAllFiled ? [] : RECEIPTS.map(r => r.id))} />
+        </div>
+
+        <section ref={priceRef} {...stylex.props(s.wrap, s.section)}>
+          <div {...stylex.props(s.ask)}>
+            <h2 {...stylex.props(s.h2)}>The price is on this page, not on the phone</h2>
+            <div {...stylex.props(s.askForm)}>
+              <div>
+                <span {...stylex.props(s.label)}>What are you?</span>
+                {entityPicker}
+              </div>
+              <Slider label="Transactions in a normal month" min={50} max={500} step={50} value={transactions} onChange={(value: number) => setTransactions(value)} valueDisplay="text" />
+            </div>
+          </div>
+
+          <div {...stylex.props(s.onePlan)}>
+            <SegmentedControl label="Plan" layout="fill" value={planId} onChange={value => setPlanId(value as PlanId)}>
+              <SegmentedControlItem value="tidy" label="Tidy" />
+              <SegmentedControlItem value="steady" label="Taxes too" />
+              <SegmentedControlItem value="whole" label="Whole desk" />
+            </SegmentedControl>
+          </div>
+          <div {...stylex.props(s.sheet)}>
+            <div {...stylex.props(s.cell, s.cellFirst, s.cellTop, s.hideCell)}>
+              <p {...stylex.props(s.quiet)}>
+                For {entity === 'sole' ? 'a sole proprietor' : entity === 'llc' ? 'an LLC' : 'an S corporation'} with about {transactions} transactions a month.
+              </p>
+            </div>
+            {PLANS.map(p => {
+              const isOn = p.id === planId;
+              return (
+                <div key={p.id} {...stylex.props(s.cell, s.cellTop, s.cellHead, isOn ? s.cellOn : s.hideCell)}>
+                  <div>
+                    <h3 {...stylex.props(s.h3)}>{p.name}</h3>
+                    <span {...stylex.props(s.price)}>
+                      {dollars(planPrice(p.id, entity, transactions))} <span {...stylex.props(s.per)}>a month</span>
+                    </span>
+                    <p {...stylex.props(s.quiet)}>{p.text}</p>
+                    <Button variant={isOn ? 'primary' : 'secondary'} xstyle={s.btn} label={isOn ? \`\${p.name}, chosen. Meet us\` : \`Choose \${p.name}\`} onClick={() => (isOn ? go(meetRef) : setPlanId(p.id))} style={{marginTop: 18}}>
+                      {isOn ? 'Meet us' : 'Choose'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+            {INCLUDED.map((line, i) => (
+              <Row key={line} line={line} index={i} planId={planId} />
+            ))}
+            <div {...stylex.props(s.cell, s.cellFirst)}>
+              <span>
+                The return itself
+                <span {...stylex.props(s.paperHint)} style={{color: 'var(--color-text-secondary)'}}>
+                  {ENTITY_RETURN[entity].form}
+                </span>
+              </span>
+            </div>
+            {PLANS.map(p => {
+              const isOn = p.id === planId;
+              return (
+                <div key={p.id} {...stylex.props(s.cell, isOn ? s.cellOn : s.hideCell)}>
+                  <strong>{p.rows[3] ? 'Included' : \`\${dollars(ENTITY_RETURN[entity].fee)} once a year\`}</strong>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section ref={yearRef} {...stylex.props(s.wrap)}>
+          <div {...stylex.props(s.yearHead)}>
+            <div>
+              <h2 {...stylex.props(s.h2)}>
+                {due.length} dates in 2027 for {entity === 'sole' ? 'a sole proprietor' : entity === 'llc' ? 'an LLC' : 'an S corp'}
+              </h2>
+              <p aria-live="polite" {...stylex.props(s.quiet)} style={{marginTop: 12}}>
+                {next ? \`Next up: \${next.what.charAt(0).toLowerCase()}\${next.what.slice(1)}, \${next.date}. That is \${next.away} days from today.\` : 'All done. Go outside.'}
+              </p>
+            </div>
+            {entityPicker}
+          </div>
+          <div aria-hidden="true" {...stylex.props(s.meter)}>
+            {ticks.map((isOn, i) => (
+              <span key={due[i].id} {...stylex.props(s.tick, isOn && s.tickOn)} />
+            ))}
+          </div>
+          <div {...stylex.props(s.quarters)}>
+            {QUARTERS.map((quarter, q) => (
+              <div key={quarter}>
+                <h3 {...stylex.props(s.quarterName)}>{quarter}</h3>
+                {due
+                  .filter(d => d.quarter === q)
+                  .map(d => {
+                    const isDone = doneIds.includes(d.id);
+                    const isSoon = d.away < 40;
+                    return (
+                      <label key={d.id} {...stylex.props(s.due)}>
+                        <CheckboxInput label={\`\${d.date}, \${d.what}\`} isLabelHidden value={isDone} onChange={() => setDoneIds(before => toggle(before, d.id))} />
+                        <span>
+                          <span {...stylex.props(s.dueDate, isSoon && s.dueSoon, isDone && s.dueDone)}>{d.date}</span>
+                          <span {...stylex.props(s.quiet)}>{d.what}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div {...stylex.props(s.section)} style={{paddingBottom: 0}}>
+          <section ref={meetRef} {...stylex.props(s.paperBand)}>
+            <div {...stylex.props(s.wrap, s.section, s.bandIn)}>
+              <div>
+                <h2 {...stylex.props(s.h2)}>Your folder, before we even meet</h2>
+                <div {...stylex.props(s.folder)}>
+                  <span {...stylex.props(s.tab)}>
+                    <Icon icon={LockIcon} size="sm" color="inherit" />
+                    {name.trim() ? \`\${name.trim()}, 2026\` : 'Your name, 2026'}
+                  </span>
+                  <div {...stylex.props(s.folderBody)}>
+                    <div {...stylex.props(s.papers)}>
+                      {papers.map(p => {
+                        const isHave = haveIds.includes(p.id);
+                        return (
+                          <label key={p.id} {...stylex.props(s.paper)}>
+                            <CheckboxInput label={\`\${p.name}, I have it\`} isLabelHidden value={isHave} onChange={() => setHaveIds(before => toggle(before, p.id))} />
+                            <span>
+                              <span {...stylex.props(s.paperName)}>{p.name}</span>
+                              <span {...stylex.props(s.paperHint)}>{p.hint}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p aria-live="polite" {...stylex.props(s.folderFoot)}>
+                      {have === papers.length ? 'You have everything. You are ahead of most people.' : \`You have \${have} of \${papers.length}. Tick what you can find.\`} Only you, Nneka, and Paul can open it.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h2 {...stylex.props(s.h2)}>{isBooked ? 'The kettle is on' : 'The first half hour is free'}</h2>
+                {isBooked && slot ? (
+                  <div role="status" {...stylex.props(s.meet)}>
+                    <h3 {...stylex.props(s.h3)}>
+                      {slot}, with {partner.name.split(' ')[0]}
+                    </h3>
+                    <p {...stylex.props(s.quiet)}>
+                      Come to 18 Main Street, or use the video link we sent to {email.trim()}. We will talk about {plan.name.toLowerCase()} for {dollars(planPrice(planId, entity, transactions))} a month, and what is still missing from the folder.
+                    </p>
+                    <Button variant="secondary" xstyle={s.btn} label="Pick another time" onClick={() => setBooked(false)} style={{alignSelf: 'start'}} />
+                  </div>
+                ) : (
+                  <div {...stylex.props(s.meet)}>
+                    <div role="group" aria-label="Who to meet" {...stylex.props(s.partners)}>
+                      {PARTNERS.map(p => {
+                        const isOn = p.id === partnerId;
+                        return (
+                          <button key={p.id} type="button" aria-pressed={isOn} onClick={() => setPartnerId(p.id)} {...stylex.props(s.tap, s.partner, isOn && s.partnerOn)}>
+                            <PartnerFace who={p} />
+                            <span>
+                              <span {...stylex.props(s.partnerName)}>{p.name}</span>
+                              {p.note}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div role="group" aria-label="Time" {...stylex.props(s.slots)}>
+                      {MEETINGS.map(m => {
+                        const isOn = m === slot;
+                        return (
+                          <button key={m} type="button" aria-pressed={isOn} onClick={() => setSlot(m)} {...stylex.props(s.tap, s.slot, isOn && s.slotOn)}>
+                            <span {...stylex.props(s.slotDay)}>{m.slice(0, m.lastIndexOf(','))}</span>
+                            {m.slice(m.lastIndexOf(',') + 2)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {isTried && !slot && <p {...stylex.props(s.bad)}>Pick a time first.</p>}
+                    <div {...stylex.props(s.two)}>
+                      <TextInput label="Business name" size="lg" value={name} onChange={setName} autoComplete="organization" status={isTried && !name.trim() ? {type: 'error', message: 'It goes on the folder'} : undefined} />
+                      <TextInput label="Email" type="email" size="lg" value={email} onChange={setEmail} autoComplete="email" status={isTried && !hasMail ? {type: 'error', message: 'For the video link'} : undefined} />
+                    </div>
+                    <Button variant="primary" size="lg" width="100%" label={slot ? \`Book \${slot}\` : 'Book the half hour'} onClick={book} />
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer {...stylex.props(s.footer)}>
+        <div {...stylex.props(s.wrap, s.footIn)}>
+          <p {...stylex.props(s.footBig)}>A letter from the IRS is usually nothing. Call us before you open the wine.</p>
+          <p {...stylex.props(s.footText)}>
+            18 Main Street, Yellow Springs, Ohio
+            <br />
+            (937) 555-0121
+            <br />
+            Monday to Friday, 8 to 5:30
+          </p>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+/** One ruled line of the plan sheet. */
+function Row({line, index, planId}: {line: string; index: number; planId: PlanId}) {
+  return (
+    <>
+      <div {...stylex.props(s.cell, s.cellFirst)}>{line}</div>
+      {PLANS.map(p => {
+        const isOn = p.id === planId;
+        const isIn = p.rows[index];
+        return (
+          <div key={p.id} {...stylex.props(s.cell, isOn ? s.cellOn : s.hideCell)}>
+            <span {...stylex.props(isIn ? s.yes : s.no)}>
+              <Icon icon={isIn ? CheckIcon : MinusIcon} size="md" color="inherit" label={isIn ? 'Yes' : 'No'} />
+            </span>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+`;export{e as default};
