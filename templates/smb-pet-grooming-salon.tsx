@@ -10,21 +10,21 @@
  * the dog in the tub, three towels on a line, a form with Saturday's tubs, the
  * badge you can post, footer.
  *
- * The price estimator is the top of the page. Say how much the dog weighs and
- * what the coat is like, and the dog in the tub becomes your dog. Everything
+ * The price estimator is the top of the page, next to a real customer in the
+ * tub. Say how much the dog weighs and what the coat is like, and everything
  * after that (the towels, the tubs that fit, the badge) knows which dog it is.
  *
  * Responsive contract:
- * - >=1000px: questions on the left, the tub on the right to the edge.
- * - 641-999px: the tub sits under the questions.
- * - <=640px: the tub comes straight after the headline, towels hang in a
+ * - >=1000px: questions on the left, the photo on the right to the edge.
+ * - 641-999px: the photo sits under the questions.
+ * - <=640px: the photo comes straight after the headline, towels hang in a
  *   column, the form is one column and the badge comes last.
  *
  * Container policy: no cards. The towels are the packages, and the badge is
  * a picture.
  *
- * Fixture policy: one fixed Saturday, fixed openings. No clocks, randomness, or
- * photos. The badge uses its own fixed colors, so it can be saved as a file.
+ * Fixture policy: one photo, one fixed Saturday, fixed openings. No clocks or
+ * randomness. The badge uses its own fixed colors, so it can be saved as a file.
  */
 
 import {useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -43,6 +43,8 @@ import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {CheckIcon, CopyIcon, DownloadIcon, MenuIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-pet-grooming-salon.webp`;
 
 type Coat = 'short' | 'fluffy' | 'curly' | 'wiry';
 const COATS: {id: Coat; name: string; text: string; add: number; mins: number}[] = [
@@ -131,11 +133,7 @@ const theme = {
   '--text-body-size': '17px',
   '--wd-sky': 'light-dark(#C9E9FB, #17205A)',
   '--wd-tile': 'light-dark(#B4DDF3, #1E2A6C)',
-  '--wd-floor': 'light-dark(#FFCB3D, #5A4A8C)',
-  '--wd-floor2': 'light-dark(#F7B91C, #4C3E7A)',
-  '--wd-tub': 'light-dark(#FFFFFF, #E4EAFB)',
-  '--wd-tub2': 'light-dark(#DCE7F5, #B6C3E8)',
-  '--wd-suds': 'light-dark(#FFFFFF, #F1F5FF)',
+  '--wd-dim': 'light-dark(transparent, rgba(14, 19, 48, 0.1))',
   '--wd-suds2': 'light-dark(#CFE9FA, #CBD8F7)',
   '--wd-pick': 'light-dark(#1C3FC4, #FFFFFF)',
   '--wd-pick-ink': 'light-dark(#FFFFFF, #16205C)',
@@ -146,19 +144,6 @@ const DISPLAY = '"SF Pro Rounded", ui-rounded, "Nunito", "Arial Rounded MT Bold"
 const PHONE = '@media (max-width: 640px)';
 const STACK = '@media (max-width: 999px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
-
-const shake = stylex.keyframes({
-  '0%': {transform: 'rotate(0deg)'},
-  '12%': {transform: 'rotate(-9deg)'},
-  '26%': {transform: 'rotate(9deg)'},
-  '40%': {transform: 'rotate(-8deg)'},
-  '54%': {transform: 'rotate(8deg)'},
-  '70%': {transform: 'rotate(-5deg)'},
-  '85%': {transform: 'rotate(3deg)'},
-  '100%': {transform: 'rotate(0deg)'},
-});
-const spray = stylex.keyframes({from: {transform: 'scale(0.4)', opacity: 1}, to: {transform: 'scale(1.35)', opacity: 0}});
-const bob = stylex.keyframes({'0%': {transform: 'translateY(0) rotate(-4deg)'}, '50%': {transform: 'translateY(-5px) rotate(4deg)'}, '100%': {transform: 'translateY(0) rotate(-4deg)'}});
 
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 18, lineHeight: '28px'},
@@ -175,21 +160,36 @@ const s = stylex.create({
     position: 'relative',
     overflow: 'hidden',
     backgroundColor: 'var(--wd-sky)',
-    backgroundImage: 'linear-gradient(var(--wd-tile) 4px, transparent 4px), linear-gradient(90deg, var(--wd-tile) 4px, transparent 4px)',
-    backgroundSize: {default: '80px 80px', [PHONE]: '56px 56px'},
-    backgroundPosition: '-22px -24px',
   },
   heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 500px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, position: 'relative', zIndex: 1, pointerEvents: 'none'},
   askTop: {gridColumn: 1, paddingBlockStart: {default: 40, [PHONE]: 14}},
   askForm: {pointerEvents: 'auto', gridColumn: 1, display: 'grid', gap: {default: 26, [PHONE]: 22}, paddingBlockStart: {default: 30, [STACK]: 26}, paddingBlockEnd: {default: 26, [PHONE]: 36}, alignContent: 'start'},
   h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 900, fontSize: {default: 'clamp(64px, 7vw, 100px)', [PHONE]: 60}, lineHeight: 0.92, letterSpacing: '-0.052em', textWrap: 'balance'},
-  bath: {position: {default: 'absolute', [STACK]: 'relative'}, insetInlineStart: {default: 'max(560px, calc(50% - 90px))', [STACK]: 'auto'}, insetInlineEnd: {default: 0, [STACK]: 'auto'}, insetBlock: {default: 0, [STACK]: 'auto'}, marginInline: {default: 0, [STACK]: -36, [PHONE]: -20}, marginBlockStart: {default: 0, [STACK]: 12}, pointerEvents: 'auto'},
-  bathArt: {display: 'block', width: '100%', height: {default: '100%', [STACK]: 520, [PHONE]: 380}, overflow: {default: 'visible', [STACK]: 'hidden'}},
-  dog: {cursor: 'pointer', outlineStyle: 'none'},
-  grow: {transitionProperty: 'transform', transitionDuration: {default: '320ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 1.5, 0.5, 1)'},
-  shaking: {animationName: {default: shake, [REDUCED]: 'none'}, animationDuration: '760ms', transformBox: 'fill-box', transformOrigin: '50% 90%'},
-  drops: {animationName: {default: spray, [REDUCED]: 'none'}, animationDuration: '760ms', animationFillMode: 'forwards', transformBox: 'fill-box', transformOrigin: 'center'},
-  duck: {animationName: {default: bob, [REDUCED]: 'none'}, animationDuration: '3.6s', animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out', transformBox: 'fill-box', transformOrigin: '50% 90%'},
+  bath: {position: {default: 'absolute', [STACK]: 'relative'}, insetInlineStart: {default: 'max(576px, calc(50% - 56px))', [STACK]: 'auto'}, insetInlineEnd: {default: 0, [STACK]: 'auto'}, insetBlock: {default: 0, [STACK]: 'auto'}, marginInline: {default: 0, [STACK]: -36, [PHONE]: -20}, marginBlockStart: {default: 0, [STACK]: 12}, pointerEvents: 'auto'},
+  bathArt: {display: 'block', width: '100%', height: {default: '100%', [STACK]: 480, [PHONE]: 310}, objectFit: 'cover', objectPosition: {default: '66% 50%', [STACK]: '50% 50%', [PHONE]: '60% 50%'}},
+  dim: {position: 'absolute', inset: 0, pointerEvents: 'none', backgroundColor: 'var(--wd-dim)'},
+  maple: {
+    position: 'absolute',
+    insetInlineStart: {default: 28, [PHONE]: 20},
+    insetBlockEnd: {default: 28, [PHONE]: 16},
+    display: 'grid',
+    justifyItems: 'start',
+    paddingBlock: {default: 12, [PHONE]: 9},
+    paddingInline: 20,
+    borderWidth: 0,
+    borderRadius: 20,
+    font: 'inherit',
+    fontSize: 17,
+    lineHeight: '23px',
+    color: '#FFFFFF',
+    backgroundColor: {default: '#16205C', ':hover': '#1C3FC4'},
+    cursor: 'pointer',
+    outlineStyle: 'solid',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineColor: '#FFCB3D',
+    outlineOffset: 3,
+  },
+  mapleName: {fontWeight: 800},
 
   weight: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBlockEnd: 8},
   pounds: {fontFamily: DISPLAY, fontWeight: 900, fontSize: 32, lineHeight: '36px', letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums'},
@@ -415,94 +415,17 @@ function Dog({coat, collar = '#1C3FC4'}: {coat: Coat; collar?: string}) {
   );
 }
 
-const DROPS = [[-150, -240], [-190, -170], [-176, -90], [-110, -300], [0, -330], [110, -300], [160, -238], [196, -168], [178, -88], [-60, -330], [64, -326]];
-const SUDS = [[-250, 6, 26], [-212, -10, 34], [-166, 2, 30], [-128, 12, 24], [128, 10, 26], [168, -4, 34], [214, 2, 30], [252, 10, 24], [-190, 20, 26], [196, 22, 24], [-100, 26, 18], [104, 26, 18]];
-
-function Bath({pounds, coat}: {pounds: number; coat: Coat}) {
-  const [shakes, setShakes] = useState(0);
-  const isNarrow = useMediaQuery('(max-width: 999px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const scale = isNarrow ? 0.44 + Math.sqrt(pounds / 150) * 0.66 : 0.46 + Math.sqrt(pounds / 150) * 0.82;
-  const go = () => setShakes(before => before + 1);
+/** Maple, who came with the photo. Pressing her name prices a dog her size. */
+function Bath({onMaple}: {onMaple: () => void}) {
   return (
-    <svg viewBox={isNarrow ? '110 34 580 650' : '40 0 760 704'} preserveAspectRatio={isNarrow && !isPhone ? 'xMidYMax meet' : 'xMidYMax slice'} {...stylex.props(s.bathArt)}>
-      <path d="M-1000 606h3000v400h-3000Z" fill="var(--wd-floor)" />
-      <path d="M-1000 606h3000v12h-3000Z" fill="var(--wd-floor2)" />
-
-      {/* shower on a pipe */}
-      <path d="M676 420V168c0-34-18-50-46-50s-44 14-44 40" stroke="#D99A12" strokeWidth="13" fill="none" />
-      <path d="M548 178c0-14 16-24 38-24s38 10 38 24Z" fill="#FFCB3D" />
-      <path d="M560 192v18M578 192v28M596 192v18M612 192v24" stroke="var(--wd-suds)" strokeWidth="6" strokeLinecap="round" />
-
-      {/* soap and a brush on the shelf */}
-      <path d="M96 292h150v12H96Z" fill="#1C3FC4" />
-      <path d="M112 292v-62h40v62ZM124 230v-16h16v16Z" fill="#F0788C" />
-      <path d="M118 250h28v22h-28Z" fill="#FFF" />
-      <path d="M170 292v-44h32v44Z" fill="#FFCB3D" />
-      <path d="M212 292c0-20 24-20 24 0Z" fill="#FFF" />
-
-      <ellipse cx="400" cy="664" rx="290" ry="18" fill="#16205C" opacity="0.16" />
-
-      {/* the dog, who shakes if you press */}
-      <g transform="translate(400 420)">
-        {shakes > 0 && (
-          <g key={`d${shakes}`} style={{transform: `scale(${scale})`}}>
-            <g fill="var(--wd-suds)" {...stylex.props(s.drops)}>
-              {DROPS.map(drop => (
-                <path key={drop.join()} d="M0-16c10 12 12 18 12 24a12 12 0 0 1-24 0c0-6 2-12 12-24Z" transform={`translate(${drop[0]} ${drop[1]}) rotate(${n1((Math.atan2(drop[1] + 170, drop[0]) * 180) / Math.PI + 90)})`} />
-              ))}
-            </g>
-          </g>
-        )}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-label="Shake the dog dry"
-          onClick={go}
-          onKeyDown={event => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              go();
-            }
-          }}
-          {...stylex.props(s.dog)}
-        >
-          <g style={{transform: `scale(${n1(scale * 100) / 100})`}} {...stylex.props(s.grow)}>
-            <g key={shakes} {...stylex.props(shakes > 0 && s.shaking)}>
-              <Dog coat={coat} />
-            </g>
-          </g>
-        </g>
-      </g>
-
-      {/* the tub */}
-      <path d="M196 640c-16 0-26-12-22-26l16-30h40l-10 40c-3 10-12 16-24 16ZM604 640c16 0 26-12 22-26l-16-30h-40l10 40c3 10 12 16 24 16Z" fill="#D99A12" />
-      <path d="M126 432h548c0 108-52 172-150 172H276c-98 0-150-64-150-172Z" fill="var(--wd-tub)" />
-      <path d="M150 498c16 66 60 106 126 106h248c98 0 150-64 150-172h-26c-4 88-50 132-128 132H290c-66 0-114-20-140-66Z" fill="var(--wd-tub2)" />
-      <g transform="translate(400 424)">
-        {SUDS.map(blob => (
-          <circle key={blob.join()} cx={blob[0]} cy={blob[1]} r={blob[2]} fill="var(--wd-suds2)" />
-        ))}
-        {SUDS.map(blob => (
-          <circle key={blob.join()} cx={blob[0] - 3} cy={blob[1] - 5} r={blob[2] * 0.840} fill="var(--wd-suds)" />
-        ))}
-      </g>
-      <rect x="106" y="424" width="588" height="26" rx="13" fill="var(--wd-tub)" />
-      <path d="M118 446h564" stroke="var(--wd-tub2)" strokeWidth="5" strokeLinecap="round" />
-
-      <g {...stylex.props(s.duck)}>
-        <path d="M566 424c-24 0-34-14-34-30 14 6 22 6 28 0-10-22 2-42 22-42 22 0 32 18 26 36 16 0 22 10 20 20-2 10-12 16-26 16Z" fill="#FFCB3D" />
-        <path d="M606 368l22 6-20 10Z" fill="#F07C2B" />
-        <circle cx="592" cy="368" r="4" fill="#1B1530" />
-      </g>
-      <g fill="var(--wd-suds)" opacity="0.85">
-        <circle cx="180" cy="360" r="16" />
-        <circle cx="214" cy="330" r="9" />
-        <circle cx="156" cy="396" r="8" />
-        <circle cx="640" cy="332" r="11" />
-        <circle cx="252" cy="250" r="14" />
-      </g>
-    </svg>
+    <>
+      <img src={PHOTO} alt="Maple, a fluffy tan and white dog, smiling in a white tub full of suds with a rubber duck" {...stylex.props(s.bathArt)} />
+      <div {...stylex.props(s.dim)} />
+      <button type="button" onClick={onMaple} {...stylex.props(s.maple)}>
+        <span {...stylex.props(s.mapleName)}>Maple, 44 lb, fluffy</span>
+        <span>Price a dog like her</span>
+      </button>
+    </>
   );
 }
 
@@ -575,6 +498,8 @@ function BookingBadge({place, coat, name, when, svgRef}: BadgeProps) {
 
 // ============= PAGE =============
 
+const SUDS = [[-250, 6, 26], [-212, -10, 34], [-166, 2, 30], [-128, 12, 24], [128, 10, 26], [168, -4, 34], [214, 2, 30], [252, 10, 24], [-190, 20, 26], [196, 22, 24], [-100, 26, 18], [104, 26, 18]];
+
 const TOWEL_COLOR: Record<WashId, string> = {bath: '#FFD25A', tidy: '#F8A7B4', cut: '#8FD3C1'};
 const TUB_SHAPE = 'M8 40h104c0 30-10 44-30 44H38C18 84 8 70 8 40Z';
 
@@ -644,6 +569,10 @@ export default function SmbPetGroomingSalon() {
     const tub = TUBS.find(item => item.time === time);
     if (tub && !fits(tub, value)) setTime(null);
   };
+  const likeMaple = () => {
+    weigh(44);
+    setCoat('fluffy');
+  };
   const book = () => {
     if (dogName.trim() === '') setError('What do we call the dog?');
     else if (!hasRabies) setError('We need the rabies shot to be up to date. Tick the box if it is.');
@@ -711,7 +640,7 @@ export default function SmbPetGroomingSalon() {
                     </div>
                     {isPhone && (
                       <div {...stylex.props(s.bath)}>
-                        <Bath pounds={pounds} coat={coat} />
+                        <Bath onMaple={likeMaple} />
                       </div>
                     )}
                     <div {...stylex.props(s.askForm)}>
@@ -754,7 +683,7 @@ export default function SmbPetGroomingSalon() {
                 </div>
                 {!isPhone && (
                   <div {...stylex.props(s.bath)} style={{marginInline: 0}}>
-                    <Bath pounds={pounds} coat={coat} />
+                    <Bath onMaple={likeMaple} />
                   </div>
                 )}
               </section>

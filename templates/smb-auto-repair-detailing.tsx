@@ -10,21 +10,21 @@
  * page: the bay, the price board, an inspection you can answer, drop-off and a
  * loaner, footer.
  *
- * You choose what you drive once. It goes up on the lift, the board shows its
+ * You choose what you drive once, under a photo of the bay. The board shows its
  * prices, and the inspection marks its parts. The inspection is the promise:
  * a picture of every worn part, and nothing is fixed until you press yes.
  *
  * Responsive contract:
- * - >=1000px: the bay fills the width with words over the wall, report in two
+ * - >=1000px: the photo fills the width with words over the ceiling, report in two
  *   columns.
- * - 641-999px: words above the bay, report stacks.
+ * - 641-999px: words above the photo, report stacks.
  * - <=640px: the five vehicles scroll sideways, prices keep one column, the
  *   yes and no buttons are thumb sized.
  *
- * Container policy: no cards. A bay, a ruled board, a report.
+ * Container policy: no cards. A photo, a ruled board, a report.
  *
- * Fixture policy: fixed prices, one fixed report per vehicle, one fixed week.
- * No clocks, randomness, or photos.
+ * Fixture policy: one photo, fixed prices, one fixed report per vehicle, one fixed
+ * week. No clocks or randomness.
  */
 
 import {useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -37,9 +37,11 @@ import {Icon} from '@astryxdesign/core/Icon';
 import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {ArrowDownIcon, ArrowUpIcon, MenuIcon} from 'lucide-react';
+import {ArrowDownIcon, MenuIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-auto-repair-detailing.webp`;
 
 type RideId = 'sedan' | 'suv' | 'ev' | 'truck' | 'bike';
 const RIDES: {id: RideId; name: string; says: string}[] = [
@@ -168,11 +170,7 @@ const theme = {
   '--size-element-lg': '48px',
   '--text-label-size': '16px',
   '--text-body-size': '16px',
-  '--sg-wall': 'light-dark(#BFE0EF, #16303F)',
-  '--sg-wall2': 'light-dark(#AED4E6, #1B3A4C)',
   '--sg-stripe': 'light-dark(#F26B21, #D9591A)',
-  '--sg-floor': 'light-dark(#D9DEDF, #22323D)',
-  '--sg-floor2': 'light-dark(#C6CDCF, #1B2933)',
   '--sg-navy': 'light-dark(#102638, #071018)',
   '--sg-steel': 'light-dark(#7F95A3, #5E7686)',
   '--sg-body': 'light-dark(#FBFBF7, #DCE6EA)',
@@ -187,14 +185,12 @@ const theme = {
 const DISPLAY = '"Avenir Next", "Figtree", var(--font-family-heading)';
 const PHONE = '@media (max-width: 640px)';
 const STACK = '@media (max-width: 999px)';
-const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const rollIn = stylex.keyframes({from: {transform: 'translateX(-520px)', opacity: 0}, to: {transform: 'translateX(0)', opacity: 1}});
 
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
   wrap: {maxWidth: 1272, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
-  top: {backgroundColor: 'var(--sg-wall)', borderBlockEndWidth: 0},
+  top: {backgroundColor: 'var(--color-background-body)', borderBlockEndWidth: 0},
   header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1200, marginInline: 'auto', minHeight: 48, paddingInline: {default: 0, '@media (max-width: 1271px)': 20, [PHONE]: 4}},
   brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', fontFamily: DISPLAY, fontSize: 24, fontWeight: 800, fontStyle: 'italic', letterSpacing: '-0.045em', whiteSpace: 'nowrap'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
@@ -202,14 +198,13 @@ const s = stylex.create({
   wide: {width: {default: 'auto', [PHONE]: '100%'}},
 
   // ---- the bay ----
-  hero: {position: 'relative', backgroundColor: 'var(--sg-wall)', overflow: 'hidden'},
-  bay: {display: 'block', width: '100%', height: {default: 700, [STACK]: 480, [PHONE]: 270}, marginBlockStart: {default: 0, [STACK]: -10}},
-  over: {position: {default: 'absolute', [STACK]: 'static'}, insetInline: 0, insetBlockStart: 0, zIndex: 1, pointerEvents: 'none'},
-  overIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 4fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 14, alignItems: 'end', paddingBlockStart: {default: 20, [PHONE]: 10}},
+  hero: {position: 'relative', overflow: 'hidden'},
+  bay: {display: 'block', width: '100%', height: {default: 660, [STACK]: 440, [PHONE]: 270}, marginBlockStart: {default: 0, [STACK]: 22}, objectFit: 'cover', objectPosition: {default: '50% 42%', [PHONE]: '52% 60%'}, backgroundColor: '#1B2129'},
+  scrim: {display: {default: 'block', [STACK]: 'none'}, position: 'absolute', insetInline: 0, insetBlockStart: 0, height: 380, pointerEvents: 'none', backgroundImage: 'linear-gradient(180deg, rgba(7, 14, 22, 0.86) 0%, rgba(7, 14, 22, 0.7) 52%, rgba(7, 14, 22, 0) 100%)'},
+  over: {position: {default: 'absolute', [STACK]: 'static'}, insetInline: 0, insetBlockStart: 0, zIndex: 1, pointerEvents: 'none', color: {default: '#FFFFFF', [STACK]: 'inherit'}},
+  overIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 4fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 14, alignItems: 'end', paddingBlockStart: {default: 30, [PHONE]: 10}},
   h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 800, fontStyle: 'italic', fontSize: {default: 'clamp(56px, 6.3vw, 90px)', [PHONE]: 48}, lineHeight: 0.92, letterSpacing: '-0.062em', textWrap: 'balance'},
-  lede: {margin: 0, fontSize: 18, lineHeight: '27px', textWrap: 'pretty', paddingBlockEnd: 6},
-  car: {transitionProperty: 'transform', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)'},
-  roll: {animationName: {default: rollIn, [REDUCED]: 'none'}, animationDuration: '620ms', animationTimingFunction: 'cubic-bezier(0.15, 0.9, 0.3, 1)'},
+  lede: {margin: 0, color: 'inherit', fontSize: 18, lineHeight: '27px', textWrap: 'pretty', paddingBlockEnd: 6},
   dash: {position: 'relative', backgroundColor: 'var(--sg-navy)', color: '#EDF5F9'},
   dashIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [STACK]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 14, alignItems: 'center', paddingBlock: 16},
   rides: {display: 'flex', gap: 8, overflowX: 'auto', scrollbarWidth: 'none', marginInline: {default: 0, [PHONE]: -20}, paddingInline: {default: 0, [PHONE]: 20}, paddingBlock: 4},
@@ -236,7 +231,7 @@ const s = stylex.create({
   },
   rideOn: {backgroundColor: {default: '#F26B21', ':hover': '#F26B21'}, color: '#1A0A02'},
   rideArt: {display: 'block', width: '100%', maxWidth: 104, height: 40},
-  lift: {backgroundColor: {default: 'rgba(191, 224, 239, 0.16)', ':hover': 'rgba(191, 224, 239, 0.28)'}, color: '#EDF5F9'},
+  inspect: {backgroundColor: {default: 'rgba(191, 224, 239, 0.16)', ':hover': 'rgba(191, 224, 239, 0.28)'}, color: '#EDF5F9'},
 
   section: {paddingBlockStart: {default: 108, [PHONE]: 74}},
   h2: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 800, fontStyle: 'italic', fontSize: {default: 58, [PHONE]: 40}, lineHeight: 0.98, letterSpacing: '-0.056em', textWrap: 'balance'},
@@ -395,79 +390,6 @@ function Ride({id, isFlat = false}: {id: RideId; isFlat?: boolean}) {
         </g>
       ))}
     </g>
-  );
-}
-
-function Bay({id, isUp}: {id: RideId; isUp: boolean}) {
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const isStack = useMediaQuery('(max-width: 999px)');
-  const lift = isUp ? 0 : 118;
-  return (
-    <svg viewBox={isPhone ? '296 100 848 580' : isStack ? '280 190 920 510' : '0 0 1440 700'} preserveAspectRatio="xMidYMax slice" role="img" aria-label={`${RIDES.find(item => item.id === id)?.name} ${isUp ? 'up on the lift' : 'on the floor'}`} {...stylex.props(s.bay)}>
-      <path d="M-1000 0H2440V600H-1000Z" fill="var(--sg-wall)" />
-      <path d="M-1000 300H2440V600H-1000Z" fill="var(--sg-wall2)" />
-      <path d="M-1000 300H2440v12H-1000ZM-1000 346H2440v12H-1000Z" fill="var(--sg-body)" />
-      <path d="M-1000 312H2440v34H-1000Z" fill="var(--sg-stripe)" />
-      <path d="M-1000 590H2440v160H-1000Z" fill="var(--sg-floor)" />
-      <path d="M-1000 590H2440v10H-1000Z" fill="var(--sg-floor2)" />
-      <path d="M120 700l73-100h14l-63 100ZM1296 700l-73-100h-14l63 100Z" fill="var(--sg-floor2)" />
-
-      {/* tools, a tire stack, the clock that is wrong */}
-      <path d="M60 400h210v10H60Z" fill="var(--sg-navy)" />
-      <path d="M78 410v58M108 410v74M138 410v50M170 410v82" stroke="var(--sg-steel)" strokeWidth="11" strokeLinecap="round" />
-      <path d="M200 410l22 0 0 44-22 0ZM232 410h22v66h-22Z" fill="var(--sg-stripe)" />
-      <circle cx="78" cy="476" r="12" fill="none" stroke="var(--sg-steel)" strokeWidth="7" />
-      <circle cx="138" cy="466" r="10" fill="none" stroke="var(--sg-steel)" strokeWidth="7" />
-      <path d="M60 520h150v72H60Z" fill="var(--sg-stripe)" />
-      <path d="M60 544h150M60 568h150M122 532h26M122 556h26M122 580h26" stroke="var(--sg-navy)" strokeWidth="4" />
-      {[0, 1, 2, 3].map(i => (
-        <g key={i}>
-          <rect x="1240" y={558 - i * 36} width="140" height="34" rx="14" fill="var(--sg-navy)" />
-          <path d={`M1256 ${575 - i * 36}h108`} stroke="var(--sg-steel)" strokeWidth="4" strokeDasharray="8 7" />
-        </g>
-      ))}
-
-      {/* lift posts */}
-      <path d="M330 200h34v392h-34ZM1076 200h34v392h-34Z" fill="var(--sg-navy)" />
-      <path d="M312 584h70v14h-70ZM1058 584h70v14h-70Z" fill="var(--sg-navy)" />
-      <path d="M342 212h10v368h-10ZM1088 212h10v368h-10Z" fill="var(--sg-steel)" />
-      {isUp && id !== 'bike' && <path d="M470 470H970L1040 592H400Z" fill="#FFF1C2" opacity="0.18" />}
-      <ellipse cx="720" cy="600" rx="330" ry="14" fill="#000" opacity={isUp ? 0.1 : 0.2} />
-
-      <g style={{transform: `translateY(${lift}px)`}} {...stylex.props(s.car)}>
-        <path d="M322 456h50v30h-50ZM1068 456h50v30h-50Z" fill="var(--sg-stripe)" />
-        <path d="M352 470H700M740 470H1090" stroke="var(--sg-navy)" strokeWidth="13" strokeLinecap="round" />
-        <path d="M560 460h44v12h-44ZM836 460h44v12h-44Z" fill="var(--sg-steel)" />
-        <g key={id} {...stylex.props(s.roll)}>
-          <g transform={id === 'bike' ? 'translate(340 192)' : 'translate(340 208)'}>
-            <Ride id={id} />
-          </g>
-        </g>
-      </g>
-
-      {/* Yuki, with a light */}
-      {!isStack && (
-      <g transform="translate(1176 640)">
-        <ellipse cx="0" cy="2" rx="52" ry="8" fill="#000" opacity="0.16" />
-        <path d="M-22 0-20-100H20L22 0H5L0-74-5 0Z" fill="var(--sg-stripe)" />
-        <path d="M-26-90c-6-56 4-94 26-94s32 38 26 94Z" fill="var(--sg-stripe)" />
-        <path d="M-10-184h20v34h-20Z" fill="#FBFBF7" />
-        <path d="M-22-170c-22 6-42 0-58-22" stroke="var(--sg-stripe)" strokeWidth="16" strokeLinecap="round" fill="none" />
-        <circle cx="-82" cy="-196" r="9" fill="#E8B98F" />
-        <path d="M-84-200l-22-12 6-12 24 14Z" fill="#102638" />
-        <path d="M-106-212l-10 2 4-18 12 4Z" fill="#FFE9A8" />
-        <path d="M22-168c12 22 12 40 4 58" stroke="var(--sg-stripe)" strokeWidth="16" strokeLinecap="round" fill="none" />
-        <circle cx="24" cy="-106" r="9" fill="#E8B98F" />
-        <path d="M-4-126h26v18H-4Z" fill="#BFE0EF" />
-        <ellipse cx="0" cy="-212" rx="21" ry="25" fill="#E8B98F" />
-        <path d="M-23-206c-4-38 12-46 24-46s28 8 22 46c-2-12-6-18-12-22-8 4-18 4-26 2-4 4-6 10-8 20Z" fill="#17131A" />
-        <path d="M-24-226c0-24 46-24 48 0l-60 2c-4-4 0-6 12-2Z" fill="#102638" />
-        <circle cx="-9" cy="-209" r="2.600" fill="#17131A" />
-        <circle cx="6" cy="-209" r="2.600" fill="#17131A" />
-        <path d="M-8-199q6 5 12 0" stroke="#17131A" strokeWidth="2.200" fill="none" strokeLinecap="round" />
-      </g>
-      )}
-    </svg>
   );
 }
 
@@ -702,7 +624,6 @@ function Gear() {
 export default function SmbAutoRepairDetailing() {
   const isPhone = useMediaQuery('(max-width: 640px)');
   const [rideId, setRideId] = useState<RideId>('sedan');
-  const [isUp, setUp] = useState(true);
   const [side, setSide] = useState<Side>('fix');
   const [yes, setYes] = useState<PartId[]>(['brakes']);
   const [dayId, setDayId] = useState('tue');
@@ -769,7 +690,8 @@ export default function SmbAutoRepairDetailing() {
                     <p {...stylex.props(s.lede)}>Repairs, detailing and bikes in Sacramento. We send a picture of what is worn, and you decide what we fix.</p>
                   </div>
                 </div>
-                <Bay id={rideId} isUp={isUp} />
+                <img src={PHOTO} alt="A midnight blue vintage coupe on the polished floor of the bay, with tools and polish lined up along the wall" {...stylex.props(s.bay)} />
+                <div {...stylex.props(s.scrim)} />
                 <div {...stylex.props(s.dash)}>
                   <div {...stylex.props(s.wrap, s.dashIn)}>
                     <div data-scroll role="group" aria-label="What you drive" {...stylex.props(s.rides)}>
@@ -785,7 +707,7 @@ export default function SmbAutoRepairDetailing() {
                         );
                       })}
                     </div>
-                    <Button size="lg" variant="ghost" label={isUp ? 'Let it down' : 'Lift it up'} icon={<Icon icon={isUp ? ArrowDownIcon : ArrowUpIcon} size="sm" color="inherit" />} xstyle={[s.cta, s.lift]} style={{color: '#EDF5F9'}} onClick={() => setUp(before => !before)} />
+                    <Button size="lg" variant="ghost" label="See its inspection" icon={<Icon icon={ArrowDownIcon} size="sm" color="inherit" />} xstyle={[s.cta, s.inspect]} style={{color: '#EDF5F9'}} onClick={() => go(reportRef)} />
                   </div>
                 </div>
               </section>

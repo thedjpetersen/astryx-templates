@@ -7,7 +7,7 @@
  * who fix pipes, heat and wires in Columbus, Ohio.
  *
  * Frame: LayoutHeader (mark, links, phone) | LayoutContent, one scrolling page:
- * the emergency strip, "What broke?" with the house cut open, flat prices,
+ * the emergency strip, "What broke?" with the van, the house cut open, flat prices,
  * where the vans go, footer. Booking happens in a BottomSheet from anywhere.
  *
  * People arrive here with water on the floor. The house is the menu: press the
@@ -15,15 +15,15 @@
  * come today, in that order. The pipes, ducts or wires that feed it light up.
  *
  * Responsive contract:
- * - >=1000px: the answer on the left, the house on the right.
- * - 641-999px: the house sits under the question, the answer under the house.
+ * - >=1000px: words beside the van, then the answer beside the house.
+ * - 641-999px: the van sits under the question, the answer under the house.
  * - <=640px: the house crops to its walls and spots grow to thumb size. The
  *   phone number is a full-width button.
  *
- * Container policy: no cards. One house, one ruled price list, one map.
+ * Container policy: no cards. One photo, one house, one ruled price list, one map.
  *
- * Fixture policy: fixed prices, ZIP codes and arrival windows. No clocks,
- * randomness, or photos.
+ * Fixture policy: one photo, fixed prices, ZIP codes and arrival windows. No
+ * clocks or randomness.
  */
 
 import {useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject} from 'react';
@@ -41,6 +41,8 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {MenuIcon, PhoneIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-plumbing-hvac-trades.webp`;
 
 type Trade = 'pipes' | 'heat' | 'wires';
 const TRADES: {id: Trade; name: string}[] = [
@@ -171,8 +173,14 @@ const s = stylex.create({
 
   // ---- what broke ----
   hero: {backgroundColor: 'var(--yv-loud)', color: 'var(--yv-loud-ink)', overflow: 'hidden'},
-  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 390px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 44, alignItems: 'end'},
-  ask: {paddingBlockStart: {default: 34, [PHONE]: 12}, alignSelf: 'start'},
+  heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 390px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 44, rowGap: 26, alignItems: 'end', paddingBlockStart: {default: 28, [PHONE]: 12}},
+  ask: {display: 'grid', justifyItems: 'start', alignContent: 'start', alignSelf: 'stretch'},
+  askGo: {display: 'flex', flexWrap: 'wrap', gap: 10, marginBlockStart: 26, width: {default: 'auto', [PHONE]: '100%'}},
+  van: {margin: 0, marginInline: {default: 0, [PHONE]: -20}},
+  vanPhoto: {display: 'block', width: '100%', height: {default: 460, [STACK]: 420, [PHONE]: 250}, objectFit: 'cover', objectPosition: {default: '55% 60%', [PHONE]: '58% 60%'}, borderRadius: {default: 14, [PHONE]: 0}},
+  vanNote: {marginBlockStart: 10, paddingInline: {default: 0, [PHONE]: 20}, fontSize: 16, lineHeight: '22px'},
+  fix: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 390px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 44, rowGap: 14, alignItems: 'end', paddingBlockStart: {default: 72, [PHONE]: 48}},
+  press: {margin: 0, alignSelf: 'start', color: 'inherit', fontFamily: DISPLAY, fontWeight: 700, fontSize: {default: 50, [PHONE]: 40}, lineHeight: 0.98, letterSpacing: '-0.052em', textWrap: 'balance'},
   h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 700, fontSize: {default: 'clamp(76px, 7.6vw, 104px)', [PHONE]: 66}, lineHeight: 0.88, letterSpacing: '-0.058em'},
   lede: {margin: 0, marginBlockStart: 14, fontSize: 18, lineHeight: '27px', textWrap: 'pretty'},
   answer: {display: 'grid', gap: 16, justifyItems: 'start', paddingBlock: {default: 26, [STACK]: 26}, minHeight: {default: 340, [STACK]: 0}, alignContent: 'start'},
@@ -263,7 +271,6 @@ const RUNS: Record<Trade, string> = {
 
 function House({pickedId, onPick}: {pickedId: string; onPick: (id: string) => void}) {
   const isPhone = useMediaQuery('(max-width: 640px)');
-  const isStack = useMediaQuery('(max-width: 999px)');
   const active = troubleOf(pickedId).trade;
   const size = isPhone ? 30 : 22;
   const press = (event: KeyboardEvent, id: string) => {
@@ -277,11 +284,6 @@ function House({pickedId, onPick}: {pickedId: string; onPick: (id: string) => vo
       <path d="M-62 860C-62 520-60 460-8 460H2400v400Z" fill="var(--yv-soil)" />
       <path d="M-8 460H2400v10H-22Z" fill="var(--yv-soil2)" />
       <path d="M40 500h44M88 640h60M930 600h52M890 520h36M100 512h26M960 540h30M1060 500h70M1090 610h50" stroke="var(--yv-soil2)" strokeWidth="9" strokeLinecap="round" />
-      {!isStack && (
-        <g transform="translate(0 382) scale(0.6)">
-          <Van />
-        </g>
-      )}
 
       {/* shell */}
       <path d="M140 178 500 26l360 152Z" fill="var(--yv-ink)" />
@@ -517,6 +519,7 @@ export default function SmbPlumbingHvacTrades() {
   const [zip, setZip] = useState('43201');
   const [typed, setTyped] = useState('43201');
   const [isOpen, setOpen] = useState(false);
+  const houseRef = useRef<HTMLDivElement>(null);
   const pricesRef = useRef<HTMLElement>(null);
   const whereRef = useRef<HTMLElement>(null);
 
@@ -580,13 +583,23 @@ export default function SmbPlumbingHvacTrades() {
                 <div {...stylex.props(s.wrap, s.heroIn)}>
                   <div {...stylex.props(s.ask)}>
                     <h1 {...stylex.props(s.h1)}>What broke?</h1>
-                    <p {...stylex.props(s.lede)}>Press it. You get a price before we get in the van.</p>
+                    <p {...stylex.props(s.lede)}>Pipes, heat and wires in Columbus. You get a price before we get in the van, and the van already has the part.</p>
+                    <div {...stylex.props(s.askGo)}>
+                      <Button size="lg" variant="primary" label="Show us what broke" xstyle={[s.cta, s.wide]} onClick={() => go(houseRef)} />
+                    </div>
                   </div>
+                  <figure {...stylex.props(s.van)}>
+                    <img src={PHOTO} alt="A work van parked on a leafy street with its side door open, showing copper pipe, wrenches and sorted bins of fittings" {...stylex.props(s.vanPhoto)} />
+                    <figcaption {...stylex.props(s.vanNote)}>Van three, the week before we painted it yellow. 1,140 parts, all in the right bin.</figcaption>
+                  </figure>
+                </div>
+                <div ref={houseRef} {...stylex.props(s.wrap, s.fix)}>
+                  <h2 {...stylex.props(s.press)}>Press it on the house</h2>
                   <div {...stylex.props(s.house)}>
                     <House pickedId={troubleId} onPick={setTroubleId} />
                   </div>
                   <div aria-live="polite" {...stylex.props(s.answer)}>
-                    <h2 {...stylex.props(s.answerName)}>{trouble.name}</h2>
+                    <h3 {...stylex.props(s.answerName)}>{trouble.name}</h3>
                     <div {...stylex.props(s.money)}>
                       <span {...stylex.props(s.price)}>${trouble.price}</span>
                       <span>

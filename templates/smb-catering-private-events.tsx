@@ -6,7 +6,7 @@
  * Catering & Private Chef — the site for Plenty, four cooks who bring dinner
  * to you.
  *
- * Frame: one scrolling page. Headline, the table, and its price | the menu for
+ * Frame: one scrolling page. Headline over a laid table | the estimate, drawn | the menu for
  * the occasion | who cooks | the date | footer.
  *
  * The estimate is a table. Every guest is a real place setting, seen from
@@ -15,7 +15,7 @@
  * leaving a course out takes its price away.
  *
  * Responsive contract:
- * - >=1000px: controls and price in one row under the table.
+ * - >=1000px: controls and price in one row over the table.
  * - 641-999px: controls stack, menu keeps two columns.
  * - <=640px: the table is drawn taller, one column, links move to a menu.
  *
@@ -154,11 +154,15 @@ const theme = {
   '--pl-linen': 'light-dark(#F7C9B8, #A8655A)',
   '--pl-wood': 'light-dark(#B9703F, #7F4A2C)',
   '--pl-wood-deep': 'light-dark(#9C5A2F, #67391F)',
+  '--pl-cream': '#FFF8EF',
   '--pl-paper': 'light-dark(#FFD452, #C99A24)',
   '--pl-chair': 'light-dark(#5B1F5E, #9C6AA2)',
   '--pl-plate': 'light-dark(#FFFFFF, #F7F0F4)',
   '--pl-rim': 'light-dark(#DCCFE2, #C5B2C9)',
 } as CSSProperties;
+
+/** Over the photograph the main button is cream, day and night. */
+const onPhoto = {'--color-accent': '#FFF1DE', '--color-on-accent': '#3A1440', '--color-neutral': 'rgba(255, 248, 239, 0.18)'} as CSSProperties;
 
 const PHONE = '@media (max-width: 640px)';
 const STACK = '@media (max-width: 999px)';
@@ -178,23 +182,29 @@ const s = stylex.create({
   seg: {height: {default: 32, [PHONE]: 44}},
   segs: {height: 48, width: '100%'},
 
+  // ---- the long table at dusk ----
+  cover: {position: 'relative', height: {default: 'clamp(440px, 37vw, 680px)', [PHONE]: 440}, overflow: 'hidden', backgroundColor: '#1D130D'},
+  coverPhoto: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 42%', [PHONE]: '34% 100%'}},
+  coverShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(180deg, rgba(24, 14, 9, 0.72) 0%, rgba(24, 14, 9, 0.56) 18%, rgba(24, 14, 9, 0) 40%), linear-gradient(100deg, rgba(24, 14, 9, 0.72) 0%, rgba(24, 14, 9, 0.68) 48%, rgba(24, 14, 9, 0) 76%)', [STACK]: 'linear-gradient(180deg, rgba(24, 14, 9, 0.78) 0%, rgba(24, 14, 9, 0.68) 58%, rgba(24, 14, 9, 0) 88%)'}, pointerEvents: 'none'},
+  over: {position: 'relative', color: 'var(--pl-cream)'},
+  onPhoto: {height: 44, fontSize: 16, color: 'var(--pl-cream)'},
+
   // ---- the table ----
-  hero: {backgroundColor: 'var(--pl-lilac)'},
+  hero: {paddingBlockEnd: {default: 26, [PHONE]: 20}, backgroundColor: 'var(--pl-lilac)', scrollMarginTop: 0},
   bar: {display: 'flex', alignItems: 'center', gap: 4, height: {default: 76, [PHONE]: 64}},
   brand: {marginInlineEnd: 'auto', fontFamily: SERIF, fontStyle: 'italic', fontSize: 30, lineHeight: 1, letterSpacing: '-0.04em'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 10},
-  link: {height: 44, fontSize: 16},
   small: {height: 44, paddingInline: 20, fontSize: 16, flexShrink: 0},
-  heroTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 400px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 20, alignItems: 'end', paddingBlockStart: {default: 12, [PHONE]: 6}},
-  h1: {margin: 0, color: 'inherit', fontFamily: SERIF, fontSize: {default: 'clamp(46px, 5vw, 72px)', [PHONE]: 39}, lineHeight: 1.04, fontWeight: 400, letterSpacing: '-0.045em', textWrap: 'balance'},
-  heroSide: {display: 'grid', gap: 14},
-  table: {display: 'block', width: '100%', height: {default: 'min(48vh, 460px)', [PHONE]: 300}, marginBlockStart: {default: 18, [PHONE]: 14}},
+  h1: {margin: 0, marginBlockStart: {default: 20, [PHONE]: 8}, maxWidth: 760, color: 'inherit', fontFamily: SERIF, fontSize: {default: 'clamp(46px, 5vw, 72px)', [PHONE]: 39}, lineHeight: 1.04, fontWeight: 400, letterSpacing: '-0.045em', textWrap: 'balance'},
+  lede: {margin: 0, marginBlockStart: 16, maxWidth: {default: 440, [PHONE]: 330}, color: 'inherit', fontSize: 18, lineHeight: '27px', textWrap: 'pretty'},
+  table: {display: 'block', width: '100%', height: {default: 'min(44vh, 440px)', [PHONE]: 300}, marginBlockStart: {default: 14, [PHONE]: 10}},
   zoom: {transitionProperty: 'transform', transitionDuration: {default: '520ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.25, 1)'},
-  dials: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 18, alignItems: 'center', paddingBlockStart: 10, paddingBlockEnd: {default: 34, [PHONE]: 30}},
+  dials: {display: 'grid', gridTemplateColumns: {default: '320px minmax(0, 1fr) auto', [STACK]: 'minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 18, alignItems: 'center', paddingBlockStart: {default: 24, [PHONE]: 22}},
+  occasion: {gridColumnEnd: {default: 'auto', [STACK]: 'span 2', [PHONE]: 'auto'}},
   dial: {display: 'grid', gap: 4},
   dialHead: {display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 18},
   big: {fontFamily: SERIF, fontSize: {default: 46, [PHONE]: 40}, lineHeight: 1.05, letterSpacing: '-0.045em', fontVariantNumeric: 'tabular-nums'},
-  price: {display: 'grid', textAlign: {default: 'end', [PHONE]: 'start'}, minWidth: 220},
+  price: {display: 'grid', textAlign: {default: 'end', [PHONE]: 'start'}, minWidth: 220, maxWidth: {default: 250, [PHONE]: 'none'}, textWrap: 'balance'},
 
   // ---- the menu ----
   menuTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [STACK]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 24, alignItems: 'end', marginBlockEnd: {default: 28, [PHONE]: 18}},
@@ -283,6 +293,9 @@ const s = stylex.create({
   doneMark: {display: 'grid', placeItems: 'center', width: 48, height: 48, borderRadius: 24, backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
   footer: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 14, paddingBlock: 40, color: 'var(--color-text-secondary)'},
 });
+
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-catering-private-events.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 
@@ -626,55 +639,58 @@ export default function SmbCateringPrivateEvents() {
 
   return (
     <div style={theme} {...stylex.props(s.root)}>
-      <header id="pl-top" {...stylex.props(s.hero)}>
-        <div {...stylex.props(s.wrap)}>
+      <header style={onPhoto} {...stylex.props(s.cover)}>
+        <img src={PHOTO} alt="A long linen table laid under string lights at dusk, with roast vegetables, figs, bread, wine, and candles down the middle" width={1280} height={720} fetchPriority="high" {...stylex.props(s.coverPhoto)} />
+        <span aria-hidden {...stylex.props(s.coverShade)} />
+        <div {...stylex.props(s.wrap, s.over)}>
           <div {...stylex.props(s.bar)}>
             <span {...stylex.props(s.brand)}>Plenty</span>
             <nav aria-label="Main" {...stylex.props(s.links)}>
               {LINKS.map(link => (
-                <Button key={link.id} variant="ghost" label={link.label} onClick={() => goTo(link.id)} xstyle={s.link} />
+                <Button key={link.id} variant="ghost" label={link.label} onClick={() => goTo(link.id)} xstyle={s.onPhoto} />
               ))}
             </nav>
             <Button variant="primary" label="Pick a date" onClick={() => goTo('pl-date')} xstyle={s.small} />
             {isPhone && (
               <DropdownMenu
                 hasChevron={false}
-                button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />, xstyle: s.link}}
+                button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />, xstyle: s.onPhoto}}
                 items={LINKS.map(link => ({label: link.label, onClick: () => goTo(link.id)}))}
               />
             )}
           </div>
-          <div {...stylex.props(s.heroTop)}>
-            <h1 {...stylex.props(s.h1)}>Tell us how many and we will set the table</h1>
-            <div {...stylex.props(s.heroSide)}>
-              <span>{occasion.line}</span>
+          <h1 {...stylex.props(s.h1)}>Tell us how many and we will set the table</h1>
+          <p {...stylex.props(s.lede)}>{occasion.line}</p>
+        </div>
+      </header>
+
+      <main>
+        <section id="pl-top" aria-label="Estimate" {...stylex.props(s.hero)}>
+          <div {...stylex.props(s.wrap, s.dials)}>
+            <div {...stylex.props(s.occasion)}>
               <SegmentedControl label="Occasion" size="lg" layout="fill" value={occasionId} onChange={pick} xstyle={s.segs}>
                 <SegmentedControlItem xstyle={s.seg} value="wedding" label="Wedding" />
                 <SegmentedControlItem xstyle={s.seg} value="dinner" label="Dinner" />
                 <SegmentedControlItem xstyle={s.seg} value="office" label="Office" />
               </SegmentedControl>
             </div>
-          </div>
-        </div>
-        <TableTop occasion={occasionId} guests={guests} dish={dishFor(shown, diets)} isPhone={isPhone} />
-        <div {...stylex.props(s.wrap, s.dials)}>
-          <div {...stylex.props(s.dial)}>
-            <div {...stylex.props(s.dialHead)}>
-              <span {...stylex.props(s.big)}>{guests}</span>
-              <span>people, {occasion.hours}</span>
+            <div {...stylex.props(s.dial)}>
+              <div {...stylex.props(s.dialHead)}>
+                <span {...stylex.props(s.big)}>{guests}</span>
+                <span>people, {occasion.hours}</span>
+              </div>
+              <Slider label="Guests" isLabelHidden valueDisplay="none" min={4} max={120} step={2} value={guests} onChange={(value: number) => setGuests(value)} formatValue={value => `${value} guests`} />
             </div>
-            <Slider label="Guests" isLabelHidden valueDisplay="none" min={4} max={120} step={2} value={guests} onChange={(value: number) => setGuests(value)} formatValue={value => `${value} guests`} />
+            <div aria-live="polite" {...stylex.props(s.price)}>
+              <span {...stylex.props(s.big)}>{dollars(total)}</span>
+              <span>
+                about {dollars(total / guests)} a person, with {cooks === 1 ? 'one cook' : `${cooks} cooks`} and {servers === 1 ? 'one server' : `${servers} servers`}
+              </span>
+            </div>
           </div>
-          <div aria-live="polite" {...stylex.props(s.price)}>
-            <span {...stylex.props(s.big)}>{dollars(total)}</span>
-            <span>
-              about {dollars(total / guests)} a person, with {cooks === 1 ? 'one cook' : `${cooks} cooks`} and {servers === 1 ? 'one server' : `${servers} servers`}
-            </span>
-          </div>
-        </div>
-      </header>
+          <TableTop occasion={occasionId} guests={guests} dish={dishFor(shown, diets)} isPhone={isPhone} />
+        </section>
 
-      <main>
         <section id="pl-menu" {...stylex.props(s.wrap, s.section)}>
           <div {...stylex.props(s.menuTop)}>
             <div>

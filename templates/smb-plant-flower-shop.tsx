@@ -6,18 +6,18 @@
  * Plant Shop & Florist Storefront — the site for fern & sill, a plant shop
  * with one very good window.
  *
- * Frame: one scrolling page. Header | the windowsill | (hours) | the shop | care
+ * Frame: one scrolling page. Header | the photographed windowsill | (hours) | the shop | care
  * guide | visit | footer. The bag is a drawer. The "Customize vibe" bar floats
  * at the bottom for the owner.
  *
- * The windowsill is the shop: press a plant on it and it goes in the bag. The
+ * The photograph is the shop: press a tag on it and that plant goes in the bag. The
  * vibe bar changes the real page, not a preview: the palette, where the picture
  * sits, and whether the hours show.
  *
  * Responsive contract:
  * - >=1000px: words beside the window, or under it when photos are on top.
  * - 641-999px: words above the window, shop two across.
- * - <=640px: the window crops to the big plants, shop two across, links move to
+ * - <=640px: the photograph crops to the tulips and tags shrink to a plus, shop two across, links move to
  *   a menu.
  *
  * Container policy: plants stand on tinted panels with no borders. No cards.
@@ -95,15 +95,11 @@ const FEE = 8;
 const daylight = {
   '--fs-sky': 'light-dark(#BFE1F2, #16233F)',
   '--fs-sky-low': 'light-dark(#FFF3D6, #2B3A5E)',
-  '--fs-far': 'light-dark(#A9C99A, #1D3440)',
-  '--fs-near': 'light-dark(#7FAE74, #16282F)',
-  '--fs-sun': 'light-dark(#FFFBEB, #F4EBC8)',
   '--fs-frame': 'light-dark(#FFFDF7, #4B5A50)',
-  '--fs-frame-deep': 'light-dark(#DDD9C9, #36423A)',
   '--fs-sill': 'light-dark(#D9A874, #7A5636)',
   '--fs-sill-deep': 'light-dark(#B98350, #5B3E26)',
   '--fs-beam': 'light-dark(rgba(255, 249, 220, 0.55), rgba(190, 210, 255, 0.07))',
-  '--fs-curtain': 'light-dark(#FFFFFF, #8E9C93)',
+  '--fs-dusk': 'light-dark(rgba(12, 22, 15, 0), rgba(12, 22, 15, 0.26))',
 } as CSSProperties;
 
 const base = {
@@ -155,8 +151,6 @@ const STACK = '@media (max-width: 999px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Source Serif 4", "Book Antiqua", "Bitstream Charter", Georgia, serif';
 
-const breathe = stylex.keyframes({'0%': {transform: 'scaleY(1)'}, '50%': {transform: 'scaleY(1.05)'}, '100%': {transform: 'scaleY(1)'}});
-
 const s = stylex.create({
   root: {
     height: '100dvh',
@@ -200,11 +194,42 @@ const s = stylex.create({
   h1Top: {fontSize: {default: 'clamp(50px, 4.700vw, 68px)', [PHONE]: 50}},
   lede: {margin: 0, fontSize: 19, lineHeight: '30px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
   ledeBox: {display: 'grid', gap: 22, justifyItems: 'start'},
-  sceneBox: {position: 'relative', minHeight: {default: 0, [PHONE]: 340}, height: {default: 'auto', [STACK]: 440, [PHONE]: 340}, overflow: 'hidden', borderEndStartRadius: {default: 28, [STACK]: 0}},
+  sceneBox: {position: 'relative', minHeight: {default: 0, [PHONE]: 340}, height: {default: 'auto', [STACK]: 440, [PHONE]: 340}, overflow: 'hidden', containerType: 'size', borderEndStartRadius: {default: 28, [STACK]: 0}},
   sceneBoxTop: {height: {default: 'min(52vh, 560px)', [PHONE]: 340}, borderEndStartRadius: 0},
-  scene: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
-  onSill: {cursor: 'pointer', outlineStyle: 'none', transformBox: 'fill-box', transformOrigin: 'bottom', transitionProperty: 'transform', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}, transform: {default: 'none', ':hover': 'translateY(-6px)', ':focus-visible': 'translateY(-6px)'}},
-  cat: {transformBox: 'fill-box', transformOrigin: 'bottom', animationName: {default: breathe, [REDUCED]: 'none'}, animationDuration: '3.600s', animationIterationCount: 'infinite'},
+  /** Covers the box like object-fit would, but the tags inside it stay on their plants. */
+  pane: {position: 'absolute', aspectRatio: '16 / 9', width: 'max(100cqw, calc(100cqh * 16 / 9))', insetInlineStart: 'calc((100cqw - max(100cqw, calc(100cqh * 16 / 9))) * 0.82)', insetBlockStart: 'calc((100cqh - max(100cqh, calc(100cqw * 9 / 16))) * 0.82)'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover'},
+  dusk: {position: 'absolute', inset: 0, backgroundColor: 'var(--fs-dusk)', pointerEvents: 'none'},
+  tag: {
+    position: 'absolute',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    minWidth: 44,
+    paddingInlineStart: {default: 13, [PHONE]: 0},
+    paddingInlineEnd: {default: 17, [PHONE]: 0},
+    paddingBlock: 0,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: 'var(--color-background-card)',
+    color: 'var(--color-text-primary)',
+    boxShadow: '0 8px 22px -8px rgba(20, 24, 14, 0.55)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    transform: {default: 'translate(-50%, -50%)', ':hover': 'translate(-50%, calc(-50% - 3px))'},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '200ms', [REDUCED]: '0ms'},
+    outlineStyle: 'solid',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 2,
+  },
+  tagText: {display: {default: 'inline', [PHONE]: 'none'}},
 
   // ---- hours strip ----
   hoursStrip: {display: 'grid', gridTemplateColumns: {default: 'repeat(7, minmax(0, 1fr))', [PHONE]: 'repeat(4, minmax(0, 1fr))'}, rowGap: 14, marginBlockStart: {default: 40, [PHONE]: 32}, paddingBlock: 18, borderBlockStartWidth: 1, borderBlockEndWidth: 1, borderBlockStartStyle: 'solid', borderBlockEndStyle: 'solid', borderBlockStartColor: 'var(--color-border)', borderBlockEndColor: 'var(--color-border)'},
@@ -298,6 +323,9 @@ const s = stylex.create({
   total: {fontSize: 21, fontWeight: 700},
   start: {justifySelf: 'start', alignSelf: 'flex-start'},
 });
+
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-plant-flower-shop.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 
@@ -501,100 +529,30 @@ function PlantPicture({product}: {product: Product}) {
 
 // ============= THE WINDOW =============
 
-const ON_SILL: {id: PlantId; x: number; k: number}[] = [
-  {id: 'pearls', x: 84, k: 0.95},
-  {id: 'snake', x: 1066, k: 1.12},
-  {id: 'fern', x: 276, k: 1.05},
-  {id: 'tulips', x: 440, k: 0.92},
-  {id: 'monstera', x: 612, k: 1.55},
-  {id: 'cactus', x: 812, k: 0.92},
+/** Where each plant stands in the photograph, in percent. A phone puts the tag on the plant itself, clear of the vibe bar. */
+const ON_SILL: {id: PlantId; x: number; y: number; phoneY: number}[] = [
+  {id: 'tulips', x: 41, y: 86, phoneY: 70},
+  {id: 'snake', x: 72.5, y: 89, phoneY: 77},
+  {id: 'monstera', x: 86, y: 66, phoneY: 54},
 ];
 
-function Sill({view, onAdd}: {view: string; onAdd: (id: PlantId) => void}) {
+function Sill({isPhone, onAdd}: {isPhone: boolean; onAdd: (id: PlantId) => void}) {
   return (
-    <svg viewBox={view} preserveAspectRatio="xMidYMax slice" role="group" aria-label="The shop window, full of plants" {...stylex.props(s.scene)}>
-      <defs>
-        <linearGradient id="fs-air" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--fs-sky)" />
-          <stop offset="1" stopColor="var(--fs-sky-low)" />
-        </linearGradient>
-        <linearGradient id="fs-fold" x1="0" x2="1">
-          <stop offset="0" stopColor="#000000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000000" stopOpacity="0.12" />
-        </linearGradient>
-      </defs>
-      <rect x="-700" y="-400" width="2600" height="1300" fill="var(--fs-wall)" />
-      <rect x="-700" y="560" width="2600" height="340" fill="var(--fs-wall-deep)" />
-
-      {/* outside */}
-      <rect x="64" y="-120" width="1000" height="656" fill="url(#fs-air)" />
-      <circle cx="830" cy="90" r="62" fill="var(--fs-sun)" />
-      <path d="M64 420c140-90 260-60 380-20s300-110 620-30v166H64Z" fill="var(--fs-far)" />
-      <path d="M64 480c200-60 330 10 520-10s300-50 480 0v66H64Z" fill="var(--fs-near)" />
-      <path d="M700 404h60v66h-60ZM694 404l36-34 36 34Z" fill="var(--fs-frame-deep)" />
-      <path d="M722 432h16v38h-16Z" fill="var(--fs-near)" />
-
-      {/* the frame */}
-      <path fillRule="evenodd" d="M40-160h1048v700H40ZM72-160v668h308v-668ZM404-160v668h312v-668ZM740-160v668h316v-668Z" fill="var(--fs-frame)" />
-      <path d="M72 176h308M404 176h312M740 176h316" stroke="var(--fs-frame)" strokeWidth="16" />
-      <path d="M72 186h308M404 186h312M740 186h316" stroke="#000000" strokeWidth="4" opacity="0.08" />
-
-      {/* curtains */}
-      {[
-        [-10, 1],
-        [1140, -1],
-      ].map(([x, flip]) => (
-        <g key={x} transform={`translate(${x} 0) scale(${flip} 1)`}>
-          <path d="M-30-160h170c-6 180-14 330-80 470 10 90 8 160 4 230H-30Z" fill="var(--fs-curtain)" opacity="0.93" />
-          <path d="M10-160q14 360-10 700h26q26-360 8-700ZM76-160q0 260-46 440l18 20q50-200 50-460Z" fill="url(#fs-fold)" />
-        </g>
-      ))}
-
-      {/* the sill */}
-      <rect x="-20" y="536" width="1170" height="34" rx="4" fill="var(--fs-sill)" />
-      <rect x="0" y="570" width="1130" height="20" fill="var(--fs-sill-deep)" />
-      <path d="M90 546h180M420 556h240M800 548h130" stroke="var(--fs-sill-deep)" strokeWidth="3" strokeLinecap="round" opacity="0.5" />
-
-      <path d="M190-160H360L-120 640h-190ZM520-160h180L250 640H60ZM860-160h160L590 640H420Z" fill="var(--fs-beam)" />
-
+    <div {...stylex.props(s.pane)}>
+      <img src={PHOTO} alt="The shop window in morning sun: potted tulips along the sill, dried herbs hanging, and shelves of trailing plants" width={1280} height={720} fetchPriority="high" {...stylex.props(s.photo)} />
+      <span aria-hidden {...stylex.props(s.dusk)} />
       {ON_SILL.map(spot => {
         const product = PRODUCTS.find(item => item.id === spot.id) ?? PRODUCTS[0];
         return (
-          <g key={spot.id} transform={`translate(${spot.x} 546)`}>
-            <ellipse cx="26" cy="2" rx={62 * spot.k} ry="9" fill="#000000" opacity="0.2" />
-            <g transform={`scale(${spot.k})`}>
-              <g role="button" tabIndex={0} aria-label={`Add ${product.name} to the bag, $${product.price}`} onClick={() => onAdd(spot.id)} onKeyDown={event => event.key === 'Enter' && onAdd(spot.id)} {...stylex.props(s.onSill)}>
-                <rect x="-70" y="-210" width="140" height="210" fill="transparent" />
-                {PLANTS[spot.id]()}
-              </g>
-            </g>
-          </g>
+          <button key={spot.id} type="button" aria-label={`Add ${product.name} to the bag, $${product.price}`} onClick={() => onAdd(spot.id)} style={{left: `${spot.x}%`, top: `${isPhone ? spot.phoneY : spot.y}%`}} {...stylex.props(s.tag)}>
+            <Icon icon={PlusIcon} size="sm" color="inherit" />
+            <span {...stylex.props(s.tagText)}>
+              {product.name}, ${product.price}
+            </span>
+          </button>
         );
       })}
-
-      {/* the watering can */}
-      <g transform="translate(722 546) scale(0.9)">
-        <path d="M-26 0v-48h52V0Z" fill="#6D8FA0" />
-        <path d="M24-20l34-34 8 6-34 42ZM54-62l18 14-4 5-18-14Z" fill="#577887" />
-        <path d="M-26-40c-30-4-30 34 0 32M-14-48c0-22 30-22 28 0" stroke="#577887" strokeWidth="6" fill="none" />
-        <path d="M-18-40v32" stroke="#FFFFFF" strokeWidth="5" opacity="0.4" strokeLinecap="round" />
-      </g>
-      {/* the cat */}
-      <g transform="translate(890 546)">
-        <g {...stylex.props(s.cat)}>
-          <path d="M-54 2c-14-40 20-62 54-58 38 4 50 34 40 58Z" fill="#E9A15A" />
-          <path d="M-20-54c-2 10 0 18 4 24M0-56c0 10 2 18 6 24M18-50c0 8 2 14 6 20" stroke="#C4742E" strokeWidth="6" strokeLinecap="round" fill="none" />
-          <path d="M42 2c14-16-2-34-22-26" stroke="#C4742E" strokeWidth="12" strokeLinecap="round" fill="none" />
-        </g>
-        <path d="M-78 2c-12-20 2-42 22-42s32 18 24 42Z" fill="#F0B070" />
-        <path d="M-76-26l-4-22 20 10ZM-40-34l12-16 4 24Z" fill="#E9A15A" />
-        <path d="M-68-14q5 5 10 0M-50-14q5 5 10 0" stroke="#5B2E10" strokeWidth="3" strokeLinecap="round" fill="none" />
-        <path d="M-57-7h6l-3 4Z" fill="#D9694A" />
-      </g>
-
-      {/* a little of the light lands on the leaves too */}
-      <path d="M190-160H360L-120 640h-190ZM520-160h180L250 640H60ZM860-160h160L590 640H420Z" fill="var(--fs-beam)" opacity="0.3" style={{pointerEvents: 'none'}} />
-    </svg>
+    </div>
   );
 }
 
@@ -831,7 +789,6 @@ export default function SmbPlantFlowerShop() {
   const count = PRODUCTS.reduce((sum, product) => sum + (bag[product.id] ?? 0), 0);
   const put = (id: PlantId, next: number) => setBag(now => ({...now, [id]: Math.max(0, Math.min(9, next))}));
   const add = (id: PlantId) => setBag(now => ({...now, [id]: Math.min(9, (now[id] ?? 0) + 1)}));
-  const view = isPhone ? '330 60 600 540' : isTop ? '-120 -20 1360 620' : '40 -100 1100 720';
   const answer = TROUBLES[trouble];
   const vibes = [
     {id: 'warm', label: isPhone ? 'Warmer' : 'Warmer palette', icon: SunsetIcon, isOn: isWarm, flip: () => setWarm(now => !now)},
@@ -872,7 +829,7 @@ export default function SmbPlantFlowerShop() {
             </div>
           </div>
           <div {...stylex.props(s.sceneBox, isTop && s.sceneBoxTop)}>
-            <Sill view={view} onAdd={add} />
+            <Sill isPhone={isPhone} onAdd={add} />
           </div>
         </section>
 

@@ -6,11 +6,11 @@
  * Neighborhood Restaurant & Bistro — the site for Odile, eleven tables on a
  * corner.
  *
- * Frame: one scrolling page. Shop front (sign, awning, windows) | booking strip
+ * Frame: one scrolling page. Painted sign and the room at dusk | booking strip
  * | the menu with its glass of wine | the floor plan | the chef | hours and map
  * | footer.
  *
- * The hero is the restaurant seen from across the street. You do not book "a
+ * The hero is the room itself, just before service. You do not book "a
  * table", you book table 7: the floor plan shows which ones are free for your
  * party at that hour. Press a dish and the glass beside the menu fills with the
  * wine we would pour.
@@ -18,7 +18,7 @@
  * Responsive contract:
  * - >=1000px: menu beside the glass, plan beside the choices.
  * - 641-999px: everything in one column, menu keeps two columns.
- * - <=640px: the street crops to the door, one column, links move to a menu.
+ * - <=640px: the photograph crops to the candle, one column, links move to a menu.
  *
  * Container policy: one paper menu and one floor plan. No other cards.
  *
@@ -26,7 +26,7 @@
  * a fixed formula, so it never changes between loads.
  */
 
-import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import {useMemo, useState, type CSSProperties} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
@@ -194,14 +194,8 @@ const theme = {
   '--text-label-size': '15px',
   '--text-supporting-size': '15px',
   '--od-front': 'light-dark(#1C4B38, #12302A)',
-  '--od-front-deep': 'light-dark(#143A2B, #0C2320)',
-  '--od-front-lit': 'light-dark(#2B6249, #1C443A)',
   '--od-gold': 'light-dark(#F0D9A0, #EBCF8E)',
-  '--od-street': 'light-dark(#C9C4B6, #1B1F22)',
-  '--od-street-line': 'light-dark(#B0AA9A, #2A3034)',
-  '--od-kerb': 'light-dark(#E3DFD3, #30373A)',
   '--od-stripe': 'light-dark(#A92B2E, #8E2529)',
-  '--od-canvas': 'light-dark(#FFF7E6, #D9CDB4)',
   '--od-claret': 'light-dark(#9E2429, #F09A8F)',
   '--od-paper': 'light-dark(#FFFEFA, #1A231E)',
   '--od-floor': 'light-dark(#EBE5D5, #1A231E)',
@@ -221,7 +215,6 @@ const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const DISPLAY = '"Bodoni 72", "Bodoni Moda", Didot, "Utopia", "Playfair Display", Georgia, serif';
 
 const pour = stylex.keyframes({from: {transform: 'scaleY(0)'}, to: {transform: 'scaleY(1)'}});
-const flicker = stylex.keyframes({'0%': {opacity: 0.85}, '50%': {opacity: 1}, '100%': {opacity: 0.85}});
 
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflowY: 'auto', overflowX: 'hidden', scrollBehavior: {default: 'smooth', [REDUCED]: 'auto'}, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
@@ -260,8 +253,7 @@ const s = stylex.create({
   sign: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontSize: {default: 'clamp(120px, 13.5vw, 196px)', [PHONE]: 112}, lineHeight: 0.98, fontWeight: 500, letterSpacing: '-0.05em', paddingInlineEnd: '0.05em'},
   signSide: {fontSize: {default: 19, [PHONE]: 17}, lineHeight: {default: '28px', [PHONE]: '25px'}, maxWidth: {default: 260, [STACK]: 420}, textAlign: {default: 'start', [STACK]: 'center'}, textWrap: 'balance'},
   signEnd: {justifySelf: {default: 'end', [STACK]: 'center'}, textAlign: {default: 'end', [STACK]: 'center'}, display: {default: 'block', [STACK]: 'none'}},
-  scene: {display: 'block', width: '100%', height: {default: 'clamp(340px, 35.55vw, 620px)', [PHONE]: 330}},
-  lamp: {animationName: {default: flicker, [REDUCED]: 'none'}, animationDuration: '4s', animationIterationCount: 'infinite'},
+  photo: {display: 'block', width: '100%', height: {default: 'clamp(420px, 44vw, 760px)', [STACK]: 460, [PHONE]: 400}, objectFit: 'cover', objectPosition: {default: '50% 84%', [PHONE]: '44% 50%'}},
 
   // ---- the opening words ----
   intro: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 5fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 80, rowGap: 22, alignItems: 'end', paddingBlockStart: {default: 72, [PHONE]: 44}},
@@ -394,227 +386,10 @@ const s = stylex.create({
   footIn: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16},
 });
 
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-restaurant-bistro.webp`;
+
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
-
-// ============= THE SHOP FRONT =============
-
-interface GuestProps {
-  x: number;
-  skin: string;
-  hair: string;
-  top: string;
-  /** 1 faces right, -1 faces left. */
-  face: 1 | -1;
-  cut: 'bun' | 'short' | 'long' | 'bald';
-}
-
-/** Someone at a window table, seen above the half curtain. */
-function Guest({x, skin, hair, top, face, cut}: GuestProps) {
-  return (
-    <g transform={`translate(${x} 0) scale(${face} 1)`}>
-      <path d="M-44 300c0-52 14-72 40-76 28 4 42 26 44 76Z" fill={top} />
-      <path d="M-10 206h18v24h-18Z" fill={skin} />
-      {cut === 'long' && <path d="M-27 244c-10-52-2-88 26-90 24 0 28 22 24 40l-24 6-4 48Z" fill={hair} />}
-      <path d="M-20 184c0-20 10-30 24-30s22 10 22 24c0 4 5 9 5 12 0 2-3 3-4 4 0 14-6 22-20 22-16 0-27-12-27-32Z" fill={skin} />
-      {cut === 'bun' && (
-        <g fill={hair}>
-          <circle cx="-20" cy="150" r="13" />
-          <path d="M-24 188c-6-28 8-42 28-42 12 0 20 6 22 14-14 2-24 6-30 12-4 6-8 10-20 16Z" />
-        </g>
-      )}
-      {cut === 'short' && <path d="M-23 192c-8-32 6-46 28-46 14 0 24 8 24 18-10 0-24 0-34 6-2 8-8 12-18 22Z" fill={hair} />}
-      {cut === 'long' && <path d="M-24 186c-4-26 8-40 28-40 12 0 20 6 22 16-16 0-28 4-34 10Z" fill={hair} />}
-      {cut === 'bald' && <path d="M-20 196c-4-10-4-18-2-24 4 4 6 10 6 18ZM2 210c8-4 18-4 22 0-2 10-8 14-16 12-6-2-8-6-6-12Z" fill={hair} />}
-      <circle cx="16" cy="181" r="2.4" fill="#22140F" />
-      <path d="M12 203q8 3 12-2" stroke="#22140F" strokeWidth="2" strokeLinecap="round" fill="none" opacity="0.6" />
-      <path d="M14 296c18-20 26-40 34-62" stroke={top} strokeWidth="13" strokeLinecap="round" fill="none" />
-      <circle cx="49" cy="230" r="7.500" fill={skin} />
-    </g>
-  );
-}
-
-const glassOf = (x: number, wine: string) => (
-  <g transform={`translate(${x} 214)`}>
-    <path d="M-9-14h18c1 14-3 20-9 21-6-1-10-7-9-21Z" fill="#FFFFFF" opacity="0.45" />
-    <path d="M-8-5h16c-1 7-4 11-8 12-4-1-7-5-8-12Z" fill={wine} />
-    <path d="M0 7v14M-6 21H6" stroke="#FFFFFF" strokeWidth="1.600" opacity="0.7" />
-  </g>
-);
-
-const pendant = (x: number, drop: number) => (
-  <g key={x}>
-    <path d={`M${x} 30V${drop}`} stroke="#6B3E1C" strokeWidth="2" />
-    <circle cx={x} cy={drop + 18} r="70" fill="url(#od-glow)" {...stylex.props(s.lamp)} />
-    <path d={`M${x - 25} ${drop + 20}c0-16 10-24 25-24s25 8 25 24Z`} fill="#214F3D" />
-    <ellipse cx={x} cy={drop + 20} rx="25" ry="5" fill="#FFF6D2" />
-  </g>
-);
-
-/** Panelled wood, one big pane, a brass rail with a half curtain. */
-function Window({x, w, children}: {x: number; w: number; children: ReactNode}) {
-  const folds = Array.from({length: Math.floor(w / 22)}, (_, i) => i * 22 + 11);
-  return (
-    <g transform={`translate(${x} 0)`}>
-      <rect x="-16" y="14" width={w + 32} height="316" fill="var(--od-front-deep)" />
-      <svg x="0" y="30" width={w} height="284" viewBox={`0 30 ${w} 284`} overflow="hidden">
-        <rect y="30" width={w} height="284" fill="url(#od-room)" />
-        <path d={`M0 118h${w}M0 122h${w}`} stroke="#B56A30" strokeWidth="1.500" opacity="0.5" />
-        {children}
-        <rect y="246" width={w} height="70" fill="#FFF6E2" opacity="0.94" />
-        {folds.map(at => (
-          <path key={at} d={`M${at} 250q3 30-1 64`} stroke="#D9BF92" strokeWidth="4" opacity="0.5" fill="none" />
-        ))}
-        <path d={`M0 246h${w}`} stroke="#B98A3A" strokeWidth="5" />
-        <path d={`M${w * 0.62} 30h70L${w * 0.32} 314h-70Z`} fill="#FFFFFF" opacity="0.1" />
-      </svg>
-      <rect x="0" y="30" width={w} height="284" fill="none" stroke="var(--od-front-lit)" strokeWidth="5" />
-      <path d={`M0 88h${w}`} stroke="var(--od-front-lit)" strokeWidth="6" />
-      <rect x="0" y="342" width={w} height="44" fill="none" stroke="var(--od-front-lit)" strokeWidth="4" />
-    </g>
-  );
-}
-
-const planter = (x: number) => (
-  <g key={x} transform={`translate(${x} 0)`}>
-    <ellipse cx="0" cy="434" rx="46" ry="7" fill="#000000" opacity="0.2" />
-    <path d="M-30 378h60l-6 56h-48Z" fill="#B7683F" />
-    <path d="M-33 372h66v13h-66Z" fill="#CC7C4F" />
-    <circle cx="0" cy="332" r="44" fill="#2F6B3C" />
-    <path d="M-40 344a44 44 0 0 0 82-8c-14 20-52 24-82 8Z" fill="#1F4F2B" />
-    <g fill="#6FA65D">
-      <circle cx="-14" cy="312" r="5" />
-      <circle cx="10" cy="304" r="5" />
-      <circle cx="20" cy="324" r="4" />
-      <circle cx="-26" cy="330" r="4" />
-      <circle cx="-2" cy="326" r="4" />
-    </g>
-  </g>
-);
-
-/** A rattan chair, drawn from the side. */
-const chair = (x: number, face: 1 | -1) => (
-  <g transform={`translate(${x} 0) scale(${face} 1)`}>
-    <path d="M-26 398c-8-34-10-64 0-70 9-3 12 10 14 30l5 40Z" fill="#E7C382" stroke="#A8743A" strokeWidth="3" />
-    <path d="M-23 344l12 16M-23 360l13 16M-22 376l12 14M-12 344l-11 16M-10 360l-13 16" stroke="#A9352F" strokeWidth="2" />
-    <path d="M-28 394h48v9h-48Z" fill="#D8A95F" />
-    <path d="M-22 402l-6 40M16 402l5 40" stroke="#A8743A" strokeWidth="4" strokeLinecap="round" />
-  </g>
-);
-
-function ShopFront({isPhone}: {isPhone: boolean}) {
-  const scallops = Array.from({length: 36}, (_, i) => i * 40);
-  const stones = Array.from({length: 25}, (_, i) => i * 60);
-  return (
-    <svg viewBox={isPhone ? '330 -56 500 512' : '0 -56 1440 512'} preserveAspectRatio="xMidYMid slice" role="img" aria-label="The front of the bistro in the evening, with people eating in the windows" {...stylex.props(s.scene)}>
-      <defs>
-        <linearGradient id="od-room" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#D98B3F" />
-          <stop offset="0.45" stopColor="#FFD489" />
-          <stop offset="1" stopColor="#E59A4C" />
-        </linearGradient>
-        <radialGradient id="od-glow">
-          <stop offset="0" stopColor="#FFF6CF" stopOpacity="0.95" />
-          <stop offset="1" stopColor="#FFE7A6" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="od-spill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FFCF7D" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#FFCF7D" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="od-shade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#000000" stopOpacity="0.42" />
-          <stop offset="1" stopColor="#000000" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <rect x="0" y="-56" width="1440" height="460" fill="var(--od-front)" />
-      <rect y="396" width="1440" height="12" fill="var(--od-kerb)" />
-      <rect y="406" width="1440" height="60" fill="var(--od-street)" />
-      {stones.map(x => (
-        <path key={x} d={`M${x} 406l-16 60M${x - 40} 430h56`} stroke="var(--od-street-line)" strokeWidth="2" />
-      ))}
-
-      <Window x={70} w={500}>
-        {pendant(140, 74)}
-        {pendant(360, 60)}
-        <rect x="216" y="120" width="70" height="88" fill="#FCE8BF" stroke="#8A5226" strokeWidth="5" />
-        <path d="M226 198c10-26 20-30 26-20 6-18 16-10 24 20Z" fill="#6D8F63" />
-        <circle cx="262" cy="144" r="8" fill="#D8573A" />
-        <Guest x={84} skin="#8A5636" hair="#20130F" top="#A92B2E" face={1} cut="bun" />
-        <Guest x={214} skin="#EFC3A0" hair="#9A5427" top="#2C4A66" face={-1} cut="short" />
-        {glassOf(150, '#8E1B33')}
-        <Guest x={322} skin="#F2CDAE" hair="#D8D2C6" top="#EBDCC0" face={1} cut="bald" />
-        <Guest x={452} skin="#C98C62" hair="#2B1A14" top="#476B4D" face={-1} cut="long" />
-        {glassOf(388, '#E8CF72')}
-      </Window>
-
-      <Window x={870} w={500}>
-        <path d="M250 128h230M250 176h230M250 224h230" stroke="#7E4722" strokeWidth="6" />
-        {[262, 284, 306, 328, 352, 374, 398, 420, 444, 464].map((x, i) => (
-          <g key={x} fill={['#2F6B3C', '#7A1F2C', '#D9A92E', '#23445A', '#B4602F'][i % 5]}>
-            <path d={`M${x - 5} 125v-26l3-5v-10h4v10l3 5v26Z`} />
-            <path d={`M${x - 5} 173v-22l3-5v-12h4v12l3 5v22Z`} opacity="0.85" />
-          </g>
-        ))}
-        {pendant(120, 66)}
-        <Guest x={330} skin="#F0C6A4" hair="#5B2F1A" top="#FFFFFF" face={-1} cut="short" />
-        <path d="M296 260c4-26 12-34 34-34s36 10 40 34Z" fill="#1F2B27" />
-        {glassOf(284, '#E08B47')}
-        <Guest x={70} skin="#6B3F27" hair="#17100D" top="#D9A92E" face={1} cut="short" />
-        <Guest x={196} skin="#EBC19A" hair="#7A2A1C" top="#5A3A5E" face={-1} cut="bun" />
-        {glassOf(134, '#5E1129')}
-      </Window>
-
-      {/* the door, one step up */}
-      <rect x="626" y="14" width="188" height="386" fill="var(--od-front-deep)" />
-      <rect x="642" y="30" width="156" height="366" fill="var(--od-front-lit)" />
-      <rect x="660" y="50" width="120" height="236" fill="url(#od-room)" />
-      <circle cx="720" cy="106" r="60" fill="url(#od-glow)" />
-      <path d="M660 286v-60c20-8 40-8 60 0s40 8 60 0v60Z" fill="#B0632D" opacity="0.5" />
-      <path d="M720 50v236M660 168h120" stroke="var(--od-front-lit)" strokeWidth="5" />
-      <rect x="664" y="304" width="112" height="70" fill="none" stroke="var(--od-front)" strokeWidth="5" />
-      <path d="M784 214v54" stroke="#D6A84C" strokeWidth="7" strokeLinecap="round" />
-      <g transform="rotate(-3 700 200)">
-        <rect x="674" y="182" width="50" height="34" rx="2" fill="#FFFDF4" />
-        <text x="699" y="205" textAnchor="middle" fontSize="17" fontWeight="650" fill="#143A2B">
-          Open
-        </text>
-      </g>
-      <rect x="616" y="392" width="208" height="16" fill="var(--od-kerb)" />
-
-      <path d="M70 408h500l60 60H0Z" fill="url(#od-spill)" />
-      <path d="M870 408h500l70 60H810Z" fill="url(#od-spill)" />
-
-      {/* the awning */}
-      <rect y="0" width="1440" height="64" fill="url(#od-shade)" />
-      {scallops.map((x, i) => {
-        const fill = i % 2 === 0 ? 'var(--od-stripe)' : 'var(--od-canvas)';
-        return <path key={x} d={`M${x} -56h40V0c0 26-40 26-40 0Z`} fill={fill} />;
-      })}
-      <path d="M0 0h1440" stroke="#000000" strokeWidth="1.500" opacity="0.18" />
-      <rect y="-56" width="1440" height="16" fill="#000000" opacity="0.12" />
-
-      {/* outside */}
-      {planter(598)}
-      {planter(842)}
-      <ellipse cx="300" cy="444" rx="150" ry="9" fill="#000000" opacity="0.22" />
-      {chair(222, 1)}
-      {chair(378, -1)}
-      <path d="M300 372v66M272 442l28-12 28 12" stroke="#26302C" strokeWidth="6" strokeLinecap="round" fill="none" />
-      <ellipse cx="300" cy="366" rx="54" ry="9" fill="#F4F0E6" />
-      <ellipse cx="300" cy="363" rx="54" ry="9" fill="#FFFFFF" />
-      <path d="M294 360v-20h12v20Z" fill="#E9B44C" />
-      <circle cx="300" cy="334" r="22" fill="url(#od-glow)" />
-      <ellipse cx="1150" cy="444" rx="150" ry="9" fill="#000000" opacity="0.22" />
-      {chair(1072, 1)}
-      {chair(1228, -1)}
-      <path d="M1150 372v66M1122 442l28-12 28 12" stroke="#26302C" strokeWidth="6" strokeLinecap="round" fill="none" />
-      <ellipse cx="1150" cy="366" rx="54" ry="9" fill="#F4F0E6" />
-      <ellipse cx="1150" cy="363" rx="54" ry="9" fill="#FFFFFF" />
-      <path d="M1130 362v-30l4-6v-12h8v12l4 6v30Z" fill="#1F4F2B" />
-      <path d="M1164 344h14c0 8-3 11-7 11s-7-3-7-11Z" fill="#8E1B33" />
-      <path d="M1171 355v7" stroke="#8A8F8C" strokeWidth="2" />
-    </svg>
-  );
-}
 
 // ============= THE MENU =============
 
@@ -1129,7 +904,7 @@ export default function SmbRestaurantBistro() {
             </div>
           </div>
         </div>
-        <ShopFront isPhone={isPhone} />
+        <img src={PHOTO} alt="The dining room at dusk: marble tables, bread and olives by candlelight, brass lamps, and the striped awning over the street" width={1280} height={720} fetchPriority="high" {...stylex.props(s.photo)} />
       </header>
 
       <main>

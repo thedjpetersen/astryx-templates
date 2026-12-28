@@ -6,7 +6,8 @@
  * Independent Bookshop & Listening Room — the site for Side Two, which sells
  * books at the front and plays records at the back.
  *
- * Frame: one scrolling page. Red wall with the staff-picks shelf | the month of
+ * Frame: one scrolling page. The front room | red wall with the staff-picks
+ * shelf | the month of
  * readings and vinyl nights | special orders | visit | footer.
  *
  * The shelf is the homepage. Every spine is a button: pull one out and it turns
@@ -133,7 +134,7 @@ const theme = {
   '--s2-chair': 'light-dark(#8A5B3B, #83593C)',
 } as CSSProperties;
 /** On the red wall the main button is cream. */
-const onWall = {'--color-accent': 'light-dark(#FFF1DC, #FFE3CF)', '--color-on-accent': '#4A120B', '--color-neutral': 'rgba(255, 244, 232, 0.16)', '--color-text-primary': 'var(--s2-on-wall)', '--color-text-secondary': 'var(--s2-on-wall)', '--color-background-surface': 'light-dark(#FFF6EA, #FFE9DD)', '--color-background-card': 'light-dark(#FFF6EA, #FFE9DD)'} as CSSProperties;
+const onWall = {'--color-accent': 'light-dark(#FFF1DC, #FFE3CF)', '--color-on-accent': '#4A120B', '--color-neutral': 'rgba(64, 10, 4, 0.3)', '--color-background-popover': 'light-dark(#7E1C10, #3E0F0B)', '--color-text-primary': 'var(--s2-on-wall)', '--color-text-secondary': 'var(--s2-on-wall)', '--color-background-surface': 'light-dark(#FFF6EA, #FFE9DD)', '--color-background-card': 'light-dark(#FFF6EA, #FFE9DD)'} as CSSProperties;
 /** Paper is paper at night too. */
 const onPaper = {'--color-accent': '#B8291B', '--color-text-accent': '#B8291B', '--color-on-accent': '#FFFFFF', '--color-text-primary': '#2A1A17', '--color-text-secondary': '#6A5653'} as CSSProperties;
 
@@ -160,13 +161,19 @@ const s = stylex.create({
   segs: {height: {default: 46, [PHONE]: 48}, width: {default: 420, [PHONE]: '100%'}},
   square: {width: 44, height: 44, borderRadius: 22},
 
+  // ---- the front room ----
+  front: {position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: {default: 'clamp(400px, 34vw, 600px)', [PHONE]: 380}, overflow: 'hidden', backgroundColor: '#1C0D08'},
+  frontPhoto: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 74%', [PHONE]: '88% 50%'}},
+  frontShade: {position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(180deg, rgba(24, 10, 6, 0.8) 0%, rgba(24, 10, 6, 0.7) 15%, rgba(24, 10, 6, 0) 40%), linear-gradient(0deg, rgba(24, 10, 6, 0.88) 0%, rgba(24, 10, 6, 0.66) 26%, rgba(24, 10, 6, 0) 58%)', pointerEvents: 'none'},
+  over: {position: 'relative', width: '100%'},
+
   // ---- the shelf ----
   wall: {backgroundColor: 'var(--s2-wall)', color: 'var(--s2-on-wall)', paddingBlockEnd: {default: 56, [PHONE]: 36}},
   bar: {display: 'flex', alignItems: 'center', gap: 4, height: {default: 76, [PHONE]: 64}},
   brand: {display: 'flex', alignItems: 'center', gap: 11, marginInlineEnd: 'auto', whiteSpace: 'nowrap', fontFamily: SLAB, fontSize: 23, fontWeight: 700, letterSpacing: '-0.035em'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2},
   link: {height: 44, fontSize: 16, color: 'var(--s2-on-wall)'},
-  h1: {margin: 0, marginBlockStart: {default: 18, [PHONE]: 8}, color: 'inherit', fontFamily: SLAB, fontSize: {default: 'clamp(50px, 5.7vw, 82px)', [PHONE]: 41}, lineHeight: 1, fontWeight: 700, letterSpacing: '-0.055em', maxWidth: 1080, textWrap: 'balance'},
+  h1: {margin: 0, marginBlockEnd: {default: 30, [PHONE]: 22}, color: 'inherit', fontFamily: SLAB, fontSize: {default: 'clamp(50px, 5.7vw, 82px)', [PHONE]: 41}, lineHeight: 1, fontWeight: 700, letterSpacing: '-0.055em', maxWidth: 1080, textWrap: 'balance'},
   filters: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 20, rowGap: 14, marginBlockStart: {default: 26, [PHONE]: 20}},
   moods: {display: 'flex', flexWrap: 'wrap', gap: 8},
   mood: {
@@ -279,6 +286,9 @@ const s = stylex.create({
   dd: {margin: 0, textAlign: 'end'},
   footer: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 14, paddingBlockStart: {default: 88, [PHONE]: 60}, paddingBlockEnd: 40, color: 'var(--color-text-secondary)'},
 });
+
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-bookshop-record-store.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 
@@ -756,8 +766,10 @@ export default function SmbBookshopRecordStore() {
   return (
     <div style={theme} {...stylex.props(s.root)}>
       <header style={onWall} {...stylex.props(s.wall)}>
-        <div {...stylex.props(s.wrap)}>
-          <div {...stylex.props(s.bar)}>
+        <div {...stylex.props(s.front)}>
+          <img src={PHOTO} alt="The front room in late sun: walls of books, crates of records, a turntable by the window, and the good armchair" width={1280} height={720} fetchPriority="high" {...stylex.props(s.frontPhoto)} />
+          <span aria-hidden {...stylex.props(s.frontShade)} />
+          <div {...stylex.props(s.wrap, s.over, s.bar)}>
             <span {...stylex.props(s.brand)}>
               <Mark />
               Side Two
@@ -775,7 +787,11 @@ export default function SmbBookshopRecordStore() {
               />
             )}
           </div>
-          <h1 {...stylex.props(s.h1)}>Take one off the shelf</h1>
+          <div {...stylex.props(s.wrap, s.over)}>
+            <h1 {...stylex.props(s.h1)}>Take one off the shelf</h1>
+          </div>
+        </div>
+        <div {...stylex.props(s.wrap)}>
           <StaffPicks />
         </div>
       </header>

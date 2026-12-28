@@ -7,22 +7,22 @@
  * who look after yards in Chattanooga.
  *
  * Frame: LayoutHeader (mark, links, book) | LayoutContent, one scrolling page:
- * one yard in four seasons, the mowing quote, a garden growing up, stone and
+ * one yard and its four seasons of work, the mowing quote, a garden growing up, stone and
  * timber, a walkthrough, footer.
  *
- * The same yard is drawn four ways. Choosing a season swaps its colors, its
- * tree and the list of jobs the crew does then. Lower down, how often they
- * mow is shown as how long the grass gets.
+ * The photo is the yard at its best. Choosing a season swaps the list of jobs the
+ * crew does then, and the price. Lower down, how often they mow is shown as how
+ * long the grass gets.
  *
  * Responsive contract:
  * - >=1000px: the season's jobs sit in a row under the yard, quote in two columns.
  * - 641-999px: the quote stacks, stone and timber go two across.
- * - <=640px: the yard crops to the house and tree, everything is one column.
+ * - <=640px: the yard crops to the path, everything is one column.
  *
- * Container policy: no cards. Drawings, ruled lists, and one tinted band.
+ * Container policy: no cards. One photo, drawings, ruled lists, and one tinted band.
  *
- * Fixture policy: fixed prices and one fixed week in January. No clocks,
- * randomness, or photos. Plants are placed from fixed lists of numbers.
+ * Fixture policy: one photo, fixed prices and one fixed week in January. No clocks
+ * or randomness. Plants are placed from fixed lists of numbers.
  */
 
 import {useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -41,6 +41,8 @@ import {CheckIcon, MenuIcon, PlusIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-landscaping-lawn-care.webp`;
+
 type SeasonId = 'spring' | 'summer' | 'fall' | 'winter';
 interface Season {
   id: SeasonId;
@@ -48,9 +50,7 @@ interface Season {
   price: number;
   when: string;
   jobs: string[];
-  paint: Record<string, string>;
 }
-/** Each color is day in the light theme and dusk in the dark one. */
 const SEASONS: Season[] = [
   {
     id: 'spring',
@@ -58,7 +58,6 @@ const SEASONS: Season[] = [
     price: 320,
     when: 'March to May',
     jobs: ['Beds edged and fed', 'Winter damage cut out', 'Two inches of fresh mulch', 'First four mows'],
-    paint: {sky: 'light-dark(#D6ECEB, #1F3140)', hill: 'light-dark(#B4D6A8, #22423A)', lawn: 'light-dark(#92C663, #2F5F35)', stripe: 'light-dark(#A4D376, #387040)', leaf: 'light-dark(#F3B9C8, #A8667C)', leaf2: 'light-dark(#FAD5DE, #C48297)', bush: 'light-dark(#6FA84C, #2F6638)', bloom: 'light-dark(#E2557B, #E2708F)', bloom2: 'light-dark(#F7D33F, #E8C84A)'},
   },
   {
     id: 'summer',
@@ -66,7 +65,6 @@ const SEASONS: Season[] = [
     price: 410,
     when: 'June to August',
     jobs: ['Mowed high, so it keeps its water', 'Drip lines checked', 'Hedges cut twice', 'Weeds pulled by hand'],
-    paint: {sky: 'light-dark(#BFE3EF, #17293F)', hill: 'light-dark(#8FC08A, #1C3F33)', lawn: 'light-dark(#6CAB48, #265430)', stripe: 'light-dark(#7FBC58, #2F6539)', leaf: 'light-dark(#3F8440, #245B34)', leaf2: 'light-dark(#5BA053, #34764A)', bush: 'light-dark(#357539, #1F5230)', bloom: 'light-dark(#F07F2B, #EE8E45)', bloom2: 'light-dark(#F9C22E, #EDBE45)'},
   },
   {
     id: 'fall',
@@ -74,7 +72,6 @@ const SEASONS: Season[] = [
     price: 380,
     when: 'September to November',
     jobs: ['Leaves gone every week', 'Lawn aired and reseeded', 'Three hundred bulbs in', 'Gutters, while we have the ladder'],
-    paint: {sky: 'light-dark(#F4E2C3, #2B2636)', hill: 'light-dark(#D9B878, #3E3A32)', lawn: 'light-dark(#A5AE55, #474F2B)', stripe: 'light-dark(#B5BD65, #535C33)', leaf: 'light-dark(#D9702A, #A9552A)', leaf2: 'light-dark(#EE9B3C, #C9763A)', bush: 'light-dark(#8D8B3A, #4C5229)', bloom: 'light-dark(#B23A2E, #C65445)', bloom2: 'light-dark(#7D4E8A, #9C6BAA)'},
   },
   {
     id: 'winter',
@@ -82,7 +79,6 @@ const SEASONS: Season[] = [
     price: 190,
     when: 'December to February',
     jobs: ['Trees pruned while they sleep', 'Walks cleared by eight', 'Beds covered', 'Spring drawn up on paper'],
-    paint: {sky: 'light-dark(#DDE4EC, #1B2433)', hill: 'light-dark(#C3D0D3, #2A3A44)', lawn: 'light-dark(#EDF2F3, #55656F)', stripe: 'light-dark(#F9FBFB, #61727C)', leaf: 'transparent', leaf2: 'transparent', bush: 'light-dark(#6C8C78, #35564A)', bloom: 'light-dark(#B8322C, #D25248)', bloom2: 'light-dark(#B8322C, #D25248)'},
   },
 ];
 
@@ -152,13 +148,7 @@ const theme = {
   '--text-label-size': '16px',
   '--text-body-size': '16px',
   '--text-supporting-size': '15px',
-  '--gd-house': 'light-dark(#FFFDF5, #4A5148)',
-  '--gd-house2': 'light-dark(#EDE7D6, #3E453C)',
   '--gd-roof': 'light-dark(#5A5348, #23271F)',
-  '--gd-window': 'light-dark(#A9C8CF, #FFD98A)',
-  '--gd-door': 'light-dark(#D9942A, #C9862A)',
-  '--gd-trunk': 'light-dark(#6A4A32, #3B2A1E)',
-  '--gd-fence': 'light-dark(#FFFFFF, #7C8577)',
   '--gd-stone': 'light-dark(#C9C4B4, #6E7266)',
   '--gd-stone2': 'light-dark(#ADA795, #575B50)',
   '--gd-soil': 'light-dark(#6E4B31, #3A2A1D)',
@@ -175,7 +165,7 @@ const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '27px'},
   wrap: {maxWidth: 1272, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
-  top: {borderBlockEndWidth: 0, transitionProperty: 'background-color', transitionDuration: {default: '500ms', [REDUCED]: '0ms'}},
+  top: {backgroundColor: 'var(--color-background-body)', borderBlockEndWidth: 0},
   header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1200, marginInline: 'auto', minHeight: 48, paddingInline: {default: 0, '@media (max-width: 1271px)': 20, [PHONE]: 4}},
   brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', fontFamily: DISPLAY, fontSize: 25, fontWeight: 700, letterSpacing: '-0.03em', whiteSpace: 'nowrap'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
@@ -183,12 +173,13 @@ const s = stylex.create({
   wide: {width: {default: 'auto', [PHONE]: '100%'}},
 
   // ---- four seasons ----
-  hero: {position: 'relative', height: {default: 610, [PHONE]: 620}, overflow: 'hidden', transitionProperty: 'background-color', transitionDuration: {default: '500ms', [REDUCED]: '0ms'}},
-  heroArt: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  hero: {position: 'relative', height: {default: 610, [PHONE]: 620}, overflow: 'hidden', backgroundColor: '#1E2A17', color: '#FCFCF6'},
+  heroArt: {position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 16%', [PHONE]: '34% 50%'}},
+  scrim: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(100deg, rgba(20, 30, 14, 0.86) 0%, rgba(20, 30, 14, 0.7) 36%, rgba(20, 30, 14, 0.42) 50%, rgba(20, 30, 14, 0) 68%)', [STACK]: 'linear-gradient(180deg, rgba(20, 30, 14, 0.86) 0%, rgba(20, 30, 14, 0.76) 34%, rgba(20, 30, 14, 0) 62%)'}},
   paint: {transitionProperty: 'fill, stroke, opacity', transitionDuration: {default: '500ms', [REDUCED]: '0ms'}},
-  heroText: {position: 'relative', paddingBlockStart: {default: 32, [PHONE]: 10}},
-  h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 400, fontSize: {default: 'clamp(58px, 6.2vw, 90px)', [PHONE]: 46}, lineHeight: 1, letterSpacing: '-0.045em', maxWidth: 760, textWrap: 'balance'},
-  lede: {margin: 0, marginBlockStart: {default: 20, [PHONE]: 12}, fontSize: {default: 19, [PHONE]: 17}, lineHeight: 1.5, maxWidth: {default: 400, [PHONE]: 320}, textWrap: 'pretty'},
+  heroText: {position: 'relative', paddingBlockStart: {default: 52, [PHONE]: 22}},
+  h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 400, fontSize: {default: 'clamp(58px, 6.2vw, 90px)', [PHONE]: 46}, lineHeight: 1, letterSpacing: '-0.045em', maxWidth: {default: '6em', [STACK]: 760}, textWrap: 'balance'},
+  lede: {margin: 0, color: 'inherit', marginBlockStart: {default: 20, [PHONE]: 12}, fontSize: {default: 19, [PHONE]: 17}, lineHeight: 1.5, maxWidth: {default: 400, [PHONE]: 320}, textWrap: 'pretty'},
   season: {display: 'grid', gridTemplateColumns: {default: 'auto minmax(0, 1fr) auto', [STACK]: 'minmax(0, 1fr)'}, columnGap: 56, rowGap: 22, alignItems: 'center', paddingBlockStart: 28, paddingBlockEnd: 8},
   jobs: {margin: 0, padding: 0, listStyleType: 'none', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 6},
   job: {display: 'flex', alignItems: 'center', gap: 10},
@@ -234,133 +225,8 @@ const s = stylex.create({
   foot: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 32, rowGap: 8, marginBlockStart: {default: 104, [PHONE]: 72}, paddingBlock: 34, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', color: 'var(--color-text-secondary)'},
 });
 
-// ============= THE YARD =============
-
 const LEAVES = [[0, -196, 74], [-72, -158, 58], [70, -160, 60], [-40, -232, 52], [42, -236, 54], [-104, -118, 38], [104, -116, 40], [0, -140, 60]];
 const LIGHTER = [[-22, -222, 34], [46, -196, 32], [-78, -170, 28], [8, -168, 26], [92, -138, 20]];
-const FALLING = [[1010, 150, 0], [1100, 120, 1.4], [1190, 170, 2.6], [1060, 210, 3.8], [1240, 130, 4.8]];
-const BED = [[430, 0], [462, 8], [498, -2], [534, 6], [566, 0], [602, 9], [636, 1], [860, 4], [896, -3], [930, 7], [964, 1], [1000, 8]];
-const GROUND = [[980, 470], [1040, 500], [1110, 462], [1170, 510], [1230, 476], [1290, 520], [900, 520], [1010, 548], [1350, 482], [1140, 556]];
-
-function Yard({season, isPhone}: {season: Season; isPhone: boolean}) {
-  const paint = season.paint;
-  const isWinter = season.id === 'winter';
-  const isFall = season.id === 'fall';
-  return (
-    <svg viewBox={isPhone ? '830 0 560 640' : '0 0 1440 610'} preserveAspectRatio="xMidYMax slice" aria-hidden {...stylex.props(s.heroArt)}>
-      <path d="M0 400c160-90 330-90 520-40 240 60 420-60 920-10v260H0Z" fill={paint.hill} {...stylex.props(s.paint)} />
-      <path d="M-20 440h1480v200H-20Z" fill={paint.lawn} {...stylex.props(s.paint)} />
-      <path d="M-20 440h150L-60 640h-90ZM290 440h150L340 640H80ZM600 440h130l20 200H520ZM880 440h130l170 200H930ZM1170 440h150l320 200h-240Z" fill={paint.stripe} {...stylex.props(s.paint)} />
-
-      {/* fence behind */}
-      <g fill="var(--gd-fence)">
-        {Array.from({length: 21}, (_, i) => (
-          <path key={i} d={`M${-10 + i * 28} 448v-62l9-10 9 10v62Z`} />
-        ))}
-        {Array.from({length: 11}, (_, i) => (
-          <path key={i} d={`M${1140 + i * 28} 448v-62l9-10 9 10v62Z`} />
-        ))}
-        <path d="M-20 400h592v9H-20ZM-20 428h592v9H-20ZM1130 400h330v9h-330ZM1130 428h330v9h-330Z" />
-      </g>
-
-      {/* the house */}
-      <g transform="translate(150 0)">
-      <path d="M420 288h580v164H420Z" fill="var(--gd-house)" />
-      <path d="M420 306h580M420 324h580M420 342h580M420 360h580M420 378h580M420 396h580M420 414h580M420 432h580" stroke="var(--gd-house2)" strokeWidth="3" />
-      <path d="M836 176h42v48h-42Z" fill="var(--gd-stone2)" />
-      <path d="M830 170h54v12h-54Z" fill="var(--gd-stone)" />
-      <path d="M392 292 470 214h480l78 78Z" fill="var(--gd-roof)" />
-      <path d="M640 294 726 206l86 88v14H640Z" fill="var(--gd-house)" />
-      <path d="M626 302 726 196l100 106-14 12-86-92-86 92Z" fill="var(--gd-roof)" />
-      <path d="M654 306h144v12H654Z" fill="var(--gd-roof)" />
-      <path d="M660 318h12v134h-12ZM780 318h12v134h-12Z" fill="var(--gd-house2)" />
-      <path d="M700 338h54v114h-54Z" fill="var(--gd-door)" />
-      <path d="M710 348h34v34h-34Z" fill="var(--gd-window)" />
-      <circle cx="744" cy="402" r="4" fill="var(--gd-roof)" />
-      <circle cx="726" cy="258" r="14" fill="var(--gd-window)" />
-      <path d="M470 324h62v74h-62ZM556 324h62v74h-62ZM828 324h62v74h-62ZM912 324h62v74h-62Z" fill="var(--gd-window)" stroke="var(--gd-house2)" strokeWidth="7" />
-      <path d="M501 324v74M587 324v74M859 324v74M943 324v74M470 361h62M556 361h62M828 361h62M912 361h62" stroke="var(--gd-house2)" strokeWidth="5" />
-      {isWinter && <path d="M392 292 470 214h480l78 78h-54c-20-16-40 2-62-10s-50 6-84-6l-50-48-52-34-54 36-46 46c-30 12-60-6-90 4s-60-8-88 10Z" fill="light-dark(#FFFFFF, #AFBDC6)" />}
-      <path d="M650 452h152v10H650Z" fill="var(--gd-stone)" />
-      <path d="M688 462h76l28 26H664Z" fill="var(--gd-stone2)" />
-      <path d="M676 496h96l12 24H660ZM652 530h140l14 30H632ZM622 572h200l18 50H604Z" fill="var(--gd-stone)" />
-
-      {/* beds along the front */}
-      <path d="M414 470c0-24 230-24 238 0ZM834 470c0-24 184-24 190 0Z" fill="var(--gd-soil)" />
-      {BED.map((plant, i) => (
-        <g key={plant[0]} transform={`translate(${plant[0]} ${464 + plant[1] * 0.500})`}>
-          <path d="M-22 4c-4-26 8-42 20-42S26-22 24 4Z" fill={paint.bush} {...stylex.props(s.paint)} />
-          <g fill={i % 2 === 0 ? paint.bloom : paint.bloom2} {...stylex.props(s.paint)}>
-            {(isWinter ? [[-6, -18, 3], [8, -24, 3], [2, -8, 3]] : [[-12, -20, 7], [2, -34, 8], [14, -18, 7], [0, -12, 6]]).map(dot => (
-              <circle key={dot[0]} cx={dot[0]} cy={dot[1]} r={dot[2]} />
-            ))}
-          </g>
-        </g>
-      ))}
-
-      </g>
-
-      {/* the tree tells you the month */}
-      <g transform="translate(1280 474)">
-        <ellipse cx="0" cy="4" rx="120" ry="12" fill="#000" opacity="0.12" />
-        <path d="M-15 4c6-60 4-100-2-150h34c-6 50-8 90-2 150ZM-8-120-74-196l10-8 66 66ZM10-110 80-190l-10-10L2-134ZM-4-140-26-250l12-3L8-146Z" fill="var(--gd-trunk)" />
-        <path d="M-74-196-84-208M-60-180-66-214M76-186l32-6M62-170l8-40M-22-230l-24-24M-18-236l18-28" stroke="var(--gd-trunk)" strokeWidth="6" strokeLinecap="round" />
-        <g fill={paint.leaf} {...stylex.props(s.paint)}>
-          {LEAVES.map(leaf => (
-            <circle key={leaf.join()} cx={leaf[0]} cy={leaf[1]} r={leaf[2]} />
-          ))}
-        </g>
-        <g fill={paint.leaf2} {...stylex.props(s.paint)}>
-          {LIGHTER.map(leaf => (
-            <circle key={leaf.join()} cx={leaf[0]} cy={leaf[1]} r={leaf[2]} />
-          ))}
-        </g>
-      </g>
-      {!isWinter && season.id !== 'summer' && (
-        <g fill={paint.leaf2}>
-          {FALLING.map(leaf => (
-            <path key={leaf[0]} d="M0-9C8-6 8 6 0 9-8 6-8-6 0-9Z" transform={`translate(${leaf[0] + 150} ${leaf[1] + 170})`} />
-          ))}
-        </g>
-      )}
-      {isFall && (
-        <g>
-          {GROUND.map((leaf, i) => (
-            <ellipse key={leaf[0]} cx={leaf[0]} cy={leaf[1]} rx="11" ry="5" transform={`rotate(${(i * 37) % 60} ${leaf[0]} ${leaf[1]})`} fill={i % 2 === 0 ? paint.leaf : paint.leaf2} />
-          ))}
-          <path d="M1218 548c10-40 40-56 72-56s66 18 76 56Z" fill={paint.leaf} />
-          <path d="M1240 548c8-24 26-34 50-34s40 12 48 34Z" fill={paint.leaf2} />
-        </g>
-      )}
-
-      {/* somebody at work */}
-      <g transform={isPhone ? 'translate(1000 570) scale(0.9)' : 'translate(330 562)'}>
-        <ellipse cx="50" cy="4" rx="104" ry="9" fill="#000" opacity="0.13" />
-        <path d="M-22 0-16-52H16L22 0H6L0-34-6 0Z" fill="#3D4B63" />
-        <path d="M-20-48c-4-34 4-56 20-56s24 22 20 56Z" fill={isWinter ? '#A6342C' : '#E7A32F'} />
-        <path d="M8-92c16 14 28 22 46 26" stroke={isWinter ? '#A6342C' : '#E7A32F'} strokeWidth="12" strokeLinecap="round" fill="none" />
-        <circle cx="2" cy="-120" r="16" fill="#9C6240" />
-        <path d="M-24-124c0-4 52-4 52 0ZM-14-126c0-22 32-22 32 0Z" fill={isWinter ? '#33475B' : '#EBD9A8'} />
-        {season.id === 'summer' || season.id === 'spring' ? (
-          <g>
-            <path d="M52-66 96-20" stroke="#33413A" strokeWidth="6" strokeLinecap="round" />
-            <path d="M84-28h50c8 0 12 6 12 14v8H78v-10c0-6 2-12 6-12Z" fill="#C2402F" />
-            <path d="M96-40h26v14H96Z" fill="#33413A" />
-            <circle cx="90" cy="-6" r="9" fill="#33413A" />
-            <circle cx="136" cy="-6" r="9" fill="#33413A" />
-          </g>
-        ) : (
-          <g>
-            <path d="M40-110 88-4" stroke="#A87443" strokeWidth="6" strokeLinecap="round" />
-            {isFall ? <path d="M88-4l-14 6M88-4l-4 10M88-4l6 10M88-4l16 6M74 2l30 2" stroke="#33413A" strokeWidth="4" strokeLinecap="round" /> : <path d="M74-14l28-12 10 30-34 4Z" fill="#33475B" />}
-          </g>
-        )}
-      </g>
-    </svg>
-  );
-}
-
-// ============= THE QUOTE =============
 
 const scatter = (seed: number) => Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1;
 const TUFTS = Array.from({length: 66}, (_, i) => [scatter(i + 1), scatter(i + 101)]);
@@ -617,7 +483,7 @@ function Sprout() {
 
 export default function SmbLandscapingLawnCare() {
   const isPhone = useMediaQuery('(max-width: 640px)');
-  const [seasonId, setSeasonId] = useState<SeasonId>('spring');
+  const [seasonId, setSeasonId] = useState<SeasonId>('summer');
   const [feet, setFeet] = useState(8000);
   const [often, setOften] = useState('two');
   const [extras, setExtras] = useState<Record<Extra['id'], boolean>>({edges: true, hedge: false, feed: false});
@@ -657,7 +523,7 @@ export default function SmbLandscapingLawnCare() {
       <Layout
         height="fill"
         header={
-          <LayoutHeader xstyle={s.top} style={{backgroundColor: season.paint.sky}}>
+          <LayoutHeader xstyle={s.top}>
             <div {...stylex.props(s.header)}>
               <div {...stylex.props(s.brand)}>
                 <Sprout />
@@ -677,8 +543,9 @@ export default function SmbLandscapingLawnCare() {
           <LayoutContent padding={0}>
             <main>
               <section>
-                <div style={{backgroundColor: season.paint.sky}} {...stylex.props(s.hero)}>
-                  <Yard season={season} isPhone={isPhone} />
+                <div {...stylex.props(s.hero)}>
+                  <img src={PHOTO} alt="A flagstone path through lavender, hydrangeas and tall grasses to a shingled house in late sun" {...stylex.props(s.heroArt)} />
+                  <div {...stylex.props(s.scrim)} />
                   <div {...stylex.props(s.wrap, s.heroText)}>
                     <h1 {...stylex.props(s.h1)}>One yard, four jobs</h1>
                     <p {...stylex.props(s.lede)}>We look after gardens in Chattanooga, and every season wants something else.</p>

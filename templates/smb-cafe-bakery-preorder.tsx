@@ -6,7 +6,8 @@
  * Neighborhood Cafe & Bakery — the site for Half Past Six, a corner bakery
  * that sells out by lunch.
  *
- * Frame: one scrolling page. Header | the shop with its clock | the bake board,
+ * Frame: one scrolling page. Header | this morning's counter | the clock and the
+ * live shop | the bake board,
  * where you order | coffee | wholesale | hours | footer. The bag is a drawer.
  *
  * One number runs the page: the time. Drag it and the oven, the shelves, the
@@ -142,6 +143,7 @@ const theme = {
   '--hp-steel-deep': 'light-dark(#C6CDDA, #2A3050)',
   '--hp-hot': 'light-dark(#C2410C, #FFB27A)',
   '--hp-glint': 'light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.1))',
+  '--hp-dusk': 'light-dark(rgba(14, 18, 38, 0), rgba(14, 18, 38, 0.24))',
   '--hp-sky': 'light-dark(#BFE3FF, #0C1130)',
 } as CSSProperties;
 
@@ -175,7 +177,10 @@ const s = stylex.create({
   // ---- the shop ----
   shop: {display: 'flex', flexDirection: 'column'},
   hero: {backgroundColor: 'var(--hp-butter)'},
-  scenes: {order: {default: 0, [PHONE]: 1}, overflow: 'hidden'},
+  scenes: {overflow: 'hidden'},
+  counter: {position: 'relative', height: {default: 'clamp(360px, 30vw, 600px)', [STACK]: 420, [PHONE]: 268}, overflow: 'hidden'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 84%', [PHONE]: '46% 100%'}},
+  dusk: {position: 'absolute', inset: 0, backgroundColor: 'var(--hp-dusk)', pointerEvents: 'none'},
   heroTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 5fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 14, alignItems: 'end', paddingBlockStart: {default: 28, [PHONE]: 12}, paddingBlockEnd: {default: 30, [PHONE]: 22}},
   h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontSize: {default: 'clamp(52px, 5vw, 78px)', [PHONE]: 44}, lineHeight: 0.96, fontWeight: 800, letterSpacing: '-0.05em', textWrap: 'balance'},
   lede: {margin: 0, fontSize: {default: 19, [PHONE]: 17}, lineHeight: {default: '29px', [PHONE]: '26px'}, textWrap: 'pretty'},
@@ -248,6 +253,9 @@ const s = stylex.create({
   dialog: {display: 'grid', gap: 18, paddingBlock: 26, paddingInline: {default: 28, [PHONE]: 20}, fontSize: 17, lineHeight: '25px'},
   two: {display: 'grid', gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, gap: 16},
 });
+
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-cafe-bakery-preorder.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 
@@ -720,9 +728,9 @@ export default function SmbCafeBakeryPreorder() {
             <p {...stylex.props(s.lede)}>We bake eight things, one after another, from six. Drag the clock to see what is out when you wake up, and put it in a bag before the line does.</p>
           </div>
           </div>
-          <div {...stylex.props(s.scenes)}>
-          <Shop time={time} view={isPhone ? '130 78 830 440' : '0 0 1600 540'} tag={isPhone ? 1.6 : 1} />
-          {isPhone && <Shop time={time} view="960 56 640 330" />}
+          <div {...stylex.props(s.counter)}>
+            <img src={PHOTO} alt="This morning’s counter in low sun: sourdough, croissants, cardamom buns, and three cups of coffee" width={1280} height={720} fetchPriority="high" {...stylex.props(s.photo)} />
+            <span aria-hidden {...stylex.props(s.dusk)} />
           </div>
         <div style={{'--color-accent': 'light-dark(#FFE48F, #1F45C4)', '--color-track': 'light-dark(rgba(255, 255, 255, 0.35), rgba(10, 20, 64, 0.3))'} as CSSProperties}>
           <div style={{backgroundColor: 'light-dark(#1F45C4, #9DB4FF)'}} {...stylex.props(s.clockBand)}>
@@ -740,6 +748,10 @@ export default function SmbCafeBakeryPreorder() {
             </div>
           </div>
         </div>
+          <div {...stylex.props(s.scenes)}>
+          <Shop time={time} view={isPhone ? '130 78 830 440' : '0 0 1600 540'} tag={isPhone ? 1.6 : 1} />
+          {isPhone && <Shop time={time} view="960 56 640 330" />}
+          </div>
         </section>
 
         <section id="hp-board" {...stylex.props(s.wrap, s.section)}>

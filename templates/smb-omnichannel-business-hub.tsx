@@ -22,7 +22,8 @@
  * - <768px: one column, bottom tab bar.
  *
  * Fixture policy: Monday, December 28, 2026, with fixed orders, ledger, and
- * files. No clocks, randomness, or network images.
+ * files. No clocks, randomness, or outside images. One local cake photograph is
+ * regraded for the other two flavors.
  */
 
 import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
@@ -180,7 +181,7 @@ const FIRST_FILES: FileItem[] = [
   {id: 'handler', name: 'Food handler card', folders: ['permits'], versions: [{date: 'Mar 3', change: 'Passed, 38 of 40', lines: [['Name', 'Paloma Ruiz'], ['Good until', 'Mar 3, 2029']]}]},
   {id: 'ph-obi', name: 'Obi tasting cake', folders: ['photos', 'quotes'], photo: 'berry', versions: [{date: 'Dec 12', change: 'Taken by the window', lines: []}]},
   {id: 'ph-lib', name: 'Library lemon cake', folders: ['photos'], photo: 'citrus', versions: [{date: 'Dec 5', change: 'Before the crack', lines: []}]},
-  {id: 'ph-nye', name: 'Last New Year’s Eve', folders: ['photos'], photo: 'choc', versions: [{date: 'Dec 31, 2025', change: 'With the sparkler', lines: []}]},
+  {id: 'ph-nye', name: 'Last New Year’s Eve', folders: ['photos'], photo: 'choc', versions: [{date: 'Dec 31, 2025', change: 'Before the sparkler went in', lines: []}]},
   {id: 'rec-choc', name: 'Receipt, dark chocolate', folders: ['tax'], versions: [{date: 'Dec 18', change: 'Photo of the receipt', lines: [['Dark chocolate', '$91'], ['Paid', 'Card']]}]},
 ];
 
@@ -230,7 +231,7 @@ const s = stylex.create({
   headerIn: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, height: {default: 76, [PHONE]: 64}},
   brand: {display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 23, letterSpacing: '-0.01em', whiteSpace: 'nowrap'},
   num: {minWidth: 22, height: 22, borderRadius: 11, paddingInline: 6, boxSizing: 'border-box', display: 'inline-grid', placeItems: 'center', backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', fontSize: 14, lineHeight: '22px', fontWeight: 700},
-  dateLine: {color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', display: {default: 'block', [PHONE]: 'none'}},
+  dateLine: {color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', display: {default: 'block', [NARROW]: 'none'}},
   main: {paddingBlock: {default: '20px 64px', [PHONE]: '8px 110px'}},
   bar: {position: 'fixed', insetInline: 0, bottom: 0, zIndex: 5, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', backgroundColor: 'var(--color-background-card)', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', paddingBlockEnd: 'env(safe-area-inset-bottom)'},
   barItem: {position: 'relative', height: 62, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, fontSize: 14, lineHeight: '18px', color: 'var(--color-text-secondary)'},
@@ -257,10 +258,12 @@ const s = stylex.create({
   arriveHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBlockEnd: 12},
   list: {display: 'flex', flexDirection: 'column', gap: 8},
   fresh: {animationName: {default: arrive, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '0.5s', animationTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1.1)', boxShadow: '0 0 0 3px var(--color-accent)'},
-  row: {display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) auto', columnGap: 14, alignItems: 'center', width: '100%', padding: 14, borderRadius: 16, backgroundColor: 'var(--color-background-card)'},
+  row: {display: 'grid', gridTemplateColumns: '60px minmax(0, 1fr) auto', columnGap: 14, alignItems: 'center', width: '100%', padding: 12, borderRadius: 16, backgroundColor: 'var(--color-background-card)'},
   rowNew: {backgroundColor: 'var(--ph-new)'},
   rowOn: {boxShadow: 'inset 0 0 0 3px var(--color-accent)'},
-  tag: {width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', color: '#FFFFFF', fontWeight: 700, fontSize: 15, lineHeight: 1},
+  rowPhoto: {position: 'relative', width: 60, height: 60},
+  rowCake: {display: 'block', width: 60, height: 60, borderRadius: 12},
+  tag: {position: 'absolute', insetInlineEnd: -5, bottom: -5, minWidth: 28, height: 22, borderRadius: 7, boxSizing: 'border-box', display: 'grid', placeItems: 'center', color: '#FFFFFF', fontWeight: 700, fontSize: 13, lineHeight: 1, boxShadow: '0 0 0 2px var(--color-background-card)'},
   rowName: {display: 'block', fontWeight: 700, fontSize: 18, lineHeight: '23px'},
   rowEnd: {display: 'flex', flexDirection: 'column', alignItems: 'end', gap: 4, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontWeight: 600, fontSize: 16, lineHeight: '21px'},
   alarm: {display: 'inline-flex', alignItems: 'center', gap: 5, height: 26, paddingInline: 9, borderRadius: 7, backgroundColor: 'var(--ph-alarmbg)', color: 'var(--ph-alarm)', fontWeight: 700, fontSize: 15, lineHeight: 1},
@@ -269,7 +272,9 @@ const s = stylex.create({
 
   device: {width: '100%', maxWidth: 372, marginInline: 'auto', boxSizing: 'border-box', height: 724, padding: 10, borderRadius: 50, backgroundColor: '#10182A', boxShadow: '0 30px 60px -30px rgba(10, 20, 45, 0.6), 0 0 0 1.5px rgba(160, 185, 225, 0.35)'},
   screen: {position: 'relative', height: '100%', borderRadius: 41, overflow: 'hidden', backgroundColor: '#FFFFFF', color: '#182642', colorScheme: 'light', display: 'flex', flexDirection: 'column'},
-  fill: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  cakeFit: {objectFit: 'cover', objectPosition: '50% 36%'},
+  storyBack: {position: 'absolute', insetInlineStart: '-20%', top: '-10%', width: '140%', maxWidth: 'none', height: '120%', display: 'block', objectFit: 'cover'},
+  storyCake: {position: 'absolute', insetInlineStart: '-11%', top: 92, width: '122%', maxWidth: 'none', height: 'auto', aspectRatio: '1', display: 'block', maskImage: 'linear-gradient(transparent, #000 16%, #000 90%, transparent)'},
   storyTop: {position: 'relative', padding: '16px 16px 60px', color: '#FFFFFF', backgroundImage: 'linear-gradient(rgba(16, 14, 32, 0.62), rgba(16, 14, 32, 0))'},
   storyBars: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBlockEnd: 12},
   storyBar: {height: 3, borderRadius: 2, backgroundColor: 'rgba(255, 255, 255, 0.45)'},
@@ -278,7 +283,7 @@ const s = stylex.create({
   sticker: {position: 'absolute', insetInline: 20, bottom: 28, padding: 18, borderRadius: 22, backgroundColor: '#FFFFFF', color: '#182642'},
   post: {padding: 16, overflowY: 'auto', flexGrow: 1, backgroundColor: '#FFFFFF'},
   postText: {marginBlock: '12px', color: '#182642', fontSize: 16, lineHeight: '22px'},
-  postArt: {display: 'block', width: 'calc(100% + 32px)', height: 306, marginInline: -16},
+  postArt: {display: 'block', width: 'calc(100% + 32px)', maxWidth: 'none', height: 306, marginInline: -16},
   postCard: {marginInline: -16, padding: 16, backgroundColor: '#EDF1F7'},
   postFoot: {display: 'flex', justifyContent: 'space-between', paddingBlockStart: 14, color: '#506080', fontSize: 15},
   chatTop: {display: 'flex', alignItems: 'center', gap: 10, padding: '16px 16px 12px', backgroundColor: '#0F6B45', color: '#FFFFFF', fontSize: 17, lineHeight: '21px'},
@@ -312,7 +317,7 @@ const s = stylex.create({
   rackOn: {opacity: 1},
   ticketWrap: {position: {default: 'sticky', [NARROW]: 'static'}, top: 92},
   ticket: {backgroundColor: 'var(--color-background-card)', borderRadius: '20px 20px 0 0', overflow: 'hidden', paddingBlockEnd: 20, maskImage: 'radial-gradient(circle at 10px 100%, transparent 7px, #000 7.5px)', maskSize: '20px 100%', maskRepeat: 'repeat-x'},
-  ticketArt: {display: 'block', width: '100%', height: 220},
+  ticketArt: {display: 'block', width: '100%', height: 260, objectPosition: '50% 24%'},
   ticketIn: {padding: {default: '20px 24px 24px', [PHONE]: '18px'}, display: 'flex', flexDirection: 'column', gap: 16},
   stop: {display: 'flex', gap: 12, alignItems: 'start', padding: 16, borderRadius: 14, backgroundColor: 'var(--ph-alarmbg)', color: 'var(--ph-alarm)', fontWeight: 600},
   stopBig: {display: 'block', fontSize: 23, lineHeight: '28px', fontWeight: 700},
@@ -352,7 +357,7 @@ const s = stylex.create({
   folderDot: {width: 15, height: 12, borderRadius: 3},
   paper: {backgroundColor: '#FFFFFF', color: '#182642', borderRadius: 6, padding: 26, minHeight: 190, boxShadow: '0 1px 0 rgba(24, 38, 66, 0.14), 0 14px 30px -18px rgba(10, 20, 45, 0.6)'},
   paperRow: {display: 'flex', justifyContent: 'space-between', gap: 16, paddingBlock: 9, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: '#DCE3EE', fontVariantNumeric: 'tabular-nums'},
-  bigPhoto: {display: 'block', width: '100%', height: 280, borderRadius: 6},
+  bigPhoto: {display: 'block', width: '100%', height: 'auto', aspectRatio: '1.25', borderRadius: 6},
   versions: {display: 'flex', gap: 8, marginBlock: '18px 8px'},
   version: {flexGrow: 1, flexBasis: 0, minHeight: 56, borderRadius: 12, paddingInline: 12, backgroundColor: 'var(--ph-in)', lineHeight: '20px', fontSize: 15},
   versionOn: {backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-body)'},
@@ -363,122 +368,44 @@ const s = stylex.create({
 
 // ============= CAKES =============
 
-const LOOKS: Record<Cake, {wall: string; wall2: string; table: string; side: string; shade: string; top: string; drip: string; plate: string}> = {
-  berry: {wall: '#F9C9D6', wall2: '#EE9DB4', table: '#B9476E', side: '#FFF6F0', shade: '#E9C8CC', top: '#FFFFFF', drip: '#C21F56', plate: '#FFE9EE'},
-  citrus: {wall: '#BFE0F2', wall2: '#8FC2E0', table: '#3A7CA5', side: '#FFF3C4', shade: '#E8CD7E', top: '#FFFBE6', drip: '#F5B93A', plate: '#F4FAFF'},
-  choc: {wall: '#2E2A55', wall2: '#1A1738', table: '#5A3A6E', side: '#6B3B28', shade: '#3E1E14', top: '#7E4A33', drip: '#2A120C', plate: '#F2C96A'},
+const CAKE_PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-omnichannel-cake.webp`;
+const CAKE_ALT: Record<Cake, string> = {
+  berry: 'Raspberry cloud cake: vanilla layers, raspberry glaze, whipped cream, fresh raspberries, and mint',
+  citrus: 'Lemon and thyme cake: vanilla layers, lemon glaze, whipped cream, golden raspberries, and herbs',
+  choc: 'Midnight chocolate cake: layers and cream under dark chocolate glaze and chocolate berries',
 };
+/** The other flavors are the same photograph, with only the glaze and fruit regraded. */
+const GRADES: Record<Cake, string | undefined> = {berry: undefined, citrus: 'url(#ph-citrus)', choc: 'url(#ph-choc)'};
 
 function CakeDefs() {
   return (
     <svg width="0" height="0" aria-hidden="true" style={{position: 'absolute'}}>
       <defs>
-        {CAKE_IDS.map(id => (
-          <g key={id}>
-            <radialGradient id={`ph-wall-${id}`} cx="0.5" cy="0.42" r="0.75">
-              <stop offset="0" stopColor={LOOKS[id].wall} />
-              <stop offset="1" stopColor={LOOKS[id].wall2} />
-            </radialGradient>
-            <linearGradient id={`ph-side-${id}`} x1="0" x2="1">
-              <stop offset="0" stopColor={LOOKS[id].side} />
-              <stop offset="0.6" stopColor={LOOKS[id].side} />
-              <stop offset="1" stopColor={LOOKS[id].shade} />
-            </linearGradient>
-          </g>
-        ))}
-        <radialGradient id="ph-spark">
-          <stop offset="0" stopColor="#FFF3C4" />
-          <stop offset="1" stopColor="#FFC85A" stopOpacity="0" />
-        </radialGradient>
-        <filter id="ph-blur" x="-20%" y="-60%" width="140%" height="220%">
-          <feGaussianBlur stdDeviation="9" />
+        <filter id="ph-citrus" x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+          <feColorMatrix values="0.98 0.5 0 0 0.12  0.8 0.62 0 0 0.02  0.12 0.7 0 0 0  5 -6.4 0 0 -0.45" />
+          <feComposite in2="SourceGraphic" operator="over" />
+        </filter>
+        <filter id="ph-choc" x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+          <feColorMatrix values="0.34 0.5 0 0 0.02  0.19 0.5 0 0 0.01  0.13 0.5 0 0 0.01  5 -6.4 0 0 -0.45" />
+          <feComposite in2="SourceGraphic" operator="over" />
         </filter>
       </defs>
     </svg>
   );
 }
 
-function Berry({x, y, r = 15}: {x: number; y: number; r?: number}) {
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <circle r={r} fill="#C21F56" />
-      {[[-6, -5], [5, -6], [-7, 5], [6, 5], [0, 0]].map(([dx, dy]) => (
-        <circle key={`${dx}${dy}`} cx={dx} cy={dy} r={r * 0.34} fill="#E2487A" />
-      ))}
-      <circle cx={-r * 0.3} cy={-r * 0.4} r={r * 0.16} fill="#FFD3E0" />
-    </g>
-  );
+function CakePhoto({cake, xstyle}: {cake: Cake; xstyle: stylex.StyleXStyles}) {
+  return <img src={CAKE_PHOTO} alt={CAKE_ALT[cake]} {...stylex.props(s.cakeFit, xstyle)} style={{filter: GRADES[cake]}} />;
 }
 
-function CakePhoto({cake, xstyle, tall, wide}: {cake: Cake; xstyle: stylex.StyleXStyles; tall?: boolean; wide?: boolean}) {
-  const look = LOOKS[cake];
+/** A square photograph on a tall screen: the whole cake, over its own blurred backdrop. */
+function StoryPhoto({cake}: {cake: Cake}) {
+  const grade = GRADES[cake];
   return (
-    <svg viewBox={tall ? '0 -170 400 760' : wide ? '-120 96 640 330' : '20 60 360 380'} preserveAspectRatio="xMidYMid slice" role="img" aria-label={`${CAKES[cake].name} cake`} {...stylex.props(xstyle)}>
-      <rect x="-300" y="-300" width="1000" height="1200" fill={`url(#ph-wall-${cake})`} />
-      <path d="M-300 412 H700 V900 H-300Z" fill={look.table} />
-      <path d="M-300 412 H700 V424 H-300Z" fill="#FFFFFF" opacity="0.14" />
-      <ellipse cx="216" cy="446" rx="150" ry="17" fill="#120A1C" opacity="0.4" filter="url(#ph-blur)" />
-      <path d="M180 392 H220 L228 432 H172Z" fill={look.plate} />
-      <ellipse cx="200" cy="434" rx="70" ry="10" fill={look.plate} />
-      <ellipse cx="200" cy="386" rx="142" ry="17" fill={look.plate} />
-      <ellipse cx="200" cy="392" rx="142" ry="14" fill="#120A1C" opacity="0.14" />
-      <path d="M92 222 V368 Q92 384 200 386 Q308 384 308 368 V222Z" fill={`url(#ph-side-${cake})`} />
-      <path d="M92 270 Q200 290 308 270 M92 318 Q200 338 308 318" stroke={look.shade} strokeWidth="6" fill="none" opacity="0.8" />
-      <ellipse cx="200" cy="222" rx="108" ry="25" fill={look.top} />
-      <path d="M92 220 Q92 262 104 262 Q115 262 115 238 Q118 300 130 300 Q142 300 142 250 Q146 268 156 268 Q166 268 166 250 Q170 320 183 320 Q196 320 196 252 Q200 280 211 280 Q222 280 222 250 Q226 304 238 304 Q250 304 250 248 Q254 266 264 266 Q274 266 274 244 Q277 288 288 288 Q308 284 308 220 Q300 196 200 196 Q100 196 92 220Z" fill={look.drip} />
-      <path d="M104 220 Q112 204 200 203 Q240 203 262 208" stroke="#FFFFFF" strokeWidth="5" fill="none" strokeLinecap="round" opacity="0.45" />
-      {cake === 'berry' && (
-        <g>
-          {[130, 168, 206, 244, 274].map((x, i) => (
-            <path key={x} d={`M${x - 22} 212 Q${x - 26} 188 ${x - 6} 180 Q${x - 6} 166 ${x + 4} 160 Q${x + 6} 174 ${x + 12} 180 Q${x + 28} 190 ${x + 20} 212Z`} fill={i % 2 ? '#FFFFFF' : '#FFEAF0'} />
-          ))}
-          <Berry x={150} y={186} />
-          <Berry x={188} y={174} r={18} />
-          <Berry x={226} y={184} />
-          <Berry x={206} y={204} r={13} />
-          <Berry x={262} y={200} r={13} />
-          <path d="M170 170 Q150 146 130 150 Q138 172 170 170Z M236 168 Q246 138 270 138 Q266 164 236 168Z" fill="#4E8A4C" />
-          <Berry x={76} y={420} />
-          <Berry x={334} y={428} r={13} />
-        </g>
-      )}
-      {cake === 'citrus' && (
-        <g>
-          {[[150, 176, -14], [204, 162, 4], [256, 180, 18]].map(([x, y, turn]) => (
-            <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}>
-              <circle r="36" fill="#F2B02E" />
-              <circle r="31" fill="#FFF7D6" />
-              {[0, 45, 90, 135, 180, 225, 270, 315].map(a => (
-                <path key={a} d="M0 -3 L-9 -26 Q0 -31 9 -26Z" transform={`rotate(${a})`} fill="#FFD84A" />
-              ))}
-            </g>
-          ))}
-          <path d="M118 214 Q96 180 104 150 M286 212 Q308 180 300 146" stroke="#4E7F4C" strokeWidth="4" fill="none" strokeLinecap="round" />
-          {[[104, 154], [98, 172], [106, 186], [302, 152], [306, 172], [296, 188]].map(([x, y]) => (
-            <ellipse key={`${x}${y}`} cx={x} cy={y} rx="11" ry="5" fill="#6CA45F" transform={`rotate(${x < 200 ? -28 : 28} ${x} ${y})`} />
-          ))}
-          <path d="M318 392 Q352 380 366 404 Q372 426 344 432 Q318 430 312 410Z" fill="#FFD84A" />
-          <path d="M324 398 Q340 390 352 396" stroke="#FFF7D6" strokeWidth="5" fill="none" strokeLinecap="round" />
-        </g>
-      )}
-      {cake === 'choc' && (
-        <g>
-          <circle cx="200" cy="96" r="120" fill="url(#ph-spark)" opacity="0.75" />
-          <path d="M200 204 V104" stroke="#C9C3DE" strokeWidth="5" />
-          {Array.from({length: 16}, (_, i) => (
-            <path key={i} d={`M0 -9 V${-26 - ((i * 13) % 26)}`} transform={`translate(200 96) rotate(${i * 22.5})`} stroke={i % 2 ? '#FFE9A6' : '#FFFFFF'} strokeWidth="3.5" strokeLinecap="round" />
-          ))}
-          <path d="M128 212 L146 158 L172 210Z M228 210 L262 154 L274 210Z" fill="#3E1E14" />
-          <path d="M146 158 L156 180 L172 210 H150Z M262 154 L262 186 L274 210 H256Z" fill="#9A5F42" />
-          {[[118, 206], [184, 210], [216, 208], [284, 208]].map(([x, y]) => (
-            <circle key={x} cx={x} cy={y} r="9" fill="#F2C96A" />
-          ))}
-          {[[60, 40], [340, 70], [30, 200], [372, 220], [96, -60], [310, -90], [200, -120]].map(([x, y]) => (
-            <circle key={`${x}${y}`} cx={x} cy={y} r="3.5" fill="#F2C96A" />
-          ))}
-        </g>
-      )}
-    </svg>
+    <>
+      <img src={CAKE_PHOTO} alt="" {...stylex.props(s.storyBack)} style={{filter: `${grade ?? ''} blur(26px)`}} />
+      <CakePhoto cake={cake} xstyle={s.storyCake} />
+    </>
   );
 }
 
@@ -517,7 +444,10 @@ function BookingRow({booking, isOn, isFresh, end, onClick}: {booking: Booking; i
   const isNew = !booking.isConfirmed;
   return (
     <button type="button" onClick={onClick} {...stylex.props(s.tap, s.row, isNew && s.rowNew, isOn && s.rowOn, isFresh && s.fresh)}>
-      <Tag channel={booking.channel} />
+      <span {...stylex.props(s.rowPhoto)}>
+        <CakePhoto cake={booking.cake} xstyle={s.rowCake} />
+        <Tag channel={booking.channel} />
+      </span>
       <span>
         <span {...stylex.props(s.rowName)}>{booking.name}</span>
         <span {...stylex.props(s.quiet)}>
@@ -619,7 +549,7 @@ function PhonePreview({channel, card, last, onBook, onSee}: {channel: Channel; c
       <div {...stylex.props(s.screen)}>
         {channel === 'ig' && (
           <>
-            <CakePhoto cake={card.cake} xstyle={s.fill} tall />
+            <StoryPhoto cake={card.cake} />
             <div {...stylex.props(s.storyTop)}>
               <div {...stylex.props(s.storyBars)}>
                 <span {...stylex.props(s.storyBar, s.storyBarOn)} />
@@ -847,7 +777,7 @@ function TodayView({bookings, day, setDay, pickedId, setPickedId, onConfirm, goB
         {picked && (
           <div ref={ticketRef} style={{scrollMarginTop: 84}} {...stylex.props(s.ticketWrap)}>
             <article {...stylex.props(s.ticket)}>
-              <CakePhoto cake={picked.cake} xstyle={s.ticketArt} wide />
+              <CakePhoto cake={picked.cake} xstyle={s.ticketArt} />
               <div {...stylex.props(s.ticketIn)}>
                 <div>
                   <h2 {...stylex.props(s.h2)}>
@@ -1241,7 +1171,7 @@ function FoldersView({files, setFiles, folderId, setFolderId, fileId, setFileId}
         {file && version && (
           <div>
             {file.photo ? (
-              <CakePhoto cake={file.photo} xstyle={s.bigPhoto} wide />
+              <CakePhoto cake={file.photo} xstyle={s.bigPhoto} />
             ) : (
               <div {...stylex.props(s.paper)}>
                 <h2 {...stylex.props(s.h2)} style={{color: '#182642', marginBottom: 10}}>

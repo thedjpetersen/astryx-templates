@@ -6,17 +6,17 @@
  * Boutique Inn & Bed & Breakfast — the site for Gull House, four rooms on an
  * island.
  *
- * Frame: one scrolling page. The house on its headland | the rooms, drawn to
+ * Frame: one scrolling page. A bedroom above the bay | the rooms, drawn to
  * scale | your nights | breakfast | three walks | footer.
  *
- * The house is the index: each lit window is a room. The room you are looking
+ * The four painted dots over the photograph are the index: each one is a room. The room you are looking
  * at is the room the calendar prices, so there is never a form asking you to
  * choose again.
  *
  * Responsive contract:
  * - >=1000px: drawing beside its words, calendar beside the bill.
  * - 641-999px: one column.
- * - <=640px: the view crops to the house, links move to a menu.
+ * - <=640px: the photograph crops to the bed and the window, links move to a menu.
  *
  * Container policy: drawings sit on painted paper. No cards.
  *
@@ -196,19 +196,15 @@ const theme = {
   '--color-track': 'light-dark(rgba(18, 41, 46, 0.2), rgba(228, 243, 243, 0.28))',
   '--text-label-size': '15px',
   '--text-supporting-size': '15px',
-  '--gh-sky': 'light-dark(#F9D9B4, #0F2036)',
   '--gh-sky-low': 'light-dark(#FBEBD3, #29415C)',
   '--gh-sun': 'light-dark(#FF9F66, #F2ECD2)',
   '--gh-sea': 'light-dark(#2E8C94, #113A47)',
-  '--gh-sea-deep': 'light-dark(#1E727B, #0B2A35)',
   '--gh-glint': 'light-dark(#FFD9AE, #6C8FA0)',
   '--gh-far': 'light-dark(#8FB5AE, #1D3A48)',
-  '--gh-grass': 'light-dark(#6E9A5B, #1F4035)',
-  '--gh-grass-deep': 'light-dark(#517C45, #15302A)',
-  '--gh-rock': 'light-dark(#5A5F63, #1A2529)',
   '--gh-house': 'light-dark(#FFFBF2, #B9C2BF)',
-  '--gh-house-shade': 'light-dark(#E3DAC8, #8D9997)',
-  '--gh-roof': 'light-dark(#33474D, #1B282C)',
+  '--gh-veil': 'light-dark(rgba(249, 245, 234, 0.84), rgba(12, 23, 25, 0.82))',
+  '--gh-veil-mid': 'light-dark(rgba(249, 245, 234, 0.7), rgba(12, 23, 25, 0.72))',
+  '--gh-veil-low': 'light-dark(rgba(249, 245, 234, 0), rgba(12, 23, 25, 0.14))',
   '--gh-band': 'light-dark(#CFE5E4, #17343A)',
   '--gh-paper': 'light-dark(#FFFFFF, #14272B)',
   '--gh-land': 'light-dark(#DCE8C4, #28493A)',
@@ -223,8 +219,6 @@ const STACK = '@media (max-width: 999px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const SERIF = '"Hoefler Text", "EB Garamond", Garamond, "Adobe Garamond Pro", "Bitstream Charter", Georgia, serif';
 
-const bob = stylex.keyframes({'0%': {transform: 'translateY(0) rotate(-1deg)'}, '50%': {transform: 'translateY(5px) rotate(1deg)'}, '100%': {transform: 'translateY(0) rotate(-1deg)'}});
-
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflowY: 'auto', overflowX: 'hidden', scrollBehavior: {default: 'smooth', [REDUCED]: 'auto'}, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
   wrap: {maxWidth: 1280, marginInline: 'auto', paddingInline: {default: 40, [PHONE]: 20}},
@@ -238,20 +232,20 @@ const s = stylex.create({
   seg: {height: {default: 32, [PHONE]: 44}},
   segs: {height: 48, width: '100%'},
 
-  // ---- the headland ----
-  hero: {position: 'relative', height: {default: 'min(100dvh, 900px)', [STACK]: 760, [PHONE]: 660}, minHeight: 620, overflow: 'hidden', backgroundColor: 'var(--gh-sky)'},
-  view: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
-  heroIn: {position: 'relative', pointerEvents: 'none'},
-  bar: {display: 'flex', alignItems: 'center', gap: 4, height: {default: 80, [PHONE]: 64}, pointerEvents: 'auto'},
+  // ---- the bedroom ----
+  hero: {position: 'relative', height: {default: 'min(calc(100dvh - 80px), 860px)', [STACK]: 720, [PHONE]: 640}, minHeight: 600, overflow: 'hidden', backgroundColor: 'var(--color-background-body)'},
+  photo: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 60%', [PHONE]: '88% 100%'}},
+  veil: {position: 'absolute', inset: 0, backgroundImage: {default: 'radial-gradient(ellipse 66% 92% at 6% 26%, var(--gh-veil) 0%, var(--gh-veil) 58%, var(--gh-veil-mid) 72%, var(--gh-veil-low) 100%)', [PHONE]: 'linear-gradient(180deg, var(--gh-veil) 0%, var(--gh-veil) 42%, var(--gh-veil-low) 70%)'}, pointerEvents: 'none'},
+  heroIn: {position: 'relative'},
+  bar: {display: 'flex', alignItems: 'center', gap: 4, height: {default: 80, [PHONE]: 64}},
   brand: {marginInlineEnd: 'auto', fontFamily: SERIF, fontSize: 30, lineHeight: 1, letterSpacing: '-0.025em'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 10},
   link: {height: 44, fontSize: 16},
   small: {height: 44, paddingInline: 20, fontSize: 16, flexShrink: 0},
-  h1: {margin: 0, marginBlockStart: {default: 'min(4vh, 36px)', [PHONE]: 8}, maxWidth: {default: 720, [PHONE]: 340}, color: 'inherit', fontFamily: SERIF, fontSize: {default: 'clamp(72px, 8vw, 116px)', [PHONE]: 57}, lineHeight: 0.92, fontWeight: 400, letterSpacing: '-0.045em', textWrap: 'balance'},
+  h1: {margin: 0, marginBlockStart: {default: 'min(8vh, 72px)', [PHONE]: 26}, maxWidth: {default: 720, [PHONE]: 340}, color: 'inherit', fontFamily: SERIF, fontSize: {default: 'clamp(68px, 7.2vw, 108px)', [PHONE]: 57}, lineHeight: 0.92, fontWeight: 400, letterSpacing: '-0.045em', textWrap: 'balance'},
   lede: {margin: 0, marginBlockStart: {default: 22, [PHONE]: 14}, maxWidth: {default: 400, [PHONE]: 320}, fontSize: {default: 19, [PHONE]: 17}, lineHeight: {default: '29px', [PHONE]: '25px'}, textWrap: 'pretty'},
-  window: {cursor: 'pointer', outlineStyle: 'none'},
-  windowRing: {opacity: {default: 0, ':is(g:hover > *)': 1, ':is(g:focus-visible > *)': 1}, transitionProperty: 'opacity', transitionDuration: '160ms'},
-  boat: {transformBox: 'fill-box', transformOrigin: 'center', animationName: {default: bob, [REDUCED]: 'none'}, animationDuration: '5s', animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite'},
+  keys: {display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: {default: 540, [PHONE]: 330}, marginBlockStart: {default: 28, [PHONE]: 20}},
+  keyOnPhoto: {borderColor: 'var(--color-border)', backgroundColor: {default: 'var(--color-background-card)', ':hover': 'var(--color-background-body)'}, boxShadow: '0 8px 22px -12px rgba(18, 41, 46, 0.6)'},
 
   // ---- the rooms ----
   pickRow: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 28},
@@ -362,112 +356,10 @@ const s = stylex.create({
   footer: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 14, paddingBlockStart: {default: 104, [PHONE]: 64}, paddingBlockEnd: 44, color: 'var(--color-text-secondary)'},
 });
 
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-bed-and-breakfast.webp`;
+
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
-
-// ============= THE HEADLAND =============
-
-const GLINTS = Array.from({length: 26}, (_, i) => ({x: 40 + ((i * 197) % 900), y: 566 + ((i * 53) % 260), w: 24 + ((i * 31) % 60)}));
-
-function LitWindow({id, x, y, w, h, onPick}: {id: RoomId; x: number; y: number; w: number; h: number; onPick: (id: RoomId) => void}) {
-  return (
-    <g role="button" tabIndex={0} aria-label={`See ${ROOMS[id].name}`} transform={`translate(${x} ${y})`} onClick={() => onPick(id)} onKeyDown={event => event.key === 'Enter' && onPick(id)} {...stylex.props(s.window)}>
-      <rect x="-9" y="-9" width={w + 18} height={h + 18} fill="transparent" />
-      <rect x="-5" y="-5" width={w + 10} height={h + 12} fill="var(--gh-roof)" />
-      <rect width={w} height={h} fill="#FFD879" />
-      <path d={`M0 0h${w * 0.24}q2 ${h * 0.6}-${w * 0.24} ${h}ZM${w} 0h-${w * 0.24}q-2 ${h * 0.6} ${w * 0.24} ${h}Z`} fill="#FFF3CF" />
-      <path d={`M${w / 2} 0v${h}M0 ${h * 0.42}h${w}`} stroke="var(--gh-house)" strokeWidth="4" />
-      <g {...stylex.props(s.windowRing)}>
-        <rect x="-10" y="-10" width={w + 20} height={h + 22} rx="4" fill="none" stroke="#FF7A45" strokeWidth="5" />
-      </g>
-    </g>
-  );
-}
-
-function Headland({isPhone, onPick}: {isPhone: boolean; onPick: (id: RoomId) => void}) {
-  return (
-    <svg viewBox={isPhone ? '920 -290 597 1010' : '0 0 1600 900'} preserveAspectRatio="xMidYMax slice" role="group" aria-label="Gull House on its headland above the sea" {...stylex.props(s.view)}>
-      <defs>
-        <linearGradient id="gh-air" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--gh-sky)" />
-          <stop offset="1" stopColor="var(--gh-sky-low)" />
-        </linearGradient>
-        <linearGradient id="gh-water" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--gh-sea)" />
-          <stop offset="1" stopColor="var(--gh-sea-deep)" />
-        </linearGradient>
-      </defs>
-      <rect y="-900" width="1600" height="1460" fill="url(#gh-air)" />
-      <circle cx="800" cy="500" r="74" fill="var(--gh-sun)" />
-      <path d="M0 552c90-40 170-62 260-44s150-30 240 4 130 26 200 40Z" fill="var(--gh-far)" />
-      <path d="M150 508l6-66h20l6 66Z" fill="var(--gh-house)" />
-      <path d="M153 470h26l2 18h-30Z" fill="#D9553A" />
-      <path d="M154 442v-14h24v14ZM151 428l15-13 15 13Z" fill="var(--gh-roof)" />
-      <circle cx="166" cy="435" r="5" fill="#FFE27A" />
-      <rect y="550" width="1600" height="350" fill="url(#gh-water)" />
-      <path d="M740 556h120M756 574h90M734 596h132M770 622h64M748 652h104" stroke="var(--gh-sun)" strokeWidth="7" strokeLinecap="round" opacity="0.7" />
-      <g stroke="var(--gh-glint)" strokeWidth="3" strokeLinecap="round" opacity="0.45">
-        {GLINTS.map(glint => (
-          <path key={glint.x} d={`M${glint.x} ${glint.y}h${glint.w}`} />
-        ))}
-      </g>
-
-      {/* the ferry */}
-      <g transform="translate(420 668)">
-        <g {...stylex.props(s.boat)}>
-          <path d="M-92 0h196l-24 38H-70Z" fill="#D9553A" />
-          <path d="M-92 0h196l-6 10H-86Z" fill="#FFFBF2" />
-          <path d="M-54 0v-30H50V0ZM-28-30v-24h50v24Z" fill="#FFFBF2" />
-          <path d="M-44-20h14v12h-14ZM-20-20h14v12h-14ZM4-20h14v12H4ZM28-20h14v12H28ZM-20-47h34v11h-34Z" fill="#33474D" />
-          <path d="M30-30v-34h16v34Z" fill="#33474D" />
-          <path d="M30-56h16v9H30Z" fill="#F3C04B" />
-        </g>
-        <path d="M-120 42c30-10 60 6 90 0s70 6 100 0 40-4 60 0" stroke="var(--gh-glint)" strokeWidth="5" strokeLinecap="round" fill="none" />
-      </g>
-
-      {/* the headland */}
-      <path d="M836 900c10-60 40-90 50-150 14-50 50-60 70-96 40-30 90-24 130-40h514v286Z" fill="var(--gh-rock)" />
-      <path d="M880 760l60 20-30 60M980 690l40 60-20 80M1100 700l-20 90M1220 720l30 100" stroke="#000000" strokeWidth="5" opacity="0.14" fill="none" />
-      <path d="M940 668c60-60 150-66 250-74 140-12 280-20 410 0v90c-120 30-220-4-330 14-130 20-240-14-330-30Z" fill="var(--gh-grass)" />
-      <path d="M1000 680c90-20 160 20 260 8s220-30 340 0v60c-140 20-260 0-360 8-110 8-190-30-240-76Z" fill="var(--gh-grass-deep)" />
-
-      {/* the house */}
-      <path d="M1424 612V430h104v182Z" fill="var(--gh-house-shade)" />
-      <path d="M1408 438l68-52 68 52Z" fill="var(--gh-roof)" />
-      <path d="M1062 612V382h370v230Z" fill="var(--gh-house)" />
-      <path d="M1062 382h370v22h-370Z" fill="var(--gh-house-shade)" />
-      <path d="M1034 392l84-132h258l84 132Z" fill="var(--gh-roof)" />
-      <path d="M1130 278V196h46v82ZM1330 278V206h40v72Z" fill="var(--gh-house-shade)" />
-      <path d="M1124 190h58v14h-58ZM1324 200h52v13h-52Z" fill="#B9553A" />
-      <path style={{opacity: isPhone ? 0 : 0.5}} d="M1152 182c-18-24 24-34 4-62s18-34 6-58" stroke="var(--gh-house)" strokeWidth="9" strokeLinecap="round" fill="none" />
-      <path d="M1196 382v-62l51-44 51 44v62Z" fill="var(--gh-house)" />
-      <path d="M1184 328l63-56 63 56-9 9-54-46-54 46Z" fill="var(--gh-roof)" />
-      <LitWindow id="attic" x={1224} y={324} w={46} h={44} onPick={onPick} />
-      <LitWindow id="yellow" x={1094} y={428} w={64} h={62} onPick={onPick} />
-      <LitWindow id="blue" x={1222} y={428} w={50} h={62} onPick={onPick} />
-      <LitWindow id="green" x={1336} y={428} w={64} h={62} onPick={onPick} />
-      <path d="M1220 612v-86h54v86Z" fill="#D9553A" />
-      <path d="M1230 536h34v26h-34Z" fill="#FFD879" />
-      <circle cx="1264" cy="576" r="3.500" fill="#FFE9A8" />
-      <path d="M1206 520h82v9h-82Z" fill="var(--gh-roof)" />
-      <path d="M1094 536h64v44h-64ZM1336 536h64v44h-64ZM1454 470h44v44h-44Z" fill="#FFD879" />
-      <path d="M1126 536v44M1368 536v44M1476 470v44" stroke="var(--gh-house)" strokeWidth="4" />
-      <g fill="var(--gh-grass-deep)">
-        <circle cx="1080" cy="606" r="20" />
-        <circle cx="1176" cy="608" r="18" />
-        <circle cx="1316" cy="608" r="18" />
-        <circle cx="1416" cy="604" r="22" />
-      </g>
-      <path d="M1222 612h50c0 40-30 50-60 72s-60 40-70 76l-46-4c10-50 50-74 80-94s46-26 46-50Z" fill="var(--gh-house-shade)" opacity="0.9" />
-      {/* washing */}
-      <path d="M970 640v-66M1056 628v-60M970 580q44 18 86-6" stroke="var(--gh-roof)" strokeWidth="4" fill="none" />
-      <path d="M982 584l22 5-2 34-22-4ZM1012 589h20l2 32h-22Z" fill="#FFFBF2" />
-      <path d="M1036 586l14-5 2 24-14 3Z" fill="#F3C04B" />
-      <g stroke="var(--color-text-primary)" strokeWidth="4" strokeLinecap="round" fill="none">
-        <path d="M900 380q12-14 24 0q12-14 24 0M960 340q9-11 18 0q9-11 18 0M690 336q9-11 18 0q9-11 18 0" />
-      </g>
-    </svg>
-  );
-}
 
 // ============= ROOM DRAWINGS =============
 
@@ -977,33 +869,47 @@ export default function SmbBedAndBreakfast() {
 
   return (
     <div style={theme} {...stylex.props(s.root)}>
-      <header {...stylex.props(s.hero)}>
-        <Headland
-          isPhone={isPhone}
-          onPick={id => {
-            setRoomId(id);
-            goTo('gh-rooms');
-          }}
-        />
-        <div {...stylex.props(s.wrap, s.heroIn)}>
-          <div {...stylex.props(s.bar)}>
-            <span {...stylex.props(s.brand)}>Gull House</span>
-            <nav aria-label="Main" {...stylex.props(s.links)}>
-              {LINKS.map(link => (
-                <Button key={link.id} variant="ghost" label={link.label} onClick={() => goTo(link.id)} xstyle={s.link} />
+      <header>
+        <div {...stylex.props(s.wrap, s.bar)}>
+          <span {...stylex.props(s.brand)}>Gull House</span>
+          <nav aria-label="Main" {...stylex.props(s.links)}>
+            {LINKS.map(link => (
+              <Button key={link.id} variant="ghost" label={link.label} onClick={() => goTo(link.id)} xstyle={s.link} />
+            ))}
+          </nav>
+          <Button variant="primary" label="Book" onClick={() => goTo('gh-stay')} xstyle={s.small} />
+          {isPhone && (
+            <DropdownMenu
+              hasChevron={false}
+              button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />, xstyle: s.link}}
+              items={LINKS.map(link => ({label: link.label, onClick: () => goTo(link.id)}))}
+            />
+          )}
+        </div>
+        <div {...stylex.props(s.hero)}>
+          <img src={PHOTO} alt="A bedroom at Gull House: white linen, wildflowers by the bed, and a tall window over the bay" width={1280} height={720} fetchPriority="high" {...stylex.props(s.photo)} />
+          <span aria-hidden {...stylex.props(s.veil)} />
+          <div {...stylex.props(s.wrap, s.heroIn)}>
+            <h1 {...stylex.props(s.h1)}>Four rooms and the sea</h1>
+            <p {...stylex.props(s.lede)}>Twenty minutes on the ferry, then you can stop hurrying. Press a color to look inside.</p>
+            <div role="group" aria-label="Look inside a room" {...stylex.props(s.keys)}>
+              {ROOM_IDS.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={`See ${ROOMS[id].name}`}
+                  onClick={() => {
+                    setRoomId(id);
+                    goTo('gh-rooms');
+                  }}
+                  {...stylex.props(s.pick, s.keyOnPhoto)}
+                >
+                  <span style={{backgroundColor: ROOMS[id].wall}} {...stylex.props(s.paintDot)} />
+                  {ROOMS[id].short}
+                </button>
               ))}
-            </nav>
-            <Button variant="primary" label="Book" onClick={() => goTo('gh-stay')} xstyle={s.small} />
-            {isPhone && (
-              <DropdownMenu
-                hasChevron={false}
-                button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />, xstyle: s.link}}
-                items={LINKS.map(link => ({label: link.label, onClick: () => goTo(link.id)}))}
-              />
-            )}
+            </div>
           </div>
-          <h1 {...stylex.props(s.h1)}>Four rooms and the sea</h1>
-          <p {...stylex.props(s.lede)}>Twenty minutes on the ferry, then you can stop hurrying. Press a window to look inside.</p>
         </div>
       </header>
 

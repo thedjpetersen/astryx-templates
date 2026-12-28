@@ -42,6 +42,8 @@ import {MenuIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-spa-massage-studio.webp`;
+
 type Tool = 'oil' | 'balm' | 'clay' | 'salt' | 'comb';
 interface Treatment {
   id: string;
@@ -124,21 +126,7 @@ const theme = {
   '--text-label-size': '16px',
   '--text-supporting-size': '15px',
   '--text-body-size': '16px',
-  '--sw-sky': 'light-dark(#DDE6DD, #14241F)',
-  '--sw-mist': 'light-dark(#F1F4EC, #21372F)',
   '--sw-far': 'light-dark(#BCCDC0, #1C332B)',
-  '--sw-mid': 'light-dark(#92AD9E, #18302A)',
-  '--sw-near': 'light-dark(#4F7566, #10241E)',
-  '--sw-leaf': 'light-dark(#2C5445, #2C5A48)',
-  '--sw-leaf2': 'light-dark(#4C7D65, #1D4436)',
-  '--sw-water': 'light-dark(#8FBDB6, #245450)',
-  '--sw-water2': 'light-dark(#B9D9D2, #3B7670)',
-  '--sw-rock': 'light-dark(#A9A79A, #3A4541)',
-  '--sw-rock2': 'light-dark(#8A897D, #2B3532)',
-  '--sw-rock3': 'light-dark(#C7C5B8, #4B5753)',
-  '--sw-steam': 'light-dark(#FFFFFF, #C9DDD4)',
-  '--sw-flame': 'light-dark(#F5C36A, #FFD27A)',
-  '--sw-halo': 'light-dark(#FFE7A8, #7A6A35)',
   '--sw-table': 'light-dark(#DCE4DA, #17231E)',
   '--sw-pill': 'light-dark(#FFFFFF, #2B3D34)',
   '--sw-wood': 'light-dark(#B98A5E, #8A6340)',
@@ -146,18 +134,20 @@ const theme = {
   '--sw-wood3': 'light-dark(#CBA077, #9C7450)',
 } as CSSProperties;
 
+/** The photo is dark in both themes, so its button is always pale. */
+const onPhoto = {'--color-accent': '#F3F5EF', '--color-on-accent': '#1B2B25'} as CSSProperties;
+
 const DISPLAY = 'Optima, Candara, "Marcellus", "Gill Sans", "Trebuchet MS", sans-serif';
 const PHONE = '@media (max-width: 640px)';
 const STACK = '@media (max-width: 999px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-const rise = stylex.keyframes({'0%': {transform: 'translateY(26px)', opacity: 0}, '40%': {opacity: 0.55}, '100%': {transform: 'translateY(-60px)', opacity: 0}});
 const settle = stylex.keyframes({from: {transform: 'translateY(-18px)', opacity: 0}, to: {transform: 'translateY(0)', opacity: 1}});
 
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '27px'},
   wrap: {maxWidth: 1272, marginInline: 'auto', paddingInline: {default: 36, [PHONE]: 20}},
-  top: {backgroundColor: 'var(--sw-sky)', borderBlockEndWidth: 0},
+  top: {backgroundColor: 'var(--color-background-body)', borderBlockEndWidth: 0},
   header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1200, marginInline: 'auto', minHeight: 48, paddingInline: {default: 0, '@media (max-width: 1271px)': 20, [PHONE]: 4}},
   brand: {marginInlineEnd: 'auto', fontFamily: DISPLAY, fontSize: 25, letterSpacing: '0.01em', whiteSpace: 'nowrap'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
@@ -165,14 +155,12 @@ const s = stylex.create({
   wide: {width: {default: 'auto', [PHONE]: '100%'}},
 
   // ---- the pool ----
-  hero: {position: 'relative', height: {default: 700, [PHONE]: 690}, overflow: 'hidden', backgroundColor: 'var(--sw-sky)'},
-  heroArt: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  hero: {position: 'relative', height: {default: 770, [PHONE]: 690}, overflow: 'hidden', backgroundColor: '#14211F', color: '#F6F8F0'},
+  heroArt: {position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '50% 0%', [PHONE]: '47% 50%'}},
+  scrim: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(90deg, rgba(10, 22, 20, 0.82) 0%, rgba(10, 22, 20, 0.72) 44%, rgba(10, 22, 20, 0.5) 60%, rgba(10, 22, 20, 0) 82%)', [STACK]: 'linear-gradient(180deg, rgba(10, 22, 20, 0.84) 0%, rgba(10, 22, 20, 0.74) 40%, rgba(10, 22, 20, 0) 68%)'}},
   heroText: {position: 'relative', paddingBlockStart: {default: 56, [PHONE]: 18}},
   h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 400, fontSize: {default: 'clamp(52px, 5.6vw, 82px)', [PHONE]: 43}, lineHeight: 1.06, letterSpacing: '-0.022em', maxWidth: {default: 780, [PHONE]: 340}, textWrap: 'balance'},
-  lede: {margin: 0, marginBlockStart: {default: 22, [PHONE]: 14}, marginBlockEnd: {default: 28, [PHONE]: 20}, fontSize: {default: 19, [PHONE]: 17}, lineHeight: 1.55, maxWidth: 440, textWrap: 'pretty'},
-  steam: {animationName: {default: rise, [REDUCED]: 'none'}, animationDuration: '9s', animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out', opacity: 0.3},
-  steamB: {animationDelay: '-3s'},
-  steamC: {animationDelay: '-6s'},
+  lede: {margin: 0, color: 'inherit', marginBlockStart: {default: 22, [PHONE]: 14}, marginBlockEnd: {default: 28, [PHONE]: 20}, fontSize: {default: 19, [PHONE]: 17}, lineHeight: 1.55, maxWidth: 440, textWrap: 'pretty'},
 
   section: {paddingBlockStart: {default: 128, [PHONE]: 84}},
   h2: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 400, fontSize: {default: 58, [PHONE]: 40}, lineHeight: 1.08, letterSpacing: '-0.018em', textWrap: 'balance'},
@@ -346,113 +334,6 @@ function Sprig({plant, ...rest}: PlantProps & {plant: Plant}) {
   if (plant === 'lavender') return <Lavender {...rest} />;
   if (plant === 'chamomile') return <Chamomile {...rest} fill2="#F0B93A" />;
   return <Fern {...rest} />;
-}
-
-// ============= THE POOL =============
-
-const TRUNKS = [
-  [700, 20, 1], [774, 12, 0], [868, 26, 1], [950, 14, 0], [1040, 22, 1], [1128, 12, 0], [1204, 30, 1], [1310, 16, 0], [1382, 24, 1], [612, 10, 0], [500, 14, 0], [380, 10, 0], [240, 16, 0], [90, 12, 0],
-];
-
-function Pool({isPhone}: {isPhone: boolean}) {
-  return (
-    <svg viewBox={isPhone ? '730 90 380 640' : '0 0 1440 720'} preserveAspectRatio="xMidYMax slice" aria-hidden {...stylex.props(s.heroArt)}>
-      <defs>
-        <linearGradient id="sw-air" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--sw-sky)" />
-          <stop offset="0.700" stopColor="var(--sw-mist)" />
-        </linearGradient>
-        <linearGradient id="sw-pool" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--sw-water2)" />
-          <stop offset="1" stopColor="var(--sw-water)" />
-        </linearGradient>
-        <radialGradient id="sw-light">
-          <stop offset="0.100" stopColor="var(--sw-halo)" />
-          <stop offset="1" stopColor="var(--sw-halo)" stopOpacity="0" />
-        </radialGradient>
-        <filter id="sw-soft" x="-60%" y="-20%" width="220%" height="140%">
-          <feGaussianBlur stdDeviation="9" />
-        </filter>
-        <linearGradient id="sw-fade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--sw-mist)" stopOpacity="0" />
-          <stop offset="1" stopColor="var(--sw-mist)" />
-        </linearGradient>
-      </defs>
-      <rect width="1440" height="720" fill="url(#sw-air)" />
-
-      {/* woods, further away as they get paler */}
-      {TRUNKS.map(trunk => (
-        <path key={trunk[0]} d={`M${trunk[0]} 0h${trunk[1]}l${trunk[1] * 0.200} 470h${-trunk[1] * 1.400}Z`} fill={trunk[2] === 1 ? 'var(--sw-mid)' : 'var(--sw-far)'} opacity={trunk[0] < 660 ? 0.35 : 0.8} />
-      ))}
-      <path d="M868 210c30-20 60-24 92-14M1204 150c-34-24-60-26-94-16M1230 260c26-20 50-24 84-18M1040 300c-22-16-40-18-62-14" stroke="var(--sw-mid)" strokeWidth="5" fill="none" opacity="0.8" />
-      <path d="M0 470c180-60 320-40 470-10s330 40 520-10 320-50 450-10v280H0Z" fill="var(--sw-far)" opacity="0.7" />
-      <rect y="250" width="1440" height="230" fill="url(#sw-fade)" />
-      <path d="M0 540c220-50 420-34 600-14 260 20 520-50 840-30v230H0Z" fill="var(--sw-near)" opacity="0.55" />
-      {[620, 676, 742, 1180, 1244, 1302, 1364].map((x, i) => (
-        <Fern key={x} x={x} y={548 - (i % 3) * 6} turn={(i % 3) * 14 - 14} size={0.52 + (i % 2) * 0.140} bend={((i % 2) + 1) as 1 | 2} fill="var(--sw-near)" />
-      ))}
-
-      {/* the pool */}
-      <ellipse cx="930" cy="612" rx="430" ry="88" fill="var(--sw-rock2)" />
-      {[[528, 600, 60, 34], [600, 566, 58, 30], [688, 544, 64, 28], [790, 532, 60, 26], [1068, 532, 66, 28], [1172, 546, 62, 30], [1262, 570, 58, 32], [1330, 606, 54, 36]].map((rock, i) => (
-        <g key={rock[0]}>
-          <ellipse cx={rock[0]} cy={rock[1]} rx={rock[2]} ry={rock[3]} fill={i % 2 === 0 ? 'var(--sw-rock)' : 'var(--sw-rock2)'} />
-          <ellipse cx={rock[0] - 8} cy={rock[1] - 11} rx={rock[2] * 0.660} ry={rock[3] * 0.420} fill="var(--sw-rock3)" opacity="0.7" />
-        </g>
-      ))}
-      <ellipse cx="930" cy="616" rx="376" ry="66" fill="url(#sw-pool)" />
-      <g fill="none" stroke="var(--sw-steam)" strokeWidth="2.500" opacity="0.6" strokeLinecap="round">
-        <path d="M800 600c40 14 200 14 244 0M760 616c70 22 260 24 330 0M1130 590h70M640 606h60M690 634h110M1090 642h96" />
-      </g>
-
-      {/* somebody with nowhere to be */}
-      <ellipse cx="922" cy="600" rx="104" ry="13" fill="var(--sw-near)" opacity="0.35" />
-      <path d="M832 601c2-30 22-44 48-49 18-3 23-12 23-30h38c0 18 5 27 23 30 26 5 46 19 48 49-46 13-134 13-180 0Z" fill="#B97A55" />
-      <path d="M903 520h38c0 9 1 16 4 21-14 7-32 7-46 0 3-5 4-12 4-21Z" fill="#A66946" />
-      <path d="M922 556v32" stroke="#A66946" strokeWidth="3" strokeLinecap="round" />
-      <ellipse cx="922" cy="486" rx="32" ry="38" fill="#B97A55" />
-      <circle cx="889" cy="492" r="7" fill="#A66946" />
-      <circle cx="955" cy="492" r="7" fill="#A66946" />
-      <path d="M887 492c-6-36 8-58 35-58s41 22 35 58c-10 18-60 18-70 0Z" fill="#2A1A15" />
-      <circle cx="922" cy="426" r="20" fill="#2A1A15" />
-      <path d="M906 418c10-8 22-8 32 0M904 428c12 6 24 6 36 0" stroke="#4A3026" strokeWidth="2.500" fill="none" />
-
-      {/* front rocks, two candles, a folded towel */}
-      {[[560, 660, 74, 40], [676, 690, 84, 42], [820, 704, 80, 38], [964, 708, 84, 36], [1108, 700, 80, 40], [1234, 680, 78, 42], [1330, 648, 60, 38]].map((rock, i) => (
-        <g key={rock[0]}>
-          <ellipse cx={rock[0]} cy={rock[1]} rx={rock[2]} ry={rock[3]} fill={i % 2 === 0 ? 'var(--sw-rock2)' : 'var(--sw-rock)'} />
-          <ellipse cx={rock[0] - 10} cy={rock[1] - 15} rx={rock[2] * 0.700} ry={rock[3] * 0.400} fill="var(--sw-rock3)" opacity="0.75" />
-        </g>
-      ))}
-      <circle cx="1120" cy="624" r="120" fill="url(#sw-light)" />
-      <circle cx="800" cy="634" r="110" fill="url(#sw-light)" />
-      <path d="M1106 638h28v36h-28ZM788 648h24v30h-24Z" fill="#F4EDDC" />
-      <path d="M1120 638c-9-8-5-16 0-24 5 8 9 16 0 24ZM800 648c-8-7-4-14 0-21 4 7 8 14 0 21Z" fill="var(--sw-flame)" />
-      {!isPhone && (
-        <g>
-          <path d="M612 642h92c6 0 9 4 9 9s-3 9-9 9h-92ZM612 660h92c6 0 9 4 9 9s-3 9-9 9h-92Z" fill="#F4EDDC" />
-          <path d="M612 660h92M684 642v36" stroke="#D3C6AC" strokeWidth="2" />
-        </g>
-      )}
-
-      <g fill="none" stroke="var(--sw-steam)" strokeWidth="26" strokeLinecap="round" filter="url(#sw-soft)">
-        <path d="M740 590c-26-40 24-60 0-104s20-60 2-92" {...stylex.props(s.steam)} />
-        <path d="M1052 586c26-40-22-64 4-106s-20-58 0-90" {...stylex.props(s.steam, s.steamB)} />
-        <path d="M842 560c-20-30 18-46 0-80s14-44 2-70" {...stylex.props(s.steam, s.steamC)} />
-      </g>
-
-      {/* close enough to touch */}
-      <Fern x={30} y={752} turn={14} size={1.3} bend={1} fill="var(--sw-leaf)" />
-      <Fern x={-6} y={736} turn={44} size={1.35} bend={1} fill="var(--sw-leaf2)" />
-      <Fern x={150} y={760} turn={-4} size={1.15} bend={1} fill="var(--sw-leaf2)" />
-      <Fern x={240} y={764} turn={26} size={1} bend={1} fill="var(--sw-leaf)" />
-      <Fern x={1452} y={742} turn={-20} size={1.7} bend={2} fill="var(--sw-leaf)" />
-      <Fern x={1470} y={700} turn={-46} size={1.5} bend={2} fill="var(--sw-leaf2)" />
-      <Fern x={1330} y={768} turn={-2} size={1} bend={2} fill="var(--sw-leaf2)" />
-      {isPhone && <Fern x={1122} y={740} turn={-22} size={0.8} bend={2} fill="var(--sw-leaf)" />}
-      {isPhone && <Fern x={722} y={744} turn={24} size={0.82} bend={1} fill="var(--sw-leaf)" />}
-    </svg>
-  );
 }
 
 // ============= THE TRAY =============
@@ -752,11 +633,14 @@ export default function SmbSpaMassageStudio() {
           <LayoutContent padding={0}>
             <main>
               <section {...stylex.props(s.hero)}>
-                <Pool isPhone={isPhone} />
+                <img src={PHOTO} alt="A round cedar tub steaming among ferns and candles in a misty pine wood at dusk" {...stylex.props(s.heroArt)} />
+                <div {...stylex.props(s.scrim)} />
                 <div {...stylex.props(s.wrap, s.heroText)}>
                   <h1 {...stylex.props(s.h1)}>An hour when nobody needs anything from you</h1>
                   <p {...stylex.props(s.lede)}>Massage, facials and hot cedar tubs in the woods, twenty minutes from Asheville.</p>
-                  <Button size="lg" variant="primary" label="Set your tray" xstyle={s.cta} onClick={() => go(trayRef)} />
+                  <div style={onPhoto}>
+                    <Button size="lg" variant="primary" label="Set your tray" xstyle={s.cta} onClick={() => go(trayRef)} />
+                  </div>
                 </div>
               </section>
 

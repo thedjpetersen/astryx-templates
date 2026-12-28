@@ -6,15 +6,15 @@
  * Artisan Maker & Boutique Shop — the shop for Low Kiln, one potter who sells
  * a batch at a time.
  *
- * Frame: one scrolling page. Still life with a row of glazes | the batch | three
+ * Frame: one scrolling page. The studio shelf | still life with a row of glazes | the batch | three
  * scenes | nineteen days | stockists | footer. The bag is a drawer.
  *
- * There is one picture and five glazes. Pick a glaze and the whole batch is
+ * There is one still life and five glazes. Pick a glaze and the whole batch is
  * dipped in it, here and in the shop below. After that each piece can go its
  * own way.
  *
  * Responsive contract:
- * - >=1000px: words over the backdrop, beside the pieces.
+ * - >=1000px: words beside the photograph, then over the backdrop.
  * - 641-999px: words above the pieces.
  * - <=640px: the still life crops to four pieces, shop two across, links move
  *   to a menu.
@@ -147,6 +147,7 @@ const baseTheme = {
   '--lk-wood': 'light-dark(#B98F63, #6F5337)',
   '--lk-wood-deep': 'light-dark(#96704A, #523B26)',
   '--lk-cloth': 'light-dark(#F4EFE4, #C7C0B2)',
+  '--lk-dusk': 'light-dark(rgba(19, 19, 18, 0), rgba(19, 19, 18, 0.3))',
   '--lk-glow': 'light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.13))',
 };
 const themeFor = (glaze: Glaze) =>
@@ -179,16 +180,24 @@ const s = stylex.create({
   segs: {height: 48, width: {default: 380, [PHONE]: '100%'}},
   square: {width: 44, height: 44},
 
+  // ---- the studio shelf ----
+  hero: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 6fr) minmax(0, 7fr)', [STACK]: 'minmax(0, 1fr)'}, minHeight: {default: 'min(calc(100dvh - 84px), 860px)', [STACK]: 0}},
+  heroText: {display: 'grid', alignContent: {default: 'center', [STACK]: 'start'}, justifyItems: 'start', gap: 26, paddingInlineStart: {default: 'max(48px, calc((100vw - 1224px) / 2))', [PHONE]: 20}, paddingInlineEnd: {default: 48, [PHONE]: 20}, paddingBlockStart: {default: 0, [STACK]: 20, [PHONE]: 10}, paddingBlockEnd: {default: 72, [STACK]: 40, [PHONE]: 30}},
+  heroRow: {display: 'flex', flexWrap: 'wrap', gap: 10},
+  shelf: {position: 'relative', minHeight: {default: 0, [STACK]: 520, [PHONE]: 400}, overflow: 'hidden'},
+  shelfPhoto: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: {default: '56% 50%', [PHONE]: '40% 50%'}},
+  dusk: {position: 'absolute', inset: 0, backgroundColor: 'var(--lk-dusk)', pointerEvents: 'none'},
+
   // ---- the still life ----
-  hero: {position: 'relative', display: 'flex', flexDirection: 'column', minHeight: {default: 'min(100dvh, 940px)', [STACK]: 0}, backgroundImage: 'linear-gradient(180deg, var(--lk-wall) 0%, var(--lk-wall) 40%, var(--lk-wall-low) 74%)', overflow: 'hidden'},
+  dipping: {position: 'relative', display: 'flex', flexDirection: 'column', minHeight: {default: 'min(100dvh, 860px)', [STACK]: 0}, marginBlockStart: {default: 0, [STACK]: 0}, backgroundImage: 'linear-gradient(180deg, var(--lk-wall) 0%, var(--lk-wall) 40%, var(--lk-wall-low) 74%)', overflow: 'hidden'},
   bar: {position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 4, height: {default: 84, [PHONE]: 66}, width: '100%'},
   brand: {marginInlineEnd: 'auto', whiteSpace: 'nowrap', fontFamily: DISPLAY, fontSize: 25, lineHeight: 1, letterSpacing: '-0.02em'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 10},
   link: {height: 44, fontSize: 16},
   bagButton: {height: 44, paddingInline: 20, fontSize: 16, flexShrink: 0},
-  heroText: {position: 'relative', zIndex: 1, width: '100%', paddingBlockStart: {default: 'min(5vh, 48px)', [PHONE]: 10}, pointerEvents: 'none'},
-  h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontSize: {default: 'clamp(60px, 7vw, 104px)', [PHONE]: 50}, lineHeight: 0.98, fontWeight: 400, letterSpacing: '-0.045em', maxWidth: {default: 900, [PHONE]: 340}, textWrap: 'balance'},
-  still: {overflow: 'visible', position: {default: 'absolute', [STACK]: 'static'}, insetInline: 0, insetBlockEnd: 0, display: 'block', width: '100%', height: {default: '86%', [STACK]: 460, [PHONE]: 350}, marginBlockStart: {default: 0, [STACK]: -30, [PHONE]: -6}},
+  dippingText: {position: 'relative', zIndex: 1, width: '100%', paddingBlockStart: {default: 88, [PHONE]: 56}, pointerEvents: 'none'},
+  h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontSize: {default: 'clamp(56px, 6vw, 92px)', [PHONE]: 50}, lineHeight: 1, fontWeight: 400, letterSpacing: '-0.045em', maxWidth: {default: 720, [PHONE]: 340}, textWrap: 'balance'},
+  still: {overflow: 'visible', position: {default: 'absolute', [STACK]: 'static'}, insetInline: 0, insetBlockEnd: 0, display: 'block', width: '100%', height: {default: '86%', [STACK]: 460, [PHONE]: 350}, marginBlockStart: {default: 0, [STACK]: -30, [PHONE]: 22}},
   glazeBar: {position: {default: 'absolute', [STACK]: 'static'}, insetInline: 0, insetBlockEnd: 26, zIndex: 2, paddingBlock: {default: 0, [STACK]: 22}, backgroundColor: {default: 'transparent', [STACK]: 'var(--lk-wall-low)'}},
   glazeRow: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 26, rowGap: 12},
   dips: {display: 'flex', gap: 4},
@@ -256,6 +265,9 @@ const s = stylex.create({
   total: {display: 'flex', justifyContent: 'space-between', fontSize: 21, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
   start: {alignSelf: 'flex-start'},
 });
+
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-artisan-boutique-shop.webp`;
 
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
 const glazeOf = (id: GlazeId) => GLAZES.find(item => item.id === id) ?? GLAZES[0];
@@ -773,7 +785,7 @@ export default function SmbArtisanBoutiqueShop() {
   return (
     <div style={themeFor(glaze)} {...stylex.props(s.root)}>
       <Lights />
-      <header {...stylex.props(s.hero)}>
+      <header>
         <div {...stylex.props(s.wrap, s.bar)} style={{maxWidth: 1320}}>
           <span {...stylex.props(s.brand)}>Low Kiln</span>
           <nav aria-label="Main" {...stylex.props(s.links)}>
@@ -790,21 +802,38 @@ export default function SmbArtisanBoutiqueShop() {
             />
           )}
         </div>
-        <div {...stylex.props(s.wrap, s.heroText)}>
-          <h1 {...stylex.props(s.h1)}>Good plates for ordinary Tuesdays</h1>
-        </div>
-        <StillLife glaze={glaze} isPhone={isPhone} />
-        <div {...stylex.props(s.glazeBar)}>
-          <div {...stylex.props(s.wrap, s.glazeRow)}>
-            <Dips label="Glaze for the whole batch" value={glazeId} onChange={dipAll} />
-            <span aria-live="polite">
-              <span {...stylex.props(s.strong)}>{glaze.name}.</span> {glaze.note}
-            </span>
+        <div {...stylex.props(s.hero)}>
+          <div {...stylex.props(s.heroText)}>
+            <h1 {...stylex.props(s.h1)}>Good plates for ordinary Tuesdays</h1>
+            <p {...stylex.props(s.sub)}>Thrown, trimmed, and glazed by one person in a shed, sixty-three pieces at a time.</p>
+            <div {...stylex.props(s.heroRow)}>
+              <Button variant="primary" label="See batch 41" onClick={() => goTo('lk-batch')} xstyle={s.tall} />
+              <Button variant="secondary" label="Pick a glaze" onClick={() => goTo('lk-glaze')} xstyle={s.tall} />
+            </div>
+          </div>
+          <div {...stylex.props(s.shelf)}>
+            <img src={PHOTO} alt="The studio shelf: a smoke-fired bottle, clay jars, three speckled mugs, terracotta bowls, and folded linen" width={1280} height={720} fetchPriority="high" {...stylex.props(s.shelfPhoto)} />
+            <span aria-hidden {...stylex.props(s.dusk)} />
           </div>
         </div>
       </header>
 
       <main>
+        <section id="lk-glaze" {...stylex.props(s.dipping)}>
+          <div {...stylex.props(s.wrap, s.dippingText)}>
+            <h2 {...stylex.props(s.h2)}>Dip the whole batch</h2>
+          </div>
+          <StillLife glaze={glaze} isPhone={isPhone} />
+          <div {...stylex.props(s.glazeBar)}>
+            <div {...stylex.props(s.wrap, s.glazeRow)}>
+              <Dips label="Glaze for the whole batch" value={glazeId} onChange={dipAll} />
+              <span aria-live="polite">
+                <span {...stylex.props(s.strong)}>{glaze.name}.</span> {glaze.note}
+              </span>
+            </div>
+          </div>
+        </section>
+
         <section id="lk-batch" {...stylex.props(s.wrap, s.section)}>
           <h2 {...stylex.props(s.h2)}>Batch 41 came out on Friday</h2>
           <p {...stylex.props(s.sub)}>There are sixty-three pieces. When they are gone, the next batch is in six weeks and will not be the same.</p>

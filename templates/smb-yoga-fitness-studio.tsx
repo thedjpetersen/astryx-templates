@@ -6,7 +6,7 @@
  * Yoga, Pilates & Boutique Fitness Studio — the site for Net Loft, one room
  * above a working harbor.
  *
- * Frame: sticky header | loft scene | timetable beside the floor plan |
+ * Frame: sticky header | loft photograph | timetable beside the floor plan |
  * passes with a "how often" slider | teachers | visit and footer. The page
  * scrolls as one document.
  *
@@ -18,10 +18,10 @@
  * Responsive contract:
  * - >=1024px: timetable and floor plan side by side, plan stays in view.
  * - 768-1023px: plan drops under the timetable.
- * - <768px: headline above the scene, day strip scrolls, plan opens in a sheet.
+ * - <768px: headline above the photograph, day strip scrolls, plan opens in a sheet.
  *
- * Fixture policy: one fixed week (January 11-17, 2027), no clocks, randomness,
- * or network images. At night the loft scene changes to the evening class.
+ * Fixture policy: one fixed week (January 11-17, 2027) and one local
+ * photograph. No clocks, randomness, or outside images.
  */
 
 import {useRef, useState, type CSSProperties, type RefObject} from 'react';
@@ -36,6 +36,8 @@ import {Slider} from '@astryxdesign/core/Slider';
 import {CheckIcon, XIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const LOFT_PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-yoga-fitness-studio.webp`;
 
 type Style = 'Yoga' | 'Pilates' | 'Strength';
 type TeacherId = 'maren' | 'theo' | 'ana' | 'jun';
@@ -153,23 +155,7 @@ const theme = {
   '--nl-coral': 'light-dark(#BC421D, #FF8E6B)',
   '--nl-coral-ink': 'light-dark(#FFFFFF, #2B0C03)',
   '--nl-coral-soft': 'light-dark(#FCE4DB, #3A2019)',
-  '--nl-mat': 'light-dark(#B8CCC8, #35504F)',
-  '--nl-wall': 'light-dark(#F7E9DD, #1A2A33)',
-  '--nl-wall2': 'light-dark(#EFD5C2, #101D26)',
-  '--nl-beam': 'light-dark(#A9704A, #2A211F)',
-  '--nl-beam2': 'light-dark(#8A5636, #1C1615)',
-  '--nl-sky1': 'light-dark(#9CC9D6, #0B1838)',
-  '--nl-sky2': 'light-dark(#FFD9B4, #3A3C6B)',
-  '--nl-sun': 'light-dark(#FFF7E2, #F4EBC8)',
-  '--nl-hill': 'light-dark(#7FA7AE, #16264A)',
-  '--nl-hill2': 'light-dark(#5E8E94, #0F1D3A)',
-  '--nl-sea': 'light-dark(#6FAAB2, #14264D)',
-  '--nl-glint': 'light-dark(#FFE9C9, #C9C48F)',
-  '--nl-frame': 'light-dark(#35494A, #0A1114)',
   '--nl-floor': 'light-dark(#D99E6C, #4A3228)',
-  '--nl-floor2': 'light-dark(#B97A4B, #2B1D18)',
-  '--nl-shaft': 'light-dark(#FFEBC6, #FFC98A)',
-  '--nl-lamp': 'light-dark(#E8D9C8, #FFD79A)',
 } as CSSProperties;
 
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Bitstream Charter", Charter, Georgia, serif';
@@ -186,12 +172,14 @@ const s = stylex.create({
 
   btn: {paddingInline: 20},
 
-  hero: {position: 'relative', backgroundColor: 'var(--nl-wall)'},
-  heroWords: {position: {default: 'absolute', [NARROW]: 'static'}, insetInlineStart: 0, insetInlineEnd: 0, top: 88, pointerEvents: 'none', paddingBlock: {default: 0, [NARROW]: 36}},
-  heroCol: {maxWidth: {default: 400, [NARROW]: 620}, pointerEvents: 'auto'},
-  h1: {margin: 0, fontFamily: SERIF, fontWeight: 400, fontSize: {default: 54, [PHONE]: 44}, lineHeight: {default: '58px', [PHONE]: '48px'}, letterSpacing: '-0.02em', textWrap: 'balance'},
-  lede: {marginBlock: '20px 26px', fontSize: 19, lineHeight: '29px', maxWidth: 400, color: 'var(--color-text-primary)'},
-  scene: {display: 'block', width: '100%', height: {default: 'min(calc(100dvh - 68px), 800px)', [NARROW]: 480, [PHONE]: 350}},
+  hero: {position: 'relative', backgroundColor: {default: '#0B1F1F', [NARROW]: 'var(--color-background-body)'}},
+  heroWords: {position: {default: 'absolute', [NARROW]: 'static'}, inset: 0, zIndex: 1, display: 'flex', alignItems: 'center', paddingBlock: {default: 0, [NARROW]: 36}, backgroundImage: {default: 'linear-gradient(90deg, rgba(8, 28, 28, 0.88), rgba(8, 28, 28, 0.76) calc(max(0px, 50% - 640px) + 300px), rgba(8, 28, 28, 0.62) calc(max(0px, 50% - 640px) + 480px), rgba(8, 28, 28, 0) calc(max(0px, 50% - 640px) + 800px))', [NARROW]: 'none'}, color: {default: '#FFFFFF', [NARROW]: 'var(--color-text-primary)'}},
+  heroWrap: {width: '100%', boxSizing: 'border-box'},
+  heroCol: {maxWidth: {default: 440, [NARROW]: 620}},
+  heroBtn: {paddingInline: 24, backgroundColor: {default: '#FFFFFF', [NARROW]: 'var(--color-accent)'}, color: {default: '#0F3F3D', [NARROW]: 'var(--color-on-accent)'}},
+  h1: {margin: 0, color: 'inherit', fontFamily: SERIF, fontWeight: 400, fontSize: {default: 64, [PHONE]: 44}, lineHeight: {default: '66px', [PHONE]: '48px'}, letterSpacing: '-0.02em', textWrap: 'balance'},
+  lede: {marginBlock: '20px 26px', fontSize: 19, lineHeight: '29px', maxWidth: 400, color: 'inherit'},
+  scene: {display: 'block', width: '100%', objectFit: 'cover', objectPosition: '50% 62%', height: {default: 'min(calc(100dvh - 68px), 800px)', [NARROW]: 480, [PHONE]: 320}},
 
   section: {paddingBlock: {default: 96, [PHONE]: 64}},
   h2: {margin: 0, fontFamily: SERIF, fontWeight: 400, fontSize: {default: 46, [PHONE]: 34}, lineHeight: {default: '52px', [PHONE]: '40px'}, letterSpacing: '-0.015em', textWrap: 'balance'},
@@ -254,242 +242,6 @@ const s = stylex.create({
 });
 
 // ============= PICTURES =============
-
-/** One limb. Figures are drawn from joints so a pose is only a few numbers. */
-function Limb({d, w, c}: {d: string; w: number; c: string}) {
-  return <path d={d} fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />;
-}
-
-interface Look {
-  x: number;
-  y: number;
-  k: number;
-  skin: string;
-  hair: string;
-  top: string;
-  legs: string;
-}
-
-function TreePose({x, y, k, skin, hair, top, legs}: Look) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${k})`}>
-      <ellipse cx="6" cy="4" rx="52" ry="7" fill="#2B1208" opacity="0.28" />
-      <Limb d="M-1 -8 L10 -2" w={11} c={skin} />
-      <Limb d="M4 -128 L2 -66 L0 -14" w={21} c={legs} />
-      <Limb d="M2 -62 L0 -14" w={16} c={legs} />
-      <Limb d="M-4 -124 L-54 -92 L-6 -70" w={20} c={legs} />
-      <Limb d="M-10 -72 L0 -84" w={11} c={skin} />
-      <path d="M-18 -128 Q-15 -165 -22 -205 Q0 -214 22 -205 Q15 -165 19 -128 Q0 -118 -18 -128Z" fill={top} />
-      <Limb d="M-20 -203 L-31 -246 L-3 -292" w={10} c={skin} />
-      <Limb d="M20 -203 L31 -246 L3 -292" w={10} c={skin} />
-      <Limb d="M0 -212 L0 -224" w={13} c={skin} />
-      <ellipse cx="0" cy="-238" rx="15" ry="18" fill={skin} />
-      <path d="M-16 -236 Q-18 -260 0 -260 Q18 -260 16 -236 Q10 -248 0 -248 Q-10 -248 -16 -236Z" fill={hair} />
-      <circle cx="0" cy="-264" r="8.5" fill={hair} />
-    </g>
-  );
-}
-
-function WarriorPose({x, y, k, skin, hair, top, legs}: Look) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${k})`}>
-      <ellipse cx="-8" cy="4" rx="124" ry="8" fill="#2B1208" opacity="0.28" />
-      <Limb d="M-108 -4 L-120 -10" w={11} c={skin} />
-      <Limb d="M4 -92 L-58 -48 L-104 -8" w={21} c={legs} />
-      <Limb d="M74 -4 L92 -3" w={11} c={skin} />
-      <Limb d="M6 -92 L76 -86 L74 -12" w={21} c={legs} />
-      <path d="M-15 -92 Q-13 -130 -20 -168 Q0 -178 20 -168 Q15 -130 22 -92 Q4 -80 -15 -92Z" fill={top} />
-      <Limb d="M-18 -164 L-60 -166 L-104 -163" w={10} c={skin} />
-      <Limb d="M18 -164 L60 -166 L106 -163" w={10} c={skin} />
-      <Limb d="M1 -174 L2 -188" w={13} c={skin} />
-      <ellipse cx="4" cy="-202" rx="15" ry="17" fill={skin} />
-      <path d="M-13 -196 Q-18 -223 5 -223 Q20 -222 19 -206 Q8 -214 -2 -204 Q-4 -194 -13 -196Z" fill={hair} />
-      <path d="M-8 -216 Q-32 -214 -30 -188 Q-20 -196 -10 -204Z" fill={hair} />
-    </g>
-  );
-}
-
-function DogPose({x, y, k, skin, hair, top, legs}: Look) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${k})`}>
-      <ellipse cx="-16" cy="4" rx="108" ry="8" fill="#2B1208" opacity="0.28" />
-      <Limb d="M64 -4 L54 -2" w={11} c={skin} />
-      <Limb d="M0 -124 L36 -62 L64 -12" w={21} c={legs} />
-      <Limb d="M-58 -60 L-86 -28 L-110 -3" w={11} c={skin} />
-      <ellipse cx="-50" cy="-34" rx="14" ry="17" transform="rotate(24 -50 -34)" fill={skin} />
-      <path d="M-38 -28 Q-36 -10 -54 -14 Q-68 -20 -64 -34 Q-54 -22 -38 -28Z" fill={hair} />
-      <path d="M10 -136 Q-22 -134 -70 -74 Q-72 -56 -56 -50 Q-24 -78 12 -112Z" fill={top} />
-      <Limb d="M2 -122 L10 -116" w={24} c={legs} />
-    </g>
-  );
-}
-
-function SeatedPose({x, y, k, skin, hair, top, legs}: Look) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${k})`}>
-      <ellipse cx="0" cy="4" rx="78" ry="9" fill="#2B1208" opacity="0.28" />
-      <Limb d="M-12 -22 L-56 -14 L14 -6" w={20} c={legs} />
-      <Limb d="M12 -22 L56 -14 L-14 -6" w={20} c={legs} />
-      <path d="M-20 -20 Q-15 -60 -23 -98 Q0 -108 23 -98 Q15 -60 20 -20 Q0 -10 -20 -20Z" fill={top} />
-      <Limb d="M-21 -95 L-36 -56 L-52 -26" w={10} c={skin} />
-      <Limb d="M21 -95 L36 -56 L52 -26" w={10} c={skin} />
-      <Limb d="M0 -104 L0 -118" w={13} c={skin} />
-      <ellipse cx="0" cy="-132" rx="15" ry="18" fill={skin} />
-      <path d="M-17 -120 Q-22 -156 0 -155 Q22 -156 17 -120 Q18 -140 6 -145 Q-12 -146 -17 -120Z" fill={hair} />
-    </g>
-  );
-}
-
-const WINDOWS = [560, 852, 1144];
-
-function LoftScene() {
-  return (
-    <svg viewBox="0 0 1440 800" preserveAspectRatio="xMaxYMax slice" role="img" aria-label="The loft: four people practicing on mats in front of tall windows over the harbor" {...stylex.props(s.scene)}>
-      <defs>
-        <linearGradient id="nl-wall-g" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--nl-wall)" />
-          <stop offset="1" stopColor="var(--nl-wall2)" />
-        </linearGradient>
-        <linearGradient id="nl-sky-g" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--nl-sky1)" />
-          <stop offset="1" stopColor="var(--nl-sky2)" />
-        </linearGradient>
-        <linearGradient id="nl-floor-g" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--nl-floor)" />
-          <stop offset="1" stopColor="var(--nl-floor2)" />
-        </linearGradient>
-        <linearGradient id="nl-shaft-g" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--nl-shaft)" stopOpacity="0.72" />
-          <stop offset="1" stopColor="var(--nl-shaft)" stopOpacity="0.1" />
-        </linearGradient>
-        <radialGradient id="nl-glow">
-          <stop offset="0" stopColor="var(--nl-sun)" stopOpacity="0.85" />
-          <stop offset="1" stopColor="var(--nl-sun)" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id="nl-lampglow">
-          <stop offset="0" stopColor="var(--nl-lamp)" stopOpacity="0.5" />
-          <stop offset="1" stopColor="var(--nl-lamp)" stopOpacity="0" />
-        </radialGradient>
-        <clipPath id="nl-panes">
-          {WINDOWS.map(x => (
-            <path key={x} d={`M${x} 520 V200 Q${x} 116 ${x + 126} 116 Q${x + 252} 116 ${x + 252} 200 V520Z`} />
-          ))}
-        </clipPath>
-        <filter id="nl-soft" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="7" />
-        </filter>
-        <filter id="nl-grain" x="0" y="0" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" />
-          <feColorMatrix values="0 0 0 0 0.25  0 0 0 0 0.12  0 0 0 0 0.05  0 0 0 0.5 -0.14" />
-        </filter>
-      </defs>
-
-      <rect width="1440" height="560" fill="url(#nl-wall-g)" />
-
-      <g clipPath="url(#nl-panes)">
-        <rect x="540" y="100" width="880" height="430" fill="url(#nl-sky-g)" />
-        <circle cx="1010" cy="318" r="170" fill="url(#nl-glow)" />
-        <circle cx="1010" cy="318" r="34" fill="var(--nl-sun)" />
-        <path d="M540 372 Q640 322 740 350 T930 356 T1120 338 T1300 352 T1420 330 V420 H540Z" fill="var(--nl-hill)" />
-        <path d="M540 396 Q600 372 690 388 T860 392 L900 396 H540Z" fill="var(--nl-hill2)" />
-        <path d="M1180 396 Q1260 362 1330 378 T1420 370 V396Z" fill="var(--nl-hill2)" />
-        <rect x="540" y="394" width="880" height="140" fill="var(--nl-sea)" />
-        {[402, 412, 424, 438, 456, 478].map((y, i) => (
-          <path key={y} d={`M${1010 - 16 - i * 13} ${y} h${32 + i * 26}`} stroke="var(--nl-glint)" strokeWidth={2 + i * 0.7} strokeLinecap="round" strokeDasharray={`${16 + i * 5} ${7 + i * 3}`} opacity="0.85" />
-        ))}
-        <g transform="translate(700 424)">
-          <path d="M-52 0 H54 L42 20 H-42Z" fill="#B8432B" />
-          <path d="M-52 0 H54 L51 5 H-50Z" fill="#F5E7D3" />
-          <rect x="-24" y="-24" width="34" height="24" fill="#F5E7D3" />
-          <rect x="-18" y="-18" width="9" height="9" fill="var(--nl-lamp)" />
-          <rect x="-4" y="-18" width="9" height="9" fill="var(--nl-lamp)" />
-          <path d="M24 0 V-52 M24 -48 L52 0 M24 -48 L-24 -24" stroke="#3E4B4C" strokeWidth="2.5" fill="none" />
-        </g>
-        <g transform="translate(1290 416)">
-          <path d="M-26 0 H28 L20 11 H-20Z" fill="#234A56" />
-          <path d="M0 -4 V-58 L30 -8Z" fill="#FBF1E2" />
-          <path d="M-3 -4 V-50 L-20 -8Z" fill="#EFC9A4" />
-        </g>
-        <path d="M560 520 L560 480 H1420 V520Z" fill="var(--nl-hill2)" opacity="0.6" />
-        {[590, 664, 738, 812, 886, 960, 1034, 1108, 1182, 1256, 1330, 1404].map(x => (
-          <rect key={x} x={x} y="462" width="9" height="60" fill="var(--nl-frame)" opacity="0.85" />
-        ))}
-      </g>
-
-      {WINDOWS.map(x => (
-        <g key={x} fill="none" stroke="var(--nl-frame)">
-          <path d={`M${x} 520 V200 Q${x} 116 ${x + 126} 116 Q${x + 252} 116 ${x + 252} 200 V520Z`} strokeWidth="9" />
-          <path d={`M${x + 84} 122 V520 M${x + 168} 122 V520 M${x} 226 H${x + 252} M${x} 326 H${x + 252} M${x} 426 H${x + 252}`} strokeWidth="4" />
-          <path d={`M${x - 14} 526 H${x + 266}`} strokeWidth="12" stroke="var(--nl-beam)" />
-        </g>
-      ))}
-
-      <path d="M0 0 H1440 V52 H0Z" fill="var(--nl-beam2)" />
-      {[60, 340, 620, 900, 1180, 1420].map(x => (
-        <path key={x} d={`M${x} 0 h34 v70 h-34Z`} fill="var(--nl-beam)" />
-      ))}
-      <path d="M0 52 H1440 V66 H0Z" fill="var(--nl-beam)" />
-
-      <path d="M0 552 H1440 V800 H0Z" fill="url(#nl-floor-g)" />
-      <path d="M0 540 H1440 V554 H0Z" fill="var(--nl-beam)" />
-      {Array.from({length: 23}, (_, i) => (
-        <path key={i} d={`M${720 + (i - 11) * 78} 554 L${720 + (i - 11) * 172} 800`} stroke="var(--nl-beam2)" strokeWidth="1.6" opacity="0.34" />
-      ))}
-      <g filter="url(#nl-soft)">
-        {WINDOWS.map(x => (
-          <path key={x} d={`M${x + 4} 556 H${x + 248} L${x + 150} 800 H${x - 210}Z`} fill="url(#nl-shaft-g)" />
-        ))}
-      </g>
-
-      <path d="M1118 60 V168" stroke="var(--nl-frame)" strokeWidth="3" />
-      <g transform="translate(1118 168)">
-        <circle r="120" fill="url(#nl-lampglow)" />
-        <path d="M-40 16 Q-34 -16 0 -18 Q34 -16 40 16Z" fill="#C6533A" />
-        <ellipse cy="16" rx="40" ry="6" fill="var(--nl-lamp)" />
-      </g>
-
-      <g transform="translate(70 610)">
-        <ellipse cx="52" cy="104" rx="120" ry="12" fill="#2B1208" opacity="0.24" />
-        <path d="M14 34 H92 L82 102 H24Z" fill="#C6533A" />
-        <path d="M10 24 H96 V40 H10Z" fill="#D86A4F" />
-        {[
-          'M52 26 Q30 -60 -34 -76 Q-20 -14 52 26Z',
-          'M52 26 Q58 -90 20 -148 Q-6 -70 52 26Z',
-          'M52 26 Q72 -80 118 -120 Q124 -40 52 26Z',
-          'M52 26 Q100 -40 164 -40 Q132 18 52 26Z',
-          'M52 26 Q12 -16 -60 -10 Q-22 30 52 26Z',
-        ].map((d, i) => (
-          <path key={d} d={d} fill={i % 2 ? '#2F7A66' : '#1F5F53'} />
-        ))}
-      </g>
-      <g transform="translate(300 640)">
-        <ellipse cx="86" cy="72" rx="118" ry="10" fill="#2B1208" opacity="0.24" />
-        {[
-          [0, 40, '#0F5653'],
-          [58, 40, '#D9532F'],
-          [116, 40, '#E9B65B'],
-          [29, -8, '#7FA7AE'],
-          [87, -8, '#8A4A5E'],
-        ].map(([x, y, c]) => (
-          <g key={`${x}-${y}`} transform={`translate(${x} ${y})`}>
-            <circle cx="28" cy="0" r="28" fill={String(c)} />
-            <path d="M28 -19 a19 19 0 1 1 -14 6 M28 -10 a10 10 0 1 1 -8 4" fill="none" stroke="#FFF6E9" strokeOpacity="0.55" strokeWidth="2.6" />
-          </g>
-        ))}
-      </g>
-
-      <path d="M628 640 H760 L742 668 H590Z" fill="#E9B65B" />
-      <path d="M786 706 H948 L934 744 H742Z" fill="#8A4A5E" />
-      <path d="M990 648 H1240 L1232 680 H966Z" fill="#0F5653" />
-      <path d="M1150 726 H1432 L1440 768 H1126Z" fill="#C6533A" />
-      <SeatedPose x={680} y={656} k={0.92} skin="#D9A078" hair="#3A2018" top="#F5EBDD" legs="#3C4F63" />
-      <WarriorPose x={1112} y={668} k={0.98} skin="#7B4B31" hair="#1B1412" top="#E9B65B" legs="#20383A" />
-      <TreePose x={858} y={728} k={1.06} skin="#F0C5A5" hair="#A8652E" top="#D9532F" legs="#1F3F4A" />
-      <DogPose x={1302} y={750} k={1.06} skin="#EBC49C" hair="#22222B" top="#7FA7AE" legs="#33283C" />
-      <rect width="1440" height="800" filter="url(#nl-grain)" opacity="0.5" />
-    </svg>
-  );
-}
 
 function Portrait({who}: {who: Teacher}) {
   const id = `nl-p-${who.id}`;
@@ -666,15 +418,15 @@ export default function SmbYogaFitnessStudio() {
       <main>
         <section {...stylex.props(s.hero)}>
           <div {...stylex.props(s.heroWords)}>
-            <div {...stylex.props(s.wrap)}>
+            <div {...stylex.props(s.wrap, s.heroWrap)}>
               <div {...stylex.props(s.heroCol)}>
                 <h1 {...stylex.props(s.h1)}>Move slowly, above the harbor</h1>
                 <p {...stylex.props(s.lede)}>Yoga, Pilates, and strength in a room where they used to mend nets. Twelve mats, so we learn your name.</p>
-                <Button variant="primary" xstyle={s.btn} size="lg" label="See this week’s classes" onClick={() => go(boardRef)} />
+                <Button variant="primary" xstyle={s.heroBtn} size="lg" label="See this week’s classes" onClick={() => go(boardRef)} />
               </div>
             </div>
           </div>
-          <LoftScene />
+          <img src={LOFT_PHOTO} alt="The loft at sunrise: twelve rolled mats in two rows on a wood floor, facing arched windows over the harbor" {...stylex.props(s.scene)} />
         </section>
 
         <section ref={boardRef} id="classes" style={{scrollMarginTop: 68}} {...stylex.props(s.wrap, s.section)}>

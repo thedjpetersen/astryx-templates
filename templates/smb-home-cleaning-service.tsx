@@ -9,19 +9,20 @@
  * Frame: LayoutHeader (mark, links, book) | LayoutContent, one scrolling page:
  * the house and its price, what gets cleaned room by room, a time, footer.
  *
- * The price is a house. Add a bedroom and it gets a window, add enough and it
- * gets a floor. A deep clean makes it shine. Below, each room starts dirty, and
- * pressing a job on the list cleans that spot in the picture.
+ * The photo is what you come home to. When you book, the ticket is your house: a
+ * window for every bedroom, a round one for every bathroom, and enough floors to
+ * hold them. In between, each room starts dirty, and pressing a job on the list
+ * cleans that spot in the picture.
  *
  * Responsive contract:
- * - >=1000px: price on the left, house on the right, list beside its room.
- * - 641-999px: the house sits under the price, the room above its list.
+ * - >=1000px: price on the left, photo on the right to the edge, list beside its room.
+ * - 641-999px: the photo sits above the price, the room above its list.
  * - <=640px: one column, the total and its button follow the choices.
  *
- * Container policy: no cards. The house, the room and ruled lists.
+ * Container policy: no cards. The photo, the house, the room and ruled lists.
  *
- * Fixture policy: fixed prices, jobs and openings. No clocks, randomness, or
- * photos.
+ * Fixture policy: one photo, fixed prices, jobs and openings. No clocks or
+ * randomness.
  */
 
 import {useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -38,6 +39,9 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {CheckIcon, MenuIcon, MinusIcon, PlusIcon, SparklesIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-home-cleaning-service.webp`;
+const PHOTO_ALT = 'A bright, spotless kitchen and living room with shining oak floors, a marble counter and folded linen towels';
 
 const OFTEN = [
   {id: 'week', name: 'Weekly', off: 20, says: 'every week'},
@@ -201,7 +205,7 @@ const s = stylex.create({
   wide: {width: {default: 'auto', [PHONE]: '100%'}},
 
   // ---- the price ----
-  hero: {backgroundColor: 'var(--pg-pink)', overflow: 'hidden'},
+  hero: {position: 'relative', backgroundColor: 'var(--pg-pink)', overflow: 'hidden'},
   heroIn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 520px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 60, alignItems: 'end'},
   ask: {paddingBlockStart: {default: 30, [PHONE]: 12}, paddingBlockEnd: {default: 66, [STACK]: 28}, alignSelf: 'start'},
   h1: {margin: 0, color: 'inherit', fontFamily: DISPLAY, fontWeight: 700, fontStyle: 'italic', fontSize: {default: 'clamp(60px, 5.9vw, 82px)', [PHONE]: 50}, lineHeight: 0.96, letterSpacing: '-0.05em', textWrap: 'balance'},
@@ -216,6 +220,19 @@ const s = stylex.create({
   total: {fontFamily: DISPLAY, fontWeight: 700, fontSize: {default: 82, [PHONE]: 72}, lineHeight: 0.9, letterSpacing: '-0.06em', fontVariantNumeric: 'tabular-nums'},
   billGo: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
   was: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)'},
+  photo: {
+    display: 'block',
+    position: {default: 'absolute', [STACK]: 'static'},
+    insetBlock: 0,
+    insetInlineStart: 'max(616px, calc(50% - 20px))',
+    width: {default: 'calc(100% - max(616px, 50% - 20px))', [STACK]: 'calc(100% + 72px)', [PHONE]: 'calc(100% + 40px)'},
+    maxWidth: 'none',
+    height: {default: '100%', [STACK]: 420, [PHONE]: 260},
+    marginInline: {default: 0, [STACK]: -36, [PHONE]: -20},
+    marginBlockStart: {default: 0, [STACK]: 26, [PHONE]: 22},
+    objectFit: 'cover',
+    objectPosition: {default: '74% 50%', [STACK]: '60% 50%'},
+  },
   houseArt: {display: 'block', width: '100%', height: {default: 640, [STACK]: 560, [PHONE]: 366}, overflow: 'visible'},
   houseSmall: {height: 320, overflow: 'hidden', borderRadius: 18, backgroundColor: 'var(--pg-pink2)'},
   arrive: {animationName: {default: arrive, [REDUCED]: 'none'}, animationDuration: '360ms', animationTimingFunction: 'cubic-bezier(0.3, 1.4, 0.5, 1)', transformBox: 'fill-box', transformOrigin: 'bottom'},
@@ -655,10 +672,12 @@ export default function SmbHomeCleaningService() {
           <LayoutContent padding={0}>
             <main>
               <section {...stylex.props(s.hero)}>
+                {!isStack && <img src={PHOTO} alt={PHOTO_ALT} {...stylex.props(s.photo)} />}
                 <div {...stylex.props(s.wrap, s.heroIn)}>
                   <div {...stylex.props(s.ask)}>
                     <h1 {...stylex.props(s.h1)}>Go out. We will do the floors.</h1>
                     <p {...stylex.props(s.lede)}>Two of us, our own mops, and the same faces every time. Tell us about the house.</p>
+                    {isStack && <img src={PHOTO} alt={PHOTO_ALT} {...stylex.props(s.photo)} />}
                     <div {...stylex.props(s.picks)}>
                       <div {...stylex.props(s.counts)}>
                         <Counter name="Bedroom" value={beds} min={0} max={6} onChange={setBeds} />
@@ -692,7 +711,6 @@ export default function SmbHomeCleaningService() {
                       </div>
                     </div>
                   </div>
-                  <House beds={beds} baths={baths} depth={depth} />
                 </div>
               </section>
 

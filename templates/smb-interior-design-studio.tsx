@@ -19,8 +19,9 @@
  * - 768-1099px: room, then plan and samples in two columns.
  * - <768px: one column, the room crops to its middle, samples wrap.
  *
- * Fixture policy: four drawn rooms, fixed samples, fixed January 2027 call
- * times. No clocks, randomness, or network images. At night the lamps come on.
+ * Fixture policy: four local photographs, fixed samples, fixed January 2027 call
+ * times. No clocks, randomness, or outside images. A sample is painted onto the
+ * photograph by regrading one traced surface, so light and texture stay real.
  */
 
 import {useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject} from 'react';
@@ -30,46 +31,19 @@ import {Button} from '@astryxdesign/core/Button';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
 
-// ============= ROOMS =============
-// Every surface reads a variable, so choosing a sample repaints the drawing.
+// ============= PAINTS =============
+// The detail drawings read these variables, so they follow the samples too.
 
-const WALL = 'var(--hr-wall)';
 const TIMBER = 'var(--hr-timber)';
 const CLOTH = 'var(--hr-cloth)';
 const STONE = 'var(--hr-stone)';
 const SHADE = '#140F0A';
 
-function RoomDefs() {
+/** Textures for the sample tray and the detail drawings. */
+function Textures() {
   return (
     <svg width="0" height="0" aria-hidden="true" style={{position: 'absolute'}}>
       <defs>
-        <linearGradient id="hr-day" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--hr-sky1)" />
-          <stop offset="1" stopColor="var(--hr-sky2)" />
-        </linearGradient>
-        <linearGradient id="hr-shaft" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--hr-light)" stopOpacity="0.62" />
-          <stop offset="1" stopColor="var(--hr-light)" stopOpacity="0.06" />
-        </linearGradient>
-        <linearGradient id="hr-fall" x1="0" x2="1">
-          <stop offset="0" stopColor={SHADE} stopOpacity="0" />
-          <stop offset="1" stopColor={SHADE} stopOpacity="0.3" />
-        </linearGradient>
-        <linearGradient id="hr-down" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor={SHADE} stopOpacity="0" />
-          <stop offset="1" stopColor={SHADE} stopOpacity="0.34" />
-        </linearGradient>
-        <radialGradient id="hr-lamp">
-          <stop offset="0" stopColor="var(--hr-glow)" />
-          <stop offset="1" stopColor="var(--hr-glow)" stopOpacity="0" />
-        </radialGradient>
-        <filter id="hr-soft" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="8" />
-        </filter>
-        <filter id="hr-grain" x="0" y="0" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="11" />
-          <feColorMatrix values="0 0 0 0 0.12  0 0 0 0 0.09  0 0 0 0 0.05  0 0 0 0.6 -0.2" />
-        </filter>
         <pattern id="hr-veins" width="190" height="130" patternUnits="userSpaceOnUse">
           <path d="M-10 40 Q50 20 90 62 T200 50 M20 130 Q60 80 120 100 T200 96 M60 -10 Q80 20 130 14" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="3" fill="none" />
           <path d="M-10 74 Q60 60 96 92 T200 80" stroke={SHADE} strokeOpacity="0.18" strokeWidth="2" fill="none" />
@@ -85,291 +59,14 @@ function RoomDefs() {
   );
 }
 
-function Shell({floorY}: {floorY: number}) {
-  const boards = [-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7];
-  return (
-    <>
-      <rect width="1200" height={floorY} fill={WALL} />
-      <rect y={floorY} width="1200" height={760 - floorY} fill={TIMBER} />
-      {boards.map(i => (
-        <path key={i} d={`M${600 + i * 92} ${floorY} L${600 + i * 178} 760`} stroke={SHADE} strokeOpacity="0.2" strokeWidth="2" />
-      ))}
-      <rect y={floorY - 16} width="1200" height="16" fill={WALL} />
-      <path d={`M0 ${floorY - 16} H1200 M0 ${floorY} H1200`} stroke={SHADE} strokeOpacity="0.22" strokeWidth="2" />
-    </>
-  );
-}
-
-/** Shade, night, lamp light over the night, then grain. */
-function Finish({lamps}: {lamps: [number, number, number][]}) {
-  return (
-    <>
-      <rect width="1200" height="760" fill="url(#hr-fall)" />
-      <rect width="1200" height="760" fill="var(--hr-night)" />
-      {lamps.map(([x, y, r]) => (
-        <circle key={x} cx={x} cy={y} r={r} fill="url(#hr-lamp)" style={{mixBlendMode: 'screen'}} />
-      ))}
-      <rect width="1200" height="760" filter="url(#hr-grain)" opacity="0.4" />
-    </>
-  );
-}
-
-function Living() {
-  return (
-    <>
-      <Shell floorY={560} />
-      <rect x="70" y="70" width="330" height="400" fill="url(#hr-day)" />
-      <path d="M70 380 Q130 300 200 340 Q260 280 320 330 Q370 310 400 340 V470 H70Z" fill="var(--hr-leaf)" />
-      <path d="M70 420 Q160 380 260 410 T400 400 V470 H70Z" fill="var(--hr-leaf2)" />
-      <path d="M58 58 H412 V482 H58Z M235 58 V482 M58 200 H412" fill="none" stroke="#2A2A24" strokeWidth="11" />
-      <path d="M36 484 H434 V560 H36Z" fill={TIMBER} />
-      <path d="M36 484 H434 V560 H36Z" fill="url(#hr-wood)" />
-      <path d="M24 470 H446 V490 H24Z" fill={TIMBER} />
-      <path d="M24 486 H446 V492 H24Z" fill={SHADE} opacity="0.3" />
-      <path d="M44 440 H250 Q262 440 262 452 V470 H44Z" fill={CLOTH} />
-      <path d="M46 390 Q86 372 128 390 L120 450 H54Z" fill="#E9DFCB" />
-      <path d="M104 396 Q146 380 184 400 L172 452 H112Z" fill={STONE} />
-      <path d="M430 90 L720 560 H980 L640 90Z" fill="url(#hr-shaft)" filter="url(#hr-soft)" />
-      <path d="M180 760 L330 580 H620 L640 760Z" fill="url(#hr-shaft)" filter="url(#hr-soft)" />
-
-      <rect x="560" y="110" width="210" height="250" fill="#EFE7D6" />
-      <rect x="560" y="110" width="210" height="250" fill="none" stroke="#2A2A24" strokeWidth="7" />
-      <path d="M596 320 Q600 200 660 190 Q730 200 734 320Z" fill={CLOTH} />
-      <circle cx="690" cy="190" r="34" fill={STONE} />
-      <path d="M582 320 H748" stroke="#2A2A24" strokeWidth="5" />
-
-      <ellipse cx="730" cy="640" rx="430" ry="66" fill="#E4D9C4" />
-      <ellipse cx="730" cy="640" rx="390" ry="54" fill="none" stroke={CLOTH} strokeWidth="7" opacity="0.6" />
-      <ellipse cx="780" cy="610" rx="300" ry="26" fill={SHADE} opacity="0.3" filter="url(#hr-soft)" />
-      <path d="M520 470 Q520 408 580 406 H980 Q1040 408 1040 470 V590 H520Z" fill={CLOTH} />
-      <path d="M520 470 Q520 408 580 406 H980 Q1040 408 1040 470 V590 H520Z" fill="url(#hr-weave)" />
-      <path d="M560 500 H776 Q784 500 784 510 V560 H552 V510 Q552 500 560 500Z M792 500 H1000 Q1008 500 1008 510 V560 H784 V510 Q784 500 792 500Z" fill={CLOTH} />
-      <path d="M560 500 H776 Q784 500 784 510 V524 H552 V510 Q552 500 560 500Z M792 500 H1000 Q1008 500 1008 510 V524 H784 V510 Q784 500 792 500Z" fill="#FFFFFF" opacity="0.14" />
-      <path d="M784 408 V600 M552 540 H1008" stroke={SHADE} strokeOpacity="0.3" strokeWidth="3" />
-      <path d="M496 482 Q496 456 526 456 Q556 456 556 484 V602 H496Z M1004 484 Q1004 456 1034 456 Q1064 456 1064 482 V602 H1004Z" fill={CLOTH} />
-      <path d="M1004 484 Q1004 456 1034 456 Q1064 456 1064 482 V602 H1004Z" fill={SHADE} opacity="0.16" />
-      <path d="M516 602 V622 M1044 602 V622" stroke={TIMBER} strokeWidth="14" />
-      <path d="M590 440 Q640 418 690 442 L678 514 Q640 526 598 512Z" fill="#E9DFCB" />
-      <path d="M900 436 Q950 420 992 446 L978 512 Q940 522 902 510Z" fill={STONE} />
-
-      <ellipse cx="700" cy="690" rx="180" ry="16" fill={SHADE} opacity="0.34" filter="url(#hr-soft)" />
-      <path d="M560 640 Q560 620 700 620 Q850 620 850 640 Q850 660 700 662 Q560 660 560 640Z" fill={STONE} />
-      <path d="M560 640 Q560 620 700 620 Q850 620 850 640 Q850 660 700 662 Q560 660 560 640Z" fill="url(#hr-veins)" />
-      <path d="M600 654 L590 694 M808 654 L820 694" stroke="#2A2A24" strokeWidth="10" strokeLinecap="round" />
-      <path d="M640 628 h74 v-12 h-74Z M648 616 h60 v-10 h-60Z" fill={WALL} stroke={SHADE} strokeOpacity="0.3" />
-      <path d="M760 630 Q748 594 764 582 H784 Q800 594 788 630Z" fill="#2A2A24" />
-      <path d="M774 582 Q750 520 716 506 M774 582 Q780 510 812 484 M774 582 Q800 540 838 536" stroke="var(--hr-leaf2)" strokeWidth="5" fill="none" strokeLinecap="round" />
-      <g fill="var(--hr-leaf)">
-        <ellipse cx="712" cy="502" rx="20" ry="10" transform="rotate(30 712 502)" />
-        <ellipse cx="816" cy="478" rx="22" ry="11" transform="rotate(-50 816 478)" />
-        <ellipse cx="844" cy="534" rx="20" ry="10" transform="rotate(-6 844 534)" />
-        <ellipse cx="742" cy="532" rx="18" ry="9" transform="rotate(44 742 532)" />
-      </g>
-
-      <circle cx="1106" cy="290" r="210" fill="url(#hr-lamp)" />
-      <path d="M1106 300 V640" stroke="#2A2A24" strokeWidth="8" />
-      <ellipse cx="1106" cy="644" rx="46" ry="9" fill="#2A2A24" />
-      <path d="M1062 220 H1150 L1174 306 H1038Z" fill="#F2E3C2" />
-      <path d="M1062 220 H1150 L1174 306 H1038Z" fill="url(#hr-weave)" />
-      <Finish lamps={[[1106, 270, 380], [660, 250, 150]]} />
-    </>
-  );
-}
-
-function Kitchen() {
-  return (
-    <>
-      <Shell floorY={600} />
-      <rect x="0" y="0" width="1200" height="600" fill={WALL} />
-      <rect x="40" y="300" width="1120" height="112" fill={STONE} />
-      <rect x="40" y="300" width="1120" height="112" fill="url(#hr-veins)" />
-      <rect x="470" y="60" width="270" height="250" fill="url(#hr-day)" />
-      <path d="M470 250 Q530 190 600 226 Q670 180 740 220 V310 H470Z" fill="var(--hr-leaf)" />
-      <path d="M460 50 H750 V312 H460Z M605 50 V312" fill="none" stroke={TIMBER} strokeWidth="14" />
-      <path d="M440 306 H770 V322 H440Z" fill={STONE} />
-      <path d="M60 128 H400 V146 H60Z M810 128 H1140 V146 H810Z M60 226 H400 V244 H60Z M810 226 H1140 V244 H810Z" fill={TIMBER} />
-      <path d="M60 146 H400 V152 H60Z M810 146 H1140 V152 H810Z M60 244 H400 V250 H60Z M810 244 H1140 V250 H810Z" fill={SHADE} opacity="0.26" />
-      {[86, 128, 170].map(x => (
-        <path key={x} d={`M${x} 128 v-34 q0 -8 8 -8 h18 q8 0 8 8 v34Z`} fill="#EFE7D6" />
-      ))}
-      <path d="M230 128 Q220 84 250 76 Q246 62 262 62 Q278 62 274 76 Q304 84 294 128Z" fill={CLOTH} />
-      <path d="M326 128 V86 H346 V128Z M350 128 V70 H372 V128Z M376 128 V92 H390 V128Z" fill={STONE} />
-      <path d="M90 226 Q90 190 128 190 Q166 190 166 226Z M190 226 Q190 200 220 200 Q250 200 250 226Z" fill="#EFE7D6" />
-      <path d="M290 226 v-46 h40 v46Z M340 226 v-32 h34 v32Z" fill="#8FA39A" opacity="0.8" />
-      {[840, 880, 920, 960].map(x => (
-        <ellipse key={x} cx={x + 16} cy="110" rx="17" ry="17" fill="#EFE7D6" stroke={SHADE} strokeOpacity="0.25" strokeWidth="2" />
-      ))}
-      <path d="M1040 128 Q1030 90 1060 80 Q1090 90 1082 128Z" fill="#2A2A24" />
-      <path d="M1060 82 Q1040 40 1018 40 M1060 82 Q1070 30 1096 24 M1060 82 Q1080 60 1108 66" stroke="var(--hr-leaf2)" strokeWidth="5" fill="none" strokeLinecap="round" />
-      <path d="M850 226 V184 H900 V226Z M930 226 Q930 188 960 186 Q990 188 990 226Z M1020 226 V198 H1100 V226Z" fill={CLOTH} />
-
-      <rect x="40" y="410" width="1120" height="18" fill={TIMBER} />
-      <rect x="40" y="428" width="1120" height="176" fill={CLOTH} />
-      {[40, 200, 360, 520, 680, 840, 1000].map(x => (
-        <g key={x}>
-          <path d={`M${x} 428 V604`} stroke={SHADE} strokeOpacity="0.3" strokeWidth="3" />
-          <path d={`M${x + 14} 446 H${x + 146} V588 H${x + 14}Z`} fill="none" stroke={SHADE} strokeOpacity="0.2" strokeWidth="3" />
-          <circle cx={x + 134} cy="470" r="6" fill="#C9A45C" />
-        </g>
-      ))}
-      <path d="M600 410 V360 Q600 326 632 326 Q660 326 660 350" fill="none" stroke="#C9A45C" strokeWidth="9" strokeLinecap="round" />
-      <path d="M560 410 H700 L690 428 H570Z" fill={SHADE} opacity="0.5" />
-      <path d="M750 312 L1040 600 H1200 V480 L900 260Z" fill="url(#hr-shaft)" filter="url(#hr-soft)" />
-
-      <ellipse cx="560" cy="736" rx="420" ry="18" fill={SHADE} opacity="0.4" filter="url(#hr-soft)" />
-      <path d="M150 540 H970 L1000 572 H120Z" fill={STONE} />
-      <path d="M150 540 H970 L1000 572 H120Z" fill="url(#hr-veins)" />
-      <path d="M120 572 H1000 V590 H120Z" fill={STONE} />
-      <path d="M120 572 H1000 V590 H120Z" fill={SHADE} opacity="0.2" />
-      <path d="M160 590 H960 V734 H160Z" fill={TIMBER} />
-      <path d="M160 590 H960 V734 H160Z" fill="url(#hr-wood)" />
-      {Array.from({length: 26}, (_, i) => (
-        <path key={i} d={`M${176 + i * 31} 590 V734`} stroke={SHADE} strokeOpacity="0.2" strokeWidth="3" />
-      ))}
-      <path d="M300 540 Q290 506 340 502 H410 Q460 506 450 540Z" fill="#EFE7D6" />
-      <circle cx="340" cy="500" r="21" fill="#D9A43A" />
-      <circle cx="378" cy="492" r="23" fill="#C9632E" />
-      <circle cx="414" cy="502" r="20" fill="#D9A43A" />
-      <path d="M720 544 h120 l12 12 h-144Z" fill={TIMBER} />
-      <path d="M742 544 Q746 512 790 512 Q824 514 824 544Z" fill="#B97A45" />
-      <path d="M766 518 l8 14 M786 514 l8 14 M804 516 l6 12" stroke="#7E4A24" strokeWidth="4" strokeLinecap="round" />
-      {[300, 560, 820].map(x => (
-        <g key={x}>
-          <circle cx={x} cy="262" r="130" fill="url(#hr-lamp)" />
-          <path d={`M${x} 0 V214`} stroke="#2A2A24" strokeWidth="4" />
-          <path d={`M${x - 46} 262 Q${x - 42} 212 ${x} 210 Q${x + 42} 212 ${x + 46} 262Z`} fill="#2A2A24" />
-          <ellipse cx={x} cy="262" rx="46" ry="7" fill="#F6E3B4" />
-        </g>
-      ))}
-      <Finish lamps={[[300, 300, 270], [560, 300, 270], [820, 300, 270]]} />
-    </>
-  );
-}
-
-function Bedroom() {
-  return (
-    <>
-      <Shell floorY={590} />
-      <path d="M150 330 H1050 V590 H150Z" fill={TIMBER} />
-      <path d="M150 330 H1050 V590 H150Z" fill="url(#hr-wood)" />
-      <path d="M150 324 H1050 V340 H150Z" fill={TIMBER} />
-      <path d="M150 340 H1050 V346 H150Z" fill={SHADE} opacity="0.3" />
-      {[330, 510, 690, 870].map(x => (
-        <path key={x} d={`M${x} 346 V590`} stroke={SHADE} strokeOpacity="0.24" strokeWidth="3" />
-      ))}
-      <rect x="880" y="60" width="250" height="230" fill="url(#hr-day)" />
-      <circle cx="1040" cy="126" r="24" fill="var(--hr-light)" />
-      <path d="M880 250 Q940 210 1000 236 T1130 220 V290 H880Z" fill="var(--hr-leaf)" />
-      <path d="M870 50 H1140 V300 H870Z" fill="none" stroke="#2A2A24" strokeWidth="10" />
-      <path d="M836 30 H1174 V44 H836Z" fill="#C9A45C" />
-      <path d="M846 40 Q836 200 860 420 Q890 440 930 420 Q912 200 930 40Z M1164 40 Q1174 200 1150 420 Q1120 440 1090 420 Q1106 200 1086 40Z" fill="#EFE7D6" />
-      <path d="M872 44 Q866 220 884 428 M900 44 Q894 220 910 428 M1140 44 Q1146 220 1128 428 M1112 44 Q1120 220 1106 428" stroke={SHADE} strokeOpacity="0.16" strokeWidth="5" fill="none" />
-      <path d="M860 300 L520 760 H200 L760 180Z" fill="url(#hr-shaft)" filter="url(#hr-soft)" />
-
-      <rect x="380" y="92" width="190" height="180" rx="95" fill="#EFE7D6" />
-      <path d="M392 210 Q440 150 480 190 Q520 140 560 206 Q556 272 475 272 Q400 272 392 210Z" fill={CLOTH} />
-      <circle cx="520" cy="146" r="18" fill={STONE} />
-      <rect x="380" y="92" width="190" height="180" rx="95" fill="none" stroke="#C9A45C" strokeWidth="6" />
-
-      <ellipse cx="600" cy="726" rx="480" ry="24" fill={SHADE} opacity="0.35" filter="url(#hr-soft)" />
-      <path d="M270 420 Q270 390 300 390 H900 Q930 390 930 420 V560 H270Z" fill={CLOTH} />
-      <path d="M270 420 Q270 390 300 390 H900 Q930 390 930 420 V560 H270Z" fill="url(#hr-weave)" />
-      <path d="M435 392 V520 M600 392 V520 M765 392 V520" stroke={SHADE} strokeOpacity="0.22" strokeWidth="3" />
-      <path d="M320 470 Q320 440 360 442 H520 Q566 440 566 474 V540 H316Z M634 474 Q634 440 680 442 H840 Q880 440 880 470 L884 540 H634Z" fill="#FBF6EC" />
-      <path d="M400 500 Q400 474 432 474 H560 Q590 474 590 504 V556 H396Z M610 504 Q610 474 640 474 H768 Q800 474 800 500 L804 556 H610Z" fill={STONE} />
-      <path d="M250 540 Q600 512 950 540 L990 700 Q600 730 210 700Z" fill="#F4ECDD" />
-      <path d="M250 540 Q600 512 950 540 L956 566 Q600 540 244 566Z" fill="#FFFFFF" />
-      <path d="M228 626 Q600 596 972 626 L1000 726 Q600 750 200 726Z" fill={CLOTH} />
-      <path d="M228 626 Q600 596 972 626 L1000 726 Q600 750 200 726Z" fill="url(#hr-weave)" />
-      <path d="M380 560 Q360 640 390 730 M620 548 Q640 640 606 738 M820 560 Q850 640 826 732" stroke={SHADE} strokeOpacity="0.14" strokeWidth="7" fill="none" strokeLinecap="round" />
-
-      {[[186, 1], [1014, -1]].map(([x, side]) => (
-        <g key={x}>
-          <circle cx={x} cy="436" r="150" fill="url(#hr-lamp)" />
-          <path d={`M${x - 62} 540 H${x + 62} V662 H${x - 62}Z`} fill={TIMBER} />
-          <path d={`M${x - 62} 540 H${x + 62} V662 H${x - 62}Z`} fill={SHADE} opacity="0.14" />
-          <path d={`M${x - 70} 528 H${x + 70} V544 H${x - 70}Z`} fill={STONE} />
-          <path d={`M${x - 50} 598 H${x + 50}`} stroke={SHADE} strokeOpacity="0.4" strokeWidth="3" />
-          <path d={`M${x + side * 6} 528 V470`} stroke="#C9A45C" strokeWidth="8" />
-          <path d={`M${x + side * 6 - 24} 420 H${x + side * 6 + 24} L${x + side * 6 + 42} 476 H${x + side * 6 - 42}Z`} fill="#F2E3C2" />
-        </g>
-      ))}
-      <Finish lamps={[[192, 450, 330], [1008, 450, 330]]} />
-    </>
-  );
-}
-
-function Bath() {
-  return (
-    <>
-      <Shell floorY={600} />
-      <rect y="600" width="1200" height="160" fill={STONE} />
-      <rect y="600" width="1200" height="160" fill="url(#hr-veins)" />
-      {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(i => (
-        <path key={i} d={`M${600 + i * 160} 600 L${600 + i * 270} 760`} stroke={SHADE} strokeOpacity="0.2" strokeWidth="3" />
-      ))}
-      <path d="M0 664 H1200" stroke={SHADE} strokeOpacity="0.2" strokeWidth="3" />
-      <rect y="300" width="1200" height="300" fill={CLOTH} />
-      {Array.from({length: 21}, (_, i) => (
-        <path key={i} d={`M${i * 60} 300 V600`} stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="3" />
-      ))}
-      {[340, 390, 440, 490, 540].map(y => (
-        <path key={y} d={`M0 ${y} H1200`} stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="3" />
-      ))}
-      <path d="M0 288 H1200 V304 H0Z" fill={STONE} />
-      <path d="M470 300 V170 Q470 60 600 60 Q730 60 730 170 V300Z" fill="url(#hr-day)" />
-      <path d="M470 250 Q530 200 600 230 Q660 190 730 226 V300 H470Z" fill="var(--hr-leaf)" />
-      <path d="M470 300 V170 Q470 60 600 60 Q730 60 730 170 V300Z M600 60 V300 M470 180 H730" fill="none" stroke="#2A2A24" strokeWidth="9" />
-      <path d="M730 160 L1100 600 L1040 760 H760 L700 300Z" fill="url(#hr-shaft)" filter="url(#hr-soft)" />
-
-      <ellipse cx="600" cy="704" rx="310" ry="20" fill={SHADE} opacity="0.42" filter="url(#hr-soft)" />
-      <path d="M306 470 H894 Q900 640 820 690 H380 Q300 640 306 470Z" fill="#FBF6EC" />
-      <path d="M700 470 H894 Q900 640 820 690 H620 Q740 640 700 470Z" fill={SHADE} opacity="0.1" />
-      <path d="M288 456 Q288 444 300 444 H900 Q912 444 912 456 Q912 474 900 474 H300 Q288 474 288 456Z" fill="#FFFFFF" />
-      <path d="M288 462 Q288 474 300 474 H900 Q912 474 912 462Z" fill={SHADE} opacity="0.16" />
-      <path d="M700 444 V350 Q700 318 670 318 Q644 318 644 346" fill="none" stroke="#C9A45C" strokeWidth="11" strokeLinecap="round" />
-      <path d="M684 398 H716 M700 384 V412" stroke="#C9A45C" strokeWidth="11" strokeLinecap="round" />
-      <path d="M340 446 V540 Q376 552 412 540 V446Z" fill={CLOTH} />
-      <path d="M340 446 V540 Q376 552 412 540 V446Z" fill="#FFFFFF" opacity="0.32" />
-      <path d="M340 520 Q376 532 412 520" stroke={SHADE} strokeOpacity="0.3" strokeWidth="4" fill="none" />
-
-      <path d="M940 550 H1090 V568 H940Z" fill={TIMBER} />
-      <path d="M956 568 L944 690 M1074 568 L1086 690 M950 630 H1080" stroke={TIMBER} strokeWidth="12" strokeLinecap="round" />
-      <path d="M970 550 h76 v-16 h-76Z M976 534 h66 v-14 h-66Z" fill="#EFE7D6" />
-      <path d="M1056 550 v-30 h18 v30Z" fill="#2A2A24" />
-
-      <path d="M60 590 H230 V430 H60Z" fill={TIMBER} />
-      <path d="M60 590 H230 V430 H60Z" fill="url(#hr-wood)" />
-      <path d="M46 414 H244 V434 H46Z" fill={STONE} />
-      <path d="M46 414 H244 V434 H46Z" fill="url(#hr-veins)" />
-      <path d="M92 414 Q92 378 146 378 Q200 378 200 414Z" fill="#FFFFFF" />
-      <path d="M146 378 V352 Q146 340 160 340" stroke="#C9A45C" strokeWidth="8" fill="none" strokeLinecap="round" />
-      <path d="M145 434 V590" stroke={SHADE} strokeOpacity="0.3" strokeWidth="3" />
-      <circle cx="146" cy="210" r="84" fill="var(--hr-sky2)" />
-      <path d="M92 250 L186 146 M116 272 L212 168" stroke="#FFFFFF" strokeWidth="10" opacity="0.4" strokeLinecap="round" />
-      <circle cx="146" cy="210" r="84" fill="none" stroke="#C9A45C" strokeWidth="8" />
-      <circle cx="286" cy="200" r="120" fill="url(#hr-lamp)" />
-      <path d="M286 226 V190" stroke="#C9A45C" strokeWidth="7" />
-      <circle cx="286" cy="176" r="19" fill="#F6E3B4" />
-
-      <path d="M980 250 V60" stroke="#2A2A24" strokeWidth="3" />
-      <path d="M944 250 H1016 L1006 300 H954Z" fill={TIMBER} />
-      {[[-60, 40], [-30, 70], [0, 84], [32, 70], [64, 38], [-44, 6], [46, 4]].map(([dx, dy]) => (
-        <path key={dx} d={`M980 254 Q${980 + dx * 0.6} ${254 - 26} ${980 + dx} ${254 + dy}`} stroke="var(--hr-leaf2)" strokeWidth="9" fill="none" strokeLinecap="round" />
-      ))}
-      <Finish lamps={[[286, 180, 340], [146, 210, 120]]} />
-    </>
-  );
-}
-
 // ============= FIXTURES =============
 
-type RoomId = 'living' | 'kitchen' | 'bedroom' | 'bath';
+type RoomId = 'living' | 'kitchen' | 'bedroom' | 'study';
 const ROOMS: {id: RoomId; name: string; size: string; text: string; path: string; x: number; y: number}[] = [
-  {id: 'living', name: 'Living room', size: '19 by 14 feet', text: 'The window seat hides the radiator and holds a tall person lying down. We measured one.', path: 'M10 10 H196 V138 H10Z', x: 103, y: 74},
-  {id: 'kitchen', name: 'Kitchen', size: '15 by 14 feet', text: 'Shelves instead of upper cabinets, because the family uses the same nine plates.', path: 'M196 10 H350 V138 H196Z', x: 273, y: 74},
-  {id: 'bedroom', name: 'Bedroom', size: '17 by 12 feet', text: 'The paneling is eight inches deep. All the wiring lives behind it, and so do the winter coats.', path: 'M10 138 H214 V250 H10Z', x: 172, y: 212},
-  {id: 'bath', name: 'Bathroom', size: '11 by 12 feet', text: 'The tub sits under the window where the closet was. The view is a pear tree.', path: 'M214 138 H350 V250 H214Z', x: 282, y: 196},
+  {id: 'living', name: 'Living room', size: '19 by 14 feet', text: 'Five coats of plaster, rubbed back by hand. The sofa is long enough for a tall person lying down. We measured one.', path: 'M10 10 H196 V138 H10Z', x: 103, y: 74},
+  {id: 'kitchen', name: 'Kitchen', size: '15 by 14 feet', text: 'We moved the sink under the window and the table followed. Nine plates live on the open shelves.', path: 'M196 10 H350 V138 H196Z', x: 273, y: 74},
+  {id: 'bedroom', name: 'Bedroom', size: '17 by 12 feet', text: 'No overhead light, on purpose. The curtains are lined, so the fog can come in and the sunrise cannot.', path: 'M10 138 H214 V250 H10Z', x: 172, y: 212},
+  {id: 'study', name: 'Study', size: '11 by 12 feet', text: 'The desk has no corners, because the hall runs past it and so do two small children.', path: 'M214 138 H350 V250 H214Z', x: 282, y: 196},
 ];
 
 type Group = 'wall' | 'cloth' | 'timber' | 'stone';
@@ -380,22 +77,129 @@ interface Sample {
 }
 const TRAY: {id: Group; name: string; where: string; samples: Sample[]}[] = [
   {id: 'wall', name: 'Paint', where: 'walls', samples: [{id: 'chalk', name: 'Chalk', color: '#DAD5C6'}, {id: 'fen', name: 'Fen', color: '#8E9A80'}, {id: 'brick', name: 'Old brick', color: '#B5735A'}, {id: 'slate', name: 'Wet slate', color: '#5F6F78'}]},
-  {id: 'cloth', name: 'Cloth and cabinets', where: 'fabric', samples: [{id: 'moss', name: 'Moss wool', color: '#4F5B34'}, {id: 'rust', name: 'Rust linen', color: '#A4502F'}, {id: 'ink', name: 'Ink velvet', color: '#2C3E52'}, {id: 'plum', name: 'Plum felt', color: '#6A3346'}]},
+  {id: 'cloth', name: 'Cloth and cabinets', where: 'fabric', samples: [{id: 'moss', name: 'Moss wool', color: '#4F5B34'}, {id: 'rust', name: 'Rust linen', color: '#A4502F'}, {id: 'ink', name: 'Ink velvet', color: '#2C3E52'}, {id: 'flax', name: 'Flax linen', color: '#D8CBB6'}]},
   {id: 'timber', name: 'Timber', where: 'wood', samples: [{id: 'oak', name: 'White oak', color: '#C79B66'}, {id: 'walnut', name: 'Walnut', color: '#7A5236'}, {id: 'smoked', name: 'Smoked ash', color: '#4B3A2E'}]},
   {id: 'stone', name: 'Stone', where: 'stone', samples: [{id: 'travertine', name: 'Travertine', color: '#CDB596'}, {id: 'verde', name: 'Verde', color: '#5C7568'}, {id: 'rosso', name: 'Rosso', color: '#9C5548'}]},
 ];
 type Scheme = Record<Group, string>;
-const BUILT: Scheme = {wall: 'fen', cloth: 'rust', timber: 'oak', stone: 'travertine'};
-const SCHEMES: {name: string; scheme: Scheme}[] = [
-  {name: 'As we built it', scheme: BUILT},
-  {name: 'Darker', scheme: {wall: 'slate', cloth: 'plum', timber: 'walnut', stone: 'rosso'}},
-  {name: 'Quieter', scheme: {wall: 'chalk', cloth: 'moss', timber: 'oak', stone: 'verde'}},
+/** Only the surfaces a visitor changed. Everything else stays as photographed. */
+type Changes = Partial<Scheme>;
+const SCHEMES: {name: string; scheme: Changes}[] = [
+  {name: 'As we built it', scheme: {}},
+  {name: 'Darker', scheme: {wall: 'slate', cloth: 'ink', timber: 'walnut', stone: 'rosso'}},
+  {name: 'Quieter', scheme: {wall: 'chalk', cloth: 'moss', timber: 'smoked', stone: 'verde'}},
 ];
 function sampleOf(group: Group, id: string) {
   const list = TRAY.find(t => t.id === group)?.samples ?? [];
   return list.find(x => x.id === id) ?? list[0];
 }
-const isSame = (a: Scheme, b: Scheme) => a.wall === b.wall && a.cloth === b.cloth && a.timber === b.timber && a.stone === b.stone;
+
+interface Surface {
+  group: Group;
+  /** How bright the surface is in the photograph, 0 to 1. */
+  light: number;
+  /** Which colors inside the outline belong to it: red, green, blue, alpha, offset. */
+  key: string;
+  on: string;
+  off: string;
+}
+/** Outlines are traced on the 1280 by 720 photograph. */
+const PHOTOS: Record<RoomId, {src: string; alt: string; built: Scheme; surfaces: Surface[]}> = {
+  living: {
+    src: 'interior-design-studio',
+    alt: 'Living room at dusk: plaster walls, a long sofa, a thick stone table, and a paper lamp',
+    built: {wall: 'fen', cloth: 'rust', timber: 'oak', stone: 'travertine'},
+    surfaces: [
+      {group: 'wall', light: 0.52, key: '-5 4 0 0 2.3', on: 'M0 0H1046V568L962 560H866V452L800 444V396L684 394L640 406L528 398L264 402L238 402H0Z', off: 'M872 318Q875 297 916 294Q957 297 959 318V486Q955 508 916 508Q876 508 872 486ZM30 484H86V520H30ZM150 560H240V620H150ZM0 510H60V560H0Z'},
+      {group: 'wall', light: 0.52, key: '0 11 0 0 -2.6', on: 'M0 398H262L238 450L230 520V545H0Z', off: 'M30 484H86V520H30ZM150 530H240V620H150ZM0 500H60V560H0Z'},
+      {group: 'stone', light: 0.62, key: '0 0 0 0 1', on: 'M440 584L600 556L868 558L984 580V598L912 608V702L880 703L790 668V622L616 645V720H512V645Z', off: 'M534 552Q580 540 627 552Q622 592 582 595Q545 592 534 552ZM624 578Q640 552 690 552L712 580Q700 600 668 600Q632 598 624 578ZM717 546H752V584H717ZM752 560L800 548L842 556L838 578H766ZM836 540H874V578Q855 584 838 576Z'},
+      {group: 'timber', light: 0.62, key: '10 -10 0 0 0.65', on: 'M616 650L790 625V670L880 704L912 703V606L984 598L985 575L1060 562L1180 588L1280 606V720H616ZM0 655L230 640L290 672L511 650V720H0Z', off: 'M110 600H232V668H110ZM1204 570H1280V632L1240 640L1212 632ZM40 560H146V655H40Z'},
+      {group: 'cloth', light: 0.34, key: '9 -7 -4 0 -0.55', on: 'M236 440L262 398L526 394L738 394L800 440L866 446V545L868 558L600 556L440 584L512 645V655L290 672L236 640Z', off: ''},
+    ],
+  },
+  kitchen: {
+    src: 'home-renovation-after',
+    alt: 'Kitchen with painted cabinets, a stone counter, an oak island, and a wide window over hills',
+    built: {wall: 'chalk', cloth: 'moss', timber: 'oak', stone: 'travertine'},
+    surfaces: [
+      {group: 'cloth', light: 0.32, key: '-13 14 -3 0 0.9', on: 'M0 0H42V120L145 165V244L42 232V328H145V435L230 430H725V443H1040L1118 452V440L1160 445V250L1145 0H1280V240L1250 258V450H1120V690L1000 640V520H270L240 620L120 700L0 720V462L40 456V0ZM92 32L340 60L330 430H145V165L92 130ZM935 60L1150 0V260H1255V445H945ZM1255 490H1280V720H1255Z', off: 'M334 105H941V430H334ZM80 262H158V320H80ZM748 360H880V480H748ZM560 440H722V470H560Z'},
+      {group: 'timber', light: 0.42, key: '5 0 -5 0 -0.2', on: 'M284 522H1000V720H284ZM375 0H473V78H436ZM806 78L842 78L896 0H812Z', off: ''},
+      {group: 'stone', light: 0.88, key: '-5 0 5 0 2', on: 'M271 508L370 466H905L1010 508V522H271ZM0 462L230 430H560V442L240 443L0 488ZM722 430L1050 430L1125 442V450L1040 443H722Z', off: 'M424 452Q456 440 488 452Q488 472 472 476H440Q424 472 424 452ZM497 468L520 457L560 462L614 480L602 491L545 494L500 474ZM754 450H781L778 487H757Z'},
+      {group: 'wall', light: 0.86, key: '-8 0 8 0 2.6', on: 'M60 0H1150L1060 50L940 60L945 116H335L330 60L215 55L190 35H92Z', off: ''},
+    ],
+  },
+  bedroom: {
+    src: 'bed-and-breakfast',
+    alt: 'Bedroom with a linen throw, wooden furniture, and tall windows over a foggy coast',
+    built: {wall: 'chalk', cloth: 'flax', timber: 'oak', stone: 'travertine'},
+    surfaces: [
+      {group: 'wall', light: 0.74, key: '9 0 0 0 -2.9', on: 'M0 0H640L516 68V40H455L440 200V428L388 436V372L372 370H346V350L330 352V316L292 320V356L250 344L165 344L150 380L122 380V470L108 430V372L0 378Z', off: 'M108 116H223V264H108Z'},
+      {group: 'cloth', light: 0.8, key: '0 0 0 0 1', on: 'M205 632L228 500Q240 462 300 445Q420 418 560 411Q660 408 706 418Q560 432 420 470Q380 490 372 560L346 670ZM454 40L512 36L516 250L520 412L452 428ZM1204 0H1280V318L1204 312Z', off: ''},
+      {group: 'timber', light: 0.42, key: '6 0 -12 0 0.2', on: 'M0 0H470V60H0ZM0 366H122L200 370H390V436L240 470L190 540L120 600V640H0ZM205 640L240 636L380 660L540 690L520 720H215ZM735 690L860 700V720H735ZM850 625L945 572H1040L1228 615L1200 720H870ZM1194 316H1280V720H1210L1230 612L1196 580ZM108 116H223V264H108Z', off: 'M948 588H1032V628H948ZM1036 530H1098V616H1036ZM1068 576H1134V650H1068ZM119 131H212V253H119Z'},
+    ],
+  },
+  study: {
+    src: 'dental-wellness-clinic',
+    alt: 'Study with two round chairs, a curved desk, and a small round table in morning light',
+    built: {wall: 'chalk', cloth: 'flax', timber: 'oak', stone: 'travertine'},
+    surfaces: [
+      {group: 'wall', light: 0.8, key: '9 0 0 0 -3.2', on: 'M432 0H1010L1006 330L985 330V385H965V402H672V330H608V408L555 405L560 425L572 440L570 464L500 438L432 430Z', off: 'M612 330H672V412H616Q600 370 612 330ZM774 322Q776 306 792 306Q806 308 806 322ZM816 290Q828 280 842 290V322H816ZM832 320L838 290Q850 280 846 242H860Q858 270 872 280Q886 300 868 322ZM892 322V316L904 312V292H936V312L922 322ZM690 362H712V414H690ZM722 412Q730 400 760 394L796 410V418H722Z'},
+      {group: 'timber', light: 0.76, key: '8 0 0 0 -2.6', on: 'M555 408Q560 402 610 402H1080Q1106 408 1104 432L1100 440V600Q1090 646 990 650L926 644Q900 600 850 595L836 588H740L700 575H608V480L571 440Q554 420 555 408ZM210 114L268 118V418L210 420Z', off: 'M618 398H668V411H618ZM690 396H712V416H690ZM722 416Q724 404 760 400L796 412V418ZM868 404L920 398L964 406L966 420L930 426L872 418ZM965 385H997V420H965ZM1004 380H1036V418H1004ZM735 582H773V610H735ZM784 588H839V610H784ZM608 578L640 570L708 584V600H608Z'},
+      {group: 'cloth', light: 0.86, key: '0 0 0 0 1', on: 'M22 580Q16 518 90 501Q200 494 350 528Q386 543 385 610Q416 620 418 660V720H42Q22 650 22 580ZM320 486Q326 434 420 430Q520 434 582 468Q611 482 608 560V576L580 588L545 612Q515 630 518 660Q524 676 545 686L430 706L415 650Q410 620 385 612Q386 545 340 530Q322 512 320 486Z', off: ''},
+      {group: 'stone', light: 0.82, key: '8 0 0 0 -3', on: 'M517 640Q530 590 640 582H800Q900 590 928 640Q920 680 850 700V720H600L580 700Q520 680 517 640Z', off: 'M574 592L582 578L640 570L708 588L712 618L690 632L650 645L576 630ZM735 578H773V626Q754 634 735 626ZM784 588H839L836 630Q812 640 788 630ZM694 654Q740 642 791 652Q786 670 744 671Q700 670 694 654Z'},
+    ],
+  },
+};
+
+/** A color matrix that keeps the light on a surface and replaces its color. */
+function regrade(color: string, surface: Surface) {
+  const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255);
+  const isPale = channels[0] * 0.21 + channels[1] * 0.72 + channels[2] * 0.07 > 0.7;
+  const lift = isPale && surface.light < 0.6 ? 0.42 : 0;
+  const gain = (1 - lift) / surface.light;
+  const rows = channels.map(c => `${(c * gain * 0.21).toFixed(3)} ${(c * gain * 0.72).toFixed(3)} ${(c * gain * 0.07).toFixed(3)} 0 ${(c * lift).toFixed(3)}`);
+  return `${rows.join(' ')} ${surface.key}`;
+}
+
+function RoomPhoto({roomId, scheme}: {roomId: RoomId; scheme: Scheme}) {
+  const photo = PHOTOS[roomId];
+  const src = `${import.meta.env.BASE_URL}images/smb/smb-${photo.src}.webp`;
+  const changed = photo.surfaces.filter(x => scheme[x.group] !== photo.built[x.group]);
+  return (
+    <div {...stylex.props(s.room)}>
+      <img src={src} alt={photo.alt} {...stylex.props(s.roomPhoto)} />
+      {changed.length > 0 && (
+        <svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.roomPhoto)}>
+          <defs>
+            <filter id="hr-edge">
+              <feGaussianBlur stdDeviation="1.2" />
+            </filter>
+            {changed.map((x, i) => (
+              <g key={x.on}>
+                <filter id={`hr-f-${i}`} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+                  <feColorMatrix values={regrade(sampleOf(x.group, scheme[x.group]).color, x)} />
+                </filter>
+                <mask id={`hr-m-${i}`} maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="720">
+                  <g filter="url(#hr-edge)">
+                    <path d={x.on} fill="#FFFFFF" />
+                    <path d={x.off} fill="#000000" />
+                  </g>
+                </mask>
+              </g>
+            ))}
+          </defs>
+          {changed.map((x, i) => (
+            <g key={x.on} mask={`url(#hr-m-${i})`}>
+              <image href={src} width="1280" height="720" filter={`url(#hr-f-${i})`} />
+            </g>
+          ))}
+        </svg>
+      )}
+    </div>
+  );
+}
+
+const isSame = (a: Changes, b: Changes) => a.wall === b.wall && a.cloth === b.cloth && a.timber === b.timber && a.stone === b.stone;
 
 type Size = 'room' | 'floor' | 'house';
 const JOBS: Record<Size, {fee: string; note: string; weeks: [number, number, number, number]}> = {
@@ -447,13 +251,6 @@ const theme = {
   '--text-body-size': '16px',
   '--text-label-size': '15px',
   '--text-supporting-size': '14px',
-  '--hr-sky1': 'light-dark(#BCD5DC, #101B36)',
-  '--hr-sky2': 'light-dark(#F4EBD3, #33446B)',
-  '--hr-leaf': 'light-dark(#7F9A62, #24402F)',
-  '--hr-leaf2': 'light-dark(#5E7B48, #1B3226)',
-  '--hr-light': 'light-dark(rgba(255, 238, 196, 0.9), rgba(150, 175, 230, 0.28))',
-  '--hr-glow': 'light-dark(rgba(255, 215, 149, 0), rgba(255, 190, 110, 0.62))',
-  '--hr-night': 'light-dark(rgba(12, 16, 32, 0), rgba(12, 16, 32, 0.4))',
   '--hr-paper': 'light-dark(#E2E4DB, #1D2017)',
   '--hr-line': 'light-dark(#1F2218, #ECEEE3)',
   '--hr-onbar': 'light-dark(#FFFFFF, #14160F)',
@@ -480,7 +277,8 @@ const s = stylex.create({
 
   stage: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 8fr) minmax(0, 4fr)', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 24, alignItems: 'start'},
   figure: {margin: 0},
-  room: {display: 'block', width: '100%', height: {default: 'clamp(460px, calc(100dvh - 330px), 640px)', [NARROW]: 520, [PHONE]: 340}},
+  room: {position: 'relative', overflow: 'hidden', width: '100%', height: {default: 'clamp(460px, calc(100dvh - 330px), 640px)', [NARROW]: 520, [PHONE]: 340}},
+  roomPhoto: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', objectFit: 'cover'},
   roomWords: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 2fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 4, paddingBlockStart: 16},
   roomName: {margin: 0, fontFamily: GROTESK, fontWeight: 600, fontSize: 24, lineHeight: '28px', letterSpacing: '-0.03em'},
   quiet: {margin: 0, color: 'var(--color-text-secondary)', fontSize: 16, lineHeight: '24px'},
@@ -655,7 +453,7 @@ function PullDetail() {
 
 export default function SmbInteriorDesignStudio() {
   const [roomId, setRoomId] = useState<RoomId>('living');
-  const [scheme, setScheme] = useState<Scheme>(BUILT);
+  const [changes, setChanges] = useState<Changes>({});
   const [size, setSize] = useState<Size>('floor');
   const [day, setDay] = useState<number>(13);
   const [time, setTime] = useState<string | null>(null);
@@ -669,10 +467,10 @@ export default function SmbInteriorDesignStudio() {
   const go = (ref: RefObject<HTMLElement | null>) => ref.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
 
   const room = ROOMS.find(r => r.id === roomId) ?? ROOMS[0];
+  const scheme: Scheme = {...PHOTOS[roomId].built, ...changes};
   const job = JOBS[size];
   const weeks = job.weeks[0] + job.weeks[1] + job.weeks[2] + job.weeks[3];
   const paint = {
-    '--hr-wall': sampleOf('wall', scheme.wall).color,
     '--hr-cloth': sampleOf('cloth', scheme.cloth).color,
     '--hr-timber': sampleOf('timber', scheme.timber).color,
     '--hr-stone': sampleOf('stone', scheme.stone).color,
@@ -685,7 +483,7 @@ export default function SmbInteriorDesignStudio() {
 
   return (
     <div style={{...theme, ...paint}} {...stylex.props(s.root)}>
-      <RoomDefs />
+      <Textures />
       <header {...stylex.props(s.wrap, s.header)}>
         <span {...stylex.props(s.brand)}>Halden Rowe</span>
         <Button variant="ghost" xstyle={s.hideOnPhone} label="The house" onClick={() => go(roomRef)} />
@@ -701,12 +499,7 @@ export default function SmbInteriorDesignStudio() {
           </div>
           <div {...stylex.props(s.stage)}>
             <figure {...stylex.props(s.figure)}>
-              <svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMax slice" role="img" aria-label={`${room.name}. ${sampleOf('wall', scheme.wall).name} walls, ${sampleOf('timber', scheme.timber).name} timber.`} {...stylex.props(s.room)}>
-                {roomId === 'living' && <Living />}
-                {roomId === 'kitchen' && <Kitchen />}
-                {roomId === 'bedroom' && <Bedroom />}
-                {roomId === 'bath' && <Bath />}
-              </svg>
+              <RoomPhoto roomId={roomId} scheme={scheme} />
               <figcaption aria-live="polite" {...stylex.props(s.roomWords)}>
                 <div>
                   <h2 {...stylex.props(s.roomName)}>{room.name}</h2>
@@ -729,7 +522,7 @@ export default function SmbInteriorDesignStudio() {
                         const isOn = scheme[group.id] === sample.id;
                         const pattern = group.id === 'wall' ? undefined : group.id === 'cloth' ? 'url(#hr-weave)' : group.id === 'timber' ? 'url(#hr-wood)' : 'url(#hr-veins)';
                         return (
-                          <button key={sample.id} type="button" aria-pressed={isOn} aria-label={sample.name} title={sample.name} onClick={() => setScheme({...scheme, [group.id]: sample.id})} {...stylex.props(s.tap, s.sample, isOn && s.sampleOn)}>
+                          <button key={sample.id} type="button" aria-pressed={isOn} aria-label={sample.name} title={sample.name} onClick={() => setChanges({...changes, [group.id]: sample.id})} {...stylex.props(s.tap, s.sample, isOn && s.sampleOn)}>
                             <svg width="48" height="48" aria-hidden="true" style={{display: 'block'}}>
                               <rect width="48" height="48" fill={sample.color} />
                               {pattern && <rect width="48" height="48" fill={pattern} />}
@@ -743,9 +536,9 @@ export default function SmbInteriorDesignStudio() {
                 ))}
                 <div {...stylex.props(s.looks)}>
                   {SCHEMES.map(x => {
-                    const isOn = isSame(x.scheme, scheme);
+                    const isOn = isSame(x.scheme, changes);
                     return (
-                      <button key={x.name} type="button" aria-pressed={isOn} onClick={() => setScheme(x.scheme)} {...stylex.props(s.tap, s.look, isOn && s.lookOn)}>
+                      <button key={x.name} type="button" aria-pressed={isOn} onClick={() => setChanges(x.scheme)} {...stylex.props(s.tap, s.look, isOn && s.lookOn)}>
                         {x.name}
                       </button>
                     );

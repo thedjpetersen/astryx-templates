@@ -6,7 +6,7 @@
  * Dental, Chiro & Private Practice Clinic — the site for Juniper Dental, three
  * dentists on a corner.
  *
- * Frame: sticky header | corner clinic scene | insurance lookup over the price
+ * Frame: sticky header | the front room, photographed | insurance lookup over the price
  * shelf | mouth map beside the booking form | dentists | footer. The page
  * scrolls as one document.
  *
@@ -19,8 +19,8 @@
  * - 768-1023px: prices two across, map above form.
  * - <768px: one column, plans become full-width rows.
  *
- * Fixture policy: fixed plans, prices, and open times in January 2027. No
- * clocks, randomness, or network images. At night the clinic turns its lights on.
+ * Fixture policy: fixed plans, prices, and open times in January 2027, and one
+ * local photograph. No clocks, randomness, or outside images.
  */
 
 import {useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject} from 'react';
@@ -34,6 +34,8 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {CheckIcon, SearchIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const FRONT_ROOM = `${import.meta.env.BASE_URL}images/smb/smb-dental-wellness-clinic.webp`;
 
 type Level = 'basic' | 'middle' | 'major' | 'none';
 
@@ -156,17 +158,7 @@ const theme = {
   '--text-label-size': '16px',
   '--text-supporting-size': '15px',
   '--jd-sun': 'light-dark(#FFD978, #1B1F4C)',
-  '--jd-disc': 'light-dark(#FFE8A8, #2A2F68)',
-  '--jd-moon': 'light-dark(#FFF3CC, #F3EBCB)',
   '--jd-wash': 'light-dark(#EEF3FC, #161938)',
-  '--jd-brick': 'light-dark(#F4F1EA, #353A72)',
-  '--jd-brick2': 'light-dark(#DDD8CC, #282C5E)',
-  '--jd-trim': 'light-dark(#2746B8, #111433)',
-  '--jd-room': 'light-dark(#BFE0EA, #FFE2A0)',
-  '--jd-room2': 'light-dark(#A5CFDD, #F2C46C)',
-  '--jd-walk': 'light-dark(#E9B65B, #13163A)',
-  '--jd-tree': 'light-dark(#2F7F78, #1C4A5A)',
-  '--jd-tree2': 'light-dark(#246660, #153A4B)',
   '--jd-tooth': 'light-dark(#FFFFFF, #F4F3EC)',
   '--jd-gum': 'light-dark(#F0A493, #A9574F)',
   '--jd-hurt': 'light-dark(#D13F2C, #E8503A)',
@@ -188,14 +180,13 @@ const s = stylex.create({
   btn: {paddingInline: 22},
 
   hero: {position: 'relative', backgroundColor: 'var(--jd-sun)', overflow: 'hidden'},
-  heroGrid: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 7fr)', [NARROW]: 'minmax(0, 1fr)'}, alignItems: 'end', gap: {default: 24, [NARROW]: 12}, minHeight: {default: 'min(calc(100dvh - 76px), 760px)', [NARROW]: 0}},
-  heroWords: {alignSelf: 'center', paddingBlock: {default: '20px 90px', [NARROW]: '40px 0'}, position: 'relative', zIndex: 1},
+  heroGrid: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 7fr)', [NARROW]: 'minmax(0, 1fr)'}, minHeight: {default: 'min(calc(100dvh - 76px), 760px)', [NARROW]: 0}},
+  heroWords: {alignSelf: 'center', paddingBlock: {default: '20px 40px', [NARROW]: '36px 32px'}, position: 'relative', zIndex: 1},
   h1: {margin: 0, fontFamily: ROUND, fontWeight: 800, fontSize: {default: 66, [PHONE]: 44}, lineHeight: {default: '68px', [PHONE]: '47px'}, letterSpacing: '-0.03em', textWrap: 'balance'},
   lede: {marginBlock: '20px 28px', fontSize: 20, lineHeight: '30px', maxWidth: 420, color: 'var(--color-text-primary)'},
   heroActs: {display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center'},
   heroNext: {marginBlock: '18px 0', fontSize: 16, color: 'var(--color-text-primary)'},
-  ground: {position: 'absolute', insetInline: 0, bottom: 0, height: {default: 62, [PHONE]: 30}, backgroundColor: 'var(--jd-walk)'},
-  scene: {display: 'block', overflow: 'visible', position: 'relative', width: {default: '112%', [NARROW]: '100%'}, height: 'auto', marginInlineEnd: {default: -100, [NARROW]: 0}},
+  scene: {display: 'block', position: {default: 'absolute', [NARROW]: 'static'}, top: 0, insetInlineStart: '45%', width: {default: '55%', [NARROW]: '100%'}, height: {default: '100%', [NARROW]: 460, [PHONE]: 320}, objectFit: 'cover', objectPosition: {default: '42% 50%', [PHONE]: '58% 50%'}, borderStartStartRadius: {default: 72, [NARROW]: 0}},
 
   section: {paddingBlock: {default: 100, [PHONE]: 64}},
   wash: {backgroundColor: 'var(--jd-wash)'},
@@ -253,107 +244,6 @@ const s = stylex.create({
 // ============= PICTURES =============
 
 const TOOTH = 'M-30 -34 Q-16 -46 0 -36 Q16 -46 30 -34 Q42 -18 30 10 Q26 44 14 46 Q6 46 0 16 Q-6 46 -14 46 Q-26 44 -30 10 Q-42 -18 -30 -34Z';
-
-function CornerClinic() {
-  return (
-    <svg viewBox="30 66 830 574" role="img" aria-label="Juniper Dental on its corner: a low pale building with a blue awning, a big window with a dental chair inside, and a tall juniper by the door" {...stylex.props(s.scene)}>
-      <defs>
-        <linearGradient id="jd-room-g" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--jd-room)" />
-          <stop offset="1" stopColor="var(--jd-room2)" />
-        </linearGradient>
-        <linearGradient id="jd-side" x1="0" x2="1">
-          <stop offset="0" stopColor="var(--jd-brick)" />
-          <stop offset="1" stopColor="var(--jd-brick2)" />
-        </linearGradient>
-        <radialGradient id="jd-spill">
-          <stop offset="0" stopColor="#FFE2A0" stopOpacity="0.4" />
-          <stop offset="1" stopColor="#FFE2A0" stopOpacity="0" />
-        </radialGradient>
-        <clipPath id="jd-glass">
-          <rect x="232" y="262" width="326" height="210" rx="10" />
-        </clipPath>
-        <pattern id="jd-bricks" width="46" height="24" patternUnits="userSpaceOnUse">
-          <path d="M0 0.5 H46 M0 12.5 H46 M12 0 V12 M35 12 V24" stroke="var(--jd-brick2)" strokeWidth="1.4" fill="none" />
-        </pattern>
-      </defs>
-      <circle cx="470" cy="300" r="300" fill="var(--jd-disc)" />
-      <circle cx="672" cy="84" r="46" fill="var(--jd-moon)" />
-      <path d="M96 176 q26 -30 56 -10 q34 -34 66 2 q34 -4 34 20 H84 q-6 -10 12 -12Z" fill="#FFFFFF" opacity="0.5" />
-
-      <rect x="170" y="196" width="560" height="382" fill="url(#jd-side)" />
-      <rect x="170" y="196" width="560" height="382" fill="url(#jd-bricks)" opacity="0.7" />
-      <rect x="152" y="176" width="596" height="26" rx="6" fill="var(--jd-trim)" />
-      <rect x="170" y="548" width="560" height="30" fill="var(--jd-brick2)" />
-
-      <rect x="222" y="252" width="346" height="230" rx="14" fill="var(--jd-trim)" />
-      <g clipPath="url(#jd-glass)">
-        <rect x="232" y="262" width="326" height="210" fill="url(#jd-room-g)" />
-        <rect x="232" y="432" width="326" height="40" fill="#2746B8" opacity="0.18" />
-        <path d="M412 262 V304 M412 304 L372 334" stroke="#535880" strokeWidth="5" fill="none" strokeLinecap="round" />
-        <path d="M344 330 L382 318 L392 346 L352 356Z" fill="#F4F6FA" />
-        <path d="M352 356 L392 346 L420 420 L318 420Z" fill="#FFFBE8" opacity="0.6" />
-        <path d="M300 404 Q318 398 332 410 L368 420 H438 Q450 420 450 430 Q450 440 438 440 H346 Q330 440 320 426Z" fill="#D13F2C" />
-        <path d="M284 366 Q300 356 310 376 L334 420 Q326 434 312 426Z" fill="#E8604A" />
-        <rect x="374" y="438" width="16" height="26" fill="#535880" />
-        <rect x="346" y="460" width="76" height="9" rx="4" fill="#535880" />
-        <path d="M478 472 V400 Q478 372 502 372 Q528 372 528 400 V472Z" fill="#2F7F78" />
-        <circle cx="503" cy="346" r="19" fill="#D8A07A" />
-        <path d="M483 348 Q480 322 504 322 Q528 324 523 350 Q518 334 502 336 Q490 338 483 348Z" fill="#3A2018" />
-        <path d="M492 350 H515 V360 Q503 368 492 360Z" fill="#F4F6FA" />
-        <path d="M482 398 Q464 412 446 402" stroke="#D8A07A" strokeWidth="10" strokeLinecap="round" fill="none" />
-        <path d="M252 262 V300 M252 300 h0" stroke="#535880" strokeWidth="3" />
-        <path d="M234 318 Q236 292 252 292 Q268 292 270 318Z" fill="#FFD978" />
-        <path d="M244 262 L300 262 L232 380 V290Z" fill="#FFFFFF" opacity="0.22" />
-        <path d="M322 262 L352 262 L252 440 L238 440Z" fill="#FFFFFF" opacity="0.16" />
-      </g>
-      <path d="M395 262 V472" stroke="var(--jd-trim)" strokeWidth="5" opacity="0.55" />
-      <g>
-        <path d="M206 236 H584 L600 280 H190Z" fill="#F4F6FA" />
-        {[0, 1, 2, 3, 4, 5, 6, 7].map(i => (
-          <path key={i} d={`M${206 + i * 47.25} 236 h23.6 L${190 + i * 51.25 + 25.6} 280 h-25.6Z`} fill="#2746B8" />
-        ))}
-        {Array.from({length: 16}, (_, i) => (
-          <circle key={i} cx={190 + 12.8 + i * 25.6} cy="280" r="12.8" fill={i % 2 ? '#F4F6FA' : '#2746B8'} />
-        ))}
-      </g>
-      <g transform="translate(270 484)">
-        <path d="M0 0 h32 l-4 -14 q-8 -26 -12 0 q-6 -24 -12 -2Z" fill="var(--jd-tree)" transform="translate(212 0)" />
-        <path d="M8 0 Q2 -22 14 -28 L12 -40 L20 -32 H28 L36 -40 L34 -26 Q42 -14 40 0Z" fill="#E8843A" />
-        <path d="M40 -4 Q62 0 58 -16" stroke="#E8843A" strokeWidth="7" fill="none" strokeLinecap="round" />
-        <path d="M18 -24 h1 M29 -24 h1" stroke="#181C4A" strokeWidth="3" strokeLinecap="round" />
-      </g>
-      <rect x="214" y="482" width="362" height="12" rx="4" fill="var(--jd-trim)" />
-
-      <rect x="614" y="290" width="88" height="288" rx="10" fill="var(--jd-trim)" />
-      <rect x="626" y="304" width="64" height="150" rx="6" fill="url(#jd-room-g)" />
-      <path d="M626 380 L668 304 H690 L626 420Z" fill="#FFFFFF" opacity="0.24" />
-      <circle cx="684" cy="482" r="5" fill="#FFD978" />
-      <g transform="translate(658 246)">
-        <circle r="35" fill="#FFFFFF" />
-        <circle r="35" fill="none" stroke="var(--jd-trim)" strokeWidth="6" />
-        <path d={TOOTH} transform="scale(0.5) translate(0 -3)" fill="#2746B8" />
-      </g>
-      <ellipse cx="658" cy="590" rx="120" ry="18" fill="url(#jd-spill)" />
-
-      <rect x="0" y="576" width="860" height="64" fill="var(--jd-walk)" />
-      <g transform="translate(22 0)">
-      <ellipse cx="768" cy="590" rx="74" ry="9" fill="#181C4A" opacity="0.18" />
-      <rect x="760" y="520" width="16" height="70" fill="#8A5636" />
-      <path d="M768 96 Q802 150 798 204 Q826 252 816 308 Q848 368 838 430 Q858 500 832 540 Q768 566 704 540 Q678 500 698 430 Q688 368 720 308 Q710 252 738 204 Q734 150 768 96Z" fill="var(--jd-tree)" />
-      <path d="M768 96 Q802 150 798 204 Q826 252 816 308 Q848 368 838 430 Q858 500 832 540 Q802 554 768 555 Q800 480 784 400 Q800 320 776 250 Q786 170 768 96Z" fill="var(--jd-tree2)" />
-      {[[742, 260], [756, 340], [726, 400], [764, 456], [730, 500], [800, 330], [812, 470], [780, 200]].map(([x, y]) => (
-        <circle key={`${x}-${y}`} cx={x} cy={y} r="6" fill="#8FB3F0" />
-      ))}
-      </g>
-      <g transform="translate(66 520)" fill="none" stroke="var(--jd-trim)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="0" cy="36" r="29" />
-        <circle cx="92" cy="36" r="29" />
-        <path d="M0 36 L26 -4 H72 L46 36Z M72 -4 L92 36 M20 -14 H36 M26 -4 L46 36 M66 -20 L72 -4 M66 -20 H80" stroke="#D13F2C" />
-      </g>
-    </svg>
-  );
-}
 
 function TreatmentArt({id, back}: {id: string; back: string}) {
   const ink = '#181C4A';
@@ -619,7 +509,6 @@ export default function SmbDentalWellnessClinic() {
 
       <main>
         <section {...stylex.props(s.hero)}>
-          <div {...stylex.props(s.ground)} />
           <div {...stylex.props(s.wrap, s.heroGrid)}>
             <div {...stylex.props(s.heroWords)}>
               <h1 {...stylex.props(s.h1)}>The dentist who tells you the price first</h1>
@@ -638,8 +527,8 @@ export default function SmbDentalWellnessClinic() {
                 />
               </div>
             </div>
-            <CornerClinic />
           </div>
+          <img src={FRONT_ROOM} alt="The front room at Juniper Dental: two soft cream chairs, a round oak table, and a curved front desk in morning light" {...stylex.props(s.scene)} />
         </section>
 
         <section ref={costRef} style={{scrollMarginTop: 76}} {...stylex.props(s.wrap, s.section)}>

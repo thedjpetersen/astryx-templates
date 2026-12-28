@@ -6,8 +6,8 @@
  * Local CPA, Tax & Bookkeeping Firm — the site for Okafor & Dale, two
  * accountants on Main Street.
  *
- * Frame: header | a desk with a shoebox of receipts and an adding machine |
- * three plans ruled like a ledger | the year's deadlines by quarter | the
+ * Frame: header | the desk, photographed | six receipts and an adding
+ * machine | three plans ruled like a ledger | the year's deadlines by quarter | the
  * client folder beside a first meeting | footer. The page scrolls as one
  * document.
  *
@@ -16,16 +16,16 @@
  * it to the tape, so the first screen shows the job instead of describing it.
  *
  * Responsive contract:
- * - >=1024px: words beside the desk, plans in three ruled columns, deadlines in
+ * - >=1024px: six receipts beside the adding machine, plans in three ruled columns, deadlines in
  *   four, folder beside the meeting.
- * - 768-1023px: desk under the words, deadlines two across.
+ * - 768-1023px: receipts above the machine, deadlines two across.
  * - <768px: one column, the plan switch shows one plan at a time.
  *
  * Fixture policy: fixed prices, a fixed "today" of December 28, 2026, and
- * federal dates moved off weekends. No clocks, randomness, or network images.
+ * federal dates moved off weekends, one local photograph. No clocks or randomness.
  */
 
-import {useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject} from 'react';
+import {useRef, useState, type CSSProperties, type RefObject} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
@@ -38,6 +38,8 @@ import {CheckIcon, LockIcon, MinusIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
 
+const DESK_PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-cpa-bookkeeping-firm.webp`;
+
 type Entity = 'sole' | 'llc' | 'scorp';
 const ENTITIES: {id: Entity; short: string}[] = [
   {id: 'sole', short: 'Sole prop'},
@@ -49,18 +51,15 @@ interface Receipt {
   id: string;
   shop: string;
   cents: number;
-  x: number;
-  y: number;
   turn: number;
-  h: number;
 }
 const RECEIPTS: Receipt[] = [
-  {id: 'flour', shop: 'FLOUR', cents: 18640, x: 92, y: 300, turn: -18, h: 150},
-  {id: 'gas', shop: 'VAN GAS', cents: 5212, x: 158, y: 262, turn: -5, h: 176},
-  {id: 'rent', shop: 'STALL RENT', cents: 42000, x: 226, y: 286, turn: 8, h: 160},
-  {id: 'boxes', shop: 'BOXES', cents: 9375, x: 290, y: 306, turn: 20, h: 140},
-  {id: 'sign', shop: 'NEW SIGN', cents: 26500, x: 126, y: 336, turn: 6, h: 120},
-  {id: 'lunch', shop: 'LUNCH?', cents: 3160, x: 250, y: 342, turn: -9, h: 116},
+  {id: 'flour', shop: 'Flour', cents: 18640, turn: -2.6},
+  {id: 'gas', shop: 'Van gas', cents: 5212, turn: -0.7},
+  {id: 'rent', shop: 'Stall rent', cents: 42000, turn: 1.1},
+  {id: 'boxes', shop: 'Boxes', cents: 9375, turn: 2.9},
+  {id: 'sign', shop: 'New sign', cents: 26500, turn: 0.9},
+  {id: 'lunch', shop: 'Lunch?', cents: 3160, turn: -1.3},
 ];
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const dollars = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -154,11 +153,6 @@ const theme = {
   '--od-paper': 'light-dark(#DFEEDF, #14271F)',
   '--od-rule': 'light-dark(rgba(18, 90, 68, 0.2), rgba(143, 211, 180, 0.16))',
   '--od-wall': 'light-dark(#CFE3D3, #12231C)',
-  '--od-wall2': 'light-dark(#BCD6C3, #0C1914)',
-  '--od-desk': 'light-dark(#B9774A, #5B3A26)',
-  '--od-desk2': 'light-dark(#96592F, #3B2417)',
-  '--od-pool': 'light-dark(rgba(255, 244, 208, 0.75), rgba(255, 208, 122, 0.62))',
-  '--od-slip': 'light-dark(#FFFEF8, #F1ECDD)',
   '--od-manila': 'light-dark(#F2D9A6, #C9A768)',
   '--od-manila2': 'light-dark(#E3C487, #A98A4F)',
 } as CSSProperties;
@@ -176,16 +170,26 @@ const s = stylex.create({
   btn: {paddingInline: 22},
   hideOnPhone: {display: {default: 'inline-flex', [PHONE]: 'none'}},
 
-  hero: {position: 'relative', overflow: 'hidden', backgroundImage: 'linear-gradient(var(--od-wall), var(--od-wall2))'},
-  heroDesk: {position: 'absolute', insetInline: 0, bottom: 0, height: {default: 118, [NARROW]: 90, [PHONE]: 50}, backgroundImage: 'linear-gradient(var(--od-desk), var(--od-desk2))'},
-  heroGrid: {position: 'relative', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 6fr)', [NARROW]: 'minmax(0, 1fr)'}, alignItems: 'end', gap: {default: 20, [NARROW]: 8}, minHeight: {default: 'min(calc(100dvh - 76px), 720px)', [NARROW]: 0}},
-  heroWords: {alignSelf: 'center', paddingBlock: {default: '0 110px', [NARROW]: '36px 0'}},
-  h1: {margin: 0, fontFamily: SLAB, fontWeight: 600, fontSize: {default: 82, [PHONE]: 52}, lineHeight: {default: '80px', [PHONE]: '52px'}, letterSpacing: '-0.035em', textWrap: 'balance'},
-  lede: {marginBlock: '20px 28px', fontSize: 20, lineHeight: '30px', maxWidth: 430, color: 'var(--color-text-primary)'},
-  acts: {display: 'flex', flexWrap: 'wrap', gap: 10},
-  desk: {display: 'block', width: {default: '108%', [NARROW]: '100%'}, height: 'auto', overflow: 'visible'},
-  slip: {cursor: 'pointer', outlineStyle: 'none', transitionProperty: 'transform, opacity', transitionDuration: '0.45s', stroke: {default: 'rgba(20, 38, 31, 0.14)', ':focus-visible': 'var(--od-red)'}, strokeWidth: 2},
-  slipGone: {opacity: 0, pointerEvents: 'none'},
+  hero: {position: 'relative', overflow: 'hidden', display: 'flex', alignItems: {default: 'center', [NARROW]: 'end'}, minHeight: {default: 'min(calc(100dvh - 250px), 660px)', [NARROW]: 640, [PHONE]: 580}, backgroundColor: '#1C1710', color: '#FFFFFF'},
+  heroPhoto: {position: 'absolute', top: 0, insetInlineEnd: 0, width: {default: '80%', [NARROW]: '100%'}, height: {default: '100%', [NARROW]: '78%'}, display: 'block', objectFit: 'cover', objectPosition: {default: '50% 60%', [PHONE]: '46% 50%'}},
+  heroShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(90deg, #1C1710 20%, rgba(28, 23, 16, 0.82) 34%, rgba(28, 23, 16, 0.32) 48%, rgba(28, 23, 16, 0) 60%)', [NARROW]: 'linear-gradient(rgba(28, 23, 16, 0) 12%, rgba(28, 23, 16, 0.76) 38%, rgba(28, 23, 16, 0.9) 56%, #1C1710 76%)'}},
+  heroWords: {position: 'relative', width: '100%', boxSizing: 'border-box', paddingBlock: {default: '20px 76px', [NARROW]: '0 92px'}},
+  h1: {margin: 0, color: '#FFFFFF', fontFamily: SLAB, fontWeight: 600, fontSize: {default: 82, [PHONE]: 52}, lineHeight: {default: '80px', [PHONE]: '52px'}, letterSpacing: '-0.035em', maxWidth: 460, textWrap: 'balance'},
+  lede: {marginBlock: '20px 28px', fontSize: {default: 20, [PHONE]: 18}, lineHeight: {default: '30px', [PHONE]: '27px'}, maxWidth: 410, color: '#F4EDE0'},
+  heroBtn: {paddingInline: 24},
+
+  tally: {position: 'relative', zIndex: 1, marginBlockStart: -52, display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 320px', [NARROW]: 'minmax(0, 1fr)'}, backgroundColor: 'var(--color-background-card)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 24px 60px -30px rgba(12, 24, 18, 0.55)'},
+  pile: {backgroundColor: 'var(--od-paper)', padding: {default: '24px 28px 30px', [PHONE]: '20px 16px 24px'}},
+  pileHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockEnd: 12},
+  slips: {display: 'grid', gridTemplateColumns: {default: 'repeat(6, minmax(0, 1fr))', [PHONE]: 'repeat(3, minmax(0, 1fr))'}, gap: {default: 12, [PHONE]: 10}},
+  slip: {display: 'flex', flexDirection: 'column', minHeight: 112, padding: '14px 10px 18px', backgroundColor: '#FFFDF4', color: '#14261F', fontSize: 15, lineHeight: '20px', filter: 'drop-shadow(0 2px 4px rgba(20, 38, 31, 0.28))', clipPath: 'polygon(0 0, 100% 0, 100% 93%, 92% 100%, 83% 93%, 75% 100%, 67% 93%, 58% 100%, 50% 93%, 42% 100%, 33% 93%, 25% 100%, 17% 93%, 8% 100%, 0 93%)', transitionProperty: 'transform, opacity', transitionDuration: '0.22s'},
+  slipGone: {backgroundColor: '#E9EBDD'},
+  slipSum: {display: 'block', fontWeight: 700, fontSize: 18, lineHeight: '24px', fontVariantNumeric: 'tabular-nums'},
+  slipGoneSum: {textDecorationLine: 'line-through'},
+  slipNote: {marginBlockStart: 'auto', fontSize: 14, lineHeight: '18px', color: '#4C6158'},
+  machine: {display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 4, padding: {default: '24px 28px', [PHONE]: '20px 16px'}, backgroundColor: '#10291F', color: '#E8F2EB'},
+  machineSum: {fontWeight: 700, fontSize: 50, lineHeight: '56px', letterSpacing: '-0.03em', color: '#A6F0C8', fontVariantNumeric: 'tabular-nums'},
+  machineText: {fontSize: 16, lineHeight: '23px', color: '#BFD3C8'},
 
   section: {paddingBlock: {default: 104, [PHONE]: 64}},
   h2: {margin: 0, fontFamily: SLAB, fontWeight: 600, fontSize: {default: 50, [PHONE]: 36}, lineHeight: {default: '53px', [PHONE]: '39px'}, letterSpacing: '-0.03em', textWrap: 'balance', fontVariantNumeric: 'lining-nums'},
@@ -252,117 +256,37 @@ const s = stylex.create({
   footBig: {margin: 0, color: '#FFFFFF', fontFamily: SLAB, fontWeight: 600, fontSize: 27, lineHeight: '34px', maxWidth: 440},
 });
 
-// ============= THE DESK =============
+// ============= RECEIPTS =============
 
-function Desk({filed, onFile}: {filed: string[]; onFile: (id: string) => void}) {
-  const done = RECEIPTS.filter(r => filed.includes(r.id)).sort((a, b) => filed.indexOf(a.id) - filed.indexOf(b.id));
-  const total = done.reduce((sum, r) => sum + r.cents, 0);
-  const tapeTop = 214 - done.length * 27;
+function Tally({filed, onToggle, onAll}: {filed: string[]; onToggle: (id: string) => void; onAll: () => void}) {
+  const total = RECEIPTS.filter(r => filed.includes(r.id)).reduce((sum, r) => sum + r.cents, 0);
+  const left = RECEIPTS.length - filed.length;
   return (
-    <svg viewBox="0 0 720 600" role="group" aria-label="A desk with a shoebox of receipts and an adding machine. Press a receipt to add it up." {...stylex.props(s.desk)}>
-      <defs>
-        <radialGradient id="od-pool">
-          <stop offset="0" stopColor="var(--od-pool)" />
-          <stop offset="1" stopColor="var(--od-pool)" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="od-box" x1="0" x2="1">
-          <stop offset="0" stopColor="#D4673F" />
-          <stop offset="1" stopColor="#A5442A" />
-        </linearGradient>
-        <linearGradient id="od-machine" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#3C5A74" />
-          <stop offset="1" stopColor="#22384D" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="380" cy="330" rx="400" ry="290" fill="url(#od-pool)" />
-
-      <g>
-        <ellipse cx="640" cy="516" rx="66" ry="10" fill="#14261F" opacity="0.26" />
-        <path d="M596 512 Q596 496 640 494 Q684 496 684 512Z" fill="#125A44" />
-        <path d="M640 496 L676 316 L560 172" stroke="#125A44" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        <circle cx="676" cy="316" r="10" fill="#E0B354" />
-        <g transform="translate(556 166) rotate(42)">
-          <path d="M-17 -22 Q0 -36 17 -22 L56 46 H-56Z" fill="#125A44" />
-          <path d="M4 -29 Q12 -28 17 -22 L56 46 H22Z" fill="#0B3D2E" opacity="0.6" />
-          <ellipse cy="46" rx="56" ry="11" fill="#FFE9AE" />
-        </g>
-      </g>
-
-      <ellipse cx="206" cy="528" rx="210" ry="16" fill="#14261F" opacity="0.3" />
-      <path d="M36 388 H376 L366 420 H46Z" fill="#6E2C1B" />
-      {RECEIPTS.map(r => {
-        const isGone = filed.includes(r.id);
-        const file = () => !isGone && onFile(r.id);
-        return (
-          <g
-            key={r.id}
-            role="button"
-            tabIndex={isGone ? -1 : 0}
-            aria-label={`Add ${r.shop.toLowerCase().replace('?', '')}, ${money(r.cents)} dollars`}
-            aria-hidden={isGone}
-            onClick={file}
-            onKeyDown={(e: KeyboardEvent) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                file();
-              }
-            }}
-            style={{transform: isGone ? 'translate(430px, 120px) rotate(0deg) scale(0.4)' : `translate(${r.x}px, ${r.y}px) rotate(${r.turn}deg)`}}
-            {...stylex.props(s.slip, isGone && s.slipGone)}>
-            <path d={`M-42 0 l7 -8 7 8 7 -8 7 8 7 -8 7 8 7 -8 7 8 7 -8 7 8 7 -8 7 8 V${r.h} H-42Z`} fill="var(--od-slip)" />
-            <g fill="#14261F" stroke="none">
-              <text x="0" y="24" fontSize="13" fontWeight="700" textAnchor="middle">
+    <div {...stylex.props(s.tally)}>
+      <div {...stylex.props(s.pile)}>
+        <div {...stylex.props(s.pileHead)}>
+          <h2 {...stylex.props(s.h3)}>Press a receipt</h2>
+          <Button variant="ghost" label={left === 0 ? 'Put them back' : 'Add them all'} onClick={onAll} />
+        </div>
+        <div role="group" aria-label="Receipts" {...stylex.props(s.slips)}>
+          {RECEIPTS.map(r => {
+            const isGone = filed.includes(r.id);
+            return (
+              <button key={r.id} type="button" aria-pressed={isGone} aria-label={`${r.shop.replace('?', '')}, ${money(r.cents)} dollars`} onClick={() => onToggle(r.id)} {...stylex.props(s.tap, s.slip, isGone && s.slipGone)} style={{transform: isGone ? 'translateY(6px)' : `rotate(${r.turn}deg)`}}>
                 {r.shop}
-              </text>
-              <text x="34" y="48" fontSize="14" textAnchor="end">
-                {money(r.cents)}
-              </text>
-            </g>
-            <path d={`M-32 60 H32 M-32 70 H18 M-32 80 H26`} stroke="#14261F" strokeOpacity="0.3" strokeWidth="2.6" />
-          </g>
-        );
-      })}
-      <path d="M46 414 H366 L354 526 H58Z" fill="url(#od-box)" />
-      <path d="M46 414 H366 L364 432 H48Z" fill="#8A3520" opacity="0.6" />
-      <path d="M134 452 H278 V500 H134Z" fill="#FFF6E6" />
-      <text x="206" y="484" fontSize="25" fontWeight="700" textAnchor="middle" fill="#8A3520">
-        2026
-      </text>
-
-      <ellipse cx="482" cy="548" rx="120" ry="14" fill="#14261F" opacity="0.32" />
-      <g style={{transition: 'transform 0.35s'}}>
-        <path d={`M428 ${tapeTop + 116} H538 V372 H428Z`} fill="var(--od-slip)" />
-        <path d={`M428 ${tapeTop + 116} l9 -9 9 9 9 -9 9 9 9 -9 9 9 9 -9 9 9 9 -9 10 9 9 -9 10 9 V${tapeTop + 122} H428Z`} fill="var(--od-slip)" />
-        <g fontSize="16" fill="#14261F" textAnchor="end" style={{fontVariantNumeric: 'tabular-nums'}}>
-          {done.map((r, i) => (
-            <text key={r.id} x="528" y={tapeTop + 142 + i * 27} fill={r.id === 'lunch' ? '#B92B22' : '#14261F'}>
-              {money(r.cents)}
-            </text>
-          ))}
-        </g>
-      </g>
-      <path d="M400 370 Q400 352 418 352 H548 Q566 352 566 370 L584 526 Q586 544 568 544 H398 Q380 544 382 526Z" fill="url(#od-machine)" />
-      <path d="M418 352 H548 Q560 352 564 362 H402 Q406 352 418 352Z" fill="#5C7F9C" />
-      <rect x="418" y="372" width="130" height="34" rx="5" fill="#10201A" />
-      <text x="538" y="397" fontSize="22" fontWeight="700" textAnchor="end" fill="#A6F0C8" aria-live="polite" style={{fontVariantNumeric: 'tabular-nums'}}>
-        {money(total)}
-      </text>
-      {[0, 1, 2, 3].map(row =>
-        [0, 1, 2, 3].map(col => {
-          const isPlus = col === 3 && row > 1;
-          if (col === 3 && row === 3) return null;
-          return <rect key={`${row}-${col}`} x={412 + col * 37 - row * 1.5} y={418 + row * 29} width="29" height={isPlus ? 50 : 21} rx="4" fill={isPlus ? '#E0B354' : col === 3 ? '#D4673F' : '#EDF3EC'} />;
-        }),
-      )}
-      <path d="M566 392 h26 q8 0 8 8 v36" stroke="#22384D" strokeWidth="9" fill="none" strokeLinecap="round" />
-      <circle cx="600" cy="442" r="12" fill="#D4673F" />
-      <g transform="translate(338 520) rotate(-8)">
-        <rect x="-70" y="-6" width="128" height="11" rx="3" fill="#E0B354" />
-        <path d="M58 -6 L80 -0.5 L58 5Z" fill="#F6E3BE" />
-        <path d="M73 -2 L80 -0.5 L73 1.4Z" fill="#14261F" />
-        <rect x="-82" y="-6" width="14" height="11" rx="3" fill="#D98078" />
-      </g>
-    </svg>
+                <span {...stylex.props(s.slipSum, isGone && s.slipGoneSum)}>{money(r.cents)}</span>
+                <span {...stylex.props(s.slipNote)}>{isGone ? 'Sorted' : 'Loose'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div aria-live="polite" {...stylex.props(s.machine)}>
+        <span {...stylex.props(s.machineText)}>Added up so far</span>
+        <span {...stylex.props(s.machineSum)}>${money(total)}</span>
+        <span {...stylex.props(s.machineText)}>{left === 0 ? 'The box is empty.' : left === 1 ? 'One left in the box.' : `${left} left in the box.`}</span>
+      </div>
+    </div>
   );
 }
 
@@ -445,21 +369,17 @@ export default function SmbCpaBookkeepingFirm() {
 
       <main>
         <section {...stylex.props(s.hero)}>
-          <div {...stylex.props(s.heroDesk)} />
-          <div {...stylex.props(s.wrap, s.heroGrid)}>
-            <div {...stylex.props(s.heroWords)}>
-              <h1 {...stylex.props(s.h1)}>Bring the shoebox</h1>
-              <p aria-live="polite" {...stylex.props(s.lede)}>
-                {isAllFiled ? 'That is six. A shop your size makes about 150 a month, and we sort every one of them by the 10th.' : 'We do books and taxes for the shops on Main Street. Press a receipt and see how it feels to have one less.'}
-              </p>
-              <div {...stylex.props(s.acts)}>
-                <Button variant="primary" size="lg" xstyle={s.btn} label="See what it costs" onClick={() => go(priceRef)} />
-                <Button variant="ghost" size="lg" label={isAllFiled ? 'Put them back' : 'Add them all'} onClick={() => setFiled(isAllFiled ? [] : [...filed, ...RECEIPTS.map(r => r.id).filter(id => !filed.includes(id))])} />
-              </div>
-            </div>
-            <Desk filed={filed} onFile={id => setFiled(before => [...before, id])} />
+          <img src={DESK_PHOTO} alt="A walnut desk in late light with a brass lamp, a stack of linen folders, a pen, and a mug" {...stylex.props(s.heroPhoto)} />
+          <div {...stylex.props(s.heroShade)} />
+          <div {...stylex.props(s.wrap, s.heroWords)}>
+            <h1 {...stylex.props(s.h1)}>Bring the shoebox</h1>
+            <p {...stylex.props(s.lede)}>{isAllFiled ? 'That is six. A shop your size makes about 150 a month, and we sort every one of them by the 10th.' : 'We do books and taxes for the shops on Main Street. Press a receipt and see how it feels to have one less.'}</p>
+            <Button variant="primary" size="lg" xstyle={s.heroBtn} label="See what it costs" onClick={() => go(priceRef)} style={{backgroundColor: '#FFFFFF', color: '#125A44'}} />
           </div>
         </section>
+        <div {...stylex.props(s.wrap)}>
+          <Tally filed={filed} onToggle={id => setFiled(before => toggle(before, id))} onAll={() => setFiled(isAllFiled ? [] : RECEIPTS.map(r => r.id))} />
+        </div>
 
         <section ref={priceRef} {...stylex.props(s.wrap, s.section)}>
           <div {...stylex.props(s.ask)}>

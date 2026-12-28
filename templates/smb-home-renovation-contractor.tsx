@@ -23,8 +23,9 @@
  *
  * Container policy: no cards. Ruled lines, one plan and one picture.
  *
- * Fixture policy: fixed rooms, prices and jobs. No clocks, randomness, or
- * photos. Both sides of each picture are drawn on the same corners, so they line up.
+ * Fixture policy: the kitchen is two photos, the bathroom and attic are drawn on
+ * the same corners so both sides line up. Fixed rooms, prices and jobs. No clocks
+ * or randomness.
  */
 
 import {useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject} from 'react';
@@ -40,6 +41,9 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {MenuIcon, XIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const PHOTO_BEFORE = `${import.meta.env.BASE_URL}images/smb/smb-home-renovation-before.webp`;
+const PHOTO_AFTER = `${import.meta.env.BASE_URL}images/smb/smb-home-renovation-after.webp`;
 
 type SceneId = 'kitchen' | 'bath' | 'attic';
 const SCENES: {id: SceneId; name: string; where: string; facts: string}[] = [
@@ -166,6 +170,8 @@ const s = stylex.create({
   drag: {position: 'relative', height: {default: 600, [STACK]: 'min(66vw, 600px)', [PHONE]: 400}, overflow: 'hidden', touchAction: 'pan-y', userSelect: 'none', cursor: 'ew-resize'},
   side: {position: 'absolute', inset: 0},
   sideArt: {display: 'block', width: '100%', height: '100%'},
+  photo: {display: 'block', width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none'},
+  marks: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none'},
   line: {position: 'absolute', insetBlock: 0, width: 0},
   handle: {
     position: 'absolute',
@@ -255,181 +261,37 @@ function Note({x, y, children, turn = -4, size = 27}: {x: number; y: number; chi
 }
 const MARK = {stroke: '#CF3328', strokeWidth: 6, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
 
-// ============= SIX PICTURES =============
-// All 1000 by 640. The floor starts at y 470 on both sides of each pair.
+// ============= THE PICTURES =============
+// The drawn rooms are 1000 by 640. The floor starts at y 470 on both sides of each pair.
 
-const DOTS = Array.from({length: 84}, (_, i) => [(i % 14) * 74 + (Math.floor(i / 14) % 2) * 37 + 10, Math.floor(i / 14) * 76 + 30]);
-const CHECKS = Array.from({length: 44}, (_, i) => [(i % 11) * 100 - (Math.floor(i / 11) % 2) * 50 - 20, 470 + Math.floor(i / 11) * 44]);
-
-function KitchenBefore() {
+/** Pencil notes over the kitchen photo, in the photo's own 1280 by 720 pixels. */
+function KitchenMarks() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
   return (
-    <>
-      <rect width="1000" height="470" fill="#D8C187" />
-      <g fill="#C2A764">
-        {DOTS.map(dot => (
-          <path key={dot.join()} d={`M${dot[0]} ${dot[1]}q8-12 16 0q-8 12-16 0Zm8-14v28`} />
-        ))}
-      </g>
-      <rect y="470" width="1000" height="170" fill="#B9A077" />
-      <g fill="#9C825A">
-        {CHECKS.map(tile => (
-          <rect key={tile.join()} x={tile[0]} y={tile[1]} width="50" height="44" />
-        ))}
-      </g>
-      <rect width="1000" height="22" fill="#C9B277" />
-      <rect x="300" y="22" width="330" height="20" rx="4" fill="#B8B4A4" />
-      <rect x="312" y="40" width="306" height="13" rx="6" fill="#F4FBE6" />
-      <path d="M700 0c30 40-10 70 24 96 20 16 4 40 14 52h22c-4-40 30-60 10-90-14-20 6-40 0-58Z" fill="#A98C4C" opacity="0.55" />
-      <g fill="#6F4A2D">
-        <rect x="50" y="66" width="330" height="150" />
-        <rect x="50" y="338" width="570" height="132" />
-      </g>
-      <g fill="#825937" stroke="#53351E" strokeWidth="4">
-        <rect x="60" y="76" width="96" height="130" />
-        <rect x="272" y="76" width="96" height="130" />
-        <rect x="60" y="350" width="88" height="106" />
-        <rect x="160" y="350" width="80" height="106" />
-        <rect x="400" y="350" width="98" height="106" />
-        <rect x="510" y="350" width="98" height="106" />
-      </g>
-      <rect x="166" y="76" width="96" height="130" fill="#3F2814" />
-      <path d="M180 200v-36h22v36ZM208 200v-54h16v54ZM230 200v-30h20v30Z" fill="#C8B48A" />
-      <g transform="rotate(9 166 76)">
-        <rect x="166" y="78" width="94" height="130" fill="#825937" stroke="#53351E" strokeWidth="4" />
-        <circle cx="248" cy="180" r="5" fill="#C9A24A" />
-      </g>
-      <g fill="#C9A24A">
-        <circle cx="146" cy="190" r="5" />
-        <circle cx="284" cy="190" r="5" />
-        <circle cx="138" cy="370" r="5" />
-        <circle cx="170" cy="370" r="5" />
-        <circle cx="488" cy="370" r="5" />
-        <circle cx="520" cy="370" r="5" />
-      </g>
-      <rect x="44" y="322" width="582" height="18" fill="#C6AE86" />
-      <rect x="252" y="306" width="136" height="164" fill="#EDE5D0" />
-      <path d="M252 306h136v-24H252Z" fill="#D8CDB2" />
-      <path d="M270 374h100v72H270Z" fill="#3A332B" />
-      <path d="M272 304h34M332 304h34" stroke="#2B2622" strokeWidth="7" strokeLinecap="round" />
-      <path d="M284 296v-26h42v26Z" fill="#8E3B2C" />
-      <path d="M326 280h22" stroke="#8E3B2C" strokeWidth="6" strokeLinecap="round" />
-      <rect x="430" y="104" width="136" height="136" fill="#F1ECDD" />
-      <rect x="440" y="114" width="116" height="116" fill="#A9BFC4" />
-      <path d="M498 114v116M440 172h116" stroke="#F1ECDD" strokeWidth="6" />
-      <path d="M436 104c4 50 24 60 52 62-20-14-28-34-28-62ZM560 104c-4 50-24 60-52 62 20-14 28-34 28-62Z" fill="#E9A6A0" />
-      <path d="M470 322v-34c0-14 26-14 26 0v8" stroke="#A7A59C" strokeWidth="8" fill="none" />
-      <path d="M526 322c0-12 6-18 20-18s20 6 20 18ZM532 304c0-10 28-10 28 0M540 294c0-8 14-8 14 0" fill="#B9C7C4" stroke="#8FA09C" strokeWidth="3" />
-      <path d="M72 322v-30h26v30ZM106 322v-46h20v46ZM134 322v-24h34v24Z" fill="#8A7B53" />
-      <rect x="640" y="150" width="118" height="320" rx="12" fill="#E5D9BA" />
-      <path d="M640 262h118" stroke="#C3B48E" strokeWidth="5" />
-      <path d="M744 200v44M744 280v60" stroke="#A89871" strokeWidth="8" strokeLinecap="round" />
-      <path d="M660 176h34v26h-34ZM664 218h22v26h-22Z" fill="#FFF7E2" />
-      <path d="M700 178h26v34h-26Z" fill="#E1927F" />
-      <rect x="790" width="210" height="470" fill="#CDB377" />
-      <path d="M790 0h12v470h-12Z" fill="#B0945A" />
-      <path d="M850 120h84v100h-84Z" fill="#F6EED8" />
-      <path d="M850 120h84v28h-84Z" fill="#7C94A0" />
-      <path d="M860 160h64M860 176h64M860 192h64M860 208h40" stroke="#C6B78F" strokeWidth="5" />
-
-      <path d="M822 60 966 430M970 64 818 426" {...MARK} />
-      <Note x={848} y={292} turn={-7}>
-        this wall goes
-      </Note>
-      <path d="M420 88c50-26 130-24 160 4 24 50 20 130-6 164-46 20-120 18-154-4-24-40-22-120 0-164Z" {...MARK} />
-      <path d="M600 170h32m-12-12 14 12-14 12M400 170h-30m12-12-14 12 14 12" {...MARK} />
-      <Note x={414} y={58} turn={-3}>
-        much wider
-      </Note>
-      <Note x={312} y={246} turn={4}>
+    <svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.marks)}>
+      <path d="M618 60c26-26 88-24 104 6 16 60 14 160-6 220-26 18-84 14-100-8-14-56-14-160 2-218Z" {...MARK} />
+      <Note x={isPhone ? 508 : 556} y={346} turn={-4} size={34}>
         hinge again?
       </Note>
-    </>
-  );
-}
-
-const PLANKS = [470, 492, 520, 554, 594];
-function KitchenAfter() {
-  return (
-    <>
-      <rect width="1000" height="470" fill="#F2ECE0" />
-      <rect x="780" width="220" height="470" fill="#E7DECD" />
-      <rect y="470" width="1000" height="170" fill="#CB9D66" />
-      {PLANKS.map((y, i) => (
-        <path key={y} d={`M0 ${y}h1000M${120 + i * 90} ${y}v26M${520 + i * 60} ${y}v26M${860 - i * 70} ${y}v30`} stroke="#B2844F" strokeWidth="3" />
-      ))}
-
-      {/* what the wall was hiding */}
-      <rect x="826" y="96" width="140" height="190" fill="#26302C" />
-      <rect x="834" y="104" width="124" height="174" fill="#CBE2DF" />
-      <path d="M834 230c30-24 60-10 124-30v78H834Z" fill="#7FA57F" />
-      <path d="M896 104v174M834 190h124" stroke="#26302C" strokeWidth="5" />
-      <path d="M822 380c0-18 10-24 26-24h120c18 0 26 8 32 20v94H822Z" fill="#C66B45" />
-      <path d="M808 398c0-16 32-16 32 0v72h-32ZM836 420h164v26H836Z" fill="#A95636" />
-      <path d="M876 372h46v44h-46Z" fill="#F0D9A6" transform="rotate(-8 899 394)" />
-      <rect x="770" width="34" height="470" fill="#C99A62" />
-      <rect x="770" width="230" height="40" fill="#C99A62" />
-      <path d="M770 40h230" stroke="#A97D48" strokeWidth="4" />
-
-      {/* window, three times wider */}
-      <rect x="398" y="70" width="352" height="222" fill="#26302C" />
-      <rect x="408" y="80" width="332" height="202" fill="#D5EAEA" />
-      <circle cx="668" cy="130" r="26" fill="#FBE8B4" />
-      <path d="M408 214c50-50 90-20 130-34s90-50 202-6v108H408Z" fill="#9BBD96" />
-      <path d="M408 250c80-34 180-10 332-28v60H408Z" fill="#6E9A72" />
-      <path d="M470 282v-90" stroke="#5A4630" strokeWidth="7" />
-      <circle cx="470" cy="170" r="42" fill="#5E8B62" />
-      <circle cx="446" cy="190" r="24" fill="#6E9A72" />
-      <path d="M518 80v202M630 80v202" stroke="#26302C" strokeWidth="7" />
-
-      {/* tile, shelves, hood */}
-      <rect x="50" y="70" width="348" height="256" fill="#D4DFD0" />
-      <path d={Array.from({length: 10}, (_, i) => `M50 ${96 + i * 26}h348`).join('') + Array.from({length: 13}, (_, i) => `M${76 + i * 26} 70v256`).join('')} stroke="#C1D0BE" strokeWidth="3" />
-      <path d="M94 122h26v26H94ZM198 200h26v26h-26ZM328 148h26v26h-26ZM146 252h26v26h-26ZM354 252h26v26h-26Z" fill="#BFD1BD" />
-      <path d="M256 0h110v120l26 60H230l26-60Z" fill="#FBF7EE" />
-      <path d="M230 180h162v14H230Z" fill="#C99A62" />
-      <path d="M62 170h150v11H62ZM62 242h150v11H62Z" fill="#B98549" />
-      <path d="M74 170c0-26 40-26 40 0ZM80 156c0-22 28-22 28 0Z" fill="#FFFDF6" />
-      <path d="M128 170v-30h22v30ZM156 170v-22h18v22ZM180 170v-40h14v40Z" fill="#C66B45" />
-      <path d="M78 242v-34h26v34ZM112 242v-26h22v26Z" fill="#FFFDF6" />
-      <path d="M160 242v-20h30v20Z" fill="#2F5D4E" />
-      <path d="M176 222c-22-4-24-26-20-34 14 4 20 18 20 34Zm0 0c18-6 22-24 18-34-14 6-18 20-18 34Z" fill="#5E8B62" />
-
-      {/* green cabinets, stone top */}
-      <rect x="50" y="338" width="700" height="132" fill="#2F5D4E" />
-      <g fill="none" stroke="#24493D" strokeWidth="4">
-        <path d="M60 350h80v108H60ZM150 350h84v108h-84ZM400 350h110v108H400ZM520 350h110v108H520ZM640 350h100v108H640Z" />
-      </g>
-      <path d="M88 366h26M178 366h28M440 366h30M560 366h30M676 366h28" stroke="#D3A650" strokeWidth="7" strokeLinecap="round" />
-      <rect x="44" y="322" width="712" height="17" fill="#FFFDF8" />
-      <rect x="244" y="316" width="146" height="154" fill="#C9CDCB" />
-      <path d="M262 380h110v66H262Z" fill="#2D3331" />
-      <path d="M262 366h110" stroke="#8D9492" strokeWidth="7" strokeLinecap="round" />
-      <path d="M266 314h102" stroke="#2D3331" strokeWidth="7" strokeLinecap="round" />
-      <path d="M286 306v-28h50v28ZM280 278h62" fill="#3F6E8A" stroke="#3F6E8A" strokeWidth="7" strokeLinecap="round" />
-      <path d="M570 322v-44c0-24 38-24 38 0v10" stroke="#D3A650" strokeWidth="8" fill="none" strokeLinecap="round" />
-      <path d="M684 322v-30h36v30Z" fill="#C66B45" />
-      <path d="M702 292c-30-8-30-40-22-54 18 10 24 34 22 54Zm0 0c26-10 28-38 20-52-18 10-22 34-20 52Z" fill="#4F7F58" />
-
-      {/* island */}
-      <ellipse cx="520" cy="606" rx="300" ry="16" fill="#5A3A1C" opacity="0.25" />
-      <path d="M262 430h500v18H262Z" fill="#FFFDF8" />
-      <path d="M280 448h464v152H280Z" fill="#B98549" />
-      <path d={Array.from({length: 11}, (_, i) => `M${322 + i * 38} 448v152`).join('')} stroke="#A17139" strokeWidth="4" />
-      {[380, 512, 644].map(x => (
-        <g key={x}>
-          <path d={`M${x - 26} 624l8-100M${x + 26} 624l-8-100M${x - 22} 578h44`} stroke="#26302C" strokeWidth="6" strokeLinecap="round" />
-          <rect x={x - 32} y="510" width="64" height="16" rx="8" fill="#C66B45" />
+      <path d="M738 118c60-22 156-20 204 6 18 60 16 150-4 208-56 18-150 16-196-4-18-60-18-150-4-210Z" {...MARK} />
+      <path d="M956 222h64m-20-18 22 18-22 18" {...MARK} />
+      <Note x={1010} y={176} turn={-3} size={34}>
+        much wider
+      </Note>
+      {!isPhone && (
+        <g>
+          <path d="M306 60 420 262M424 66 300 258" {...MARK} />
+          <Note x={300} y={478} turn={-6} size={34}>
+            all of this goes
+          </Note>
         </g>
-      ))}
-      <path d="M470 430c-2-26 84-26 82 0Z" fill="#3F6E8A" />
-      <path d="M484 412a13 11 0 1 1 26 0ZM510 410a14 12 0 1 1 27 0ZM498 404a12 11 0 1 1 25 0Z" fill="#F2C641" />
-      <path d="M430 0v120M612 0v120" stroke="#26302C" strokeWidth="4" />
-      <path d="M392 158c0-26 16-40 38-40s38 14 38 40ZM574 158c0-26 16-40 38-40s38 14 38 40Z" fill="#D3A650" />
-      <ellipse cx="430" cy="159" rx="20" ry="6" fill="#FFF3CF" />
-      <ellipse cx="612" cy="159" rx="20" ry="6" fill="#FFF3CF" />
-    </>
+      )}
+    </svg>
   );
 }
+
+const CHECKS = Array.from({length: 44}, (_, i) => [(i % 11) * 100 - (Math.floor(i / 11) % 2) * 50 - 20, 470 + Math.floor(i / 11) * 44]);
+const PLANKS = [470, 492, 520, 554, 594];
 
 function BathBefore() {
   return (
@@ -645,17 +507,37 @@ function AtticAfter() {
   );
 }
 
-const PAIRS: Record<SceneId, {before: () => ReactNode; after: () => ReactNode}> = {
-  kitchen: {before: KitchenBefore, after: KitchenAfter},
+const DRAWN: Record<Exclude<SceneId, 'kitchen'>, {before: () => ReactNode; after: () => ReactNode}> = {
   bath: {before: BathBefore, after: BathAfter},
   attic: {before: AtticBefore, after: AtticAfter},
 };
 
+function Side({id, isAfter}: {id: SceneId; isAfter: boolean}) {
+  if (id === 'kitchen') {
+    return (
+      <>
+        <img
+          src={isAfter ? PHOTO_AFTER : PHOTO_BEFORE}
+          alt={isAfter ? 'After: deep green cabinets, a wide steel window over the hills and an oak island with a marble top' : 'Before: dark worn cabinets with a door hanging off, floral wallpaper and an old white stove'}
+          draggable={false}
+          {...stylex.props(s.photo)}
+        />
+        {!isAfter && <KitchenMarks />}
+      </>
+    );
+  }
+  const Drawn = isAfter ? DRAWN[id].after : DRAWN[id].before;
+  return (
+    <svg viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.sideArt)}>
+      <Drawn />
+    </svg>
+  );
+}
+
 function DragPicture({id}: {id: SceneId}) {
-  const [at, setAt] = useState(52);
+  const [at, setAt] = useState(id === 'kitchen' ? 57 : 52);
   const boxRef = useRef<HTMLDivElement>(null);
   const isHeld = useRef(false);
-  const {before: Before, after: After} = PAIRS[id];
 
   const move = (event: PointerEvent) => {
     const box = boxRef.current?.getBoundingClientRect();
@@ -688,14 +570,10 @@ function DragPicture({id}: {id: SceneId}) {
       {...stylex.props(s.drag)}
     >
       <div {...stylex.props(s.side)}>
-        <svg viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.sideArt)}>
-          <After />
-        </svg>
+        <Side id={id} isAfter />
       </div>
       <div style={{clipPath: `inset(0 ${100 - at}% 0 0)`}} {...stylex.props(s.side)}>
-        <svg viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.sideArt)}>
-          <Before />
-        </svg>
+        <Side id={id} isAfter={false} />
       </div>
       {at > 18 && <span {...stylex.props(s.tag, s.tagA)}>Before</span>}
       {at < 82 && <span {...stylex.props(s.tag, s.tagB)}>After</span>}

@@ -3,7 +3,7 @@
 'use client';
 
 /**
- * Food Truck & Street Catering — the site for Calle Verde Tacos, one green
+ * Food Truck & Street Catering — the site for Calle Verde Tacos, one
  * truck that parks somewhere else every day.
  *
  * Frame: one scrolling page. Headline and truck | the week on a map | tacos and
@@ -17,7 +17,7 @@
  * Responsive contract:
  * - >=1000px: days beside the map, choices beside the receipt.
  * - 641-999px: one column, tacos three across.
- * - <=640px: the truck crops to its window, days scroll sideways, tacos stack
+ * - <=640px: the photograph crops to the tacos, days scroll sideways, tacos stack
  *   two across, links move to a menu.
  *
  * Container policy: one paper receipt. No cards.
@@ -126,14 +126,7 @@ const theme = {
   '--text-label-size': '15px',
   '--text-supporting-size': '15px',
   '--cv-lime': 'light-dark(#C9EF74, #123222)',
-  '--cv-lime-deep': 'light-dark(#A5D94A, #1A4630)',
-  '--cv-hill': 'light-dark(#8CCB52, #173E2A)',
-  '--cv-road': 'light-dark(#2F4A3C, #06100B)',
-  '--cv-walk': 'light-dark(#EAF3D4, #22382B)',
-  '--cv-truck': 'light-dark(#0B7A48, #12905A)',
   '--cv-truck-deep': 'light-dark(#075C35, #0B6A41)',
-  '--cv-lamp': 'light-dark(rgba(255, 236, 150, 0), rgba(255, 226, 130, 0.5))',
-  '--cv-bulb': 'light-dark(#FFFDEB, #FFE27A)',
   '--cv-city': 'light-dark(#E6F2CF, #15291D)',
   '--cv-street': 'light-dark(#FFFFFF, #2C4736)',
   '--cv-water': 'light-dark(#9FDCE8, #123B47)',
@@ -146,8 +139,6 @@ const STACK = '@media (max-width: 999px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const POSTER = '"Avenir Next Condensed", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Figtree, sans-serif';
 
-const sway = stylex.keyframes({'0%': {transform: 'rotate(-1.5deg)'}, '50%': {transform: 'rotate(1.5deg)'}, '100%': {transform: 'rotate(-1.5deg)'}});
-const steam = stylex.keyframes({'0%': {opacity: 0, transform: 'translateY(10px)'}, '40%': {opacity: 0.7}, '100%': {opacity: 0, transform: 'translateY(-26px)'}});
 
 const s = stylex.create({
   root: {height: '100dvh', width: '100%', overflowY: 'auto', overflowX: 'hidden', scrollBehavior: {default: 'smooth', [REDUCED]: 'auto'}, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 17, lineHeight: '26px'},
@@ -165,20 +156,18 @@ const s = stylex.create({
   // ---- the truck ----
   hero: {position: 'relative', backgroundColor: 'var(--cv-lime)', overflow: 'hidden'},
   bar: {display: 'flex', alignItems: 'center', gap: 4, height: {default: 76, [PHONE]: 64}},
-  brand: {marginInlineEnd: 'auto', whiteSpace: 'nowrap', fontFamily: POSTER, fontSize: 28, lineHeight: 1, fontWeight: 800, letterSpacing: '-0.01em'},
+  brand: {marginInlineEnd: 'auto', whiteSpace: 'nowrap', fontFamily: POSTER, fontSize: {default: 28, [PHONE]: 23}, lineHeight: 1, fontWeight: 800, letterSpacing: '-0.01em'},
   links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 10},
   link: {height: 44, fontSize: 16},
   small: {height: 44, paddingInline: 20, fontSize: 16, flexShrink: 0},
   heroTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 330px', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 18, alignItems: 'end', paddingBlockStart: {default: 6, [PHONE]: 4}},
-  h1: {margin: 0, color: 'inherit', fontFamily: POSTER, fontSize: {default: 'clamp(92px, 12.6vw, 176px)', [PHONE]: 78}, lineHeight: 0.8, fontWeight: 800, letterSpacing: '-0.035em', textTransform: 'uppercase', minHeight: {default: 'auto', [PHONE]: 134}, textWrap: 'balance'},
+  h1: {margin: 0, color: 'inherit', fontFamily: POSTER, fontSize: {default: 'clamp(88px, 11vw, 168px)', [PHONE]: 78}, lineHeight: 0.8, fontWeight: 800, letterSpacing: '-0.035em', textTransform: 'uppercase', minHeight: {default: 'auto', [PHONE]: 134}, textWrap: 'balance'},
   h1Long: {fontSize: {default: 'clamp(64px, 8.200vw, 116px)', [PHONE]: 54}, lineHeight: {default: 0.92, [PHONE]: 0.88}},
   h1Small: {display: 'block', marginBlockEnd: {default: 12, [PHONE]: 10}, fontFamily: 'var(--font-family-body)', fontSize: {default: 21, [PHONE]: 18}, lineHeight: '26px', fontWeight: 650, letterSpacing: '-0.01em', textTransform: 'none'},
   pink: {color: 'var(--color-text-accent)'},
   heroText: {display: 'grid', gap: 16, justifyItems: 'start', paddingBlockEnd: {default: 14, [PHONE]: 0}},
   row: {display: 'flex', flexWrap: 'wrap', gap: 10},
-  scene: {display: 'block', width: '100%', height: {default: 'min(33vw, 560px)', [STACK]: 380, [PHONE]: 300}, marginBlockStart: {default: 14, [STACK]: 0}},
-  flags: {transformBox: 'fill-box', transformOrigin: 'top', animationName: {default: sway, [REDUCED]: 'none'}, animationDuration: '4s', animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite'},
-  steam: {animationName: {default: steam, [REDUCED]: 'none'}, animationDuration: '3s', animationIterationCount: 'infinite'},
+  photo: {display: 'block', width: '100%', height: {default: 'clamp(420px, 41vw, 760px)', [STACK]: 460, [PHONE]: 340}, marginBlockStart: {default: 26, [STACK]: 24, [PHONE]: 20}, objectFit: 'cover', objectPosition: {default: '50% 86%', [PHONE]: '34% 100%'}},
 
   // ---- the week ----
   week: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 5fr) minmax(0, 7fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 56, rowGap: 24, marginBlockStart: {default: 44, [PHONE]: 28}, alignItems: 'start'},
@@ -274,151 +263,10 @@ const s = stylex.create({
   footIn: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 14},
 });
 
+/** The photograph this page is built around. */
+const PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-food-truck-catering.webp`;
+
 const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({block: 'start'});
-
-// ============= THE TRUCK =============
-
-const FLAG_PAINT = ['#EF3E78', '#FFB000', '#FFFFFF', '#1FA7C9', '#F0652F'];
-
-/** A cut-paper flag, 84 wide. */
-function Flag({x, y, paint}: {x: number; y: number; paint: string}) {
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <g {...stylex.props(s.flags)}>
-        <path fillRule="evenodd" d="M0 0h84v52l-14 12-14-12-14 12-14-12-14 12L0 52ZM42 14l8 10-8 10-8-10ZM18 16a6 6 0 1 0 .1 0ZM66 16a6 6 0 1 0 .1 0ZM16 36h12v6H16ZM56 36h12v6H56Z" fill={paint} />
-      </g>
-    </g>
-  );
-}
-
-function Truck({isPhone}: {isPhone: boolean}) {
-  return (
-    <svg viewBox={isPhone ? '470 0 640 500' : '0 0 1440 490'} preserveAspectRatio="xMidYMax slice" role="img" aria-label="The green taco truck parked at the curb with its window open, somebody ordering" {...stylex.props(s.scene)}>
-      <defs>
-        <linearGradient id="cv-in" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FFE9A6" />
-          <stop offset="1" stopColor="#FFB85A" />
-        </linearGradient>
-        <radialGradient id="cv-pool">
-          <stop offset="0" stopColor="var(--cv-lamp)" />
-          <stop offset="1" stopColor="rgba(255, 226, 130, 0)" />
-        </radialGradient>
-      </defs>
-      <path d="M0 330c160-90 300-60 420-20 180-110 380-90 520-10 170-80 340-50 500 10v190H0Z" fill="var(--cv-lime-deep)" />
-      <path d="M60 420v-96h70v96ZM150 420V286h86v134ZM1246 420V270h92v150ZM1354 420v-90h86v90Z" fill="var(--cv-hill)" />
-      <g fill="var(--cv-bulb)" opacity="0.75">
-        <path d="M168 304h16v18h-16ZM200 304h16v18h-16ZM168 340h16v18h-16ZM200 340h16v18h-16ZM76 342h14v16H76ZM102 342h14v16h-14ZM1264 292h18v20h-18ZM1300 292h18v20h-18ZM1264 332h18v20h-18ZM1300 332h18v20h-18ZM1372 350h16v16h-16Z" />
-      </g>
-      <rect y="418" width="1440" height="30" fill="var(--cv-walk)" />
-      <rect y="446" width="1440" height="50" fill="var(--cv-road)" />
-      <path d="M0 474h1440" stroke="#FFB000" strokeWidth="5" strokeDasharray="60 44" />
-      <ellipse cx="720" cy="420" rx="560" ry="70" fill="url(#cv-pool)" />
-
-      {/* the flags */}
-      <path d="M0 26q360 70 720 34t720-30" stroke="var(--color-text-primary)" strokeWidth="2.500" fill="none" opacity="0.6" />
-      {Array.from({length: 15}, (_, i) => {
-        const x = i * 98 + 4;
-        const part = (x + 42) / 1440;
-        const y = part < 0.5 ? 26 + 76 * part * 2 * (1 - part * 2) * 0.96 + 34 * part * 2 : 60 - 62 * (part - 0.5) + 6 * Math.sin((part - 0.5) * 6.2);
-        return <Flag key={i} x={x} y={Math.round(y)} paint={FLAG_PAINT[i % 5]} />;
-      })}
-
-      {/* the truck */}
-      <ellipse cx="730" cy="448" rx="450" ry="13" fill="#000000" opacity="0.28" />
-      <path d="M330 424V164c0-16 10-26 26-26h596v286Z" fill="var(--cv-truck)" />
-      <path d="M952 200h96c14 0 24 6 32 18l54 84c22 8 34 20 34 42v80H952Z" fill="var(--cv-truck)" />
-      <path d="M976 222h64c8 0 14 4 18 10l42 68H976Z" fill="#CFEFF5" />
-      <path d="M992 222h28l-44 62v-30Z" fill="#FFFFFF" opacity="0.7" />
-      <path d="M952 216v208M976 322h30" stroke="var(--cv-truck-deep)" strokeWidth="5" strokeLinecap="round" />
-      <rect x="1142" y="342" width="28" height="26" rx="8" fill="#FFF3B8" />
-      <rect x="1080" y="394" width="98" height="26" rx="8" fill="#EDEFE6" />
-      <path d="M330 372h622v52H330ZM952 372h216v22H952Z" fill="#EF3E78" />
-      <path d="M330 366h836" stroke="#FFB000" strokeWidth="7" />
-      <path d="M330 156h622" stroke="var(--cv-truck-deep)" strokeWidth="8" opacity="0.6" />
-      <path d="M430 138v-26h70v26ZM446 112v-18h38v18Z" fill="var(--cv-truck-deep)" />
-
-      {/* the name */}
-      <text x="352" y="222" fontFamily={POSTER} textLength="118" lengthAdjust="spacingAndGlyphs" fontSize="60" fontWeight="800" fill="#FFF7D6" letterSpacing="-1.500">
-        CALLE
-      </text>
-      <text x="352" y="276" fontFamily={POSTER} textLength="118" lengthAdjust="spacingAndGlyphs" fontSize="60" fontWeight="800" fill="#FFB000" letterSpacing="-1.500">
-        VERDE
-      </text>
-      <g transform="translate(424 328) scale(0.42)">
-        <TacoShape taco={TACOS[0]} />
-      </g>
-
-      {/* the window */}
-      <rect x="534" y="188" width="370" height="146" rx="4" fill="url(#cv-in)" />
-      <path d="M548 206h110v6H548ZM548 240h110v6H548Z" fill="#A65A1E" />
-      <path d="M556 206v-14h14v14ZM580 206v-16h12v16ZM602 206v-12h18v12ZM630 206v-15h13v15ZM558 240v-16h16v16ZM584 240v-12h20v12ZM616 240v-17h12v17Z" fill="#C1451F" />
-      <g transform="translate(862 334)">
-        <path d="M0 0v-130" stroke="#7E8A80" strokeWidth="6" />
-        <path d="M-20-18c-10-44-12-74 0-88h40c12 14 10 44 0 88-10 8-30 8-40 0Z" fill="#C2482A" />
-        <path d="M-24-88h48M-26-70h52M-25-52h50M-22-34h44" stroke="#8E2F1B" strokeWidth="4" />
-        <circle cy="-116" r="13" fill="#FFB000" />
-        <path d="M-7-126l3-14 4 10 5-12 1 15Z" fill="#3F7A2C" />
-      </g>
-      <g transform="translate(742 334)">
-        <path d="M-48 0c0-46 16-64 48-66 32 2 48 20 48 66Z" fill="#FFFFFF" />
-        <path d="M-24 0v-42h48V0Z" fill="#EF3E78" />
-        <path d="M-10-80h20v22h-20Z" fill="#A8693F" />
-        <path d="M-25-104c0-22 10-32 25-32s25 10 25 32-10 34-25 34-25-12-25-34Z" fill="#C28455" />
-        <path d="M-30-112c0-24 14-34 30-34s30 10 30 34c-20-8-40-8-60 0Z" fill="#0B4B2D" />
-        <path d="M-34-112c20-10 48-10 68 0l-4 6c-18-8-42-8-60 0Z" fill="#FFB000" />
-        <circle cx="-9" cy="-98" r="2.800" fill="#22120B" />
-        <circle cx="9" cy="-98" r="2.800" fill="#22120B" />
-        <path d="M-10-86c6-5 14-5 20 0-6 4-14 4-20 0Z" fill="#22120B" />
-      </g>
-      <path d="M520 332h398v16H520Z" fill="#EDEFE6" />
-      <path d="M520 348h398v5H520Z" fill="#000000" opacity="0.2" />
-      <g transform="translate(616 330) scale(0.26)">
-        <TacoShape taco={TACOS[4]} />
-      </g>
-      <g transform="translate(672 330) scale(0.26)">
-        <TacoShape taco={TACOS[0]} />
-      </g>
-      <path d="M640 304c-6-12 8-16 0-30M690 304c-6-12 8-16 0-30" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" fill="none" {...stylex.props(s.steam)} />
-      {/* the raised hatch */}
-      <path d="M534 188h370l46-62H488Z" fill="#EF3E78" />
-      <path d="M580.250 188h46.250l3.500-62h-57.800ZM672.750 188H719V126h-55ZM765.250 188h46.250l12-62h-57.800ZM857.750 188H904l46-62h-60Z" fill="#FFFFFF" />
-      <path d="M488 126h462v9H488Z" fill="#000000" opacity="0.15" />
-
-      {/* wheels */}
-      {[446, 1040].map(x => (
-        <g key={x} transform={`translate(${x} 416)`}>
-          <circle r="42" fill="#14211A" />
-          <circle r="20" fill="#EDEFE6" />
-          <circle r="7" fill="#14211A" />
-        </g>
-      ))}
-
-      {/* somebody ordering, and their dog */}
-      <g transform="translate(980 442)">
-        <path d="M-20 0v-90h40V0H6l-4-60h-4l-4 60Z" fill="#28407A" />
-        <path d="M-30-84c-4-54 8-76 32-78 24 2 32 24 30 78Z" fill="#FFB000" />
-        <path d="M-22-140l-52 0" stroke="#FFB000" strokeWidth="17" strokeLinecap="round" />
-        <circle cx="-80" cy="-141" r="8" fill="#6B3F27" />
-        <path d="M-8-176h18v20H-8Z" fill="#5C341F" />
-        <circle cx="0" cy="-194" r="24" fill="#6B3F27" />
-        <path d="M-20-206c-2-22 40-30 48-2 4 16 0 34-10 40-2-18-8-28-14-34-10 0-18 0-24-4Z" fill="#17100D" />
-        <circle cx="-13" cy="-194" r="2.800" fill="#17100D" />
-      </g>
-      <g transform="translate(1066 442)">
-        <path d="M-26-10c-2-26 4-38 20-38h38c14 0 18 8 18 20V0H40v-18H-6V0h-14Z" fill="#8A5A34" />
-        <path d="M-40-52c0-14 10-20 22-20s18 8 18 20-8 18-20 18c-8 0-20-6-20-18Z" fill="#A06B40" />
-        <path d="M-14-72l8-14 10 18ZM50-28c10-4 14-14 10-24" fill="#6E4526" stroke="#8A5A34" strokeWidth="3" />
-        <circle cx="-26" cy="-56" r="2.800" fill="#17100D" />
-        <circle cx="-40" cy="-50" r="4" fill="#17100D" />
-      </g>
-      <g transform="translate(400 442)">
-        <path d="M-34 0l10-86h48l10 86Z" fill="#7A4A22" />
-        <path d="M-20-10l7-66h26l7 66Z" fill="#14342A" />
-        <path d="M-8-62h16M-10-48h20M-11-34h22M-12-20h16" stroke="#EFFBDD" strokeWidth="3.500" strokeLinecap="round" />
-      </g>
-    </svg>
-  );
-}
 
 // ============= TACOS =============
 
@@ -820,7 +668,7 @@ export default function SmbFoodTruckCatering() {
             </div>
           </div>
         </div>
-        <Truck isPhone={isPhone} />
+        <img src={PHOTO} alt="The truck parked on a leafy street under paper flags, its hatch open and three plates of tacos on the counter" width={1280} height={720} fetchPriority="high" {...stylex.props(s.photo)} />
       </header>
 
       <main>

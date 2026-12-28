@@ -6,7 +6,7 @@
  * Music School, Tutoring & Local Workshops — the site for The Loud Room, eight
  * teachers above a hardware shop.
  *
- * Frame: header and headline | a pegboard of eight things to learn | the week,
+ * Frame: header | the room, photographed | a pegboard of eight things to learn | the week,
  * filtered by subject and age | five Saturday workshops as posters | one form
  * for the free trial and the workshop seats | footer. The page scrolls as one
  * document.
@@ -20,8 +20,8 @@
  * - 768-1023px: the week in three columns, posters scroll sideways.
  * - <768px: pegs four by two, the week as a list by day.
  *
- * Fixture policy: one fixed week and January 2027 Saturdays. No clocks,
- * randomness, or network images. At night the room is lit by a stage lamp.
+ * Fixture policy: one fixed week, January 2027 Saturdays, and one local
+ * photograph. No clocks, randomness, or outside images.
  */
 
 import {useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
@@ -36,6 +36,8 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {MinusIcon, PlusIcon, Volume2Icon, VolumeXIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
+
+const ROOM_PHOTO = `${import.meta.env.BASE_URL}images/smb/smb-music-tutoring-workshops.webp`;
 
 type Subject = 'piano' | 'guitar' | 'violin' | 'trumpet' | 'drums' | 'voice' | 'school' | 'craft';
 type Age = 'small' | 'kids' | 'teens' | 'grown';
@@ -227,14 +229,17 @@ const s = stylex.create({
   hero: {backgroundColor: 'var(--lr-pink)'},
   header: {display: 'flex', alignItems: 'center', gap: {default: 8, [PHONE]: 2}, height: 78},
   brand: {display: 'flex', alignItems: 'center', gap: {default: 12, [PHONE]: 8}, marginInlineEnd: 'auto', fontWeight: 700, fontSize: {default: 23, [PHONE]: 20}, letterSpacing: '-0.02em', whiteSpace: 'nowrap'},
-  heroTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 7fr) minmax(0, 4fr)', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 48, rowGap: 18, alignItems: 'end', paddingBlock: {default: '26px 40px', [PHONE]: '16px 28px'}},
-  h1: {margin: 0, fontFamily: GEO, fontWeight: 700, fontSize: {default: 100, [NARROW]: 76, [PHONE]: 54}, lineHeight: {default: '94px', [NARROW]: '74px', [PHONE]: '53px'}, letterSpacing: '-0.045em', textWrap: 'balance'},
-  lede: {margin: 0, fontSize: 20, lineHeight: '30px', maxWidth: 420},
+  heroTop: {position: 'relative', overflow: 'hidden', display: 'flex', alignItems: {default: 'center', [PHONE]: 'end'}, minHeight: {default: 'clamp(400px, calc(100dvh - 400px), 560px)', [PHONE]: 500}, backgroundColor: '#24120A', color: '#FFFFFF'},
+  roomPhoto: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', objectFit: 'cover', objectPosition: {default: '50% 14%', [PHONE]: '64% 50%'}},
+  roomShade: {position: 'absolute', inset: 0, backgroundImage: {default: 'linear-gradient(90deg, rgba(36, 18, 10, 0.9), rgba(36, 18, 10, 0.8) calc(max(0px, 50% - 670px) + 340px), rgba(36, 18, 10, 0.7) calc(max(0px, 50% - 670px) + 510px), rgba(36, 18, 10, 0) calc(max(0px, 50% - 670px) + 760px))', [PHONE]: 'linear-gradient(rgba(36, 18, 10, 0) 30%, rgba(36, 18, 10, 0.8) 60%, rgba(36, 18, 10, 0.92))'}},
+  heroWords: {position: 'relative', width: '100%', boxSizing: 'border-box', paddingBlock: 28},
+  h1: {margin: 0, color: '#FFFFFF', fontFamily: GEO, fontWeight: 700, fontSize: {default: 92, [NARROW]: 72, [PHONE]: 52}, lineHeight: {default: '88px', [NARROW]: '71px', [PHONE]: '51px'}, letterSpacing: '-0.045em', maxWidth: 640, textWrap: 'balance'},
+  lede: {marginBlock: '20px 0', fontSize: {default: 20, [PHONE]: 18}, lineHeight: {default: '30px', [PHONE]: '27px'}, maxWidth: 420, color: '#FFF1E4'},
   board: {backgroundColor: 'var(--lr-peg)', backgroundImage: 'radial-gradient(ellipse 60% 90% at 50% 0%, var(--lr-lamp), transparent), radial-gradient(circle, var(--lr-hole) 0 2.6px, transparent 3px)', backgroundSize: '100% 100%, 26px 26px'},
   pegs: {display: 'grid', gridTemplateColumns: {default: 'repeat(8, minmax(0, 1fr))', [NARROW]: 'repeat(4, minmax(0, 1fr))'}, gap: {default: 6, [PHONE]: 0}, paddingBlock: {default: '22px 26px', [PHONE]: '14px 18px'}},
   tap: {appearance: 'none', borderWidth: 0, margin: 0, padding: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': 3}, outlineStyle: 'solid', outlineColor: 'var(--color-text-primary)', outlineOffset: 2},
   peg: {display: 'flex', flexDirection: 'column', alignItems: 'center', borderRadius: 14, paddingBlockEnd: 8, transitionProperty: 'transform', transitionDuration: '0.2s', transform: {default: 'none', ':hover': 'translateY(-6px)'}},
-  thing: {display: 'block', width: '100%', maxHeight: {default: 330, [PHONE]: 172}, height: 'auto', transformOrigin: '50% 6%'},
+  thing: {display: 'block', width: '100%', maxHeight: {default: 236, [PHONE]: 172}, height: 'auto', transformOrigin: '50% 6%'},
   swinging: {animationName: {default: swing, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '0.9s'},
   pegName: {textAlign: 'center', fontWeight: 600, fontSize: {default: 17, [PHONE]: 15}, lineHeight: {default: '22px', [PHONE]: '18px'}, paddingBlock: 5, paddingInline: {default: 14, [PHONE]: 8}, borderRadius: 20},
   pegOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
@@ -597,7 +602,11 @@ export default function SmbMusicTutoringWorkshops() {
             <IconButton variant="ghost" label={isSoundOn ? 'Turn sounds off' : 'Turn sounds on'} icon={<Icon icon={isSoundOn ? Volume2Icon : VolumeXIcon} size="md" color="inherit" />} onClick={() => setSoundOn(!isSoundOn)} />
             <Button variant="primary" xstyle={s.btn} label="Free trial" onClick={() => go(trialRef)} />
           </header>
-          <div {...stylex.props(s.heroTop)}>
+        </div>
+        <div {...stylex.props(s.heroTop)}>
+          <img src={ROOM_PHOTO} alt="The Loud Room: an upright piano, four guitars on the wall, a snare drum, and a trumpet by the window" {...stylex.props(s.roomPhoto)} />
+          <div {...stylex.props(s.roomShade)} />
+          <div {...stylex.props(s.wrap, s.heroWords)}>
             <h1 {...stylex.props(s.h1)}>Pick something off the wall</h1>
             <p {...stylex.props(s.lede)}>Lessons for people from 4 to 84, above the hardware shop. Press one to hear it. The first lesson is free.</p>
           </div>
