@@ -3,1908 +3,1233 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three terminal sessions for
- *   mira@orbit-dev in ~/code/orbit-console: a zsh scrollback with git
- *   status output, a frozen npm-install progress block, and a red
- *   missing-file stderr; a vite dev-server log with fixture HMR
- *   timestamps; a vitest run with one failing assertion and exit 1 —
- *   plus a fixed command list for the palette; no clocks, randomness,
- *   or network assets)
- * @output Multi-tab terminal workspace: a 250px session sidebar with
- *   running/idle StatusDots and new-output activity dots, a scrollable
- *   tab strip of sessions, dark monospace scrollback rendered from typed
- *   line records (green user@host + blue cwd prompt lines, plain stdout,
- *   red stderr, ✓/✗ exit-code markers, npm-install progress bars), a
- *   search-in-scrollback bar with match highlights and prev/next
- *   navigation, a split-pane toggle that shows two sessions side by
- *   side, a mod+K command palette (filterable sessions + workspace
- *   actions that really run), a prompt-caret input row per pane, and a
- *   status-bar footer (pid, geometry, encoding, session tally)
- * @position Page template; emitted by `astryx template coding-terminal-workspace`
+ * Terminal Workspace: a shell whose commands really run against a small
+ * project, next to the code they act on.
  *
- * Frame: Layout height="fill". LayoutHeader carries the product title,
- * the split-view ToggleButton, and the palette trigger (narrow swaps in
- * a sessions IconButton). LayoutPanel start (250px, padding 0) is the
- * session sidebar. LayoutContent is the terminal column — tab strip,
- * optional search bar, scrollback pane(s), input row. LayoutFooter is
- * the status bar. All chrome is fixed; only scrollback scrolls.
+ * Frame: LayoutHeader (mark, project, branch, command bar, split) |
+ * LayoutContent: session tabs, scrollback as one block per command, prompt |
+ * LayoutPanel end 592, resizable: file tabs, source or the live diff |
+ * LayoutFooter: branch, changed files, last test run.
+ *
+ * Everything reads one project. The test run fails and marks the line at fault
+ * in the source; fixing it there changes `git status`, reloads the dev server,
+ * makes the next test run pass and turns the suggested command into a commit.
  *
  * Responsive contract:
- * - >640px: sidebar fixed at 250px (LayoutPanel start); the terminal
- *   column fills the rest. The split toggle lives in the header; split
- *   mode renders two equal panes with a shared tab strip and per-pane
- *   headers (the right pane picks its session from a chip row).
- * - <=640px: the sidebar leaves the flow and a header PanelLeft toggle
- *   reveals the same session list as a bordered block above the tab
- *   strip; picking a session closes it. The split control is hidden per
- *   contract (split-pane mode is unavailable) and any active split
- *   renders as the single active pane. The palette stays 640px wide,
- *   capped at 100vw minus a spacing-4 gutter. The status bar drops the
- *   pid/geometry/encoding cells; session tally stays.
- * - Tap targets: session tabs and sidebar rows are >=44px tall; search
- *   prev/next/close, the tab-strip search toggle, and header buttons sit
- *   in >=40px rows. Nothing is hover-only — activity dots, status dots,
- *   and the search toggle are always visible.
- * - Scrollback lines never wrap (white-space: pre); the scroller pans
- *   horizontally on purpose so long rg/vite paths stay on one line.
- *   Everything is usable at 375px.
+ * - >=1000px: terminal and code side by side; the code can be hidden.
+ * - <1000px: one pane at a time, switched from the header.
+ * - Output wraps, so scrollback never scrolls sideways. Suggested commands
+ *   scroll in their own row.
  *
- * Container policy (terminal-workspace archetype): dense tool chrome —
- * no Cards in the frame. Sidebar, tab strip, search bar, scrollback,
- * and status bar are bordered rows/panels; the scrollback keeps its own
- * fixed dark palette (never themed Text colors) so it stays dark in
- * both themes. The only Card is the floating command palette.
+ * Container policy: panes with hairlines. Failed commands get a tinted block.
  *
- * Color policy: the scrollback panes are deliberately scheme-locked
- * terminal-dark surfaces — the TERM literals (backgrounds, borders,
- * ANSI-ish text colors, progress bars, amber search highlights, caret,
- * input row) stay raw hex/rgba and styles.terminalPane pins
- * colorScheme: 'dark' so the panes render identically in light and
- * dark themes; text on those panes uses the same literals so it stays
- * readable. Everything outside the panes (sidebar, tab strip, search
- * bar, status bar, palette) uses Astryx tokens, and the new-output
- * activity dot on themed chrome is an explicit light-dark() pair.
+ * Color policy: tokens plus one mint for the shell. The terminal follows the
+ * color scheme; its ANSI inks have a light and a dark value.
  *
- * Interaction contract:
- * - Tabs and sidebar rows switch the active session and clear its
- *   new-output activity dot; switching to the session shown in the
- *   split pane swaps the two panes instead of duplicating.
- * - The header ToggleButton opens/closes split view; the right pane's
- *   chip row re-targets it to any other session.
- * - The tab-strip search toggle opens the scrollback search bar (seeded
- *   open with "git" and the second match active); typing recounts
- *   matches live, prev/next cycle with wraparound, the active match
- *   gets the solid highlight, and matches only apply to the primary
- *   pane. Escape in the field closes it.
- * - mod+K (or the header button) opens the command palette; typing
- *   filters sessions and actions with match highlighting; ArrowUp/Down
- *   move the keyboard highlight (wrapping), Enter runs, Escape or a
- *   scrim click closes. Actions really run: switch session, toggle
- *   split, open search, new session, mark all seen.
- * - "New session" (sidebar + palette) appends a fresh zsh session from
- *   a fixture blueprint and activates it.
- * - Every mutation is announced via a visually-hidden aria-live region.
- *
- * Fixture policy: fixed strings only — vite timestamps and the login
- * banner are frozen, progress percentages are hand-authored, pids are
- * fake, and nothing resembles a credential.
+ * Fixture policy: a fixed file tree and command table. Durations are part of
+ * the fixtures, never measured.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {
-  CommandPaletteEmpty,
-  CommandPaletteFooter,
-  CommandPaletteGroup,
-  CommandPaletteInput,
-  CommandPaletteItem,
-  CommandPaletteList,
-} from '@astryxdesign/core/CommandPalette';
-import {Divider} from '@astryxdesign/core/Divider';
+import {CommandPalette} from '@astryxdesign/core/CommandPalette';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useClipboard, useHotkeys, useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {Kbd} from '@astryxdesign/core/Kbd';
-import {Overlay} from '@astryxdesign/core/Overlay';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {ResizeHandle, useResizable} from '@astryxdesign/core/Resizable';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {MediaTheme, useTheme} from '@astryxdesign/core/theme';
-
+import {createStaticSource} from '@astryxdesign/core/Typeahead';
 import {
-  CheckCheckIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   Columns2Icon,
-  CommandIcon,
-  FlaskConicalIcon,
-  PanelLeftIcon,
+  CopyIcon,
+  FileCodeIcon,
+  GitBranchIcon,
   PlusIcon,
+  RotateCwIcon,
   SearchIcon,
-  ServerIcon,
-  TerminalIcon,
+  SquareIcon,
   XIcon,
 } from 'lucide-react';
 
-// ============= TERMINAL PALETTE =============
-// The scrollback reproduces a real terminal, so it keeps its own fixed
-// dark palette instead of themed Text colors (it must stay dark in both
-// themes). Same GitHub-dark-adjacent ramp as cli-pairing-console.
-// Scheme-locked on purpose: these literals never adapt to the theme —
-// styles.terminalPane sets colorScheme: 'dark' so the panes (and any
-// UA-rendered scrollbars inside them) stay dark under both schemes.
+// ============= SYNTAX =============
 
-const TERM = {
-  bg: '#0d1117',
-  bgRaised: '#161b22',
-  border: '#22272e',
-  base: '#c9d1d9',
-  dim: '#768390',
-  cyan: '#39c5cf',
-  green: '#3fb950',
-  red: '#f47067',
-  yellow: '#d4a72c',
-  blue: '#539bf5',
-} as const;
+type Tone = 'comment' | 'string' | 'number' | 'keyword' | 'type' | 'call' | 'prop' | 'punct' | 'plain';
+type Token = [tone: Tone, text: string];
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
+const KEYWORDS = new Set(
+  (
+    'as async await break case catch class const continue default else export extends false finally for from function if ' +
+    'implements import in instanceof interface let new null of return satisfies static switch this throw true try type typeof undefined void while yield'
+  ).split(' '),
+);
+const LEXER =
+  /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*)|(`(?:\\[\s\S]|[^`\\])*(?:`|$)|'(?:\\.|[^'\\\n])*'?|"(?:\\.|[^"\\\n])*"?)|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)|([^\S\n]+)|([^\w\s'"`$]|\n)/g;
+
+/** Colors a piece of TypeScript. Good enough for a viewer; it does not parse. */
+function tokenize(code: string): Token[] {
+  const tokens: Token[] = [];
+  let before = '';
+  for (const match of code.matchAll(LEXER)) {
+    const [text, comment, string, number, word] = match;
+    const after = code.slice(match.index + text.length).trimStart()[0];
+    let tone: Tone = 'punct';
+    if (comment) tone = 'comment';
+    else if (string) tone = after === ':' && before !== '?' ? 'prop' : 'string';
+    else if (number) tone = 'number';
+    else if (word) {
+      if (before === '.') tone = after === '(' ? 'call' : 'prop';
+      else if (KEYWORDS.has(word)) tone = 'keyword';
+      else if (after === '(') tone = 'call';
+      else if (/^[A-Z][a-z]/.test(word) || /^(string|number|boolean|unknown|never|any)$/.test(word)) tone = 'type';
+      else tone = after === ':' ? 'prop' : 'plain';
+    } else if (text.trim() === '') tone = 'plain';
+    if (text.trim() !== '') before = text;
+    tokens.push([tone, text]);
+  }
+  return tokens;
+}
+
+// ============= PROJECT =============
+
+const BROKEN = '  return Math.min(BASE_MS * attempt, MAX_MS);';
+const FIXED = '  return Math.min(BASE_MS * 2 ** (attempt - 1), MAX_MS);';
+const FAULTY_LINE = 6;
+
+const FILES: Record<string, string> = {
+  'package.json': `{
+  "name": "orbit-console",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "lint": "eslint src"
+  }
+}`,
+  'src/api.ts': `import {retry} from './retry';
+
+export async function loadOrbits(signal?: AbortSignal) {
+  return retry(async () => {
+    const response = await fetch('/api/orbits', {signal});
+    if (!response.ok) throw new Error(response.statusText);
+    return response.json();
+  });
+}`,
+  'src/retry.ts': `const BASE_MS = 500;
+const MAX_MS = 30_000;
+
+/** How long to wait before the next try. */
+export function waitFor(attempt: number): number {
+${BROKEN}
+}
+
+export async function retry<T>(run: () => Promise<T>, tries = 5) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= tries) throw error;
+      await sleep(waitFor(attempt));
+    }
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(done => setTimeout(done, ms));
+}`,
+  'test/retry.test.ts': `import {describe, expect, it} from 'vitest';
+import {retry, waitFor} from '../src/retry';
+
+describe('waitFor', () => {
+  it('starts at half a second', () => {
+    expect(waitFor(1)).toBe(500);
+  });
+
+  it('doubles after every try', () => {
+    expect(waitFor(3)).toBe(2000);
+  });
+
+  it('never waits longer than 30 seconds', () => {
+    expect(waitFor(100)).toBe(30_000);
+  });
+});`,
+};
+
+interface World {
+  isFixed: boolean;
+  isCommitted: boolean;
+  isPushed: boolean;
+  message: string;
+  tests: 'unknown' | 'failed' | 'passed';
+}
+
+const FIRST_WORLD: World = {isFixed: false, isCommitted: false, isPushed: false, message: '', tests: 'failed'};
+
+function readFile(path: string, world: World): string | undefined {
+  const file = FILES[path];
+  return path === 'src/retry.ts' && world.isFixed ? file.replace(BROKEN, FIXED) : file;
+}
+
+function isDirty(world: World): boolean {
+  return world.isFixed && !world.isCommitted;
+}
+
+// ============= SHELL =============
+
+type Ink = Tone | 'dim' | 'good' | 'bad' | 'warn' | 'info' | 'strong';
+type Span = [ink: Ink, text: string];
+type Line = Span[];
+
+/** Reads one line of output where {good|text} colors a stretch. */
+function line(source: string): Line {
+  return source
+    .split(/(\{\w+\|[^}]*\})/)
+    .filter(part => part !== '')
+    .map((part): Span => {
+      const match = /^\{(\w+)\|([^}]*)\}$/.exec(part);
+      return match ? [match[1] as Ink, match[2]] : ['plain', part];
+    });
+}
+
+function lines(source: string): Line[] {
+  return source.split('\n').map(line);
+}
+
+function sourceLines(path: string, code: string): Line[] {
+  if (!/\.(ts|json)$/.test(path)) return lines(code);
+  const result: Line[] = [[]];
+  for (const [tone, text] of tokenize(code)) {
+    text.split('\n').forEach((part, i) => {
+      if (i > 0) result.push([]);
+      if (part !== '') result.at(-1)!.push([tone, part]);
+    });
+  }
+  return result;
+}
+
+const DIFF = lines(`{strong|src/retry.ts}
+{info|@@ -5,3 +5,3 @@}
+ export function waitFor(attempt: number): number {
+{bad|-${BROKEN}}
+{good|+${FIXED}}
+ }`);
+
+const DEV_LOG = lines(`
+  {good|VITE v8.3.5}  ready in 412 ms
+
+  ➜  Local:   {info|http://localhost:5173/}
+  ➜  Network: {dim|use --host to expose}
+
+{dim|10:41:07} GET /             {good|200}  4 ms
+{dim|10:41:07} GET /src/main.tsx {good|200}  11 ms
+{dim|10:41:09} GET /api/orbits   {bad|503}  38 ms
+{dim|10:41:10} GET /api/orbits   {good|200}  42 ms`);
+
+interface Result {
+  lines: Line[];
+  exit: number;
+  ms: number;
+  world?: Partial<World>;
+  /** Side effects on the workspace itself. */
+  effect?: 'clear' | 'dev' | {open: string};
+}
+
+function say(text: string, exit = 0, ms = 6): Result {
+  return {lines: text === '' ? [] : lines(text), exit, ms};
+}
+
+const COMMANDS: [name: string, what: string][] = [
+  ['pnpm test', 'Run the tests'],
+  ['pnpm build', 'Build for production'],
+  ['pnpm dev', 'Start the dev server'],
+  ['pnpm lint', 'Check the code style'],
+  ['git status', 'See what changed'],
+  ['git diff', 'See the change itself'],
+  ['git commit -am "Double the wait"', 'Commit the change'],
+  ['git push', 'Push the branch'],
+  ['git log --oneline', 'Read the history'],
+  ['cat src/retry.ts', 'Print a file'],
+  ['rg waitFor', 'Search the code'],
+  ['ls', 'List files'],
+  ['history', 'Commands you ran'],
+  ['clear', 'Clear the screen'],
+];
+
+function runTests(world: World): Result {
+  const head = `{info| RUN } v4.1.0
+
+{good| ✓} test/api.test.ts {dim|(14 tests)} 212 ms
+{good| ✓} test/session.test.ts {dim|(9 tests)} 148 ms`;
+  if (world.isFixed) {
+    return {
+      lines: lines(`${head}
+{good| ✓} test/retry.test.ts {dim|(3 tests)} 12 ms
+
+{strong|Tests}  {good|26 passed}`),
+      exit: 0,
+      ms: 1840,
+      world: {tests: 'passed'},
+    };
+  }
+  return {
+    lines: lines(`${head}
+{bad| ✗ test/retry.test.ts} {dim|(3 tests)} 31 ms
+   {bad|waitFor > doubles after every try}
+   expected {good|2000}, received {bad|1500}
+   {dim|at} test/retry.test.ts:10:24
+
+{strong|Tests}  {bad|1 failed}, {good|25 passed}`),
+    exit: 1,
+    ms: 1910,
+    world: {tests: 'failed'},
+  };
+}
+
+function gitLog(world: World): Line[] {
+  const own = world.isCommitted ? [`{warn|8c1f0ae} ${world.message}`] : [];
+  return [...own, '{warn|41d77b2} Retry failed requests', '{warn|e90a3c5} Load orbits from the API', '{warn|07b6d18} First commit'].map(line);
+}
+
+function git(args: string[], world: World): Result {
+  const [action, ...rest] = args;
+  switch (action) {
+    case 'status':
+      return isDirty(world)
+        ? say(`On branch {strong|retry-backoff}\n\nChanged, not committed:\n  {bad|modified: src/retry.ts}`, 0, 14)
+        : say(
+            world.isCommitted && !world.isPushed
+              ? 'On branch {strong|retry-backoff}\nAhead of origin by 1 commit. Nothing to commit.'
+              : 'On branch {strong|retry-backoff}\nNothing to commit.',
+            0,
+            12,
+          );
+    case 'diff':
+      return isDirty(world) ? {lines: DIFF, exit: 0, ms: 11} : say('{dim|No changes}', 0, 9);
+    case 'log':
+      return {lines: gitLog(world), exit: 0, ms: 9};
+    case 'branch':
+      return say('  main\n{good|* retry-backoff}', 0, 7);
+    case 'add':
+      return say('');
+    case 'commit': {
+      if (!isDirty(world)) return say('Nothing to commit.', 1, 10);
+      const quoted = /["'](.+?)["']/.exec(rest.join(' '));
+      const message = quoted?.[1] ?? '';
+      if (message === '') return say('{bad|error:} add a message with -m "…"', 1, 8);
+      return {
+        lines: lines(`[retry-backoff {warn|8c1f0ae}] ${message}\n 1 file changed, {good|1 line added}, {bad|1 line removed}`),
+        exit: 0,
+        ms: 63,
+        world: {isCommitted: true, message},
+      };
+    }
+    case 'push':
+      return world.isCommitted && !world.isPushed
+        ? {
+            lines: lines(`To github.com:orbit/console.git\n   41d77b2..{warn|8c1f0ae}  retry-backoff → retry-backoff`),
+            exit: 0,
+            ms: 1320,
+            world: {isPushed: true},
+          }
+        : say('Everything is up to date.', 0, 840);
+    default:
+      return say(`{bad|git:} '${action ?? ''}' is not one of the git commands here`, 1);
+  }
+}
+
+function pnpm(args: string[], world: World): Result {
+  const name = args[0] === 'run' ? args[1] : args[0];
+  switch (name) {
+    case 'test':
+      return runTests(world);
+    case 'build':
+      return say('{info|vite} building for production\n{dim|dist/index.html}        0.42 kB\n{dim|dist/assets/index.js}   148.20 kB\n{good|✓} built in 1.31 s', 0, 1690);
+    case 'lint':
+      return say('{good|✓} No problems in 2 files', 0, 940);
+    case 'dev':
+      return {lines: lines('{dim|Running in the dev server tab}'), exit: 0, ms: 30, effect: 'dev'};
+    default:
+      return say(`{bad|ERR_PNPM_NO_SCRIPT} Missing script: ${name ?? ''}`, 1, 310);
+  }
+}
+
+function execute(command: string, world: World, past: string[]): Result {
+  const [program, ...args] = command.trim().split(/\s+/);
+  const path = (args[0] ?? '').replace(/^\.\//, '').replace(/\/$/, '');
+  switch (program) {
+    case 'git':
+      return git(args, world);
+    case 'pnpm':
+    case 'npm':
+      return pnpm(args, world);
+    case 'ls': {
+      const prefix = path === '' || path === '.' ? '' : `${path}/`;
+      const names = [...new Set(Object.keys(FILES).filter(file => file.startsWith(prefix)).map(file => file.slice(prefix.length).replace(/\/.*/, '/')))];
+      return names.length > 0 ? say(names.map(name => (name.endsWith('/') ? `{info|${name}}` : name)).join('\n')) : say(`{bad|ls:} ${path}: No such file or directory`, 1);
+    }
+    case 'cat': {
+      const code = readFile(path, world);
+      return code === undefined ? say(`{bad|cat:} ${path}: No such file or directory`, 1) : {lines: sourceLines(path, code), exit: 0, ms: 5};
+    }
+    case 'open':
+      return FILES[path] ? {lines: [], exit: 0, ms: 5, effect: {open: path}} : say(`{bad|open:} ${path}: No such file`, 1);
+    case 'rg':
+    case 'grep': {
+      const needle = (args.find(arg => !arg.startsWith('-')) ?? '').replace(/["']/g, '');
+      if (needle === '') return say('{bad|rg:} what should I look for?', 2);
+      const found = Object.keys(FILES).flatMap((file): Line[] => {
+        const hits = readFile(file, world)!.split('\n').flatMap((text, i): Line[] => {
+          const at = text.indexOf(needle);
+          if (at < 0) return [];
+          return [[['dim', `${String(i + 1).padStart(3)}: `], ['plain', text.slice(0, at)], ['bad', needle], ['plain', text.slice(at + needle.length)]]];
+        });
+        return hits.length > 0 ? [[['info', file]], ...hits] : [];
+      });
+      return {lines: found, exit: found.length > 0 ? 0 : 1, ms: 18};
+    }
+    case 'pwd':
+      return say('/home/mira/orbit-console');
+    case 'whoami':
+      return say('mira');
+    case 'echo':
+      return say(args.join(' ').replace(/["']/g, ''));
+    case 'history':
+      return say(past.map((item, i) => `{dim|${String(i + 1).padStart(3)}}  ${item}`).join('\n'));
+    case 'help':
+      return say(COMMANDS.map(([name, what]) => `${name.padEnd(36)}{dim|${what}}`).join('\n'));
+    case 'clear':
+      return {lines: [], exit: 0, ms: 0, effect: 'clear'};
+    default:
+      return say(`{bad|zsh:} command not found: ${program}\n{dim|Try} help`, 127, 4);
+  }
+}
+
+/** What you would most likely type next. */
+function suggestionsFor(world: World): string[] {
+  if (!world.isFixed) return ['pnpm test', 'cat src/retry.ts', 'git status', 'ls'];
+  if (world.tests !== 'passed') return ['pnpm test', 'git diff', 'git status'];
+  if (!world.isCommitted) return ['git commit -am "Double the wait"', 'git diff', 'pnpm lint'];
+  if (!world.isPushed) return ['git push', 'git log --oneline', 'pnpm build'];
+  return ['git log --oneline', 'pnpm build', 'pnpm dev'];
+}
+
+function formatMs(ms: number): string {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+// ============= SESSIONS =============
+
+interface Block {
+  id: number;
+  command: string;
+  lines: Line[];
+  /** Lines printed so far. The block is running until all of them are. */
+  shown: number;
+  exit: number;
+  ms: number;
+}
+
+interface Session {
+  id: string;
+  name: string;
+  isServer: boolean;
+  isStopped: boolean;
+  hasNews: boolean;
+  blocks: Block[];
+}
+
+function finished(id: number, command: string, result: Result): Block {
+  return {id, command, lines: result.lines, shown: result.lines.length, exit: result.exit, ms: result.ms};
+}
+
+const FIRST_SESSIONS: Session[] = [
+  {
+    id: 'shell-1',
+    name: 'zsh',
+    isServer: false,
+    isStopped: false,
+    hasNews: false,
+    blocks: [
+      finished(1, 'git log --oneline', {lines: gitLog(FIRST_WORLD), exit: 0, ms: 9}),
+      finished(4, 'rg waitFor', execute('rg waitFor', FIRST_WORLD, [])),
+      finished(2, 'pnpm test', runTests(FIRST_WORLD)),
+    ],
+  },
+  {
+    id: 'dev',
+    name: 'Dev server',
+    isServer: true,
+    isStopped: false,
+    hasNews: false,
+    blocks: [{id: 3, command: 'pnpm dev', lines: DEV_LOG, shown: DEV_LOG.length, exit: 0, ms: 0}],
+  },
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  root: {
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B7A62, #6FE3C1)',
+  '--color-text-accent': 'light-dark(#0B7A62, #6FE3C1)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06281F)',
+  '--color-accent-muted': 'light-dark(rgba(11, 122, 98, 0.09), rgba(111, 227, 193, 0.13))',
+  '--color-background-body': 'light-dark(#FFFFFF, #101514)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #101514)',
+  '--color-text-secondary': 'light-dark(#55635F, #9DABA7)',
+  '--tw-term': 'light-dark(#F8FAF9, #0B0F0E)',
+  '--tw-bad-block': 'light-dark(#FDF0EF, #221413)',
+  '--tw-good': 'light-dark(#18763F, #7FD99A)',
+  '--tw-bad': 'light-dark(#C22B22, #FF8F85)',
+  '--tw-warn': 'light-dark(#8D5B00, #F0C063)',
+  '--tw-info': 'light-dark(#1A63B8, #85BEFF)',
+  '--tw-find': 'light-dark(#FFE28A, #6B5208)',
+  '--tw-find-on': 'light-dark(#FFB43B, #C98A00)',
+  '--sx-comment': 'light-dark(#5F6F6A, #8B9A95)',
+  '--sx-string': 'light-dark(#1B6E3C, #93D9A6)',
+  '--sx-number': 'light-dark(#A14408, #FFB784)',
+  '--sx-keyword': 'light-dark(#8327A8, #D3A4FF)',
+  '--sx-type': 'light-dark(#086A78, #76D4DE)',
+  '--sx-call': 'light-dark(#1A58B4, #8FBAFF)',
+  '--sx-prop': 'light-dark(#33413D, #C7D3CF)',
+  '--sx-punct': 'light-dark(#55635F, #9DABA7)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+const TOUCH = '@media (pointer: coarse)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const blink = stylex.keyframes({'0%, 45%': {opacity: 1}, '55%, 100%': {opacity: 0.35}});
+
+const s = stylex.create({
+  page: {
     height: '100dvh',
     width: '100%',
-  },
-  overlay: {
-    display: 'block',
-    height: '100%',
-    width: '100%',
-  },
-
-  // ---- Sidebar ----
-  pane: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  paneHeader: {
-    alignItems: 'center',
-    padding: '0 var(--spacing-2) 0 var(--spacing-3)',
-    minHeight: 44,
-    boxSizing: 'border-box',
-  },
-  paneScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  paneFootnote: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // Session rows are real buttons: >=44px tall, selected row carries an
-  // inset accent bar so state never depends on hover.
-  sessionRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    border: 'none',
-    background: 'transparent',
-    padding: '0 var(--spacing-3)',
-    margin: 0,
-    cursor: 'pointer',
-    font: 'inherit',
-    textAlign: 'left',
-    boxSizing: 'border-box',
-  },
-  sessionRowActive: {
-    backgroundColor: 'var(--color-accent-muted)',
-    boxShadow: 'inset 2px 0 0 0 var(--color-accent)',
-  },
-  // Narrow-only drawer: same rows, rendered as a block above the tabs.
-  sessionDrawer: {
-    borderBottom: 'var(--border-width) solid var(--color-border)',
+    overflow: 'hidden',
     backgroundColor: 'var(--color-background-body)',
-    flexShrink: 0,
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  branch: {display: {default: 'inline-flex', [NARROW]: 'none'}, alignItems: 'center', gap: 6, fontSize: 14, color: 'var(--color-text-secondary)'},
+  push: {marginInlineStart: 'auto'},
+  finder: {display: 'inline-flex', alignItems: 'center', gap: 28},
 
-  // ---- Terminal column ----
-  terminalColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  // Tabs keep intrinsic width; the strip scrolls instead of crushing
-  // labels. The search toggle sits outside the scroller so it never
-  // scrolls away.
-  tabRow: {
+  // ---- tabs ----
+  pane: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  term: {backgroundColor: 'var(--tw-term)'},
+  strip: {
     display: 'flex',
     alignItems: 'stretch',
     flexShrink: 0,
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  tabScroller: {
-    display: 'flex',
-    overflowX: 'auto',
-    flex: 1,
-    minWidth: 0,
-  },
-  tab: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 44,
-    padding: '0 var(--spacing-3)',
-    border: 'none',
-    borderRight: 'var(--border-width) solid var(--color-border)',
-    background: 'transparent',
-    margin: 0,
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  tabActive: {
-    backgroundColor: 'var(--color-background-card)',
-    color: 'var(--color-text-primary)',
-    boxShadow: 'inset 0 2px 0 0 var(--color-accent)',
-  },
-  tabTools: {
-    display: 'flex',
-    alignItems: 'center',
-    padding: '0 var(--spacing-2)',
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-    flexShrink: 0,
-  },
-  // Always-visible new-output dot (amber) on tabs and sidebar rows.
-  // These sit on themed chrome (not the locked terminal panes), so the
-  // amber is a light-dark pair: TERM.yellow in light, brighter in dark.
-  activityDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor: 'light-dark(#d4a72c, #e3b341)',
-    flexShrink: 0,
-  },
-
-  // ---- Search bar ----
-  searchBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 44,
-    padding: '0 var(--spacing-2) 0 var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
+    height: 40,
+    paddingInlineStart: 8,
+    paddingInlineEnd: 8,
+    gap: 2,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
     backgroundColor: 'var(--color-background-body)',
-    boxSizing: 'border-box',
-    flexShrink: 0,
   },
-
-  // ---- Scrollback ----
-  paneStack: {
-    flex: 1,
-    minHeight: 0,
-    display: 'flex',
-  },
-  splitGrid: {
-    flex: 1,
-    minHeight: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-  },
-  splitDividerPane: {
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-  },
-  terminalPane: {
-    display: 'flex',
-    flexDirection: 'column',
-    minHeight: 0,
-    minWidth: 0,
-    backgroundColor: TERM.bg,
-    // Scheme-locked surface: the terminal stays dark in both themes
-    // (see the TERM palette note and the header Color policy).
-    colorScheme: 'dark',
-  },
-  terminalPaneHeader: {
+  tabs: {display: 'flex', gap: 2, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none'},
+  tab: {
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 40,
-    padding: '0 var(--spacing-2) 0 var(--spacing-3)',
-    backgroundColor: TERM.bgRaised,
-    borderBottom: `1px solid ${TERM.border}`,
-    boxSizing: 'border-box',
+    gap: 7,
     flexShrink: 0,
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: TERM.dim,
-    overflowX: 'auto',
+    height: 39,
+    paddingInline: 12,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'var(--color-text-secondary)', [HOVER]: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'}},
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
     whiteSpace: 'nowrap',
-  },
-  // Chip that re-targets the split pane; >=36px, terminal-toned.
-  paneChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: 36,
-    padding: '0 var(--spacing-2)',
-    border: `1px solid ${TERM.border}`,
-    borderRadius: 'var(--radius-control)',
-    background: 'transparent',
-    margin: 0,
     cursor: 'pointer',
-    font: 'inherit',
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: TERM.base,
-    whiteSpace: 'nowrap',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
+  },
+  tabOn: {
+    color: 'var(--color-text-primary)',
+    fontWeight: 600,
+    boxShadow: 'inset 0 -2px 0 var(--color-accent)',
+  },
+  stripEnd: {display: 'flex', alignItems: 'center', gap: 2, marginInlineStart: 'auto'},
+  stripAdd: {display: 'flex', alignItems: 'center'},
+  dot: {width: 7, height: 7, borderRadius: '50%', flexShrink: 0},
+  dotLive: {backgroundColor: 'var(--tw-good)'},
+  dotOff: {backgroundColor: 'var(--color-border-emphasized)'},
+  dotNews: {backgroundColor: 'var(--tw-warn)'},
+
+  // ---- scrollback ----
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', paddingBlock: 12, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  block: {
+    position: 'relative',
+    paddingBlock: 10,
+    paddingInline: {default: 20, [PHONE]: 16},
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '21px',
+  },
+  blockBad: {backgroundColor: 'var(--tw-bad-block)', boxShadow: 'inset 3px 0 0 var(--tw-bad)'},
+  blockTop: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 28},
+  arrow: {color: 'var(--color-accent)', fontWeight: 700},
+  command: {flexGrow: 1, minWidth: 0, margin: 0, fontFamily: 'var(--font-family-code)', fontSize: 14, lineHeight: '21px', letterSpacing: 'normal', fontWeight: 700, overflowWrap: 'anywhere'},
+  blockNote: {fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  blockNoteBad: {color: 'var(--tw-bad)'},
+  tools: {display: 'flex', gap: 0, opacity: {default: 1, [HOVER]: {default: 0, ':focus-within': 1}}, transitionProperty: 'opacity', transitionDuration: '0.12s'},
+  toolsOn: {opacity: 1},
+  out: {marginBlockStart: 2, paddingInlineStart: {default: 20, [PHONE]: 0}, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+  running: {animationName: blink, animationDuration: '1.2s', animationIterationCount: {default: 'infinite', [CALM]: 1}},
+  nothing: {paddingBlock: 40, paddingInline: 20, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+
+  findBar: {display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, paddingBlock: 6, paddingInline: 12, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', backgroundColor: 'var(--color-background-body)'},
+  findInput: {flexGrow: 1, maxWidth: 280, minWidth: 0},
+  findCount: {fontSize: 13, color: 'var(--color-text-secondary)', minWidth: 58, whiteSpace: 'nowrap'},
+  found: {backgroundColor: 'var(--tw-find)', borderRadius: 2},
+  foundOn: {backgroundColor: 'var(--tw-find-on)'},
+
+  // ---- prompt ----
+  prompt: {
     flexShrink: 0,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-body)',
+    paddingBlockStart: 10,
+    paddingBlockEnd: 12,
   },
-  paneChipActive: {
-    borderColor: TERM.blue,
-    color: TERM.blue,
-  },
-  // Lines never wrap: white-space pre + max-content width, so the
-  // scroller pans horizontally instead of folding long paths.
-  scroller: {
-    flex: 1,
-    minHeight: 0,
-    overflow: 'auto',
-    padding: 'var(--spacing-3) 0',
-  },
-  line: {
-    fontFamily: MONO_FONT,
-    fontSize: 12.5,
-    lineHeight: 1.7,
-    color: TERM.base,
-    whiteSpace: 'pre',
-    minWidth: 'max-content',
-    padding: '0 var(--spacing-4) 0 var(--spacing-3)',
-  },
-  progressTrack: {
-    display: 'inline-block',
-    width: 120,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: TERM.border,
-    overflow: 'hidden',
-    verticalAlign: 'middle',
-    marginInline: 'var(--spacing-2)',
-  },
-  progressFill: {
-    display: 'block',
-    height: '100%',
-    backgroundColor: TERM.cyan,
-  },
-  // Search highlights: translucent amber for every match, solid amber
-  // with inverted text for the active one. Literal rgba on purpose —
-  // they sit on the scheme-locked terminal surface (TERM.yellow @ 35%).
-  searchMatch: {
-    backgroundColor: 'rgba(212, 167, 44, 0.35)',
+  chips: {display: 'flex', gap: 6, overflowX: 'auto', scrollbarWidth: 'none', paddingInline: {default: 20, [PHONE]: 16}, paddingBlock: 2},
+  chip: {
+    flexShrink: 0,
+    height: 28,
+    paddingInline: 12,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
     color: 'inherit',
-    borderRadius: 2,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
   },
-  searchMatchActive: {
-    backgroundColor: TERM.yellow,
-    color: TERM.bg,
-    borderRadius: 2,
-  },
-
-  // ---- Input row ----
-  inputRow: {
-    display: 'flex',
-    alignItems: 'center',
-    minHeight: 40,
-    padding: '0 var(--spacing-4) 0 var(--spacing-3)',
-    borderTop: `1px solid ${TERM.border}`,
-    backgroundColor: TERM.bg,
-    boxSizing: 'border-box',
-    flexShrink: 0,
-    fontFamily: MONO_FONT,
-    fontSize: 12.5,
-    color: TERM.base,
-    whiteSpace: 'pre',
-    overflowX: 'auto',
-  },
-  caret: {
-    display: 'inline-block',
-    width: 8,
-    height: 15,
-    backgroundColor: TERM.base,
-    verticalAlign: 'text-bottom',
-    marginLeft: 2,
-    flexShrink: 0,
-  },
-
-  // ---- Status bar ----
-  statusBar: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-1) var(--spacing-3)',
-    minHeight: 40,
-    padding: '0 var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  statusSpacer: {
-    flex: 1,
-  },
-
-  // ---- Command palette ----
-  paletteLayer: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    height: '100%',
+  chipFirst: {borderColor: 'transparent', backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, color: 'var(--color-text-accent)'},
+  entry: {display: 'flex', alignItems: 'center', gap: 10, marginBlockStart: 6, paddingInline: {default: 20, [PHONE]: 16}, fontFamily: 'var(--font-family-code)', fontSize: {default: 14, [TOUCH]: 16}, lineHeight: '24px'},
+  entryBox: {position: 'relative', flexGrow: 1, minWidth: 0, overflow: 'hidden'},
+  ghost: {position: 'absolute', inset: 0, paddingBlock: 4, whiteSpace: 'pre', color: 'var(--color-text-secondary)', pointerEvents: 'none'},
+  ghostHidden: {visibility: 'hidden'},
+  input: {
+    position: 'relative',
     width: '100%',
-    paddingTop: '18vh',
-    paddingInline: 'var(--spacing-4)',
     boxSizing: 'border-box',
+    paddingBlock: 4,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    caretColor: 'var(--color-accent)',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: '24px',
+    outline: 'none',
+    '::placeholder': {color: 'var(--color-text-secondary)'},
   },
-  paletteCard: {
-    overflow: 'hidden',
+  stopped: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingInline: 20, fontSize: 14},
+
+  // ---- code ----
+  code: {flexGrow: 1, minHeight: 0, overflow: 'auto', paddingBlock: 12, fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '21px', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  codeRow: {display: 'flex', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+  codeBad: {backgroundColor: 'var(--tw-bad-block)'},
+  codeNew: {backgroundColor: 'var(--color-accent-muted)'},
+  codeNo: {width: 48, flexShrink: 0, boxSizing: 'border-box', paddingInlineEnd: 16, textAlign: 'end', color: 'var(--color-text-secondary)', userSelect: 'none'},
+  codeText: {flexGrow: 1, minWidth: 0, paddingInlineEnd: 16},
+  lens: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 12,
+    rowGap: 6,
+    paddingInlineStart: 48,
+    paddingInlineEnd: 16,
+    paddingBlock: 6,
+    backgroundColor: 'var(--tw-bad-block)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
   },
-  // The header pill's keycaps sit on the secondary Button surface, where
-  // dark-mode secondary text on the translucent neutral keycap lands near
-  // 2:1; re-pin the Kbd glyphs to primary text so ⌘K stays legible.
-  headerKbd: {'--color-text-secondary': 'var(--color-text-primary)'} as CSSProperties,
-  resultList: {
-    maxHeight: '48vh',
-    overflowY: 'auto',
-  },
-  matchHighlight: {
-    backgroundColor: 'var(--color-accent-muted)',
-    color: 'inherit',
-  },
+  lensText: {color: 'var(--tw-bad)', fontWeight: 600},
 
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
-
-// ============= DATA =============
-// Scrollback is a flat array of typed line records rendered by one
-// switch — deliberately not an ANSI parser or virtual terminal.
-
-const USER = 'mira';
-const HOST = 'orbit-dev';
-const HOME_CWD = '~/code/orbit-console';
-
-type TermLine =
-  | {kind: 'prompt'; text: string; user: string; host: string; cwd: string}
-  | {kind: 'stdout'; text: string}
-  | {kind: 'stderr'; text: string}
-  | {kind: 'exit'; text: string; code: number}
-  | {kind: 'progress'; text: string; stage: string; percent: number};
-
-// Shorthand constructors keep the fixture sources readable.
-const prompt = (text: string, cwd: string = HOME_CWD): TermLine => ({
-  kind: 'prompt',
-  text,
-  user: USER,
-  host: HOST,
-  cwd,
+  // ---- footer ----
+  footer: {display: 'flex', alignItems: 'center', gap: 18, paddingInline: {default: 12, [PHONE]: 8}, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  footerItem: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  footerWide: {display: {default: 'inline-flex', [PHONE]: 'none'}},
+  good: {color: 'var(--tw-good)'},
+  bad: {color: 'var(--tw-bad)'},
 });
-const out = (text: string): TermLine => ({kind: 'stdout', text});
-const err = (text: string): TermLine => ({kind: 'stderr', text});
-const exit = (code: number, text: string): TermLine => ({
-  kind: 'exit',
-  code,
-  text,
+
+const ink = stylex.create({
+  comment: {color: 'var(--sx-comment)'},
+  string: {color: 'var(--sx-string)'},
+  number: {color: 'var(--sx-number)'},
+  keyword: {color: 'var(--sx-keyword)'},
+  type: {color: 'var(--sx-type)'},
+  call: {color: 'var(--sx-call)'},
+  prop: {color: 'var(--sx-prop)'},
+  punct: {color: 'var(--sx-punct)'},
+  plain: {color: 'inherit'},
+  dim: {color: 'var(--color-text-secondary)'},
+  good: {color: 'var(--tw-good)'},
+  bad: {color: 'var(--tw-bad)'},
+  warn: {color: 'var(--tw-warn)'},
+  info: {color: 'var(--tw-info)'},
+  strong: {fontWeight: 700},
 });
-const progress = (
-  stage: string,
-  percent: number,
-  text: string,
-): TermLine => ({kind: 'progress', stage, percent, text});
 
-type SessionKind = 'shell' | 'server' | 'tests';
-type SessionStatus = 'running' | 'idle';
+// ============= PIECES =============
 
-interface TerminalSession {
-  id: string;
-  name: string;
-  kind: SessionKind;
-  status: SessionStatus;
-  /** The command that owns the session, e.g. 'pnpm dev'. */
-  command: string;
-  cwd: string;
-  pid: number;
-  lines: TermLine[];
-}
-
-// zsh scrollback: git status, the npm-install progress block (frozen
-// percentages), a red missing-file failure, and a deliberately long rg
-// invocation that exercises the horizontal scroller.
-const SHELL_LINES: TermLine[] = [
-  out('Last login: Tue Jul  2 09:41:07 on ttys012'),
-  prompt('git status --short'),
-  out(' M src/router/routes.ts'),
-  out(' M src/session/refresh.ts'),
-  out('?? src/styles/tokens.css'),
-  exit(0, 'exit 0 · 0.08s'),
-  prompt('npm install'),
-  progress('idealTree', 34, 'timing idealTree:node_modules/vite Completed in 212ms'),
-  progress('reify', 67, 'http fetch GET 200 https://registry.npmjs.org/rollup 88ms (cache miss)'),
-  progress('build', 92, 'timing build:link:node_modules/.bin/vite Completed in 141ms'),
-  out(''),
-  out('added 212 packages, and audited 213 packages in 9s'),
-  out(''),
-  out('41 packages are looking for funding'),
-  out('  run `npm fund` for details'),
-  out(''),
-  out('found 0 vulnerabilities'),
-  exit(0, 'exit 0 · 9.41s'),
-  prompt('cat .env.production'),
-  err('cat: .env.production: No such file or directory'),
-  exit(1, 'exit 1 · 0.01s'),
-  prompt('git diff --stat src/session'),
-  out(' src/session/refresh.ts | 18 ++++++++++--------'),
-  out(' 1 file changed, 10 insertions(+), 8 deletions(-)'),
-  exit(0, 'exit 0 · 0.05s'),
-  prompt('rg "createSession" --glob \'!dist\' --glob \'!coverage\' -n src'),
-  out('src/session/store.ts:41:export async function createSession(input: CreateSessionInput): Promise<Session> {'),
-  out('src/session/store.test.ts:88:    const session = await createSession({tenant: \'demo\', role: \'admin\'});'),
-  out('src/router/routes.ts:126:      const session = await createSession(parseSignupPayload(request));'),
-  exit(0, 'exit 0 · 0.12s'),
-  prompt('node scripts/seed.mjs --tenant demo'),
-  out('seed: connected to local postgres (fixture socket)'),
-  out('seed: created 24 fixtures for tenant demo'),
-  out('seed: done'),
-  exit(0, 'exit 0 · 1.02s'),
-];
-
-// vite dev-server log block: frozen banner, URLs, HMR timestamps, one
-// red pre-transform error. Still running — no exit record.
-const SERVER_LINES: TermLine[] = [
-  prompt('pnpm dev'),
-  out(''),
-  out('> orbit-console@0.4.2 dev ' + HOME_CWD.replace('~', '/Users/mira')),
-  out('> vite --host 127.0.0.1'),
-  out(''),
-  out('  VITE v6.3.1  ready in 412 ms'),
-  out(''),
-  out('  ➜  Local:   http://127.0.0.1:5173/'),
-  out('  ➜  Network: http://192.168.4.21:5173/'),
-  out('  ➜  press h + enter to show help'),
-  out(''),
-  out('09:42:11 [vite] hmr update /src/routes/dashboard.tsx'),
-  out('09:42:38 [vite] hmr update /src/components/UsageChart.tsx (x2)'),
-  err('09:43:02 [vite] Pre-transform error: Failed to resolve import "./PanelHeader" from "src/components/UsagePanel.tsx". Does the file exist?'),
-  out('09:43:05 [vite] page reload src/components/UsagePanel.tsx'),
-  out('09:44:19 [vite] hmr update /src/styles/tokens.css'),
-];
-
-// vitest run: two passing files, one failing assertion, exit 1. The
-// process has exited, so the session reads idle in the sidebar.
-const TESTS_LINES: TermLine[] = [
-  prompt('pnpm test -- --run'),
-  out(''),
-  out(' RUN  v3.1.4 /Users/mira/code/orbit-console'),
-  out(''),
-  out(' ✓ src/lib/format.test.ts (12 tests) 41ms'),
-  out(' ✓ src/session/store.test.ts (8 tests) 96ms'),
-  err(' ✗ src/router/routes.test.ts > redirects unauthenticated users to /login'),
-  err('   AssertionError: expected 302 to be 307 // Object.is equality'),
-  err('     at src/router/routes.test.ts:87:31'),
-  out(''),
-  out(' Test Files  1 failed | 2 passed (3)'),
-  out('      Tests  1 failed | 23 passed (24)'),
-  out('   Duration  2.31s (transform 312ms, setup 0ms, collect 890ms)'),
-  out(''),
-  exit(1, 'exit 1 · 2.31s'),
-];
-
-// Blueprint for sessions added at runtime via "New session".
-const NEW_SESSION_LINES: TermLine[] = [
-  out('Welcome to zsh 5.9 (arm64-apple-darwin24.0)'),
-  out('Last login: Tue Jul  2 09:41:07 on ttys014'),
-];
-
-const INITIAL_SESSIONS: TerminalSession[] = [
-  {
-    id: 'ses-shell',
-    name: 'zsh',
-    kind: 'shell',
-    status: 'running',
-    command: 'zsh',
-    cwd: HOME_CWD,
-    pid: 48213,
-    lines: SHELL_LINES,
-  },
-  {
-    id: 'ses-server',
-    name: 'dev server',
-    kind: 'server',
-    status: 'running',
-    command: 'pnpm dev',
-    cwd: HOME_CWD,
-    pid: 48377,
-    lines: SERVER_LINES,
-  },
-  {
-    id: 'ses-tests',
-    name: 'tests',
-    kind: 'tests',
-    status: 'idle',
-    command: 'pnpm test -- --run',
-    cwd: HOME_CWD,
-    pid: 48590,
-    lines: TESTS_LINES,
-  },
-];
-
-const SESSION_ICON: Record<SessionKind, typeof TerminalIcon> = {
-  shell: TerminalIcon,
-  server: ServerIcon,
-  tests: FlaskConicalIcon,
-};
-
-const SESSION_STATUS_DOT: Record<
-  SessionStatus,
-  {variant: 'success' | 'neutral'; label: string; isPulsing: boolean}
-> = {
-  running: {variant: 'success', label: 'Running', isPulsing: true},
-  idle: {variant: 'neutral', label: 'Idle', isPulsing: false},
-};
-
-// ============= PALETTE MODEL =============
-
-type PaletteActionId =
-  | 'act-new-session'
-  | 'act-toggle-split'
-  | 'act-find'
-  | 'act-mark-seen';
-
-interface PaletteAction {
-  id: PaletteActionId;
-  label: string;
-  hint: string;
-  icon: typeof TerminalIcon;
-  keys?: string;
-  /** Split-pane mode is unavailable <=640px, so its action hides too. */
-  isWideOnly?: boolean;
-}
-
-const PALETTE_ACTIONS: PaletteAction[] = [
-  {
-    id: 'act-find',
-    label: 'Find in scrollback',
-    hint: 'Open the search bar for the active session',
-    icon: SearchIcon,
-    keys: 'mod+f',
-  },
-  {
-    id: 'act-toggle-split',
-    label: 'Toggle split pane',
-    hint: 'Show two sessions side by side',
-    icon: Columns2Icon,
-    keys: 'mod+d',
-    isWideOnly: true,
-  },
-  {
-    id: 'act-new-session',
-    label: 'New session',
-    hint: 'Start a fresh zsh in ' + HOME_CWD,
-    icon: PlusIcon,
-    keys: 'mod+t',
-  },
-  {
-    id: 'act-mark-seen',
-    label: 'Mark all sessions as seen',
-    hint: 'Clear every new-output activity dot',
-    icon: CheckCheckIcon,
-  },
-];
-
-interface MatchSegment {
-  text: string;
-  isMatch: boolean;
-}
-
-/** Contiguous case-insensitive match → highlight segments, else null. */
-function matchSegments(text: string, term: string): MatchSegment[] | null {
-  if (!term) {
-    return [{text, isMatch: false}];
-  }
-  const start = text.toLowerCase().indexOf(term.toLowerCase());
-  if (start < 0) {
-    return null;
-  }
-  const segments: MatchSegment[] = [];
-  if (start > 0) {
-    segments.push({text: text.slice(0, start), isMatch: false});
-  }
-  segments.push({text: text.slice(start, start + term.length), isMatch: true});
-  if (start + term.length < text.length) {
-    segments.push({text: text.slice(start + term.length), isMatch: false});
-  }
-  return segments;
-}
-
-function SegmentedLabel({segments}: {segments: MatchSegment[]}) {
+function Mark() {
   return (
-    <>
-      {segments.map((segment, index) =>
-        segment.isMatch ? (
-          <mark key={index} style={styles.matchHighlight}>
-            {segment.text}
-          </mark>
-        ) : (
-          <span key={index}>{segment.text}</span>
-        ),
-      )}
-    </>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="none" stroke="var(--color-on-accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m8 9.500 5 4.500-5 4.500" />
+        <path d="M15.500 19H20" opacity="0.65" />
+      </g>
+    </svg>
   );
 }
 
-type PaletteEntry =
-  | {
-      entryKind: 'session';
-      id: string;
-      session: TerminalSession;
-      segments: MatchSegment[];
-    }
-  | {
-      entryKind: 'action';
-      id: string;
-      action: PaletteAction;
-      segments: MatchSegment[];
-    };
-
-interface PaletteSection {
-  id: string;
-  heading: string;
-  entries: PaletteEntry[];
+interface FoundRange {
+  from: number;
+  to: number;
+  isCurrent: boolean;
 }
 
-function buildPaletteSections(
-  query: string,
-  sessions: TerminalSession[],
-  isNarrow: boolean,
-): PaletteSection[] {
-  const term = query.trim();
-  const sections: PaletteSection[] = [];
-
-  const sessionEntries: PaletteEntry[] = [];
-  for (const session of sessions) {
-    const segments =
-      matchSegments(session.name, term) ??
-      // Fall back to matching the owning command ('pnpm dev' finds the
-      // dev server even though its tab says "dev server").
-      (matchSegments(session.command, term)
-        ? [{text: session.name, isMatch: false}]
-        : null);
-    if (segments) {
-      sessionEntries.push({
-        entryKind: 'session',
-        id: `palette-${session.id}`,
-        session,
-        segments,
-      });
-    }
-  }
-  if (sessionEntries.length > 0) {
-    sections.push({
-      id: 'sessions',
-      heading: 'Switch to session',
-      entries: sessionEntries,
-    });
-  }
-
-  const actionEntries: PaletteEntry[] = [];
-  for (const action of PALETTE_ACTIONS) {
-    if (action.isWideOnly && isNarrow) {
-      continue;
-    }
-    const segments = matchSegments(action.label, term);
-    if (segments) {
-      actionEntries.push({
-        entryKind: 'action',
-        id: action.id,
-        action,
-        segments,
-      });
-    }
-  }
-  if (actionEntries.length > 0) {
-    sections.push({id: 'actions', heading: 'Actions', entries: actionEntries});
-  }
-
-  return sections;
-}
-
-// ============= SCROLLBACK SEARCH =============
-
-interface ScrollbackMatch {
-  lineIndex: number;
-  start: number;
-}
-
-/** Non-overlapping case-insensitive occurrences across line texts. */
-function findScrollbackMatches(
-  lines: TermLine[],
-  query: string,
-): ScrollbackMatch[] {
-  const term = query.trim().toLowerCase();
-  if (term.length === 0) {
-    return [];
-  }
-  const matches: ScrollbackMatch[] = [];
-  lines.forEach((line, lineIndex) => {
-    const haystack = line.text.toLowerCase();
-    let from = 0;
-    for (;;) {
-      const at = haystack.indexOf(term, from);
-      if (at < 0) {
-        break;
-      }
-      matches.push({lineIndex, start: at});
-      from = at + term.length;
-    }
-  });
-  return matches;
-}
-
-/**
- * A line's text with its search matches wrapped in <mark>s. `matches`
- * carries global match indices so the active match (solid amber) can be
- * told apart from the rest (translucent amber).
- */
-function HighlightedLineText({
-  text,
-  termLength,
-  matches,
-  activeMatchIndex,
-}: {
-  text: string;
-  termLength: number;
-  matches: {start: number; globalIndex: number}[];
-  activeMatchIndex: number;
-}) {
-  if (matches.length === 0 || termLength === 0) {
-    return <>{text}</>;
-  }
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-  for (const match of matches) {
-    if (match.start > cursor) {
-      nodes.push(
-        <span key={`gap-${cursor}`}>{text.slice(cursor, match.start)}</span>,
+function LineText({spans, found = []}: {spans: Line; found?: FoundRange[]}) {
+  let at = 0;
+  const parts: ReactNode[] = [];
+  for (const [kind, text] of spans) {
+    const start = at;
+    at += text.length;
+    const cuts = [start, ...found.flatMap(({from, to}) => [from, to]).filter(cut => cut > start && cut < at), at];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const hit = found.find(({from, to}) => cuts[i] >= from && cuts[i] < to);
+      parts.push(
+        <span key={cuts[i]} data-current={hit?.isCurrent || undefined} {...stylex.props(ink[kind], hit !== undefined && s.found, hit?.isCurrent === true && s.foundOn)}>
+          {text.slice(cuts[i] - start, cuts[i + 1] - start)}
+        </span>,
       );
     }
-    nodes.push(
-      <mark
-        key={`match-${match.start}`}
-        style={
-          match.globalIndex === activeMatchIndex
-            ? styles.searchMatchActive
-            : styles.searchMatch
-        }>
-        {text.slice(match.start, match.start + termLength)}
-      </mark>,
-    );
-    cursor = match.start + termLength;
   }
-  if (cursor < text.length) {
-    nodes.push(<span key={`tail-${cursor}`}>{text.slice(cursor)}</span>);
-  }
-  return <>{nodes}</>;
+  return parts.length > 0 ? parts : ' ';
 }
 
-// ============= LINE RENDERER =============
-// One switch over the record kind — the whole "terminal emulation".
-
-function TermLineRow({
-  line,
-  lineIndex,
-  termLength,
-  matches,
-  activeMatchIndex,
-}: {
-  line: TermLine;
-  lineIndex: number;
-  termLength: number;
-  matches: ScrollbackMatch[];
-  activeMatchIndex: number;
-}) {
-  const lineMatches = matches
-    .map((match, globalIndex) => ({...match, globalIndex}))
-    .filter(match => match.lineIndex === lineIndex);
-
-  const highlighted = (
-    <HighlightedLineText
-      text={line.text}
-      termLength={termLength}
-      matches={lineMatches}
-      activeMatchIndex={activeMatchIndex}
-    />
-  );
-
-  switch (line.kind) {
-    case 'prompt':
-      return (
-        <div style={styles.line}>
-          <span style={{color: TERM.green}}>
-            {line.user}@{line.host}
-          </span>
-          <span style={{color: TERM.blue}}> {line.cwd}</span>
-          <span style={{color: TERM.dim}}> ❯ </span>
-          <span>{highlighted}</span>
-        </div>
-      );
-    case 'stdout':
-      // Blank stdout records keep the row height (pre + nbsp).
-      return (
-        <div style={styles.line}>
-          {line.text.length === 0 ? ' ' : highlighted}
-        </div>
-      );
-    case 'stderr':
-      return (
-        <div style={{...styles.line, color: TERM.red}}>{highlighted}</div>
-      );
-    case 'exit':
-      return (
-        <div
-          style={{
-            ...styles.line,
-            color: line.code === 0 ? TERM.green : TERM.red,
-          }}>
-          {line.code === 0 ? '✓ ' : '✗ '}
-          {highlighted}
-        </div>
-      );
-    case 'progress':
-      return (
-        <div style={styles.line}>
-          <span style={{color: TERM.cyan}}>⠧ {line.stage}</span>
-          <span style={styles.progressTrack} aria-hidden="true">
-            <span
-              style={{...styles.progressFill, width: `${line.percent}%`}}
-            />
-          </span>
-          <span style={{color: TERM.cyan}}>{line.percent}%</span>
-          <span style={{color: TERM.dim}}> {highlighted}</span>
-        </div>
-      );
-  }
+function textOf(spans: Line): string {
+  return spans.map(([, text]) => text).join('');
 }
 
-// ============= TERMINAL PANE =============
+interface CommandBlockProps {
+  block: Block;
+  isServer: boolean;
+  isStopped: boolean;
+  foundIn: (line: number) => FoundRange[];
+  onRepeat: () => void;
+}
 
-const NO_MATCHES: ScrollbackMatch[] = [];
-
-/**
- * One scrollback surface: optional split-mode header, the line scroller,
- * and the prompt-caret input row. Search props only arrive for the
- * primary pane; the split pane renders raw scrollback.
- */
-function TerminalPane({
-  session,
-  header,
-  termLength = 0,
-  matches = NO_MATCHES,
-  activeMatchIndex = -1,
-  splitBorder = false,
-}: {
-  session: TerminalSession;
-  header?: ReactNode;
-  termLength?: number;
-  matches?: ScrollbackMatch[];
-  activeMatchIndex?: number;
-  splitBorder?: boolean;
-}) {
+function CommandBlock({block, isServer, isStopped, foundIn, onRepeat}: CommandBlockProps) {
+  const {copy, isCopied} = useClipboard();
+  const [isOver, setIsOver] = useState(false);
+  const isRunning = block.shown < block.lines.length;
+  const isBad = !isRunning && block.exit !== 0;
+  const note = isRunning ? 'running' : isServer ? (isStopped ? 'stopped' : 'running') : isBad ? `exit ${block.exit} after ${formatMs(block.ms)}` : formatMs(block.ms);
   return (
     <section
-      aria-label={`Session ${session.name}`}
-      style={{
-        ...styles.terminalPane,
-        ...(splitBorder ? styles.splitDividerPane : undefined),
-      }}>
-      {header}
-      <div style={styles.scroller}>
-        {session.lines.map((line, index) => (
-          <TermLineRow
-            key={index}
-            line={line}
-            lineIndex={index}
-            termLength={termLength}
-            matches={matches}
-            activeMatchIndex={activeMatchIndex}
-          />
-        ))}
-      </div>
-      {/* Prompt caret row — fixture shell, keystrokes are not executed. */}
-      <div style={styles.inputRow}>
-        <span style={{color: TERM.green}}>
-          {USER}@{HOST}
+      aria-label={block.command}
+      onPointerEnter={() => setIsOver(true)}
+      onPointerLeave={() => setIsOver(false)}
+      {...stylex.props(s.block, isBad && s.blockBad)}>
+      <div {...stylex.props(s.blockTop)}>
+        <span {...stylex.props(s.arrow)} aria-hidden="true">
+          ❯
         </span>
-        <span style={{color: TERM.blue}}> {session.cwd}</span>
-        <span style={{color: TERM.dim}}> ❯</span>
-        <span style={styles.caret} aria-hidden="true" />
+        <h3 {...stylex.props(s.command)}>{block.command}</h3>
+        {!isRunning && (
+          <span {...stylex.props(s.tools, isOver && s.toolsOn)}>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={isCopied ? 'Copied' : 'Copy the output'}
+              icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+              onClick={() => void copy(block.lines.map(textOf).join('\n'))}
+            />
+            {!isServer && <IconButton size="sm" variant="ghost" label="Run it again" icon={<Icon icon={RotateCwIcon} size="sm" />} onClick={onRepeat} />}
+          </span>
+        )}
+        <span {...stylex.props(s.blockNote, isBad && s.blockNoteBad, isRunning && s.running)}>{note}</span>
       </div>
+      {block.shown > 0 && (
+        <div {...stylex.props(s.out)}>
+          {block.lines.slice(0, block.shown).map((spans, i) => (
+            <div key={i}>
+              <LineText spans={spans} found={foundIn(i)} />
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
 
-// ============= SESSION LIST =============
-
-function SessionListRow({
-  session,
-  isActive,
-  hasUnseen,
-  onSelect,
-}: {
-  session: TerminalSession;
-  isActive: boolean;
-  hasUnseen: boolean;
-  onSelect: () => void;
-}) {
-  const dot = SESSION_STATUS_DOT[session.status];
-  return (
-    <button
-      type="button"
-      style={{
-        ...styles.sessionRow,
-        ...(isActive ? styles.sessionRowActive : undefined),
-      }}
-      aria-pressed={isActive}
-      onClick={onSelect}>
-      <StatusDot
-        variant={dot.variant}
-        label={dot.label}
-        isPulsing={dot.isPulsing}
-      />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text
-            type="body"
-            weight={isActive ? 'semibold' : 'normal'}
-            maxLines={1}>
-            {session.name}
-          </Text>
-          {/* Primary at supporting size: secondary gray reads ~3:1 at this
-              size in light mode; the smaller type keeps the hierarchy. */}
-          <Text type="supporting" color="primary" maxLines={1}>
-            {session.command} · pid {session.pid}
-          </Text>
-        </VStack>
-      </StackItem>
-      {hasUnseen && (
-        <Tooltip content="New output since you last viewed this session">
-          <span
-            style={styles.activityDot}
-            role="img"
-            aria-label="New output"
-          />
-        </Tooltip>
-      )}
-    </button>
-  );
+interface PromptProps {
+  suggestions: string[];
+  past: string[];
+  isBusy: boolean;
+  onRun: (command: string) => void;
+  onStop: () => void;
 }
 
-function SessionList({
-  sessions,
-  activeSessionId,
-  unseenIds,
-  onSelectSession,
-  onNewSession,
-}: {
-  sessions: TerminalSession[];
-  activeSessionId: string;
-  unseenIds: readonly string[];
-  onSelectSession: (id: string) => void;
-  onNewSession: () => void;
-}) {
-  const runningCount = sessions.filter(s => s.status === 'running').length;
+function Prompt({suggestions, past, isBusy, onRun, onStop}: PromptProps) {
+  const [text, setText] = useState('');
+  const [back, setBack] = useState(0);
+  const known = [...suggestions, ...[...past].reverse(), ...COMMANDS.map(([name]) => name)];
+  const rest = text === '' ? '' : (known.find(item => item.startsWith(text) && item !== text)?.slice(text.length) ?? '');
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const isAtEnd = event.currentTarget.selectionStart === text.length;
+    if (event.key === 'Enter' && text.trim() !== '' && !isBusy) {
+      onRun(text.trim());
+      setText('');
+      setBack(0);
+    } else if ((event.key === 'Tab' || (event.key === 'ArrowRight' && isAtEnd)) && rest !== '') {
+      event.preventDefault();
+      setText(text + rest);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = Math.min(Math.max(back + (event.key === 'ArrowUp' ? 1 : -1), 0), past.length);
+      setBack(next);
+      setText(next === 0 ? '' : past[past.length - next]);
+    } else if (event.key === 'c' && event.ctrlKey) {
+      if (isBusy) onStop();
+      else setText('');
+    }
+  };
+
   return (
-    <div style={styles.pane}>
-      <HStack gap={2} style={styles.paneHeader}>
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Text type="label" size="sm" color="secondary">
-              Sessions
-            </Text>
-            <Badge variant="neutral" label={String(sessions.length)} />
-          </HStack>
-        </StackItem>
-        <IconButton
-          label="New session"
-          tooltip="New session"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          variant="ghost"
-          size="sm"
-          onClick={onNewSession}
-        />
-      </HStack>
-      <Divider />
-      <div style={styles.paneScroll}>
-        {sessions.map(session => (
-          <SessionListRow
-            key={session.id}
-            session={session}
-            isActive={session.id === activeSessionId}
-            hasUnseen={unseenIds.includes(session.id)}
-            onSelect={() => onSelectSession(session.id)}
-          />
+    <div {...stylex.props(s.prompt)}>
+      <div {...stylex.props(s.chips)} role="group" aria-label="Suggested commands">
+        {suggestions.map((command, i) => (
+          <button key={command} type="button" disabled={isBusy} onClick={() => onRun(command)} {...stylex.props(s.chip, i === 0 && s.chipFirst)}>
+            {command}
+          </button>
         ))}
       </div>
-      <Divider />
-      <div style={styles.paneFootnote}>
-        <HStack gap={1} vAlign="center">
-          <Icon icon={TerminalIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {USER}@{HOST}
-          </Text>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {runningCount} running
-          </Text>
-        </HStack>
+      <div {...stylex.props(s.entry)}>
+        <span {...stylex.props(s.arrow)} aria-hidden="true">
+          ❯
+        </span>
+        <div {...stylex.props(s.entryBox)}>
+          <span {...stylex.props(s.ghost)} aria-hidden="true">
+            <span {...stylex.props(s.ghostHidden)}>{text}</span>
+            {rest}
+          </span>
+          <input
+            aria-label="Command"
+            placeholder="Type a command, or help"
+            autoCapitalize="none"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            value={text}
+            onChange={event => setText(event.target.value)}
+            onKeyDown={onKeyDown}
+            {...stylex.props(s.input)}
+          />
+        </div>
+        {isBusy && <IconButton size="sm" variant="ghost" label="Stop" icon={<Icon icon={SquareIcon} size="sm" />} onClick={onStop} />}
       </div>
     </div>
   );
 }
 
-// ============= PALETTE ROWS =============
-
-function PaletteSessionRow({
-  session,
-  segments,
-}: {
-  session: TerminalSession;
-  segments: MatchSegment[];
-}) {
-  const dot = SESSION_STATUS_DOT[session.status];
-  return (
-    <HStack gap={3} vAlign="center">
-      <Icon icon={SESSION_ICON[session.kind]} size="sm" color="secondary" />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="body" maxLines={1}>
-            <SegmentedLabel segments={segments} />
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {session.command} · {session.cwd}
-          </Text>
-        </VStack>
-      </StackItem>
-      <StatusDot
-        variant={dot.variant}
-        label={dot.label}
-        isPulsing={dot.isPulsing}
-      />
-    </HStack>
-  );
+interface CodePaneProps {
+  world: World;
+  file: string;
+  onFile: (file: string) => void;
+  onFix: () => void;
 }
 
-function PaletteActionRow({
-  action,
-  segments,
-}: {
-  action: PaletteAction;
-  segments: MatchSegment[];
-}) {
+const CHANGES = 'Changes';
+const OPEN_FILES = ['src/retry.ts', 'test/retry.test.ts'];
+
+function CodePane({world, file, onFile, onFix}: CodePaneProps) {
+  const tabs = OPEN_FILES.includes(file) || file === CHANGES ? OPEN_FILES : [...OPEN_FILES, file];
+  const isChanges = file === CHANGES;
+  const rows = isChanges ? DIFF : sourceLines(file, readFile(file, world)!);
+  const isFaulty = file === 'src/retry.ts' && !world.isFixed && world.tests === 'failed';
   return (
-    <HStack gap={3} vAlign="center">
-      <Icon icon={action.icon} size="sm" color="secondary" />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="body" maxLines={1}>
-            <SegmentedLabel segments={segments} />
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {action.hint}
-          </Text>
-        </VStack>
-      </StackItem>
-      {action.keys != null && <Kbd keys={action.keys} />}
-    </HStack>
+    <div {...stylex.props(s.pane)}>
+      <div {...stylex.props(s.strip)}>
+        <div {...stylex.props(s.tabs)} role="tablist" aria-label="Files">
+          {[...tabs, CHANGES].map(name => (
+            <button key={name} type="button" role="tab" aria-selected={name === file} title={name} onClick={() => onFile(name)} {...stylex.props(s.tab, name === file && s.tabOn)}>
+              {name !== CHANGES && <Icon icon={FileCodeIcon} size="sm" color="secondary" />}
+              {name.slice(name.lastIndexOf('/') + 1)}
+              {name === 'src/retry.ts' && isDirty(world) && <span {...stylex.props(s.dot, s.dotNews)} role="img" aria-label="Changed" />}
+              {name === CHANGES && isDirty(world) && <span>1</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      {isChanges && !isDirty(world) ? (
+        <p {...stylex.props(s.nothing)}>No changes since the last commit.</p>
+      ) : (
+        <div {...stylex.props(s.code)} tabIndex={0} role="tabpanel" aria-label={file}>
+          {rows.map((spans, i) => {
+            const isHere = file === 'src/retry.ts' && i + 1 === FAULTY_LINE;
+            return (
+              <div key={i}>
+                <div {...stylex.props(s.codeRow, isHere && isFaulty && s.codeBad, isHere && isDirty(world) && s.codeNew)}>
+                  <span {...stylex.props(s.codeNo)}>{isChanges ? '' : i + 1}</span>
+                  <span {...stylex.props(s.codeText)}>
+                    <LineText spans={spans} />
+                  </span>
+                </div>
+                {isHere && isFaulty && (
+                  <div {...stylex.props(s.lens)}>
+                    <span {...stylex.props(s.lensText)}>The third try should wait 2000 ms, not 1500</span>
+                    <Button size="sm" variant="secondary" label="Double it each time" onClick={onFix} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
 export default function CodingTerminalWorkspaceTemplate() {
-  const [sessions, setSessions] =
-    useState<TerminalSession[]>(INITIAL_SESSIONS);
-  const [activeSessionId, setActiveSessionId] = useState('ses-shell');
-  // Session shown in the right split pane; null = no split.
-  const [splitSessionId, setSplitSessionId] = useState<string | null>(null);
-  // New-output activity dots: cleared when a session is viewed.
-  const [unseenIds, setUnseenIds] = useState<string[]>([
-    'ses-server',
-    'ses-tests',
-  ]);
-
-  // Scrollback search — seeded open on "git" with the second match
-  // active so highlights and the counter show immediately.
-  const [isSearchOpen, setIsSearchOpen] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('git');
-  const [activeMatchIndex, setActiveMatchIndex] = useState(1);
-
+  const isNarrow = useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [world, setWorld] = useState(FIRST_WORLD);
+  const [sessions, setSessions] = useState(FIRST_SESSIONS);
+  const [sessionId, setSessionId] = useState('shell-1');
+  const [past, setPast] = useState(['git log --oneline', 'rg waitFor', 'pnpm test']);
+  const [file, setFile] = useState('src/retry.ts');
+  const [isSplit, setIsSplit] = useState(true);
+  const [narrowPane, setNarrowPane] = useState('terminal');
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [paletteQuery, setPaletteQuery] = useState('');
-  const [paletteIndex, setPaletteIndex] = useState(0);
+  const [isFinding, setIsFinding] = useState(false);
+  const [needle, setNeedle] = useState('');
+  const [foundAt, setFoundAt] = useState(0);
+  const nextId = useRef(10);
+  const scroller = useRef<HTMLDivElement>(null);
+  const codePanel = useResizable({defaultSize: 592, minSize: 380, maxSize: 760});
 
-  // Narrow-only sessions drawer (the sidebar collapses behind it).
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
+  const session = sessions.find(item => item.id === sessionId) ?? sessions[0];
+  const running = session.blocks.find(block => block.shown < block.lines.length);
 
-  const isNarrow = useMediaQuery('(max-width: 640px)');
-  // Resolved page scheme — re-anchors the palette under the dark scrim.
-  const {mode: colorMode} = useTheme();
+  const updateSession = (id: string, change: (item: Session) => Partial<Session>) =>
+    setSessions(all => all.map(item => (item.id === id ? {...item, ...change(item)} : item)));
 
-  const activeSession =
-    sessions.find(session => session.id === activeSessionId) ?? sessions[0];
-  const splitSession =
-    splitSessionId !== null
-      ? (sessions.find(session => session.id === splitSessionId) ?? null)
-      : null;
-  // Split-pane mode is unavailable <=640px per the responsive contract.
-  const isSplit = !isNarrow && splitSession !== null;
+  // Prints running commands line by line.
+  const isAnyRunning = sessions.some(item => item.blocks.some(block => block.shown < block.lines.length));
+  useEffect(() => {
+    if (!isAnyRunning) return;
+    const timer = setInterval(() => {
+      setSessions(all =>
+        all.map(item => ({
+          ...item,
+          blocks: item.blocks.map(block => (block.shown < block.lines.length ? {...block, shown: block.shown + 1} : block)),
+        })),
+      );
+    }, 55);
+    return () => clearInterval(timer);
+  }, [isAnyRunning]);
 
-  // ---- Search derivations ----
+  const printed = session.blocks.reduce((total, block) => total + block.shown + 1, 0);
+  useEffect(() => {
+    if (!isFinding) scroller.current?.scrollTo({top: scroller.current.scrollHeight});
+  }, [printed, sessionId, isFinding]);
 
-  const searchTerm = searchQuery.trim();
-  const searchMatches = useMemo(
-    () =>
-      isSearchOpen
-        ? findScrollbackMatches(activeSession.lines, searchQuery)
-        : [],
-    [isSearchOpen, searchQuery, activeSession],
-  );
-  // Derived clamp (no effect): retyping can shrink the match list.
-  const activeMatch =
-    searchMatches.length === 0
-      ? -1
-      : Math.min(Math.max(activeMatchIndex, 0), searchMatches.length - 1);
+  const showSession = (id: string) => {
+    setSessionId(id);
+    setNarrowPane('terminal');
+    setFoundAt(0);
+    updateSession(id, () => ({hasNews: false}));
+  };
 
-  const stepMatch = (step: 1 | -1) => {
-    if (searchMatches.length === 0) {
+  const openFile = (path: string) => {
+    setFile(path);
+    setIsSplit(true);
+    setNarrowPane('code');
+  };
+
+  const startServer = () => {
+    updateSession('dev', item =>
+      item.isStopped ? {isStopped: false, blocks: [...item.blocks, {id: nextId.current++, command: 'pnpm dev', lines: DEV_LOG.slice(0, 5), shown: 0, exit: 0, ms: 0}]} : {},
+    );
+    showSession('dev');
+  };
+
+  const run = (command: string) => {
+    const target = session.isServer ? sessions[0].id : session.id;
+    const result = execute(command, world, [...past, command]);
+    setPast(all => [...all, command]);
+    setNarrowPane('terminal');
+    if (target !== session.id) showSession(target);
+    if (result.effect === 'clear') {
+      updateSession(target, () => ({blocks: []}));
       return;
     }
-    const next =
-      (activeMatch + step + searchMatches.length) % searchMatches.length;
-    setActiveMatchIndex(next);
-    setAnnouncement(`Match ${next + 1} of ${searchMatches.length}`);
+    const block: Block = {id: nextId.current++, command, lines: result.lines, shown: 0, exit: result.exit, ms: result.ms};
+    updateSession(target, item => ({blocks: [...item.blocks, block]}));
+    if (result.world) setWorld(all => ({...all, ...result.world}));
+    if (result.effect === 'dev') startServer();
+    else if (result.effect) openFile(result.effect.open);
   };
 
-  // ---- Session actions ----
+  const stop = () =>
+    updateSession(session.id, item => ({
+      blocks: item.blocks.map(block => (block.shown < block.lines.length ? {...block, lines: [...block.lines.slice(0, block.shown), line('{dim|^C}')], shown: block.shown + 1, exit: 130} : block)),
+    }));
 
-  const markSeen = (id: string) => {
-    setUnseenIds(previous => previous.filter(unseenId => unseenId !== id));
-  };
-
-  const selectSession = (id: string) => {
-    const target = sessions.find(session => session.id === id);
-    if (!target) {
-      return;
-    }
-    // Selecting the session already in the split pane swaps the panes
-    // instead of showing the same session twice.
-    if (splitSessionId === id) {
-      setSplitSessionId(activeSessionId);
-    }
-    setActiveSessionId(id);
-    markSeen(id);
-    setIsDrawerOpen(false);
-    setActiveMatchIndex(0);
-    setAnnouncement(`Switched to session ${target.name}`);
-  };
-
-  const toggleSplit = () => {
-    if (splitSessionId !== null) {
-      setSplitSessionId(null);
-      setAnnouncement('Split view closed');
-      return;
-    }
-    const partner = sessions.find(session => session.id !== activeSessionId);
-    if (partner) {
-      setSplitSessionId(partner.id);
-      markSeen(partner.id);
-      setAnnouncement(`Split view opened with ${partner.name}`);
-    }
-  };
-
-  const retargetSplit = (id: string) => {
-    setSplitSessionId(id);
-    markSeen(id);
-    const target = sessions.find(session => session.id === id);
-    if (target) {
-      setAnnouncement(`Split pane now shows ${target.name}`);
-    }
+  const fix = () => {
+    setWorld(all => ({...all, isFixed: true, tests: 'unknown'}));
+    updateSession('dev', item => {
+      if (item.isStopped) return {};
+      const blocks = item.blocks.map((block, i) =>
+        i === item.blocks.length - 1 ? {...block, lines: [...block.lines, line('{dim|10:52:36} {info|reload} src/retry.ts  {good|38 ms}')]} : block,
+      );
+      return {blocks, hasNews: sessionId !== 'dev'};
+    });
   };
 
   const addSession = () => {
-    const scratchCount = sessions.filter(session =>
-      session.id.startsWith('ses-scratch-'),
-    ).length;
-    const serial = scratchCount + 1;
-    const id = `ses-scratch-${serial}`;
-    setSessions(previous => [
-      ...previous,
-      {
-        id,
-        name: `zsh · ${serial}`,
-        kind: 'shell',
-        status: 'running',
-        command: 'zsh',
-        cwd: HOME_CWD,
-        // Fixture pids: deterministic per interaction order.
-        pid: 51000 + serial,
-        lines: NEW_SESSION_LINES,
-      },
-    ]);
-    if (splitSessionId === null || splitSessionId !== id) {
-      setActiveSessionId(id);
-    }
-    setIsDrawerOpen(false);
-    setAnnouncement(`Started new session zsh · ${serial}`);
+    const count = sessions.filter(item => !item.isServer).length + 1;
+    const id = `shell-${nextId.current++}`;
+    setSessions(all => [...all, {id, name: `zsh ${count}`, isServer: false, isStopped: false, hasNews: false, blocks: []}]);
+    showSession(id);
   };
 
-  // ---- Palette ----
-
-  const paletteSections = useMemo(
-    () => buildPaletteSections(paletteQuery, sessions, isNarrow),
-    [paletteQuery, sessions, isNarrow],
-  );
-  const flatEntries = useMemo(
-    () => paletteSections.flatMap(section => section.entries),
-    [paletteSections],
-  );
-  const highlightedIndex = Math.min(
-    Math.max(paletteIndex, 0),
-    Math.max(flatEntries.length - 1, 0),
-  );
-
-  const openPalette = () => {
-    setPaletteQuery('');
-    setPaletteIndex(0);
-    setIsPaletteOpen(true);
+  const closeSession = (id: string) => {
+    setSessions(all => all.filter(item => item.id !== id));
+    if (id === sessionId) showSession('shell-1');
   };
 
-  // mod+K toggles the palette from anywhere on the page.
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setIsPaletteOpen(previous => !previous);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  const runPaletteEntry = (entry: PaletteEntry) => {
-    setIsPaletteOpen(false);
-    if (entry.entryKind === 'session') {
-      selectSession(entry.session.id);
-      return;
-    }
-    switch (entry.action.id) {
-      case 'act-find':
-        setIsSearchOpen(true);
-        setAnnouncement('Scrollback search opened');
-        break;
-      case 'act-toggle-split':
-        toggleSplit();
-        break;
-      case 'act-new-session':
-        addSession();
-        break;
-      case 'act-mark-seen':
-        setUnseenIds([]);
-        setAnnouncement('All sessions marked as seen');
-        break;
-    }
-  };
-
-  const handlePaletteKeyDown = (event: ReactKeyboardEvent) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (flatEntries.length === 0) {
-        return;
-      }
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      setPaletteIndex(
-        (highlightedIndex + step + flatEntries.length) % flatEntries.length,
-      );
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const entry = flatEntries[highlightedIndex];
-      if (entry) {
-        runPaletteEntry(entry);
-      }
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      setIsPaletteOpen(false);
-    }
-  };
-
-  // ---- Sidebar / drawer ----
-
-  const sessionList = (
-    <SessionList
-      sessions={sessions}
-      activeSessionId={activeSessionId}
-      unseenIds={unseenIds}
-      onSelectSession={selectSession}
-      onNewSession={addSession}
-    />
-  );
-
-  // ---- Tab strip ----
-
-  const tabRow = (
-    <div style={styles.tabRow}>
-      <div style={styles.tabScroller} role="tablist" aria-label="Sessions">
-        {sessions.map(session => {
-          const isActive = session.id === activeSessionId;
-          const hasUnseen = unseenIds.includes(session.id);
-          return (
-            <button
-              key={session.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              style={{
-                ...styles.tab,
-                ...(isActive ? styles.tabActive : undefined),
-              }}
-              onClick={() => selectSession(session.id)}>
-              <Icon
-                icon={SESSION_ICON[session.kind]}
-                size="sm"
-                color={isActive ? 'primary' : 'secondary'}
-              />
-              <Text
-                type="body"
-                color="inherit"
-                weight={isActive ? 'semibold' : 'normal'}>
-                {session.name}
-              </Text>
-              {hasUnseen && (
-                <span
-                  style={styles.activityDot}
-                  role="img"
-                  aria-label="New output"
-                  title="New output"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <div style={styles.tabTools}>
-        <IconButton
-          label={
-            isSearchOpen ? 'Close scrollback search' : 'Search scrollback'
-          }
-          tooltip="Search scrollback"
-          icon={<Icon icon={SearchIcon} size="sm" color="inherit" />}
-          variant={isSearchOpen ? 'secondary' : 'ghost'}
-          size="sm"
-          onClick={() => setIsSearchOpen(open => !open)}
-        />
-      </div>
-    </div>
-  );
-
-  // ---- Search bar ----
-
-  const searchBar = isSearchOpen ? (
-    <div style={styles.searchBar}>
-      <StackItem size="fill">
-        <TextInput
-          label="Search scrollback"
-          isLabelHidden
-          size="sm"
-          width="100%"
-          placeholder="Search the active session's scrollback…"
-          startIcon={<Icon icon={SearchIcon} size="sm" color="secondary" />}
-          value={searchQuery}
-          onChange={value => {
-            setSearchQuery(value);
-            setActiveMatchIndex(0);
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              stepMatch(event.shiftKey ? -1 : 1);
-            }
-            if (event.key === 'Escape') {
-              setIsSearchOpen(false);
-            }
-          }}
-        />
-      </StackItem>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {searchTerm.length === 0
-          ? 'Type to search'
-          : searchMatches.length === 0
-            ? 'No matches'
-            : `${activeMatch + 1} of ${searchMatches.length}`}
-      </Text>
-      <IconButton
-        label="Previous match"
-        tooltip="Previous match"
-        icon={<Icon icon={ChevronUpIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        isDisabled={searchMatches.length === 0}
-        onClick={() => stepMatch(-1)}
-      />
-      <IconButton
-        label="Next match"
-        tooltip="Next match"
-        icon={<Icon icon={ChevronDownIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        isDisabled={searchMatches.length === 0}
-        onClick={() => stepMatch(1)}
-      />
-      <IconButton
-        label="Close search"
-        tooltip="Close"
-        icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        onClick={() => setIsSearchOpen(false)}
-      />
-    </div>
-  ) : null;
-
-  // ---- Panes ----
-
-  const primaryPaneHeader = isSplit ? (
-    <div style={styles.terminalPaneHeader}>
-      <span style={{color: TERM.base}}>{activeSession.name}</span>
-      <span>· {activeSession.command}</span>
-    </div>
-  ) : undefined;
-
-  const splitPaneHeader =
-    isSplit && splitSession !== null ? (
-      <div style={styles.terminalPaneHeader}>
-        <span style={{color: TERM.base}}>{splitSession.name}</span>
-        <HStack gap={1} vAlign="center">
-          {sessions
-            .filter(session => session.id !== activeSessionId)
-            .map(session => (
-              <button
-                key={session.id}
-                type="button"
-                style={{
-                  ...styles.paneChip,
-                  ...(session.id === splitSession.id
-                    ? styles.paneChipActive
-                    : undefined),
-                }}
-                aria-pressed={session.id === splitSession.id}
-                onClick={() => retargetSplit(session.id)}>
-                {session.name}
-              </button>
-            ))}
-        </HStack>
-        <span style={styles.statusSpacer} />
-        <IconButton
-          label="Close split pane"
-          tooltip="Close split"
-          icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-          variant="ghost"
-          size="sm"
-          onClick={() => setSplitSessionId(null)}
-        />
-      </div>
-    ) : undefined;
-
-  const primaryPane = (
-    <TerminalPane
-      session={activeSession}
-      header={primaryPaneHeader}
-      termLength={searchTerm.length}
-      matches={searchMatches}
-      activeMatchIndex={activeMatch}
-    />
-  );
-
-  const paneRegion =
-    isSplit && splitSession !== null ? (
-      <div style={styles.splitGrid}>
-        {primaryPane}
-        <TerminalPane
-          session={splitSession}
-          header={splitPaneHeader}
-          splitBorder
-        />
-      </div>
-    ) : (
-      <div style={styles.paneStack}>{primaryPane}</div>
-    );
-
-  // ---- Header ----
-
-  const headerTitle = (
-    <HStack gap={2} vAlign="center">
-      <Heading level={1}>Terminal Workspace</Heading>
-      {!isNarrow && (
-        <Text type="supporting" color="secondary">
-          {USER}@{HOST} · {HOME_CWD}
-        </Text>
-      )}
-    </HStack>
-  );
-
-  const header = isNarrow ? (
-    <HStack gap={2} vAlign="center">
-      <IconButton
-        label={isDrawerOpen ? 'Hide sessions' : 'Show sessions'}
-        tooltip="Sessions"
-        icon={<Icon icon={PanelLeftIcon} size="sm" color="inherit" />}
-        variant={isDrawerOpen ? 'secondary' : 'ghost'}
-        size="sm"
-        aria-expanded={isDrawerOpen}
-        onClick={() => setIsDrawerOpen(open => !open)}
-      />
-      <StackItem size="fill">{headerTitle}</StackItem>
-      <IconButton
-        label="Open command palette"
-        tooltip="Commands"
-        icon={<Icon icon={CommandIcon} size="sm" color="inherit" />}
-        variant="secondary"
-        size="sm"
-        onClick={openPalette}
-      />
-    </HStack>
-  ) : (
-    <HStack gap={3} vAlign="center">
-      <StackItem size="fill">{headerTitle}</StackItem>
-      <ToggleButton
-        label="Split view"
-        size="sm"
-        icon={<Icon icon={Columns2Icon} size="sm" />}
-        isPressed={splitSessionId !== null}
-        onPressedChange={toggleSplit}
-      />
-      <Button
-        label="Open command palette"
-        variant="secondary"
-        size="sm"
-        icon={<Icon icon={CommandIcon} size="sm" />}
-        endContent={<Kbd keys="mod+k" style={styles.headerKbd} />}
-        onClick={openPalette}>
-        Commands
-      </Button>
-    </HStack>
-  );
-
-  // ---- Status bar ----
-
-  const runningCount = sessions.filter(s => s.status === 'running').length;
-  const statusBar = (
-    <div style={styles.statusBar}>
-      <HStack gap={1} vAlign="center">
-        <Icon
-          icon={SESSION_ICON[activeSession.kind]}
-          size="xsm"
-          color="secondary"
-        />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {activeSession.name}
-        </Text>
-      </HStack>
-      {!isNarrow && (
-        <>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            pid {activeSession.pid}
-          </Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            80×24
-          </Text>
-          <Text type="supporting" color="secondary">
-            UTF-8
-          </Text>
-        </>
-      )}
-      <span style={styles.statusSpacer} />
-      {isSearchOpen && searchTerm.length > 0 && (
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {searchMatches.length}{' '}
-          {searchMatches.length === 1 ? 'match' : 'matches'}
-        </Text>
-      )}
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {sessions.length} sessions · {runningCount} running
-      </Text>
-    </div>
-  );
-
-  // ---- Frame ----
-
-  const workspacePage = (
-    <Layout
-      height="fill"
-      header={<LayoutHeader hasDivider>{header}</LayoutHeader>}
-      start={
-        !isNarrow ? (
-          <LayoutPanel width={250} padding={0} label="Sessions">
-            {sessionList}
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          <div style={styles.terminalColumn}>
-            {isNarrow && isDrawerOpen && (
-              <div style={styles.sessionDrawer}>{sessionList}</div>
-            )}
-            {tabRow}
-            {searchBar}
-            {paneRegion}
-          </div>
-        </LayoutContent>
-      }
-      footer={
-        <LayoutFooter hasDivider padding={0} label="Status bar">
-          {statusBar}
-        </LayoutFooter>
-      }
-    />
-  );
-
-  // ---- Command palette overlay ----
-
-  let flatIndex = -1;
-  const palette = (
-    // Clicking the dimmed area (not the palette itself) closes.
-    <div
-      style={styles.paletteLayer}
-      onClick={event => {
-        if (event.target === event.currentTarget) {
-          setIsPaletteOpen(false);
+  // ---- find in scrollback ----
+  const matches = useMemo(() => {
+    const query = needle.toLowerCase();
+    if (!isFinding || query === '') return [];
+    return session.blocks.flatMap(block =>
+      block.lines.flatMap((spans, row) => {
+        const text = textOf(spans).toLowerCase();
+        const hits: {block: number; row: number; from: number; to: number}[] = [];
+        for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + query.length)) {
+          hits.push({block: block.id, row, from: at, to: at + query.length});
         }
-      }}>
-      <Card
-        width={640}
-        maxWidth="100%"
-        padding={0}
-        style={styles.paletteCard}
-        role="dialog"
-        aria-label="Command palette">
-        <CommandPaletteInput
-          value={paletteQuery}
-          onValueChange={value => {
-            setPaletteQuery(value);
-            setPaletteIndex(0);
-          }}
-          placeholder="Switch session or run a workspace action…"
-          onKeyDown={handlePaletteKeyDown}
-          endContent={<Kbd keys="mod+k" />}
-        />
-        <Divider />
-        <CommandPaletteList label="Palette results" style={styles.resultList}>
-          {flatEntries.length === 0 ? (
-            <CommandPaletteEmpty>
-              No sessions or actions match “{paletteQuery.trim()}”.
-            </CommandPaletteEmpty>
-          ) : (
-            paletteSections.map(section => (
-              <CommandPaletteGroup key={section.id} heading={section.heading}>
-                {section.entries.map(entry => {
-                  flatIndex += 1;
-                  const index = flatIndex;
-                  return (
-                    <CommandPaletteItem
-                      key={entry.id}
-                      value={entry.id}
-                      isHighlighted={index === highlightedIndex}
-                      onSelect={() => runPaletteEntry(entry)}
-                      onMouseEnter={() => setPaletteIndex(index)}>
-                      {entry.entryKind === 'session' ? (
-                        <PaletteSessionRow
-                          session={entry.session}
-                          segments={entry.segments}
-                        />
-                      ) : (
-                        <PaletteActionRow
-                          action={entry.action}
-                          segments={entry.segments}
-                        />
-                      )}
-                    </CommandPaletteItem>
-                  );
-                })}
-              </CommandPaletteGroup>
-            ))
+        return hits;
+      }),
+    );
+  }, [session, needle, isFinding]);
+  const current = matches.length === 0 ? -1 : Math.min(foundAt, matches.length - 1);
+  useEffect(() => {
+    if (current >= 0) scroller.current?.querySelector('[data-current]')?.scrollIntoView({block: 'nearest'});
+  }, [current, needle]);
+  const step = (by: number) => setFoundAt((current + by + matches.length) % Math.max(1, matches.length));
+
+  useHotkeys([
+    {keys: 'mod+k', allowInInputs: true, onPress: () => setIsPaletteOpen(true)},
+    {keys: 'mod+f', allowInInputs: true, onPress: () => setIsFinding(true)},
+  ]);
+
+  const palette = useMemo(
+    () =>
+      createStaticSource([
+        ...COMMANDS.map(([name, what]) => ({id: `run:${name}`, label: `${what}: ${name}`})),
+        ...sessions.map(item => ({id: `tab:${item.id}`, label: `Go to ${item.name}`})),
+        ...Object.keys(FILES).map(path => ({id: `file:${path}`, label: `Open ${path}`})),
+        {id: 'new:', label: 'New terminal'},
+        {id: 'find:', label: 'Find in the output'},
+      ]),
+    [sessions],
+  );
+
+  const pick = (value: string) => {
+    const [kind, ...rest] = value.split(':');
+    const target = rest.join(':');
+    setIsPaletteOpen(false);
+    if (kind === 'run') run(target);
+    if (kind === 'tab') showSession(target);
+    if (kind === 'file') openFile(target);
+    if (kind === 'new') addSession();
+    if (kind === 'find') setIsFinding(true);
+  };
+
+  const terminal = (
+    <div {...stylex.props(s.pane, s.term)}>
+      <div {...stylex.props(s.strip)}>
+        <div {...stylex.props(s.tabs)} role="tablist" aria-label="Terminals">
+          {sessions.map(item => (
+            <button key={item.id} type="button" role="tab" aria-selected={item.id === session.id} onClick={() => showSession(item.id)} {...stylex.props(s.tab, item.id === session.id && s.tabOn)}>
+              {item.isServer && <span {...stylex.props(s.dot, item.isStopped ? s.dotOff : item.hasNews ? s.dotNews : s.dotLive)} role="img" aria-label={item.isStopped ? 'Stopped' : item.hasNews ? 'New output' : 'Running'} />}
+              {item.name}
+            </button>
+          ))}
+        </div>
+        <span {...stylex.props(s.stripAdd)}>
+          <IconButton size="sm" variant="ghost" label="New terminal" icon={<Icon icon={PlusIcon} size="sm" />} onClick={addSession} />
+        </span>
+        <span {...stylex.props(s.stripEnd)}>
+          <IconButton size="sm" variant="ghost" label="Find in the output" icon={<Icon icon={SearchIcon} size="sm" />} onClick={() => setIsFinding(!isFinding)} />
+          {!session.isServer && session.id !== 'shell-1' && (
+            <IconButton size="sm" variant="ghost" label={`Close ${session.name}`} icon={<Icon icon={XIcon} size="sm" />} onClick={() => closeSession(session.id)} />
           )}
-        </CommandPaletteList>
-        <Divider />
-        <CommandPaletteFooter>
-          <HStack gap={3} vAlign="center">
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="up" />
-              <Kbd keys="down" />
-              <Text type="inherit">navigate</Text>
-            </HStack>
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="enter" />
-              <Text type="inherit">run</Text>
-            </HStack>
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="escape" />
-              <Text type="inherit">close</Text>
-            </HStack>
-            <StackItem size="fill" />
-            {!isNarrow && (
-              <Text type="inherit">fixture sessions — nothing executes</Text>
+        </span>
+      </div>
+      {isFinding && (
+        <div {...stylex.props(s.findBar)} role="search">
+          <div {...stylex.props(s.findInput)}>
+            <TextInput
+              label="Find in the output"
+              isLabelHidden
+              size="sm"
+              placeholder="Find in the output"
+              hasAutoFocus
+              value={needle}
+              onEnter={() => step(1)}
+              onChange={value => {
+                setNeedle(value);
+                setFoundAt(0);
+              }}
+            />
+          </div>
+          <span {...stylex.props(s.findCount)} role="status">
+            {needle === '' ? '' : matches.length === 0 ? 'No match' : `${current + 1} of ${matches.length}`}
+          </span>
+          <IconButton size="sm" variant="ghost" label="Previous match" isDisabled={matches.length === 0} icon={<Icon icon={ChevronUpIcon} size="sm" />} onClick={() => step(-1)} />
+          <IconButton size="sm" variant="ghost" label="Next match" isDisabled={matches.length === 0} icon={<Icon icon={ChevronDownIcon} size="sm" />} onClick={() => step(1)} />
+          <IconButton size="sm" variant="ghost" label="Close find" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setIsFinding(false)} />
+        </div>
+      )}
+      <div ref={scroller} {...stylex.props(s.scroll)} role="tabpanel" aria-label={session.name} tabIndex={0}>
+        {session.blocks.map((block, i) => (
+          <CommandBlock
+            key={block.id}
+            block={block}
+            isServer={session.isServer}
+            isStopped={session.isStopped || i < session.blocks.length - 1}
+            foundIn={row => matches.flatMap((hit, n) => (hit.block === block.id && hit.row === row ? [{from: hit.from, to: hit.to, isCurrent: n === current}] : []))}
+            onRepeat={() => run(block.command)}
+          />
+        ))}
+        {session.blocks.length === 0 && <p {...stylex.props(s.nothing)}>Nothing here yet. Run something below.</p>}
+      </div>
+      {session.isServer ? (
+        <div {...stylex.props(s.prompt)}>
+          <div {...stylex.props(s.stopped)}>
+            <span>{session.isStopped ? 'The dev server is stopped' : 'Serving localhost:5173'}</span>
+            {session.isStopped ? (
+              <Button label="Start" variant="primary" onClick={startServer} />
+            ) : (
+              <Button label="Stop" variant="secondary" icon={<Icon icon={SquareIcon} size="sm" />} onClick={() => updateSession('dev', () => ({isStopped: true}))} />
             )}
-          </HStack>
-        </CommandPaletteFooter>
-      </Card>
+          </div>
+        </div>
+      ) : (
+        <Prompt key={session.id} suggestions={suggestionsFor(world)} past={past} isBusy={running !== undefined} onRun={run} onStop={stop} />
+      )}
     </div>
   );
+
+  const code = <CodePane world={world} file={file} onFile={setFile} onFix={fix} />;
 
   return (
-    <div style={styles.root}>
-      {isPaletteOpen ? (
-        <Overlay
-          isOpen
-          scrim="dark"
-          position="fill"
-          align="start"
-          style={styles.overlay}
-          // The dark scrim flips the overlay layer into media-dark theming;
-          // the palette should follow the page scheme, so re-anchor it.
-          content={<MediaTheme mode={colorMode}>{palette}</MediaTheme>}>
-          {workspacePage}
-        </Overlay>
-      ) : (
-        workspacePage
-      )}
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  orbit-console
+                </Heading>
+              </div>
+              <span {...stylex.props(s.branch)}>
+                <Icon icon={GitBranchIcon} size="sm" color="secondary" />
+                retry-backoff
+              </span>
+              <span {...stylex.props(s.push)} />
+              {isPhone ? (
+                <IconButton label="Run a command" variant="ghost" icon={<Icon icon={SearchIcon} size="sm" />} onClick={() => setIsPaletteOpen(true)} />
+              ) : (
+                <Button label="Run a command" variant="secondary" icon={<Icon icon={SearchIcon} size="sm" />} endContent={<Kbd keys="mod+k" />} onClick={() => setIsPaletteOpen(true)} />
+              )}
+              {isNarrow ? (
+                <SegmentedControl label="Pane" value={narrowPane} onChange={setNarrowPane}>
+                  <SegmentedControlItem value="terminal" label={isPhone ? 'Shell' : 'Terminal'} />
+                  <SegmentedControlItem value="code" label="Code" />
+                </SegmentedControl>
+              ) : (
+                <ToggleButton label="Show the code" isIconOnly isPressed={isSplit} onPressedChange={setIsSplit} icon={<Icon icon={Columns2Icon} size="sm" />} />
+              )}
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} role="main" label="Terminal">
+            {isNarrow && narrowPane === 'code' ? code : terminal}
+          </LayoutContent>
+        }
+        end={
+          !isNarrow && isSplit ? (
+            <>
+              <ResizeHandle hasDivider isReversed isAlwaysVisible={false} resizable={codePanel.props} label="Resize the code" />
+              <LayoutPanel padding={0} isScrollable={false} resizable={codePanel.props} label="Code">
+                {code}
+              </LayoutPanel>
+            </>
+          ) : undefined
+        }
+        footer={
+          <LayoutFooter hasDivider padding={2}>
+            <div {...stylex.props(s.footer)} role="status">
+              <span {...stylex.props(s.footerItem, s.footerWide)}>{world.isPushed ? 'Pushed to origin' : world.isCommitted ? '1 commit to push' : 'Up to date with origin'}</span>
+              <span {...stylex.props(s.footerItem)}>{isDirty(world) ? '1 changed file' : 'No changes'}</span>
+              {world.tests === 'unknown' ? (
+                <span>Tests not run since the change</span>
+              ) : (
+                <span {...stylex.props(world.tests === 'passed' ? s.good : s.bad)}>{world.tests === 'passed' ? '26 tests pass' : '1 test fails'}</span>
+              )}
+            </div>
+          </LayoutFooter>
+        }
+      />
+      <CommandPalette isOpen={isPaletteOpen} onOpenChange={setIsPaletteOpen} searchSource={palette} onValueChange={pick} label="Run a command" />
     </div>
   );
 }

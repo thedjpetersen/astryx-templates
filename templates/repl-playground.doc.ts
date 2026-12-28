@@ -4,19 +4,21 @@ const template = {
   type: 'page',
   name: 'REPL Playground',
   description:
-    'Interactive code playground: a dark editor pane with line numbers and syntax-toned spans from fixture token data beside a docked console panel — an examples Selector swaps three snippets, Run reveals the matching captured output (logs, a console.table grid, or an error with a collapsible stack) behind All/Logs/Errors filter tabs with count badges, plus Copy/Share actions and execution-time and exit-status badges.',
+    'Playground that really runs JavaScript, TypeScript and SQL: snippets on the left, an editor in the middle, and a console with tables, expandable objects, warnings, errors that lead to their line, and a prompt that shares scope with the last run. Scripts run in a Web Worker with a three second limit; SQL runs on two small tables. Shows how long the last runs took. Below 760px code and console take turns. Choose over editor-file-tabs-shell when the output matters more than the files.',
   category: 'Coding - REPL Playground',
   componentsUsed: [
-    'Badge',
     'Button',
+    'DropdownMenu',
+    'Heading',
     'Icon',
     'IconButton',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
     'LayoutPanel',
     'SegmentedControl',
-    'Selector',
-    'TabList',
-    'Tooltip',
+    'SegmentedControlItem',
+    'VisuallyHidden',
   ],
 } satisfies AstryxPageTemplate;
 

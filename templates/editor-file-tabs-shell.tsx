@@ -3,1365 +3,1331 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (explorer tree with git statuses, six
- *   token-tinted source files, a problems list with fixed line/col anchors —
- *   no clocks, randomness, or network assets)
- * @output IDE editor shell: a 260px explorer rail (folder TreeList with
- *   git-status dots), an editor tab strip with dirty-dot indicators and
- *   per-tab close buttons, a code viewport with line-number gutter,
- *   fixture syntax-toned content that swaps per tab, and a decorative
- *   minimap strip, a collapsible problems panel whose rows jump selection,
- *   and a status bar (branch, lint counts, cursor position, language)
- * @position Page template; emitted by `astryx template editor-file-tabs-shell`
+ * Editor Shell: a code editor you can type in, with its file tree, tabs,
+ * minimap, problems and command bar.
  *
- * Frame: Layout height="fill". LayoutHeader carries the product title and
- * (narrow only) the Explorer/Editor SegmentedControl. LayoutPanel start
- * (260px, padding 0) is the explorer rail. LayoutContent is the editor
- * column — tab strip, viewport, docked problems panel. LayoutFooter is the
- * status bar. All chrome is fixed; only the viewport and problems list
- * scroll.
+ * Frame: LayoutHeader (mark, project, command bar, save) | LayoutPanel start
+ * 256: search in files over the file tree | LayoutContent: tabs, path with the
+ * symbol under the cursor, editor with minimap, problems | LayoutFooter:
+ * branch, problem counts, cursor, language.
+ *
+ * The text is the state. Typing colors it, marks the tab, draws change bars
+ * against the last commit, and checks it again: unused or missing imports,
+ * unclosed brackets, `any`, and leftover logs. Problems jump to their line and
+ * most can be fixed in place; saving updates the letters in the tree.
  *
  * Responsive contract:
- * - >640px: explorer rail fixed at 260px (LayoutPanel start); the editor
- *   column fills the rest with the minimap strip on its right edge. The
- *   header keeps title and actions on one row.
- * - <=640px: single-pane fallback — the rail leaves the flow and a header
- *   SegmentedControl swaps the whole content region between Explorer and
- *   Editor; opening a file from the tree jumps back to the editor. The
- *   minimap and the status-bar encoding/EOL cells hide; branch, problem
- *   counts, cursor, and language stay. Everything is usable at 375px.
- * - Tab strip: overflowX auto at every width — tabs keep their intrinsic
- *   width and the strip scrolls rather than crushing labels. Code lines
- *   never wrap (white-space: pre); the viewport scrolls horizontally.
- * - Tap targets: tabs, tab close buttons, the problems-panel header, and
- *   the status-bar problems toggle are all >=40px tall. Nothing is
- *   hover-only — close buttons and git dots are always visible.
+ * - >=900px: tree beside the editor.
+ * - <900px: the tree opens in a start Drawer and the minimap goes away.
+ * - <=640px: problems start closed; the footer keeps counts and cursor.
+ * - Tabs and code scroll inside their own regions, never the page.
  *
- * Container policy: dense tool chrome — no Cards. The explorer, tab strip,
- * viewport, problems panel, and status bar are bordered rows/panels; the
- * problems list is a compact List; the tree is a TreeList.
+ * Container policy: panes with hairlines, no cards.
  *
- * Interaction contract:
- * - Clicking a file in the tree opens (or focuses) its tab; the tree row
- *   highlights to follow the active editor.
- * - Tabs select on click; the X closes (closing the active tab activates
- *   its left neighbor; closing the last tab shows an empty-editor state).
- * - Clicking a code line moves the cursor there (status bar updates);
- *   cursor position is remembered per file across tab switches.
- * - Problem rows jump selection: they open the file's tab, move the cursor
- *   to the problem's line/col, and announce the jump via a visually-hidden
- *   live region. Problem lines get tinted gutter numbers + wavy underline.
- * - The problems panel collapses from its own header and from the
- *   status-bar error/warning counter; both stay in sync (one state).
+ * Color policy: tokens plus one ember for the product. Syntax inks have a
+ * light and a dark value and are shared by the code and the minimap.
  *
- * Color policy: every rendered surface and syntax tone is token-driven
- * (var(--color-*)), so the shell adapts to light/dark automatically. The
- * only raw color literals in this file ('#ffffff', '#f4f5f7', '#4f7cff' in
- * TOKENS_CSS) are fixture *source text* — string tokens of the fake
- * tokens.css file shown inside the editor viewport, never applied as CSS
- * colors — and they anchor the stylelint diagnostic fixture, so they stay
- * literal by design.
+ * Fixture policy: fixed files. Problems and changes are computed from them.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {CommandPalette} from '@astryxdesign/core/CommandPalette';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useHotkeys, useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Kbd} from '@astryxdesign/core/Kbd';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {createStaticSource} from '@astryxdesign/core/Typeahead';
+import {ChevronDownIcon, ChevronRightIcon, GitBranchIcon, PanelLeftIcon, SaveIcon, SearchIcon, XIcon} from 'lucide-react';
 
-import {
-  BracesIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CircleXIcon,
-  FileCodeIcon,
-  FilesIcon,
-  FileTextIcon,
-  FolderIcon,
-  GitBranchIcon,
-  PaletteIcon,
-  PlayIcon,
-  SettingsIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react';
+// ============= FIXTURES =============
+
+const HEAD_FILES: Record<string, string> = {
+  'src/editor/Editor.tsx': `import {useDraft} from './useDraft';
+import {Toolbar} from './Toolbar';
+import type {Note} from '../store/notes';
+
+export function Editor({note}: {note: Note}) {
+  const draft = useDraft(note);
+  return (
+    <article className="editor">
+      <Toolbar status={draft.status} />
+      <textarea
+        aria-label={note.title}
+        value={draft.text}
+        onChange={event => draft.edit(event.target.value)}
+        onBlur={draft.flush}
+      />
+    </article>
+  );
+}
+`,
+  'src/editor/Toolbar.tsx': `import type {Status} from './useDraft';
+
+const WORDS: Record<Status, string> = {
+  saved: 'Saved',
+  typing: 'Not saved yet',
+  saving: 'Saving',
+  failed: 'Could not save',
+};
+
+export function Toolbar({status}: {status: Status}) {
+  return (
+    <header className="toolbar">
+      <output data-status={status}>{WORDS[status]}</output>
+    </header>
+  );
+}
+`,
+  'src/editor/useDraft.ts': `import {useCallback, useRef, useState} from 'react';
+import {saveNote, type Note} from '../store/notes';
+
+const SAVE_AFTER_MS = 2000;
+
+export type Status = 'saved' | 'typing' | 'saving' | 'failed';
+
+interface Draft {
+  text: string;
+  status: Status;
+  edit: (text: string) => void;
+  flush: () => Promise<void>;
+}
+
+/** Keeps a note editable while it saves in the background. */
+export function useDraft(note: Note): Draft {
+  const [text, setText] = useState(note.text);
+  const [status, setStatus] = useState<Status>('saved');
+  const latest = useRef(note.text);
+  const timer = useRef<number>(undefined);
+
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    setStatus('saving');
+    try {
+      await saveNote({...note, text: latest.current});
+      setStatus('saved');
+    } catch {
+      setStatus('failed');
+    }
+  }, [note]);
+
+  const edit = useCallback(
+    (next: string) => {
+      latest.current = next;
+      setText(next);
+      setStatus('typing');
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(flush, SAVE_AFTER_MS);
+    },
+    [flush],
+  );
+
+  return {text, status, edit, flush};
+}
+`,
+  'src/store/notes.ts': `export interface Note {
+  id: string;
+  title: string;
+  text: string;
+  editedAt: number;
+}
+
+const notes = new Map<string, Note>();
+
+export function readNote(id: string): Note | undefined {
+  return notes.get(id);
+}
+
+export async function saveNote(note: Note): Promise<void> {
+  const response = await fetch(\`/api/notes/\${note.id}\`, {
+    method: 'PUT',
+    body: JSON.stringify(note),
+  });
+  if (!response.ok) throw new Error(response.statusText);
+  notes.set(note.id, note);
+}
+`,
+  'src/store/search.ts': `import {readNote, type Note} from './notes';
+
+export function search(ids: string[], query: string): Note[] {
+  const words = query.toLowerCase().split(' ');
+  return ids
+    .map(readNote)
+    .filter(note => note !== undefined)
+    .filter(note => words.every(word => note.text.toLowerCase().includes(word)));
+}
+`,
+  'src/main.tsx': `import {createRoot} from 'react-dom/client';
+import {Editor} from './editor/Editor';
+import {readNote} from './store/notes';
+
+const note = readNote(location.hash.slice(1));
+const root = createRoot(document.getElementById('root')!);
+
+root.render(note ? <Editor note={note} /> : <p>Pick a note</p>);
+`,
+  'package.json': `{
+  "name": "lumen-notes",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
+`,
+  'README.md': `# Lumen Notes
+
+A small notebook that saves while you type.
+
+Run it with pnpm dev, then open localhost:5173.
+`,
+};
+
+/** What is on disk now: two files changed since the commit and one is new. */
+const DISK_FILES: Record<string, string> = {
+  ...HEAD_FILES,
+  'src/editor/useDraft.ts': HEAD_FILES['src/editor/useDraft.ts']
+    .replace('{useCallback, useRef, useState}', '{useCallback, useEffect, useRef, useState}')
+    .replace("'../store/notes';\n", "'../store/notes';\nimport {debounce} from './debounce';\n")
+    .replace('2000', '600')
+    .replace('} catch {\n', "} catch (error: any) {\n      console.log('save failed', error);\n")
+    .replace(
+      '  return {text',
+      `  // Leaving the page should never lose the last few words.
+  useEffect(() => {
+    const onLeave = () => void flush();
+    window.addEventListener('pagehide', onLeave);
+    return () => window.removeEventListener('pagehide', onLeave);
+  }, [flush]);
+
+  return {text`,
+    ),
+  'src/store/search.ts': HEAD_FILES['src/store/search.ts'].replace(".split(' ')", '.split(/\\s+/)').replace('{readNote, type Note}', '{readNote, saveNote, type Note}'),
+  'test/useDraft.test.ts': `import {expect, it} from 'vitest';
+import {useDraft} from '../src/editor/useDraft';
+
+it('starts out saved', () => {
+  const draft = renderHook(() => useDraft(NOTE));
+  expect(draft.status).toBe('saved');
+});
+`,
+};
+
+const PATHS = Object.keys(DISK_FILES).sort((a, b) => a.localeCompare(b));
+const FIRST_TABS = ['src/editor/useDraft.ts', 'src/editor/Editor.tsx', 'src/store/notes.ts'];
+const LANGUAGES: Record<string, string> = {ts: 'TypeScript', tsx: 'TypeScript JSX', json: 'JSON', md: 'Markdown'};
+
+function nameOf(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+function extensionOf(path: string): string {
+  return path.slice(path.lastIndexOf('.') + 1);
+}
+
+// ============= SYNTAX =============
+
+type Tone = 'comment' | 'string' | 'number' | 'keyword' | 'type' | 'call' | 'prop' | 'punct' | 'plain';
+type Token = [tone: Tone, text: string];
+
+const KEYWORDS = new Set(
+  (
+    'as async await break case catch class const continue default else export extends false finally for from function if ' +
+    'implements import in instanceof interface let new null of return satisfies static switch this throw true try type typeof undefined void while yield'
+  ).split(' '),
+);
+const LEXER =
+  /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*)|(`(?:\\[\s\S]|[^`\\])*(?:`|$)|'(?:\\.|[^'\\\n])*'?|"(?:\\.|[^"\\\n])*"?)|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)|([^\S\n]+)|([^\w\s'"`$]|\n)/g;
+
+/** Colors a piece of TypeScript. Good enough for a viewer; it does not parse. */
+function tokenize(code: string): Token[] {
+  const tokens: Token[] = [];
+  let before = '';
+  for (const match of code.matchAll(LEXER)) {
+    const [text, comment, string, number, word] = match;
+    const after = code.slice(match.index + text.length).trimStart()[0];
+    let tone: Tone = 'punct';
+    if (comment) tone = 'comment';
+    else if (string) tone = after === ':' && before !== '?' ? 'prop' : 'string';
+    else if (number) tone = 'number';
+    else if (word) {
+      if (before === '.') tone = after === '(' ? 'call' : 'prop';
+      else if (KEYWORDS.has(word)) tone = 'keyword';
+      else if (after === '(') tone = 'call';
+      else if (/^[A-Z][a-z]/.test(word) || /^(string|number|boolean|unknown|never|any)$/.test(word)) tone = 'type';
+      else tone = after === ':' ? 'prop' : 'plain';
+    } else if (text.trim() === '') tone = 'plain';
+    if (text.trim() !== '') before = text;
+    tokens.push([tone, text]);
+  }
+  return tokens;
+}
+
+/** The tokens of a file, one list per line. */
+function tokenizeLines(path: string, text: string): Token[][] {
+  if (extensionOf(path) === 'md') return text.split('\n').map(row => (row === '' ? [] : [[row.startsWith('#') ? 'keyword' : 'plain', row]]));
+  const rows: Token[][] = [[]];
+  for (const [tone, chunk] of tokenize(text)) {
+    chunk.split('\n').forEach((part, i) => {
+      if (i > 0) rows.push([]);
+      if (part !== '') rows.at(-1)!.push([tone, part]);
+    });
+  }
+  return rows;
+}
+
+// ============= CHECKS =============
+
+interface Problem {
+  path: string;
+  level: 'error' | 'warning';
+  message: string;
+  /** Offsets into the file. */
+  from: number;
+  to: number;
+  fix?: {label: string; from: number; to: number; insert: string};
+}
+
+function resolves(from: string, target: string, paths: string[]): boolean {
+  const parts = from.split('/').slice(0, -1);
+  for (const step of target.split('/')) {
+    if (step === '..') parts.pop();
+    else if (step !== '.') parts.push(step);
+  }
+  const path = parts.join('/');
+  return paths.some(item => item === path || item === `${path}.ts` || item === `${path}.tsx`);
+}
+
+function lineBounds(text: string, at: number): [from: number, to: number] {
+  const end = text.indexOf('\n', at);
+  return [text.lastIndexOf('\n', at - 1) + 1, end < 0 ? text.length : end + 1];
+}
+
+function checkFile(path: string, text: string): Problem[] {
+  if (!/^tsx?$/.test(extensionOf(path))) return [];
+  const problems: Problem[] = [];
+  const add = (level: Problem['level'], message: string, from: number, to: number, fix?: Problem['fix']) =>
+    problems.push({path, level, message, from, to, fix});
+  const wholeLine = (at: number, label: string) => {
+    const [from, to] = lineBounds(text, at);
+    return {label, from, to, insert: ''};
+  };
+
+  // Only names outside strings and comments count as uses.
+  const words = new Map<string, number>();
+  const open: {mark: string; at: number}[] = [];
+  let at = 0;
+  let isBalanced = true;
+  for (const [tone, chunk] of tokenize(text)) {
+    if (tone !== 'comment' && tone !== 'string') {
+      if (/^[\w$]/.test(chunk)) words.set(chunk, (words.get(chunk) ?? 0) + 1);
+      if (isBalanced && '([{'.includes(chunk)) open.push({mark: chunk, at});
+      if (isBalanced && ')]}'.includes(chunk)) {
+        const last = open.pop();
+        if (!last || '([{'.indexOf(last.mark) !== ')]}'.indexOf(chunk)) {
+          if (last) add('error', `This ${last.mark} is never closed`, last.at, last.at + 1);
+          else add('error', `Nothing opens this ${chunk}`, at, at + 1);
+          // One mistake throws off everything after it, so report only the first.
+          isBalanced = false;
+          open.length = 0;
+        }
+      }
+    }
+    at += chunk.length;
+  }
+  for (const {mark, at: from} of open.slice(-1)) add('error', `This ${mark} is never closed`, from, from + 1);
+
+  for (const match of text.matchAll(/^import (?:type )?\{([^}]*)\} from '([^']+)';/gm)) {
+    const [statement, names, target] = match;
+    if (target.startsWith('.') && !resolves(path, target, PATHS)) {
+      const from = match.index + statement.lastIndexOf(`'${target}'`);
+      add('error', `There is no file at ${target}`, from, from + target.length + 2, wholeLine(match.index, 'Remove import'));
+      continue;
+    }
+    const parts = names.split(',').map(part => part.trim()).filter(part => part !== '');
+    for (const part of parts) {
+      const name = part.replace(/^type /, '');
+      if ((words.get(name) ?? 0) > 1) continue;
+      const from = match.index + statement.indexOf(name);
+      const fix =
+        parts.length === 1
+          ? wholeLine(match.index, 'Remove import')
+          : {
+              label: 'Remove import',
+              from: match.index + statement.indexOf('{') + 1,
+              to: match.index + statement.indexOf('}'),
+              insert: parts.filter(item => item !== part).join(', '),
+            };
+      add('warning', `${name} is imported but not used`, from, from + name.length, fix);
+    }
+  }
+  for (const match of text.matchAll(/: any\b/g)) {
+    add('warning', 'any turns type checking off here', match.index + 2, match.index + 5, {label: 'Use unknown', from: match.index + 2, to: match.index + 5, insert: 'unknown'});
+  }
+  for (const match of text.matchAll(/console\.log\(/g)) {
+    add('warning', 'A log was left behind', match.index, match.index + 11, wholeLine(match.index, 'Remove line'));
+  }
+  return problems.sort((a, b) => a.from - b.from);
+}
+
+type Change = 'added' | 'edited' | 'removed-above';
+
+/** Marks the lines of `now` that differ from `before`, using a line LCS. */
+function changesBetween(before: string | undefined, now: string): Map<number, Change> {
+  const marks = new Map<number, Change>();
+  if (before === now) return marks;
+  const b = now.split('\n');
+  if (before === undefined) {
+    b.forEach((_, i) => marks.set(i, 'added'));
+    return marks;
+  }
+  const a = before.split('\n');
+  const best = Array.from({length: a.length + 1}, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) best[i][j] = a[i] === b[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+  }
+  let [i, j] = [0, 0];
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    let gone = 0;
+    const start = j;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && a[i] === b[j]) break;
+      if (j === b.length || (i < a.length && best[i + 1][j] >= best[i][j + 1])) {
+        i++;
+        gone++;
+      } else j++;
+    }
+    if (start === j) marks.set(Math.min(j, b.length - 1), 'removed-above');
+    for (let row = start; row < j; row++) marks.set(row, row - start < gone ? 'edited' : 'added');
+  }
+  return marks;
+}
+
+interface Symbol {
+  name: string;
+  line: number;
+}
+
+function symbolsOf(path: string, text: string): Symbol[] {
+  if (!/^tsx?$/.test(extensionOf(path))) return [];
+  return text.split('\n').flatMap((row, line) => {
+    const match = /^(?:export )?(?:async )?(?:function|interface|type|const) (\w+)/.exec(row) ?? /^ {2}const (\w+) = useCallback/.exec(row);
+    return match ? [{name: match[1], line}] : [];
+  });
+}
+
+function positionOf(text: string, offset: number): {line: number; column: number} {
+  const head = text.slice(0, offset);
+  const line = head.split('\n').length - 1;
+  return {line, column: offset - (head.lastIndexOf('\n') + 1)};
+}
+
+function offsetOf(text: string, line: number): number {
+  return text.split('\n').slice(0, line).join('\n').length + (line > 0 ? 1 : 0);
+}
 
 // ============= STYLES =============
 
-// Monospace metrics come from the same tokens Code/CodeBlock use, so the
-// viewport reads as one surface with any CodeBlock elsewhere in the product.
-const mono: CSSProperties = {
-  fontFamily: 'var(--font-family-code)',
-  fontSize: 'var(--text-code-size)',
-  lineHeight: 'var(--text-code-leading)',
-};
+const PALETTE = {
+  '--color-accent': 'light-dark(#B23E14, #FFA47A)',
+  '--color-text-accent': 'light-dark(#B23E14, #FFA47A)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A1204)',
+  '--color-accent-muted': 'light-dark(rgba(178, 62, 20, 0.09), rgba(255, 164, 122, 0.14))',
+  '--color-background-body': 'light-dark(#FFFFFF, #17171A)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #17171A)',
+  '--color-text-secondary': 'light-dark(#625C58, #A6A3A0)',
+  '--ed-side': 'light-dark(#F7F5F3, #1D1D21)',
+  '--ed-line': 'light-dark(#F7F5F3, #1F1F24)',
+  '--ed-guide': 'light-dark(#E7E2DE, #2E2E35)',
+  '--ed-select': 'light-dark(rgba(178, 62, 20, 0.18), rgba(255, 164, 122, 0.24))',
+  '--ed-error': 'light-dark(#C4213C, #FF8796)',
+  '--ed-warning': 'light-dark(#8F5B00, #F2C265)',
+  '--ed-added': 'light-dark(#1E8A4F, #5CC98C)',
+  '--ed-edited': 'light-dark(#2F6FD6, #7FB0FF)',
+  '--sx-comment': 'light-dark(#706A65, #8F8C8A)',
+  '--sx-string': 'light-dark(#1B6E3C, #93D9A6)',
+  '--sx-number': 'light-dark(#A14408, #FFB784)',
+  '--sx-keyword': 'light-dark(#8327A8, #D3A4FF)',
+  '--sx-type': 'light-dark(#086A78, #76D4DE)',
+  '--sx-call': 'light-dark(#1D55C4, #8FBAFF)',
+  '--sx-prop': 'light-dark(#453F3B, #D0CCC8)',
+  '--sx-punct': 'light-dark(#625C58, #A6A3A0)',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  // ---- Explorer rail ----
-  pane: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
+const NARROW = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+const TOUCH = '@media (pointer: coarse)';
+const ROW = 21;
+const CODE_TOP = 10;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  explorerHeader: {
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, flexGrow: 1, flexBasis: 0, minWidth: 0},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  headerEnd: {display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexGrow: {default: 1, [PHONE]: 0}, flexBasis: {default: 0, [PHONE]: 'auto'}},
+  finder: {
+    display: 'flex',
     alignItems: 'center',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    minHeight: 40,
+    gap: 10,
+    width: 420,
+    maxWidth: '100%',
+    height: 32,
+    paddingInlineStart: 12,
+    paddingInlineEnd: 6,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'var(--ed-side)', [HOVER]: {default: 'var(--ed-side)', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  grow: {flexGrow: 1},
+
+  // ---- files ----
+  side: {display: 'flex', flexDirection: 'column', minHeight: '100%', paddingBlock: 12, boxSizing: 'border-box', backgroundColor: 'var(--ed-side)'},
+  sideSearch: {paddingInline: 12, marginBlockEnd: 10},
+  tree: {margin: 0, padding: 0, listStyle: 'none'},
+  node: (depth: number) => ({paddingInlineStart: 12 + depth * 16}),
+  nodeRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 7,
+    width: '100%',
+    height: {default: 28, [TOUCH]: 40},
     boxSizing: 'border-box',
+    paddingInlineEnd: 14,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  paneScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: '0 var(--spacing-2) var(--spacing-3)',
+  nodeOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, fontWeight: 600},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  letter: {marginInlineStart: 'auto', fontSize: 13, fontWeight: 600, flexShrink: 0},
+  error: {color: 'var(--ed-error)'},
+  warning: {color: 'var(--ed-warning)'},
+  added: {color: 'var(--ed-added)'},
+  edited: {color: 'var(--ed-edited)'},
+  hitFile: {display: 'block', marginBlockStart: 12, paddingInline: 12, fontSize: 14, fontWeight: 600, lineHeight: '24px'},
+  hit: {
+    display: 'flex',
+    gap: 10,
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 4,
+    paddingInline: 12,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  paneFootnote: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  gitDot: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-  },
-  gitDotCircle: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  gitDotLetter: {
-    ...mono,
-    fontSize: 'var(--text-supporting-size)',
-  },
+  hitNo: {color: 'var(--color-text-secondary)'},
+  hitMark: {backgroundColor: 'var(--ed-select)', borderRadius: 2},
+  sideNote: {margin: 0, paddingInline: 12, paddingBlock: 12, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
 
-  // ---- Editor column ----
-  editorColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  // Tabs keep intrinsic width; the strip scrolls instead of crushing labels.
-  tabStrip: {
-    display: 'flex',
-    overflowX: 'auto',
-    flexShrink: 0,
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
+  // ---- tabs ----
+  main: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0},
+  tabs: {display: 'flex', flexShrink: 0, height: 38, overflowX: 'auto', scrollbarWidth: 'none', backgroundColor: 'var(--ed-side)', boxShadow: 'inset 0 -1px 0 var(--color-border)'},
   tab: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    minHeight: 40,
-    padding: '0 var(--spacing-1) 0 var(--spacing-3)',
-    borderRight: 'var(--border-width) solid var(--color-border)',
+    flexShrink: 0,
+    gap: 4,
+    paddingInlineEnd: 6,
+    borderInlineEndWidth: 1,
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
     color: 'var(--color-text-secondary)',
+  },
+  tabOn: {backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', boxShadow: 'inset 0 2px 0 var(--color-accent)'},
+  tabName: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 7,
+    height: '100%',
+    paddingInlineStart: 14,
+    paddingInlineEnd: 4,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'inherit', [HOVER]: {default: 'inherit', ':hover': 'var(--color-text-primary)'}},
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
     whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  tabActive: {
-    backgroundColor: 'var(--color-background-card)',
-    color: 'var(--color-text-primary)',
-    boxShadow: 'inset 0 2px 0 0 var(--color-accent)',
-  },
-  tabSelect: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 40,
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    margin: 0,
     cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
   },
-  dirtyDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-accent)',
-    flexShrink: 0,
-  },
-
-  // ---- Code viewport ----
-  viewport: {
-    flex: 1,
-    minHeight: 0,
-    display: 'flex',
-    backgroundColor: 'var(--color-background-card)',
-  },
-  codeScroller: {
-    flex: 1,
-    minWidth: 0,
-    overflow: 'auto',
-    padding: 'var(--spacing-2) 0',
-  },
-  codeLine: {
-    display: 'flex',
-    alignItems: 'stretch',
-    width: '100%',
-    // Extends the active-line tint across the horizontally scrolled width.
-    minWidth: 'max-content',
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    margin: 0,
-    cursor: 'pointer',
-    textAlign: 'left',
-    font: 'inherit',
-  },
-  codeLineActive: {
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  gutter: {
-    ...mono,
-    width: 40,
-    flexShrink: 0,
-    padding: '0 var(--spacing-2)',
-    textAlign: 'right',
-    color: 'var(--color-text-secondary)',
-    userSelect: 'none',
-    boxSizing: 'content-box',
-    borderRight: 'var(--border-width) solid var(--color-border)',
-  },
-  codeText: {
-    ...mono,
-    whiteSpace: 'pre',
-    padding: '0 var(--spacing-4) 0 var(--spacing-3)',
-    color: 'var(--color-text-primary)',
-  },
-  squiggleError: {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'wavy',
-    textDecorationColor: 'var(--color-error)',
-    textDecorationThickness: 1,
-    textUnderlineOffset: 4,
-  },
-  squiggleWarning: {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'wavy',
-    textDecorationColor: 'var(--color-warning)',
-    textDecorationThickness: 1,
-    textUnderlineOffset: 4,
-  },
-
-  // ---- Minimap (decorative) ----
-  minimap: {
-    position: 'relative',
-    width: 64,
-    flexShrink: 0,
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-    padding: 'var(--spacing-2) var(--spacing-1)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    overflow: 'hidden',
-  },
-  minimapLine: {
-    height: 2,
-    borderRadius: 1,
-    opacity: 0.5,
-    flexShrink: 0,
-  },
-  minimapViewport: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 28,
-    backgroundColor: 'var(--color-overlay-hover)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    pointerEvents: 'none',
-  },
-
-  // ---- Problems panel ----
-  problems: {
-    flexShrink: 0,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  problemsHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 40,
-    border: 'none',
-    background: 'transparent',
-    padding: '0 var(--spacing-3)',
-    margin: 0,
-    cursor: 'pointer',
-    font: 'inherit',
-    textAlign: 'left',
-  },
-  problemsList: {
-    maxHeight: 190,
-    overflowY: 'auto',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    padding: '0 var(--spacing-2) var(--spacing-2)',
-  },
-  severityIcon: {
-    display: 'inline-flex',
-  },
-
-  // ---- Status bar ----
-  statusBar: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-1) var(--spacing-3)',
-    minHeight: 40,
-    padding: '0 var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  statusGroup: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-  },
-  statusButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    minHeight: 40,
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    margin: 0,
-    cursor: 'pointer',
-    font: 'inherit',
-  },
-  statusSpacer: {
-    flex: 1,
-  },
-  emptyEditorFill: {
-    flex: 1,
-    minHeight: 0,
+  tabClose: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'var(--color-background-card)',
-    overflowY: 'auto',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
+    width: 24,
+    height: 24,
     padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  dot: {width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--color-accent)'},
+  path: {
+    display: 'flex',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 6,
+    height: 30,
+    paddingInline: 16,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
     whiteSpace: 'nowrap',
+    overflow: 'hidden',
   },
-};
+  pathNow: {color: 'var(--color-text-primary)'},
 
-// ============= SYNTAX FIXTURES =============
-
-// Fixture "syntax highlighting": each line is a fixed list of toned tokens.
-// A real editor plugs a tokenizer in here; the fixture keeps the token
-// stream hand-authored so rendering is fully deterministic.
-type Tone =
-  | 'plain'
-  | 'keyword'
-  | 'string'
-  | 'comment'
-  | 'number'
-  | 'type'
-  | 'fn'
-  | 'prop';
-
-interface Token {
-  tone: Tone;
-  text: string;
-}
-
-type TokenLine = Token[];
-
-const TONE_COLOR: Record<Tone, string> = {
-  plain: 'var(--color-text-primary)',
-  keyword: 'var(--color-text-purple)',
-  string: 'var(--color-text-green)',
-  comment: 'var(--color-syntax-comment)',
-  number: 'var(--color-text-orange)',
-  type: 'var(--color-text-teal)',
-  fn: 'var(--color-text-blue)',
-  prop: 'var(--color-text-cyan)',
-};
-
-// Shorthand token constructors keep the fixture sources readable.
-const t = (text: string): Token => ({tone: 'plain', text});
-const kw = (text: string): Token => ({tone: 'keyword', text});
-const st = (text: string): Token => ({tone: 'string', text});
-const cm = (text: string): Token => ({tone: 'comment', text});
-const nm = (text: string): Token => ({tone: 'number', text});
-const ty = (text: string): Token => ({tone: 'type', text});
-const fnc = (text: string): Token => ({tone: 'fn', text});
-const pr = (text: string): Token => ({tone: 'prop', text});
-
-// src/session/refresh.ts — carries both type errors (lines 13 and 25).
-const REFRESH_TS: TokenLine[] = [
-  [kw('import'), t(' {clock} '), kw('from'), t(' '), st("'../lib/clock'"), t(';')],
-  [kw('import'), t(' {getSession, saveSession} '), kw('from'), t(' '), st("'./store'"), t(';')],
-  [kw('import type'), t(' {'), ty('Session'), t('} '), kw('from'), t(' '), st("'./types'"), t(';')],
-  [],
-  [kw('const'), t(' REFRESH_WINDOW_MS = '), nm('5'), t(' * '), nm('60_000'), t(';')],
-  [],
-  [cm('/** Refresh a session when it is inside the expiry window. */')],
-  [kw('export'), t(' '), kw('async function'), t(' '), fnc('refreshSession'), t('(id: '), ty('string'), t('): '), ty('Promise'), t('<'), ty('Session'), t('> {')],
-  [t('  '), kw('const'), t(' session = '), kw('await'), t(' '), fnc('getSession'), t('(id);')],
-  [t('  '), kw('if'), t(' (session === '), kw('null'), t(') {')],
-  [t('    '), kw('throw new'), t(' '), ty('Error'), t('('), st("'No session for id '"), t(' + id);')],
-  [t('  }')],
-  [t('  '), kw('const'), t(' remaining = session.'), pr('expiresAt'), t(' - clock.'), fnc('now'), t('();')],
-  [t('  '), kw('if'), t(' (remaining > REFRESH_WINDOW_MS) {')],
-  [t('    '), kw('return'), t(' session;')],
-  [t('  }')],
-  [t('  '), kw('const'), t(' response = '), kw('await'), t(' '), fnc('fetch'), t('('), st("'/api/session/refresh'"), t(', {')],
-  [t('    '), pr('method'), t(': '), st("'POST'"), t(',')],
-  [t('    '), pr('headers'), t(': {'), st("'content-type'"), t(': '), st("'application/json'"), t('},')],
-  [t('    '), pr('body'), t(': JSON.'), fnc('stringify'), t('({id}),')],
-  [t('  });')],
-  [t('  '), kw('if'), t(' (!response.'), pr('ok'), t(') {')],
-  [t('    '), kw('throw new'), t(' '), ty('Error'), t('('), st("'Refresh failed: '"), t(' + response.'), pr('status'), t(');')],
-  [t('  }')],
-  [t('  '), kw('return'), t(' '), fnc('saveSession'), t('(response.'), pr('headers'), t('.'), fnc('get'), t('('), st("'x-session-token'"), t('));')],
-  [t('}')],
-];
-
-// src/components/UploadButton.tsx — exhaustive-deps + unused-var warnings.
-const UPLOAD_BUTTON_TSX: TokenLine[] = [
-  [kw('import'), t(' {useEffect, useRef, useState} '), kw('from'), t(' '), st("'react'"), t(';')],
-  [],
-  [kw('interface'), t(' '), ty('UploadButtonProps'), t(' {')],
-  [t('  '), pr('accept'), t(': '), ty('string'), t(';')],
-  [t('  '), pr('onUpload'), t(': (file: '), ty('File'), t(') => '), ty('void'), t(';')],
-  [t('}')],
-  [],
-  [kw('export function'), t(' '), fnc('UploadButton'), t('({accept, onUpload}: '), ty('UploadButtonProps'), t(') {')],
-  [t('  '), kw('const'), t(' inputRef = '), fnc('useRef'), t('<'), ty('HTMLInputElement'), t('>('), kw('null'), t(');')],
-  [t('  '), kw('const'), t(' [isDragging, setIsDragging] = '), fnc('useState'), t('('), kw('false'), t(');')],
-  [],
-  [t('  '), fnc('useEffect'), t('(() => {')],
-  [t('    '), kw('const'), t(' input = inputRef.'), pr('current'), t(';')],
-  [t('    '), kw('if'), t(' (input === '), kw('null'), t(') {')],
-  [t('      '), kw('return'), t(';')],
-  [t('    }')],
-  [t('    '), kw('const'), t(' handle = () => {')],
-  [t('      '), kw('const'), t(' file = input.'), pr('files'), t('?.['), nm('0'), t('];')],
-  [t('      '), kw('if'), t(' (file !== '), kw('undefined'), t(') {')],
-  [t('        '), fnc('onUpload'), t('(file);')],
-  [t('      }')],
-  [t('    };')],
-  [t('    input.'), fnc('addEventListener'), t('('), st("'change'"), t(', handle);')],
-  [t('    '), kw('return'), t(' () => input.'), fnc('removeEventListener'), t('('), st("'change'"), t(', handle);')],
-  [t('  }, []);')],
-  [],
-  [t('  '), kw('return'), t(' (')],
-  [t('    <'), ty('button'), t(' '), pr('type'), t('='), st('"button"'), t(' '), pr('onClick'), t('={() => inputRef.'), pr('current'), t('?.'), fnc('click'), t('()}>')],
-  [t('      {isDragging ? '), st("'Drop to upload'"), t(' : '), st("'Upload file'"), t('}')],
-  [t('      <'), ty('input'), t(' '), pr('ref'), t('={inputRef} '), pr('type'), t('='), st('"file"'), t(' '), pr('accept'), t('={accept} '), pr('hidden'), t(' />')],
-  [t('    </'), ty('button'), t('>')],
-  [t('  );')],
-  [t('}')],
-];
-
-// src/lib/format.ts — clean file, no markers.
-const FORMAT_TS: TokenLine[] = [
-  [kw('const'), t(' BYTE_UNITS = ['), st("'B'"), t(', '), st("'KB'"), t(', '), st("'MB'"), t(', '), st("'GB'"), t('] '), kw('as const'), t(';')],
-  [],
-  [cm('/** Format a byte count with one decimal, e.g. 1.4 MB. */')],
-  [kw('export function'), t(' '), fnc('formatBytes'), t('(bytes: '), ty('number'), t('): '), ty('string'), t(' {')],
-  [t('  '), kw('let'), t(' value = bytes;')],
-  [t('  '), kw('let'), t(' unit = '), nm('0'), t(';')],
-  [t('  '), kw('while'), t(' (value >= '), nm('1024'), t(' && unit < BYTE_UNITS.'), pr('length'), t(' - '), nm('1'), t(') {')],
-  [t('    value /= '), nm('1024'), t(';')],
-  [t('    unit += '), nm('1'), t(';')],
-  [t('  }')],
-  [t('  '), kw('const'), t(' rounded = unit === '), nm('0'), t(' ? '), ty('String'), t('(value) : value.'), fnc('toFixed'), t('('), nm('1'), t(');')],
-  [t('  '), kw('return'), t(' rounded + '), st("' '"), t(' + BYTE_UNITS[unit];')],
-  [t('}')],
-  [],
-  [cm('/** Format a duration in ms as m:ss for the upload toast. */')],
-  [kw('export function'), t(' '), fnc('formatDuration'), t('(totalMs: '), ty('number'), t('): '), ty('string'), t(' {')],
-  [t('  '), kw('const'), t(' seconds = Math.'), fnc('round'), t('(totalMs / '), nm('1000'), t(');')],
-  [t('  '), kw('const'), t(' minutes = Math.'), fnc('floor'), t('(seconds / '), nm('60'), t(');')],
-  [t('  '), kw('const'), t(' rest = '), ty('String'), t('(seconds % '), nm('60'), t(').'), fnc('padStart'), t('('), nm('2'), t(', '), st("'0'"), t(');')],
-  [t('  '), kw('return'), t(' minutes + '), st("':'"), t(' + rest;')],
-  [t('}')],
-];
-
-// src/styles/tokens.css — untracked; duplicate custom property on line 8.
-const TOKENS_CSS: TokenLine[] = [
-  [ty(':root'), t(' {')],
-  [t('  '), pr('--surface-raised'), t(': '), st('#ffffff'), t(';')],
-  [t('  '), pr('--surface-sunken'), t(': '), st('#f4f5f7'), t(';')],
-  [t('  '), pr('--elevation-1'), t(': '), nm('0 1px 2px'), t(' '), fnc('rgb'), t('('), nm('16 24 40'), t(' / '), nm('8%'), t(');')],
-  [t('  '), pr('--elevation-2'), t(': '), nm('0 4px 8px'), t(' '), fnc('rgb'), t('('), nm('16 24 40'), t(' / '), nm('10%'), t(');')],
-  [t('  '), pr('--radius-pill'), t(': '), nm('999px'), t(';')],
-  [t('  '), pr('--focus-ring'), t(': '), nm('0 0 0 2px'), t(' '), st('#4f7cff'), t(';')],
-  [t('  '), pr('--elevation-2'), t(': '), nm('0 6px 12px'), t(' '), fnc('rgb'), t('('), nm('16 24 40'), t(' / '), nm('12%'), t(');')],
-  [t('}')],
-  [],
-  [ty('.upload-button'), t(' {')],
-  [t('  '), pr('border-radius'), t(': '), fnc('var'), t('('), pr('--radius-pill'), t(');')],
-  [t('  '), pr('box-shadow'), t(': '), fnc('var'), t('('), pr('--elevation-1'), t(');')],
-  [t('}')],
-];
-
-// README.md — clean documentation file.
-const README_MD: TokenLine[] = [
-  [kw('# orbit-console')],
-  [],
-  [t('Web console for the Orbit file-sync service.')],
-  [],
-  [kw('## Getting started')],
-  [],
-  [nm('1.'), t(' Install dependencies with '), st('pnpm install')],
-  [nm('2.'), t(' Run '), st('pnpm dev'), t(', then open localhost:5173')],
-  [],
-  [kw('## Layout')],
-  [],
-  [t('- '), pr('src/components'), t(' — UI building blocks')],
-  [t('- '), pr('src/session'), t(' — auth and session lifecycle')],
-  [t('- '), pr('src/lib'), t(' — shared formatting helpers')],
-];
-
-// package.json — clean manifest.
-const PACKAGE_JSON: TokenLine[] = [
-  [t('{')],
-  [t('  '), pr('"name"'), t(': '), st('"orbit-console"'), t(',')],
-  [t('  '), pr('"version"'), t(': '), st('"0.4.2"'), t(',')],
-  [t('  '), pr('"private"'), t(': '), kw('true'), t(',')],
-  [t('  '), pr('"scripts"'), t(': {')],
-  [t('    '), pr('"dev"'), t(': '), st('"vite"'), t(',')],
-  [t('    '), pr('"build"'), t(': '), st('"vite build"'), t(',')],
-  [t('    '), pr('"lint"'), t(': '), st('"eslint src --max-warnings 0"')],
-  [t('  },')],
-  [t('  '), pr('"dependencies"'), t(': {')],
-  [t('    '), pr('"react"'), t(': '), st('"^19.0.0"'), t(',')],
-  [t('    '), pr('"react-dom"'), t(': '), st('"^19.0.0"')],
-  [t('  }')],
-  [t('}')],
-];
-
-// ============= DATA =============
-
-type Language = 'typescript' | 'tsx' | 'css' | 'markdown' | 'json';
-type GitStatus = 'modified' | 'added' | 'untracked' | 'clean';
-
-interface EditorFile {
-  id: string;
-  /** Full path from the workspace root, e.g. 'src/session/refresh.ts'. */
-  path: string;
-  language: Language;
-  git: GitStatus;
-  /** Unsaved-changes marker shown as the tab dirty dot. */
-  isDirty: boolean;
-  lines: TokenLine[];
-}
-
-const FILES: Record<string, EditorFile> = {
-  'file-refresh': {
-    id: 'file-refresh',
-    path: 'src/session/refresh.ts',
-    language: 'typescript',
-    git: 'modified',
-    isDirty: true,
-    lines: REFRESH_TS,
+  // ---- editor ----
+  editor: {display: 'flex', flexGrow: 1, minHeight: 0},
+  scroll: {flexGrow: 1, minWidth: 0, overflow: 'auto', overscrollBehavior: 'contain'},
+  sheet: {display: 'flex', minHeight: '100%', minWidth: 'max-content', fontFamily: 'var(--font-family-code)', fontSize: {default: 13, [TOUCH]: 16}, lineHeight: '21px'},
+  gutter: {position: 'sticky', insetInlineStart: 0, zIndex: 2, flexShrink: 0, width: {default: 60, [PHONE]: 46}, paddingBlock: CODE_TOP, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-secondary)', fontSize: 13, userSelect: 'none'},
+  no: {position: 'relative', height: ROW, paddingInlineEnd: 16, textAlign: 'end'},
+  noOn: {color: 'var(--color-text-primary)', fontWeight: 700},
+  bar: {position: 'absolute', insetInlineEnd: 5, top: 0, bottom: 0, width: 3},
+  barAdded: {backgroundColor: 'var(--ed-added)'},
+  barEdited: {backgroundColor: 'var(--ed-edited)'},
+  barGone: {bottom: 'auto', top: -2, height: 4, width: 8, backgroundColor: 'var(--ed-error)'},
+  text: {position: 'relative', flexGrow: 1, paddingBlock: CODE_TOP, whiteSpace: 'pre', tabSize: 2},
+  row: {height: ROW, paddingInlineEnd: 40, borderRadius: 3},
+  rowOn: {backgroundColor: 'var(--ed-line)'},
+  guide: {boxShadow: 'inset 1px 0 0 var(--ed-guide)'},
+  waveError: {textDecorationLine: 'underline', textDecorationStyle: 'wavy', textDecorationColor: 'var(--ed-error)', textDecorationThickness: 1.5, textUnderlineOffset: 3, textDecorationSkipInk: 'none'},
+  waveWarning: {textDecorationLine: 'underline', textDecorationStyle: 'wavy', textDecorationColor: 'var(--ed-warning)', textDecorationThickness: 1.5, textUnderlineOffset: 3, textDecorationSkipInk: 'none'},
+  input: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    boxSizing: 'border-box',
+    margin: 0,
+    paddingBlock: CODE_TOP,
+    paddingInline: 0,
+    borderWidth: 0,
+    resize: 'none',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    color: 'transparent',
+    caretColor: 'var(--color-accent)',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    letterSpacing: 'inherit',
+    whiteSpace: 'pre',
+    tabSize: 2,
+    outline: 'none',
+    '::selection': {backgroundColor: 'var(--ed-select)', color: 'transparent'},
   },
-  'file-upload-button': {
-    id: 'file-upload-button',
-    path: 'src/components/UploadButton.tsx',
-    language: 'tsx',
-    git: 'modified',
-    isDirty: true,
-    lines: UPLOAD_BUTTON_TSX,
+  map: {
+    position: 'relative',
+    flexShrink: 0,
+    width: 96,
+    padding: 0,
+    borderWidth: 0,
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
+    cursor: 'pointer',
+    display: {default: 'block', [NARROW]: 'none'},
   },
-  'file-format': {
-    id: 'file-format',
-    path: 'src/lib/format.ts',
-    language: 'typescript',
-    git: 'clean',
-    isDirty: false,
-    lines: FORMAT_TS,
+  mapSvg: {position: 'absolute', top: 0, insetInlineStart: 0},
+
+  // ---- problems ----
+  problems: {flexShrink: 0, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  problemsBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+    height: 40,
+    paddingInline: 16,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  'file-tokens-css': {
-    id: 'file-tokens-css',
-    path: 'src/styles/tokens.css',
-    language: 'css',
-    git: 'untracked',
-    isDirty: false,
-    lines: TOKENS_CSS,
+  count: {fontWeight: 400, color: 'var(--color-text-secondary)'},
+  problemList: {margin: 0, padding: 0, paddingBlockEnd: 8, listStyle: 'none', maxHeight: 190, overflowY: 'auto'},
+  problem: {display: 'flex', alignItems: 'center', gap: 8, paddingInlineEnd: 12, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}},
+  problemJump: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 34,
+    paddingInlineStart: 16,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  'file-readme': {
-    id: 'file-readme',
-    path: 'README.md',
-    language: 'markdown',
-    git: 'clean',
-    isDirty: false,
-    lines: README_MD,
-  },
-  'file-package': {
-    id: 'file-package',
-    path: 'package.json',
-    language: 'json',
-    git: 'clean',
-    isDirty: false,
-    lines: PACKAGE_JSON,
-  },
-};
+  problemFix: {fontSize: 14, color: 'var(--color-text-accent)'},
+  problemAt: {flexShrink: 0, color: 'var(--color-text-secondary)', fontSize: 13},
+  chevron: {display: 'flex', transitionProperty: 'transform', transitionDuration: {default: '0.15s', '@media (prefers-reduced-motion: reduce)': '0s'}},
+  chevronShut: {transform: 'rotate(-90deg)'},
+  empty: {display: 'flex', alignItems: 'center', justifyContent: 'center', flexGrow: 1},
 
-const LANGUAGE_LABEL: Record<Language, string> = {
-  typescript: 'TypeScript',
-  tsx: 'TypeScript JSX',
-  css: 'CSS',
-  markdown: 'Markdown',
-  json: 'JSON',
-};
+  // ---- footer ----
+  footer: {display: 'flex', alignItems: 'center', gap: 18, paddingInline: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  footerItem: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  footerWide: {display: {default: 'inline-flex', [PHONE]: 'none'}},
+  push: {marginInlineStart: 'auto'},
+});
 
-const LANGUAGE_ICON: Record<Language, typeof FileCodeIcon> = {
-  typescript: FileCodeIcon,
-  tsx: FileCodeIcon,
-  css: PaletteIcon,
-  markdown: FileTextIcon,
-  json: BracesIcon,
-};
+const ink = stylex.create({
+  comment: {color: 'var(--sx-comment)'},
+  string: {color: 'var(--sx-string)'},
+  number: {color: 'var(--sx-number)'},
+  keyword: {color: 'var(--sx-keyword)'},
+  type: {color: 'var(--sx-type)'},
+  call: {color: 'var(--sx-call)'},
+  prop: {color: 'var(--sx-prop)'},
+  punct: {color: 'var(--sx-punct)'},
+  plain: {color: 'var(--color-text-primary)'},
+});
 
-// Git-status dot styling — letter + colored dot, always visible (VS Code
-// idiom). Clean files render no marker at all.
-const GIT_MARKER: Record<
-  Exclude<GitStatus, 'clean'>,
-  {letter: string; color: string; label: string}
-> = {
-  modified: {letter: 'M', color: 'var(--color-text-orange)', label: 'Modified'},
-  added: {letter: 'A', color: 'var(--color-text-teal)', label: 'Added'},
-  untracked: {
-    letter: 'U',
-    color: 'var(--color-text-green)',
-    label: 'Untracked',
-  },
-};
+// ============= PIECES =============
 
-/** Explorer tree shape: directories declared, files reference FILES. */
-type TreeSpecNode =
-  | {kind: 'dir'; id: string; label: string; children: TreeSpecNode[]}
-  | {kind: 'file'; fileId: string};
-
-const EXPLORER_TREE: TreeSpecNode[] = [
-  {
-    kind: 'dir',
-    id: 'dir-src',
-    label: 'src',
-    children: [
-      {
-        kind: 'dir',
-        id: 'dir-components',
-        label: 'components',
-        children: [{kind: 'file', fileId: 'file-upload-button'}],
-      },
-      {
-        kind: 'dir',
-        id: 'dir-lib',
-        label: 'lib',
-        children: [{kind: 'file', fileId: 'file-format'}],
-      },
-      {
-        kind: 'dir',
-        id: 'dir-session',
-        label: 'session',
-        children: [{kind: 'file', fileId: 'file-refresh'}],
-      },
-      {
-        kind: 'dir',
-        id: 'dir-styles',
-        label: 'styles',
-        children: [{kind: 'file', fileId: 'file-tokens-css'}],
-      },
-    ],
-  },
-  {kind: 'file', fileId: 'file-package'},
-  {kind: 'file', fileId: 'file-readme'},
-];
-
-interface Problem {
-  id: string;
-  severity: 'error' | 'warning';
-  fileId: string;
-  line: number;
-  col: number;
-  message: string;
-  /** Diagnostic source shown after the message, e.g. ts(2339). */
-  source: string;
-}
-
-// Fixed diagnostics — line/col anchors match the token fixtures above.
-const PROBLEMS: Problem[] = [
-  {
-    id: 'problem-expires-at',
-    severity: 'error',
-    fileId: 'file-refresh',
-    line: 13,
-    col: 29,
-    message: "Property 'expiresAt' does not exist on type 'Session'.",
-    source: 'ts(2339)',
-  },
-  {
-    id: 'problem-nullable-token',
-    severity: 'error',
-    fileId: 'file-refresh',
-    line: 25,
-    col: 22,
-    message:
-      "Argument of type 'string | null' is not assignable to parameter of type 'string'.",
-    source: 'ts(2345)',
-  },
-  {
-    id: 'problem-unused-setter',
-    severity: 'warning',
-    fileId: 'file-upload-button',
-    line: 10,
-    col: 22,
-    message: "'setIsDragging' is assigned a value but never used.",
-    source: 'eslint(no-unused-vars)',
-  },
-  {
-    id: 'problem-missing-dep',
-    severity: 'warning',
-    fileId: 'file-upload-button',
-    line: 25,
-    col: 6,
-    message: "React Hook useEffect has a missing dependency: 'onUpload'.",
-    source: 'eslint(react-hooks/exhaustive-deps)',
-  },
-  {
-    id: 'problem-duplicate-property',
-    severity: 'warning',
-    fileId: 'file-tokens-css',
-    line: 8,
-    col: 3,
-    message: "Unexpected duplicate custom property '--elevation-2'.",
-    source: 'stylelint(declaration-block-no-duplicate-custom-properties)',
-  },
-];
-
-const ERROR_COUNT = PROBLEMS.filter(p => p.severity === 'error').length;
-const WARNING_COUNT = PROBLEMS.filter(p => p.severity === 'warning').length;
-const CHANGED_FILE_COUNT = Object.values(FILES).filter(
-  file => file.git !== 'clean',
-).length;
-
-// Per-line severity lookup for gutters and squiggles; errors win when an
-// error and a warning land on the same line.
-const PROBLEM_LINES: Record<string, 'error' | 'warning'> = {};
-for (const problem of PROBLEMS) {
-  const key = `${problem.fileId}:${problem.line}`;
-  if (PROBLEM_LINES[key] !== 'error') {
-    PROBLEM_LINES[key] = problem.severity;
-  }
-}
-
-const BRANCH = 'feat/upload-retry';
-const WORKSPACE = 'orbit-console';
-
-function fileName(path: string): string {
-  const segments = path.split('/');
-  return segments[segments.length - 1];
-}
-
-// ============= SMALL RENDERERS =============
-
-/** Explorer git-status marker: colored dot + letter, with an aria label. */
-function GitDot({status}: {status: GitStatus}) {
-  if (status === 'clean') {
-    return null;
-  }
-  const marker = GIT_MARKER[status];
+function Mark() {
   return (
-    <span
-      style={styles.gitDot}
-      role="img"
-      aria-label={marker.label}
-      title={marker.label}>
-      <span
-        aria-hidden="true"
-        style={{...styles.gitDotCircle, backgroundColor: marker.color}}
-      />
-      <span
-        aria-hidden="true"
-        style={{...styles.gitDotLetter, color: marker.color}}>
-        {marker.letter}
-      </span>
-    </span>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="none" stroke="var(--color-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m10 8.500-4 5.500 4 5.500" />
+        <path d="m18 8.500 4 5.500-4 5.500" />
+        <path d="M14 9v10" opacity="0.6" />
+      </g>
+    </svg>
   );
 }
 
-function severityColor(severity: 'error' | 'warning'): string {
-  return severity === 'error' ? 'var(--color-error)' : 'var(--color-warning)';
+const FILE_INK: Record<string, string> = {ts: 'var(--sx-call)', tsx: 'var(--sx-type)', json: 'var(--ed-warning)', md: 'var(--color-text-secondary)'};
+
+/** A page with a folded corner, inked by language. */
+function FileGlyph({path}: {path: string}) {
+  const color = FILE_INK[extensionOf(path)] ?? 'var(--color-text-secondary)';
+  return (
+    <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" style={{flexShrink: 0}}>
+      <path d="M2.500 1.250h5.250l3.750 3.750v8.250a1.500 1.500 0 0 1-1.500 1.500h-7.500A1.500 1.500 0 0 1 1 13.250V2.750a1.500 1.500 0 0 1 1.500-1.500z" fill={color} fillOpacity="0.16" stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M3.750 8.500h5M3.750 11.250h3" stroke={color} strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
 }
 
-/** One rendered code line: gutter number + toned tokens, click-to-place-cursor. */
-function CodeLine({
-  file,
-  lineIndex,
-  isActive,
-  onSelect,
-}: {
-  file: EditorFile;
-  lineIndex: number;
-  isActive: boolean;
-  onSelect: () => void;
-}) {
-  const lineNumber = lineIndex + 1;
-  const severity = PROBLEM_LINES[`${file.id}:${lineNumber}`];
-  const tokens = file.lines[lineIndex];
-  const squiggle =
-    severity === 'error'
-      ? styles.squiggleError
-      : severity === 'warning'
-        ? styles.squiggleWarning
-        : undefined;
+function LevelGlyph({level}: {level: Problem['level']}) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={level === 'error' ? 'Error' : 'Warning'} style={{flexShrink: 0}}>
+      {level === 'error' ? (
+        <>
+          <circle cx="7" cy="7" r="6.500" fill="var(--ed-error)" />
+          <path d="m4.800 4.800 4.400 4.400m0-4.400L4.800 9.200" stroke="var(--color-background-body)" strokeWidth="1.600" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <path d="M7 1.500 13 12.250H1z" fill="var(--ed-warning)" stroke="var(--ed-warning)" strokeLinejoin="round" />
+          <path d="M7 5.500v3m0 1.900v.1" stroke="var(--color-background-body)" strokeWidth="1.500" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+interface CodeRowProps {
+  tokens: Token[];
+  /** Problem stretches in this line, as columns. */
+  waves: {from: number; to: number; level: Problem['level']}[];
+}
+
+function CodeRow({tokens, waves}: CodeRowProps) {
+  const parts: ReactNode[] = [];
+  let at = 0;
+  tokens.forEach(([tone, text], n) => {
+    const start = at;
+    at += text.length;
+    if (n === 0 && text.trim() === '') {
+      // Two columns per level, each with its indent guide.
+      for (let i = 0; i < text.length; i += 2) {
+        parts.push(
+          <span key={`g${i}`} {...stylex.props(s.guide)}>
+            {text.slice(i, i + 2)}
+          </span>,
+        );
+      }
+      return;
+    }
+    const cuts = [start, ...waves.flatMap(({from, to}) => [from, to]).filter(cut => cut > start && cut < at), at].sort((a, b) => a - b);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const wave = waves.find(({from, to}) => cuts[i] >= from && cuts[i] < to);
+      parts.push(
+        <span key={cuts[i]} {...stylex.props(ink[tone], wave?.level === 'error' && s.waveError, wave?.level === 'warning' && s.waveWarning)}>
+          {text.slice(cuts[i] - start, cuts[i + 1] - start)}
+        </span>,
+      );
+    }
+  });
+  return parts;
+}
+
+interface MinimapProps {
+  rows: Token[][];
+  problems: {line: number; level: Problem['level']}[];
+  view: {top: number; height: number};
+  onScroll: (top: number) => void;
+}
+
+const MAP_ROW = 4;
+
+function Minimap({rows, problems, view, onScroll}: MinimapProps) {
+  const scale = MAP_ROW / ROW;
   return (
     <button
       type="button"
-      style={{
-        ...styles.codeLine,
-        ...(isActive ? styles.codeLineActive : undefined),
+      tabIndex={-1}
+      aria-hidden="true"
+      onClick={event => {
+        const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
+        onScroll(y / scale - view.height / 2);
       }}
-      onClick={onSelect}>
-      <span
-        style={{
-          ...styles.gutter,
-          ...(severity !== undefined
-            ? {color: severityColor(severity), fontWeight: 600}
-            : isActive
-              ? {color: 'var(--color-text-primary)'}
-              : undefined),
-        }}>
-        {lineNumber}
-      </span>
-      <span style={{...styles.codeText, ...squiggle}}>
-        {tokens.length === 0
-          ? ' '
-          : tokens.map((token, index) => (
-              <span key={index} style={{color: TONE_COLOR[token.tone]}}>
-                {token.text}
-              </span>
-            ))}
-      </span>
+      {...stylex.props(s.map)}>
+      <svg width="96" height={rows.length * MAP_ROW + 16} {...stylex.props(s.mapSvg)}>
+        <rect x="0" y={view.top * scale} width="96" height={view.height * scale + 4} fill="var(--color-overlay-hover)" />
+        {problems.map(({line, level}, i) => (
+          <rect key={i} x="0" y={line * MAP_ROW + 1.5} width="96" height="3.500" fill={level === 'error' ? 'var(--ed-error)' : 'var(--ed-warning)'} opacity="0.35" />
+        ))}
+        {rows.map((tokens, line) => {
+          let column = 0;
+          return tokens.map(([tone, text], i) => {
+            const x = 8 + column * 1.1;
+            column += text.length;
+            if (text.trim() === '') return null;
+            return <rect key={`${line}-${i}`} x={x} y={line * MAP_ROW + 2} width={text.length * 1.1} height="2" fill={tone === 'plain' ? 'var(--color-text-primary)' : `var(--sx-${tone})`} opacity="0.7" />;
+          });
+        })}
+      </svg>
     </button>
   );
 }
 
-/**
- * Decorative minimap strip: bar widths derive from the fixture line
- * lengths, bar color from the first non-plain tone, and the translucent
- * viewport box tracks the cursor line — all deterministic, all aria-hidden.
- */
-function Minimap({file, cursorLine}: {file: EditorFile; cursorLine: number}) {
-  const total = Math.max(file.lines.length, 1);
-  const viewportTop = Math.min(((cursorLine - 1) / total) * 100, 88);
+interface EditorProps {
+  path: string;
+  text: string;
+  head: string | undefined;
+  problems: Problem[];
+  cursor: number;
+  isWide: boolean;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  onChange: (text: string) => void;
+  onCursor: (offset: number) => void;
+}
+
+function CodeEditor({path, text, head, problems, cursor, isWide, inputRef, scrollRef, onChange, onCursor}: EditorProps) {
+  const [view, setView] = useState({top: 0, height: 540});
+  const rows = useMemo(() => tokenizeLines(path, text), [path, text]);
+  const changes = useMemo(() => changesBetween(head, text), [head, text]);
+  const located = problems.map(problem => ({...problem, ...positionOf(text, problem.from)}));
+  const cursorLine = positionOf(text, cursor).line;
+
+  const measure = (element: HTMLDivElement | null) => {
+    if (element && (element.scrollTop !== view.top || element.clientHeight !== view.height)) setView({top: element.scrollTop, height: element.clientHeight});
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const input = event.currentTarget;
+    // insertText keeps the browser's own undo history intact.
+    if (event.key === 'Tab' && !event.shiftKey) {
+      event.preventDefault();
+      document.execCommand('insertText', false, '  ');
+    } else if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      const [from] = lineBounds(text, input.selectionStart);
+      const before = text.slice(from, input.selectionStart);
+      const indent = /^ */.exec(before)![0] + (/[{([]$/.test(before) ? '  ' : '');
+      document.execCommand('insertText', false, `\n${indent}`);
+    } else if (event.key === 'Escape') {
+      input.blur();
+    }
+  };
+
   return (
-    <div aria-hidden="true" style={styles.minimap}>
-      <div style={{...styles.minimapViewport, top: `${viewportTop}%`}} />
-      {file.lines.map((line, index) => {
-        const length = line.reduce((sum, token) => sum + token.text.length, 0);
-        const tone = line.find(token => token.tone !== 'plain')?.tone ?? 'plain';
-        return (
-          <div
-            key={index}
-            style={{
-              ...styles.minimapLine,
-              width: `${Math.min(92, 8 + length * 1.3)}%`,
-              backgroundColor: TONE_COLOR[tone],
-            }}
-          />
-        );
-      })}
+    <div {...stylex.props(s.editor)}>
+      <div
+        ref={element => {
+          scrollRef.current = element;
+          measure(element);
+        }}
+        onScroll={event => measure(event.currentTarget)}
+        {...stylex.props(s.scroll)}>
+        <div {...stylex.props(s.sheet)}>
+          <div {...stylex.props(s.gutter)} aria-hidden="true">
+            {rows.map((_, i) => {
+              const change = changes.get(i);
+              const level = located.find(item => item.line === i)?.level;
+              return (
+                <div key={i} {...stylex.props(s.no, i === cursorLine && s.noOn, level === 'error' && s.error, level === 'warning' && s.warning)}>
+                  {i + 1}
+                  {change && <span {...stylex.props(s.bar, change === 'added' && s.barAdded, change === 'edited' && s.barEdited, change === 'removed-above' && s.barGone)} />}
+                </div>
+              );
+            })}
+          </div>
+          <div {...stylex.props(s.text)}>
+            <div aria-hidden="true">
+              {rows.map((tokens, i) => (
+                <div key={i} {...stylex.props(s.row, i === cursorLine && s.rowOn)}>
+                  <CodeRow
+                    tokens={tokens}
+                    waves={located.filter(item => item.line === i).map(item => ({from: item.column, to: item.column + item.to - item.from, level: item.level}))}
+                  />
+                </div>
+              ))}
+            </div>
+            <textarea
+              ref={inputRef}
+              aria-label={`${nameOf(path)}, press Escape to leave the editor`}
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={text}
+              onChange={event => onChange(event.target.value)}
+              onSelect={event => onCursor(event.currentTarget.selectionStart)}
+              onKeyDown={onKeyDown}
+              {...stylex.props(s.input)}
+            />
+          </div>
+        </div>
+      </div>
+      {isWide && <Minimap rows={rows} problems={located} view={view} onScroll={top => scrollRef.current?.scrollTo({top})} />}
     </div>
   );
 }
 
-// ============= TREE BUILDING =============
+type GitLetter = 'A' | 'M' | null;
 
-function buildTreeItems(
-  specs: TreeSpecNode[],
-  activeId: string | null,
-  onOpen: (fileId: string) => void,
-): TreeListItemData[] {
-  return specs.map(spec => {
-    if (spec.kind === 'dir') {
-      return {
-        id: spec.id,
-        label: spec.label,
-        isExpanded: true,
-        startContent: <Icon icon={FolderIcon} size="sm" color="secondary" />,
-        children: buildTreeItems(spec.children, activeId, onOpen),
-      };
-    }
-    const file = FILES[spec.fileId];
-    return {
-      id: file.id,
-      label: fileName(file.path),
-      startContent: (
-        <Icon
-          icon={LANGUAGE_ICON[file.language]}
-          size="sm"
-          color="secondary"
-        />
-      ),
-      endContent: <GitDot status={file.git} />,
-      isSelected: file.id === activeId,
-      onClick: () => onOpen(file.id),
-    };
-  });
+interface FilesProps {
+  active: string | null;
+  texts: Record<string, string>;
+  problems: Problem[];
+  letterOf: (path: string) => GitLetter;
+  onOpen: (path: string, line?: number) => void;
+}
+
+function Files({active, texts, problems, letterOf, onOpen}: FilesProps) {
+  const [shut, setShut] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+
+  const folder = (prefix: string, depth: number): ReactNode => {
+    const inside = PATHS.filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length));
+    const folders = [...new Set(inside.filter(path => path.includes('/')).map(path => path.slice(0, path.indexOf('/'))))];
+    const files = inside.filter(path => !path.includes('/'));
+    return (
+      <ul {...stylex.props(s.tree)}>
+        {folders.map(name => {
+          const path = `${prefix}${name}/`;
+          const isShut = shut.includes(path);
+          return (
+            <li key={name}>
+              <button type="button" aria-expanded={!isShut} onClick={() => setShut(isShut ? shut.filter(item => item !== path) : [...shut, path])} {...stylex.props(s.nodeRow, s.node(depth))}>
+                <span {...stylex.props(s.chevron, isShut && s.chevronShut)}>
+                  <Icon icon={ChevronDownIcon} size="sm" color="secondary" />
+                </span>
+                {name}
+              </button>
+              {!isShut && folder(path, depth + 1)}
+            </li>
+          );
+        })}
+        {files.map(name => {
+          const path = `${prefix}${name}`;
+          const letter = letterOf(path);
+          const own = problems.filter(problem => problem.path === path);
+          const hasError = own.some(problem => problem.level === 'error');
+          return (
+            <li key={name}>
+              <button type="button" aria-current={path === active || undefined} onClick={() => onOpen(path)} {...stylex.props(s.nodeRow, s.node(depth), path === active && s.nodeOn)}>
+                <FileGlyph path={path} />
+                <span {...stylex.props(s.clip, hasError ? s.error : letter === 'A' ? s.added : letter === 'M' && s.edited)}>{name}</span>
+                {letter && (
+                  <span title={letter === 'A' ? 'New file' : 'Changed since the last commit'} {...stylex.props(s.letter, letter === 'A' ? s.added : s.edited)}>
+                    {letter}
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
+  const hits = needle === '' ? [] : PATHS.map(path => ({path, rows: texts[path].split('\n').flatMap((row, line) => (row.toLowerCase().includes(needle) ? [{row, line}] : []))})).filter(({rows}) => rows.length > 0);
+
+  return (
+    <nav aria-label="Files" {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideSearch)}>
+        <TextInput label="Search in files" isLabelHidden size="sm" placeholder="Search in files" startIcon={SearchIcon} value={query} onChange={setQuery} hasClear />
+      </div>
+      {needle === '' ? (
+        folder('', 0)
+      ) : hits.length === 0 ? (
+        <p {...stylex.props(s.sideNote)}>No file contains “{query.trim()}”.</p>
+      ) : (
+        hits.map(({path, rows}) => (
+          <section key={path} aria-label={path}>
+            <span {...stylex.props(s.hitFile)}>{nameOf(path)}</span>
+            {rows.map(({row, line}) => {
+              const at = row.toLowerCase().indexOf(needle);
+              // Keep the match in view even in a narrow list.
+              const from = Math.max(row.length - row.trimStart().length, at - 14);
+              return (
+                <button key={line} type="button" onClick={() => onOpen(path, line)} {...stylex.props(s.hit)}>
+                  <span {...stylex.props(s.hitNo)}>{line + 1}</span>
+                  <span {...stylex.props(s.clip)}>
+                    {row.slice(from, at)}
+                    <span {...stylex.props(s.hitMark)}>{row.slice(at, at + needle.length)}</span>
+                    {row.slice(at + needle.length)}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+        ))
+      )}
+    </nav>
+  );
 }
 
 // ============= PAGE =============
 
-type MobileView = 'explorer' | 'editor';
-
 export default function EditorFileTabsShellTemplate() {
-  // Three tabs start open with refresh.ts active — the error file, so the
-  // problems panel, squiggles, and dirty dots are all on display at once.
-  const [openTabIds, setOpenTabIds] = useState<string[]>([
-    'file-refresh',
-    'file-upload-button',
-    'file-format',
+  const isNarrow = useMediaQuery(NARROW.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [texts, setTexts] = useState(DISK_FILES);
+  const [saved, setSaved] = useState(DISK_FILES);
+  const [tabs, setTabs] = useState(FIRST_TABS);
+  const [active, setActive] = useState<string | null>(FIRST_TABS[0]);
+  const [cursors, setCursors] = useState<Record<string, number>>(() => ({[FIRST_TABS[0]]: offsetOf(DISK_FILES[FIRST_TABS[0]], 17) + 16}));
+  const [problemsChoice, setAreProblemsOpen] = useState<boolean | null>(null);
+  const areProblemsOpen = problemsChoice ?? !isPhone;
+  const [isFilesOpen, setIsFilesOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const problems = useMemo(() => PATHS.flatMap(path => checkFile(path, texts[path])), [texts]);
+  const errors = problems.filter(problem => problem.level === 'error').length;
+  const warnings = problems.length - errors;
+  const dirty = PATHS.filter(path => texts[path] !== saved[path]);
+  const text = active ? texts[active] : '';
+  const cursor = Math.min((active && cursors[active]) || 0, text.length);
+  const position = positionOf(text, cursor);
+  const symbols = active ? symbolsOf(active, text) : [];
+  const symbol = symbols.filter(item => item.line <= position.line).at(-1);
+
+  const letterOf = (path: string): GitLetter => (HEAD_FILES[path] === undefined ? 'A' : HEAD_FILES[path] !== saved[path] ? 'M' : null);
+
+  const edit = (path: string, next: string) => setTexts(all => ({...all, [path]: next}));
+
+  const save = (paths: string[]) => setSaved(all => ({...all, ...Object.fromEntries(paths.map(path => [path, texts[path]]))}));
+
+  const goTo = (path: string, offset: number) => {
+    setTabs(all => (all.includes(path) ? all : [...all, path]));
+    setActive(path);
+    setCursors(all => ({...all, [path]: offset}));
+    setIsFilesOpen(false);
+    // The editor for a newly opened file mounts first.
+    requestAnimationFrame(() => {
+      const line = positionOf(texts[path], offset).line;
+      scroller.current?.scrollTo({top: Math.max(0, line * ROW - scroller.current.clientHeight / 2)});
+      input.current?.focus({preventScroll: true});
+      input.current?.setSelectionRange(offset, offset);
+    });
+  };
+
+  const open = (path: string, line?: number) => {
+    if (line === undefined) {
+      setTabs(all => (all.includes(path) ? all : [...all, path]));
+      setActive(path);
+      setIsFilesOpen(false);
+    } else goTo(path, offsetOf(texts[path], line));
+  };
+
+  const close = (path: string) => {
+    const at = tabs.indexOf(path);
+    const left = tabs.filter(item => item !== path);
+    setTabs(left);
+    if (path === active) setActive(left[Math.max(0, at - 1)] ?? null);
+  };
+
+  const applyFix = ({path, fix}: Problem) => {
+    if (fix) edit(path, texts[path].slice(0, fix.from) + fix.insert + texts[path].slice(fix.to));
+  };
+
+  useHotkeys([
+    {keys: 'mod+s', allowInInputs: true, onPress: () => active && save([active])},
+    {keys: 'mod+k', allowInInputs: true, onPress: () => setIsPaletteOpen(true)},
   ]);
-  const [activeTabId, setActiveTabId] = useState<string | null>('file-refresh');
-  // Cursor is remembered per file so tab switches round-trip position.
-  const [cursorByFile, setCursorByFile] = useState<
-    Record<string, {line: number; col: number}>
-  >({'file-refresh': {line: 13, col: 29}});
-  const [isProblemsOpen, setIsProblemsOpen] = useState(true);
-  const [announcement, setAnnouncement] = useState('');
-  // Mobile contract: one pane at a time, swapped by a header control.
-  const [mobileView, setMobileView] = useState<MobileView>('editor');
-  const isNarrow = useMediaQuery('(max-width: 640px)');
 
-  const activeFile = activeTabId !== null ? FILES[activeTabId] : null;
-  const cursor =
-    activeFile !== null
-      ? (cursorByFile[activeFile.id] ?? {line: 1, col: 1})
-      : null;
+  const palette = createStaticSource([
+    ...PATHS.map(path => ({id: `file:${path}`, label: path})),
+    ...symbols.map(item => ({id: `line:${item.line}`, label: `Go to ${item.name}`})),
+    {id: 'do:save', label: 'Save all files'},
+    {id: 'do:fix', label: 'Fix every problem in this file'},
+    {id: 'do:problems', label: areProblemsOpen ? 'Hide problems' : 'Show problems'},
+    {id: 'do:close', label: 'Close this file'},
+  ]);
 
-  const openFile = (fileId: string) => {
-    setOpenTabIds(prev => (prev.includes(fileId) ? prev : [...prev, fileId]));
-    setActiveTabId(fileId);
-    setMobileView('editor');
-  };
-
-  const closeTab = (fileId: string) => {
-    const index = openTabIds.indexOf(fileId);
-    if (index < 0) {
-      return;
-    }
-    const next = openTabIds.filter(id => id !== fileId);
-    setOpenTabIds(next);
-    if (fileId === activeTabId) {
-      // Activate the left neighbor, VS Code style; null empties the editor.
-      setActiveTabId(next.length === 0 ? null : next[index === 0 ? 0 : index - 1]);
+  const pick = (value: string) => {
+    const at = value.indexOf(':');
+    const target = value.slice(at + 1);
+    setIsPaletteOpen(false);
+    if (value.startsWith('file:')) open(target);
+    if (value.startsWith('line:') && active) goTo(active, offsetOf(text, Number(target)));
+    if (target === 'save') save(dirty);
+    if (target === 'problems') setAreProblemsOpen(!areProblemsOpen);
+    if (target === 'close' && active) close(active);
+    if (target === 'fix' && active) {
+      // From the end, so earlier offsets stay right.
+      const fixed = problems.filter(item => item.path === active && item.fix).reduceRight((all, {fix}) => all.slice(0, fix!.from) + fix!.insert + all.slice(fix!.to), text);
+      edit(active, fixed);
     }
   };
 
-  const placeCursor = (fileId: string, line: number, col: number) => {
-    setCursorByFile(prev => ({...prev, [fileId]: {line, col}}));
-  };
-
-  const jumpToProblem = (problem: Problem) => {
-    openFile(problem.fileId);
-    placeCursor(problem.fileId, problem.line, problem.col);
-    setAnnouncement(
-      `Jumped to ${FILES[problem.fileId].path}, line ${problem.line}`,
-    );
-  };
-
-  const treeItems = useMemo(
-    () => buildTreeItems(EXPLORER_TREE, activeTabId, openFile),
-    // openFile is recreated per render but only touches setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTabId],
-  );
-
-  // ---- Explorer rail ----
-
-  const explorerPane = (
-    <div style={styles.pane}>
-      <HStack gap={2} style={styles.explorerHeader}>
-        <StackItem size="fill">
-          <Text type="label" size="sm" color="secondary">
-            Explorer
-          </Text>
-        </StackItem>
-        <Badge variant="warning" label={`${CHANGED_FILE_COUNT} changed`} />
-      </HStack>
-      <Divider />
-      <div style={styles.paneScroll}>
-        <TreeList
-          density="compact"
-          items={treeItems}
-          header={
-            <Text type="label" size="sm" color="secondary">
-              {WORKSPACE} · {BRANCH}
-            </Text>
-          }
-        />
-      </div>
-      <Divider />
-      <div style={styles.paneFootnote}>
-        <HStack gap={1} vAlign="center">
-          <Icon icon={GitBranchIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {BRANCH}
-          </Text>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            ↑2 ↓0
-          </Text>
-        </HStack>
-      </div>
-    </div>
-  );
-
-  // ---- Tab strip ----
-
-  const tabStrip = (
-    <div style={styles.tabStrip} role="tablist" aria-label="Open editors">
-      {openTabIds.map(fileId => {
-        const file = FILES[fileId];
-        const name = fileName(file.path);
-        const isActive = fileId === activeTabId;
-        return (
-          <div
-            key={fileId}
-            style={{
-              ...styles.tab,
-              ...(isActive ? styles.tabActive : undefined),
-            }}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              style={styles.tabSelect}
-              onClick={() => setActiveTabId(fileId)}>
-              <Icon
-                icon={LANGUAGE_ICON[file.language]}
-                size="sm"
-                color={isActive ? 'primary' : 'secondary'}
-              />
-              <Text
-                type="body"
-                color="inherit"
-                weight={isActive ? 'semibold' : 'normal'}>
-                {name}
-              </Text>
-              {file.isDirty && (
-                <span
-                  style={styles.dirtyDot}
-                  role="img"
-                  aria-label="Unsaved changes"
-                  title="Unsaved changes"
-                />
-              )}
-            </button>
-            <IconButton
-              label={`Close ${name}`}
-              tooltip="Close"
-              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={() => closeTab(fileId)}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-
-  // ---- Code viewport ----
-
-  const codeViewport =
-    activeFile !== null && cursor !== null ? (
-      <div style={styles.viewport}>
-        <div style={styles.codeScroller}>
-          {activeFile.lines.map((_, index) => (
-            <CodeLine
-              key={index}
-              file={activeFile}
-              lineIndex={index}
-              isActive={cursor.line === index + 1}
-              onSelect={() => placeCursor(activeFile.id, index + 1, 1)}
-            />
-          ))}
-        </div>
-        {!isNarrow && <Minimap file={activeFile} cursorLine={cursor.line} />}
-      </div>
-    ) : (
-      <div style={styles.emptyEditorFill}>
-        <EmptyState
-          icon={<Icon icon={FilesIcon} size="lg" />}
-          title="No editors open"
-          description="Pick a file from the explorer, or jump straight to a diagnostic from the problems panel below."
-          actions={
-            <Button
-              label="Open README.md"
-              variant="secondary"
-              onClick={() => openFile('file-readme')}
-            />
-          }
-        />
-      </div>
-    );
-
-  // ---- Problems panel ----
-
-  const problemsPanel = (
-    <div style={styles.problems}>
-      <button
-        type="button"
-        style={styles.problemsHeader}
-        aria-expanded={isProblemsOpen}
-        aria-controls="problems-panel"
-        onClick={() => setIsProblemsOpen(open => !open)}>
-        <Icon
-          icon={isProblemsOpen ? ChevronDownIcon : ChevronUpIcon}
-          size="sm"
-          color="secondary"
-        />
-        <Text type="label">Problems</Text>
-        <Badge variant="error" label={String(ERROR_COUNT)} />
-        <Badge variant="warning" label={String(WARNING_COUNT)} />
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary">
-          {isProblemsOpen ? 'Collapse' : 'Expand'}
-        </Text>
-      </button>
-      {isProblemsOpen && (
-        <div id="problems-panel" style={styles.problemsList}>
-          <List density="compact" hasDividers={false}>
-            {PROBLEMS.map(problem => {
-              const file = FILES[problem.fileId];
-              return (
-                <ListItem
-                  key={problem.id}
-                  label={problem.message}
-                  description={
-                    <HStack gap={1} vAlign="center" wrap="wrap">
-                      <Text type="supporting" color="secondary" maxLines={1}>
-                        {file.path}
-                      </Text>
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers>
-                        [Ln {problem.line}, Col {problem.col}]
-                      </Text>
-                      <Text type="supporting" color="secondary">
-                        {problem.source}
-                      </Text>
-                    </HStack>
-                  }
-                  startContent={
-                    <span
-                      style={{
-                        ...styles.severityIcon,
-                        color: severityColor(problem.severity),
-                      }}>
-                      <Icon
-                        icon={
-                          problem.severity === 'error'
-                            ? CircleXIcon
-                            : TriangleAlertIcon
-                        }
-                        size="sm"
-                        color="inherit"
-                      />
-                    </span>
-                  }
-                  onClick={() => jumpToProblem(problem)}
-                />
-              );
-            })}
-          </List>
-        </div>
-      )}
-    </div>
-  );
-
-  // ---- Editor column (tabs + viewport + problems) ----
-
-  const editorPane = (
-    <div style={styles.editorColumn}>
-      {tabStrip}
-      {codeViewport}
-      {problemsPanel}
-    </div>
-  );
-
-  // ---- Header ----
-
-  const headerTitle = (
-    <HStack gap={2} vAlign="center">
-      <Heading level={1}>Orbit Studio</Heading>
-      <Text type="supporting" color="secondary">
-        {WORKSPACE} — local workspace
-      </Text>
-    </HStack>
-  );
-
-  const mobilePaneSwitch = (
-    <SegmentedControl
-      label="Workspace pane"
-      value={mobileView}
-      onChange={value => setMobileView(value as MobileView)}>
-      <SegmentedControlItem value="explorer" label="Explorer" />
-      <SegmentedControlItem value="editor" label="Editor" />
-    </SegmentedControl>
-  );
-
-  // ---- Status bar ----
-
-  const statusBar = (
-    <div style={styles.statusBar}>
-      <span style={styles.statusGroup}>
-        <Icon icon={GitBranchIcon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {BRANCH}
-        </Text>
-      </span>
-      <button
-        type="button"
-        style={styles.statusButton}
-        aria-expanded={isProblemsOpen}
-        aria-controls="problems-panel"
-        aria-label={`${ERROR_COUNT} errors, ${WARNING_COUNT} warnings — toggle problems panel`}
-        onClick={() => setIsProblemsOpen(open => !open)}>
-        <span
-          style={{...styles.severityIcon, color: 'var(--color-error)'}}>
-          <Icon icon={CircleXIcon} size="xsm" color="inherit" />
-        </span>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {ERROR_COUNT}
-        </Text>
-        <span
-          style={{...styles.severityIcon, color: 'var(--color-warning)'}}>
-          <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-        </span>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {WARNING_COUNT}
-        </Text>
-      </button>
-      <span style={styles.statusSpacer} />
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {cursor !== null ? `Ln ${cursor.line}, Col ${cursor.col}` : '—'}
-      </Text>
-      <Text type="supporting" color="secondary">
-        {activeFile !== null ? LANGUAGE_LABEL[activeFile.language] : '—'}
-      </Text>
-      {!isNarrow && (
-        <>
-          <Text type="supporting" color="secondary">
-            UTF-8
-          </Text>
-          <Text type="supporting" color="secondary">
-            LF
-          </Text>
-          <Text type="supporting" color="secondary">
-            Spaces: 2
-          </Text>
-        </>
-      )}
-    </div>
-  );
-
-  const mainContent = isNarrow
-    ? mobileView === 'explorer'
-      ? explorerPane
-      : editorPane
-    : editorPane;
+  const files = <Files active={active} texts={texts} problems={problems} letterOf={letterOf} onOpen={open} />;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          {isNarrow ? (
-            // The pane switch drops to its own row so both segments stay
-            // full-height tap targets at 375px instead of clipping.
-            <VStack gap={2}>
-              {headerTitle}
-              {mobilePaneSwitch}
-            </VStack>
-          ) : (
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill">{headerTitle}</StackItem>
-              <Button
-                label="Run"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={PlayIcon} size="sm" />}
-                onClick={() => {}}
-              />
-              <IconButton
-                label="Workspace settings"
-                tooltip="Settings"
-                icon={<Icon icon={SettingsIcon} size="sm" color="inherit" />}
-                variant="ghost"
-                size="sm"
-                onClick={() => {}}
-              />
-            </HStack>
-          )}
-        </LayoutHeader>
-      }
-      start={
-        !isNarrow ? (
-          <LayoutPanel width={260} padding={0} label="File explorer">
-            {explorerPane}
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          {mainContent}
-        </LayoutContent>
-      }
-      footer={
-        <LayoutFooter hasDivider padding={0} label="Status bar">
-          {statusBar}
-        </LayoutFooter>
-      }
-    />
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              {isNarrow && <IconButton label="Show files" variant="ghost" icon={<Icon icon={PanelLeftIcon} size="sm" />} onClick={() => setIsFilesOpen(true)} />}
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  lumen-notes
+                </Heading>
+              </div>
+              {isPhone ? (
+                <IconButton label="Find a file or command" variant="ghost" icon={<Icon icon={SearchIcon} size="sm" />} onClick={() => setIsPaletteOpen(true)} />
+              ) : (
+                <button type="button" onClick={() => setIsPaletteOpen(true)} {...stylex.props(s.finder)}>
+                  <Icon icon={SearchIcon} size="sm" color="secondary" />
+                  <span {...stylex.props(s.grow)}>Find a file or command</span>
+                  <Kbd keys="mod+k" />
+                </button>
+              )}
+              <div {...stylex.props(s.headerEnd)}>
+                <Button
+                  label={dirty.length > 1 ? `Save ${dirty.length} files` : 'Save'}
+                  variant={dirty.length > 0 ? 'primary' : 'secondary'}
+                  isDisabled={dirty.length === 0}
+                  icon={<Icon icon={SaveIcon} size="sm" />}
+                  onClick={() => save(dirty)}
+                />
+              </div>
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={256} padding={0} label="Files" style={{backgroundColor: 'var(--ed-side)'}}>
+              {files}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} role="main" label="Editor">
+            <div {...stylex.props(s.main)}>
+              {tabs.length > 0 && (
+                <div {...stylex.props(s.tabs)} role="tablist" aria-label="Open files">
+                  {tabs.map(path => {
+                    const isOn = path === active;
+                    const isDirty = dirty.includes(path);
+                    return (
+                      <div key={path} role="presentation" {...stylex.props(s.tab, isOn && s.tabOn)}>
+                        <button type="button" role="tab" aria-selected={isOn} title={path} onClick={() => setActive(path)} {...stylex.props(s.tabName)}>
+                          <FileGlyph path={path} />
+                          {nameOf(path)}
+                          {isDirty && <span {...stylex.props(s.dot)} role="img" aria-label="Not saved" />}
+                        </button>
+                        <button type="button" aria-label={`Close ${nameOf(path)}`} onClick={() => close(path)} {...stylex.props(s.tabClose)}>
+                          <Icon icon={XIcon} size="xsm" color="inherit" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {active ? (
+                <>
+                  <div {...stylex.props(s.path)}>
+                    {active.split('/').map((part, i) => (
+                      <span key={i} {...stylex.props(s.footerItem)}>
+                        {i > 0 && <Icon icon={ChevronRightIcon} size="xsm" color="secondary" />}
+                        {part}
+                      </span>
+                    ))}
+                    {symbol && (
+                      <span {...stylex.props(s.footerItem, s.pathNow)}>
+                        <Icon icon={ChevronRightIcon} size="xsm" color="secondary" />
+                        {symbol.name}
+                      </span>
+                    )}
+                  </div>
+                  <CodeEditor
+                    key={active}
+                    path={active}
+                    text={text}
+                    head={HEAD_FILES[active]}
+                    problems={problems.filter(problem => problem.path === active)}
+                    cursor={cursor}
+                    isWide={!isNarrow}
+                    inputRef={input}
+                    scrollRef={scroller}
+                    onChange={next => edit(active, next)}
+                    onCursor={offset => setCursors(all => ({...all, [active]: offset}))}
+                  />
+                </>
+              ) : (
+                <div {...stylex.props(s.empty)}>
+                  <EmptyState title="No file is open" description="Pick one from the tree, or find it by name." actions={<Button label="Find a file" variant="secondary" onClick={() => setIsPaletteOpen(true)} />} />
+                </div>
+              )}
+              <section aria-label="Problems" {...stylex.props(s.problems)}>
+                <button type="button" aria-expanded={areProblemsOpen} onClick={() => setAreProblemsOpen(!areProblemsOpen)} {...stylex.props(s.problemsBar)}>
+                  <span {...stylex.props(s.chevron, !areProblemsOpen && s.chevronShut)}>
+                    <Icon icon={ChevronDownIcon} size="sm" color="secondary" />
+                  </span>
+                  {problems.length === 0 ? 'No problems' : 'Problems'}
+                  {problems.length > 0 && <span {...stylex.props(s.count)}>{problems.length}</span>}
+                </button>
+                {areProblemsOpen && problems.length > 0 && (
+                  <ul {...stylex.props(s.problemList)}>
+                    {problems.map(problem => {
+                      const at = positionOf(texts[problem.path], problem.from);
+                      return (
+                        <li key={`${problem.path}:${problem.from}:${problem.message}`} {...stylex.props(s.problem)}>
+                          <button type="button" onClick={() => goTo(problem.path, problem.from)} {...stylex.props(s.problemJump)}>
+                            <LevelGlyph level={problem.level} />
+                            <span {...stylex.props(s.clip)}>{problem.message}</span>
+                            <span {...stylex.props(s.problemAt)}>
+                              {isPhone && problem.path === active ? `line ${at.line + 1}` : `${nameOf(problem.path)}:${at.line + 1}`}
+                            </span>
+                          </button>
+                          {problem.fix && <Button size="sm" variant="ghost" label={isPhone ? 'Fix' : problem.fix.label} xstyle={s.problemFix} onClick={() => applyFix(problem)} />}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter hasDivider padding={2}>
+            <div {...stylex.props(s.footer)}>
+              <span {...stylex.props(s.footerItem)}>
+                <Icon icon={GitBranchIcon} size="xsm" color="secondary" />
+                save-on-leave
+              </span>
+              <span role="status">
+                {errors === 0 ? 'No errors' : errors === 1 ? '1 error' : `${errors} errors`}
+                {warnings > 0 && `, ${warnings === 1 ? '1 warning' : `${warnings} warnings`}`}
+              </span>
+              <span {...stylex.props(s.push)} />
+              {active && (
+                <>
+                  <span>
+                    {position.line + 1}:{position.column + 1}
+                  </span>
+                  <span {...stylex.props(s.footerItem, s.footerWide)}>2 spaces</span>
+                  <span {...stylex.props(s.footerItem, s.footerWide)}>{LANGUAGES[extensionOf(active)]}</span>
+                </>
+              )}
+            </div>
+          </LayoutFooter>
+        }
+      />
+      {isNarrow && (
+        <Drawer isOpen={isFilesOpen} onOpenChange={setIsFilesOpen} side="start" width={300} padding={0} label="Files">
+          {files}
+        </Drawer>
+      )}
+      <CommandPalette isOpen={isPaletteOpen} onOpenChange={setIsPaletteOpen} searchSource={palette} onValueChange={pick} label="Find a file or command" />
+    </div>
   );
 }
