@@ -3,1471 +3,1564 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Saltline photo journal's
- *   'Sea Ranch Weekend' album frozen at Jul 3–5, 2026: 12 photos (id,
- *   2-letter monogram, caption, day, capture time, art hue + sun-disc
- *   position for the composed gradient — no network media), 2 pre-seeded
- *   favorites (Kelp line, Golden hour), and a 4-row album-details fixture
- *   (dates / location / camera 'Meridian M6 · 35mm' / size). No
- *   Date.now(), no Math.random(); the only timers are the toast
- *   auto-dismiss and FLIP transition fallbacks, both cleaned up.
- * @output Saltline — Photo Gesture Viewer: a 390px MOBILE 3×4 photo grid
- *   whose tiles expand into a full-stage immersive viewer via a
- *   FLIP-style shared-element move (measure tile rect → position a clone
- *   at the letterboxed stage rect → animate the inverse transform to
- *   identity, transform/opacity only), then reveal viewer chrome: a 52px
- *   top bar (44×44 close, 'n of 12' tabular counter, favorite + zoom
- *   buttons), a 48px caption bar flanked by 44×44 prev/next chevrons,
- *   and a 64px filmstrip whose active-thumb underline slides via
- *   transform. In the viewer: horizontal pointer-drag pages with snap +
- *   12px neighbor peek and edge resistance; double-tap toggles 2× zoom
- *   centered on the tap point (origin-0 translate/scale math); when
- *   zoomed, pointer-drag pans with clamped bounds and a rubber-band
- *   overscroll that springs back on release; swipe DOWN when unzoomed
- *   drags the photo with scale falloff and backdrop/chrome opacity
- *   falloff — past 120px it dismisses via the reverse FLIP back into its
- *   CURRENT grid tile, below threshold it springs back. Every gesture
- *   commits through the same state updates as its button path (chevrons/
- *   filmstrip = paging, zoom toggle = double-tap, close = swipe-down); a
- *   polite live region announces photo + zoom changes and the toast dock
- *   announces favorite toggles.
- * @position Page template; emitted by `astryx template mobile-photo-gesture-viewer`
+ * Saltline, Photo Gesture Viewer: a weekend of photos, and a dark room to look at
+ * them one at a time.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the
- *   390px stage IS the phone viewport (no simulated OS chrome — the 52px
- *   sticky navBar at y=0 is the first pixel). The viewer, its clone, and
- *   the scrim-dark backdrop are position:'absolute' INSIDE shell;
- *   position:fixed is banned. While the viewer is open (all phases) the
- *   shell locks to {height:'100dvh', overflow:'hidden'} and restores on
- *   close; FLIP rects are measured in a layout effect AFTER the lock so
- *   the clone always starts on the tile's on-screen position, and the
- *   dismissed tile is scrollIntoView'd on close so the reverse FLIP's
- *   landing spot stays honest. ONE polite toast dock: sticky bottom:16
- *   in flow normally; while the shell is scroll-locked it rides
- *   shell-absolute at bottom:128 (above the filmstrip) per the
- *   foundations amendment. One toast at a time; a new toast REPLACES the
- *   old (2.6s auto-dismiss timer, cleaned up, plus a dismiss button).
+ * Frame: the album (title, favorites filter, photos by day edge to edge) | the
+ * viewer over it (close, favorite, details | the photo | caption and filmstrip) |
+ * a sheet with the photo’s details.
  *
- * Motion contract (batch 3): transform + opacity ONLY. FLIP open/close =
- *   clone translate+scale with cubic-bezier(0.22, 1, 0.36, 1); dismiss
- *   spring-back and the filmstrip underline use cubic-bezier(0.34, 1.56,
- *   0.64, 1) overshoot; paging snap 320ms decelerate. Gesture physics
- *   are pointer events with setPointerCapture driving inline transforms
- *   during drag, then transition-based settles on release — no physics
- *   libraries. Reduced motion (matchMedia via the core useMediaQuery
- *   hook, which subscribes to changes): FLIP becomes a 160ms opacity
- *   crossfade (pgv-rm-fade — the one animation the reduce block spares),
- *   zoom toggles instantly, paging snaps without transition, and the
- *   rubber-band becomes a hard clamp.
+ * A tapped photo grows out of its place in the album and shrinks back into the
+ * place of whichever photo you end on. In the viewer: swipe to turn, pinch or
+ * double tap to zoom, drag to look around, pull down to close, tap to hide the
+ * controls. Each has a button or a key that does the same.
  *
- * Color policy: token-pure chrome on the grid screen. ONE quarantined
- *   brand literal BRAND_ACCENT = light-dark(#0F766E, #5EEAD4) — white
- *   13px text on #0F766E ≈ 4.8:1; #04211E text on #5EEAD4 ≈ 12.5:1; as a
- *   bare fill vs the white card ≈ 4.8:1 and vs the ~#1C1C1E dark card
- *   ≈ 10.9:1, both ≥3:1. Sanctioned non-brand literals (math at each
- *   declaration): the immersive viewer stage is a photo-app dark room in
- *   BOTH schemes, so its backdrop (#0B0B0D) and light-on-dark chrome
- *   (#F5F5F7 ≈ 17.4:1) are fixed literals; tile caption chips sit on a
- *   0.62-alpha dark scrim (white 11px text ≥ 7:1 over the lightest
- *   gradient stop); fixture art = hue-gradient compositions with white
- *   monograms ≥ 4.6:1 (the catalog gallery recipe). Never
- *   var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px
- *   section gaps · 8px chip gaps; navBar 52px sticky top z20 with
- *   hairline; the photo grid deliberately uses the 8px chip-gap tier
- *   between tiles (photo-grid idiom) inside the 16px inset; album
- *   details = inset-grouped listCard (12px radius, 1px border, hairline
- *   dividers). TYPE: 28/700 album title · 17/600 nav title · 16/600
- *   viewer caption · 13/400 meta · 11/600 chips; tabular-nums on every
- *   count. Touch law: every interactive target ≥44×44 (tiles ~114px,
- *   all viewer buttons 44×44, filmstrip thumbs 44×64).
+ * Responsive contract: one 430px column at every width, full height. The viewer
+ * fills the column, not the desktop. With a mouse, arrows appear at the sides.
  *
- * Responsive contract:
- * - Fluid 320–430: tiles = (width − 32 − 16)/3 (≈114 at 390, ≈90 at
- *   320 — still ≥44); the viewer photo box = min(shellW − 48, stage
- *   height − 16) so it letterboxes on any aspect; caption text
- *   ellipsizes while the chevrons and counter never shrink; the
- *   filmstrip scrolls horizontally (12 × 44 = 528 > 390) and keeps the
- *   active thumb in view. overflowX:'clip' backstop.
- * - Desktop stage (~1045px): useElementWidth on the wrapper (container
- *   width, not viewport — the demo stage quirk) ≥720px renders the
- *   standard centered phone column (maxWidth 430, marginInline auto,
- *   borderInline hairline) on a --color-background-muted backdrop. No
- *   adaptive relayout; the gesture anatomy is deliberately phone
- *   geometry.
+ * Color policy: the album uses tokens and one sea blue. The viewer is a dark
+ * media surface in both schemes. The photos are drawings with fixed colors.
+ *
+ * Fixture policy: twelve drawn photos from July 3 to 5, 2026.
  */
 
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  RefObject,
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
 } from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
-  ApertureIcon,
-  CalendarIcon,
   CameraIcon,
-  CaptionsIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  HardDriveIcon,
+  ClockIcon,
   HeartIcon,
+  InfoIcon,
   MapPinIcon,
   XIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from 'lucide-react';
 
-import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= PHOTOS =============
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, math at each declaration.
-// ---------------------------------------------------------------------------
-
-// THE quarantined brand literal (Saltline teal). White 13px/600 text on
-// #0F766E ≈ 4.8:1; #04211E on #5EEAD4 ≈ 12.5:1. As a bare fill: vs the
-// white card ≈ 4.8:1, vs the ~#1C1C1E dark card ≈ 10.9:1 — both ≥3:1.
-const BRAND_ACCENT = 'light-dark(#0F766E, #5EEAD4)';
-
-// IMMERSIVE VIEWER LITERALS — the viewer is a photo-app dark room in BOTH
-// schemes (single-scheme immersive stage, sanctioned like a scrim):
-// backdrop #0B0B0D; chrome text #F5F5F7 on it ≈ 17.4:1; dim meta at 0.64
-// alpha ≈ 10.4:1; button seats are 0.14-alpha white washes whose glyphs
-// stay #F5F5F7; hairlines 0.22-alpha white (non-semantic separators).
-const VIEWER_BG = '#0B0B0D';
-const VIEWER_TEXT = '#F5F5F7';
-const VIEWER_TEXT_DIM = 'rgba(245, 245, 247, 0.64)';
-const VIEWER_SEAT = 'rgba(255, 255, 255, 0.14)';
-const VIEWER_HAIRLINE = 'rgba(255, 255, 255, 0.22)';
-
-// Tile caption chips — white 11px/600 text on a 0.62-alpha #08080A scrim;
-// over the lightest gradient stop (hsl(h 45% 40%)) the effective surface
-// is ≈ 15% luminance ⇒ contrast ≥ 7:1 in both schemes.
-const CHIP_SCRIM = 'rgba(8, 8, 10, 0.62)';
-
-// Art monograms — white on the 40%/26%-lightness gradient stops ≈ 4.6:1+
-// (same recipe as the frozen catalog galleries; reads as art, not chrome).
-const ART_TEXT = '#FFFFFF';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — pgv- prefix. Button reset, focus rings, visually-hidden,
-// tile press, chrome/toast entries, underline slide. The reduced-motion
-// block kills every animation/transition EXCEPT pgv-rm-fade — the
-// sanctioned opacity-only crossfade that replaces the FLIP.
-// ---------------------------------------------------------------------------
-
-const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const EASE_SPRING = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
-
-const PGV_CSS = `
-.pgv-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.pgv-btn:disabled { cursor: default; }
-.pgv-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.pgv-viewer-root:focus-visible { outline: none; }
-.pgv-viewer-root .pgv-focusable:focus-visible {
-  outline: 2px solid ${VIEWER_TEXT};
-  outline-offset: 2px;
-}
-.pgv-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.pgv-tile { transition: transform 160ms ${EASE_OUT}; }
-.pgv-tile:active { transform: scale(0.96); }
-@keyframes pgv-chrome-in {
-  from { transform: translateY(10px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.pgv-chrome-in { animation: pgv-chrome-in 260ms ${EASE_OUT} both; }
-@keyframes pgv-toast-in {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.pgv-toast-in { animation: pgv-toast-in 200ms ${EASE_OUT}; }
-.pgv-underline { transition: transform 280ms ${EASE_SPRING}; }
-@keyframes pgv-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.pgv-rm-fade { animation: pgv-fade-in 160ms ease both; }
-@media (prefers-reduced-motion: reduce) {
-  .pgv-tile, .pgv-underline { transition: none; }
-  .pgv-chrome-in, .pgv-toast-in { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  wrapDesktop: {background: 'var(--color-background-muted)'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20 with hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: 220,
-  },
-  brandSeat: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: BRAND_ACCENT,
-  },
-  navIconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  navIconBtnOn: {color: BRAND_ACCENT},
-  // ALBUM HEADER — 28/700 large title + 13px meta.
-  albumHeader: {padding: '16px 16px 0', display: 'flex', flexDirection: 'column', gap: 4},
-  albumTitle: {fontSize: 28, fontWeight: 700, margin: 0, lineHeight: 1.15},
-  albumMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // PHOTO GRID — 3 columns, 8px chip-gap tier inside the 16px inset.
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: 8,
-    padding: 16,
-  },
-  tile: {
-    position: 'relative',
-    aspectRatio: '1 / 1',
-    borderRadius: 12,
-    overflow: 'hidden',
-    display: 'grid',
-    placeItems: 'center',
-    minWidth: 0,
-  },
-  tileMono: {
-    fontSize: 22,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    color: ART_TEXT,
-    opacity: 0.9,
-  },
-  tileChip: {
-    position: 'absolute',
-    left: 6,
-    bottom: 6,
-    maxWidth: 'calc(100% - 12px)',
-    paddingInline: 7,
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    borderRadius: 999,
-    background: CHIP_SCRIM,
-    color: VIEWER_TEXT,
-    fontSize: 11,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  tileFav: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 20,
-    height: 20,
-    borderRadius: 999,
-    background: CHIP_SCRIM,
-    display: 'grid',
-    placeItems: 'center',
-    color: VIEWER_TEXT,
-  },
-  // ALBUM DETAILS — inset-grouped listCard.
-  sectionHeader: {
-    margin: '8px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  utilityRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    paddingInline: 16,
-  },
-  utilityIcon: {color: 'var(--color-text-secondary)', display: 'inline-flex', flexShrink: 0},
-  utilityLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  utilityValue: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 42},
-  footerCaption: {
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    margin: '16px 0 24px',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // VIEWER — absolute inset 0 inside the locked shell, z40.
-  viewer: {position: 'absolute', inset: 0, zIndex: 40},
-  backdrop: {position: 'absolute', inset: 0, background: VIEWER_BG},
-  stage: {
-    position: 'absolute',
-    top: 52,
-    bottom: 112,
-    left: 0,
-    right: 0,
-    overflow: 'hidden',
-    touchAction: 'none',
-    zIndex: 1,
-  },
-  track: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-  },
-  photoBox: {
-    flexShrink: 0,
-    borderRadius: 12,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  photoArt: {
-    width: '100%',
-    height: '100%',
-    display: 'grid',
-    placeItems: 'center',
-    transformOrigin: '0 0',
-  },
-  photoMono: {
-    fontSize: 44,
-    fontWeight: 700,
-    letterSpacing: '0.06em',
-    color: ART_TEXT,
-    opacity: 0.9,
-  },
-  // Viewer chrome — top bar 52, caption bar 48, filmstrip 64.
-  viewerTopBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr auto',
-    alignItems: 'center',
-    paddingInline: 8,
-    zIndex: 2,
-  },
-  viewerCounter: {
-    textAlign: 'center',
-    fontSize: 13,
-    fontWeight: 600,
-    color: VIEWER_TEXT,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  viewerBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: VIEWER_TEXT,
-  },
-  viewerBtnSeat: {
-    width: 32,
-    height: 32,
-    borderRadius: 999,
-    background: VIEWER_SEAT,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  viewerBtnRow: {display: 'flex', justifyContent: 'flex-end'},
-  bottomChrome: {position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 2},
-  captionBar: {
-    height: 48,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 4,
-    gap: 4,
-  },
-  captionBlock: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 1,
-  },
-  captionTitle: {
-    fontSize: 16,
-    fontWeight: 600,
-    color: VIEWER_TEXT,
-    maxWidth: '100%',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    lineHeight: 1.2,
-  },
-  captionMeta: {
-    fontSize: 12,
-    color: VIEWER_TEXT_DIM,
-    fontVariantNumeric: 'tabular-nums',
-    maxWidth: '100%',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  filmstrip: {
-    height: 64,
-    overflowX: 'auto',
-    overflowY: 'hidden',
-    borderTop: `1px solid ${VIEWER_HAIRLINE}`,
-  },
-  filmstripInner: {position: 'relative', display: 'flex', width: 'max-content', height: '100%'},
-  thumbBtn: {
-    width: 44,
-    height: 64,
-    display: 'grid',
-    placeItems: 'center',
-    flexShrink: 0,
-  },
-  thumbArt: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 11,
-    fontWeight: 700,
-    color: ART_TEXT,
-  },
-  thumbUnderline: {
-    position: 'absolute',
-    left: 0,
-    bottom: 7,
-    width: 24,
-    height: 3,
-    borderRadius: 999,
-    background: VIEWER_TEXT,
-  },
-  clone: {position: 'absolute', zIndex: 3, borderRadius: 12, overflow: 'hidden'},
-  cloneArt: {width: '100%', height: '100%', display: 'grid', placeItems: 'center'},
-  // TOAST — the single polite dock. Sticky-in-flow normally; shell-
-  // absolute only while the shell is scroll-locked (viewer open).
-  dockSticky: {position: 'sticky', bottom: 0, zIndex: 30, height: 0},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toastRegionLocked: {
-    position: 'absolute',
-    bottom: 128,
-    insetInline: 16,
-    zIndex: 60,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  toastDismiss: {
-    height: 48,
-    minWidth: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    paddingInline: 4,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — 12 photos, Jul 3–5, 2026. Art = layered hue gradient + off-center
-// sun disc (positions avoid the centered monogram) + monogram.
-// ---------------------------------------------------------------------------
-
-interface PhotoFixture {
-  id: string;
-  mono: string;
+interface Photo {
+  id: number;
   caption: string;
-  day: string;
+  day: 'Friday' | 'Saturday' | 'Sunday';
   time: string;
-  hue: number;
-  sunX: number; // sun-disc % position — kept off the centered monogram
-  sunY: number;
+  place: string;
+  lens: string;
+  width: number;
+  height: number;
+  /** Columns out of six, and height in the album. */
+  span: number;
+  tall: number;
+  rows?: number;
+  art: ReactNode;
 }
 
-const PHOTOS: PhotoFixture[] = [
-  {id: 'dune', mono: 'DT', caption: 'Dune trail', day: 'Fri, Jul 3', time: '7:12 AM', hue: 36, sunX: 74, sunY: 22},
-  {id: 'lowtide', mono: 'LT', caption: 'Low tide', day: 'Fri, Jul 3', time: '8:05 AM', hue: 196, sunX: 24, sunY: 26},
-  {id: 'kelp', mono: 'KL', caption: 'Kelp line', day: 'Fri, Jul 3', time: '9:41 AM', hue: 152, sunX: 70, sunY: 72},
-  {id: 'bluff', mono: 'BH', caption: 'Bluff house', day: 'Fri, Jul 3', time: '11:20 AM', hue: 20, sunX: 26, sunY: 70},
-  {id: 'tidepool', mono: 'TP', caption: 'Tide pools', day: 'Sat, Jul 4', time: '1:02 PM', hue: 176, sunX: 76, sunY: 24},
-  {id: 'gull', mono: 'GP', caption: 'Gull pass', day: 'Sat, Jul 4', time: '2:38 PM', hue: 208, sunX: 22, sunY: 24},
-  {id: 'seastack', mono: 'SS', caption: 'Sea stack', day: 'Sat, Jul 4', time: '4:15 PM', hue: 248, sunX: 72, sunY: 74},
-  {id: 'driftwood', mono: 'DF', caption: 'Driftwood fort', day: 'Sat, Jul 4', time: '5:47 PM', hue: 12, sunX: 28, sunY: 74},
-  {id: 'golden', mono: 'GH', caption: 'Golden hour', day: 'Sat, Jul 4', time: '7:58 PM', hue: 44, sunX: 74, sunY: 26},
-  {id: 'bonfire', mono: 'BF', caption: 'Bonfire', day: 'Sat, Jul 4', time: '9:12 PM', hue: 4, sunX: 24, sunY: 28},
-  {id: 'moonrise', mono: 'MR', caption: 'Moonrise', day: 'Sun, Jul 5', time: '10:26 PM', hue: 268, sunX: 74, sunY: 70},
-  {id: 'ferry', mono: 'LF', caption: 'Last ferry', day: 'Sun, Jul 5', time: '11:03 PM', hue: 224, sunX: 26, sunY: 72},
-];
-
-const PHOTO_COUNT = PHOTOS.length; // 12
-
-// White monogram on the 40%/26%-lightness stops ≈ 4.6:1+ (both schemes —
-// it reads as photo art, not chrome). The 62%-lightness sun disc is
-// positioned off the monogram (fixture sunX/sunY avoid the center).
-function art(photo: PhotoFixture): string {
-  const {hue, sunX, sunY} = photo;
+function Gull({x, y, size = 1}: {x: number; y: number; size?: number}) {
   return (
-    `radial-gradient(circle at ${sunX}% ${sunY}%, hsl(${(hue + 70) % 360} 62% 62%) 0 13%, transparent 14%), ` +
-    `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`
+    <path
+      d="M-26 -4C-18 -15 -8 -13 0 0C8 -13 18 -15 26 -4C18 -8 8 -6 1 6H-1C-8 -6 -18 -8 -26 -4Z"
+      transform={`translate(${x} ${y}) scale(${size})`}
+      fill="#FFFFFF"
+    />
   );
 }
 
-const ALBUM_DETAILS: Array<{id: string; icon: typeof CalendarIcon; label: string; value: string}> = [
-  {id: 'dates', icon: CalendarIcon, label: 'Dates', value: 'Jul 3 – 5, 2026'},
-  {id: 'place', icon: MapPinIcon, label: 'Location', value: 'Sea Ranch, CA'},
-  {id: 'camera', icon: CameraIcon, label: 'Camera', value: 'Meridian M6 · 35mm'},
-  {id: 'size', icon: HardDriveIcon, label: 'Size', value: '12 photos · 84.2 MB'},
+function Cypress({x, y, size, color}: {x: number; y: number; size: number; color: string}) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${size})`} fill={color}>
+      <path d="M-5 0C-3 -40 -8 -60 -2 -92H4C2 -60 6 -40 7 0Z" />
+      <path d="M-52 -84C-40 -104 -20 -98 -6 -112C10 -130 44 -122 62 -106C74 -96 62 -88 44 -90C20 -92 8 -80 -12 -80C-28 -80 -58 -74 -52 -84Z" />
+      <path d="M-34 -58C-22 -72 2 -72 18 -76C38 -80 50 -66 36 -62C16 -58 -46 -46 -34 -58Z" />
+    </g>
+  );
+}
+
+const STARS = [
+  [22, 30],
+  [58, 74],
+  [96, 22],
+  [124, 96],
+  [168, 48],
+  [204, 18],
+  [232, 88],
+  [268, 40],
+  [284, 118],
+  [40, 132],
+  [82, 158],
+  [148, 142],
+  [250, 160],
+  [190, 122],
+  [14, 190],
+  [286, 200],
 ];
 
-// ---------------------------------------------------------------------------
-// GEOMETRY + GESTURE CONSTANTS
-// ---------------------------------------------------------------------------
+const PHOTOS: Photo[] = [
+  {
+    id: 1,
+    caption: 'Almost there',
+    day: 'Friday',
+    time: '6:12 PM',
+    place: 'Highway 1, Jenner',
+    lens: '24 mm',
+    width: 400,
+    height: 300,
+    span: 6,
+    tall: 236,
+    art: (
+      <>
+        <rect width="400" height="300" fill="#F9C58D" />
+        <rect width="400" height="90" fill="#F3A97E" />
+        <circle cx="92" cy="112" r="30" fill="#FFF1C9" />
+        <path d="M0 132H400V300H0Z" fill="#3F8296" />
+        <path
+          d="M58 142H126M40 156H146M66 172H118"
+          stroke="#FFE3B4"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M400 92C340 96 316 118 262 124C222 130 214 160 170 178C140 194 150 224 96 246C60 262 40 282 34 300H400Z"
+          fill="#7A5B45"
+        />
+        <path
+          d="M400 84C346 88 324 108 276 116C240 124 236 150 200 168C176 182 190 206 158 226C130 244 128 270 126 300H400Z"
+          fill="#5C7D4A"
+        />
+        <path
+          d="M400 120C350 124 330 140 306 152C276 168 300 188 262 212C226 236 214 262 208 300H316C318 262 330 240 352 216C376 190 350 176 400 158Z"
+          fill="#4B4A53"
+        />
+        <path
+          d="M400 138C360 142 340 156 326 168C308 186 326 202 300 224C276 246 266 268 262 300"
+          fill="none"
+          stroke="#F8D36B"
+          strokeWidth="4"
+          strokeDasharray="14 12"
+        />
+        <path d="M400 200C376 216 356 250 352 300H400Z" fill="#48683B" />
+      </>
+    ),
+  },
+  {
+    id: 2,
+    caption: 'First look at the water',
+    day: 'Friday',
+    time: '8:21 PM',
+    place: 'Walk-On Beach',
+    lens: '35 mm',
+    width: 300,
+    height: 400,
+    span: 3,
+    tall: 214,
+    art: (
+      <>
+        <rect width="300" height="400" fill="#F2795B" />
+        <rect y="70" width="300" height="70" fill="#F79A63" />
+        <rect y="140" width="300" height="80" fill="#FCC077" />
+        <circle cx="150" cy="200" r="62" fill="#FFEFC2" />
+        <rect y="220" width="300" height="180" fill="#8E3F5E" />
+        <path
+          d="M96 236H204M78 254H222M106 272H194M84 292H216M116 312H184M100 334H200"
+          stroke="#FBC384"
+          strokeWidth="8"
+          strokeLinecap="round"
+        />
+        <path d="M0 352C60 336 120 366 180 352C230 342 270 356 300 348V400H0Z" fill="#54263F" />
+        <path
+          d="M0 352C60 336 120 366 180 352C230 342 270 356 300 348"
+          fill="none"
+          stroke="#F8D6BB"
+          strokeWidth="5"
+        />
+        <path
+          d="M188 340V356M197 340V356"
+          stroke="#24101C"
+          strokeWidth="5.500"
+          strokeLinecap="round"
+        />
+        <path d="M182 344C181 328 184 316 192.500 316C201 316 204 328 203 344Z" fill="#24101C" />
+        <path d="M200 322L212 312" stroke="#24101C" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="192.500" cy="306" r="7" fill="#24101C" />
+        <path d="M186 304C184 296 200 294 200 304L206 312L196 308Z" fill="#24101C" />
+      </>
+    ),
+  },
+  {
+    id: 3,
+    caption: 'Lights on',
+    day: 'Friday',
+    time: '9:04 PM',
+    place: 'The house',
+    lens: '35 mm',
+    width: 320,
+    height: 320,
+    span: 3,
+    tall: 214,
+    art: (
+      <>
+        <rect width="320" height="320" fill="#39406F" />
+        <rect y="120" width="320" height="90" fill="#7A6590" />
+        <circle cx="262" cy="56" r="17" fill="#F9EFD2" />
+        <path d="M0 196H320V320H0Z" fill="#4C5638" />
+        <path d="M56 214V146L150 92L150 214Z" fill="#6B4A36" />
+        <path d="M150 214V92L250 132V214Z" fill="#83604A" />
+        <path d="M50 148L150 88L256 132L252 140L150 98L54 156Z" fill="#2E2630" />
+        <path
+          d="M70 150v64M86 141v73M102 132v82M118 122v92M134 113v101"
+          stroke="#573A29"
+          strokeWidth="2"
+        />
+        <rect x="168" y="138" width="30" height="42" fill="#FFD37A" />
+        <rect x="208" y="146" width="28" height="68" fill="#FFC15C" />
+        <path d="M183 138V180M168 159H198M222 146V214" stroke="#5B3E2C" strokeWidth="3" />
+        <rect x="80" y="164" width="28" height="28" fill="#FFD37A" />
+        <path d="M208 214H236L262 262H200Z" fill="#FFC15C" opacity="0.3" />
+        <path d="M0 262C60 238 120 260 180 250C240 240 280 256 320 246V320H0Z" fill="#363F29" />
+        <path
+          d="M20 262L14 230M34 258L36 222M52 256L46 226M282 254L288 220M300 252L298 224M266 256L262 230"
+          stroke="#77805A"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  {
+    id: 4,
+    caption: 'Fog at seven',
+    day: 'Saturday',
+    time: '7:02 AM',
+    place: 'Cypress row',
+    lens: '50 mm',
+    width: 300,
+    height: 400,
+    span: 3,
+    tall: 256,
+    rows: 2,
+    art: (
+      <>
+        <rect width="300" height="400" fill="#D9E2E3" />
+        <circle cx="206" cy="96" r="34" fill="#F6F3E6" />
+        <Cypress x={250} y={262} size={1.1} color="#B4C4C5" />
+        <Cypress x={64} y={272} size={1.2} color="#A7B9BB" />
+        <rect y="222" width="300" height="60" fill="#D9E2E3" opacity="0.65" />
+        <Cypress x={176} y={312} size={1.6} color="#73908F" />
+        <path d="M0 300C80 280 200 310 300 290V400H0Z" fill="#9DB3AE" />
+        <Cypress x={74} y={362} size={2.1} color="#33504F" />
+        <path d="M0 346C90 330 190 362 300 340V400H0Z" fill="#54716A" />
+        <path
+          d="M0 324C70 312 150 330 220 322"
+          stroke="#E6EDEC"
+          strokeWidth="14"
+          strokeLinecap="round"
+          opacity="0.55"
+        />
+      </>
+    ),
+  },
+  {
+    id: 5,
+    caption: 'Someone lives here',
+    day: 'Saturday',
+    time: '8:40 AM',
+    place: 'Shell Beach',
+    lens: 'Close-up',
+    width: 320,
+    height: 320,
+    span: 3,
+    tall: 126,
+    art: (
+      <>
+        <rect width="320" height="320" fill="#5E574F" />
+        <path
+          d="M36 70C76 14 236 8 288 74C334 140 300 276 216 300C120 324 18 276 16 184C14 134 14 102 36 70Z"
+          fill="#1F7E8C"
+        />
+        <path
+          d="M58 88C96 40 222 36 266 92C300 146 276 254 208 274C128 294 44 254 42 180C40 140 42 112 58 88Z"
+          fill="#2FA3AC"
+        />
+        <path
+          d="M138 78L158 124L208 118L176 156L200 200L152 184L118 220L118 170L74 148L122 132Z"
+          fill="#F2703F"
+          stroke="#F2703F"
+          strokeWidth="20"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M140 100V148M186 128L144 152M180 184L146 156M122 200L140 158M92 148L136 152"
+          stroke="#FFC9A4"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray="1 11"
+        />
+        <circle cx="232" cy="222" r="30" fill="#8C4C93" />
+        <g stroke="#D795D8" strokeWidth="7" strokeLinecap="round">
+          <path d="M232 222V186M232 222L262 202M232 222L266 232M232 222L248 254M232 222L216 254M232 222L198 232M232 222L202 202" />
+        </g>
+        <circle cx="232" cy="222" r="9" fill="#5C2C63" />
+        <path
+          d="M70 224C80 212 98 214 102 226C98 238 78 238 70 224ZM222 90C230 80 248 80 252 92C246 102 230 102 222 90Z"
+          fill="#17606B"
+        />
+        <path
+          d="M84 98C104 78 130 70 156 68M250 128C258 140 262 154 262 168"
+          stroke="#BFEDEA"
+          strokeWidth="7"
+          strokeLinecap="round"
+          fill="none"
+          opacity="0.7"
+        />
+      </>
+    ),
+  },
+  {
+    id: 6,
+    caption: 'Black Point',
+    day: 'Saturday',
+    time: '10:15 AM',
+    place: 'Black Point',
+    lens: '24 mm',
+    width: 400,
+    height: 300,
+    span: 3,
+    tall: 126,
+    art: (
+      <>
+        <rect width="400" height="300" fill="#A5D5E8" />
+        <path
+          d="M30 60H120M60 76H150M260 40H350M286 56H380"
+          stroke="#E2F3F8"
+          strokeWidth="12"
+          strokeLinecap="round"
+        />
+        <rect y="130" width="400" height="170" fill="#2F7DA0" />
+        <path d="M0 152H400" stroke="#4A97B7" strokeWidth="10" />
+        <path d="M58 172L68 112L88 96L108 118L116 172Z" fill="#6E5B4E" />
+        <path d="M88 96L108 118L116 172H92Z" fill="#584639" />
+        <path d="M154 184L160 146L176 138L190 184Z" fill="#7A6758" />
+        <path
+          d="M400 70L330 76L300 96L286 132L262 150L250 200L214 226L206 300H400Z"
+          fill="#7F6A58"
+        />
+        <path d="M400 70L330 76L300 96L330 104L400 98Z" fill="#7DA35A" />
+        <path
+          d="M300 96L330 104L322 170L346 220L336 300H206L214 226L250 200L262 150L286 132Z"
+          fill="#665244"
+        />
+        <path
+          d="M44 176C70 166 100 182 130 174M142 190C164 180 184 194 206 186M150 236C180 220 210 240 238 226M20 262C60 246 110 270 170 256"
+          stroke="#FFFFFF"
+          strokeWidth="9"
+          strokeLinecap="round"
+          fill="none"
+        />
+      </>
+    ),
+  },
+  {
+    id: 7,
+    caption: 'Lunch',
+    day: 'Saturday',
+    time: '1:20 PM',
+    place: 'Stengel Beach',
+    lens: '35 mm',
+    width: 320,
+    height: 320,
+    span: 2,
+    tall: 128,
+    art: (
+      <>
+        <rect width="320" height="320" fill="#F4EDE2" />
+        <path
+          d="M0 40H320M0 120H320M0 200H320M0 280H320M40 0V320M120 0V320M200 0V320M280 0V320"
+          stroke="#E0573F"
+          strokeWidth="36"
+          opacity="0.42"
+        />
+        <circle cx="122" cy="138" r="84" fill="#FFFFFF" />
+        <circle cx="122" cy="138" r="64" fill="none" stroke="#D9E0E3" strokeWidth="3" />
+        <path
+          d="M74 124L150 88L172 134L96 172Z"
+          fill="#E5AC5F"
+          stroke="#E5AC5F"
+          strokeWidth="12"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M78 142L166 100M88 160L176 120"
+          stroke="#6FA24C"
+          strokeWidth="9"
+          strokeLinecap="round"
+        />
+        <path d="M84 152L172 110" stroke="#E2503A" strokeWidth="7" strokeLinecap="round" />
+        <circle cx="246" cy="226" r="42" fill="#F7CD3D" />
+        <circle cx="246" cy="226" r="33" fill="#FCE588" />
+        <path
+          d="M246 196V256M216 226H276M225 205L267 247M267 205L225 247"
+          stroke="#F7CD3D"
+          strokeWidth="5"
+        />
+        <rect x="220" y="32" width="52" height="96" rx="20" fill="#2F8F86" />
+        <rect x="234" y="16" width="24" height="26" rx="6" fill="#236E67" />
+        <rect x="220" y="66" width="52" height="32" fill="#F4EDE2" />
+        <circle cx="104" cy="268" r="20" fill="#C93B34" />
+        <circle cx="142" cy="282" r="20" fill="#DD5148" />
+        <path
+          d="M104 250C110 236 124 230 134 232M142 263C142 250 138 238 134 232"
+          stroke="#4E7A3A"
+          strokeWidth="4"
+          fill="none"
+        />
+      </>
+    ),
+  },
+  {
+    id: 8,
+    caption: 'They wanted lunch too',
+    day: 'Saturday',
+    time: '1:32 PM',
+    place: 'Stengel Beach',
+    lens: '85 mm',
+    width: 320,
+    height: 320,
+    span: 2,
+    tall: 128,
+    art: (
+      <>
+        <rect width="320" height="320" fill="#4F9CCB" />
+        <rect y="238" width="320" height="82" fill="#2C6C97" />
+        <path d="M0 238H320" stroke="#8CC4E3" strokeWidth="6" />
+        <Gull x={120} y={104} size={2.7} />
+        <Gull x={234} y={170} size={1.7} />
+        <Gull x={246} y={62} size={1.1} />
+        <Gull x={66} y={196} size={1.2} />
+        <path d="M118 112L122 122L127 113Z" fill="#F5A63C" />
+        <path
+          d="M30 268H98M178 284H262M120 300H160"
+          stroke="#5C9CC2"
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  {
+    id: 9,
+    caption: 'The long way back',
+    day: 'Saturday',
+    time: '7:48 PM',
+    place: 'Bluff Trail',
+    lens: '50 mm',
+    width: 300,
+    height: 400,
+    span: 2,
+    tall: 128,
+    art: (
+      <>
+        <rect width="300" height="400" fill="#F7D79A" />
+        <circle cx="196" cy="150" r="54" fill="#FFF6D8" />
+        <path d="M0 214H300V270H0Z" fill="#8CB2B4" />
+        <path d="M0 250C80 226 190 262 300 232V400H0Z" fill="#C39A4E" />
+        <path
+          d="M138 400C146 340 190 310 176 276C170 258 184 250 196 244L206 246C200 260 216 268 218 288C222 324 206 350 214 400Z"
+          fill="#F0D7A2"
+        />
+        <g stroke="#8C6426" strokeWidth="5" strokeLinecap="round" fill="none">
+          <path d="M20 400C22 330 14 280 34 226M46 400C44 340 60 300 50 246M76 400C78 350 68 320 88 280M108 400C106 360 118 340 112 306M246 400C248 340 238 300 258 250M274 400C270 330 288 290 280 228M294 400C296 350 290 320 298 290" />
+        </g>
+        <g fill="#6F4C18">
+          <path d="M34 226c-10-14-6-34 4-44c8 14 6 32-4 44ZM50 246c-10-12-8-30 0-40c8 12 8 28 0 40ZM88 280c-8-12-4-28 5-36c6 12 4 26-5 36ZM258 250c-8-14-4-30 5-40c6 14 4 30-5 40ZM280 228c-10-14-8-32 0-42c9 12 9 30 0 42Z" />
+        </g>
+      </>
+    ),
+  },
+  {
+    id: 10,
+    caption: 'One more log',
+    day: 'Saturday',
+    time: '10:26 PM',
+    place: 'Walk-On Beach',
+    lens: '35 mm',
+    width: 400,
+    height: 300,
+    span: 6,
+    tall: 236,
+    art: (
+      <>
+        <rect width="400" height="300" fill="#131B3A" />
+        {STARS.map(([x, y], i) => (
+          <circle key={i} cx={x * 1.34} cy={y * 0.72} r={i % 4 === 0 ? 2.4 : 1.4} fill="#DCE4FF" />
+        ))}
+        <path d="M0 168H400V200H0Z" fill="#20305C" />
+        <path d="M0 194C120 184 280 200 400 188V300H0Z" fill="#3A2C38" />
+        <ellipse cx="200" cy="244" rx="150" ry="36" fill="#F08A3C" opacity="0.26" />
+        <ellipse cx="200" cy="246" rx="92" ry="22" fill="#F7A84C" opacity="0.35" />
+        <path
+          d="M200 124C214 152 246 172 240 212C236 236 220 246 200 246C180 246 160 236 160 210C160 188 178 180 180 160C190 168 194 176 194 184C202 166 204 146 200 124Z"
+          fill="#F0642F"
+        />
+        <path
+          d="M202 168C210 186 226 196 222 220C220 236 212 244 200 244C188 244 178 236 178 220C178 206 188 202 190 190C196 196 198 200 198 206C202 194 204 182 202 168Z"
+          fill="#FBC04F"
+        />
+        <path
+          d="M150 256L246 236M154 236L252 258"
+          stroke="#5F3B27"
+          strokeWidth="13"
+          strokeLinecap="round"
+        />
+        <g fill="#0B1024">
+          <path d="M66 262C60 230 70 206 92 206C114 206 122 230 118 262Z" />
+          <circle cx="92" cy="190" r="16" />
+          <path d="M288 262C282 226 294 200 316 200C340 200 348 228 342 262Z" />
+          <circle cx="316" cy="184" r="16" />
+        </g>
+        <path
+          d="M112 216C116 226 118 240 118 254M106 182C108 186 108 192 106 198M294 214C290 224 288 240 288 254M302 176C300 182 300 188 302 193"
+          stroke="#F29A4A"
+          strokeWidth="4"
+          strokeLinecap="round"
+          fill="none"
+        />
+        <circle cx="232" cy="120" r="2.500" fill="#FBC04F" />
+        <circle cx="178" cy="104" r="2" fill="#F0642F" />
+        <circle cx="216" cy="88" r="2" fill="#FBC04F" />
+      </>
+    ),
+  },
+  {
+    id: 11,
+    caption: 'Point Arena',
+    day: 'Sunday',
+    time: '9:10 AM',
+    place: 'Point Arena Light',
+    lens: '50 mm',
+    width: 300,
+    height: 400,
+    span: 3,
+    tall: 232,
+    art: (
+      <>
+        <rect width="300" height="400" fill="#BFE0EA" />
+        <path
+          d="M20 90H100M40 110H140M196 150H280M210 60H270"
+          stroke="#EAF6F9"
+          strokeWidth="14"
+          strokeLinecap="round"
+        />
+        <rect y="268" width="300" height="132" fill="#3B88A4" />
+        <path d="M30 288H120M10 306H86" stroke="#72B2C8" strokeWidth="6" strokeLinecap="round" />
+        <path d="M130 300L140 116H176L186 300Z" fill="#FBF8F1" />
+        <path d="M160 116H176L186 300H164Z" fill="#DDD8CC" />
+        <rect x="130" y="104" width="56" height="12" rx="3" fill="#2F3A40" />
+        <rect x="141" y="74" width="34" height="30" fill="#FFE39A" />
+        <path d="M141 74V104M152 74V104M164 74V104M175 74V104" stroke="#2F3A40" strokeWidth="3" />
+        <path d="M136 74L158 52L180 74Z" fill="#C6452F" />
+        <path d="M158 52V40" stroke="#2F3A40" strokeWidth="4" strokeLinecap="round" />
+        <rect x="150" y="146" width="12" height="20" rx="6" fill="#2F3A40" />
+        <rect x="150" y="206" width="12" height="20" rx="6" fill="#2F3A40" />
+        <path d="M194 302V262L226 240L260 262V302Z" fill="#FBF8F1" />
+        <path
+          d="M188 264L226 238L266 264"
+          fill="none"
+          stroke="#C6452F"
+          strokeWidth="9"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <rect x="218" y="272" width="16" height="30" fill="#2F3A40" />
+        <path d="M60 330C100 296 220 292 300 300V400H40C40 370 44 346 60 330Z" fill="#7FA459" />
+        <path d="M60 330C44 346 40 370 40 400H112C100 372 96 344 104 312Z" fill="#8A7056" />
+      </>
+    ),
+  },
+  {
+    id: 12,
+    caption: 'Home through the redwoods',
+    day: 'Sunday',
+    time: '3:35 PM',
+    place: 'Skaggs Springs Road',
+    lens: '24 mm',
+    width: 300,
+    height: 400,
+    span: 3,
+    tall: 232,
+    art: (
+      <>
+        <rect width="300" height="400" fill="#DCE9A6" />
+        <path d="M120 0L40 400H130L170 0ZM210 0L200 400H262L240 0Z" fill="#F6F7CF" opacity="0.8" />
+        <path d="M150 0h16l4 300h-22ZM204 0h14l6 290h-22ZM96 0h12l2 280h-18Z" fill="#8FA36A" />
+        <path d="M0 292C80 276 220 276 300 290V400H0Z" fill="#6D8F4C" />
+        <path d="M150 284L168 284L236 400H76Z" fill="#6E655C" />
+        <path
+          d="M159 292V302M159 316V332M158 350V376"
+          stroke="#F8D36B"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+        <path d="M22 0H70L82 400H4Z" fill="#8A4A30" />
+        <path d="M34 0L30 400M50 0L56 400" stroke="#6C3621" strokeWidth="5" />
+        <path d="M242 0H288L300 400H226Z" fill="#7B4029" />
+        <path d="M256 0L250 400M272 0L278 400" stroke="#5E2E1B" strokeWidth="5" />
+        <path
+          d="M0 0H300V40C262 66 238 40 204 58C170 76 150 46 116 60C80 76 52 48 0 70Z"
+          fill="#3F6A3A"
+        />
+        <path
+          d="M0 400V360C20 342 40 350 52 362C70 350 92 366 92 400ZM216 400C214 370 232 356 250 362C264 346 286 346 300 358V400Z"
+          fill="#33592F"
+        />
+      </>
+    ),
+  },
+];
 
-const VIEWER_TOP = 52; // viewer top bar
-const VIEWER_BOTTOM = 112; // caption bar 48 + filmstrip 64
-const SLIDE_GAP = 12; // ⇒ 12px neighbor peek inside the 24px stage margin
-const ZOOM_SCALE = 2;
-const DISMISS_THRESHOLD = 120;
-const PAGE_FLICK_VELOCITY = 0.5; // px/ms
-const THUMB_SLOT = 44;
+const DAYS = [
+  {name: 'Friday', date: 'July 3'},
+  {name: 'Saturday', date: 'July 4'},
+  {name: 'Sunday', date: 'July 5'},
+] as const;
 
-interface Rect {
-  l: number;
-  t: number;
-  w: number;
-  h: number;
-}
-
-type Phase = 'opening' | 'open' | 'closing';
-
-interface ViewerState {
-  index: number;
-  phase: Phase;
-}
-
-interface FlipState {
-  photoIndex: number;
-  box: Rect; // final layout rect (shell coords)
-  from: string; // inverse transform mapping box → source rect
-  armed: boolean; // true once the transition to identity has started
-}
-
-type DragState = {mode: 'page'; x: number} | {mode: 'dismiss'; y: number};
-
-interface GestureRef {
-  pointerId: number;
-  x0: number;
-  y0: number;
-  mode: 'idle' | 'page' | 'dismiss' | 'pan' | 'none';
-  tx0: number;
-  ty0: number;
-  lastX: number;
-  lastT: number;
-  vx: number;
-}
-
-function relRect(el: HTMLElement, shell: HTMLElement): Rect {
-  const a = el.getBoundingClientRect();
-  const s = shell.getBoundingClientRect();
-  return {l: a.left - s.left, t: a.top - s.top, w: a.width, h: a.height};
-}
-
-function clamp(value: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, value));
-}
-
-/** Rubber-band overflow: inside bounds → identity; beyond → 0.3 damping. */
-function rubber(value: number, lo: number, hi: number, hard: boolean): number {
-  if (hard) return clamp(value, lo, hi);
-  if (value < lo) return lo + (value - lo) * 0.3;
-  if (value > hi) return hi + (value - hi) * 0.3;
-  return value;
-}
-
-/** Container-width hook — the demo's inline stage is ~1045px inside a
- * 1440px window, so only a ResizeObserver can tell the stages apart. */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function MobilePhotoGestureViewerTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  // matchMedia with a change subscription lives inside this core hook.
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const [viewer, setViewer] = useState<ViewerState | null>(null);
-  const [geom, setGeom] = useState<{w: number; h: number} | null>(null);
-  const [flip, setFlip] = useState<FlipState | null>(null);
-  const [backdropOn, setBackdropOn] = useState(false);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const [zoom, setZoom] = useState<{tx: number; ty: number} | null>(null);
-  const [panning, setPanning] = useState(false);
-  const [favorites, setFavorites] = useState<ReadonlySet<string>>(
-    () => new Set(['kelp', 'golden']),
+/** Fills its box the way a photo does, cropping what doesn’t fit. */
+function Picture({photo}: {photo: Photo}) {
+  return (
+    <svg
+      viewBox={`0 0 ${photo.width} ${photo.height}`}
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+      {...stylex.props(s.picture)}>
+      {photo.art}
+    </svg>
   );
-  const [captionsOn, setCaptionsOn] = useState(true);
-  const [toast, setToast] = useState<{seq: number; text: string} | null>(null);
-  const [announce, setAnnounce] = useState('');
+}
 
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const viewerRef = useRef<HTMLDivElement | null>(null);
-  const stripRef = useRef<HTMLDivElement | null>(null);
-  const activePhotoRef = useRef<HTMLDivElement | null>(null);
-  const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const gestureRef = useRef<GestureRef | null>(null);
-  const lastTapRef = useRef<{t: number; x: number; y: number} | null>(null);
+// ============= VIEWER =============
 
-  // DERIVED viewer geometry — photo box is a letterboxed square between
-  // the 52px top bar and the 112px bottom chrome.
-  const stageH = geom != null ? geom.h - VIEWER_TOP - VIEWER_BOTTOM : 0;
-  const photoSize = geom != null ? Math.max(120, Math.min(geom.w - 48, stageH - 16)) : 0;
-  const slideStep = photoSize + SLIDE_GAP;
-  const index = viewer?.index ?? 0;
-  const activePhoto = PHOTOS[index];
-  const trackBaseX = geom != null ? (geom.w - photoSize) / 2 - index * slideStep : 0;
-  const dragX = drag?.mode === 'page' ? drag.x : 0;
-  const dismissY = drag?.mode === 'dismiss' ? drag.y : 0;
-  const chromeOpacity = 1 - Math.min(dismissY / 240, 0.8);
-  const backdropOpacity = backdropOn ? 1 - Math.min(dismissY / 400, 0.6) : 0;
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
-  // VERBS -----------------------------------------------------------------
+const TOP = 64;
+const FOOT = 150;
+const GAP = 18;
 
-  const openViewer = (photoIndex: number) => {
-    lastTapRef.current = null;
-    setZoom(null);
-    setDrag(null);
-    if (reducedMotion) {
-      // FLIP → crossfade (pgv-rm-fade on the viewer root).
-      setBackdropOn(true);
-      setViewer({index: photoIndex, phase: 'open'});
-    } else {
-      setViewer({index: photoIndex, phase: 'opening'});
-    }
-    setAnnounce(`Photo ${photoIndex + 1} of ${PHOTO_COUNT} — ${PHOTOS[photoIndex].caption}`);
-  };
+/** Where a photo rests between the controls. */
+function restingBox(photo: Photo, width: number, height: number): Box {
+  const room = height - TOP - FOOT;
+  const scale = Math.min(width / photo.width, room / photo.height);
+  const w = photo.width * scale;
+  const h = photo.height * scale;
+  return {x: (width - w) / 2, y: TOP + (room - h) / 2, width: w, height: h};
+}
 
-  const finishClose = (closedIndex: number) => {
-    setViewer(null);
-    setFlip(null);
-    setGeom(null);
-    setBackdropOn(false);
-    setZoom(null);
-    setDrag(null);
-    requestAnimationFrame(() => {
-      const tile = tileRefs.current[closedIndex];
-      tile?.scrollIntoView({block: 'nearest'});
-      tile?.focus({preventScroll: true});
-    });
-  };
+interface View {
+  zoom: number;
+  x: number;
+  y: number;
+}
 
-  /** Close — the swipe-down gesture and the 44×44 close button both land
-   * here (same state update = the mandatory button path). */
-  const requestClose = () => {
-    if (viewer == null || viewer.phase === 'closing') return;
-    const shell = shellRef.current;
-    const photoEl = activePhotoRef.current;
-    const tileEl = tileRefs.current[viewer.index];
-    if (reducedMotion || shell == null || photoEl == null || tileEl == null) {
-      finishClose(viewer.index);
-      return;
-    }
-    // Reverse FLIP: clone laid out at the tile rect, starting from the
-    // photo's CURRENT (possibly drag-transformed) rect.
-    const from = relRect(photoEl, shell);
-    const to = relRect(tileEl, shell);
-    setViewer({index: viewer.index, phase: 'closing'});
-    setZoom(null);
-    setDrag(null);
-    setBackdropOn(false);
-    setFlip({
-      photoIndex: viewer.index,
-      box: to,
-      from: `translate(${from.l - to.l}px, ${from.t - to.t}px) scale(${from.w / to.w})`,
-      armed: false,
-    });
-  };
+const REST: View = {zoom: 1, x: 0, y: 0};
 
-  /** Paging — swipe release, chevrons, filmstrip thumbs, and arrow keys
-   * all commit through this one update. */
-  const goTo = (nextIndex: number) => {
-    const bounded = clamp(nextIndex, 0, PHOTO_COUNT - 1);
-    setZoom(null);
-    setDrag(null);
-    setViewer(prev => (prev == null || prev.index === bounded ? prev : {...prev, index: bounded}));
-    setAnnounce(`Photo ${bounded + 1} of ${PHOTO_COUNT} — ${PHOTOS[bounded].caption}`);
-  };
+function Viewer({
+  photos,
+  index,
+  from,
+  liked,
+  captions,
+  isReduced,
+  onIndex,
+  onLike,
+  onInfo,
+  tileBox,
+  onClosed,
+}: {
+  photos: Photo[];
+  index: number;
+  from: Box;
+  liked: number[];
+  captions: Record<number, string>;
+  isReduced: boolean;
+  onIndex: (index: number) => void;
+  onLike: (id: number) => void;
+  onInfo: () => void;
+  /** Where the photo sits in the album right now. */
+  tileBox: (id: number) => Box | null;
+  onClosed: () => void;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+  const flyer = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{width: number; height: number} | null>(null);
+  const [phase, setPhase] = useState<'opening' | 'open' | 'closing'>('opening');
+  const [view, setView] = useState(REST);
+  const [turn, setTurn] = useState(0);
+  const [pull, setPull] = useState({x: 0, y: 0});
+  const [isDragging, setIsDragging] = useState(false);
+  const [isBare, setIsBare] = useState(false);
 
-  /** Zoom — double-tap and the 44×44 zoom button share this update. */
-  const setZoomAt = (localX: number, localY: number) => {
-    // transform-origin 0 0: point p stays put when tx = p·(1 − s).
-    const lo = photoSize * (1 - ZOOM_SCALE); // = −photoSize at 2×
-    setZoom({
-      tx: clamp(localX * (1 - ZOOM_SCALE), lo, 0),
-      ty: clamp(localY * (1 - ZOOM_SCALE), lo, 0),
-    });
-    setAnnounce('Zoomed 2×. Drag or use arrow keys to pan.');
-  };
+  const photo = photos[index];
+  const box = size ? restingBox(photo, size.width, size.height) : null;
 
-  const resetZoom = () => {
-    setZoom(null);
-    setAnnounce('Zoom reset.');
-  };
+  const pointers = useRef(new Map<number, {x: number; y: number}>());
+  const gesture = useRef<{
+    kind: 'wait' | 'turn' | 'pull' | 'pan' | 'pinch';
+    x: number;
+    y: number;
+    at: number;
+    view: View;
+    spread: number;
+  } | null>(null);
+  const lastTap = useRef({at: 0, x: 0, y: 0});
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const toggleZoomCentered = () => {
-    if (zoom != null) resetZoom();
-    else setZoomAt(photoSize / 2, photoSize / 2);
-  };
-
-  const toggleFavorite = (photoId: string) => {
-    const photo = PHOTOS.find(p => p.id === photoId);
-    if (photo == null) return;
-    const isFav = favorites.has(photoId);
-    setFavorites(prev => {
-      const next = new Set(prev);
-      if (isFav) next.delete(photoId);
-      else next.add(photoId);
-      return next;
-    });
-    setToast(prev => ({
-      seq: (prev?.seq ?? 0) + 1,
-      text: isFav ? `Removed “${photo.caption}” from Favorites` : `Saved “${photo.caption}” to Favorites`,
-    }));
-  };
-
-  // EFFECTS ---------------------------------------------------------------
-
-  // Toast auto-dismiss — choreography timer, cleaned up; a new toast
-  // replaces the old (seq key restarts the entry animation).
-  useEffect(() => {
-    if (toast == null) return undefined;
-    const timer = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  // Measure AFTER the scroll lock is applied (layout effect, pre-paint)
-  // so the FLIP clone starts exactly on the tile's on-screen position.
   useLayoutEffect(() => {
-    if (viewer == null) return;
-    const shell = shellRef.current;
-    if (shell == null) return;
-    const w = shell.clientWidth;
-    const h = shell.clientHeight;
-    setGeom(prev => (prev != null && prev.w === w && prev.h === h ? prev : {w, h}));
-    if (viewer.phase !== 'opening') return;
-    const tileEl = tileRefs.current[viewer.index];
-    if (tileEl == null) {
-      setViewer({index: viewer.index, phase: 'open'});
-      setBackdropOn(true);
+    const el = stage.current!;
+    const measure = () => setSize({width: el.clientWidth, height: el.clientHeight});
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const fly = (start: Box, end: Box, done: () => void) => {
+    const el = flyer.current;
+    const frame = (at: Box) => ({
+      left: `${at.x}px`,
+      top: `${at.y}px`,
+      width: `${at.width}px`,
+      height: `${at.height}px`,
+    });
+    if (!el || isReduced) {
+      done();
       return;
     }
-    const size = Math.max(120, Math.min(w - 48, h - VIEWER_TOP - VIEWER_BOTTOM - 16));
-    const box: Rect = {
-      l: (w - size) / 2,
-      t: VIEWER_TOP + (h - VIEWER_TOP - VIEWER_BOTTOM - size) / 2,
-      w: size,
-      h: size,
-    };
-    const tile = relRect(tileEl, shell);
-    setFlip({
-      photoIndex: viewer.index,
-      box,
-      from: `translate(${tile.l - box.l}px, ${tile.t - box.t}px) scale(${tile.w / box.w})`,
-      armed: false,
+    const motion = el.animate([frame(start), frame(end)], {
+      duration: 320,
+      easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+      fill: 'both',
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer?.phase, viewer?.index]);
-
-  // Arm the FLIP on the next frame (double rAF ⇒ the inverse transform
-  // paints first, then transitions to identity).
-  useEffect(() => {
-    if (flip == null || flip.armed) return undefined;
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        setFlip(prev => (prev == null ? prev : {...prev, armed: true}));
-        if (viewer?.phase === 'opening') setBackdropOn(true);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flip?.armed, flip != null]);
-
-  const settleFlip = () => {
-    if (viewer == null) return;
-    if (viewer.phase === 'opening') {
-      setFlip(null);
-      setViewer({index: viewer.index, phase: 'open'});
-    } else if (viewer.phase === 'closing') {
-      finishClose(viewer.index);
-    }
+    motion.onfinish = done;
   };
 
-  // Fallback in case transitionend is swallowed (e.g. zero-distance FLIP).
-  useEffect(() => {
-    if (flip == null || !flip.armed) return undefined;
-    const timer = setTimeout(settleFlip, 480);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flip?.armed]);
+  // Grow out of the album once the stage has been measured.
+  const hasOpened = useRef(false);
+  useLayoutEffect(() => {
+    if (!box || hasOpened.current) return;
+    hasOpened.current = true;
+    fly(from, box, () => setPhase('open'));
+    closeButton.current?.focus({preventScroll: true});
+  });
 
-  // Focus the viewer once open; keep the active filmstrip thumb in view.
-  useEffect(() => {
-    if (viewer?.phase === 'open') viewerRef.current?.focus({preventScroll: true});
-  }, [viewer?.phase]);
+  useEffect(() => () => clearTimeout(tapTimer.current), []);
 
   useEffect(() => {
-    if (viewer == null) return;
-    const strip = stripRef.current;
-    const active = strip?.children[0]?.children[index + 1] as HTMLElement | undefined;
-    active?.scrollIntoView({inline: 'nearest', block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth'});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, viewer != null]);
+    const el = strip.current;
+    if (!el) return;
+    el.scrollTo({
+      left: index * 46 - el.clientWidth / 2 + 24,
+      behavior: isReduced ? 'auto' : 'smooth',
+    });
+  }, [index, isReduced]);
 
-  // GESTURES ----------------------------------------------------------------
+  const close = () => {
+    if (!box || phase !== 'open') return;
+    const shrink = 1 - Math.min(0.4, Math.abs(pull.y) / 900);
+    const now: Box = {
+      width: box.width * view.zoom * shrink,
+      height: box.height * view.zoom * shrink,
+      x: 0,
+      y: 0,
+    };
+    now.x = box.x + box.width / 2 + view.x + pull.x - now.width / 2;
+    now.y = box.y + box.height / 2 + view.y + pull.y - now.height / 2;
+    const home = tileBox(photo.id);
+    setPhase('closing');
+    if (!home) {
+      onClosed();
+      return;
+    }
+    requestAnimationFrame(() => fly(now, home, onClosed));
+  };
 
-  const onStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (viewer?.phase !== 'open') return;
+  /** Keeps a zoomed photo from being dragged off its own edges. */
+  const bound = (next: View): View => {
+    if (!box || !size) return next;
+    const zoom = Math.min(4, Math.max(1, next.zoom));
+    const roomX = Math.max(0, (box.width * zoom - size.width) / 2);
+    const roomY = Math.max(0, (box.height * zoom - size.height) / 2);
+    return {
+      zoom,
+      x: Math.min(roomX, Math.max(-roomX, next.x)),
+      y: Math.min(roomY, Math.max(-roomY, next.y)),
+    };
+  };
+
+  const zoomAt = (zoom: number, clientX?: number, clientY?: number) => {
+    if (!box) return;
+    if (zoom <= 1) {
+      setView(REST);
+      return;
+    }
+    const rect = stage.current!.getBoundingClientRect();
+    const px = clientX === undefined ? 0 : clientX - rect.left - (box.x + box.width / 2);
+    const py = clientY === undefined ? 0 : clientY - rect.top - (box.y + box.height / 2);
+    setView(now => {
+      const by = zoom / now.zoom;
+      return bound({zoom, x: px - (px - now.x) * by, y: py - (py - now.y) * by});
+    });
+  };
+
+  const go = (to: number) => {
+    if (to < 0 || to >= photos.length) return;
+    setView(REST);
+    onIndex(to);
+  };
+
+  const onDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (phase !== 'open') return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    gestureRef.current = {
-      pointerId: event.pointerId,
-      x0: event.clientX,
-      y0: event.clientY,
-      mode: zoom != null ? 'pan' : 'idle',
-      tx0: zoom?.tx ?? 0,
-      ty0: zoom?.ty ?? 0,
-      lastX: event.clientX,
-      lastT: event.timeStamp,
-      vx: 0,
+    pointers.current.set(event.pointerId, {x: event.clientX, y: event.clientY});
+    const [a, b] = [...pointers.current.values()];
+    gesture.current = {
+      kind: b ? 'pinch' : view.zoom > 1 ? 'pan' : 'wait',
+      x: b ? (a.x + b.x) / 2 : event.clientX,
+      y: b ? (a.y + b.y) / 2 : event.clientY,
+      at: event.timeStamp,
+      view,
+      spread: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0,
     };
-    if (zoom != null) setPanning(true);
+    setIsDragging(true);
   };
 
-  const onStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const g = gestureRef.current;
-    if (g == null || g.pointerId !== event.pointerId) return;
-    const dx = event.clientX - g.x0;
-    const dy = event.clientY - g.y0;
-    if (g.mode === 'idle' && Math.hypot(dx, dy) > 8) {
-      g.mode = Math.abs(dx) >= Math.abs(dy) ? 'page' : dy > 0 ? 'dismiss' : 'none';
-    }
-    if (g.mode === 'pan') {
-      const lo = photoSize * (1 - ZOOM_SCALE);
-      setZoom({
-        tx: rubber(g.tx0 + dx, lo, 0, reducedMotion),
-        ty: rubber(g.ty0 + dy, lo, 0, reducedMotion),
+  const onMove = (event: PointerEvent<HTMLDivElement>) => {
+    const now = gesture.current;
+    if (!now || !pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, {x: event.clientX, y: event.clientY});
+    const [a, b] = [...pointers.current.values()];
+    if (now.kind === 'pinch' && b && box) {
+      const zoom = Math.min(
+        4.5,
+        Math.max(0.8, (now.view.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / now.spread),
+      );
+      const rect = stage.current!.getBoundingClientRect();
+      const px = now.x - rect.left - (box.x + box.width / 2);
+      const py = now.y - rect.top - (box.y + box.height / 2);
+      const by = zoom / now.view.zoom;
+      setView({
+        zoom,
+        x: px - (px - now.view.x) * by + (a.x + b.x) / 2 - now.x,
+        y: py - (py - now.view.y) * by + (a.y + b.y) / 2 - now.y,
       });
-    } else if (g.mode === 'page') {
-      const dt = Math.max(1, event.timeStamp - g.lastT);
-      g.vx = (event.clientX - g.lastX) / dt;
-      g.lastX = event.clientX;
-      g.lastT = event.timeStamp;
-      const atStart = index === 0 && dx > 0;
-      const atEnd = index === PHOTO_COUNT - 1 && dx < 0;
-      setDrag({mode: 'page', x: atStart || atEnd ? dx * 0.35 : dx});
-    } else if (g.mode === 'dismiss') {
-      setDrag({mode: 'dismiss', y: Math.max(0, dy)});
+      return;
+    }
+    const dx = event.clientX - now.x;
+    const dy = event.clientY - now.y;
+    if (now.kind === 'wait') {
+      if (Math.hypot(dx, dy) < 8) return;
+      now.kind = Math.abs(dx) > Math.abs(dy) ? 'turn' : 'pull';
+    }
+    if (now.kind === 'turn') {
+      const isEdge = (index === 0 && dx > 0) || (index === photos.length - 1 && dx < 0);
+      setTurn(isEdge ? dx * 0.3 : dx);
+    } else if (now.kind === 'pull') setPull({x: dx, y: dy});
+    else if (now.kind === 'pan') {
+      const free = {...now.view, x: now.view.x + dx, y: now.view.y + dy};
+      const kept = bound(free);
+      // Past the edge it follows at a third of the speed, then springs back.
+      setView({
+        ...kept,
+        x: kept.x + (free.x - kept.x) * 0.3,
+        y: kept.y + (free.y - kept.y) * 0.3,
+      });
     }
   };
 
-  const onStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const g = gestureRef.current;
-    if (g == null || g.pointerId !== event.pointerId) return;
-    gestureRef.current = null;
-    const dx = event.clientX - g.x0;
-    const dy = event.clientY - g.y0;
-    if (g.mode === 'pan') {
-      setPanning(false);
-      const lo = photoSize * (1 - ZOOM_SCALE);
-      setZoom(prev => (prev == null ? prev : {tx: clamp(prev.tx, lo, 0), ty: clamp(prev.ty, lo, 0)}));
-    } else if (g.mode === 'page') {
-      const threshold = photoSize * 0.3;
-      if (dx < -threshold || g.vx < -PAGE_FLICK_VELOCITY) goTo(index + 1);
-      else if (dx > threshold || g.vx > PAGE_FLICK_VELOCITY) goTo(index - 1);
-      else setDrag(null);
-    } else if (g.mode === 'dismiss') {
-      if (dy > DISMISS_THRESHOLD) requestClose();
-      else setDrag(null); // spring back
-    } else if (g.mode === 'idle') {
-      // Tap — double-tap toggles 2× zoom at the tap point.
-      const last = lastTapRef.current;
-      const now = event.timeStamp;
-      if (last != null && now - last.t < 300 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 32) {
-        lastTapRef.current = null;
-        if (zoom != null) {
-          resetZoom();
-        } else {
-          const photoEl = activePhotoRef.current;
-          if (photoEl != null) {
-            const rect = photoEl.getBoundingClientRect();
-            setZoomAt(event.clientX - rect.left, event.clientY - rect.top);
+  const onUp = (event: PointerEvent<HTMLDivElement>) => {
+    const now = gesture.current;
+    if (!now || !pointers.current.delete(event.pointerId)) return;
+    if (pointers.current.size > 0) {
+      const [rest] = [...pointers.current.values()];
+      gesture.current = {...now, kind: 'pan', x: rest.x, y: rest.y, view};
+      return;
+    }
+    gesture.current = null;
+    setIsDragging(false);
+    const dx = event.clientX - now.x;
+    const dy = event.clientY - now.y;
+    const time = Math.max(1, event.timeStamp - now.at);
+    if (now.kind === 'turn') {
+      const isFlick = Math.abs(dx) / time > 0.45 && Math.abs(dx) > 24;
+      if (isFlick || Math.abs(dx) > (size?.width ?? 390) * 0.35) go(index + (dx < 0 ? 1 : -1));
+      setTurn(0);
+      return;
+    }
+    if (now.kind === 'pull') {
+      if (Math.abs(dy) > 110 || Math.abs(dy) / time > 0.8) close();
+      else setPull({x: 0, y: 0});
+      return;
+    }
+    if (now.kind === 'pinch' || view.zoom !== 1) setView(view.zoom <= 1.05 ? REST : bound(view));
+    if (Math.hypot(dx, dy) > 8) return;
+
+    const last = lastTap.current;
+    const isDouble =
+      event.timeStamp - last.at < 300 &&
+      Math.hypot(event.clientX - last.x, event.clientY - last.y) < 40;
+    lastTap.current = {at: isDouble ? 0 : event.timeStamp, x: event.clientX, y: event.clientY};
+    clearTimeout(tapTimer.current);
+    if (isDouble) zoomAt(view.zoom > 1 ? 1 : 2.5, event.clientX, event.clientY);
+    else tapTimer.current = setTimeout(() => setIsBare(bare => !bare), 300);
+  };
+
+  const isOpen = phase === 'open';
+  const isZoomed = view.zoom > 1;
+  const dim = phase === 'open' ? 1 - Math.min(0.7, Math.abs(pull.y) / 420) : 0;
+  const isHidden = isBare || isZoomed || pull.y !== 0 || phase === 'closing';
+  const shrink = 1 - Math.min(0.4, Math.abs(pull.y) / 900);
+  const isLiked = liked.includes(photo.id);
+  const caption = captions[photo.id] ?? photo.caption;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${caption}, photo ${index + 1} of ${photos.length}`}
+      onKeyDown={event => {
+        if (event.key === 'Escape') close();
+        if (event.key === 'ArrowRight') go(index + 1);
+        if (event.key === 'ArrowLeft') go(index - 1);
+        if (event.key === '+' || event.key === '=') zoomAt(Math.min(4, view.zoom * 1.6));
+        if (event.key === '-') zoomAt(view.zoom / 1.6);
+        if (event.key === 'Tab') {
+          // Keep focus in the room while it is open.
+          const stops = [
+            ...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled])'),
+          ];
+          const first = stops[0];
+          const final = stops[stops.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            final.focus();
+          } else if (!event.shiftKey && document.activeElement === final) {
+            event.preventDefault();
+            first.focus();
           }
         }
-      } else {
-        lastTapRef.current = {t: now, x: event.clientX, y: event.clientY};
-      }
-      setDrag(null);
-    } else {
-      setDrag(null);
-    }
-  };
-
-  const onStagePointerCancel = () => {
-    gestureRef.current = null;
-    setPanning(false);
-    setDrag(null);
-    const lo = photoSize * (1 - ZOOM_SCALE);
-    setZoom(prev => (prev == null ? prev : {tx: clamp(prev.tx, lo, 0), ty: clamp(prev.ty, lo, 0)}));
-  };
-
-  const onViewerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      requestClose();
-      return;
-    }
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      if (zoom != null) {
-        event.preventDefault();
-        const lo = photoSize * (1 - ZOOM_SCALE);
-        const step = 48;
-        setZoom(prev => {
-          if (prev == null) return prev;
-          const tx = clamp(prev.tx + (event.key === 'ArrowLeft' ? step : event.key === 'ArrowRight' ? -step : 0), lo, 0);
-          const ty = clamp(prev.ty + (event.key === 'ArrowUp' ? step : event.key === 'ArrowDown' ? -step : 0), lo, 0);
-          return {tx, ty};
-        });
-        return;
-      }
-      if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        goTo(index + 1);
-        return;
-      }
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        goTo(index - 1);
-        return;
-      }
-    }
-    trapTabKey(event, viewerRef.current);
-  };
-
-  // RENDER ------------------------------------------------------------------
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(viewer != null ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-
-  const viewerLabel = `Photo ${index + 1} of ${PHOTO_COUNT} — ${activePhoto.caption}`;
-  const flipPhoto = flip != null ? PHOTOS[flip.photoIndex] : null;
-  const showChrome = viewer?.phase === 'open';
-  const dismissScale = 1 - Math.min(dismissY / 1400, 0.12);
-
-  return (
-    <div ref={wrapRef} style={{...styles.wrap, ...(isDesktopColumn ? styles.wrapDesktop : null)}}>
-      <style>{PGV_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        {/* NAV BAR */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <span style={styles.brandSeat} aria-hidden>
-              <Icon icon={ApertureIcon} size="md" color="inherit" />
-            </span>
-          </div>
-          <h1 style={styles.navTitle}>Saltline</h1>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="pgv-btn pgv-focusable"
-              style={{...styles.navIconBtn, ...(captionsOn ? styles.navIconBtnOn : null)}}
-              aria-pressed={captionsOn}
-              aria-label="Show captions on photos"
-              onClick={() => setCaptionsOn(prev => !prev)}>
-              <Icon icon={CaptionsIcon} size="md" color="inherit" />
-            </button>
-          </div>
-        </header>
-
-        <main style={{flex: 1, display: 'flex', flexDirection: 'column'}}>
-          {/* ALBUM HEADER */}
-          <div style={styles.albumHeader}>
-            <h2 style={styles.albumTitle}>Sea Ranch Weekend</h2>
-            <span style={styles.albumMeta}>12 photos · Jul 3 – 5, 2026 · Sea Ranch, CA</span>
-          </div>
-
-          {/* 3×4 PHOTO GRID */}
-          <div style={styles.grid}>
-            {PHOTOS.map((photo, i) => {
-              const fav = favorites.has(photo.id);
+      }}
+      {...stylex.props(v.room)}>
+      <div
+        {...stylex.props(v.dark, !isDragging && v.fade)}
+        style={{opacity: phase === 'opening' ? 1 : dim}}
+      />
+      <div
+        ref={stage}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        {...stylex.props(v.stage)}>
+        {size && isOpen && (
+          <div
+            {...stylex.props(v.track, !isDragging && v.glide)}
+            style={{transform: `translateX(${-index * (size.width + GAP) + turn}px)`}}>
+            {photos.map((each, i) => {
+              if (Math.abs(i - index) > 1) return null;
+              const rest = restingBox(each, size.width, size.height);
+              const isNow = i === index;
               return (
-                <button
-                  key={photo.id}
-                  type="button"
-                  ref={el => {
-                    tileRefs.current[i] = el;
-                  }}
-                  className="pgv-btn pgv-focusable pgv-tile"
-                  style={{...styles.tile, background: art(photo)}}
-                  aria-label={`Open ${photo.caption} — ${photo.day}, ${photo.time}${fav ? ', favorite' : ''}`}
-                  onClick={() => openViewer(i)}>
-                  <span style={styles.tileMono} aria-hidden>
-                    {photo.mono}
-                  </span>
-                  {fav ? (
-                    <span style={styles.tileFav} aria-hidden>
-                      <Icon icon={HeartIcon} size="xsm" color="inherit" />
-                    </span>
-                  ) : null}
-                  {captionsOn ? (
-                    <span style={styles.tileChip} aria-hidden>
-                      {photo.caption}
-                    </span>
-                  ) : null}
-                </button>
+                <div
+                  key={each.id}
+                  {...stylex.props(v.slide, !isDragging && v.glide)}
+                  style={{
+                    left: i * (size.width + GAP) + rest.x,
+                    top: rest.y,
+                    width: rest.width,
+                    height: rest.height,
+                    transform: isNow
+                      ? `translate(${view.x + pull.x}px, ${view.y + pull.y}px) scale(${view.zoom * shrink})`
+                      : undefined,
+                  }}>
+                  <Picture photo={each} />
+                </div>
               );
             })}
           </div>
+        )}
+        {!isOpen && (
+          <div
+            ref={flyer}
+            {...stylex.props(v.flyer)}
+            style={{left: from.x, top: from.y, width: from.width, height: from.height}}>
+            <Picture photo={photo} />
+          </div>
+        )}
+      </div>
 
-          {/* ALBUM DETAILS */}
-          <div style={styles.sectionHeader}>Album details</div>
-          <div style={styles.listCard}>
-            {ALBUM_DETAILS.map((row, i) => (
-              <div key={row.id}>
-                {i > 0 ? <div style={styles.rowDivider} aria-hidden /> : null}
-                <div style={styles.utilityRow}>
-                  <span style={styles.utilityIcon}>
-                    <Icon icon={row.icon} size="sm" color="inherit" />
-                  </span>
-                  <span style={styles.utilityLabel}>{row.label}</span>
-                  <span style={styles.utilityValue}>{row.value}</span>
-                </div>
-              </div>
+      <div {...stylex.props(v.top, isHidden && v.gone)}>
+        <button
+          ref={closeButton}
+          type="button"
+          aria-label="Close"
+          onClick={close}
+          {...stylex.props(shell.tap, v.button)}>
+          <Icon icon={XIcon} size="lg" />
+        </button>
+        <span {...stylex.props(v.count)}>
+          {index + 1} of {photos.length}
+        </span>
+        <button
+          type="button"
+          aria-label="Favorite"
+          aria-pressed={isLiked}
+          onClick={() => onLike(photo.id)}
+          {...stylex.props(shell.tap, v.button)}>
+          <Icon
+            icon={HeartIcon}
+            size="lg"
+            {...(isLiked ? {fill: '#FF6B6B', stroke: '#FF6B6B'} : {})}
+          />
+        </button>
+      </div>
+
+      {[-1, 1].map(by => {
+        const isEnd = index + by < 0 || index + by >= photos.length;
+        return (
+          <button
+            key={by}
+            type="button"
+            aria-label={by < 0 ? 'Previous photo' : 'Next photo'}
+            disabled={isEnd}
+            onClick={() => go(index + by)}
+            {...stylex.props(
+              shell.tap,
+              v.button,
+              v.arrow,
+              by < 0 ? v.arrowStart : v.arrowEnd,
+              (isHidden || isEnd) && v.gone,
+            )}>
+            <Icon icon={by < 0 ? ChevronLeftIcon : ChevronRightIcon} size="lg" />
+          </button>
+        );
+      })}
+
+      <div {...stylex.props(v.foot, isHidden && !isZoomed && v.gone, isZoomed && v.footZoomed)}>
+        <div {...stylex.props(v.captionRow)}>
+          <div {...stylex.props(shell.grow)} aria-live="polite">
+            {!isZoomed && (
+              <>
+                <span {...stylex.props(shell.strong, shell.clip)}>{caption}</span>
+                <span {...stylex.props(v.soft)}>
+                  {photo.day}, {photo.time}
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label={isZoomed ? 'Zoom out' : 'Zoom in'}
+            onClick={() => zoomAt(isZoomed ? 1 : 2.5)}
+            {...stylex.props(shell.tap, v.button)}>
+            <Icon icon={isZoomed ? ZoomOutIcon : ZoomInIcon} size="lg" />
+          </button>
+          {!isZoomed && (
+            <button
+              type="button"
+              aria-label="Details"
+              onClick={onInfo}
+              {...stylex.props(shell.tap, v.button)}>
+              <Icon icon={InfoIcon} size="lg" />
+            </button>
+          )}
+        </div>
+        {!isZoomed && (
+          <div ref={strip} {...stylex.props(v.strip)}>
+            {photos.map((each, i) => (
+              <button
+                key={each.id}
+                type="button"
+                aria-label={captions[each.id] ?? each.caption}
+                aria-current={i === index ? 'true' : undefined}
+                onClick={() => go(i)}
+                {...stylex.props(shell.tap, v.thumb, i === index && v.thumbOn)}>
+                <Picture photo={each} />
+              </button>
             ))}
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
-          <p style={styles.footerCaption}>Synced · Sun, Jul 5 · 11:48 PM</p>
-        </main>
+// ============= STYLES =============
 
-        {/* VIEWER — absolute inside the locked shell. */}
-        {viewer != null ? (
-          <div
-            ref={viewerRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={viewerLabel}
-            tabIndex={-1}
-            className={`pgv-viewer-root${reducedMotion ? ' pgv-rm-fade' : ''}`}
-            style={styles.viewer}
-            onKeyDown={onViewerKeyDown}>
-            {/* Backdrop — opacity falls off with the swipe-down drag. */}
-            <div
-              style={{
-                ...styles.backdrop,
-                opacity: backdropOpacity,
-                transition:
-                  drag?.mode === 'dismiss' || reducedMotion ? 'none' : `opacity 320ms ${EASE_OUT}`,
-              }}
-              aria-hidden
-            />
+const PALETTE = {
+  '--canvas': 'light-dark(#FFFFFF, #101518)',
+  '--color-background-body': 'light-dark(#E6ECEE, #080B0C)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1B2226)',
+  '--color-accent': 'light-dark(#17607C, #86CFEA)',
+  '--color-text-accent': 'light-dark(#17607C, #86CFEA)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #04222E)',
+  '--color-accent-muted': 'light-dark(#E2EFF3, #18323C)',
+} as CSSProperties;
 
-            {/* Pager stage — pointer gestures live here. */}
-            {geom != null && viewer.phase !== 'opening' ? (
-              <div
-                style={styles.stage}
-                onPointerDown={onStagePointerDown}
-                onPointerMove={onStagePointerMove}
-                onPointerUp={onStagePointerUp}
-                onPointerCancel={onStagePointerCancel}>
-                <div
-                  style={{
-                    ...styles.track,
-                    transform: `translateX(${trackBaseX + dragX}px)`,
-                    transition:
-                      drag != null || reducedMotion ? 'none' : `transform 320ms ${EASE_OUT}`,
-                  }}>
-                  {PHOTOS.map((photo, i) => {
-                    const isActive = i === index;
-                    const hidden = viewer.phase === 'closing' && isActive;
+const shell = stylex.create({
+  page: {
+    display: 'flex',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
+  },
+  phone: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    width: '100%',
+    maxWidth: '430px',
+    height: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--canvas)',
+    borderInlineWidth: {default: '0px', '@media (min-width: 640px)': '1px'},
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--color-border)',
+  },
+  scroll: {
+    position: 'relative',
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+    paddingInline: '20px',
+    paddingBlockEnd: '32px',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  h1: {
+    margin: 0,
+    fontSize: '28px',
+    lineHeight: '34px',
+    fontWeight: 700,
+    letterSpacing: '-0.025em',
+    textWrap: 'balance',
+  },
+  h2: {margin: 0, fontSize: '19px', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  strong: {fontSize: '16px', lineHeight: '22px', fontWeight: 600},
+  body: {margin: 0, fontSize: '15px', lineHeight: '22px', textWrap: 'pretty'},
+  note: {
+    margin: 0,
+    fontSize: '14px',
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  clip: {display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    touchAction: 'manipulation',
+  },
+  cta: {height: '50px', fontSize: '16px', fontWeight: 600},
+  mid: {height: '44px', fontSize: '15px', fontWeight: 600},
+  sheet: {maxWidth: '430px'},
+  sheetBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '20px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
+  },
+});
+
+const s = stylex.create({
+  picture: {display: 'block', width: '100%', height: '100%', pointerEvents: 'none'},
+  album: {paddingInline: 0},
+  top: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: '12px',
+    paddingInline: '20px',
+    paddingBlockStart: '22px',
+    paddingBlockEnd: '6px',
+  },
+  liked: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    height: '44px',
+    paddingInline: '16px',
+    borderRadius: '22px',
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
+    fontSize: '15px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  likedOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  day: {
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: '8px',
+    paddingInline: '20px',
+    paddingBlock: '16px 8px',
+  },
+  grid: {display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '3px'},
+  tile: {position: 'relative', display: 'block', overflow: 'hidden', outlineOffset: '-4px'},
+  // Out of the flow, so the drawing never decides how tall its row is.
+  crop: {position: 'absolute', inset: 0},
+  away: {visibility: 'hidden'},
+  heart: {
+    position: 'absolute',
+    insetBlockEnd: '8px',
+    insetInlineStart: '8px',
+    display: 'flex',
+    color: '#FFFFFF',
+    filter: 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5))',
+  },
+  empty: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: '14px',
+    paddingInline: '20px',
+    paddingBlock: '28px',
+  },
+  fact: {display: 'flex', alignItems: 'center', gap: '14px', minHeight: '46px'},
+});
+
+const v = stylex.create({
+  room: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 10,
+    overflow: 'hidden',
+    color: '#FFFFFF',
+    colorScheme: 'dark',
+  },
+  dark: {
+    position: 'absolute',
+    inset: 0,
+    backgroundColor: '#07090A',
+    animationName: stylex.keyframes({from: {opacity: 0}}),
+    animationDuration: {default: '240ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  fade: {
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '260ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  stage: {
+    position: 'absolute',
+    inset: 0,
+    touchAction: 'none',
+    userSelect: 'none',
+    overflow: 'hidden',
+  },
+  track: {position: 'absolute', inset: 0},
+  glide: {
+    transitionProperty: 'transform',
+    transitionDuration: {default: '320ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+  },
+  slide: {position: 'absolute'},
+  flyer: {position: 'absolute', overflow: 'hidden'},
+  top: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockStart: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: '64px',
+    paddingInline: '8px',
+    transitionProperty: 'opacity',
+    transitionDuration: '180ms',
+  },
+  foot: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: 0,
+    paddingBlockEnd: 'max(14px, env(safe-area-inset-bottom))',
+    transitionProperty: 'opacity',
+    transitionDuration: '180ms',
+  },
+  footZoomed: {pointerEvents: 'none'},
+  gone: {opacity: 0, pointerEvents: 'none', visibility: 'hidden'},
+  button: {
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: '48px',
+    height: '48px',
+    borderRadius: '24px',
+    backgroundColor: {default: 'rgba(7, 9, 10, 0.4)', ':hover': 'rgba(255, 255, 255, 0.16)'},
+    outlineColor: '#FFFFFF',
+    pointerEvents: 'auto',
+  },
+  arrow: {
+    position: 'absolute',
+    insetBlockStart: 'calc(50% - 67px)',
+    display: {default: 'none', '@media (hover: hover)': 'grid'},
+    backgroundColor: {default: 'rgba(7, 9, 10, 0.5)', ':hover': 'rgba(7, 9, 10, 0.8)'},
+  },
+  arrowStart: {insetInlineStart: '10px'},
+  arrowEnd: {insetInlineEnd: '10px'},
+  count: {fontSize: '15px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  captionRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px',
+    minHeight: '56px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '8px',
+  },
+  soft: {display: 'block', fontSize: '14px', lineHeight: '20px', color: '#B9C2C6'},
+  strip: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    height: '62px',
+    paddingInline: '20px',
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+  },
+  thumb: {
+    flexShrink: 0,
+    width: '40px',
+    height: '52px',
+    borderRadius: '9px',
+    overflow: 'hidden',
+    opacity: 0.55,
+    outlineColor: '#FFFFFF',
+    transitionProperty: 'opacity, transform',
+    transitionDuration: '180ms',
+  },
+  thumbOn: {opacity: 1, boxShadow: '0 0 0 2.5px #FFFFFF'},
+});
+
+// ============= PAGE =============
+
+export default function MobilePhotoGestureViewer() {
+  const phone = useRef<HTMLDivElement>(null);
+  const tiles = useRef(new Map<number, HTMLButtonElement>());
+  const [liked, setLiked] = useState([3, 10]);
+  const [isLikedOnly, setIsLikedOnly] = useState(false);
+  /** The photos being looked at, kept while the viewer is open. */
+  const [open, setOpen] = useState<{photos: Photo[]; index: number; from: Box} | null>(null);
+  const [captions, setCaptions] = useState<Record<number, string>>({});
+  const [isInfo, setIsInfo] = useState(false);
+  const [draft, setDraft] = useState('');
+  const isReduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const returnTo = useRef<number | null>(null);
+
+  // The album takes focus back once it is no longer inert.
+  useEffect(() => {
+    if (open || returnTo.current === null) return;
+    tiles.current.get(returnTo.current)?.focus({preventScroll: true});
+    returnTo.current = null;
+  }, [open]);
+
+  const shown = isLikedOnly ? PHOTOS.filter(each => liked.includes(each.id)) : PHOTOS;
+  const current = open ? open.photos[open.index] : PHOTOS[0];
+
+  const boxOf = (id: number): Box | null => {
+    const el = tiles.current.get(id);
+    if (!el || !phone.current) return null;
+    el.scrollIntoView({block: 'nearest'});
+    const outer = phone.current.getBoundingClientRect();
+    const inner = el.getBoundingClientRect();
+    return {
+      x: inner.left - outer.left - phone.current.clientLeft,
+      y: inner.top - outer.top,
+      width: inner.width,
+      height: inner.height,
+    };
+  };
+
+  return (
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div ref={phone} {...stylex.props(shell.phone)}>
+        <main inert={open !== null} {...stylex.props(shell.scroll, s.album)}>
+          <header {...stylex.props(s.top)}>
+            <div {...stylex.props(shell.grow)}>
+              <Heading level={1} xstyle={shell.h1}>
+                Sea Ranch
+              </Heading>
+              <p {...stylex.props(shell.body)}>With Noor and Theo</p>
+            </div>
+            <button
+              type="button"
+              aria-pressed={isLikedOnly}
+              onClick={() => setIsLikedOnly(now => !now)}
+              {...stylex.props(shell.tap, s.liked, isLikedOnly && s.likedOn)}>
+              <Icon icon={HeartIcon} size="sm" fill={isLikedOnly ? 'currentColor' : 'none'} />
+              Favorites {liked.length}
+            </button>
+          </header>
+
+          {shown.length === 0 && (
+            <div {...stylex.props(s.empty)}>
+              <p {...stylex.props(shell.body)}>
+                No favorites yet. Open a photo and tap the heart to keep it here.
+              </p>
+              <Button
+                label="Show all photos"
+                xstyle={shell.mid}
+                onClick={() => setIsLikedOnly(false)}
+              />
+            </div>
+          )}
+
+          {DAYS.map(day => {
+            const own = shown.filter(each => each.day === day.name);
+            if (own.length === 0) return null;
+            return (
+              <section key={day.name}>
+                <div {...stylex.props(s.day)}>
+                  <Heading level={2} xstyle={shell.h2}>
+                    {day.name}
+                  </Heading>
+                  <span {...stylex.props(shell.note)}>{day.date}</span>
+                </div>
+                <div {...stylex.props(s.grid)}>
+                  {own.map(photo => {
+                    const isAway = open !== null && current.id === photo.id;
                     return (
-                      <div
+                      <button
                         key={photo.id}
-                        ref={isActive ? activePhotoRef : undefined}
+                        ref={el => {
+                          if (el) tiles.current.set(photo.id, el);
+                          else tiles.current.delete(photo.id);
+                        }}
+                        type="button"
+                        aria-label={`Open ${captions[photo.id] ?? photo.caption}`}
+                        onClick={() => {
+                          const from = boxOf(photo.id);
+                          if (from) setOpen({photos: shown, index: shown.indexOf(photo), from});
+                        }}
+                        {...stylex.props(shell.tap, s.tile, isAway && s.away)}
                         style={{
-                          ...styles.photoBox,
-                          width: photoSize,
-                          height: photoSize,
-                          visibility: hidden ? 'hidden' : undefined,
-                          transform:
-                            isActive && dismissY > 0
-                              ? `translateY(${dismissY}px) scale(${dismissScale})`
-                              : 'none',
-                          transition:
-                            drag != null || reducedMotion ? 'none' : `transform 380ms ${EASE_SPRING}`,
+                          gridColumn: `span ${isLikedOnly ? 6 : photo.span}`,
+                          gridRow: !isLikedOnly && photo.rows ? `span ${photo.rows}` : undefined,
+                          height: isLikedOnly || photo.rows ? undefined : photo.tall,
+                          aspectRatio: isLikedOnly ? `${photo.width} / ${photo.height}` : undefined,
                         }}>
-                        <div
-                          style={{
-                            ...styles.photoArt,
-                            background: art(photo),
-                            transform:
-                              isActive && zoom != null
-                                ? `translate(${zoom.tx}px, ${zoom.ty}px) scale(${ZOOM_SCALE})`
-                                : 'none',
-                            transition:
-                              panning || reducedMotion ? 'none' : `transform 260ms ${EASE_OUT}`,
-                          }}>
-                          <span style={styles.photoMono} aria-hidden>
-                            {photo.mono}
+                        <span {...stylex.props(s.crop)}>
+                          <Picture photo={photo} />
+                        </span>
+                        {liked.includes(photo.id) && (
+                          <span {...stylex.props(s.heart)}>
+                            <Icon icon={HeartIcon} size="sm" fill="currentColor" />
                           </span>
-                        </div>
-                      </div>
+                        )}
+                      </button>
                     );
                   })}
                 </div>
-              </div>
-            ) : null}
+              </section>
+            );
+          })}
+        </main>
 
-            {/* FLIP clone (opening + closing). */}
-            {flip != null && flipPhoto != null ? (
-              <div
-                style={{
-                  ...styles.clone,
-                  left: flip.box.l,
-                  top: flip.box.t,
-                  width: flip.box.w,
-                  height: flip.box.h,
-                  transformOrigin: '0 0',
-                  transform: flip.armed ? 'none' : flip.from,
-                  transition: flip.armed ? `transform 340ms ${EASE_OUT}` : 'none',
-                }}
-                onTransitionEnd={event => {
-                  if (event.propertyName === 'transform') settleFlip();
-                }}
-                aria-hidden>
-                <div style={{...styles.cloneArt, background: art(flipPhoto)}}>
-                  <span
-                    style={{
-                      ...styles.photoMono,
-                      fontSize: viewer.phase === 'opening' ? 44 : 22,
-                    }}>
-                    {flipPhoto.mono}
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            {/* Viewer chrome — revealed once the FLIP settles. */}
-            {showChrome ? (
-              <>
-                <div className="pgv-chrome-in" style={{...styles.viewerTopBar, opacity: chromeOpacity}}>
-                  <button
-                    type="button"
-                    className="pgv-btn pgv-focusable"
-                    style={styles.viewerBtn}
-                    aria-label="Close photo"
-                    onClick={requestClose}>
-                    <span style={styles.viewerBtnSeat}>
-                      <Icon icon={XIcon} size="sm" color="inherit" />
-                    </span>
-                  </button>
-                  <span style={styles.viewerCounter}>
-                    {index + 1} of {PHOTO_COUNT}
-                  </span>
-                  <div style={styles.viewerBtnRow}>
-                    <button
-                      type="button"
-                      className="pgv-btn pgv-focusable"
-                      style={{
-                        ...styles.viewerBtn,
-                        color: favorites.has(activePhoto.id) ? BRAND_ACCENT : VIEWER_TEXT,
-                      }}
-                      aria-pressed={favorites.has(activePhoto.id)}
-                      aria-label={`Favorite ${activePhoto.caption}`}
-                      onClick={() => toggleFavorite(activePhoto.id)}>
-                      <span style={styles.viewerBtnSeat}>
-                        <Icon icon={HeartIcon} size="sm" color="inherit" />
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="pgv-btn pgv-focusable"
-                      style={styles.viewerBtn}
-                      aria-pressed={zoom != null}
-                      aria-label={zoom != null ? 'Reset zoom' : 'Zoom to 2×'}
-                      onClick={toggleZoomCentered}>
-                      <span style={styles.viewerBtnSeat}>
-                        <Icon icon={zoom != null ? ZoomOutIcon : ZoomInIcon} size="sm" color="inherit" />
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pgv-chrome-in" style={{...styles.bottomChrome, opacity: chromeOpacity}}>
-                  <div style={styles.captionBar}>
-                    <button
-                      type="button"
-                      className="pgv-btn pgv-focusable"
-                      style={{...styles.viewerBtn, opacity: index === 0 ? 0.35 : 1}}
-                      aria-label="Previous photo"
-                      disabled={index === 0}
-                      onClick={() => goTo(index - 1)}>
-                      <Icon icon={ChevronLeftIcon} size="md" color="inherit" />
-                    </button>
-                    <div style={styles.captionBlock}>
-                      <span style={styles.captionTitle}>{activePhoto.caption}</span>
-                      <span style={styles.captionMeta}>
-                        {activePhoto.day} · {activePhoto.time} · Meridian M6
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="pgv-btn pgv-focusable"
-                      style={{...styles.viewerBtn, opacity: index === PHOTO_COUNT - 1 ? 0.35 : 1}}
-                      aria-label="Next photo"
-                      disabled={index === PHOTO_COUNT - 1}
-                      onClick={() => goTo(index + 1)}>
-                      <Icon icon={ChevronRightIcon} size="md" color="inherit" />
-                    </button>
-                  </div>
-                  <div ref={stripRef} style={styles.filmstrip}>
-                    <div style={styles.filmstripInner}>
-                      {/* Active-thumb underline slides via transform. */}
-                      <span
-                        className="pgv-underline"
-                        style={{
-                          ...styles.thumbUnderline,
-                          transform: `translateX(${index * THUMB_SLOT + (THUMB_SLOT - 24) / 2}px)`,
-                        }}
-                        aria-hidden
-                      />
-                      {PHOTOS.map((photo, i) => (
-                        <button
-                          key={photo.id}
-                          type="button"
-                          className="pgv-btn pgv-focusable"
-                          style={styles.thumbBtn}
-                          aria-label={`Go to photo ${i + 1}, ${photo.caption}`}
-                          aria-current={i === index ? 'true' : undefined}
-                          onClick={() => goTo(i)}>
-                          <span
-                            style={{
-                              ...styles.thumbArt,
-                              background: art(photo),
-                              opacity: i === index ? 1 : 0.55,
-                            }}
-                            aria-hidden>
-                            {photo.mono}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {/* Viewer announcements (index + zoom changes). */}
-            <span className="pgv-vh" aria-live="polite" role="status">
-              {announce}
-            </span>
-          </div>
-        ) : null}
-
-        {/* TOAST DOCK — sticky-in-flow normally; shell-absolute (above the
-            filmstrip) only while the shell is scroll-locked. */}
-        <div style={viewer != null ? styles.toastRegionLocked : styles.dockSticky}>
-          <div
-            style={viewer != null ? {display: 'contents'} : styles.toastRegion}
-            aria-live="polite"
-            role="status">
-            {toast != null ? (
-              <div key={toast.seq} className="pgv-toast-in" style={styles.toast}>
-                <span style={styles.toastText}>{toast.text}</span>
-                <button
-                  type="button"
-                  className="pgv-btn pgv-focusable"
-                  style={styles.toastDismiss}
-                  aria-label="Dismiss message"
-                  onClick={() => setToast(null)}>
-                  <Icon icon={XIcon} size="sm" color="inherit" />
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </div>
+        {open && (
+          <Viewer
+            photos={open.photos}
+            index={open.index}
+            from={open.from}
+            liked={liked}
+            captions={captions}
+            isReduced={isReduced}
+            onIndex={index => setOpen(now => now && {...now, index})}
+            onLike={id =>
+              setLiked(now => (now.includes(id) ? now.filter(each => each !== id) : [...now, id]))
+            }
+            onInfo={() => {
+              setDraft(captions[current.id] ?? current.caption);
+              setIsInfo(true);
+            }}
+            tileBox={boxOf}
+            onClosed={() => {
+              returnTo.current = current.id;
+              setOpen(null);
+            }}
+          />
+        )}
       </div>
+
+      <BottomSheet
+        isOpen={isInfo}
+        onOpenChange={setIsInfo}
+        label="Photo details"
+        height="hug"
+        padding={5}
+        xstyle={shell.sheet}>
+        <form
+          {...stylex.props(shell.sheetBody)}
+          onSubmit={event => {
+            event.preventDefault();
+            setCaptions(now => ({...now, [current.id]: draft.trim() || current.caption}));
+            setIsInfo(false);
+          }}>
+          <TextInput label="Caption" size="lg" value={draft} onChange={setDraft} />
+          <div>
+            <div {...stylex.props(s.fact)}>
+              <Icon icon={ClockIcon} size="md" color="secondary" />
+              <span {...stylex.props(shell.body)}>
+                {current.day}, {DAYS.find(each => each.name === current.day)!.date} at{' '}
+                {current.time}
+              </span>
+            </div>
+            <div {...stylex.props(s.fact)}>
+              <Icon icon={MapPinIcon} size="md" color="secondary" />
+              <span {...stylex.props(shell.body)}>{current.place}</span>
+            </div>
+            <div {...stylex.props(s.fact)}>
+              <Icon icon={CameraIcon} size="md" color="secondary" />
+              <span {...stylex.props(shell.body)}>{current.lens}</span>
+            </div>
+          </div>
+          <Button label="Save" type="submit" variant="primary" width="100%" xstyle={shell.cta} />
+        </form>
+      </BottomSheet>
     </div>
   );
 }
