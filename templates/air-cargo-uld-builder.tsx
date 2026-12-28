@@ -3,1872 +3,1022 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Deckload build sheet for Meridian
- *   Cargo flight MC 482 (ORD → ANC, B767-300F, tail N417MC, cutoff 14:45L,
- *   job date Thu Jul 9 — all fixed strings). Aircraft constants: OEW
- *   86,000 kg at arm 24.22 m (LEMAC 22.60 m + 27% of the 6.00 m MAC), MZFW
- *   140,000 kg, max payload 54,000 kg. Sixteen positions: main deck P1–P10
- *   (PMC pallets, arms 7–43 m at 4 m pitch; P1/P10 tapered-zone limit
- *   4,500 kg, P2–P9 limit 7,200 kg) and lower deck AKE positions L1–L3
- *   (fwd hold, arms 10/13/16 m) + L4–L6 (aft hold, arms 33/36/39 m), all
- *   limited to the AKE max gross 1,588 kg. Twelve shipments, five pre-built:
- *   4,860 + 3,240 + 5,410 + 4,150 + 1,420 = 19,080 kg placed; seven queued:
- *   2,640 + 1,980 + 1,420 + 310 + 6,850 + 1,180 + 940 = 15,320 kg
- *   (34,400 kg if fully built — under the 54,000 kg ceiling by design).
- *   Opening balance cross-checked by hand: OEW moment 86,000 × 24.22 =
- *   2,082,920; placement moments 4,860×19 + 3,240×27 + 5,410×23 + 4,150×31
- *   + 1,420×13 = 92,340 + 87,480 + 124,430 + 128,650 + 18,460 = 451,360;
- *   ZFW 105,080 kg at arm 2,534,280 / 105,080 = 24.1175 m = 25.3 %MAC —
- *   inside the interpolated limits 12.1 (fwd) / 30.6 (aft) at that weight.
- *   AWB prefix 618 and carrier rule id MC-DG-12 are invented; the class
- *   3 ↔ 5.1 segregation row paraphrases IATA DGR Table 9.3.A. No clock
- *   reads, no randomness, no timers, no network assets.
- * @output Deckload — Air Cargo ULD Builder: a freighter load-planning
- *   cockpit. Header carries the cobalt Deckload mark, flight/leg/tail
- *   readout, fixed cutoff chip, and a gated "Finalize loadsheet" button.
- *   The main column stacks a five-tile balance strip (payload, ZFW, CG
- *   %MAC, positions filled, queue remaining), the defining region — a
- *   side-elevation aircraft SVG with sixteen absolutely-positioned ULD
- *   slot buttons whose x-centers derive from their physical arms (arm ×
- *   2% of fuselage length) so the map is dimensionally true — an inspect
- *   strip for the selected occupied position, and a bottom band pairing a
- *   weight-&-balance envelope chart (CG marker inside a fwd/aft limit
- *   polygon, dashed track from the OEW point) with a readiness panel
- *   (limit readouts, DG segregation verdicts, three-row finalize
- *   checklist, deterministic build log). A 320px end panel owns the
- *   shipment queue: 64px AWB rows with hazmat diamonds and ULD-type
- *   badges. Signature interaction: select a queued AWB → only
- *   deck/weight-compatible empty slots light cobalt-dashed; placing it
- *   moves the CG marker live inside the envelope, re-derives every tile,
- *   and flags class 3 ↔ 5.1 / 9 ↔ 3 adjacency violations on the map, in
- *   the readiness panel, and against the finalize gate at once.
- * @position Page template; emitted by `astryx template air-cargo-uld-builder`
+ * Air Cargo ULD Builder: load planners build pallets for one freighter flight.
  *
- * Frame: root 100dvh column (scope class tpl-air-cargo-uld-builder) wrapping
- *   Layout height="fill"; LayoutHeader is the only DS chrome band. Content
- *   is a hand-rolled grid `minmax(0,1fr) 320px` (comment in CSS explains
- *   why: the queue column must drop BELOW the map at phone widths, which
- *   LayoutPanel's fixed rail cannot do). Main column scrolls vertically;
- *   the deck canvas is a fixed 250px stage whose fuselage SVG stretches
- *   with preserveAspectRatio="none" so slot buttons positioned by
- *   percentage stay registered with the drawing at every width.
+ * Frame: LayoutHeader (mark, flight, close out) | LayoutPanel start 316:
+ * shipments still on the floor | LayoutContent: a cross-section of the aircraft
+ * at the chosen row, over a deck plan of all 24 positions | LayoutPanel end
+ * 332: center of gravity, side balance, and what is on the chosen pallet.
+ *
+ * Every region reads one map of position to shipments. Pieces are packed under
+ * the real cabin curve, so a shipment is refused when it doesn't physically fit,
+ * is too heavy for the row, or can't travel beside what is already there.
  *
  * Responsive contract:
- * - Default (stage ~1045px, no media query needed): main column ~700px +
- *   queue 320px; five stat tiles in one row; envelope band is a two-column
- *   grid 340px + 1fr.
- * - <=880px (full-screen narrow / embed): body collapses to one column —
- *   queue moves below the envelope band and caps at 380px of its own
- *   scroll; stat tiles wrap to a 3-per-row grid; root height goes auto so
- *   the page scrolls as one document.
- * - <=480px (390px embed iframe): stat tiles 2-up, envelope band stacks,
- *   slot buttons drop their weight line (subtraction — id only), header
- *   hides the leg readout and keeps flight number + cutoff + finalize.
- * - The deck canvas never squeezes below 250px tall; horizontal fit comes
- *   from the percentage slot geometry, not overflow scrolling.
+ * - >=1200px: floor, stage and balance side by side.
+ * - <1200px: balance moves under the deck plan.
+ * - <860px: the floor list also moves under the stage; one page scroll.
+ * - Stage and deck plan measure their own width, so all 24 positions fit a phone.
  *
- * Container policy (planning-cockpit archetype): frame-first rows, panels,
- *   and two custom SVG surfaces (deck elevation, envelope chart). No Cards;
- *   the stat strip is a bordered tile row, the queue is dense rows, the
- *   readiness panel is a bordered column. Slot positions are real <button>s
- *   overlaid on the SVG so focus rings, disabled reasons, and aria-pressed
- *   come free — the SVG itself is aria-hidden scenery.
+ * Container policy: hairlines between regions; only pallets and pieces are boxes.
  *
- * Color policy: token chrome throughout. ONE quarantined brand accent —
- *   Deckload cobalt light-dark(#1D4ED8, #7CA9FF): #1D4ED8 on #FFFFFF ≈
- *   6.7:1, #7CA9FF on ~#1C1C1E ≈ 7.3:1 (both clear 4.5:1 text). On-accent
- *   ink light-dark(#FFFFFF, #0B1B3A): white on #1D4ED8 ≈ 6.7:1, #0B1B3A on
- *   #7CA9FF ≈ 7.2:1. State pairs with math at declaration: danger
- *   light-dark(#B91C1C, #F87171) ≈ 6.3:1 / 6.6:1, caution
- *   light-dark(#B45309, #FBBF24) ≈ 4.6:1 / 10.9:1 (used ≥11px/600 only),
- *   success light-dark(#15803D, #4ADE80) ≈ 4.8:1 / 9.7:1. The fuselage
- *   drawing uses border/muted tokens only, so the scenery re-themes free.
+ * Color policy: ink for actions, cargo-tag yellow for the chosen position, and
+ * one muted tint per kind of freight. Warnings always carry words.
  *
- * Density grid (repeated verbatim in CSS comments): stat tiles 72 · deck
- *   canvas 250 · main-deck slots 48 · lower-deck slots 36 · inspect strip
- *   56 · envelope 260 · queue panel 320 · queue rows 64 · section bars 34
- *   · gutter var(--spacing-3). tabular-nums on every weight, arm, and
- *   %MAC figure.
- *
- * Fixture policy: one state owner — `placements` (position id → shipment
- *   id) plus `selectedShipmentId`, `inspectPositionId`, `isFinalized`, and
- *   an append-only build log. Every surface re-derives from `placements`
- *   in the same render: balance tiles, CG marker, envelope verdict,
- *   segregation violations, slot eligibility, queue membership, checklist,
- *   and the finalize gate. Removing a placement returns the AWB to the
- *   queue and reverses every derivation. Finalizing freezes the build and
- *   logs it — no confirms, no timers.
+ * Fixture policy: fixed weights and sizes; arms and limits are illustrative.
  */
 
-import {useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  AlertTriangleIcon,
-  CheckCircle2Icon,
-  ListChecksIcon,
-  LockIcon,
-  PackageIcon,
-  PlaneTakeoffIcon,
-  ScaleIcon,
-  SendIcon,
-  XCircleIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-} from '@astryxdesign/core/Layout';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {LockIcon, SearchIcon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. ONE brand accent (Deckload cobalt), quarantined here.
-// ---------------------------------------------------------------------------
+// ============= FREIGHT =============
 
-const SCOPE = 'tpl-air-cargo-uld-builder';
-
-// THE brand accent. #1D4ED8 on #FFFFFF ≈ 6.7:1; #7CA9FF on ~#1C1C1E ≈ 7.3:1.
-const ACCENT = 'light-dark(#1D4ED8, #7CA9FF)';
-// Ink over an ACCENT fill: #FFFFFF on #1D4ED8 ≈ 6.7:1; #0B1B3A on #7CA9FF
-// ≈ 7.2:1 (white on #7CA9FF would fail at ≈1.9:1, hence the navy ink).
-const ACCENT_ON = 'light-dark(#FFFFFF, #0B1B3A)';
-// Eligible-slot wash (graphic only — the dashed ACCENT border carries the
-// affordance; the wash just warms the surface, so no 3:1 duty).
-const ACCENT_TINT =
-  'light-dark(rgba(29, 78, 216, 0.10), rgba(124, 169, 255, 0.16))';
-// Danger (limit exceeded, segregation violation): #B91C1C on #FFFFFF ≈
-// 6.3:1; #F87171 on ~#1C1C1E ≈ 6.6:1.
-const DANGER = 'light-dark(#B91C1C, #F87171)';
-const DANGER_TINT =
-  'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.14))';
-// Caution (hazmat diamonds, cutoff chip): #B45309 on #FFFFFF ≈ 4.6:1;
-// #FBBF24 on ~#1C1C1E ≈ 10.9:1. Rendered at ≥11px weight 600 only.
-const CAUTION = 'light-dark(#B45309, #FBBF24)';
-// Success (in-limits verdict, checklist passes): #15803D on #FFFFFF ≈
-// 4.8:1; #4ADE80 on ~#1C1C1E ≈ 9.7:1.
-const SUCCESS = 'light-dark(#15803D, #4ADE80)';
-const SUCCESS_TINT =
-  'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-
-// ---------------------------------------------------------------------------
-// AIRCRAFT CONSTANTS — B767-300F freighter geometry (values rounded for the
-// fixture; the arithmetic below is exact against these constants).
-// ---------------------------------------------------------------------------
-
-const OEW_KG = 86_000;
-/** OEW arm = LEMAC 22.60 m + 27% of the 6.00 m MAC = 24.22 m. */
-const OEW_ARM_M = 24.22;
-const LEMAC_M = 22.6;
-const MAC_M = 6.0;
-const MZFW_KG = 140_000;
-const MAX_PAYLOAD_KG = 54_000;
-/** Fuselage span used by the deck map: arms 0–50 m map to 0–100% width. */
-const FUSELAGE_SPAN_M = 50;
-
-/**
- * ZFW CG envelope, linear fwd/aft limits interpolated on payload fraction
- * t = (zfw − OEW) / (MZFW − OEW):
- *   fwd limit  11 %MAC at OEW → 14 %MAC at MZFW  (11 + 3t)
- *   aft limit  32 %MAC at OEW → 28 %MAC at MZFW  (32 − 4t)
- */
-function envelopeLimitsAt(zfwKg: number): {fwdPct: number; aftPct: number} {
-  const t = Math.min(1, Math.max(0, (zfwKg - OEW_KG) / (MZFW_KG - OEW_KG)));
-  return {fwdPct: 11 + 3 * t, aftPct: 32 - 4 * t};
-}
-
-// ---------------------------------------------------------------------------
-// POSITIONS — sixteen ULD stations. `armM` is physical (meters from datum);
-// the deck map derives each slot's x-center as arm / 50 m of fuselage
-// length, so the drawing is dimensionally true.
-// ---------------------------------------------------------------------------
-
-type Deck = 'main' | 'lower';
-
-interface UldPosition {
-  id: string;
-  deck: Deck;
-  /** Arm in meters from the datum (nose). */
-  armM: number;
-  /** Structural limit for this station. */
-  limitKg: number;
-  /** Hold label used in aria text and the inspect strip. */
-  hold: string;
-}
-
-const mainPos = (id: string, armM: number, limitKg: number): UldPosition => ({
-  id,
-  deck: 'main',
-  armM,
-  limitKg,
-  hold: 'Main deck',
-});
-const lowerPos = (id: string, armM: number, hold: string): UldPosition => ({
-  id,
-  deck: 'lower',
-  armM,
-  limitKg: 1_588, // AKE max gross weight
-  hold,
-});
-
-const POSITIONS: UldPosition[] = [
-  // Main deck P1–P10, 4 m pitch. P1/P10 sit in the nose/tail taper: 4,500 kg.
-  mainPos('P1', 7, 4_500),
-  mainPos('P2', 11, 7_200),
-  mainPos('P3', 15, 7_200),
-  mainPos('P4', 19, 7_200),
-  mainPos('P5', 23, 7_200),
-  mainPos('P6', 27, 7_200),
-  mainPos('P7', 31, 7_200),
-  mainPos('P8', 35, 7_200),
-  mainPos('P9', 39, 7_200),
-  mainPos('P10', 43, 4_500),
-  // Lower deck AKE stations, 3 m pitch, split fwd/aft around the wing box.
-  lowerPos('L1', 10, 'Fwd hold'),
-  lowerPos('L2', 13, 'Fwd hold'),
-  lowerPos('L3', 16, 'Fwd hold'),
-  lowerPos('L4', 33, 'Aft hold'),
-  lowerPos('L5', 36, 'Aft hold'),
-  lowerPos('L6', 39, 'Aft hold'),
-];
-
-const POSITION_BY_ID: Record<string, UldPosition> = Object.fromEntries(
-  POSITIONS.map(p => [p.id, p]),
-);
-
-/**
- * Adjacency for DG segregation: same-deck neighbors only. L3|L4 are NOT
- * adjacent (wing box between the holds), and cross-deck pairs never count —
- * the deck floor is an approved segregation barrier.
- */
-const ADJACENT_PAIRS: Array<[string, string]> = [
-  ['P1', 'P2'],
-  ['P2', 'P3'],
-  ['P3', 'P4'],
-  ['P4', 'P5'],
-  ['P5', 'P6'],
-  ['P6', 'P7'],
-  ['P7', 'P8'],
-  ['P8', 'P9'],
-  ['P9', 'P10'],
-  ['L1', 'L2'],
-  ['L2', 'L3'],
-  ['L4', 'L5'],
-  ['L5', 'L6'],
-];
-
-// ---------------------------------------------------------------------------
-// SHIPMENTS — twelve AWBs. Dual fields keep display and math in sync
-// (formatKg renders, weightKg computes). AWB prefix 618 is invented.
-// ---------------------------------------------------------------------------
-
-type UldType = 'PMC' | 'AKE';
-type HazClass = '3' | '5.1' | '7' | '9';
+type Kind = 'carton' | 'crate' | 'drum' | 'cool' | 'machine';
+type Hazard = 'Flammable' | 'Oxidizer' | 'Lithium';
 
 interface Shipment {
   id: string;
-  awb: string; // display form '618-4027 1013'
-  commodity: string;
-  weightKg: number;
-  uld: UldType;
-  hazClass: HazClass | null;
-  /** UN number + proper shipping name fragment, hazmat rows only. */
-  hazLabel: string | null;
-  priority: 'AOG' | 'Express' | 'General';
+  what: string;
+  from: string;
+  kg: number;
+  kind: Kind;
+  /** Pieces seen from behind, in centimeters: count, width, height. */
+  pieces: [number, number, number];
+  hazard?: Hazard;
 }
 
 const SHIPMENTS: Shipment[] = [
-  // ----- pre-placed at open (see INITIAL_PLACEMENTS): 19,080 kg -----
-  {
-    id: 's-stampings',
-    awb: '618-4027 1013',
-    commodity: 'Automotive stampings, returnable racks',
-    weightKg: 4_860,
-    uld: 'PMC',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'General',
-  },
-  {
-    id: 's-salmon',
-    awb: '618-4027 1155',
-    commodity: 'Salmon, fresh chilled — keep cool',
-    weightKg: 3_240,
-    uld: 'PMC',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'Express',
-  },
-  {
-    id: 's-drill',
-    awb: '618-4030 2211',
-    commodity: 'Oil-field drill collars, steel',
-    weightKg: 5_410,
-    uld: 'PMC',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'General',
-  },
-  {
-    id: 's-ecomm',
-    awb: '618-4031 0088',
-    commodity: 'E-commerce mixed parcels',
-    weightKg: 1_420,
-    uld: 'AKE',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'Express',
-  },
-  {
-    id: 's-tires',
-    awb: '618-4029 7754',
-    commodity: 'Mining truck tires, 63-inch',
-    weightKg: 4_150,
-    uld: 'PMC',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'General',
-  },
-  // ----- queued at open: 15,320 kg -----
-  {
-    id: 's-lithium',
-    awb: '618-4032 4406',
-    commodity: 'Lithium-ion battery modules',
-    weightKg: 2_640,
-    uld: 'PMC',
-    hazClass: '9',
-    hazLabel: 'UN 3480 · Lithium ion batteries',
-    priority: 'General',
-  },
-  {
-    id: 's-paint',
-    awb: '618-4032 4590',
-    commodity: 'Paint & lacquer drums',
-    weightKg: 1_980,
-    uld: 'PMC',
-    hazClass: '3',
-    hazLabel: 'UN 1263 · Paint, flammable',
-    priority: 'General',
-  },
-  {
-    id: 's-peroxide',
-    awb: '618-4033 0127',
-    commodity: 'Hydrogen peroxide 50%, drums',
-    weightKg: 1_420,
-    uld: 'PMC',
-    hazClass: '5.1',
-    hazLabel: 'UN 2014 · Oxidizing liquid',
-    priority: 'General',
-  },
-  {
-    id: 's-isotopes',
-    awb: '618-4033 0312',
-    commodity: 'Medical isotopes, time-critical',
-    weightKg: 310,
-    uld: 'AKE',
-    hazClass: '7',
-    hazLabel: 'UN 2915 · Radioactive, Type A',
-    priority: 'Express',
-  },
-  {
-    id: 's-machine',
-    awb: '618-4034 6621',
-    commodity: 'Machine tools, crated lathe bed',
-    weightKg: 6_850, // fits P2–P9 (7,200) but NOT the 4,500 kg taper stations
-    uld: 'PMC',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'General',
-  },
-  {
-    id: 's-apparel',
-    awb: '618-4034 6702',
-    commodity: 'Apparel cartons, hanging garments',
-    weightKg: 1_180,
-    uld: 'AKE',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'General',
-  },
-  {
-    // Stress fixture: 80-char commodity exercises queue-row and inspect-strip
-    // truncation.
-    id: 's-aog',
-    awb: '618-4035 1198',
-    commodity:
-      'Aerospace AOG — IGT combustor spares for Meridian Line MRO, tail N417MC recovery',
-    weightKg: 940,
-    uld: 'AKE',
-    hazClass: null,
-    hazLabel: null,
-    priority: 'AOG',
-  },
+  {id: '4471', what: 'Snowmobile engines', from: 'Tundra Motorsport', kg: 2640, kind: 'crate', pieces: [2, 112, 92]},
+  {id: '4478', what: 'Fresh vegetables', from: 'Lakeshore Produce', kg: 1980, kind: 'cool', pieces: [5, 72, 64]},
+  {id: '4482', what: 'Power tool batteries', from: 'Norrland Tools', kg: 1420, kind: 'carton', pieces: [4, 72, 48], hazard: 'Lithium'},
+  {id: '4490', what: 'Drill rig gearbox', from: 'Boreal Mining', kg: 5850, kind: 'machine', pieces: [1, 208, 124]},
+  {id: '4493', what: 'Marine paint', from: 'Harborline Coatings', kg: 1180, kind: 'drum', pieces: [4, 56, 84], hazard: 'Flammable'},
+  {id: '4501', what: 'Pool chlorine', from: 'Clearwater Supply', kg: 940, kind: 'carton', pieces: [3, 72, 56], hazard: 'Oxidizer'},
+  {id: '4507', what: 'Flu vaccine', from: 'Halden Pharma', kg: 310, kind: 'cool', pieces: [1, 72, 80]},
+  // Already built when the page opens.
+  {id: '4402', what: 'Paper towels', from: 'Fox River Paper', kg: 1240, kind: 'carton', pieces: [6, 72, 72]},
+  {id: '4405', what: 'Truck tires', from: 'Midway Tire', kg: 2310, kind: 'drum', pieces: [6, 72, 68]},
+  {id: '4409', what: 'Canned food', from: 'Prairie Pantry', kg: 4120, kind: 'carton', pieces: [6, 72, 56]},
+  {id: '4411', what: 'Bottled water', from: 'Prairie Pantry', kg: 4380, kind: 'carton', pieces: [4, 112, 56]},
+  {id: '4416', what: 'Diesel generator', from: 'Kestrel Power', kg: 3960, kind: 'machine', pieces: [1, 200, 140]},
+  {id: '4420', what: 'Frozen pizza', from: 'Oak Street Foods', kg: 2050, kind: 'cool', pieces: [5, 72, 68]},
+  {id: '4423', what: 'Hospital beds', from: 'Calder Medical', kg: 1870, kind: 'crate', pieces: [2, 112, 100]},
+  {id: '4427', what: 'Ceiling tiles', from: 'Ridgeway Build', kg: 2760, kind: 'crate', pieces: [4, 112, 48]},
+  {id: '4430', what: 'Motor oil', from: 'Midway Tire', kg: 3180, kind: 'drum', pieces: [7, 56, 84]},
+  {id: '4434', what: 'Milk and eggs', from: 'Lakeshore Produce', kg: 2420, kind: 'cool', pieces: [6, 72, 60]},
+  {id: '4438', what: 'School laptops', from: 'Alder Systems', kg: 960, kind: 'carton', pieces: [3, 72, 72]},
+  {id: '4441', what: 'Spray adhesive', from: 'Ridgeway Build', kg: 720, kind: 'carton', pieces: [3, 72, 48], hazard: 'Flammable'},
+  {id: '4445', what: 'Boat motors', from: 'Harborline Coatings', kg: 2890, kind: 'crate', pieces: [3, 72, 116]},
+  {id: '4449', what: 'Winter jackets', from: 'Alpenrose', kg: 880, kind: 'carton', pieces: [7, 72, 64]},
+  {id: '4452', what: 'Welding steel', from: 'Boreal Mining', kg: 4740, kind: 'machine', pieces: [2, 216, 40]},
 ];
 
-const SHIPMENT_BY_ID: Record<string, Shipment> = Object.fromEntries(
-  SHIPMENTS.map(s => [s.id, s]),
-);
+const SHIPMENT_BY_ID = new Map(SHIPMENTS.map(one => [one.id, one]));
 
-/** Opening build — five placements, 19,080 kg, CG 25.3 %MAC (math in the
- * @input header). */
-const INITIAL_PLACEMENTS: Record<string, string> = {
-  P4: 's-stampings',
-  P5: 's-drill',
-  P6: 's-salmon',
-  P7: 's-tires',
-  L2: 's-ecomm',
+const START: Record<string, string[]> = {
+  '1L': ['4438'],
+  '1R': ['4449'],
+  '2L': ['4402'],
+  '3L': ['4405'],
+  '3R': ['4420'],
+  '4L': ['4416'],
+  '4R': ['4427'],
+  '5L': ['4409'],
+  '6R': ['4411'],
+  '8R': ['4452'],
+  '9L': ['4434'],
+  '9R': ['4441'],
+  '10L': ['4445'],
+  '10R': ['4430'],
+  '11R': ['4423'],
 };
 
-/** Build log opens with the pre-placed history — fixed strings, newest
- * first. */
-const INITIAL_LOG: string[] = [
-  '13:11 · Placed 618-4029 7754 → P7 (4,150 kg) · CG 25.3 %MAC',
-  '13:08 · Placed 618-4031 0088 → L2 (1,420 kg) · CG 25.0 %MAC',
-  '13:05 · Placed 618-4027 1155 → P6 (3,240 kg) · CG 25.2 %MAC',
-  '13:03 · Placed 618-4030 2211 → P5 (5,410 kg) · CG 24.7 %MAC',
-  '13:02 · Placed 618-4027 1013 → P4 (4,860 kg) · CG 25.0 %MAC',
-];
+// ============= AIRCRAFT =============
 
-/** Deterministic clock stub for new log lines: starts at 13:14 and advances
- * one minute per mutation — the demo's internal "now", never a real clock. */
-const LOG_CLOCK_START_MIN = 13 * 60 + 14;
+const ROWS = Array.from({length: 12}, (_, i) => i + 1);
+type Side = 'L' | 'R';
 
-// ---------------------------------------------------------------------------
-// DG SEGREGATION RULES — adjacency-based. The 3 ↔ 5.1 row paraphrases IATA
-// DGR Table 9.3.A; MC-DG-12 is an invented carrier rule for the fixture.
-// Class 7 has no adjacency row here (NOTOC-handled), noted in the panel.
-// ---------------------------------------------------------------------------
+const PALLET_WIDTH = 224;
+const PALLET_GAP = 4;
+const CEILING = 244;
+const CABIN_CENTER = 70;
+const EMPTY_WEIGHT = 86000;
+const EMPTY_ARM = 24.2;
+const MAX_CARGO = 54000;
+const SIDE_LIMIT = 4500;
 
-interface SegRule {
-  a: HazClass;
-  b: HazClass;
-  code: string;
-  text: string;
+function rowOf(position: string): number {
+  return Number(position.slice(0, -1));
 }
 
-const SEGREGATION_RULES: SegRule[] = [
-  {
-    a: '3',
-    b: '5.1',
-    code: 'IATA 9.3.A',
-    text: 'Flammable liquids (3) may not load adjacent to oxidizers (5.1)',
-  },
-  {
-    a: '9',
-    b: '3',
-    code: 'MC-DG-12',
-    text: 'Lithium batteries (9) not adjacent to flammable liquids (3)',
-  },
-];
-
-// ---------------------------------------------------------------------------
-// DERIVATIONS — every surface reads these; `placements` is the single owner.
-// ---------------------------------------------------------------------------
-
-interface BalanceState {
-  payloadKg: number;
-  zfwKg: number;
-  armM: number;
-  macPct: number;
-  fwdPct: number;
-  aftPct: number;
-  verdict: 'ok' | 'fwd' | 'aft';
+function sideOf(position: string): Side {
+  return position.endsWith('L') ? 'L' : 'R';
 }
 
-function deriveBalance(placements: Record<string, string>): BalanceState {
-  let payloadKg = 0;
-  let momentKgM = OEW_KG * OEW_ARM_M;
-  for (const [posId, shipId] of Object.entries(placements)) {
-    const pos = POSITION_BY_ID[posId];
-    const s = SHIPMENT_BY_ID[shipId];
-    payloadKg += s.weightKg;
-    momentKgM += s.weightKg * pos.armM;
-  }
-  const zfwKg = OEW_KG + payloadKg;
-  const armM = momentKgM / zfwKg;
-  const macPct = ((armM - LEMAC_M) / MAC_M) * 100;
-  const {fwdPct, aftPct} = envelopeLimitsAt(zfwKg);
-  const verdict: BalanceState['verdict'] =
-    macPct < fwdPct ? 'fwd' : macPct > aftPct ? 'aft' : 'ok';
-  return {payloadKg, zfwKg, armM, macPct, fwdPct, aftPct, verdict};
+/** The narrow ends of the deck carry less. */
+function limitOf(position: string): number {
+  const row = rowOf(position);
+  return row <= 2 || row >= 11 ? 4500 : 6800;
 }
 
-interface Violation {
-  posA: string;
-  posB: string;
-  shipA: Shipment;
-  shipB: Shipment;
-  rule: SegRule;
+function armOf(position: string): number {
+  return 7 + (rowOf(position) - 1) * 3.3;
 }
 
-function deriveViolations(placements: Record<string, string>): Violation[] {
-  const out: Violation[] = [];
-  for (const [pa, pb] of ADJACENT_PAIRS) {
-    const idA = placements[pa];
-    const idB = placements[pb];
-    if (idA == null || idB == null) {
-      continue;
-    }
-    const shipA = SHIPMENT_BY_ID[idA];
-    const shipB = SHIPMENT_BY_ID[idB];
-    if (shipA.hazClass == null || shipB.hazClass == null) {
-      continue;
-    }
-    for (const rule of SEGREGATION_RULES) {
-      const hit =
-        (shipA.hazClass === rule.a && shipB.hazClass === rule.b) ||
-        (shipA.hazClass === rule.b && shipB.hazClass === rule.a);
-      if (hit) {
-        out.push({posA: pa, posB: pb, shipA, shipB, rule});
+/** How high freight can go at a distance from the aisle side of the pallet. */
+function roofAt(fromAisle: number): number {
+  const x = PALLET_GAP + fromAisle;
+  return Math.min(CEILING, CABIN_CENTER + Math.sqrt(242 * 242 - x * x));
+}
+
+interface Piece {
+  shipment: string;
+  kind: Kind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const GRID = 4;
+const COLUMNS = PALLET_WIDTH / GRID;
+
+/** Drop pieces one by one into the lowest spot that stays under the roof. */
+function pack(ids: string[]): {pieces: Piece[]; misfit: string | null} {
+  const sky = new Array<number>(COLUMNS).fill(0);
+  const pieces: Piece[] = [];
+  for (const id of ids) {
+    const shipment = SHIPMENT_BY_ID.get(id)!;
+    const [count, w, h] = shipment.pieces;
+    const span = w / GRID;
+    for (let n = 0; n < count; n++) {
+      let best: {column: number; base: number} | null = null;
+      for (let column = 0; column + span <= COLUMNS; column++) {
+        const under = sky.slice(column, column + span);
+        const base = Math.max(...under);
+        const held = under.filter(top => top === base).length / span;
+        if (held < 0.6 || base + h > roofAt((column + span) * GRID)) continue;
+        if (!best || base < best.base) best = {column, base};
       }
+      if (!best) return {pieces, misfit: id};
+      for (let i = 0; i < span; i++) sky[best.column + i] = best.base + h;
+      pieces.push({shipment: id, kind: shipment.kind, x: best.column * GRID, y: best.base, w, h});
     }
   }
-  return out;
+  return {pieces, misfit: null};
 }
 
-const formatKg = (n: number) => n.toLocaleString('en-US');
-const formatMac = (n: number) => `${n.toFixed(1)} %MAC`;
-const formatClock = (totalMin: number) => {
-  const h = Math.floor(totalMin / 60) % 24;
-  const m = totalMin % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+type Loads = Record<string, string[]>;
+
+function weightOf(ids: string[] | undefined): number {
+  return (ids ?? []).reduce((sum, id) => sum + SHIPMENT_BY_ID.get(id)!.kg, 0);
+}
+
+interface Balance {
+  cargo: number;
+  zeroFuel: number;
+  cg: number;
+  left: number;
+  right: number;
+  forward: number;
+  aft: number;
+}
+
+function lerp(x: number, points: [number, number][]): number {
+  const next = points.findIndex(([at]) => at >= x);
+  if (next <= 0) return points[next === 0 ? 0 : points.length - 1][1];
+  const [x1, y1] = points[next - 1];
+  const [x2, y2] = points[next];
+  return y1 + ((x - x1) / (x2 - x1)) * (y2 - y1);
+}
+
+/** Limits in percent of the wing's mean chord, by weight in tonnes. */
+const FORWARD_LIMIT: [number, number][] = [[80, 11], [115, 11], [142, 15]];
+const AFT_LIMIT: [number, number][] = [[80, 33], [120, 33], [142, 28]];
+
+function balanceOf(loads: Loads): Balance {
+  let cargo = 0;
+  let moment = EMPTY_WEIGHT * EMPTY_ARM;
+  let left = 0;
+  let right = 0;
+  for (const [position, ids] of Object.entries(loads)) {
+    const kg = weightOf(ids);
+    cargo += kg;
+    moment += kg * armOf(position);
+    if (sideOf(position) === 'L') left += kg;
+    else right += kg;
+  }
+  const zeroFuel = EMPTY_WEIGHT + cargo;
+  const cg = ((moment / zeroFuel - 23) / 6) * 100;
+  return {cargo, zeroFuel, cg, left, right, forward: lerp(zeroFuel / 1000, FORWARD_LIMIT), aft: lerp(zeroFuel / 1000, AFT_LIMIT)};
+}
+
+/** Why a shipment can't go on a position, or null when it can. */
+function refusal(shipment: Shipment, position: string, loads: Loads): string | null {
+  const there = loads[position] ?? [];
+  const limit = limitOf(position);
+  const total = weightOf(there) + shipment.kg;
+  if (total > limit) return `Row ${rowOf(position)} holds ${kg(limit)}. This would make ${kg(total)}.`;
+  if (shipment.hazard) {
+    const row = [...(loads[`${rowOf(position)}L`] ?? []), ...(loads[`${rowOf(position)}R`] ?? [])];
+    const clash = row.map(id => SHIPMENT_BY_ID.get(id)!).find(other => other.hazard && other.hazard !== shipment.hazard);
+    if (clash) return `${shipment.hazard} goods can’t ride beside the ${clash.what.toLowerCase()} in this row.`;
+  }
+  if (pack([...there, shipment.id]).misfit) return there.length > 0 ? 'Not enough room left under the ceiling here.' : 'Too tall for this position.';
+  return null;
+}
+
+/** The open position that brings balance closest to the middle of the limits. */
+function bestSpot(shipment: Shipment, loads: Loads): string | null {
+  let best: {position: string; score: number} | null = null;
+  for (const row of ROWS) {
+    for (const side of ['L', 'R'] as Side[]) {
+      const position = `${row}${side}`;
+      if (refusal(shipment, position, loads)) continue;
+      const after = balanceOf({...loads, [position]: [...(loads[position] ?? []), shipment.id]});
+      const score = Math.abs(after.cg - 22) + Math.abs(after.left - after.right) / 1500;
+      if (!best || score < best.score) best = {position, score};
+    }
+  }
+  return best?.position ?? null;
+}
+
+// ============= WORDS =============
+
+function kg(value: number): string {
+  return `${Math.round(value).toLocaleString('en-US')} kg`;
+}
+
+function tonnes(value: number): string {
+  return (value / 1000).toFixed(1);
+}
+
+const KIND_WORD: Record<Kind, [string, string]> = {
+  carton: ['carton stack', 'carton stacks'],
+  crate: ['crate', 'crates'],
+  drum: ['drum row', 'drum rows'],
+  cool: ['cool box', 'cool boxes'],
+  machine: ['skid', 'skids'],
 };
 
-/** Arm (m) → percentage x-center on the deck canvas. */
-const armToPct = (armM: number) => (armM / FUSELAGE_SPAN_M) * 100;
-
-// ---------------------------------------------------------------------------
-// TEMPLATE CSS — every selector is scoped under .tpl-air-cargo-uld-builder.
-// Density grid (verbatim): stat tiles 72 · deck canvas 250 · main-deck
-// slots 48 · lower-deck slots 36 · inspect strip 56 · envelope 260 · queue
-// panel 320 · queue rows 64 · section bars 34 · gutter var(--spacing-3).
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.${SCOPE} .acu-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.${SCOPE} .acu-btn:disabled { cursor: not-allowed; }
-.${SCOPE} button:focus-visible {
-  outline: 2px solid ${ACCENT};
-  outline-offset: 2px;
-}
-.${SCOPE} .acu-num { font-variant-numeric: tabular-nums; }
-.${SCOPE} .acu-mono { font-family: ${MONO}; }
-
-/* Body: hand-rolled grid instead of LayoutPanel — the 320px queue column
-   must drop BELOW the map at phone widths, which a fixed DS rail cannot do.
-   Default (stage ~1045px) needs no media query: 1fr + 320. */
-.${SCOPE} .acu-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  height: 100%;
-  min-height: 0;
-}
-.${SCOPE} .acu-main {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-}
-.${SCOPE} .acu-queue {
-  min-height: 0;
-  border-inline-start: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  background: var(--color-background-card);
+function countOf(shipment: Shipment): string {
+  const [count] = shipment.pieces;
+  return `${count} ${KIND_WORD[shipment.kind][count === 1 ? 0 : 1]}`;
 }
 
-/* ----- header bits (LayoutHeader owns the 56px band) ----- */
-.${SCOPE} .acu-cutoff {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  height: 28px;
-  padding-inline: var(--spacing-2);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  color: ${CAUTION};
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
+function positionName(position: string): string {
+  return `Row ${rowOf(position)} ${sideOf(position) === 'L' ? 'left' : 'right'}`;
 }
 
-/* ----- stat strip: five 72px tiles ----- */
-.${SCOPE} .acu-stats {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--spacing-2);
-}
-.${SCOPE} .acu-stat {
-  height: 72px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  padding: var(--spacing-2) var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-}
-.${SCOPE} .acu-stat-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .acu-stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.${SCOPE} .acu-stat-sub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .acu-stat.is-danger .acu-stat-value { color: ${DANGER}; }
-.${SCOPE} .acu-stat.is-ok .acu-stat-value { color: ${SUCCESS}; }
+// ============= STYLES =============
 
-/* ----- section bars: 34px label rows over each region ----- */
-.${SCOPE} .acu-section {
-  height: 34px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .acu-section h2 {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  margin: 0;
-}
-.${SCOPE} .acu-section .acu-section-meta {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
+const PALETTE = {
+  '--color-accent': 'light-dark(#20242C, #F1F3F6)',
+  '--color-text-accent': 'light-dark(#20242C, #F1F3F6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #14171C)',
+  '--color-accent-muted': 'light-dark(#FFF4CC, #3A3212)',
+  '--color-background-body': 'light-dark(#FFFFFF, #14171C)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #14171C)',
+  '--color-text-secondary': 'light-dark(#5A616D, #A5ACB8)',
+  '--air-sky': 'light-dark(#E9EEF3, #0D1014)',
+  '--air-cabin': 'light-dark(#FFFFFF, #1A1E25)',
+  '--air-skin': 'light-dark(#AAB4C0, #4B5563)',
+  '--air-frame': 'light-dark(#D5DCE4, #2B323C)',
+  '--air-deck': 'light-dark(#6B7684, #8592A3)',
+  '--air-tag': '#F5BE17',
+  '--air-tag-soft': 'light-dark(#FBD75A, #6E570E)',
+  '--air-tag-ink': '#1C1A10',
+  '--air-line': 'light-dark(#7A8594, #7F8B9B)',
+  '--air-carton': 'light-dark(#E3C49A, #8A6A42)',
+  '--air-crate': 'light-dark(#CFA36B, #74522A)',
+  '--air-drum': 'light-dark(#9DB6D3, #46617F)',
+  '--air-cool': 'light-dark(#A9D8D4, #2F6E6A)',
+  '--air-machine': 'light-dark(#B9BFC8, #59616D)',
+  '--air-grain': 'light-dark(rgba(40, 30, 12, 0.28), rgba(255, 255, 255, 0.24))',
+  '--air-bad': 'light-dark(#B42318, #FF9A8F)',
+  '--air-good': 'light-dark(#1B7A4B, #6AD29B)',
+} as CSSProperties;
 
-/* ----- deck canvas: fixed 250px stage; slots are absolute buttons whose
-   x-centers derive from physical arms (arm / 50 m → %), so the map stays
-   registered with the stretched fuselage SVG at every width. ----- */
-.${SCOPE} .acu-deck-wrap {
-  position: relative;
-  height: 250px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.${SCOPE} .acu-deck-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.${SCOPE} .acu-slot {
-  position: absolute;
-  transform: translateX(-50%);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 4px;
-  background: var(--color-background-card);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  font: inherit;
-  padding: 0;
-  cursor: pointer;
-  line-height: 1.2;
-}
-/* main-deck slots 48 tall / lower-deck slots 36 tall */
-.${SCOPE} .acu-slot--main { top: 74px; height: 48px; width: 7.2%; }
-.${SCOPE} .acu-slot--lower { top: 150px; height: 36px; width: 5.4%; }
-.${SCOPE} .acu-slot-id {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .acu-slot-wt {
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-  max-width: 92%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .acu-slot.is-occupied {
-  background: light-dark(rgba(29, 78, 216, 0.06), rgba(124, 169, 255, 0.10));
-  border-color: light-dark(#93A8E8, #4A5E8F);
-}
-.${SCOPE} .acu-slot.is-eligible {
-  border: 2px dashed ${ACCENT};
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .acu-slot.is-eligible .acu-slot-id { color: ${ACCENT}; }
-.${SCOPE} .acu-slot.is-inspected {
-  border-color: ${ACCENT};
-  box-shadow: inset 0 0 0 1px ${ACCENT};
-}
-.${SCOPE} .acu-slot.is-violation {
-  border-color: ${DANGER};
-  box-shadow: inset 0 0 0 1px ${DANGER};
-  background: ${DANGER_TINT};
-}
-.${SCOPE} .acu-slot:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.${SCOPE} .acu-slot-flag {
-  position: absolute;
-  top: -7px;
-  right: -6px;
-  color: ${DANGER};
-  display: inline-flex;
-}
-/* hazmat diamond glyph — rotated square, class number set upright */
-.${SCOPE} .acu-haz {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.${SCOPE} .acu-deck-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-3);
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  align-items: center;
-}
-.${SCOPE} .acu-legend-swatch {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  margin-inline-end: 4px;
-  vertical-align: -2px;
-}
+const KIND_INK: Record<Kind, string> = {
+  carton: 'var(--air-carton)',
+  crate: 'var(--air-crate)',
+  drum: 'var(--air-drum)',
+  cool: 'var(--air-cool)',
+  machine: 'var(--air-machine)',
+};
 
-/* ----- inspect strip: 56px, appears under the map for an occupied slot ----- */
-.${SCOPE} .acu-inspect {
-  min-height: 56px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  padding-inline: var(--spacing-3);
-  padding-block: var(--spacing-2);
-}
-.${SCOPE} .acu-inspect-main {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .acu-inspect-title {
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .acu-inspect-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+const NO_END = '@media (max-width: 1199px)';
+const NO_START = '@media (max-width: 859px)';
+const PHONE = '@media (max-width: 560px)';
 
-/* ----- envelope band: 340px chart + readiness panel ----- */
-.${SCOPE} .acu-band {
-  display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: var(--spacing-3);
-  align-items: stretch;
-}
-.${SCOPE} .acu-envelope,
-.${SCOPE} .acu-readiness {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  padding: var(--spacing-3);
-  min-width: 0;
-}
-.${SCOPE} .acu-envelope svg { display: block; width: 100%; height: auto; }
-.${SCOPE} .acu-chart-grid { stroke: var(--color-border); stroke-width: 1; }
-.${SCOPE} .acu-chart-label {
-  fill: var(--color-text-secondary);
-  font-size: 9px;
-  font-family: ${MONO};
-}
-.${SCOPE} .acu-chart-env {
-  fill: ${ACCENT_TINT};
-  stroke: ${ACCENT};
-  stroke-width: 1.5;
-}
-.${SCOPE} .acu-verdict {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  height: 24px;
-  padding-inline: var(--spacing-2);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-.${SCOPE} .acu-verdict.is-ok { color: ${SUCCESS}; background: ${SUCCESS_TINT}; }
-.${SCOPE} .acu-verdict.is-bad { color: ${DANGER}; background: ${DANGER_TINT}; }
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  flight: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  cutoff: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', display: {default: 'inline', [PHONE]: 'none'}},
 
-/* readiness rows + violations + build log */
-.${SCOPE} .acu-check-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 32px;
-  font-size: 13px;
-}
-.${SCOPE} .acu-check-row .acu-check-detail {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  margin-inline-start: auto;
-  text-align: end;
-}
-.${SCOPE} .acu-viol {
-  border: var(--border-width) solid ${DANGER};
-  background: ${DANGER_TINT};
-  border-radius: 6px;
-  padding: var(--spacing-2);
-  font-size: 12px;
-  display: flex;
-  gap: var(--spacing-2);
-  align-items: flex-start;
-}
-.${SCOPE} .acu-viol strong { font-variant-numeric: tabular-nums; }
-.${SCOPE} .acu-log {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-family: ${MONO};
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .acu-log li {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+  // ---- floor ----
+  floorHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingInline: {default: 20, [NO_START]: 24, [PHONE]: 16}, paddingBlockStart: 18, paddingBlockEnd: 10},
+  panelTitle: {fontSize: 15, lineHeight: '20px'},
+  note: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  search: {paddingInline: {default: 20, [NO_START]: 24, [PHONE]: 16}, paddingBlockEnd: 10},
+  list: {margin: 0, padding: 0, paddingInline: {default: 8, [NO_START]: 12, [PHONE]: 4}, paddingBlockEnd: 16, listStyle: 'none'},
+  ship: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 64px',
+    columnGap: 12,
+    alignItems: 'end',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 10,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  shipOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  shipName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  shipNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  hazard: {display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--color-text-primary)'},
+  place: {paddingInline: 12, paddingBlockStart: 8, paddingBlockEnd: 14},
+  placeRow: {display: 'flex', flexWrap: 'wrap', gap: 8},
+  why: {margin: 0, marginBlockEnd: 8, fontSize: 13, lineHeight: '18px', color: 'var(--air-bad)', textWrap: 'pretty'},
+  quiet: {margin: 0, paddingInline: {default: 20, [NO_START]: 24, [PHONE]: 16}, paddingBlock: 12, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
 
-/* ----- queue panel: 320px, 64px rows ----- */
-.${SCOPE} .acu-queue-head {
-  height: 34px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  padding-inline: var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex: none;
-}
-.${SCOPE} .acu-queue-list {
-  overflow-y: auto;
-  min-height: 0;
-  flex: 1;
-}
-.${SCOPE} .acu-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  width: 100%;
-  min-height: 64px;
-  padding-inline: var(--spacing-3);
-  padding-block: var(--spacing-2);
-  border-bottom: var(--border-width) solid var(--color-border);
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .${SCOPE} .acu-row:hover:not(:disabled) {
-    background: var(--color-background-muted);
-  }
-}
-.${SCOPE} .acu-row.is-selected {
-  box-shadow: inset 3px 0 0 ${ACCENT};
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .acu-row:disabled { opacity: 0.55; cursor: not-allowed; }
-.${SCOPE} .acu-row-main {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.${SCOPE} .acu-row-awb {
-  font-family: ${MONO};
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  white-space: nowrap;
-}
-.${SCOPE} .acu-row-desc {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .acu-row-wt {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.${SCOPE} .acu-uld-chip {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 4px;
-  padding: 1px 4px;
-  color: var(--color-text-secondary);
-  flex: none;
-}
-.${SCOPE} .acu-queue-hint {
-  padding: var(--spacing-3);
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .acu-queue-empty {
-  padding: var(--spacing-5) var(--spacing-3);
-  text-align: center;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .acu-aog {
-  color: ${DANGER};
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
+  // ---- stage ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%', minWidth: 0},
+  stageHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 14, minHeight: 48, boxSizing: 'content-box'},
+  stageWords: {flexGrow: 1, flexBasis: 240, minWidth: 0},
+  stageTitle: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  stageNote: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  stage: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flexGrow: {default: 1, [NO_START]: 0},
+    backgroundColor: 'var(--air-sky)',
+    borderBlockWidth: 1,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+    overflow: 'hidden',
+  },
+  stageBox: {flexGrow: 1, flexBasis: {default: 440, [NO_START]: 'auto'}, minHeight: {default: 400, [PHONE]: 330}, height: {default: 'auto', [NO_START]: 440, [PHONE]: 330}, overflow: 'hidden'},
+  svg: {display: 'block', fontFamily: 'inherit', userSelect: 'none'},
+  hit: {cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  legend: {position: 'absolute', insetInlineStart: 24, insetBlockStart: 16, display: {default: 'grid', [NO_START]: 'none'}, gap: 5, margin: 0, padding: 0, listStyle: 'none', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  legendItem: {display: 'flex', alignItems: 'center', gap: 7},
+  swatch: (ink: string) => ({width: 12, height: 12, flexShrink: 0, borderRadius: 3, backgroundColor: ink}),
 
-/* panel titles inside envelope/readiness panels */
-.${SCOPE} .acu-panel-title {
-  margin: 0 0 var(--spacing-2) 0;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .acu-deck-label {
-  position: absolute;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--color-text-secondary);
-  pointer-events: none;
-}
+  // ---- deck plan ----
+  deck: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 12, paddingBlockEnd: 14},
+  deckBox: {position: 'relative', height: 132},
+  deckArt: {position: 'absolute', inset: 0},
+  cell: {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--air-skin)',
+    borderRadius: 5,
+    overflow: 'hidden',
+    backgroundColor: 'var(--air-cabin)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    boxShadow: {default: 'none', ':hover': 'var(--shadow-low)'},
+  },
+  cellAt: (left: number, top: number, width: number, height: number) => ({left, top, width, height}),
+  cellEmpty: {borderStyle: 'dashed', color: 'var(--color-text-secondary)', fontWeight: 400},
+  cellShut: {opacity: 0.45},
+  cellOn: {borderColor: 'var(--color-accent)', borderStyle: 'solid', boxShadow: {default: '0 0 0 1.5px var(--color-accent)', ':hover': '0 0 0 1.5px var(--color-accent)'}, opacity: 1},
+  fill: (height: string) => ({position: 'absolute', insetInline: 0, insetBlockEnd: 0, height, backgroundColor: 'var(--air-frame)'}),
+  fillOn: {backgroundColor: 'var(--air-tag-soft)'},
+  cellWord: {position: 'relative'},
+  rowWord: (left: number, width: number) => ({position: 'absolute', left, width, top: 114}),
+  rowWordBase: {fontSize: 12, lineHeight: '16px', textAlign: 'center', color: 'var(--color-text-secondary)'},
 
-/* live status line under the map */
-.${SCOPE} .acu-status {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  min-height: 18px;
-}
+  // ---- balance ----
+  side: {paddingInline: {default: 20, [NO_END]: 24, [PHONE]: 16}, paddingBlock: 18},
+  sideSplit: {display: {default: 'block', [NO_END]: 'grid', [NO_START]: 'block'}, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: 32},
+  big: {display: 'flex', alignItems: 'baseline', gap: 8, marginBlockStart: 8},
+  bigNumber: {fontSize: 32, lineHeight: '36px', fontWeight: 600, letterSpacing: '-0.025em'},
+  bigUnit: {fontSize: 14, color: 'var(--color-text-secondary)'},
+  verdict: {margin: 0, marginBlockStart: 2, marginBlockEnd: 10, fontSize: 14, lineHeight: '20px'},
+  good: {color: 'var(--air-good)'},
+  bad: {color: 'var(--air-bad)'},
+  section: {marginBlockStart: 20},
+  meterHead: {display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14, lineHeight: '20px'},
+  meterValue: {fontWeight: 600},
+  meter: {position: 'relative', height: 8, marginBlockStart: 6, borderRadius: 4, backgroundColor: 'var(--air-frame)', overflow: 'hidden'},
+  meterFill: (left: string, width: string, ink: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: left, width, backgroundColor: ink}),
+  meterEnds: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 4, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  held: {margin: 0, marginBlockStart: 8, padding: 0, listStyle: 'none'},
+  heldRow: {
+    display: 'grid',
+    gridTemplateColumns: '12px minmax(0, 1fr) auto 28px',
+    columnGap: 10,
+    alignItems: 'center',
+    minHeight: 48,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
+  heldKg: {fontSize: 14, whiteSpace: 'nowrap'},
 
-/* ----- responsive: subtraction, not squeeze ----- */
-@media (max-width: 880px) {
-  .${SCOPE} { height: auto; min-height: 100dvh; }
-  .${SCOPE} .acu-body { grid-template-columns: minmax(0, 1fr); height: auto; }
-  .${SCOPE} .acu-main { overflow-y: visible; }
-  .${SCOPE} .acu-queue {
-    border-inline-start: none;
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .${SCOPE} .acu-queue-list { max-height: 380px; }
-  .${SCOPE} .acu-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 480px) {
-  .${SCOPE} .acu-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .${SCOPE} .acu-band { grid-template-columns: minmax(0, 1fr); }
-  /* subtraction: slots keep only their id at phone widths */
-  .${SCOPE} .acu-slot-wt { display: none; }
-  .${SCOPE} .acu-leg-readout { display: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .acu-slot { transition: background-color 150ms ease, border-color 150ms ease; }
-  .${SCOPE} .acu-cg-marker { transition: cx 220ms ease, cy 220ms ease; }
-}
-`;
+  // ---- close out ----
+  checks: {margin: 0, padding: 0, listStyle: 'none', paddingInline: 16, paddingBlockStart: 4},
+  check: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, paddingBlock: 9, fontSize: 14, lineHeight: '20px', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  dialogHead: {paddingInline: 16, paddingBlockStart: 16, paddingBlockEnd: 4},
+  dialogActions: {display: 'flex', justifyContent: 'flex-end', gap: 8, padding: 16},
+});
 
-// ---------------------------------------------------------------------------
-// BRAND MARK — Deckload: a cobalt tile with two deck bands and a CG dot.
-// Tiny inline SVG, never an emoji.
-// ---------------------------------------------------------------------------
+// ============= PIECES =============
 
-function BrandMark() {
+function Mark() {
   return (
-    <svg width={22} height={22} viewBox="0 0 22 22" aria-hidden focusable="false">
-      <rect x={1} y={1} width={20} height={20} rx={5} fill={ACCENT} />
-      <rect x={4.5} y={6} width={13} height={4} rx={1} fill={ACCENT_ON} opacity={0.92} />
-      <rect x={4.5} y={12.5} width={8} height={3} rx={1} fill={ACCENT_ON} opacity={0.6} />
-      <circle cx={16} cy={14} r={2.1} fill={ACCENT_ON} />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--air-tag)" />
+      <path d="M6 20V13.500C6 9 9.500 6.500 14 6.500S22 9 22 13.500V20" fill="none" stroke="var(--air-tag-ink)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M5 21h18" stroke="var(--air-tag-ink)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M9.500 13h4v5.500h-4zM14.800 14.800h3.700v3.700h-3.700z" fill="var(--air-tag-ink)" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// HAZMAT DIAMOND — domain glyph: rotated square carrying the DG class
-// number upright. A Badge cannot say "class 5.1 in a diamond"; this can.
-// ---------------------------------------------------------------------------
-
-function HazDiamond({cls}: {cls: HazClass}) {
+function HazardGlyph() {
   return (
-    <span className="acu-haz" title={`DG class ${cls}`}>
-      <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden focusable="false">
-        <rect
-          x={2.4}
-          y={2.4}
-          width={9.2}
-          height={9.2}
-          rx={1.2}
-          transform="rotate(45 7 7)"
-          fill="none"
-          stroke={CAUTION}
-          strokeWidth={1.5}
-        />
-        <text
-          x={7}
-          y={9.1}
-          textAnchor="middle"
-          fontSize={cls.length > 1 ? 4.6 : 6}
-          fontWeight={700}
-          fill={CAUTION}
-          fontFamily="var(--font-family-sans)">
-          {cls}
-        </text>
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DECK SCENERY — side-elevation fuselage behind the slot buttons. Drawn in a
-// 1000×250 viewBox with preserveAspectRatio="none" so x-coordinates line up
-// with the percentage-positioned buttons at any width. Tokens only, so the
-// drawing re-themes with the scheme. aria-hidden: the buttons carry meaning.
-// ---------------------------------------------------------------------------
-
-function DeckScenery() {
-  return (
-    <svg
-      className="acu-deck-svg"
-      viewBox="0 0 1000 250"
-      preserveAspectRatio="none"
-      aria-hidden
-      focusable="false">
-      {/* fuselage outline: nose left, tail cone rising right */}
-      <path
-        d="M 14 130
-           C 22 84 60 58 116 54
-           L 852 54
-           C 916 58 962 84 990 118
-           L 990 126
-           C 946 168 892 194 820 200
-           L 100 200
-           C 48 194 20 166 14 138
-           Z"
-        fill="var(--color-background-card)"
-        stroke="var(--color-border)"
-        strokeWidth={1.5}
-        vectorEffect="non-scaling-stroke"
-      />
-      {/* vertical stabilizer */}
-      <path
-        d="M 872 56 L 948 8 L 972 8 L 934 62 Z"
-        fill="var(--color-background-muted)"
-        stroke="var(--color-border)"
-        strokeWidth={1.5}
-        vectorEffect="non-scaling-stroke"
-      />
-      {/* cockpit windows */}
-      <path
-        d="M 44 92 L 86 78 L 96 92 L 52 104 Z"
-        fill="var(--color-border)"
-        opacity={0.7}
-      />
-      {/* main-deck floor line at y=140 (between the two slot bands) */}
-      <line
-        x1={30}
-        y1={140}
-        x2={968}
-        y2={140}
-        stroke="var(--color-border)"
-        strokeDasharray="5 4"
-        strokeWidth={1}
-        vectorEffect="non-scaling-stroke"
-      />
-      {/* wing box: occupies the gap between fwd (L3, arm 16) and aft (L4,
-          arm 33) holds — 16 m → x 320, 33 m → x 660 */}
-      <path
-        d="M 400 140 L 620 140 L 592 200 L 428 200 Z"
-        fill="var(--color-background-muted)"
-        stroke="var(--color-border)"
-        strokeWidth={1}
-        vectorEffect="non-scaling-stroke"
-      />
-      {/* main gear bogie hint under the wing box */}
-      <circle cx={520} cy={216} r={9} fill="none" stroke="var(--color-border)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-      <circle cx={548} cy={216} r={9} fill="none" stroke="var(--color-border)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-      <circle cx={92} cy={216} r={7} fill="none" stroke="var(--color-border)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+    <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
+      <path d="M6.500.800 12.200 6.500 6.500 12.200.800 6.500z" fill="var(--air-tag)" stroke="var(--color-text-primary)" strokeWidth="1" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// ENVELOPE CHART — ZFW weight (y) vs CG %MAC (x). The polygon is the legal
-// region; the cobalt marker is the live CG; a dashed track runs from the
-// OEW point so the eye reads "how far the build has walked the CG".
-// Geometry: viewBox 340×260; x 8–36 %MAC → 46–330 px; y 80–145 t → 230–14 px.
-// ---------------------------------------------------------------------------
+interface FreightProps {
+  piece: Piece;
+  x: number;
+  y: number;
+  scale: number;
+  isDim?: boolean;
+}
 
-const ENV_X = (mac: number) => 46 + (mac - 8) * (284 / 28);
-const ENV_Y = (kg: number) => 230 - ((kg - 80_000) * 216) / 65_000;
-
-function EnvelopeChart({balance}: {balance: BalanceState}) {
-  const envelopePoints = [
-    [11, 86_000],
-    [14, 140_000],
-    [28, 140_000],
-    [32, 86_000],
-  ]
-    .map(([mac, kg]) => `${ENV_X(mac).toFixed(1)},${ENV_Y(kg).toFixed(1)}`)
-    .join(' ');
-  const cgX = ENV_X(balance.macPct);
-  const cgY = ENV_Y(balance.zfwKg);
-  const oewX = ENV_X(27);
-  const oewY = ENV_Y(OEW_KG);
-  const isOut = balance.verdict !== 'ok';
-  const markerColor = isOut ? DANGER : ACCENT;
+/** One piece of freight, drawn the way it looks from behind. */
+function Freight({piece, x, y, scale, isDim}: FreightProps) {
+  const w = piece.w * scale - 1;
+  const h = piece.h * scale - 1;
+  const grain = 'var(--air-grain)';
+  const isSmall = scale < 0.6;
+  const lines: string[] = [];
+  if (!isSmall) {
+    if (piece.kind === 'carton') lines.push(`M${x} ${y + h * 0.5}h${w}`, `M${x + w / 3} ${y}v${h}`, `M${x + (w * 2) / 3} ${y}v${h}`);
+    if (piece.kind === 'crate') lines.push(`M${x + 5} ${y}v${h}`, `M${x + w - 5} ${y}v${h}`, `M${x + 5} ${y + h}L${x + w - 5} ${y}`, `M${x} ${y + 6}h${w}`, `M${x} ${y + h - 6}h${w}`);
+    if (piece.kind === 'cool') lines.push(`M${x} ${y + 9}h${w}`, `M${x + w / 2 - 7} ${y + h / 2 + 5}h14`, `M${x + w / 2} ${y + h / 2 - 2}v14`);
+    if (piece.kind === 'machine') lines.push(`M${x} ${y + h - 10}h${w}`, `M${x + w * 0.62} ${y}v${h - 10}`, `M${x + 12} ${y + 14}h${w * 0.36}`, `M${x + 12} ${y + 22}h${w * 0.36}`, `M${x + 12} ${y + 30}h${w * 0.36}`);
+  }
+  const drums = piece.kind === 'drum' && !isSmall ? Math.max(2, Math.round(piece.w / 28)) : 0;
   return (
-    <svg
-      viewBox="0 0 340 260"
-      role="img"
-      aria-label={`Weight and balance envelope: zero-fuel weight ${formatKg(
-        balance.zfwKg,
-      )} kilograms at ${balance.macPct.toFixed(1)} percent MAC, ${
-        isOut ? 'outside' : 'inside'
-      } limits`}>
-      {/* horizontal gridlines every 10 t */}
-      {[90_000, 100_000, 110_000, 120_000, 130_000, 140_000].map(kg => (
-        <g key={kg}>
-          <line
-            className="acu-chart-grid"
-            x1={46}
-            y1={ENV_Y(kg)}
-            x2={330}
-            y2={ENV_Y(kg)}
-            opacity={kg === 140_000 ? 0.9 : 0.45}
-          />
-          <text className="acu-chart-label" x={40} y={ENV_Y(kg) + 3} textAnchor="end">
-            {kg / 1000}t
-          </text>
+    <g opacity={isDim ? 0.5 : 1}>
+      {drums === 0 && <rect x={x} y={y} width={w} height={h} rx={isSmall ? 1 : 2.5} fill={KIND_INK[piece.kind]} />}
+      {Array.from({length: drums}, (_, i) => (
+        <g key={i}>
+          <rect x={x + (w / drums) * i} y={y} width={w / drums - 1} height={h} rx={5} fill={KIND_INK.drum} />
+          <path d={`M${x + (w / drums) * i} ${y + h * 0.33}h${w / drums - 1}M${x + (w / drums) * i} ${y + h * 0.67}h${w / drums - 1}`} stroke={grain} />
         </g>
       ))}
-      {/* x ticks every 5 %MAC */}
-      {[10, 15, 20, 25, 30, 35].map(mac => (
-        <g key={mac}>
-          <line
-            className="acu-chart-grid"
-            x1={ENV_X(mac)}
-            y1={230}
-            x2={ENV_X(mac)}
-            y2={234}
-          />
-          <text
-            className="acu-chart-label"
-            x={ENV_X(mac)}
-            y={245}
-            textAnchor="middle">
-            {mac}%
-          </text>
-        </g>
+      {piece.kind === 'machine' && !isSmall && <circle cx={x + w * 0.81} cy={y + (h - 10) / 2} r={Math.min(w * 0.13, (h - 10) * 0.3)} fill="none" stroke={grain} strokeWidth="2.500" />}
+      {lines.length > 0 && <path d={lines.join('')} fill="none" stroke={grain} />}
+    </g>
+  );
+}
+
+function Silhouette({shipment}: {shipment: Shipment}) {
+  const {pieces} = pack([shipment.id]);
+  const scale = 60 / PALLET_WIDTH;
+  const top = Math.max(...pieces.map(piece => piece.y + piece.h));
+  const height = Math.max(30, top * scale + 4);
+  return (
+    <svg width="64" height={height} aria-hidden="true">
+      {pieces.map((piece, i) => (
+        <Freight key={i} piece={piece} scale={scale} x={2 + piece.x * scale} y={height - 3 - (piece.y + piece.h) * scale} />
       ))}
-      <text className="acu-chart-label" x={188} y={257} textAnchor="middle">
-        CG · %MAC
-      </text>
-      {/* legal region */}
-      <polygon className="acu-chart-env" points={envelopePoints} />
-      {/* MZFW ceiling label */}
-      <text className="acu-chart-label" x={330} y={ENV_Y(140_000) - 4} textAnchor="end">
-        MZFW 140t
-      </text>
-      {/* OEW reference point + dashed CG track */}
-      <line
-        x1={oewX}
-        y1={oewY}
-        x2={cgX}
-        y2={cgY}
-        stroke={markerColor}
-        strokeWidth={1}
-        strokeDasharray="3 3"
-        opacity={0.7}
-      />
-      <rect
-        x={oewX - 3.5}
-        y={oewY - 3.5}
-        width={7}
-        height={7}
-        fill="var(--color-background-card)"
-        stroke="var(--color-text-secondary)"
-        strokeWidth={1.2}
-      />
-      <text className="acu-chart-label" x={oewX + 8} y={oewY + 3}>
-        OEW
-      </text>
-      {/* live CG marker */}
-      <circle
-        className="acu-cg-marker"
-        cx={cgX}
-        cy={cgY}
-        r={5.5}
-        fill={markerColor}
-        stroke="var(--color-background-card)"
-        strokeWidth={1.5}
-      />
+      <path d={`M1 ${height - 1.500}h62`} stroke="var(--air-deck)" strokeWidth="2" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// QUEUE ROW — dense 64px shipment row. Purely presentational; reports clicks.
-// ---------------------------------------------------------------------------
+function useWidth(): [(element: HTMLElement | null) => void, number, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => {
+      const box = entries[0].contentRect;
+      setSize([Math.floor(box.width), Math.floor(box.height)]);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, size[0], size[1]];
+}
 
-function QueueRow({
-  shipment,
-  isSelected,
-  isDisabled,
-  onSelect,
-}: {
-  shipment: Shipment;
-  isSelected: boolean;
-  isDisabled: boolean;
-  onSelect: (id: string) => void;
-}) {
+interface CabinProps {
+  loads: Loads;
+  position: string;
+  pending: Shipment | null;
+  onSelect: (position: string) => void;
+}
+
+/** The main deck cut open at one row, seen from the tail looking forward. */
+function Cabin({loads, position, pending, onSelect}: CabinProps) {
+  const [attach, width, height] = useWidth();
+  const row = rowOf(position);
+  const below = 84;
+  const scale = Math.max(0.2, Math.min((height - 14) / (CABIN_CENTER + 262 + below), (width - 24) / 532));
+  const cx = width / 2;
+  const floor = height - below * scale;
+  const y = (up: number) => floor - up * scale;
+  const px = (side: Side, fromAisle: number) => cx + (side === 'L' ? -1 : 1) * (PALLET_GAP + fromAisle) * scale;
+  const reach = Math.sqrt(250 * 250 - CABIN_CENTER * CABIN_CENTER);
+  const isRoomy = width > 640;
+
   return (
-    <button
-      type="button"
-      className={`acu-btn acu-row${isSelected ? ' is-selected' : ''}`}
-      aria-pressed={isSelected}
-      disabled={isDisabled}
-      aria-label={`${shipment.awb}, ${shipment.commodity}, ${formatKg(
-        shipment.weightKg,
-      )} kilograms, ${shipment.uld} unit${
-        shipment.hazClass != null ? `, dangerous goods class ${shipment.hazClass}` : ''
-      }`}
-      onClick={() => onSelect(shipment.id)}>
-      <div className="acu-row-main">
-        <span className="acu-row-awb">
-          {shipment.awb}
-          {shipment.hazClass != null && <HazDiamond cls={shipment.hazClass} />}
-          {shipment.priority === 'AOG' && <span className="acu-aog">AOG</span>}
-        </span>
-        <span className="acu-row-desc">{shipment.commodity}</span>
-        {shipment.hazLabel != null && (
-          <span className="acu-row-desc">{shipment.hazLabel}</span>
-        )}
-      </div>
-      <span className="acu-uld-chip">{shipment.uld}</span>
-      <span className="acu-row-wt acu-num">{formatKg(shipment.weightKg)} kg</span>
-    </button>
+    <div ref={attach} {...stylex.props(s.stageBox)}>
+      {width > 0 && (
+        <svg width={width} height={height} {...stylex.props(s.svg)} role="group" aria-label={`Row ${row}, seen from the tail`}>
+          <circle cx={cx} cy={y(CABIN_CENTER)} r={262 * scale} fill="var(--air-skin)" />
+          <circle cx={cx} cy={y(CABIN_CENTER)} r={255 * scale} fill="var(--air-frame)" />
+          <circle cx={cx} cy={y(CABIN_CENTER)} r={249 * scale} fill="var(--air-cabin)" />
+          {Array.from({length: 23}, (_, i) => {
+            const angle = (Math.PI * (i - 3)) / 16;
+            const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+            return <path key={i} d={`M${cx - dx * 250 * scale} ${y(CABIN_CENTER) - dy * 250 * scale}L${cx - dx * 260 * scale} ${y(CABIN_CENTER) - dy * 260 * scale}`} stroke="var(--air-skin)" strokeWidth="1.500" />;
+          })}
+          {[100, 200].map(up => (
+            <g key={up}>
+              <path d={`M${cx - 240 * scale} ${y(up)}H${cx + 240 * scale}`} stroke="var(--air-frame)" strokeDasharray="2 5" />
+              {isRoomy && (
+                <text x={Math.min(cx + 272 * scale, width - 30)} y={y(up) + 4} fontSize="12" fill="var(--color-text-secondary)">
+                  {up / 100} m
+                </text>
+              )}
+            </g>
+          ))}
+
+          {(['L', 'R'] as Side[]).map(side => {
+            const id = `${row}${side}`;
+            const isOn = id === position;
+            const ids = loads[id] ?? [];
+            const {pieces} = pack(ids);
+            const ghost = isOn && pending && !refusal(pending, id, loads) ? pack([...ids, pending.id]).pieces.slice(pieces.length) : [];
+            const outline = Array.from({length: COLUMNS + 1}, (_, i) => `${i ? 'L' : 'M'}${px(side, i * GRID)} ${y(roofAt(i * GRID))}`).join('');
+            const contour = `${outline}L${px(side, PALLET_WIDTH)} ${y(0)}L${px(side, 0)} ${y(0)}Z`;
+            const left = (piece: Piece) => (side === 'L' ? px(side, piece.x + piece.w) : px(side, piece.x)) + 0.5;
+            const middle = px(side, PALLET_WIDTH / 2);
+            const total = weightOf(ids);
+            return (
+              <g key={side} role="button" tabIndex={0} aria-pressed={isOn} aria-label={`${positionName(id)}, ${total ? kg(total) : 'empty'}`} onClick={() => onSelect(id)} onKeyDown={event => (event.key === 'Enter' || event.key === ' ') && (event.preventDefault(), onSelect(id))} {...stylex.props(s.hit)}>
+                <path d={contour} fill={isOn ? 'var(--color-accent-muted)' : 'transparent'} stroke={isOn ? 'var(--color-accent)' : 'var(--air-line)'} strokeWidth={isOn ? 1.75 : 1} strokeDasharray={isOn ? undefined : '3 4'} strokeLinejoin="round" />
+                {pieces.map((piece, i) => (
+                  <Freight key={i} piece={piece} scale={scale} x={left(piece)} y={y(piece.y + piece.h)} isDim={!isOn} />
+                ))}
+                {ghost.map((piece, i) => (
+                  <g key={i}>
+                    <Freight piece={piece} scale={scale} x={left(piece)} y={y(piece.y + piece.h)} isDim />
+                    <rect x={left(piece) + 1} y={y(piece.y + piece.h) + 1} width={piece.w * scale - 3} height={piece.h * scale - 3} rx="2" fill="none" stroke="var(--color-accent)" strokeWidth="1.500" strokeDasharray="5 4" />
+                  </g>
+                ))}
+                <rect x={Math.min(px(side, 0), px(side, PALLET_WIDTH))} y={y(0)} width={PALLET_WIDTH * scale} height={5} rx="1.500" fill={isOn ? 'var(--air-tag)' : 'var(--air-deck)'} />
+                <text x={middle} y={y(-30) + 6} textAnchor="middle" fontSize={isRoomy ? 15 : 13} fill="var(--color-text-primary)">
+                  <tspan fontWeight="700">{id}</tspan>
+                  <tspan dx="7" fill="var(--color-text-secondary)">
+                    {total ? kg(total) : 'Empty'}
+                  </tspan>
+                </text>
+              </g>
+            );
+          })}
+          <path d={`M${cx - reach * scale} ${y(-9)}H${cx + reach * scale}`} stroke="var(--air-deck)" strokeWidth={Math.max(3, 7 * scale)} />
+        </svg>
+      )}
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one state owner (`placements`); every region derives per render.
-// ---------------------------------------------------------------------------
+interface DeckProps {
+  loads: Loads;
+  position: string;
+  pending: Shipment | null;
+  onSelect: (position: string) => void;
+}
 
-export default function AirCargoUldBuilderTemplate() {
-  const [placements, setPlacements] =
-    useState<Record<string, string>>(INITIAL_PLACEMENTS);
-  // Opens with the lithium AWB armed so the eligible-slot affordance is
-  // visible on first paint.
-  const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(
-    's-lithium',
-  );
-  const [inspectPositionId, setInspectPositionId] = useState<string | null>(null);
-  const [isFinalized, setIsFinalized] = useState(false);
-  const [log, setLog] = useState<string[]>(INITIAL_LOG);
+function Deck({loads, position, pending, onSelect}: DeckProps) {
+  const [attach, width] = useWidth();
+  const isTight = width < 560;
+  const nose = isTight ? 26 : 74;
+  const tail = isTight ? 24 : 84;
+  const gap = isTight ? 2 : 4;
+  const pitch = (width - nose - tail) / 12;
+  const cellWidth = pitch - gap;
+  const wing = nose + pitch * 5.3;
 
-  const balance = useMemo(() => deriveBalance(placements), [placements]);
-  const violations = useMemo(() => deriveViolations(placements), [placements]);
-
-  const placedIds = useMemo(
-    () => new Set(Object.values(placements)),
-    [placements],
-  );
-  const queue = useMemo(
-    () => SHIPMENTS.filter(s => !placedIds.has(s.id)),
-    [placedIds],
-  );
-  const queueKg = queue.reduce((sum, s) => sum + s.weightKg, 0);
-  const filledCount = Object.keys(placements).length;
-  const mainFilled = Object.keys(placements).filter(
-    id => POSITION_BY_ID[id].deck === 'main',
-  ).length;
-
-  const selectedShipment =
-    selectedShipmentId != null ? SHIPMENT_BY_ID[selectedShipmentId] : null;
-  const violatingPositions = useMemo(() => {
-    const set = new Set<string>();
-    for (const v of violations) {
-      set.add(v.posA);
-      set.add(v.posB);
-    }
-    return set;
-  }, [violations]);
-
-  // Finalize gate: queue clear + CG in limits + zero segregation conflicts.
-  const gateQueueClear = queue.length === 0;
-  const gateCgOk = balance.verdict === 'ok';
-  const gateDgOk = violations.length === 0;
-  const canFinalize = gateQueueClear && gateCgOk && gateDgOk && !isFinalized;
-
-  /** Deterministic log clock: 13:14 + one minute per mutation. */
-  const nextClock = () =>
-    formatClock(LOG_CLOCK_START_MIN + (log.length - INITIAL_LOG.length));
-  const appendLog = (line: string) => setLog(prev => [line, ...prev]);
-
-  const isEligible = (pos: UldPosition): boolean => {
-    if (isFinalized || selectedShipment == null) {
-      return false;
-    }
-    if (placements[pos.id] != null) {
-      return false;
-    }
-    const deckMatch =
-      (selectedShipment.uld === 'PMC' && pos.deck === 'main') ||
-      (selectedShipment.uld === 'AKE' && pos.deck === 'lower');
-    return deckMatch && selectedShipment.weightKg <= pos.limitKg;
-  };
-
-  const handleSlotClick = (pos: UldPosition) => {
-    const occupantId = placements[pos.id];
-    if (occupantId != null) {
-      // Inspect toggle — placement edits go through the inspect strip.
-      setInspectPositionId(prev => (prev === pos.id ? null : pos.id));
-      return;
-    }
-    if (isFinalized || selectedShipment == null || !isEligible(pos)) {
-      return;
-    }
-    const next = {...placements, [pos.id]: selectedShipment.id};
-    const nextBalance = deriveBalance(next);
-    setPlacements(next);
-    setSelectedShipmentId(null);
-    setInspectPositionId(pos.id);
-    appendLog(
-      `${nextClock()} · Placed ${selectedShipment.awb} → ${pos.id} (${formatKg(
-        selectedShipment.weightKg,
-      )} kg) · CG ${nextBalance.macPct.toFixed(1)} %MAC`,
-    );
-  };
-
-  const handleRemove = (posId: string) => {
-    const occupantId = placements[posId];
-    if (occupantId == null || isFinalized) {
-      return;
-    }
-    const occupant = SHIPMENT_BY_ID[occupantId];
-    const next = {...placements};
-    delete next[posId];
-    const nextBalance = deriveBalance(next);
-    setPlacements(next);
-    setInspectPositionId(null);
-    appendLog(
-      `${nextClock()} · Removed ${occupant.awb} ← ${posId} · back to queue · CG ${nextBalance.macPct.toFixed(1)} %MAC`,
-    );
-  };
-
-  const handleFinalize = () => {
-    if (!canFinalize) {
-      return;
-    }
-    setIsFinalized(true);
-    setSelectedShipmentId(null);
-    appendLog(
-      `${nextClock()} · Loadsheet finalized — ${formatKg(
-        balance.payloadKg,
-      )} kg / CG ${balance.macPct.toFixed(1)} %MAC sent to MC 482 crew`,
-    );
-  };
-
-  const inspectPos =
-    inspectPositionId != null ? POSITION_BY_ID[inspectPositionId] : null;
-  const inspectShipment =
-    inspectPos != null && placements[inspectPos.id] != null
-      ? SHIPMENT_BY_ID[placements[inspectPos.id]]
-      : null;
-
-  const slotAria = (pos: UldPosition): string => {
-    const occupantId = placements[pos.id];
-    if (occupantId != null) {
-      const s = SHIPMENT_BY_ID[occupantId];
-      const viol = violatingPositions.has(pos.id)
-        ? ', segregation violation'
-        : '';
-      return `Position ${pos.id}, ${pos.hold}, arm ${pos.armM} meters, loaded with ${s.awb}, ${formatKg(s.weightKg)} kilograms${viol}. Activate to inspect.`;
-    }
-    if (isEligible(pos)) {
-      return `Position ${pos.id}, ${pos.hold}, empty, limit ${formatKg(
-        pos.limitKg,
-      )} kilograms. Activate to place ${selectedShipment?.awb ?? ''}.`;
-    }
-    return `Position ${pos.id}, ${pos.hold}, empty, limit ${formatKg(
-      pos.limitKg,
-    )} kilograms.`;
-  };
-
-  const verdictLabel =
-    balance.verdict === 'ok'
-      ? 'IN LIMITS'
-      : balance.verdict === 'fwd'
-        ? 'FWD LIMIT EXCEEDED'
-        : 'AFT LIMIT EXCEEDED';
-
-  // ----- header -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={2} vAlign="center">
-        <BrandMark />
-        <Heading level={1}>Deckload</Heading>
-        <Badge label="ULD build" variant="neutral" />
-        <span className="acu-leg-readout">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            MC 482 · ORD → ANC · B767-300F · N417MC
-          </Text>
-        </span>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <span className="acu-cutoff acu-num">
-          <Icon icon={PlaneTakeoffIcon} size="sm" color="inherit" />
-          Cutoff 14:45L
-        </span>
-        {isFinalized ? (
-          <Badge label="Loadsheet sent" variant="success" />
-        ) : (
-          <Button
-            label="Finalize loadsheet"
-            variant="primary"
-            size="sm"
-            isDisabled={!canFinalize}
-            onClick={handleFinalize}
-          />
-        )}
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- stat strip -----
-  const statStrip = (
-    <div className="acu-stats">
-      <div className="acu-stat">
-        <span className="acu-stat-label">Payload</span>
-        <span className="acu-stat-value">{formatKg(balance.payloadKg)} kg</span>
-        <span className="acu-stat-sub">of {formatKg(MAX_PAYLOAD_KG)} kg max</span>
-      </div>
-      <div className="acu-stat">
-        <span className="acu-stat-label">Zero-fuel weight</span>
-        <span className="acu-stat-value">{formatKg(balance.zfwKg)} kg</span>
-        <span className="acu-stat-sub">MZFW {formatKg(MZFW_KG)} kg</span>
-      </div>
-      <div className={`acu-stat ${gateCgOk ? 'is-ok' : 'is-danger'}`}>
-        <span className="acu-stat-label">CG</span>
-        <span className="acu-stat-value">{formatMac(balance.macPct)}</span>
-        <span className="acu-stat-sub">
-          limits {balance.fwdPct.toFixed(1)}–{balance.aftPct.toFixed(1)}
-        </span>
-      </div>
-      <div className="acu-stat">
-        <span className="acu-stat-label">Positions</span>
-        <span className="acu-stat-value">{filledCount} / 16</span>
-        <span className="acu-stat-sub">
-          main {mainFilled}/10 · lower {filledCount - mainFilled}/6
-        </span>
-      </div>
-      <div className={`acu-stat${gateDgOk ? '' : ' is-danger'}`}>
-        <span className="acu-stat-label">Queue</span>
-        <span className="acu-stat-value">{queue.length} AWB</span>
-        <span className="acu-stat-sub">
-          {gateDgOk
-            ? `${formatKg(queueKg)} kg to build`
-            : `${violations.length} DG conflict${violations.length > 1 ? 's' : ''}`}
-        </span>
-      </div>
-    </div>
-  );
-
-  // ----- deck map -----
-  const deckMap = (
-    <div className="acu-deck-wrap">
-      <DeckScenery />
-      <span className="acu-deck-label" style={{top: 58, left: '3%'}}>
-        MAIN DECK · PMC
-      </span>
-      <span className="acu-deck-label" style={{top: 190, left: '3%'}}>
-        LOWER HOLDS · AKE
-      </span>
-      {POSITIONS.map(pos => {
-        const occupantId = placements[pos.id];
-        const occupant = occupantId != null ? SHIPMENT_BY_ID[occupantId] : null;
-        const eligible = isEligible(pos);
-        const isViolating = violatingPositions.has(pos.id);
-        const isEmptyIneligible = occupant == null && !eligible;
-        const classes = [
-          'acu-btn',
-          'acu-slot',
-          pos.deck === 'main' ? 'acu-slot--main' : 'acu-slot--lower',
-          occupant != null ? 'is-occupied' : '',
-          eligible ? 'is-eligible' : '',
-          isViolating ? 'is-violation' : '',
-          inspectPositionId === pos.id ? 'is-inspected' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        return (
-          <button
-            key={pos.id}
-            type="button"
-            className={classes}
-            style={{left: `${armToPct(pos.armM)}%`}}
-            aria-label={slotAria(pos)}
-            aria-pressed={inspectPositionId === pos.id}
-            // Empty slots that cannot take the armed shipment are inert —
-            // the dimming IS the ineligibility read.
-            disabled={isEmptyIneligible && selectedShipment != null}
-            title={
-              isEmptyIneligible && selectedShipment != null
-                ? selectedShipment.uld === (pos.deck === 'main' ? 'PMC' : 'AKE')
-                  ? `Over station limit ${formatKg(pos.limitKg)} kg`
-                  : `${selectedShipment.uld} units load ${
-                      selectedShipment.uld === 'PMC' ? 'main deck' : 'lower holds'
-                    } only`
-                : undefined
-            }
-            onClick={() => handleSlotClick(pos)}>
-            <span className="acu-slot-id">{pos.id}</span>
-            <span className="acu-slot-wt">
-              {occupant != null
-                ? `${formatKg(occupant.weightKg)}`
-                : `≤${formatKg(pos.limitKg)}`}
-            </span>
-            {occupant?.hazClass != null && <HazDiamond cls={occupant.hazClass} />}
-            {isViolating && (
-              <span className="acu-slot-flag" aria-hidden>
-                <Icon icon={AlertTriangleIcon} size="sm" color="inherit" />
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  const legend = (
-    <div className="acu-deck-legend">
-      <span>
-        <span
-          className="acu-legend-swatch"
-          style={{
-            background: 'light-dark(rgba(29,78,216,0.06), rgba(124,169,255,0.10))',
-            border: `1px solid light-dark(#93A8E8, #4A5E8F)`,
-          }}
-        />
-        Loaded
-      </span>
-      <span>
-        <span
-          className="acu-legend-swatch"
-          style={{background: ACCENT_TINT, border: `2px dashed ${ACCENT}`}}
-        />
-        Takes armed AWB
-      </span>
-      <span>
-        <span
-          className="acu-legend-swatch"
-          style={{background: DANGER_TINT, border: `1px solid ${DANGER}`}}
-        />
-        DG segregation conflict
-      </span>
-      <span>
-        <HazDiamond cls="9" /> DG class aboard
-      </span>
-      <span className="acu-num">P1/P10 taper limit 4,500 kg · AKE max 1,588 kg</span>
-    </div>
-  );
-
-  // ----- readiness panel -----
-  const checkRow = (
-    isPass: boolean,
-    label: string,
-    detail: string,
-    key: string,
-  ) => (
-    <div className="acu-check-row" key={key}>
-      <span style={{color: isPass ? SUCCESS : DANGER, display: 'inline-flex'}}>
-        <Icon
-          icon={isPass ? CheckCircle2Icon : XCircleIcon}
-          size="sm"
-          color="inherit"
-        />
-      </span>
-      <span>{label}</span>
-      <span className="acu-check-detail">{detail}</span>
-    </div>
-  );
-
-  const readiness = (
-    <div className="acu-readiness">
-      <h3 className="acu-panel-title">
-        <Icon icon={ListChecksIcon} size="sm" color="inherit" /> Cutoff readiness
-      </h3>
-      {checkRow(
-        gateQueueClear,
-        'Queue built out',
-        gateQueueClear ? 'all 12 AWBs loaded' : `${queue.length} AWB remaining`,
-        'gate-queue',
-      )}
-      {checkRow(
-        gateCgOk,
-        'CG within ZFW envelope',
-        `${formatMac(balance.macPct)} · ${balance.fwdPct.toFixed(1)}–${balance.aftPct.toFixed(1)} legal`,
-        'gate-cg',
-      )}
-      {checkRow(
-        gateDgOk,
-        'DG segregation clear',
-        gateDgOk ? 'no adjacency conflicts' : `${violations.length} conflict${violations.length > 1 ? 's' : ''}`,
-        'gate-dg',
-      )}
-      {violations.map(v => (
-        <div className="acu-viol" key={`${v.posA}-${v.posB}-${v.rule.code}`}>
-          <span style={{color: DANGER, display: 'inline-flex'}}>
-            <Icon icon={AlertTriangleIcon} size="sm" color="inherit" />
-          </span>
-          <span>
-            <strong>
-              {v.posA} ↔ {v.posB}
-            </strong>{' '}
-            · {v.rule.text} <em>({v.rule.code})</em> — move {v.shipB.awb} or{' '}
-            {v.shipA.awb}.
-          </span>
-        </div>
-      ))}
-      <Text type="supporting" color="secondary">
-        Class 7 (radioactive) is NOTOC-notified; no adjacency rule applies on
-        this leg.
-      </Text>
-      <h3 className="acu-panel-title" style={{marginTop: 'var(--spacing-3)'}}>
-        Build log
-      </h3>
-      <ul className="acu-log">
-        {log.slice(0, 6).map(line => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </div>
-  );
-
-  // ----- queue panel -----
-  const queuePanel = (
-    <aside className="acu-queue" aria-label="Shipment queue">
-      <div className="acu-queue-head">
-        <Icon icon={PackageIcon} size="sm" color="secondary" />
-        <Text type="body" weight="semibold">
-          Shipment queue
-        </Text>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {queue.length} AWB · {formatKg(queueKg)} kg
-        </Text>
-      </div>
-      <div className="acu-queue-hint">
-        {isFinalized ? (
+  return (
+    <div {...stylex.props(s.deck)}>
+      <div ref={attach} {...stylex.props(s.deckBox)} role="group" aria-label="Main deck positions, nose on the left">
+        {width > 0 && (
           <>
-            <Icon icon={LockIcon} size="sm" color="secondary" /> Build frozen —
-            loadsheet sent at {log[0]?.slice(0, 5)}.
+            <svg width={width} height="132" {...stylex.props(s.deckArt)} aria-hidden="true">
+              <path d={`M${wing - pitch * 0.9} 10L${wing + pitch * 0.5} 0h${pitch * 0.8}L${wing + pitch * 1.6} 10zM${wing - pitch * 0.9} 104L${wing + pitch * 0.5} 114h${pitch * 0.8}L${wing + pitch * 1.6} 104z`} fill="var(--air-skin)" opacity="0.55" />
+              <path
+                d={`M${nose + 2} 9H${width - tail}C${width - tail * 0.5} 9 ${width - 2} 38 ${width - 2} 57S${width - tail * 0.5} 105 ${width - tail} 105H${nose + 2}C${nose * 0.45} 105 1 82 1 57S${nose * 0.45} 9 ${nose + 2} 9Z`}
+                fill="var(--air-sky)"
+                stroke="var(--air-skin)"
+                strokeWidth="1.500"
+              />
+              {!isTight && <path d={`M24 38C17 46 17 68 24 76M30 34C22 44 22 70 30 80`} fill="none" stroke="var(--air-skin)" strokeWidth="1.500" strokeLinecap="round" />}
+            </svg>
+            {ROWS.map(row => (
+              <div key={row}>
+                {(['R', 'L'] as Side[]).map((side, i) => {
+                  const id = `${row}${side}`;
+                  const total = weightOf(loads[id]);
+                  const isOn = id === position;
+                  const isShut = pending !== null && refusal(pending, id, loads) !== null;
+                  const share = Math.max(0.1, total / limitOf(id));
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={isOn}
+                      aria-label={`${positionName(id)}, ${total ? kg(total) : 'empty'}${isShut ? ', no fit' : ''}`}
+                      onClick={() => onSelect(id)}
+                      {...stylex.props(s.cell, s.cellAt(nose + (row - 1) * pitch + gap / 2, 15 + i * 43, cellWidth, 41), total === 0 && s.cellEmpty, isShut && s.cellShut, isOn && s.cellOn)}
+                    >
+                      {total > 0 && <span {...stylex.props(s.fill(`${share * 100}%`), isOn && s.fillOn)} />}
+                      {!isTight && <span {...stylex.props(s.cellWord)}>{total > 0 ? tonnes(total) : ''}</span>}
+                    </button>
+                  );
+                })}
+                <span {...stylex.props(s.rowWordBase, s.rowWord(nose + (row - 1) * pitch, pitch))} aria-hidden="true">
+                  {row}
+                </span>
+              </div>
+            ))}
           </>
-        ) : (
-          'Select an AWB, then tap a cobalt-dashed position on the map. PMC pallets load the main deck; AKE cans load the lower holds.'
         )}
       </div>
-      <div className="acu-queue-list">
-        {queue.map(s => (
-          <QueueRow
-            key={s.id}
-            shipment={s}
-            isSelected={selectedShipmentId === s.id}
-            isDisabled={isFinalized}
-            onSelect={id =>
-              setSelectedShipmentId(prev => (prev === id ? null : id))
-            }
-          />
-        ))}
-        {queue.length === 0 && (
-          <div className="acu-queue-empty">
-            Queue clear — all 12 shipments assigned.
-            {!isFinalized && ' Review the map, then finalize the loadsheet.'}
-          </div>
-        )}
+    </div>
+  );
+}
+
+function Envelope({balance, before}: {balance: Balance; before: Balance | null}) {
+  const [attach, width] = useWidth();
+  const height = 196;
+  const x = (percent: number) => 34 + ((percent - 8) / 29) * (width - 44);
+  const y = (kilos: number) => 8 + ((142000 - kilos) / 62000) * (height - 34);
+  const edge = [...FORWARD_LIMIT.map(([t, p]) => [p, t]), ...[...AFT_LIMIT].reverse().map(([t, p]) => [p, t])];
+  return (
+    <div ref={attach} style={{height}}>
+      {width > 0 && (
+        <svg width={width} height={height} {...stylex.props(s.svg)} role="img" aria-label={`Center of gravity ${balance.cg.toFixed(1)} percent at ${tonnes(balance.zeroFuel)} tonnes. Limits ${balance.forward.toFixed(1)} to ${balance.aft.toFixed(1)}.`}>
+          <path d={`M${edge.map(([p, t]) => `${x(p)} ${y(t * 1000)}`).join('L')}Z`} fill="var(--air-sky)" stroke="var(--air-line)" strokeWidth="1.250" strokeLinejoin="round" />
+          {[80, 100, 120, 140].map(t => (
+            <g key={t}>
+              <path d={`M34 ${y(t * 1000)}H${width - 10}`} stroke="var(--color-border)" />
+              <text x="26" y={y(t * 1000) + 4} fontSize="12" textAnchor="end" fill="var(--color-text-secondary)">
+                {t}
+              </text>
+            </g>
+          ))}
+          {[10, 15, 20, 25, 30, 35].map(p => (
+            <text key={p} x={x(p)} y={height - 6} fontSize="12" textAnchor="middle" fill="var(--color-text-secondary)">
+              {p}%
+            </text>
+          ))}
+          <path d={`M${x(((EMPTY_ARM - 23) / 6) * 100)} ${y(EMPTY_WEIGHT)}L${x(balance.cg)} ${y(balance.zeroFuel)}`} stroke="var(--air-line)" strokeDasharray="3 3" />
+          <circle cx={x(((EMPTY_ARM - 23) / 6) * 100)} cy={y(EMPTY_WEIGHT)} r="3" fill="var(--color-background-body)" stroke="var(--air-line)" strokeWidth="1.500" />
+          <text x={x(((EMPTY_ARM - 23) / 6) * 100) + 9} y={y(EMPTY_WEIGHT) + 4} fontSize="12" fill="var(--color-text-secondary)">
+            Empty
+          </text>
+          {before && <circle cx={x(before.cg)} cy={y(before.zeroFuel)} r="4" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.500" />}
+          <circle cx={x(balance.cg)} cy={y(balance.zeroFuel)} r="7" fill="var(--air-tag)" stroke="var(--color-text-primary)" strokeWidth="2" />
+        </svg>
+      )}
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+interface Move {
+  text: string;
+  position: string;
+  loads: Loads;
+}
+
+export default function AirCargoUldBuilder() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const hasStart = !useMediaQuery(NO_START.replace('@media ', ''));
+  const [loads, setLoads] = useState<Loads>(START);
+  const [position, setPosition] = useState('8L');
+  const [pendingId, setPendingId] = useState<string | null>('4471');
+  const [query, setQuery] = useState('');
+  const [last, setLast] = useState<Move | null>(null);
+  const [isClosing, setIsClosing] = useState(false);
+  const [isClosed, setIsClosed] = useState(false);
+
+  const balance = useMemo(() => balanceOf(loads), [loads]);
+  const aboard = new Set(Object.values(loads).flat());
+  const floor = SHIPMENTS.filter(one => !aboard.has(one.id));
+  const pending = !isClosed && pendingId && !aboard.has(pendingId) ? SHIPMENT_BY_ID.get(pendingId)! : null;
+  const needle = query.trim().toLowerCase();
+  const shown = floor.filter(one => `${one.what} ${one.from} ${one.id} ${one.hazard ?? ''}`.toLowerCase().includes(needle));
+  const spot = pending ? bestSpot(pending, loads) : null;
+  const problem = pending ? refusal(pending, position, loads) : null;
+  const held = loads[position] ?? [];
+  const isInside = balance.cg >= balance.forward && balance.cg <= balance.aft;
+  const lean = balance.left - balance.right;
+  const isLevel = Math.abs(lean) <= SIDE_LIMIT;
+  const room = isInside ? Math.min(balance.cg - balance.forward, balance.aft - balance.cg) : 0;
+  const isNearNose = balance.cg - balance.forward < balance.aft - balance.cg;
+
+  const load = (shipment: Shipment) => {
+    const next = {...loads, [position]: [...held, shipment.id]};
+    setLast({text: `${shipment.what} loaded on ${position}.`, position, loads});
+    setLoads(next);
+    const rest = floor.filter(one => one.id !== shipment.id);
+    setPendingId(rest[0]?.id ?? null);
+  };
+  const unload = (id: string) => {
+    setLast({text: `${SHIPMENT_BY_ID.get(id)!.what} taken off ${position}.`, position, loads});
+    setLoads({...loads, [position]: held.filter(one => one !== id)});
+    setPendingId(id);
+  };
+  const undo = () => {
+    if (!last) return;
+    setLoads(last.loads);
+    setLast(null);
+  };
+
+  const floorList = (
+    <section aria-label="Shipments on the floor">
+      <div {...stylex.props(s.floorHead)}>
+        <Heading level={2} xstyle={s.panelTitle}>
+          On the floor
+        </Heading>
+        <span {...stylex.props(s.note)}>{floor.length === 0 ? 'All aboard' : kg(floor.reduce((sum, one) => sum + one.kg, 0))}</span>
       </div>
-    </aside>
+      {floor.length > 0 && (
+        <div {...stylex.props(s.search)}>
+          <TextInput label="Find a shipment" isLabelHidden placeholder="Find a shipment" startIcon={SearchIcon} value={query} onChange={setQuery} hasClear width="100%" />
+        </div>
+      )}
+      {floor.length === 0 && <p {...stylex.props(s.quiet)}>Every shipment has a position. Check the balance, then close out the flight.</p>}
+      {floor.length > 0 && shown.length === 0 && <p {...stylex.props(s.quiet)}>No shipment matches “{query.trim()}”.</p>}
+      <ul {...stylex.props(s.list)}>
+        {shown.map(one => {
+          const isOn = one.id === pending?.id;
+          return (
+            <li key={one.id}>
+              <button type="button" aria-expanded={isOn} onClick={() => setPendingId(isOn ? null : one.id)} {...stylex.props(s.ship, isOn && s.shipOn)}>
+                <span>
+                  <span {...stylex.props(s.shipName)}>{one.what}</span>
+                  <span {...stylex.props(s.shipNote)}>
+                    {countOf(one)}, {kg(one.kg)}
+                  </span>
+                  {one.hazard ? (
+                    <span {...stylex.props(s.shipNote, s.hazard)}>
+                      <HazardGlyph />
+                      {one.hazard}
+                    </span>
+                  ) : (
+                    <span {...stylex.props(s.shipNote)}>{one.from}</span>
+                  )}
+                </span>
+                <Silhouette shipment={one} />
+              </button>
+              {isOn && (
+                <div {...stylex.props(s.place)}>
+                  {problem && <p {...stylex.props(s.why)}>{problem}</p>}
+                  <div {...stylex.props(s.placeRow)}>
+                    <Button label={`Load on ${position}`} variant="primary" size="sm" isDisabled={problem !== null} onClick={() => load(one)} />
+                    {spot && spot !== position && <Button label={`Try ${spot}`} tooltip="Best open position for balance" variant="secondary" size="sm" onClick={() => setPosition(spot)} />}
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 
+  const balancePanel = (
+    <div {...stylex.props(s.side, s.sideSplit)}>
+      <section aria-label="Balance">
+        <Heading level={2} xstyle={s.panelTitle}>
+          Center of gravity
+        </Heading>
+        <div {...stylex.props(s.big)}>
+          <span {...stylex.props(s.bigNumber)}>{balance.cg.toFixed(1)}%</span>
+          <span {...stylex.props(s.bigUnit)}>of wing chord</span>
+        </div>
+        <p {...stylex.props(s.verdict, isInside ? s.good : s.bad)} aria-live="polite">
+          {isInside ? `Inside limits, ${room.toFixed(1)} points from the ${isNearNose ? 'nose' : 'tail'} edge` : `Outside limits. Move weight toward the ${balance.cg > balance.aft ? 'nose' : 'tail'}.`}
+        </p>
+        <Envelope balance={balance} before={last ? balanceOf(last.loads) : null} />
+      </section>
+      <div>
+        <section {...stylex.props(s.section)} aria-label="Weight">
+          <div {...stylex.props(s.meterHead)}>
+            <span>Cargo aboard</span>
+            <span {...stylex.props(s.meterValue)}>
+              {tonnes(balance.cargo)} of {MAX_CARGO / 1000} t
+            </span>
+          </div>
+          <div {...stylex.props(s.meter)}>
+            <span {...stylex.props(s.meterFill('0%', `${(balance.cargo / MAX_CARGO) * 100}%`, 'var(--color-accent)'))} />
+          </div>
+        </section>
+        <section {...stylex.props(s.section)} aria-label="Side to side">
+          <div {...stylex.props(s.meterHead)}>
+            <span>Side to side</span>
+            <span {...stylex.props(s.meterValue, !isLevel && s.bad)}>{lean === 0 ? 'Even' : `${kg(Math.abs(lean))} heavier ${lean > 0 ? 'left' : 'right'}`}</span>
+          </div>
+          <div {...stylex.props(s.meter)}>
+            <span {...stylex.props(s.meterFill(`${lean > 0 ? 50 - Math.min(50, (lean / SIDE_LIMIT) * 50) : 50}%`, `${Math.min(50, (Math.abs(lean) / SIDE_LIMIT) * 50)}%`, isLevel ? 'var(--color-accent)' : 'var(--air-bad)'))} />
+            <span {...stylex.props(s.meterFill('calc(50% - 1px)', '2px', 'var(--color-text-secondary)'))} />
+          </div>
+          <div {...stylex.props(s.meterEnds)}>
+            <span>Left {tonnes(balance.left)} t</span>
+            <span>Right {tonnes(balance.right)} t</span>
+          </div>
+        </section>
+        <section {...stylex.props(s.section)} aria-label={`On ${position}`}>
+          <div {...stylex.props(s.meterHead)}>
+            <Heading level={2} xstyle={s.panelTitle}>
+              On {position}
+            </Heading>
+            <span {...stylex.props(s.note)}>
+              {kg(weightOf(held))} of {kg(limitOf(position))}
+            </span>
+          </div>
+          {held.length === 0 ? (
+            <p {...stylex.props(s.stageNote)}>Nothing yet. Pick a shipment to load here.</p>
+          ) : (
+            <ul {...stylex.props(s.held)}>
+              {held.map(id => {
+                const one = SHIPMENT_BY_ID.get(id)!;
+                return (
+                  <li key={id} {...stylex.props(s.heldRow)}>
+                    <span {...stylex.props(s.swatch(KIND_INK[one.kind]))} />
+                    <span>
+                      <span {...stylex.props(s.shipName)}>{one.what}</span>
+                      <span {...stylex.props(s.shipNote)}>{one.hazard ?? one.from}</span>
+                    </span>
+                    <span {...stylex.props(s.heldKg)}>{kg(one.kg)}</span>
+                    <IconButton label={`Take ${one.what} off`} variant="ghost" size="sm" icon={<Icon icon={XIcon} size="sm" />} isDisabled={isClosed} onClick={() => unload(id)} />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+
+  const share = weightOf(held) / limitOf(position);
+  const stageNote = last?.position === position ? last.text : pending && !problem ? `${pending.what} would go here.` : held.length === 0 ? `Empty. Holds ${kg(limitOf(position))}.` : `${Math.round(share * 100)}% of its weight limit.`;
+
   return (
-    <div className={SCOPE}>
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className="acu-body">
-              <div className="acu-main">
-                {statStrip}
-                <div className="acu-section">
-                  <Icon icon={ScaleIcon} size="sm" color="secondary" />
-                  <h2>Deck plan — MC 482</h2>
-                  <span className="acu-section-meta">
-                    slot x-centers derive from station arms (0–50 m)
-                  </span>
-                </div>
-                {deckMap}
-                {legend}
-                {/* Live region: the newest build-log line doubles as the
-                    action announcement. */}
-                <div className="acu-status" role="status" aria-live="polite">
-                  {log[0]}
-                </div>
-                {inspectPos != null && inspectShipment != null && (
-                  <div className="acu-inspect">
-                    <Badge label={inspectPos.id} variant="neutral" />
-                    <div className="acu-inspect-main">
-                      <span className="acu-inspect-title acu-mono">
-                        {inspectShipment.awb} · {inspectShipment.commodity}
-                      </span>
-                      <span className="acu-inspect-sub">
-                        {inspectPos.hold} · arm {inspectPos.armM.toFixed(1)} m ·{' '}
-                        {formatKg(inspectShipment.weightKg)} kg of{' '}
-                        {formatKg(inspectPos.limitKg)} kg limit
-                        {inspectShipment.hazLabel != null &&
-                          ` · ${inspectShipment.hazLabel}`}
-                      </span>
-                    </div>
-                    <Button
-                      label="Return to queue"
-                      variant="secondary"
-                      size="sm"
-                      isDisabled={isFinalized}
-                      onClick={() => handleRemove(inspectPos.id)}
-                    />
-                  </div>
-                )}
-                <div className="acu-section">
-                  <Icon icon={SendIcon} size="sm" color="secondary" />
-                  <h2>Weight &amp; balance</h2>
-                  <span className="acu-section-meta">
-                    OEW {formatKg(OEW_KG)} kg @ {OEW_ARM_M.toFixed(2)} m
-                  </span>
-                </div>
-                <div className="acu-band">
-                  <div className="acu-envelope">
-                    <HStack gap={2} vAlign="center">
-                      <h3 className="acu-panel-title" style={{margin: 0}}>
-                        ZFW envelope
-                      </h3>
-                      <StackItem size="fill">
-                        <span />
-                      </StackItem>
-                      <span
-                        className={`acu-verdict ${gateCgOk ? 'is-ok' : 'is-bad'}`}>
-                        {verdictLabel}
-                      </span>
-                    </HStack>
-                    <EnvelopeChart balance={balance} />
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      CG {formatMac(balance.macPct)} · arm{' '}
-                      {balance.armM.toFixed(2)} m · ZFW{' '}
-                      {formatKg(balance.zfwKg)} kg
-                    </Text>
-                  </div>
-                  {readiness}
-                </div>
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Flight MC 482
+                </Heading>
+                <span {...stylex.props(s.flight)}>Chicago to Anchorage</span>
+                <span {...stylex.props(s.cutoff)}>{isClosed ? 'Closed out at 2:31 PM' : 'Doors close at 2:45 PM'}</span>
               </div>
-              {queuePanel}
+              {isClosed ? <Button label="Reopen" variant="secondary" style={{flexShrink: 0}} onClick={() => setIsClosed(false)} /> : <Button label="Close out" variant="primary" style={{flexShrink: 0}} icon={<Icon icon={LockIcon} size="sm" />} onClick={() => setIsClosing(true)} />}
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasStart ? (
+            <LayoutPanel hasDivider width={316} padding={0} label="Shipments">
+              {floorList}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Aircraft">
+            <div {...stylex.props(s.center)}>
+              <div {...stylex.props(s.stageHead)}>
+                <div {...stylex.props(s.stageWords)} aria-live="polite">
+                  <Heading level={2} xstyle={s.stageTitle}>
+                    {positionName(position)}
+                  </Heading>
+                  <p {...stylex.props(s.stageNote)}>{stageNote}</p>
+                </div>
+                {last && !isClosed && <Button label="Undo" variant="secondary" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={undo} />}
+              </div>
+              <div {...stylex.props(s.stage)}>
+                <ul {...stylex.props(s.legend)} aria-label="Freight colors">
+                  {(['carton', 'crate', 'drum', 'cool', 'machine'] as Kind[]).map(kind => (
+                    <li key={kind} {...stylex.props(s.legendItem)}>
+                      <span {...stylex.props(s.swatch(KIND_INK[kind]))} />
+                      {{carton: 'Cartons', crate: 'Crates', drum: 'Drums, tires', cool: 'Kept cold', machine: 'Machinery'}[kind]}
+                    </li>
+                  ))}
+                </ul>
+                <Cabin loads={loads} position={position} pending={pending} onSelect={setPosition} />
+              </div>
+              <Deck loads={loads} position={position} pending={pending} onSelect={setPosition} />
+              {!hasStart && floorList}
+              {!hasEnd && balancePanel}
             </div>
           </LayoutContent>
         }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={332} padding={0} label="Balance">
+              {balancePanel}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
+      <Dialog isOpen={isClosing} onOpenChange={setIsClosing} width={440} padding={0} purpose="form">
+        <div {...stylex.props(s.dialogHead)}>
+          <DialogHeader title="Close out MC 482" subtitle="The crew gets the final load sheet and the doors can close." onOpenChange={setIsClosing} />
+        </div>
+        <ul {...stylex.props(s.checks)}>
+          <li {...stylex.props(s.check)}>
+            <span>Cargo aboard</span>
+            <strong>{kg(balance.cargo)}</strong>
+          </li>
+          <li {...stylex.props(s.check)}>
+            <span>Center of gravity</span>
+            <strong {...stylex.props(!isInside && s.bad)}>{isInside ? `${balance.cg.toFixed(1)}%, inside limits` : 'Outside limits'}</strong>
+          </li>
+          <li {...stylex.props(s.check)}>
+            <span>Side to side</span>
+            <strong {...stylex.props(!isLevel && s.bad)}>{isLevel ? 'Level' : `${kg(Math.abs(lean))} apart, limit ${kg(SIDE_LIMIT)}`}</strong>
+          </li>
+          <li {...stylex.props(s.check)}>
+            <span>Staying in Chicago</span>
+            <strong>{floor.length === 0 ? 'Nothing' : `${floor.length} ${floor.length === 1 ? 'shipment' : 'shipments'}`}</strong>
+          </li>
+        </ul>
+        <div {...stylex.props(s.dialogActions)}>
+          <Button label="Keep building" variant="ghost" onClick={() => setIsClosing(false)} />
+          <Button
+            label={floor.length > 0 ? `Close and leave ${floor.length} behind` : 'Close out flight'}
+            variant="primary"
+            isDisabled={!isInside || !isLevel}
+            onClick={() => {
+              setIsClosed(true);
+              setIsClosing(false);
+              setLast(null);
+            }}
+          />
+        </div>
+      </Dialog>
     </div>
   );
 }
-
-
-

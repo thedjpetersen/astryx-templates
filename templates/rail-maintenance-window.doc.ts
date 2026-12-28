@@ -4,21 +4,17 @@ const template = {
   type: 'page',
   name: 'Rail Maintenance Window Planner',
   description:
-    'Trackside possession-planning console for a night engineering shift: an SVG corridor schematic with junction ladders and per-section possession paint, a sections-by-minutes possession board with train-pass glyphs and shiftable window blocks, and an aside pairing worksite/isolation detail with a crew staging list. Shifting a window in 15-minute steps re-derives train conflicts, hand-back margins, header risk chips, schematic paint, and staging order from one store.',
+    'Overnight track-work planner built on a train graph: stations down, hours across, trains as strokes and jobs as windows, beside a drawing of both tracks with crossovers and a tunnel. Dragging a job in 15 minute steps shows which trains it blocks. Each blocked train can cross to the other track, wait, or be replaced by a bus, with the delay shown and the stroke redrawn. The plan can be sent once no train is blocked and no crew is double-booked.',
   category: 'Logistics - Rail Maintenance Window Planner',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Heading',
-    'Text',
-    'Avatar',
     'Button',
-    'Divider',
+    'Heading',
     'Icon',
-    'StatusDot',
-    'Token',
-    'Tooltip',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -3,2023 +3,915 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Frostline QA disposition desk
- *   for six pharma lots across four cold-chain lanes. Each lot carries a
- *   literal temperature trace (fixed °C readings at a fixed sample
- *   interval), a stability budget, prior time-out-of-refrigeration (TOR)
- *   minutes from earlier legs, a freeze-sensitivity flag, a hard heat
- *   ceiling, and an optional telemetry-gap marker. Every derived figure
- *   is computed live from the trace — event TOR = interval × readings
- *   above 8.0 °C, e.g. LOT 26-F0412: 5 of 13 readings above 8.0 at a
- *   10-min interval = 50 min event TOR, + 30 prior = 80 of 120 budget →
- *   the tree recommends RELEASE; LOT 26-F0398: 8 × 10 = 80 + 60 prior =
- *   140 > 120 with complete data → HOLD; LOT 26-F0405 peaks 16.2 °C over
- *   its 15.0 hard ceiling → DESTROY; LOT 26-F0360 dips to −0.8 °C
- *   (freeze-sensitive) → DESTROY; LOT 26-F0388 blows budget WITH a 38-min
- *   telemetry gap → DESTROY; LOT 26-F0371 arrives already released and
- *   signed. QA signoff clocks advance deterministically from a frozen
- *   14:32 session clock in fixed 4-minute steps. No clock reads, no
- *   randomness, no timers, no network assets.
- * @output Frostline — Cold Chain Excursion Console: left, a 280px lot
- *   queue rail (product, lane, peak °C, a TOR budget bar, live status
- *   chip); center, the selected lot's excursion chart — an SVG trace over
- *   a shaded 2–8 °C keep band with a dashed hard-ceiling line, heat
- *   readings flagged red and freeze dips blue, a dashed telemetry-gap
- *   segment, plus a keyboard range scrubber that drives a hairline and a
- *   t+min/°C readout; a metrics strip (peak, event TOR, cumulative TOR vs
- *   budget, samples); then the disposition decision tree — four evaluated
- *   gate nodes (freeze breach → hard ceiling → budget → data complete)
- *   whose YES/NO path lights to a recommended outcome — beside a QA
- *   signoff gate; a lane risk table closes the page. SIGNATURE: choosing
- *   Release / Hold / Destroy on an outcome card highlights the chosen
- *   path against the recommended one — overriding the recommendation
- *   demands a deviation rationale before the gate unlocks — and signing
- *   as QA closes the lot: the queue chip flips, the gate stamps a
- *   deterministic clock, and the lane risk table re-grades. Reopening
- *   reverses all of it. A screenshot cannot show the gate refusing an
- *   unjustified override.
- * @position Page template; emitted by `astryx template cold-chain-excursion-console`
+ * Cold Chain Excursion Console: decide what happens to medicine that got warm.
  *
- * Frame: a 100dvh root gives Layout height="fill" a definite height in
- * auto-height hosts. LayoutHeader carries the brand mark, desk identity,
- * and an open-lots badge. LayoutContent (padding 0) owns a hand-rolled
- * `280px minmax(0,1fr)` CSS grid — pure CSS because viewport media
- * queries do not fire in the inline demo stage; the DEFAULT grid must
- * already be right at ~1045px. Rail and workbench scroll independently
- * (height:100%, minHeight:0, overflow-y:auto).
+ * Frame: LayoutHeader (mark, count waiting) | LayoutPanel start 304: shipments
+ * waiting for a decision, then decided ones | LayoutContent: the temperature
+ * record against the 2 to 8 °C band, with time out of range adding up under it |
+ * LayoutPanel end 356: what the rules say, and the decision.
+ *
+ * Every number comes from the readings: peak, minutes out of range, budget left
+ * and the suggested decision. Signing moves the shipment to Decided, and going
+ * against the suggestion needs a written reason first.
  *
  * Responsive contract:
- * - ~1045px default (inline stage): rail 280px, workbench ≈750px; the
- *   tree/gate row is a 1.2fr/0.8fr grid; the chart SVG scales to its
- *   column via viewBox. No breakpoint needed.
- * - <=920px (full-screen narrow): the frame stacks — rail first as a
- *   full-width list, then the workbench; independent pane scrolling
- *   stops; the tree/gate row collapses to one column.
- * - <=560px (390px embed iframe): the metrics strip wraps 2×2, the lane
- *   table scrolls horizontally inside its card (min-width 520px), queue
- *   meta wraps, and every action keeps a >=40px hit height.
- * Subtraction, not squeeze: panes drop columns or gain internal scroll —
- * nothing compresses below its density numbers.
+ * - >=1200px: queue, chart and decision side by side.
+ * - <1200px: the decision moves under the chart.
+ * - <860px: the queue becomes a picker above the chart.
+ * - The chart measures its own width and drops to fewer time labels on a phone.
  *
- * Container policy (exception-desk archetype): rows, rails, and working
- * panels — the queue is 76px rows, the tree is 64px gate rows with
- * connector spines, outcomes are 96px action cards, the lane table is
- * 44px rows. Card chrome only frames the chart, tree, gate, and table
- * surfaces.
+ * Container policy: hairlines between regions; only the choices are boxes.
  *
- * Color policy: token-first chrome (var(--color-*), var(--spacing-*)).
- * ONE quarantined brand accent — Frostline ice blue — as a light-dark()
- * pair with contrast math at the declaration. Heat/freeze/hold/release
- * state colors are light-dark() pairs with math in the STATE COLOR
- * table. Never the bare text token (it does not exist and renders black
- * on SVG): --color-text-primary / --color-text-secondary only.
+ * Color policy: one glacier blue. Blue-green shades the safe band, amber is time
+ * above it, violet is freezing. Each also carries a word on the chart.
  *
- * Density grid (repeated verbatim in the CSS): rail 280 · queue rows min
- * 76 · chart viewBox 700×220 · metric tiles min 72 · tree gate rows min
- * 64 · outcome cards min 96 · signoff gate min 220 · lane table rows 44 ·
- * gutter var(--spacing-3) · action buttons >=40px hit height · every
- * numeric cell tabular-nums.
- *
- * Fixture policy: fixed data only — no clock reads, no randomness, no
- * network. Traces are literal arrays; TOR, recommendations, lane grades,
- * and readiness all derive live from lot state so disposition, signoff,
- * and reopen always reconcile by construction; signoff timestamps step a
- * frozen session clock forward 4 minutes per signature.
+ * Fixture policy: fixed readings built from a few set points; no clock.
  */
 
-import {useState} from 'react';
+import {useCallback, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {useToast} from '@astryxdesign/core/Toast';
-import {
-  CheckIcon,
-  LockIcon,
-  PenLineIcon,
-  RotateCcwIcon,
-  TriangleAlertIcon,
-  UnlockIcon,
-} from 'lucide-react';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {CheckIcon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ============= BRAND =============
-// ONE quarantined Frostline accent (ice blue). Text-safe pair:
-//   light #0369A1 on #FFFFFF ≈ 5.9:1  (passes 4.5:1 body text)
-//   dark  #7CC7EE on #17181A ≈ 9.3:1
-// Used for brand text, focus rings, the selected queue row, the scrubber
-// hairline, and recommended-path highlights.
-const ACCENT = 'light-dark(#0369A1, #7CC7EE)';
-const ACCENT_WASH =
-  'light-dark(rgba(3, 105, 161, 0.10), rgba(124, 199, 238, 0.14))';
+// ============= SHIPMENTS =============
 
-// ============= STATE COLORS =============
-// Each pair carries its own contrast math (on page bg #FFFFFF / #17181A):
-//   HEAT    light #B91C1C ≈ 5.9:1 · dark #F87171 ≈ 6.9:1
-//   FREEZE  light #1D4ED8 ≈ 6.3:1 · dark #93C5FD ≈ 10.2:1
-//   RELEASE light #15803D ≈ 4.6:1 · dark #4ADE80 ≈ 9.9:1
-//   HOLD    light #B45309 ≈ 4.6:1 · dark #FCD34D ≈ 12.1:1
-const HEAT = 'light-dark(#B91C1C, #F87171)';
-const FREEZE = 'light-dark(#1D4ED8, #93C5FD)';
-const RELEASE = 'light-dark(#15803D, #4ADE80)';
-const HOLD = 'light-dark(#B45309, #FCD34D)';
-// Chart keep-band fill (non-text wash).
-const BAND_WASH =
-  'light-dark(rgba(3, 105, 161, 0.08), rgba(124, 199, 238, 0.10))';
+type Choice = 'release' | 'hold' | 'destroy';
+type Probe = 'product' | 'air';
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
+interface Leg {
+  name: string;
+  /** Minutes after pickup. */
+  until: number;
+}
 
-// ============= DOMAIN MODEL =============
-// Keep band is 2.0–8.0 °C for every lot; hard ceiling and freeze
-// sensitivity are per-product. Event TOR = sampleIntervalMin × readings
-// strictly above 8.0 °C. A freeze breach = any reading below 0.0 °C on a
-// freeze-sensitive lot.
-const BAND_LOW_C = 2.0;
-const BAND_HIGH_C = 8.0;
-
-type Disposition = 'release' | 'hold' | 'destroy';
-
-interface Lane {
+interface Shipment {
   id: string;
-  label: string;
-  mode: string;
-  carrier: string;
-  shipments30d: number;
+  what: string;
+  amount: string;
+  value: number;
+  route: string;
+  /** Pickup, minutes after midnight on the day given. */
+  pickup: number;
+  day: string;
+  legs: Leg[];
+  /** Product probe set points: minute, °C. */
+  points: [number, number][];
+  /** Minutes with no readings. */
+  gap?: [number, number];
+  /** Minutes above 8 °C the maker allows over the product's life. */
+  budget: number;
+  /** Minutes used before this trip. */
+  used: number;
+  /** Above this the product is lost at once. */
+  ceiling: number;
+  canFreeze: boolean;
+  decided?: {choice: Choice; by: string; reason?: string};
 }
 
-const LANES: Lane[] = [
-  {id: 'ln-mem-ord', label: 'MEM → ORD', mode: 'Reefer truck', carrier: 'Polar Freight Co.', shipments30d: 42},
-  {id: 'ln-fra-jfk', label: 'FRA → JFK', mode: 'Air — active container', carrier: 'SkyChill Logistics', shipments30d: 18},
-  {id: 'ln-sea-anc', label: 'SEA → ANC', mode: 'Air — passive shipper', carrier: 'North Meridian Air', shipments30d: 11},
-  {id: 'ln-elp-dfw', label: 'ELP → DFW', mode: 'Reefer truck', carrier: 'Sun Corridor Carriers', shipments30d: 27},
-];
-
-const LANE_BY_ID = new Map(LANES.map(lane => [lane.id, lane]));
-
-function laneOf(id: string): Lane {
-  const lane = LANE_BY_ID.get(id);
-  if (lane === undefined) {
-    throw new Error(`Unknown lane ${id}`);
-  }
-  return lane;
-}
-
-interface ExcursionLot {
-  id: string;
-  lotCode: string;
-  product: string;
-  quantity: string;
-  laneId: string;
-  /** Fixed wall-clock label for the first reading (site-local). */
-  startClock: string;
-  sampleIntervalMin: number;
-  /** Literal trace, one reading per interval. */
-  tempsC: number[];
-  /** Dashed segment drawn after this index (telemetry gap), if any. */
-  gapAfterIndex: number | null;
-  gapNote: string | null;
-  freezeSensitive: boolean;
-  hardCeilingC: number;
-  stabilityBudgetMin: number;
-  priorTorMin: number;
-  sensor: string;
-}
-
-// Six lots engineered to exercise every branch of the decision tree —
-// see the @input worked arithmetic. LOT 26-F0371 ships pre-signed so the
-// closed state is visible without interacting.
-const LOTS: ExcursionLot[] = [
+const SHIPMENTS: Shipment[] = [
   {
-    id: 'lot-0412',
-    lotCode: 'LOT 26-F0412',
-    product: 'Ravivax quadrivalent influenza vaccine — 10-dose vials',
-    quantity: '1,440 vials · 12 cartons',
-    laneId: 'ln-mem-ord',
-    startClock: '02:10',
-    sampleIntervalMin: 10,
-    tempsC: [5.2, 5.6, 6.1, 7.4, 8.9, 9.8, 10.4, 9.6, 8.3, 7.1, 6.2, 5.4, 5.1],
-    gapAfterIndex: null,
-    gapNote: null,
-    freezeSensitive: true,
-    hardCeilingC: 15.0,
-    stabilityBudgetMin: 120,
-    priorTorMin: 30,
-    sensor: 'TL-8841 (door-side probe)',
+    id: 'FC-0412',
+    what: 'Insulin pens',
+    amount: '4,800 pens',
+    value: 312000,
+    route: 'Rotterdam to Newark',
+    pickup: 6 * 60,
+    day: 'Tue, Oct 20',
+    legs: [{name: 'Truck', until: 210}, {name: 'Airport', until: 390}, {name: 'Flight', until: 870}, {name: 'Customs', until: 1080}, {name: 'Truck', until: 1260}],
+    points: [[0, 4.6], [210, 5.1], [250, 6.8], [285, 9.4], [320, 11.8], [350, 10.1], [390, 7.2], [470, 4.9], [870, 4.2], [930, 5.8], [985, 8.6], [1010, 8.9], [1040, 7.4], [1120, 5.2], [1260, 4.8]],
+    budget: 240,
+    used: 30,
+    ceiling: 25,
+    canFreeze: false,
   },
   {
-    id: 'lot-0398',
-    lotCode: 'LOT 26-F0398',
-    product: 'GlucaPen U-100 insulin autoinjectors — 2-pack cartons',
-    quantity: '3,860 cartons · 4 pallets',
-    laneId: 'ln-fra-jfk',
-    startClock: '05:35',
-    sampleIntervalMin: 10,
-    tempsC: [6.0, 6.4, 7.2, 8.6, 9.9, 11.4, 12.8, 12.1, 11.0, 9.4, 8.8, 7.6, 6.9, 6.1],
-    gapAfterIndex: null,
-    gapNote: null,
-    freezeSensitive: true,
-    hardCeilingC: 15.0,
-    stabilityBudgetMin: 120,
-    priorTorMin: 60,
-    sensor: 'TL-9102 (pallet 2 core)',
+    id: 'FC-0398',
+    what: 'Measles vaccine',
+    amount: '9,200 doses',
+    value: 184000,
+    route: 'Brussels to Nairobi',
+    pickup: 14 * 60,
+    day: 'Mon, Oct 19',
+    legs: [{name: 'Truck', until: 150}, {name: 'Airport', until: 420}, {name: 'Flight', until: 960}, {name: 'Tarmac', until: 1140}, {name: 'Truck', until: 1320}],
+    points: [[0, 5.0], [150, 5.4], [420, 5.0], [960, 5.6], [1000, 9.2], [1050, 13.6], [1100, 14.9], [1150, 12.4], [1200, 8.8], [1240, 6.6], [1320, 5.4]],
+    budget: 240,
+    used: 90,
+    ceiling: 20,
+    canFreeze: true,
   },
   {
-    id: 'lot-0405',
-    lotCode: 'LOT 26-F0405',
-    product: 'Novimab-CR 180 mg/mL monoclonal antibody — bulk drug substance',
-    quantity: '18 × 10 L cryovessels',
-    laneId: 'ln-sea-anc',
-    startClock: '09:20',
-    sampleIntervalMin: 15,
-    tempsC: [4.8, 5.5, 7.9, 10.2, 13.6, 15.4, 16.2, 14.9, 12.3, 9.7, 7.8, 6.5],
-    gapAfterIndex: null,
-    gapNote: null,
-    freezeSensitive: false,
-    hardCeilingC: 15.0,
-    stabilityBudgetMin: 240,
-    priorTorMin: 20,
-    sensor: 'TL-7719 (vessel rack)',
+    id: 'FC-0405',
+    what: 'Hepatitis B vaccine',
+    amount: '6,000 doses',
+    value: 96000,
+    route: 'Leiden to Oslo',
+    pickup: 5 * 60 + 30,
+    day: 'Wed, Oct 21',
+    legs: [{name: 'Truck', until: 300}, {name: 'Ferry', until: 660}, {name: 'Truck', until: 840}],
+    points: [[0, 4.4], [300, 3.9], [360, 2.6], [410, 0.8], [440, -0.9], [470, -1.4], [505, 0.4], [560, 2.4], [660, 3.8], [840, 4.6]],
+    budget: 180,
+    used: 0,
+    ceiling: 25,
+    canFreeze: false,
   },
   {
-    id: 'lot-0371',
-    lotCode: 'LOT 26-F0371',
-    product: 'Ravivax pediatric 0.5 mL prefilled syringes',
-    quantity: '9,600 syringes · 8 cartons',
-    laneId: 'ln-mem-ord',
-    startClock: '07:45',
-    sampleIntervalMin: 10,
-    tempsC: [5.0, 5.8, 6.9, 8.2, 8.9, 8.4, 7.6, 6.8, 5.9, 5.3],
-    gapAfterIndex: null,
-    gapNote: null,
-    freezeSensitive: true,
-    hardCeilingC: 15.0,
-    stabilityBudgetMin: 120,
-    priorTorMin: 25,
-    sensor: 'TL-8623 (carton top)',
+    id: 'FC-0388',
+    what: 'Cancer antibody',
+    amount: '640 vials',
+    value: 1420000,
+    route: 'Basel to Chicago',
+    pickup: 9 * 60,
+    day: 'Tue, Oct 20',
+    legs: [{name: 'Truck', until: 120}, {name: 'Airport', until: 360}, {name: 'Flight', until: 960}, {name: 'Truck', until: 1080}],
+    points: [[0, 4.8], [120, 5.0], [240, 5.6], [300, 8.4], [330, 9.6], [370, 9.1], [410, 7.0], [500, 4.8], [960, 4.4], [1080, 5.0]],
+    gap: [600, 690],
+    budget: 120,
+    used: 45,
+    ceiling: 15,
+    canFreeze: false,
   },
   {
-    id: 'lot-0388',
-    lotCode: 'LOT 26-F0388',
-    product: 'CryoZyme lyophilized enzyme kits — 96-well format',
-    quantity: '520 kits · 2 pallets',
-    laneId: 'ln-elp-dfw',
-    startClock: '03:50',
-    sampleIntervalMin: 15,
-    tempsC: [6.2, 7.0, 8.4, 9.1, 8.8, 8.2, 7.4, 6.6, 6.0, 5.7],
-    gapAfterIndex: 3,
-    gapNote: '38-min telemetry gap 04:20–04:58 (logger reboot)',
-    freezeSensitive: false,
-    hardCeilingC: 15.0,
-    stabilityBudgetMin: 120,
-    priorTorMin: 95,
-    sensor: 'TL-9330 (pallet 1 edge)',
+    id: 'FC-0371',
+    what: 'Growth hormone',
+    amount: '1,150 cartridges',
+    value: 208000,
+    route: 'Copenhagen to Toronto',
+    pickup: 7 * 60,
+    day: 'Sun, Oct 18',
+    legs: [{name: 'Truck', until: 90}, {name: 'Airport', until: 300}, {name: 'Flight', until: 800}, {name: 'Truck', until: 930}],
+    points: [[0, 4.2], [90, 4.8], [180, 7.2], [215, 8.7], [240, 8.2], [280, 6.0], [360, 4.6], [800, 4.4], [930, 5.0]],
+    budget: 180,
+    used: 0,
+    ceiling: 25,
+    canFreeze: false,
+    decided: {choice: 'release', by: 'Mirela Kovač'},
   },
   {
-    id: 'lot-0360',
-    lotCode: 'LOT 26-F0360',
-    product: 'HepaTrig pediatric hepatitis B vaccine — single-dose vials',
-    quantity: '2,200 vials · 6 cartons',
-    laneId: 'ln-fra-jfk',
-    startClock: '00:55',
-    sampleIntervalMin: 10,
-    tempsC: [4.1, 3.2, 2.4, 1.1, 0.3, -0.8, -0.2, 0.9, 2.2, 3.5, 4.4],
-    gapAfterIndex: null,
-    gapNote: null,
-    freezeSensitive: true,
-    hardCeilingC: 15.0,
-    stabilityBudgetMin: 120,
-    priorTorMin: 0,
-    sensor: 'TL-9017 (carton mid-stack)',
+    id: 'FC-0360',
+    what: 'Eye injection',
+    amount: '900 syringes',
+    value: 765000,
+    route: 'Dublin to Dallas',
+    pickup: 11 * 60,
+    day: 'Fri, Oct 16',
+    legs: [{name: 'Truck', until: 100}, {name: 'Airport', until: 420}, {name: 'Flight', until: 1020}, {name: 'Truck', until: 1140}],
+    points: [[0, 5.2], [100, 5.6], [200, 9.8], [280, 17.2], [340, 21.4], [400, 16.0], [450, 9.6], [500, 6.4], [1020, 4.8], [1140, 5.0]],
+    budget: 120,
+    used: 20,
+    ceiling: 18,
+    canFreeze: false,
+    decided: {choice: 'destroy', by: 'Jonah Pell'},
   },
 ];
 
-const LOT_BY_ID = new Map(LOTS.map(lot => [lot.id, lot]));
+const LOW = 2;
+const HIGH = 8;
+const STEP = 10;
 
-function lotOf(id: string): ExcursionLot {
-  const lot = LOT_BY_ID.get(id);
-  if (lot === undefined) {
-    throw new Error(`Unknown lot ${id}`);
+interface Reading {
+  at: number;
+  /** Product probe, °C; null when the logger was silent. */
+  product: number | null;
+  air: number | null;
+}
+
+function between(points: [number, number][], at: number): number {
+  const next = points.findIndex(([minute]) => minute >= at);
+  if (next <= 0) return points[Math.max(0, next)][1];
+  const [m1, t1] = points[next - 1];
+  const [m2, t2] = points[next];
+  const share = (at - m1) / (m2 - m1);
+  // Ease between set points so the trace bends like a real probe.
+  return t1 + (t2 - t1) * (share * share * (3 - 2 * share));
+}
+
+function readingsOf(shipment: Shipment): Reading[] {
+  const end = shipment.points[shipment.points.length - 1][0];
+  return Array.from({length: end / STEP + 1}, (_, i) => {
+    const at = i * STEP;
+    if (shipment.gap && at > shipment.gap[0] && at < shipment.gap[1]) return {at, product: null, air: null};
+    const wobble = Math.sin(i * 1.7) * 0.16 + Math.sin(i * 0.53) * 0.12;
+    const product = between(shipment.points, at) + wobble * 0.5;
+    // Air leads the product by half an hour and swings further.
+    const lead = between(shipment.points, Math.min(end, at + 30));
+    const air = 5 + (lead - 5) * 1.35 + wobble * 2.6;
+    return {at, product: Math.round(product * 10) / 10, air: Math.round(air * 10) / 10};
+  });
+}
+
+interface Findings {
+  readings: Reading[];
+  end: number;
+  peak: number;
+  low: number;
+  /** Minutes above 8 °C on this trip. */
+  warm: number;
+  frozen: number;
+  total: number;
+  silent: number;
+  /** Running minutes above 8 °C, counting earlier trips. */
+  running: number[];
+  suggestion: Choice;
+  why: string;
+}
+
+function study(shipment: Shipment): Findings {
+  const readings = readingsOf(shipment);
+  const known = readings.map(one => one.product).filter((t): t is number => t !== null);
+  const peak = Math.max(...known);
+  const low = Math.min(...known);
+  let sum = shipment.used;
+  const running = readings.map(one => {
+    if (one.product !== null && one.product > HIGH) sum += STEP;
+    return sum;
+  });
+  const warm = sum - shipment.used;
+  const frozen = known.filter(t => t < 0).length * STEP;
+  const silent = shipment.gap ? shipment.gap[1] - shipment.gap[0] : 0;
+  let suggestion: Choice = 'release';
+  let why = `${minutes(shipment.budget - sum)} of its warm allowance is left.`;
+  if (peak > shipment.ceiling) {
+    suggestion = 'destroy';
+    why = `It reached ${peak.toFixed(1)} °C. Above ${shipment.ceiling} °C it can’t be used.`;
+  } else if (frozen > 0 && !shipment.canFreeze) {
+    suggestion = 'destroy';
+    why = `It froze for ${minutes(frozen)}. This product can’t be used after freezing.`;
+  } else if (sum > shipment.budget) {
+    suggestion = 'hold';
+    why = `It is ${minutes(sum - shipment.budget)} over its warm allowance. Ask the maker for stability data.`;
+  } else if (silent > 0) {
+    suggestion = 'hold';
+    why = `The logger went silent for ${minutes(silent)}. Get the missing readings first.`;
   }
-  return lot;
+  return {readings, end: readings[readings.length - 1].at, peak, low, warm, frozen, total: sum, silent, running, suggestion, why};
 }
 
-// ---- trace derivations (single source of truth for every figure) ----
+// ============= WORDS =============
 
-function peakC(lot: ExcursionLot): number {
-  return Math.max(...lot.tempsC);
+function minutes(value: number): string {
+  const whole = Math.abs(Math.round(value));
+  const hours = Math.floor(whole / 60);
+  const rest = whole % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-function minC(lot: ExcursionLot): number {
-  return Math.min(...lot.tempsC);
+function clock(shipment: Shipment, at: number): string {
+  const total = (shipment.pickup + at) % 1440;
+  const hour = Math.floor(total / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(total % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
-/** Minutes above the 8.0 °C keep-band ceiling in THIS event. */
-function eventTorMin(lot: ExcursionLot): number {
-  return (
-    lot.sampleIntervalMin * lot.tempsC.filter(temp => temp > BAND_HIGH_C).length
-  );
+function degrees(value: number): string {
+  return value.toFixed(1).replace('-', '−');
 }
 
-function cumulativeTorMin(lot: ExcursionLot): number {
-  return lot.priorTorMin + eventTorMin(lot);
+function money(value: number): string {
+  return value >= 1000000 ? `$${(value / 1000000).toFixed(2)}M` : `$${Math.round(value / 1000)}K`;
 }
 
-function hasFreezeBreach(lot: ExcursionLot): boolean {
-  return lot.freezeSensitive && minC(lot) < 0;
-}
-
-// ---- fixture-only clock arithmetic (no runtime clocks) ----
-
-function parseClock(clock: string): number {
-  const [hours, minutes] = clock.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
-function formatClock(totalMinutes: number): string {
-  const pad = (part: number) => String(part).padStart(2, '0');
-  const wrapped = ((totalMinutes % 1440) + 1440) % 1440;
-  return `${pad(Math.floor(wrapped / 60))}:${pad(wrapped % 60)}`;
-}
-
-/** Wall clock of reading i = startClock + i × interval. */
-function readingClock(lot: ExcursionLot, index: number): string {
-  return formatClock(
-    parseClock(lot.startClock) + index * lot.sampleIntervalMin,
-  );
-}
-
-// QA signoff clocks: frozen session start, fixed 4-minute steps.
-const SIGNOFF_CLOCK_START = 14 * 60 + 32; // 14:32
-const SIGNOFF_CLOCK_STEP = 4;
-const QA_REVIEWER = 'R. Okafor, QA-2';
-
-// ============= DECISION TREE =============
-// Four gate nodes evaluated straight from the trace. The lit YES/NO path
-// ends at the recommended outcome; the user may still choose any
-// disposition, but overrides demand a deviation rationale.
-
-type GateId = 'freeze' | 'ceiling' | 'budget' | 'complete';
-
-interface GateNode {
-  id: GateId;
-  question: string;
-  /** Which answer routes to the NEXT gate (the other exits the tree). */
-  continueOn: 'yes' | 'no';
-  exitOutcome: Disposition;
-  exitLabel: string;
-}
-
-const GATES: GateNode[] = [
-  {
-    id: 'freeze',
-    question:
-      'Freeze breach — any reading below 0.0 °C on a freeze-sensitive lot?',
-    continueOn: 'no',
-    exitOutcome: 'destroy',
-    exitLabel: 'YES → potency loss is unrecoverable',
-  },
-  {
-    id: 'ceiling',
-    question: 'Peak above the product hard ceiling?',
-    continueOn: 'no',
-    exitOutcome: 'destroy',
-    exitLabel: 'YES → exposure beyond stability data',
-  },
-  {
-    id: 'budget',
-    question: 'Cumulative TOR within the stability budget?',
-    continueOn: 'no',
-    exitOutcome: 'release',
-    exitLabel: 'YES → excursion absorbed by budget',
-  },
-  {
-    id: 'complete',
-    question: 'Telemetry complete — no logger gaps across the event?',
-    continueOn: 'no', // "yes" exits to HOLD; "no" falls through to DESTROY
-    exitOutcome: 'hold',
-    exitLabel: 'YES → hold for stability review',
-  },
-];
-
-interface GateAnswer {
-  gate: GateNode;
-  answer: 'yes' | 'no';
-  detail: string;
-  /** True when the tree exits at this gate. */
-  isExit: boolean;
-}
-
-interface TreeEvaluation {
-  answers: GateAnswer[];
-  recommended: Disposition;
-}
-
-function formatTemp(value: number): string {
-  return `${value.toFixed(1)} °C`;
-}
-
-/**
- * Walks the four gates against the lot's derived figures. Falling out of
- * the final gate (incomplete telemetry AND blown budget) recommends
- * DESTROY.
- */
-function evaluateTree(lot: ExcursionLot): TreeEvaluation {
-  const answers: GateAnswer[] = [];
-  const facts: Record<GateId, {answer: 'yes' | 'no'; detail: string}> = {
-    freeze: hasFreezeBreach(lot)
-      ? {
-          answer: 'yes',
-          detail: `low ${formatTemp(minC(lot))} — freeze-sensitive`,
-        }
-      : {
-          answer: 'no',
-          detail: lot.freezeSensitive
-            ? `low ${formatTemp(minC(lot))} stayed above 0.0`
-            : 'product is not freeze-sensitive',
-        },
-    ceiling:
-      peakC(lot) >= lot.hardCeilingC
-        ? {
-            answer: 'yes',
-            detail: `peak ${formatTemp(peakC(lot))} ≥ ceiling ${formatTemp(lot.hardCeilingC)}`,
-          }
-        : {
-            answer: 'no',
-            detail: `peak ${formatTemp(peakC(lot))} < ceiling ${formatTemp(lot.hardCeilingC)}`,
-          },
-    budget:
-      cumulativeTorMin(lot) <= lot.stabilityBudgetMin
-        ? {
-            answer: 'yes',
-            detail: `${cumulativeTorMin(lot)} of ${lot.stabilityBudgetMin} min budget`,
-          }
-        : {
-            answer: 'no',
-            detail: `${cumulativeTorMin(lot)} min exceeds ${lot.stabilityBudgetMin} min budget`,
-          },
-    complete:
-      lot.gapAfterIndex === null
-        ? {answer: 'yes', detail: 'contiguous trace, no logger gaps'}
-        : {answer: 'no', detail: lot.gapNote ?? 'telemetry gap in trace'},
-  };
-
-  for (const gate of GATES) {
-    const fact = facts[gate.id];
-    const isExit = fact.answer !== gate.continueOn;
-    answers.push({gate, answer: fact.answer, detail: fact.detail, isExit});
-    if (isExit) {
-      return {answers, recommended: gate.exitOutcome};
-    }
-  }
-  // Fell through every gate: budget blown AND telemetry incomplete.
-  return {answers, recommended: 'destroy'};
-}
-
-// ============= DISPOSITION META =============
-
-const DISPOSITION_META: Record<
-  Disposition,
-  {label: string; verb: string; color: string; blurb: string}
-> = {
-  release: {
-    label: 'Release',
-    verb: 'released to distribution',
-    color: RELEASE,
-    blurb:
-      'Ship to forward DC; excursion logged against the stability budget.',
-  },
-  hold: {
-    label: 'Hold',
-    verb: 'held for stability review',
-    color: HOLD,
-    blurb:
-      'Quarantine cage Q-3; stability team issues a memo within 5 business days.',
-  },
-  destroy: {
-    label: 'Destroy',
-    verb: 'sent to destruction',
-    color: HEAT,
-    blurb:
-      'Witnessed destruction; file the carrier claim with the trace attached.',
-  },
+const CHOICE_WORD: Record<Choice, {verb: string; done: string; means: string}> = {
+  release: {verb: 'Release', done: 'Released', means: 'Goes on to the pharmacy'},
+  hold: {verb: 'Hold', done: 'On hold', means: 'Stays in the cold room for now'},
+  destroy: {verb: 'Destroy', done: 'Destroyed', means: 'Sent to waste, claim opened'},
 };
 
-const DISPOSITIONS: Disposition[] = ['release', 'hold', 'destroy'];
+const CHOICES: Choice[] = ['release', 'hold', 'destroy'];
 
-// Deviation rationales offered when the chosen disposition differs from
-// the tree's recommendation.
-const DEVIATION_REASONS = [
-  {value: 'sm-2214', label: 'Stability memo SM-2214 covers this exposure'},
-  {value: 'bridge', label: 'Bridging study data on file with QA'},
-  {value: 'market', label: 'Market action — regulatory hold supersedes'},
-  {value: 'claim', label: 'Carrier claim requires intact lot — hold instead'},
-] as const;
+// ============= STYLES =============
 
-// ============= PER-LOT REVIEW STATE =============
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B5CAD, #86BFFF)',
+  '--color-text-accent': 'light-dark(#0B5CAD, #86BFFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #04223F)',
+  '--color-accent-muted': 'light-dark(#E8F1FB, #14283C)',
+  '--color-background-body': 'light-dark(#FFFFFF, #0E1216)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #0E1216)',
+  '--color-text-secondary': 'light-dark(#55606C, #A1ACB8)',
+  '--cold-safe': 'light-dark(#DDF1EC, #11312E)',
+  '--cold-safe-ink': 'light-dark(#14705F, #6FD6BF)',
+  '--cold-warm': 'light-dark(#F2A33A, #E09A3B)',
+  '--cold-warm-soft': 'light-dark(#FCE7C6, #48320F)',
+  '--cold-warm-ink': 'light-dark(#8F4E00, #FFC477)',
+  '--cold-ice': 'light-dark(#7B6BE0, #A498FF)',
+  '--cold-air': 'light-dark(#A9B4C0, #56626E)',
+  '--cold-grid': 'light-dark(#E6EAEE, #20272E)',
+  '--cold-stop': 'light-dark(#B3261E, #FF9C92)',
+} as CSSProperties;
 
-interface LotReview {
-  disposition: Disposition | null;
-  deviationReason: string | null;
-  signedOff: boolean;
-  signedClock: string | null;
+const CHOICE_INK: Record<Choice, string> = {
+  release: 'var(--cold-safe-ink)',
+  hold: 'var(--cold-warm-ink)',
+  destroy: 'var(--cold-stop)',
+};
+
+const NO_END = '@media (max-width: 1199px)';
+const NO_START = '@media (max-width: 859px)';
+const PHONE = '@media (max-width: 560px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap', marginInlineEnd: 'auto'},
+  headerWide: {display: {default: 'inline', [PHONE]: 'none'}},
+  headerNote: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+
+  // ---- queue ----
+  groupHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingInline: 20, paddingBlockStart: 18, paddingBlockEnd: 6},
+  groupTitle: {fontSize: 15, lineHeight: '20px'},
+  note: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  list: {margin: 0, padding: 0, paddingInline: 8, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 72px',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 10,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  rowName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  rowNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  ink: (color: string) => ({color}),
+  quiet: {margin: 0, paddingInline: 20, paddingBlock: 6, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- record ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%', minWidth: 0},
+  picker: {display: {default: 'none', [NO_START]: 'block'}, paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 14},
+  top: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 16, paddingBlockEnd: 4},
+  topWords: {flexGrow: 1, flexBasis: 260, minWidth: 0},
+  name: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  about: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'},
+    columnGap: 16,
+    rowGap: 12,
+    margin: 0,
+    paddingInline: {default: 24, [PHONE]: 16},
+    paddingBlock: 14,
+  },
+  fact: {display: 'flex', flexDirection: 'column-reverse'},
+  factValue: {margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em', whiteSpace: 'nowrap'},
+  factName: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  chartWrap: {display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: {default: 480, [PHONE]: 460}, paddingInlineStart: {default: 12, [PHONE]: 4}, paddingInlineEnd: {default: 24, [PHONE]: 12}, paddingBlockEnd: 16},
+  chart: {
+    position: 'relative',
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 0,
+    borderRadius: 8,
+    touchAction: 'pan-y',
+    cursor: 'crosshair',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  svg: {display: 'block', position: 'absolute', inset: 0, fontFamily: 'inherit', userSelect: 'none'},
+
+  // ---- decision ----
+  side: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 18, borderTopWidth: {default: 0, [NO_END]: 1}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  sideInner: {maxWidth: {default: 'none', [NO_END]: 560}},
+  verdict: {fontSize: 20, lineHeight: '27px', fontWeight: 600, letterSpacing: '-0.01em', margin: 0, marginBlockStart: 6},
+  why: {margin: 0, marginBlockStart: 4, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  rules: {margin: 0, marginBlockStart: 16, padding: 0, listStyle: 'none'},
+  rule: {display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr) auto', columnGap: 8, alignItems: 'center', paddingBlock: 9, fontSize: 14, lineHeight: '20px', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  ruleValue: {fontWeight: 600, whiteSpace: 'nowrap'},
+  choices: {display: 'grid', gap: 8, marginBlockStart: 10},
+  choice: {
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'center',
+    minHeight: 56,
+    boxSizing: 'border-box',
+    paddingInline: 14,
+    paddingBlock: 8,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  choiceOn: {borderColor: 'var(--color-accent)', boxShadow: '0 0 0 1px var(--color-accent)', backgroundColor: 'var(--color-accent-muted)'},
+  section: {marginBlockStart: 22},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  reason: {marginBlockStart: 12},
+  sign: {marginBlockStart: 14, display: 'grid', gap: 8},
+  signed: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12, marginBlockStart: 10},
+});
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M14 5.500v17M6.700 9.700l14.600 8.600M21.300 9.700 6.700 18.300" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="14" cy="14" r="3" fill="var(--color-accent)" stroke="var(--color-on-accent)" strokeWidth="1.750" />
+    </svg>
+  );
 }
 
-function initialReviews(): Record<string, LotReview> {
-  const reviews: Record<string, LotReview> = {};
-  for (const lot of LOTS) {
-    reviews[lot.id] = {
-      disposition: null,
-      deviationReason: null,
-      signedOff: false,
-      signedClock: null,
-    };
+function RuleGlyph({state}: {state: 'pass' | 'fail' | 'ask'}) {
+  const ink = {pass: 'var(--cold-safe-ink)', fail: 'var(--cold-stop)', ask: 'var(--cold-warm-ink)'}[state];
+  const d = {pass: 'm4.200 7.200 1.900 1.900 3.600-4', fail: 'm4.800 4.800 4.400 4.400m0-4.400-4.400 4.400', ask: 'M7 3.800v3.900M7 10v.200'}[state];
+  return (
+    <svg width="16" height="16" viewBox="0 0 14 14" role="img" aria-label={{pass: 'Pass', fail: 'Fail', ask: 'Check'}[state]}>
+      <circle cx="7" cy="7" r="6.500" fill={ink} />
+      <path d={d} fill="none" stroke="var(--color-background-body)" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** A thumbnail of the trace against the safe band. */
+function Spark({findings}: {findings: Findings}) {
+  const x = (at: number) => 1 + (at / findings.end) * 70;
+  const y = (t: number) => 30 - ((Math.max(-3, Math.min(18, t)) + 3) / 21) * 28;
+  const known = findings.readings.filter(one => one.product !== null);
+  const line = known.map((one, i) => `${i ? 'L' : 'M'}${x(one.at).toFixed(1)} ${y(one.product!).toFixed(1)}`).join('');
+  const isCold = findings.low < 0;
+  return (
+    <svg width="72" height="32" aria-hidden="true">
+      <rect x="0" y={y(HIGH)} width="72" height={y(LOW) - y(HIGH)} rx="1.500" fill="var(--cold-safe)" />
+      <path d={line} fill="none" stroke={isCold ? 'var(--cold-ice)' : 'var(--cold-warm)'} strokeWidth="1.750" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function useSize(): [(element: HTMLElement | null) => void, number, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => {
+      const box = entries[0].contentRect;
+      setSize([Math.floor(box.width), Math.floor(box.height)]);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, size[0], size[1]];
+}
+
+interface RecordProps {
+  shipment: Shipment;
+  findings: Findings;
+  probe: Probe;
+}
+
+/** Runs of consecutive readings on one side of a limit. */
+function spans(readings: Reading[], isOut: (t: number) => boolean): Reading[][] {
+  const found: Reading[][] = [];
+  let open: Reading[] = [];
+  for (const one of readings) {
+    if (one.product !== null && isOut(one.product)) open.push(one);
+    else if (open.length > 0) {
+      found.push(open);
+      open = [];
+    }
   }
-  // LOT 26-F0371 arrives already dispositioned and signed (11:05, prior
-  // shift) so the closed state is visible without interacting.
-  reviews['lot-0371'] = {
-    disposition: 'release',
-    deviationReason: null,
-    signedOff: true,
-    signedClock: '11:05',
-  };
-  return reviews;
+  if (open.length > 0) found.push(open);
+  return found;
 }
 
-type LotStatus = 'open' | 'pending-qa' | 'closed';
+function RecordChart({shipment, findings, probe}: RecordProps) {
+  const [attach, width, height] = useSize();
+  const {readings, end, running} = findings;
+  const warmSpans = spans(readings, t => t > HIGH);
+  const worst = readings.reduce((best, one) => (one.product !== null && Math.abs(one.product - 5) > Math.abs((best.product ?? 5) - 5) ? one : best));
+  const [at, setAt] = useState(worst.at);
+  const index = Math.round(at / STEP);
+  const now = readings[index];
 
-function statusOf(review: LotReview): LotStatus {
-  if (review.signedOff) {
-    return 'closed';
-  }
-  return review.disposition === null ? 'open' : 'pending-qa';
-}
+  const isTight = width < 560;
+  const left = isTight ? 40 : 52;
+  const plotWidth = width - left - 4;
+  const legsHeight = 28;
+  const meterHeight = isTight ? 92 : 104;
+  const tempTop = legsHeight + 10;
+  const tempBottom = height - meterHeight - 58;
+  const meterTop = height - meterHeight - 6;
+  const meterBottom = height - 28;
+  const airs = readings.map(one => one.air ?? 5);
+  const top = Math.max(14, Math.ceil(Math.max(findings.peak, ...airs) + 1));
+  const bottom = Math.min(0, Math.floor(Math.min(findings.low, ...airs)));
+  const x = (minute: number) => left + (minute / end) * plotWidth;
+  const y = (t: number) => tempBottom - ((Math.max(bottom, Math.min(top, t)) - bottom) / (top - bottom)) * (tempBottom - tempTop);
+  const meterMax = Math.max(shipment.budget * 1.15, findings.total * 1.12);
+  const m = (value: number) => meterBottom - (value / meterMax) * (meterBottom - meterTop - 22);
+  const isOver = findings.total > shipment.budget;
 
-// ============= LANE RISK =============
-// Grade derives from live lot state on the lane: 2 pts per unresolved
-// excursion (open or pending QA), 2 pts if mean TOR utilisation ≥ 85%
-// (1 pt ≥ 60%), 1 pt per destroyed lot. A(0–1) B(2–3) C(4–5) D(6+).
-
-interface LaneRisk {
-  lane: Lane;
-  openCount: number;
-  closedCount: number;
-  meanUtilPct: number;
-  destroyedCount: number;
-  grade: 'A' | 'B' | 'C' | 'D';
-}
-
-function laneRisk(
-  lane: Lane,
-  reviews: Record<string, LotReview>,
-): LaneRisk {
-  const laneLots = LOTS.filter(lot => lot.laneId === lane.id);
-  let openCount = 0;
-  let closedCount = 0;
-  let destroyedCount = 0;
-  let utilSum = 0;
-  for (const lot of laneLots) {
-    const review = reviews[lot.id];
-    if (statusOf(review) === 'closed') {
-      closedCount += 1;
-      if (review.disposition === 'destroy') {
-        destroyedCount += 1;
+  const path = (key: 'product' | 'air') => {
+    let d = '';
+    let isPen = false;
+    for (const one of readings) {
+      const t = one[key];
+      if (t === null) {
+        isPen = false;
+        continue;
       }
-    } else {
-      openCount += 1;
+      d += `${isPen ? 'L' : 'M'}${x(one.at).toFixed(1)} ${y(t).toFixed(1)}`;
+      isPen = true;
     }
-    utilSum += (cumulativeTorMin(lot) / lot.stabilityBudgetMin) * 100;
-  }
-  const meanUtilPct =
-    laneLots.length === 0 ? 0 : Math.round(utilSum / laneLots.length);
-  const score =
-    openCount * 2 +
-    (meanUtilPct >= 85 ? 2 : meanUtilPct >= 60 ? 1 : 0) +
-    destroyedCount;
-  const grade = score <= 1 ? 'A' : score <= 3 ? 'B' : score <= 5 ? 'C' : 'D';
-  return {lane, openCount, closedCount, meanUtilPct, destroyedCount, grade};
-}
+    return d;
+  };
+  const area = (span: Reading[], limit: number) => {
+    const first = span[0].at - STEP / 2;
+    const final = span[span.length - 1].at + STEP / 2;
+    return `M${x(first)} ${y(limit)}${span.map(one => `L${x(one.at)} ${y(one.product!)}`).join('')}L${x(final)} ${y(limit)}Z`;
+  };
+  const step = `M${x(0)} ${m(shipment.used)}${running.map((value, i) => `L${x(i * STEP)} ${m(value)}`).join('')}`;
 
-// ============= TEMPLATE CSS =============
-// Density grid, verbatim: rail 280 · queue rows min 76 · chart viewBox
-// 700×220 · metric tiles min 72 · tree gate rows min 64 · outcome cards
-// min 96 · signoff gate min 220 · lane table rows 44 · buttons >=40px
-// hit height.
-const TEMPLATE_CSS = `
-.tpl-cold-chain-excursion-console {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.tpl-cold-chain-excursion-console .cce-main {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr); /* rail 280 */
-  height: 100%;
-  min-height: 0;
-}
-.tpl-cold-chain-excursion-console .cce-rail {
-  min-height: 0;
-  overflow-y: auto;
-  border-inline-end: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-}
-.tpl-cold-chain-excursion-console .cce-work {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-}
-/* ---- header ---- */
-.tpl-cold-chain-excursion-console .cce-header-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  width: 100%;
-  min-width: 0;
-}
-.tpl-cold-chain-excursion-console .cce-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-  flex: 1;
-}
-.tpl-cold-chain-excursion-console .cce-brand-name {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.tpl-cold-chain-excursion-console .cce-brand-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* ---- queue rail: rows min 76 ---- */
-.tpl-cold-chain-excursion-console .cce-rail-head {
-  padding: var(--spacing-3) var(--spacing-3) var(--spacing-2);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-}
-.tpl-cold-chain-excursion-console .cce-queue-row {
-  appearance: none;
-  background: none;
-  border: none;
-  border-block-end: var(--border-width) solid var(--color-border);
-  font: inherit;
-  color: inherit;
-  text-align: start;
-  width: 100%;
-  min-height: 76px; /* queue rows min 76 */
-  padding: 10px var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  cursor: pointer;
-}
-.tpl-cold-chain-excursion-console .cce-queue-row[aria-pressed="true"] {
-  background: ${ACCENT_WASH};
-  box-shadow: inset 3px 0 0 0 ${ACCENT};
-}
-.tpl-cold-chain-excursion-console .cce-queue-top {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.tpl-cold-chain-excursion-console .cce-queue-code {
-  font-family: ${MONO_FONT};
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.tpl-cold-chain-excursion-console .cce-queue-product {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.tpl-cold-chain-excursion-console .cce-queue-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-cold-chain-excursion-console .cce-peak-heat { color: ${HEAT}; font-weight: 600; }
-.tpl-cold-chain-excursion-console .cce-peak-freeze { color: ${FREEZE}; font-weight: 600; }
-/* TOR budget bar: 6px track, fill % from an inline width. */
-.tpl-cold-chain-excursion-console .cce-torbar {
-  display: block;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-border);
-  overflow: hidden;
-  width: 100%;
-}
-.tpl-cold-chain-excursion-console .cce-torbar-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-}
-/* ---- cards ---- */
-.tpl-cold-chain-excursion-console .cce-card {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.tpl-cold-chain-excursion-console .cce-card-title {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.tpl-cold-chain-excursion-console .cce-card-sub {
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-}
-/* ---- chart ---- */
-.tpl-cold-chain-excursion-console .cce-chart-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-.tpl-cold-chain-excursion-console .cce-scrub-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  flex-wrap: wrap;
-}
-.tpl-cold-chain-excursion-console .cce-scrub {
-  flex: 1;
-  min-width: 180px;
-  height: 40px; /* >=40px hit height */
-  margin: 0;
-  accent-color: ${ACCENT};
-}
-.tpl-cold-chain-excursion-console .cce-scrub-readout {
-  font-family: ${MONO_FONT};
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  min-width: 220px;
-}
-.tpl-cold-chain-excursion-console .cce-readout-heat { color: ${HEAT}; }
-.tpl-cold-chain-excursion-console .cce-readout-freeze { color: ${FREEZE}; }
-/* ---- metrics strip: tiles min 72 ---- */
-.tpl-cold-chain-excursion-console .cce-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--spacing-3);
-}
-.tpl-cold-chain-excursion-console .cce-metric {
-  min-height: 72px; /* metric tiles min 72 */
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  padding: 8px 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  box-sizing: border-box;
-}
-.tpl-cold-chain-excursion-console .cce-metric-label {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-}
-.tpl-cold-chain-excursion-console .cce-metric-value {
-  font-size: 19px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-}
-.tpl-cold-chain-excursion-console .cce-metric-sub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-/* ---- decision row: tree 1.2fr / gate 0.8fr ---- */
-.tpl-cold-chain-excursion-console .cce-decision-row {
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  gap: var(--spacing-3);
-  align-items: start;
-}
-/* Tree gate rows: min 64, connector spine on the left. */
-.tpl-cold-chain-excursion-console .cce-gate {
-  min-height: 64px; /* tree gate rows min 64 */
-  display: flex;
-  gap: var(--spacing-2);
-  padding: 8px 0;
-  position: relative;
-}
-.tpl-cold-chain-excursion-console .cce-gate-spine {
-  flex: none;
-  width: 22px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.tpl-cold-chain-excursion-console .cce-gate-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid var(--color-border);
-  background: transparent;
-  flex: none;
-  margin-top: 4px;
-}
-.tpl-cold-chain-excursion-console .cce-gate-on .cce-gate-dot {
-  border-color: ${ACCENT};
-  background: ${ACCENT};
-}
-.tpl-cold-chain-excursion-console .cce-gate-line {
-  flex: 1;
-  width: 2px;
-  background: var(--color-border);
-  margin-top: 2px;
-}
-.tpl-cold-chain-excursion-console .cce-gate-on .cce-gate-line {
-  background: ${ACCENT};
-}
-.tpl-cold-chain-excursion-console .cce-gate-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.tpl-cold-chain-excursion-console .cce-gate-q {
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-.tpl-cold-chain-excursion-console .cce-gate-detail {
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-cold-chain-excursion-console .cce-gate-off .cce-gate-q,
-.tpl-cold-chain-excursion-console .cce-gate-off .cce-gate-detail {
-  color: var(--color-text-secondary);
-  opacity: 0.7;
-}
-.tpl-cold-chain-excursion-console .cce-gate-answer {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-/* ---- outcome cards: min 96 ---- */
-.tpl-cold-chain-excursion-console .cce-outcomes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--spacing-2);
-}
-.tpl-cold-chain-excursion-console .cce-outcome {
-  appearance: none;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: start;
-  min-height: 96px; /* outcome cards min 96 */
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 10px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-.tpl-cold-chain-excursion-console .cce-outcome:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.tpl-cold-chain-excursion-console .cce-outcome-name {
-  font-size: 13px;
-  font-weight: 700;
-}
-.tpl-cold-chain-excursion-console .cce-outcome-blurb {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  line-height: 1.4;
-}
-.tpl-cold-chain-excursion-console .cce-outcome-tag {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-/* ---- signoff gate: min 220 ---- */
-.tpl-cold-chain-excursion-console .cce-gatecard {
-  min-height: 220px; /* signoff gate min 220 */
-}
-.tpl-cold-chain-excursion-console .cce-gatecard-status {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  font-size: 12.5px;
-  flex-wrap: wrap;
-}
-.tpl-cold-chain-excursion-console .cce-deviation {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-  border: var(--border-width) dashed ${HOLD};
-  border-radius: 8px;
-  padding: 10px;
-  font-size: 12px;
-}
-.tpl-cold-chain-excursion-console .cce-deviation-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  color: ${HOLD};
-}
-.tpl-cold-chain-excursion-console .cce-signed {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 8px;
-  padding: 10px;
-  font-size: 12px;
-}
-.tpl-cold-chain-excursion-console .cce-signed-line {
-  font-family: ${MONO_FONT};
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-cold-chain-excursion-console .cce-gate-actions {
-  display: flex;
-  gap: var(--spacing-2);
-  align-items: center;
-  flex-wrap: wrap;
-}
-/* ---- lane risk table: rows 44 ---- */
-.tpl-cold-chain-excursion-console .cce-table-scroll { overflow-x: auto; }
-.tpl-cold-chain-excursion-console .cce-table {
-  width: 100%;
-  min-width: 520px;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.tpl-cold-chain-excursion-console .cce-table th {
-  text-align: start;
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-secondary);
-  font-weight: 600;
-  padding: 6px 10px;
-  border-block-end: var(--border-width) solid var(--color-border);
-  white-space: nowrap;
-}
-.tpl-cold-chain-excursion-console .cce-table td {
-  height: 44px; /* lane table rows 44 */
-  padding: 0 10px;
-  border-block-end: var(--border-width) solid var(--color-border);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.tpl-cold-chain-excursion-console .cce-table tr:last-child td {
-  border-block-end: none;
-}
-.tpl-cold-chain-excursion-console .cce-lane-label {
-  font-family: ${MONO_FONT};
-  font-weight: 600;
-  font-size: 12px;
-}
-.tpl-cold-chain-excursion-console .cce-grade {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  font-weight: 700;
-  font-size: 12px;
-}
-.tpl-cold-chain-excursion-console .cce-grade-A { background: light-dark(rgba(21,128,61,0.14), rgba(74,222,128,0.18)); color: ${RELEASE}; }
-.tpl-cold-chain-excursion-console .cce-grade-B { background: ${ACCENT_WASH}; color: ${ACCENT}; }
-.tpl-cold-chain-excursion-console .cce-grade-C { background: light-dark(rgba(180,83,9,0.14), rgba(252,211,77,0.18)); color: ${HOLD}; }
-.tpl-cold-chain-excursion-console .cce-grade-D { background: light-dark(rgba(185,28,28,0.12), rgba(248,113,113,0.18)); color: ${HEAT}; }
-/* ---- shared ---- */
-.tpl-cold-chain-excursion-console button:focus-visible,
-.tpl-cold-chain-excursion-console input:focus-visible {
-  outline: 2px solid ${ACCENT};
-  outline-offset: 2px;
-}
-.tpl-cold-chain-excursion-console .cce-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .tpl-cold-chain-excursion-console .cce-outcome,
-  .tpl-cold-chain-excursion-console .cce-gate-dot {
-    transition: border-color 160ms ease, background-color 160ms ease,
-      box-shadow 160ms ease;
-  }
-}
-/* <=920px: rail stacks above the workbench; single page scroll. */
-@media (max-width: 920px) {
-  .tpl-cold-chain-excursion-console .cce-main {
-    display: block;
-    overflow-y: auto;
-  }
-  .tpl-cold-chain-excursion-console .cce-rail {
-    overflow-y: visible;
-    height: auto;
-    border-inline-end: none;
-    border-block-end: var(--border-width) solid var(--color-border);
-  }
-  .tpl-cold-chain-excursion-console .cce-work {
-    overflow-y: visible;
-    height: auto;
-  }
-  .tpl-cold-chain-excursion-console .cce-decision-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* <=560px (390 embed): metrics 2×2; outcomes stack; header sheds sub. */
-@media (max-width: 560px) {
-  .tpl-cold-chain-excursion-console .cce-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tpl-cold-chain-excursion-console .cce-outcomes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tpl-cold-chain-excursion-console .cce-brand-sub {
-    display: none;
-  }
-}
-`;
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const minute = ((event.clientX - box.left - left) / plotWidth) * end;
+    setAt(Math.max(0, Math.min(end, Math.round(minute / STEP) * STEP)));
+  };
+  const nudge = (event: KeyboardEvent<HTMLDivElement>) => {
+    const by = event.key === 'ArrowRight' ? STEP : event.key === 'ArrowLeft' ? -STEP : 0;
+    if (!by) return;
+    event.preventDefault();
+    setAt(Math.max(0, Math.min(end, at + by * (event.shiftKey ? 6 : 1))));
+  };
 
-// ============= BRAND MARK =============
-// Frostline mark: a six-arm frost crystal inside a thermometer arc — the
-// crystal strokes in the accent, ring in currentColor so it themes with
-// the header text.
-function FrostlineMark() {
+  const shownTemp = probe === 'air' ? now.air : now.product;
+  const flagWidth = 132;
+  const flagX = Math.max(left, Math.min(width - flagWidth, x(at) - flagWidth / 2));
+  const gridTemps = [-4, 0, 2, 8, 15, 20, 25].filter((t, i, all) => t >= bottom && t < top && all.indexOf(t) === i);
+  const every = isTight ? 360 : 180;
+  const hours = Array.from({length: Math.floor(end / every) + 1}, (_, i) => i * every);
+
   return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      aria-hidden
-      focusable="false">
-      <circle
-        cx="12"
-        cy="12"
-        r="9.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        opacity="0.45"
-      />
-      <g fill="none" style={{stroke: ACCENT}} strokeWidth="1.7" strokeLinecap="round">
-        <path d="M12 5.5v13" />
-        <path d="M6.4 8.7l11.2 6.6" />
-        <path d="M17.6 8.7L6.4 15.3" />
-        <path d="M12 5.5l-1.8 1.9M12 5.5l1.8 1.9" />
-        <path d="M12 18.5l-1.8-1.9M12 18.5l1.8-1.9" />
-      </g>
-    </svg>
+    <div
+      ref={attach}
+      role="slider"
+      tabIndex={0}
+      aria-label="Time on the temperature record"
+      aria-valuemin={0}
+      aria-valuemax={end}
+      aria-valuenow={at}
+      aria-valuetext={`${clock(shipment, at)}, ${shownTemp === null ? 'no reading' : `${shownTemp.toFixed(1)} °C`}`}
+      onPointerMove={move}
+      onPointerDown={move}
+      onKeyDown={nudge}
+      {...stylex.props(s.chart)}
+    >
+      {width > 0 && height > 260 && (
+        <svg width={width} height={height} {...stylex.props(s.svg)} aria-hidden="true">
+          {shipment.legs.map((leg, i) => {
+            const start = i ? shipment.legs[i - 1].until : 0;
+            const wide = x(leg.until) - x(start);
+            return (
+              <g key={i}>
+                <rect x={x(start) + 1} y="0" width={wide - 2} height="22" rx="5" fill={leg.name === 'Flight' ? 'var(--color-accent-muted)' : 'var(--cold-grid)'} />
+                {wide > leg.name.length * (isTight ? 6.3 : 7) + (isTight ? 2 : 8) && (
+                  <text x={x(start) + wide / 2} y="15" fontSize={isTight ? 11 : 12} textAnchor="middle" fill="var(--color-text-primary)">
+                    {leg.name}
+                  </text>
+                )}
+                {i > 0 && <path d={`M${x(start)} 24V${meterBottom}`} stroke="var(--cold-grid)" />}
+              </g>
+            );
+          })}
+
+          <rect x={left} y={y(HIGH)} width={plotWidth} height={y(LOW) - y(HIGH)} fill="var(--cold-safe)" />
+          {gridTemps.map(t => (
+            <g key={t}>
+              {t !== LOW && t !== HIGH && <path d={`M${left} ${y(t)}H${width - 4}`} stroke="var(--cold-grid)" />}
+              <text x={left - 8} y={y(t) + 4} fontSize="12" textAnchor="end" fill={t === LOW || t === HIGH ? 'var(--cold-safe-ink)' : 'var(--color-text-secondary)'} fontWeight={t === LOW || t === HIGH ? 700 : 400}>
+                {String(t).replace('-', '−')}°
+              </text>
+            </g>
+          ))}
+          <text x={left + 8} y={y(LOW) - 8} fontSize="12" fill="var(--cold-safe-ink)">
+            Safe, 2 to 8 °C
+          </text>
+          {shipment.ceiling < top && (
+            <>
+              <path d={`M${left} ${y(shipment.ceiling)}H${width - 4}`} stroke="var(--cold-stop)" strokeDasharray="5 4" strokeWidth="1.250" />
+              <text x={width - 12} y={y(shipment.ceiling) - 6} fontSize="12" textAnchor="end" fill="var(--cold-stop)">
+                Lost above {shipment.ceiling} °C
+              </text>
+            </>
+          )}
+          {shipment.gap && (
+            <>
+              <rect x={x(shipment.gap[0])} y={tempTop} width={x(shipment.gap[1]) - x(shipment.gap[0])} height={tempBottom - tempTop} fill="var(--cold-grid)" opacity="0.7" />
+              <text x={(x(shipment.gap[0]) + x(shipment.gap[1])) / 2} y={tempTop + 18} fontSize="12" textAnchor="middle" fill="var(--color-text-secondary)">
+                No data
+              </text>
+            </>
+          )}
+
+          <text x={left + 8} y={tempTop + 14} fontSize="12" fill="var(--color-text-secondary)">
+            Faint line: {probe === 'air' ? 'product' : 'air around the box'}
+          </text>
+
+          {warmSpans.map((span, i) => (
+            <path key={i} d={area(span, HIGH)} fill="var(--cold-warm)" opacity="0.5" />
+          ))}
+          {spans(readings, t => t < LOW).map((span, i) => (
+            <path key={i} d={area(span, LOW)} fill="var(--cold-ice)" opacity="0.4" />
+          ))}
+          <path d={path('air')} fill="none" stroke={probe === 'air' ? 'var(--color-accent)' : 'var(--cold-air)'} strokeWidth={probe === 'air' ? 2 : 1.25} strokeLinejoin="round" />
+          <path d={path('product')} fill="none" stroke={probe === 'product' ? 'var(--color-text-primary)' : 'var(--cold-air)'} strokeWidth={probe === 'product' ? 2.25 : 1.25} strokeLinejoin="round" />
+
+          <text x={left} y={meterTop + 4} fontSize="13" fontWeight="600" fill="var(--color-text-primary)">
+            Time spent above 8 °C
+          </text>
+          <path d={`${step}L${x(end)} ${meterBottom}L${x(0)} ${meterBottom}Z`} fill="var(--cold-warm-soft)" />
+          <path d={step} fill="none" stroke="var(--cold-warm)" strokeWidth="2" strokeLinejoin="round" />
+          <path d={`M${left} ${m(shipment.budget)}H${width - 4}`} stroke={isOver ? 'var(--cold-stop)' : 'var(--color-text-secondary)'} strokeDasharray="5 4" strokeWidth="1.250" />
+          <text x={left + 6} y={m(shipment.budget) - 6} fontSize="12" fill={isOver ? 'var(--cold-stop)' : 'var(--color-text-secondary)'}>
+            Allowed {minutes(shipment.budget)}
+          </text>
+          <path d={`M${left} ${meterBottom}H${width - 4}`} stroke="var(--color-border-emphasized)" />
+          {hours.map((minute, i) => (
+            <text key={minute} x={x(minute)} y={height - 8} fontSize="12" textAnchor={i === 0 ? 'start' : x(minute) > width - 40 ? 'end' : 'middle'} fill="var(--color-text-secondary)">
+              {clock(shipment, minute)}
+            </text>
+          ))}
+
+          <path d={`M${x(at)} ${tempTop}V${meterBottom}`} stroke="var(--color-accent)" strokeWidth="1.250" />
+          {shownTemp !== null && <circle cx={x(at)} cy={y(shownTemp)} r="5" fill="var(--color-background-body)" stroke="var(--color-accent)" strokeWidth="2.250" />}
+          <circle cx={x(at)} cy={m(running[index])} r="4" fill="var(--color-background-body)" stroke="var(--color-accent)" strokeWidth="2" />
+          <g transform={`translate(${flagX} ${tempBottom + 8})`}>
+            <rect width={flagWidth} height="26" rx="6" fill="var(--color-accent)" />
+            <text x={flagWidth / 2} y="17.500" fontSize="13" textAnchor="middle" fill="var(--color-on-accent)">
+              <tspan fontWeight="700">{shownTemp === null ? 'No data' : `${degrees(shownTemp)}°`}</tspan>
+              <tspan dx="7">{clock(shipment, at)}</tspan>
+            </text>
+          </g>
+        </svg>
+      )}
+    </div>
   );
 }
 
-// ============= EXCURSION CHART =============
-// Custom SVG trace, viewBox 700×220 (scales to its column). Fixed y
-// domain −2…18 °C covers every fixture (peak 16.2, dip −0.8). The keep
-// band 2–8 °C is a tinted rect; the hard ceiling is a dashed rule; heat
-// readings paint HEAT dots, freeze dips paint FREEZE dots; a telemetry
-// gap renders that segment dashed. The scrub hairline is driven by the
-// parent's scrubIndex (range input below the chart — keyboard-first).
-
-const CHART_W = 700;
-const CHART_H = 220;
-const CHART_PAD = {top: 12, right: 14, bottom: 26, left: 40};
-const T_MIN = -2;
-const T_MAX = 18;
-
-function chartX(index: number, count: number): number {
-  const innerW = CHART_W - CHART_PAD.left - CHART_PAD.right;
-  return CHART_PAD.left + (count <= 1 ? 0 : (index / (count - 1)) * innerW);
+interface DecisionProps {
+  shipment: Shipment;
+  findings: Findings;
+  onSign: (choice: Choice, reason: string) => void;
+  onReopen: () => void;
 }
 
-function chartY(temp: number): number {
-  const innerH = CHART_H - CHART_PAD.top - CHART_PAD.bottom;
-  return CHART_PAD.top + ((T_MAX - temp) / (T_MAX - T_MIN)) * innerH;
-}
-
-interface ExcursionChartProps {
-  lot: ExcursionLot;
-  scrubIndex: number;
-}
-
-function ExcursionChart({lot, scrubIndex}: ExcursionChartProps) {
-  const count = lot.tempsC.length;
-  const gridTemps = [0, 5, 10, 15];
-  // Split the polyline at the telemetry gap so the missing stretch draws
-  // dashed instead of pretending the trace is contiguous.
-  const segments: Array<{points: string; dashed: boolean}> = [];
-  if (lot.gapAfterIndex === null) {
-    segments.push({
-      points: lot.tempsC
-        .map((temp, index) => `${chartX(index, count)},${chartY(temp)}`)
-        .join(' '),
-      dashed: false,
-    });
-  } else {
-    const cut = lot.gapAfterIndex;
-    segments.push({
-      points: lot.tempsC
-        .slice(0, cut + 1)
-        .map((temp, index) => `${chartX(index, count)},${chartY(temp)}`)
-        .join(' '),
-      dashed: false,
-    });
-    segments.push({
-      points: [cut, cut + 1]
-        .map(index => `${chartX(index, count)},${chartY(lot.tempsC[index])}`)
-        .join(' '),
-      dashed: true,
-    });
-    segments.push({
-      points: lot.tempsC
-        .slice(cut + 1)
-        .map(
-          (temp, index) =>
-            `${chartX(index + cut + 1, count)},${chartY(temp)}`,
-        )
-        .join(' '),
-      dashed: false,
-    });
-  }
-  const peakIndex = lot.tempsC.indexOf(peakC(lot));
-  const scrubTemp = lot.tempsC[scrubIndex];
+function Decision({shipment, findings, onSign, onReopen}: DecisionProps) {
+  const [choice, setChoice] = useState<Choice>(findings.suggestion);
+  const [reason, setReason] = useState('');
+  const isAgainst = choice !== findings.suggestion;
+  const isReady = !isAgainst || reason.trim().length >= 12;
+  const left = shipment.budget - findings.total;
+  const rules: {name: string; value: string; state: 'pass' | 'fail' | 'ask'}[] = [
+    {name: `Stayed under ${shipment.ceiling} °C`, value: `${findings.peak.toFixed(1)} °C peak`, state: findings.peak > shipment.ceiling ? 'fail' : 'pass'},
+    {name: shipment.canFreeze ? 'Freezing is harmless' : 'Never froze', value: `${degrees(findings.low)} °C low`, state: findings.frozen > 0 && !shipment.canFreeze ? 'fail' : 'pass'},
+    {name: 'Within warm allowance', value: left >= 0 ? `${minutes(left)} left` : `${minutes(left)} over`, state: left < 0 ? 'fail' : 'pass'},
+    {name: 'Readings complete', value: findings.silent ? `${minutes(findings.silent)} missing` : 'All there', state: findings.silent ? 'ask' : 'pass'},
+  ];
 
   return (
-    <svg
-      className="cce-chart-svg"
-      viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-      role="img"
-      aria-label={`Temperature trace for ${lot.lotCode}: ${count} readings every ${lot.sampleIntervalMin} minutes from ${lot.startClock}, peak ${formatTemp(peakC(lot))}, low ${formatTemp(minC(lot))}, keep band 2 to 8 degrees.`}>
-      {/* keep band 2–8 °C */}
-      <rect
-        x={CHART_PAD.left}
-        y={chartY(BAND_HIGH_C)}
-        width={CHART_W - CHART_PAD.left - CHART_PAD.right}
-        height={chartY(BAND_LOW_C) - chartY(BAND_HIGH_C)}
-        style={{fill: BAND_WASH}}
-      />
-      {/* horizontal grid + labels */}
-      {gridTemps.map(temp => (
-        <g key={temp}>
-          <line
-            x1={CHART_PAD.left}
-            x2={CHART_W - CHART_PAD.right}
-            y1={chartY(temp)}
-            y2={chartY(temp)}
-            stroke="var(--color-border)"
-            strokeWidth="1"
-          />
-          <text
-            x={CHART_PAD.left - 6}
-            y={chartY(temp) + 3.5}
-            textAnchor="end"
-            fontSize="10"
-            fill="var(--color-text-secondary)"
-            style={{fontVariantNumeric: 'tabular-nums'}}>
-            {temp}°
-          </text>
-        </g>
-      ))}
-      {/* band edges */}
-      {[BAND_LOW_C, BAND_HIGH_C].map(temp => (
-        <line
-          key={temp}
-          x1={CHART_PAD.left}
-          x2={CHART_W - CHART_PAD.right}
-          y1={chartY(temp)}
-          y2={chartY(temp)}
-          style={{stroke: ACCENT}}
-          strokeWidth="1"
-          opacity="0.5"
-        />
-      ))}
-      {/* hard ceiling */}
-      <line
-        x1={CHART_PAD.left}
-        x2={CHART_W - CHART_PAD.right}
-        y1={chartY(lot.hardCeilingC)}
-        y2={chartY(lot.hardCeilingC)}
-        style={{stroke: HEAT}}
-        strokeWidth="1.2"
-        strokeDasharray="5 4"
-      />
-      <text
-        x={CHART_W - CHART_PAD.right}
-        y={chartY(lot.hardCeilingC) - 4}
-        textAnchor="end"
-        fontSize="9.5"
-        style={{fill: HEAT}}>
-        hard ceiling {lot.hardCeilingC.toFixed(1)}°
-      </text>
-      {/* x ticks: first, peak, last reading clocks */}
-      {[0, peakIndex, count - 1]
-        .filter((value, index, all) => all.indexOf(value) === index)
-        .map(index => (
-          <text
-            key={index}
-            x={chartX(index, count)}
-            y={CHART_H - 8}
-            textAnchor="middle"
-            fontSize="9.5"
-            fill="var(--color-text-secondary)"
-            style={{fontVariantNumeric: 'tabular-nums'}}>
-            {readingClock(lot, index)}
-          </text>
-        ))}
-      {/* trace segments */}
-      {segments.map((segment, index) => (
-        <polyline
-          key={index}
-          points={segment.points}
-          fill="none"
-          style={{stroke: ACCENT}}
-          strokeWidth="2"
-          strokeDasharray={segment.dashed ? '3 5' : undefined}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      ))}
-      {/* per-reading dots, state-colored */}
-      {lot.tempsC.map((temp, index) => {
-        const out =
-          temp > BAND_HIGH_C ? 'heat' : temp < BAND_LOW_C ? 'freeze' : null;
-        return (
-          <circle
-            key={index}
-            cx={chartX(index, count)}
-            cy={chartY(temp)}
-            r={out === null ? 2 : 3.4}
-            style={{
-              fill:
-                out === 'heat'
-                  ? HEAT
-                  : out === 'freeze'
-                    ? FREEZE
-                    : 'var(--color-text-secondary)',
-            }}
-          />
-        );
-      })}
-      {/* peak flag */}
-      <text
-        x={chartX(peakIndex, count)}
-        y={chartY(peakC(lot)) - 8}
-        textAnchor="middle"
-        fontSize="10"
-        fontWeight="700"
-        style={{fill: HEAT, fontVariantNumeric: 'tabular-nums'}}>
-        peak {peakC(lot).toFixed(1)}°
-      </text>
-      {/* scrub hairline + halo */}
-      <line
-        x1={chartX(scrubIndex, count)}
-        x2={chartX(scrubIndex, count)}
-        y1={CHART_PAD.top}
-        y2={CHART_H - CHART_PAD.bottom}
-        style={{stroke: ACCENT}}
-        strokeWidth="1"
-        strokeDasharray="2 3"
-      />
-      <circle
-        cx={chartX(scrubIndex, count)}
-        cy={chartY(scrubTemp)}
-        r="5.5"
-        fill="none"
-        style={{stroke: ACCENT}}
-        strokeWidth="1.6"
-      />
-    </svg>
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideInner)}>
+        <Heading level={2} xstyle={s.sectionTitle}>
+          What the rules say
+        </Heading>
+        <p {...stylex.props(s.verdict, s.ink(CHOICE_INK[findings.suggestion]))}>{CHOICE_WORD[findings.suggestion].verb} it</p>
+        <p {...stylex.props(s.why)}>{findings.why}</p>
+        <ul {...stylex.props(s.rules)}>
+          {rules.map(rule => (
+            <li key={rule.name} {...stylex.props(s.rule)}>
+              <RuleGlyph state={rule.state} />
+              <span>{rule.name}</span>
+              <span {...stylex.props(s.ruleValue)}>{rule.value}</span>
+            </li>
+          ))}
+        </ul>
+
+        <section {...stylex.props(s.section)} aria-label="Decision" aria-live="polite">
+          <Heading level={2} xstyle={s.sectionTitle}>
+            {shipment.decided ? 'Decision' : 'Your decision'}
+          </Heading>
+          {shipment.decided ? (
+            <div {...stylex.props(s.signed)}>
+              <div>
+                <p {...stylex.props(s.verdict, s.ink(CHOICE_INK[shipment.decided.choice]))}>{CHOICE_WORD[shipment.decided.choice].done}</p>
+                <p {...stylex.props(s.why)}>
+                  Signed by {shipment.decided.by}. {CHOICE_WORD[shipment.decided.choice].means}.
+                </p>
+                {shipment.decided.reason && <p {...stylex.props(s.why)}>“{shipment.decided.reason}”</p>}
+              </div>
+              <Button label="Reopen" variant="secondary" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={onReopen} />
+            </div>
+          ) : (
+            <>
+              <div {...stylex.props(s.choices)} role="radiogroup" aria-label="Your decision">
+                {CHOICES.map(one => (
+                  <button key={one} type="button" role="radio" aria-checked={choice === one} onClick={() => setChoice(one)} {...stylex.props(s.choice, choice === one && s.choiceOn)}>
+                    <span {...stylex.props(s.ink(CHOICE_INK[one]))}>
+                      <Icon icon={one === 'release' ? CheckIcon : one === 'hold' ? PauseGlyph : XIcon} size="sm" />
+                    </span>
+                    <span>
+                      <span {...stylex.props(s.rowName)}>{CHOICE_WORD[one].verb}</span>
+                      <span {...stylex.props(s.rowNote)}>{CHOICE_WORD[one].means}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {isAgainst && (
+                <div {...stylex.props(s.reason)}>
+                  <TextArea label="Why go against the rules?" placeholder="What did you check, and who agreed?" rows={3} value={reason} onChange={setReason} width="100%" />
+                </div>
+              )}
+              <div {...stylex.props(s.sign)}>
+                <Button label={`Sign and ${CHOICE_WORD[choice].verb.toLowerCase()}`} variant="primary" size="lg" width="100%" isDisabled={!isReady} onClick={() => onSign(choice, isAgainst ? reason.trim() : '')} />
+                <span {...stylex.props(s.note)}>{isReady ? `Worth ${money(shipment.value)}. You sign as Priya Raman.` : 'Add a sentence on why before you sign.'}</span>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
 
-// ============= STATUS BADGES =============
-
-const STATUS_BADGE: Record<
-  LotStatus,
-  {label: string; variant: 'warning' | 'info' | 'neutral'}
-> = {
-  open: {label: 'open', variant: 'warning'},
-  'pending-qa': {label: 'pending QA', variant: 'info'},
-  closed: {label: 'closed', variant: 'neutral'},
-};
+function PauseGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5.500 3.500v9M10.500 3.500v9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 // ============= PAGE =============
 
-export default function ColdChainExcursionConsoleTemplate() {
-  const toast = useToast();
+export default function ColdChainExcursionConsole() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const hasStart = !useMediaQuery(NO_START.replace('@media ', ''));
+  const [shipments, setShipments] = useState(SHIPMENTS);
+  const [selectedId, setSelectedId] = useState('FC-0398');
+  const [probe, setProbe] = useState<Probe>('product');
 
-  // One state owner: per-lot review records. Queue chips, the gate, and
-  // the lane risk table all derive from this map.
-  const [reviews, setReviews] = useState<Record<string, LotReview>>(
-    initialReviews,
+  const studies = useMemo(() => new Map(SHIPMENTS.map(one => [one.id, study(one)])), []);
+  const shipment = shipments.find(one => one.id === selectedId)!;
+  const findings = studies.get(selectedId)!;
+  const open = shipments.filter(one => !one.decided);
+  const closed = shipments.filter(one => one.decided);
+
+  const decide = (decided: Shipment['decided']) => setShipments(list => list.map(one => (one.id === selectedId ? {...one, decided} : one)));
+
+  const rows = (group: Shipment[]) => (
+    <ul {...stylex.props(s.list)}>
+      {group.map(one => {
+        const found = studies.get(one.id)!;
+        const note = one.decided ? CHOICE_WORD[one.decided.choice].done : found.low < 0 ? `Froze, ${degrees(found.low)} °C` : `${minutes(found.warm)} warm`;
+        return (
+          <li key={one.id}>
+            <button type="button" aria-current={one.id === selectedId || undefined} onClick={() => setSelectedId(one.id)} {...stylex.props(s.row, one.id === selectedId && s.rowOn)}>
+              <span>
+                <span {...stylex.props(s.rowName)}>{one.what}</span>
+                <span {...stylex.props(s.rowNote)}>{one.route}</span>
+                <span {...stylex.props(s.rowNote, one.decided && s.ink(CHOICE_INK[one.decided.choice]))}>{note}</span>
+              </span>
+              <Spark findings={found} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
-  const [selectedLotId, setSelectedLotId] = useState<string>('lot-0412');
-  const [scrubByLot, setScrubByLot] = useState<Record<string, number>>({});
-  const [signoffCount, setSignoffCount] = useState(0);
-  const [announcement, setAnnouncement] = useState('');
 
-  const lot = lotOf(selectedLotId);
-  const review = reviews[selectedLotId];
-  const status = statusOf(review);
-  const evaluation = evaluateTree(lot);
-  const scrubIndex = Math.min(
-    scrubByLot[selectedLotId] ?? lot.tempsC.indexOf(peakC(lot)),
-    lot.tempsC.length - 1,
+  const decision = (
+    <Decision
+      key={`${shipment.id}-${shipment.decided ? 'closed' : 'open'}`}
+      shipment={shipment}
+      findings={findings}
+      onSign={(choice, reason) => decide({choice, by: 'Priya Raman', reason: reason || undefined})}
+      onReopen={() => decide(undefined)}
+    />
   );
-  const scrubTemp = lot.tempsC[scrubIndex];
-  const scrubState =
-    scrubTemp > BAND_HIGH_C
-      ? 'above band'
-      : scrubTemp < BAND_LOW_C
-        ? 'below band'
-        : 'in band';
-
-  const openCount = LOTS.filter(
-    entry => statusOf(reviews[entry.id]) !== 'closed',
-  ).length;
-
-  const isOverride =
-    review.disposition !== null &&
-    review.disposition !== evaluation.recommended;
-  const needsReason = isOverride && review.deviationReason === null;
-  const canSign = review.disposition !== null && !needsReason && !review.signedOff;
-
-  // ---- mutations ----
-
-  const chooseDisposition = (disposition: Disposition) => {
-    if (review.signedOff) {
-      return;
-    }
-    const nowOverride = disposition !== evaluation.recommended;
-    setReviews(prev => ({
-      ...prev,
-      [selectedLotId]: {
-        ...prev[selectedLotId],
-        disposition,
-        // A recommendation-matching choice never carries a stale reason.
-        deviationReason: nowOverride
-          ? prev[selectedLotId].deviationReason
-          : null,
-      },
-    }));
-    setAnnouncement(
-      `${lot.lotCode}: ${DISPOSITION_META[disposition].label} selected${
-        nowOverride
-          ? ' — deviation from the recommended path; rationale required before signoff'
-          : ' — matches the recommended path'
-      }.`,
-    );
-  };
-
-  const chooseReason = (reason: string) => {
-    setReviews(prev => ({
-      ...prev,
-      [selectedLotId]: {...prev[selectedLotId], deviationReason: reason},
-    }));
-    setAnnouncement(`${lot.lotCode}: deviation rationale recorded.`);
-  };
-
-  const signOff = () => {
-    if (!canSign || review.disposition === null) {
-      if (needsReason) {
-        toast({
-          body: `${lot.lotCode}: override needs a deviation rationale before QA can sign.`,
-          isAutoHide: true,
-        });
-      }
-      return;
-    }
-    const stamped = formatClock(
-      SIGNOFF_CLOCK_START + signoffCount * SIGNOFF_CLOCK_STEP,
-    );
-    const chosen = review.disposition;
-    setReviews(prev => ({
-      ...prev,
-      [selectedLotId]: {
-        ...prev[selectedLotId],
-        signedOff: true,
-        signedClock: stamped,
-      },
-    }));
-    setSignoffCount(prev => prev + 1);
-    toast({
-      body: `${lot.lotCode} ${DISPOSITION_META[chosen].verb} — signed ${stamped} by ${QA_REVIEWER}.`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `${lot.lotCode} closed: ${DISPOSITION_META[chosen].verb}, signed at ${stamped}. Lane risk table updated.`,
-    );
-  };
-
-  const reopen = () => {
-    setReviews(prev => ({
-      ...prev,
-      [selectedLotId]: {
-        ...prev[selectedLotId],
-        signedOff: false,
-        signedClock: null,
-      },
-    }));
-    toast({body: `${lot.lotCode} reopened for QA review.`, isAutoHide: true});
-    setAnnouncement(`${lot.lotCode} reopened. Lane risk table updated.`);
-  };
-
-  const selectLot = (lotId: string) => {
-    setSelectedLotId(lotId);
-    const nextLot = lotOf(lotId);
-    setAnnouncement(
-      `Reviewing ${nextLot.lotCode}: recommended ${
-        DISPOSITION_META[evaluateTree(nextLot).recommended].label
-      }.`,
-    );
-  };
-
-  // ---- render ----
 
   return (
-    <div className="tpl-cold-chain-excursion-console">
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="cce-header-row">
-              <div className="cce-brand">
-                <FrostlineMark />
-                <div>
-                  <div className="cce-brand-name">
-                    <h1 className="cce-vh">
-                      Frostline cold chain excursion console
-                    </h1>
-                    <span aria-hidden>Frostline</span>
-                  </div>
-                  <div className="cce-brand-sub">
-                    QA disposition desk · Regional cold hub CH-04 · keep band
-                    2–8 °C
-                  </div>
-                </div>
-              </div>
-              <Badge
-                label={`${openCount} of ${LOTS.length} lots unresolved`}
-                variant={openCount === 0 ? 'success' : 'warning'}
-              />
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Temperature review
+              </Heading>
+              <span {...stylex.props(s.headerNote)} aria-live="polite">
+                {open.length === 0 ? 'Nothing waiting' : `${open.length} waiting`}
+                {open.length > 0 && <span {...stylex.props(s.headerWide)}>, worth {money(open.reduce((sum, one) => sum + one.value, 0))}</span>}
+              </span>
             </div>
           </LayoutHeader>
         }
-        content={
-          <LayoutContent padding={0}>
-            <div aria-live="polite" className="cce-vh">
-              {announcement}
-            </div>
-            <div className="cce-main">
-              {/* ============ LOT QUEUE RAIL ============ */}
-              <nav className="cce-rail" aria-label="Excursion lot queue">
-                <div className="cce-rail-head">
-                  Excursion queue — oldest first
-                </div>
-                {LOTS.map(entry => {
-                  const entryReview = reviews[entry.id];
-                  const entryStatus = statusOf(entryReview);
-                  const badge = STATUS_BADGE[entryStatus];
-                  const util = Math.round(
-                    (cumulativeTorMin(entry) / entry.stabilityBudgetMin) * 100,
-                  );
-                  const froze = hasFreezeBreach(entry);
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      className="cce-queue-row"
-                      aria-pressed={entry.id === selectedLotId}
-                      onClick={() => selectLot(entry.id)}>
-                      <span className="cce-queue-top">
-                        <span className="cce-queue-code">{entry.lotCode}</span>
-                        <Badge label={badge.label} variant={
-                          entryStatus === 'closed' &&
-                          entryReview.disposition === 'release'
-                            ? 'success'
-                            : entryStatus === 'closed' &&
-                                entryReview.disposition === 'destroy'
-                              ? 'error'
-                              : badge.variant
-                        } />
-                      </span>
-                      <span className="cce-queue-product">
-                        {entry.product}
-                      </span>
-                      <span className="cce-queue-meta">
-                        <span>{laneOf(entry.laneId).label}</span>
-                        <span
-                          className={
-                            froze ? 'cce-peak-freeze' : 'cce-peak-heat'
-                          }>
-                          {froze
-                            ? `low ${formatTemp(minC(entry))}`
-                            : `peak ${formatTemp(peakC(entry))}`}
-                        </span>
-                        <span>
-                          TOR {cumulativeTorMin(entry)}/
-                          {entry.stabilityBudgetMin} min
-                        </span>
-                      </span>
-                      <span
-                        className="cce-torbar"
-                        role="img"
-                        aria-label={`Stability budget ${Math.min(util, 999)} percent used`}>
-                        <span
-                          className="cce-torbar-fill"
-                          style={{
-                            width: `${Math.min(util, 100)}%`,
-                            background:
-                              util > 100 ? HEAT : util >= 70 ? HOLD : RELEASE,
-                          }}
-                        />
-                      </span>
-                    </button>
-                  );
-                })}
-              </nav>
-
-              {/* ============ WORKBENCH ============ */}
-              <div className="cce-work">
-                {/* ---- excursion chart ---- */}
-                <section className="cce-card" aria-label="Excursion trace">
-                  <h2 className="cce-card-title">
-                    {lot.lotCode} — {lot.product}
-                    <Badge
-                      label={STATUS_BADGE[status].label}
-                      variant={
-                        status === 'closed' &&
-                        review.disposition === 'release'
-                          ? 'success'
-                          : status === 'closed' &&
-                              review.disposition === 'destroy'
-                            ? 'error'
-                            : STATUS_BADGE[status].variant
-                      }
-                    />
-                  </h2>
-                  <div className="cce-card-sub">
-                    {laneOf(lot.laneId).label} ·{' '}
-                    {laneOf(lot.laneId).mode} · {laneOf(lot.laneId).carrier} ·
-                    sensor {lot.sensor} · {lot.quantity}
-                    {lot.gapNote !== null && ` · ⚠ ${lot.gapNote}`}
-                  </div>
-                  <ExcursionChart lot={lot} scrubIndex={scrubIndex} />
-                  <div className="cce-scrub-row">
-                    <input
-                      type="range"
-                      className="cce-scrub"
-                      min={0}
-                      max={lot.tempsC.length - 1}
-                      step={1}
-                      value={scrubIndex}
-                      aria-label={`Scrub trace readings for ${lot.lotCode}`}
-                      aria-valuetext={`${readingClock(lot, scrubIndex)}, ${formatTemp(scrubTemp)}, ${scrubState}`}
-                      onChange={event =>
-                        setScrubByLot(prev => ({
-                          ...prev,
-                          [selectedLotId]: Number(event.target.value),
-                        }))
-                      }
-                    />
-                    <span
-                      className={`cce-scrub-readout${
-                        scrubTemp > BAND_HIGH_C
-                          ? ' cce-readout-heat'
-                          : scrubTemp < BAND_LOW_C
-                            ? ' cce-readout-freeze'
-                            : ''
-                      }`}
-                      aria-hidden>
-                      {readingClock(lot, scrubIndex)} · t+
-                      {scrubIndex * lot.sampleIntervalMin} min ·{' '}
-                      {formatTemp(scrubTemp)} · {scrubState}
-                    </span>
-                  </div>
-                </section>
-
-                {/* ---- metrics strip ---- */}
-                <section
-                  className="cce-metrics"
-                  aria-label="Excursion metrics">
-                  <div className="cce-metric">
-                    <span className="cce-metric-label">Peak / low</span>
-                    <span className="cce-metric-value">
-                      {peakC(lot).toFixed(1)}° / {minC(lot).toFixed(1)}°
-                    </span>
-                    <span className="cce-metric-sub">
-                      ceiling {lot.hardCeilingC.toFixed(1)}° ·{' '}
-                      {lot.freezeSensitive
-                        ? 'freeze-sensitive'
-                        : 'freeze-tolerant'}
-                    </span>
-                  </div>
-                  <div className="cce-metric">
-                    <span className="cce-metric-label">Event TOR</span>
-                    <span className="cce-metric-value">
-                      {eventTorMin(lot)} min
-                    </span>
-                    <span className="cce-metric-sub">
-                      readings above 8.0° × {lot.sampleIntervalMin}-min
-                      interval
-                    </span>
-                  </div>
-                  <div className="cce-metric">
-                    <span className="cce-metric-label">Cumulative TOR</span>
-                    <span className="cce-metric-value">
-                      {cumulativeTorMin(lot)}/{lot.stabilityBudgetMin} min
-                    </span>
-                    <span className="cce-metric-sub">
-                      {lot.priorTorMin} min from earlier legs
-                    </span>
-                  </div>
-                  <div className="cce-metric">
-                    <span className="cce-metric-label">Samples</span>
-                    <span className="cce-metric-value">
-                      {lot.tempsC.length}
-                    </span>
-                    <span className="cce-metric-sub">
-                      from {lot.startClock} ·{' '}
-                      {lot.gapAfterIndex === null
-                        ? 'contiguous'
-                        : 'telemetry gap'}
-                    </span>
-                  </div>
-                </section>
-
-                {/* ---- decision tree + QA gate ---- */}
-                <div className="cce-decision-row">
-                  <section
-                    className="cce-card"
-                    aria-label="Disposition decision tree">
-                    <h2 className="cce-card-title">
-                      Disposition decision tree
-                      <Badge
-                        label={`recommends ${DISPOSITION_META[evaluation.recommended].label}`}
-                        variant={
-                          evaluation.recommended === 'release'
-                            ? 'success'
-                            : evaluation.recommended === 'hold'
-                              ? 'warning'
-                              : 'error'
-                        }
-                      />
-                    </h2>
-                    <div>
-                      {/* Visited gates light the spine; gates after the
-                          exit render dimmed so the whole rubric stays
-                          legible. */}
-                      {GATES.map((gate, index) => {
-                        const entry = evaluation.answers.find(
-                          answer => answer.gate.id === gate.id,
-                        );
-                        const isVisited = entry !== undefined;
-                        return (
-                          <div
-                            key={gate.id}
-                            className={`cce-gate ${
-                              isVisited ? 'cce-gate-on' : 'cce-gate-off'
-                            }`}>
-                            <span className="cce-gate-spine" aria-hidden>
-                              <span className="cce-gate-dot" />
-                              {index < GATES.length - 1 && (
-                                <span className="cce-gate-line" />
-                              )}
-                            </span>
-                            <span className="cce-gate-body">
-                              <span className="cce-gate-q">
-                                {gate.question}
-                              </span>
-                              {isVisited ? (
-                                <>
-                                  <span className="cce-gate-detail">
-                                    {entry.detail}
-                                  </span>
-                                  <span
-                                    className="cce-gate-answer"
-                                    style={{
-                                      color: entry.isExit
-                                        ? DISPOSITION_META[gate.exitOutcome]
-                                            .color
-                                        : ACCENT,
-                                    }}>
-                                    {entry.answer.toUpperCase()}
-                                    {entry.isExit
-                                      ? ` — exits: ${DISPOSITION_META[gate.exitOutcome].label.toUpperCase()}`
-                                      : ' — continue'}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="cce-gate-detail">
-                                  not reached — tree exited above
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                        );
-                      })}
-                      {evaluation.answers.length === GATES.length &&
-                        !evaluation.answers[GATES.length - 1].isExit && (
-                          <div className="cce-gate cce-gate-on">
-                            <span className="cce-gate-spine" aria-hidden>
-                              <span className="cce-gate-dot" />
-                            </span>
-                            <span className="cce-gate-body">
-                              <span className="cce-gate-q">
-                                Budget exceeded with incomplete telemetry
-                              </span>
-                              <span
-                                className="cce-gate-answer"
-                                style={{color: HEAT}}>
-                                FALL-THROUGH — exits: DESTROY
-                              </span>
-                            </span>
-                          </div>
-                        )}
-                    </div>
-                    <div
-                      className="cce-outcomes"
-                      role="group"
-                      aria-label="Choose disposition">
-                      {DISPOSITIONS.map(disposition => {
-                        const meta = DISPOSITION_META[disposition];
-                        const isRecommended =
-                          disposition === evaluation.recommended;
-                        const isChosen = review.disposition === disposition;
-                        return (
-                          <button
-                            key={disposition}
-                            type="button"
-                            className="cce-outcome"
-                            aria-pressed={isChosen}
-                            disabled={review.signedOff}
-                            style={
-                              isChosen
-                                ? {
-                                    borderColor: meta.color,
-                                    boxShadow: `inset 0 0 0 1px ${meta.color}`,
-                                  }
-                                : undefined
-                            }
-                            onClick={() => chooseDisposition(disposition)}>
-                            <span
-                              className="cce-outcome-name"
-                              style={{color: meta.color}}>
-                              {meta.label}
-                            </span>
-                            <span className="cce-outcome-blurb">
-                              {meta.blurb}
-                            </span>
-                            <span
-                              className="cce-outcome-tag"
-                              style={{
-                                color: isRecommended
-                                  ? ACCENT
-                                  : 'var(--color-text-secondary)',
-                              }}>
-                              {isChosen && isRecommended
-                                ? 'chosen · recommended'
-                                : isChosen
-                                  ? 'chosen · deviation'
-                                  : isRecommended
-                                    ? 'recommended'
-                                    : ' '}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  {/* ---- QA signoff gate ---- */}
-                  <section
-                    className="cce-card cce-gatecard"
-                    aria-label="QA signoff gate">
-                    <h2 className="cce-card-title">
-                      <Icon
-                        icon={review.signedOff ? LockIcon : UnlockIcon}
-                        size="sm"
-                        color="secondary"
-                      />
-                      QA signoff gate
-                    </h2>
-                    <div className="cce-gatecard-status">
-                      {review.disposition === null ? (
-                        <span className="cce-card-sub">
-                          Choose a disposition on the tree to arm the gate.
-                        </span>
-                      ) : (
-                        <>
-                          <span
-                            style={{
-                              color:
-                                DISPOSITION_META[review.disposition].color,
-                              fontWeight: 700,
-                            }}>
-                            {DISPOSITION_META[review.disposition].label}
-                          </span>
-                          <span className="cce-card-sub">
-                            {isOverride
-                              ? `deviates from recommended ${DISPOSITION_META[evaluation.recommended].label}`
-                              : 'matches the recommended path'}
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {isOverride && !review.signedOff && (
-                      <div className="cce-deviation">
-                        <span className="cce-deviation-title">
-                          <Icon
-                            icon={TriangleAlertIcon}
-                            size="xsm"
-                            color="inherit"
-                          />
-                          Deviation rationale required
-                        </span>
-                        <Selector
-                          label="Rationale"
-                          size="sm"
-                          placeholder="Select a documented rationale"
-                          options={DEVIATION_REASONS.map(reason => ({
-                            value: reason.value,
-                            label: reason.label,
-                          }))}
-                          value={review.deviationReason ?? undefined}
-                          onChange={value => chooseReason(String(value))}
-                        />
-                      </div>
-                    )}
-
-                    {review.signedOff &&
-                    review.disposition !== null &&
-                    review.signedClock !== null ? (
-                      <div className="cce-signed">
-                        <span>
-                          <Icon icon={CheckIcon} size="xsm" color="inherit" />{' '}
-                          Lot {DISPOSITION_META[review.disposition].verb}.
-                        </span>
-                        <span className="cce-signed-line">
-                          signed {review.signedClock} · {QA_REVIEWER}
-                        </span>
-                        {review.deviationReason !== null && (
-                          <span className="cce-signed-line">
-                            deviation:{' '}
-                            {DEVIATION_REASONS.find(
-                              reason =>
-                                reason.value === review.deviationReason,
-                            )?.label ?? review.deviationReason}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="cce-card-sub">
-                        Signing closes the lot, stamps the register, and
-                        re-grades the lane risk table below.
-                      </span>
-                    )}
-
-                    <div className="cce-gate-actions">
-                      {review.signedOff ? (
-                        <Button
-                          label="Reopen lot"
-                          variant="ghost"
-                          size="sm"
-                          icon={<Icon icon={RotateCcwIcon} size="sm" />}
-                          onClick={reopen}
-                        />
-                      ) : (
-                        <Button
-                          label={`Sign as QA — ${QA_REVIEWER}`}
-                          variant="primary"
-                          size="sm"
-                          icon={<Icon icon={PenLineIcon} size="sm" />}
-                          isDisabled={!canSign}
-                          onClick={signOff}
-                        />
-                      )}
-                      {needsReason && (
-                        <span className="cce-card-sub" role="status">
-                          gate locked — rationale missing
-                        </span>
-                      )}
-                    </div>
-                  </section>
-                </div>
-
-                {/* ---- lane risk table ---- */}
-                <section className="cce-card" aria-label="Lane risk">
-                  <h2 className="cce-card-title">
-                    Lane risk — re-grades as lots close
-                  </h2>
-                  <div className="cce-table-scroll">
-                    <table className="cce-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">Lane</th>
-                          <th scope="col">Mode / carrier</th>
-                          <th scope="col">Ship 30d</th>
-                          <th scope="col">Unresolved</th>
-                          <th scope="col">Closed</th>
-                          <th scope="col">Mean TOR util</th>
-                          <th scope="col">Grade</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {LANES.map(lane => {
-                          const risk = laneRisk(lane, reviews);
-                          return (
-                            <tr key={lane.id}>
-                              <td>
-                                <span className="cce-lane-label">
-                                  {lane.label}
-                                </span>
-                              </td>
-                              <td>
-                                {lane.mode} · {lane.carrier}
-                              </td>
-                              <td>{lane.shipments30d}</td>
-                              <td>
-                                {risk.openCount === 0 ? (
-                                  '—'
-                                ) : (
-                                  <span style={{color: HOLD, fontWeight: 600}}>
-                                    {risk.openCount}
-                                  </span>
-                                )}
-                              </td>
-                              <td>
-                                {risk.closedCount}
-                                {risk.destroyedCount > 0 &&
-                                  ` (${risk.destroyedCount} destroyed)`}
-                              </td>
-                              <td>{risk.meanUtilPct}%</td>
-                              <td>
-                                <span
-                                  className={`cce-grade cce-grade-${risk.grade}`}>
-                                  {risk.grade}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <span className="cce-card-sub">
-                    Grade = 2 pts per unresolved excursion + budget-pressure
-                    pts (mean TOR utilisation ≥ 85% → 2, ≥ 60% → 1) + 1 pt per
-                    destroyed lot. A 0–1 · B 2–3 · C 4–5 · D 6+.
-                  </span>
-                </section>
+        start={
+          hasStart ? (
+            <LayoutPanel hasDivider width={304} padding={0} label="Shipments">
+              <div {...stylex.props(s.groupHead)}>
+                <Heading level={2} xstyle={s.groupTitle}>
+                  Needs a decision
+                </Heading>
+                <span {...stylex.props(s.note)}>{open.length}</span>
               </div>
+              {open.length > 0 ? rows(open) : <p {...stylex.props(s.quiet)}>Every shipment has been decided.</p>}
+              <div {...stylex.props(s.groupHead)}>
+                <Heading level={2} xstyle={s.groupTitle}>
+                  Decided this week
+                </Heading>
+                <span {...stylex.props(s.note)}>{closed.length}</span>
+              </div>
+              {closed.length > 0 ? rows(closed) : <p {...stylex.props(s.quiet)}>None yet.</p>}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Temperature record">
+            <div {...stylex.props(s.center)}>
+              <div {...stylex.props(s.picker)}>
+                <Selector
+                  label="Shipment"
+                  isLabelHidden
+                  width="100%"
+                  value={selectedId}
+                  onChange={setSelectedId}
+                  options={[...open, ...closed].map(one => ({value: one.id, label: `${one.what}, ${one.decided ? CHOICE_WORD[one.decided.choice].done.toLowerCase() : 'needs a decision'}`}))}
+                />
+              </div>
+              <div {...stylex.props(s.top)}>
+                <div {...stylex.props(s.topWords)}>
+                  <Heading level={2} xstyle={s.name}>
+                    {shipment.what}
+                  </Heading>
+                  <p {...stylex.props(s.about)}>
+                    {shipment.route}, picked up {shipment.day}
+                  </p>
+                </div>
+                <SegmentedControl label="Probe" value={probe} onChange={value => setProbe(value as Probe)}>
+                  <SegmentedControlItem value="product" label="Product" />
+                  <SegmentedControlItem value="air" label="Air" />
+                </SegmentedControl>
+              </div>
+              <dl {...stylex.props(s.facts)}>
+                {[
+                  ['Warmest', `${findings.peak.toFixed(1)} °C`],
+                  ['Coldest', `${degrees(findings.low)} °C`],
+                  ['Above 8 °C this trip', minutes(findings.warm)],
+                  ['In the box', shipment.amount],
+                ].map(([name, value]) => (
+                  <div key={name} {...stylex.props(s.fact)}>
+                    <dt {...stylex.props(s.factName)}>{name}</dt>
+                    <dd {...stylex.props(s.factValue)}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div {...stylex.props(s.chartWrap)}>
+                <RecordChart key={shipment.id} shipment={shipment} findings={findings} probe={probe} />
+              </div>
+              {!hasEnd && decision}
             </div>
           </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={356} padding={0} label="Decision">
+              {decision}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>

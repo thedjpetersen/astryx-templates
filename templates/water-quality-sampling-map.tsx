@@ -3,1618 +3,890 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Tributary field picture for
- *   sampling run WQ-2026-081 (Alder Creek watershed, Thu Jul 9 2026) with a
- *   FIXED field clock at 09:42 (582 min after midnight). Nine sites in run
- *   order S-01…S-09; four collected before load, five pending. Courier
- *   departs staging at 13:30 (810); lab receipt at 13:55 (835). Hold math is
- *   hand-checked at first render:
- *     E. coli (Colilert) hold = 6 h (360 min) from collection:
- *       S-01 collected 07:05 (425) → expires 13:05 (785); 785 − 835 = −50
- *            → EXPIRES BEFORE LAB RECEIPT (walk-in required)
- *       S-02 collected 08:04 (484) → expires 14:04 (844); margin +9  → TIGHT
- *       S-03 collected 08:31 (511) → expires 14:31 (871); margin +36 → TIGHT
- *       S-04 collected 08:58 (538) → expires 14:58 (898); margin +63 → OK
- *     (tight = margin < 45 min vs 13:55 receipt; every other analyte holds
- *     48 h or longer, so all non-BAC margins are ≥ 46 h → OK.)
- *   ⇒ header chips at load: sites 4/9 collected · 12 bottles on ice
- *   (3+3+4+2) · holds 1 expiring + 2 tight. Pending bottle count 17
- *   (3+3+4+5+2) makes the 29-row manifest. New collections stamp a
- *   deterministic crew cadence — 09:42 + 12·k for the k-th log — so a
- *   logged site's E. coli expires no earlier than 15:42 (margin ≥ +107).
- *   No clock reads, no randomness, no timers, no network assets.
- * @output Tributary — Water Quality Sampling Map: a field chain-of-custody
- *   console for one sampling run. A 56px brand header (confluence mark, run
- *   title, live collected/on-ice/hold-risk chips) over a two-region frame:
- *   left, a 330px schematic watershed SVG (mainstem + tributaries drawn as
- *   stroked channels over a water-tint wash, a WWTP outfall square, the
- *   run-order polyline whose legs solidify as sites are logged, and nine
- *   focusable site pins state-coded collected/pending/dry) above the
- *   29-row bottle manifest (32px site group headers, 40px bottle rows with
- *   analyte, method, container/preservative, and a live hold-time chip);
- *   right, a 380px custody rail owning the selected site — status, notes,
- *   the Log-collection / Mark-dry / Undo mutations, a five-step
- *   chain-of-custody spine (prepared → collected → on ice → courier →
- *   lab), and the run-wide "tightest holds" board sorted by margin against
- *   the 13:55 lab receipt. Signature move: logging a collection stamps the
- *   next crew-cadence time and, in the same render, fills the map pin,
- *   solidifies its polyline leg, appends the custody event, flips that
- *   site's manifest rows from "awaiting" to live countdown chips, re-sorts
- *   the tightest-holds board, and re-derives every header chip — with a
- *   snapshot-exact Undo and a polite announcement.
- * @position Page template; emitted by `astryx template water-quality-sampling-map`
+ * Water Quality Sampling Map: nine sampling sites on one river, every two weeks.
  *
- * Frame: root 100dvh div > Layout height="fill". Header (brand + derived
- *   chips) | content grid: minmax(0,1fr) work column (map stage 330px fixed
- *   height → manifest scroller flex 1 minHeight 0) + 380px custody rail
- *   (own scroll). No dialogs; the rail is the one editing surface and the
- *   map/manifest are two synchronized views of the same selection.
+ * Frame: LayoutHeader (mark, river, sampling day) | LayoutContent: measure tabs,
+ * the river drawn from headwater to mouth and colored by result, the same reading
+ * plotted by distance downstream, then the lab log | LayoutPanel end 360: one
+ * site, with a gauge for each measure and the warning sign.
+ *
+ * One table of results feeds the river color, the downstream plot, the gauges
+ * and the log. Entering the result the lab still owes recolors the river below
+ * that site, and posting a warning puts a sign on the map.
+ *
  * Responsive contract:
- * - Default desktop (~1045px demo stage, no media query needed): 1fr + 380
- *   grid → the map column gets ≈660px; the SVG scales by aspect ratio and
- *   every manifest column fits. Nothing squeezes.
- * - <= 980px: the grid stacks — map, then manifest, then the custody rail
- *   full-width below (rail loses its fixed height and grows with content).
- * - <= 640px (390px embed): the manifest drops its container/preservative
- *   column and group headers keep code + name (the stamp/bottle meta
- *   drops) — subtraction, not squeeze; header chips wrap; rail actions
- *   stay 40px+ and go full-width. Pin halos (r=16, ≈2.3× the visible pin
- *   area) help, but the honest touch path is that every pin action also
- *   exists as a full-width 32px manifest group row and 40px rail buttons.
- * Container policy: work-surface archetype — frame rows, one SVG stage,
- *   one dense table, one rail; no Cards. Site pins and manifest group
- *   headers are real <button>s (aria-pressed on the selection); every
- *   numeric cell is tabular.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Tributary
- *   aqua): light-dark(#0E7490, #53DDF2) — #0E7490 on #FFFFFF ≈ 5.4:1,
- *   #53DDF2 on ~#1C1C1E ≈ 10.5:1 — used for the mark, water strokes, the
- *   selected ring, and collected pins. State pairs with math at the
- *   declaration: ok green light-dark(#15803D, #4ADE80) (≈5.0:1 / ≈9.6:1),
- *   tight amber light-dark(#B45309, #FBBF24) (≈4.7:1 / ≈10.1:1), expiring
- *   red light-dark(#DC2626, #F87171) (≈4.5:1 / ≈7.2:1). Tints are ≤16%
- *   alpha washes under text that keeps its own contrast.
- * Density grid (repeated verbatim in the CSS): header 56 · map stage 330 ·
- *   manifest group headers 32 · bottle rows 40 · custody rail 380 ·
- *   custody events 52 · deadline rows 44 · action buttons 40 · chips 22 ·
- *   pin r=9 with r=16 invisible halo. TYPE: 15/600 rail titles · 13/400–500
- *   row primary · 11/500 overlines + chips; tabular-nums on every time,
- *   count, and margin figure.
- * Fixture policy: one event log `Array<{siteId, kind, stamp}>` is the
- *   single state owner; site status, pin paint, polyline legs, manifest
- *   chips, custody spines, the deadline board, and all header chips
- *   re-derive from fixtures + events every render, so no aggregate can
- *   drift from the rows. Undo pops the last event; nothing else is stored.
+ * - >=1100px: river and site side by side.
+ * - <1100px: the site moves under the plot, before the log.
+ * - <640px: the river turns to run down the screen; the log drops who and when.
+ *
+ * Container policy: hairlines between regions, no cards.
+ *
+ * Color policy: deep teal for actions. River blue is fine, amber is close to the
+ * limit, crimson is over; site markers also change shape.
+ *
+ * Fixture policy: fixed results for eight sampling days, April to July 2026.
  */
 
-import {useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  CheckCircle2Icon,
-  ClipboardCheckIcon,
-  DropletsIcon,
-  FlaskConicalIcon,
-  MapPinIcon,
-  SnowflakeIcon,
-  TimerIcon,
-  TriangleAlertIcon,
-  TruckIcon,
-  UndoIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ChevronLeftIcon, ChevronRightIcon, TriangleAlertIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. Chrome is token-pure; these are product semantics only.
-// ---------------------------------------------------------------------------
+// ============= MEASURES =============
 
-const SCOPE = 'tpl-water-quality-sampling-map';
+type Measure = 'ecoli' | 'nitrate' | 'oxygen' | 'cloud' | 'ph';
 
-// THE quarantined Tributary brand aqua. #0E7490 on #FFFFFF ≈ 5.4:1 (passes
-// 4.5:1 for the 11–13px chip text it colors); #53DDF2 on a ~#1C1C1E dark
-// surface ≈ 10.5:1. Water strokes, collected pins, selection rings.
-const BRAND = 'light-dark(#0E7490, #53DDF2)';
-// Text/glyph ON a solid brand fill (collected pin check): #FFFFFF on
-// #0E7490 ≈ 5.4:1; #06272C on #53DDF2 ≈ 9.4:1 (white on #53DDF2 fails ~1.4:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #06272C)';
-// Brand wash for selected rows/chips — a ≤14% tint; overlaid text uses
-// BRAND or text tokens, which carry their own ratios.
-const BRAND_TINT = 'light-dark(rgba(14, 116, 144, 0.10), rgba(83, 221, 242, 0.14))';
-// OK/collected green: #15803D on #FFFFFF ≈ 5.0:1; #4ADE80 on #1C1C1E ≈ 9.6:1.
-const OK = 'light-dark(#15803D, #4ADE80)';
-const OK_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-// Tight-hold amber: #B45309 on #FFFFFF ≈ 4.7:1; #FBBF24 on #1C1C1E ≈ 10.1:1.
-const TIGHT = 'light-dark(#B45309, #FBBF24)';
-const TIGHT_TINT = 'light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.14))';
-// Expiring/dry red: #DC2626 on #FFFFFF ≈ 4.5:1; #F87171 on #1C1C1E ≈ 7.2:1.
-const EXPIRE = 'light-dark(#DC2626, #F87171)';
-const EXPIRE_TINT = 'light-dark(rgba(220, 38, 38, 0.09), rgba(248, 113, 113, 0.14))';
-// Water body wash under the stroked channels — a graphic tint, not text.
-const WATER_TINT = 'light-dark(rgba(14, 116, 144, 0.10), rgba(83, 221, 242, 0.08))';
-
-// ---------------------------------------------------------------------------
-// TIME MODEL — minutes after midnight, all fixed. The demo's "now" is 09:42.
-// ---------------------------------------------------------------------------
-
-/** Fixed field clock: 09:42 = 582 min. */
-const NOW_MIN = 582;
-/** Courier leaves the staging cooler at 13:30 = 810 min. */
-const COURIER_MIN = 810;
-/** Samples are logged in at Cascade Analytical at 13:55 = 835 min. */
-const LAB_MIN = 835;
-/** Crew cadence: the k-th new collection stamps 09:42 + 12·k. */
-const CADENCE_MIN = 12;
-
-function fmtClock(min: number): string {
-  const h = Math.floor(min / 60) % 24;
-  const m = min % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-function fmtDuration(min: number): string {
-  const abs = Math.abs(min);
-  const h = Math.floor(abs / 60);
-  const m = abs % 60;
-  if (h === 0) {
-    return `${min < 0 ? '−' : ''}${m}m`;
-  }
-  return `${min < 0 ? '−' : ''}${h}h ${String(m).padStart(2, '0')}m`;
-}
-
-// ---------------------------------------------------------------------------
-// ANALYTE TABLE — holds, methods, containers, preservatives.
-// ---------------------------------------------------------------------------
-
-type AnalyteId = 'BAC' | 'NUT' | 'TP' | 'TSS' | 'ME';
-
-interface AnalyteSpec {
-  id: AnalyteId;
-  label: string;
-  method: string;
-  container: string;
-  preservative: string;
-  /** Regulatory hold time from collection, in minutes. */
-  holdMin: number;
-  holdLabel: string;
-}
-
-const ANALYTES: Record<AnalyteId, AnalyteSpec> = {
-  BAC: {
-    id: 'BAC',
-    label: 'E. coli (Colilert)',
-    method: 'SM 9223B',
-    container: '250 mL sterile poly',
-    preservative: 'Na₂S₂O₃ · ≤10 °C',
-    holdMin: 360,
-    holdLabel: '6 h',
-  },
-  NUT: {
-    id: 'NUT',
-    label: 'Nitrate + nitrite',
-    method: 'EPA 353.2',
-    container: '500 mL poly',
-    preservative: 'H₂SO₄ to pH <2 · ≤6 °C',
-    holdMin: 2880,
-    holdLabel: '48 h',
-  },
-  TP: {
-    id: 'TP',
-    label: 'Total phosphorus',
-    method: 'SM 4500-P E',
-    container: '125 mL poly',
-    preservative: 'H₂SO₄ to pH <2',
-    holdMin: 40320,
-    holdLabel: '28 d',
-  },
-  TSS: {
-    id: 'TSS',
-    label: 'Total suspended solids',
-    method: 'SM 2540 D',
-    container: '1 L poly',
-    preservative: '≤6 °C',
-    holdMin: 10080,
-    holdLabel: '7 d',
-  },
-  ME: {
-    id: 'ME',
-    label: 'Dissolved metals (Cu, Zn, Pb)',
-    method: 'EPA 200.8',
-    container: '500 mL poly · field-filtered 0.45 µm',
-    preservative: 'HNO₃ to pH <2',
-    holdMin: 259200,
-    holdLabel: '6 mo',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// SITE FIXTURES — nine sites in run order along the schematic watershed.
-// Coordinates live in the 760×520 SVG space; every pin sits ON a channel
-// path. Seed states: S-01…S-04 collected pre-load (stamps hand-checked in
-// the @input header); S-05…S-09 pending.
-// ---------------------------------------------------------------------------
-
-type SiteKind = 'mainstem' | 'tributary' | 'confluence' | 'outfall';
-
-interface SiteFixture {
-  id: string;
-  /** Run order 1–9; the polyline visits sites in this order. */
-  order: number;
+interface MeasureInfo {
   name: string;
-  kind: SiteKind;
-  x: number;
-  y: number;
-  /** Analyte panel — one bottle per entry; 'BACFD' is the field duplicate. */
-  panel: Array<AnalyteId | 'BACFD'>;
-  /** Pre-load collection stamp in minutes, if the crew already visited. */
-  seedCollectedMin?: number;
-  note?: string;
+  /** Full name in a sentence. */
+  long: string;
+  unit: string;
+  min?: number;
+  max?: number;
+  /** Ends of the gauge and the plot. */
+  scale: [number, number];
+  digits: number;
+  why: string;
 }
 
-const RUN = {
-  id: 'WQ-2026-081',
-  title: 'Alder Creek watershed · Thu Jul 9, 2026',
-  crew: 'Crew 2 — R. Okafor · D. Whitfield',
-  cooler: 'Cooler C2 · wet ice · 3.8 °C at 09:30 check',
-  lab: 'Cascade Analytical, Fairhaven',
+const MEASURES: Record<Measure, MeasureInfo> = {
+  ecoli: {name: 'E. coli', long: 'E. coli', unit: 'per 100 mL', max: 320, scale: [0, 960], digits: 0, why: 'Bacteria from sewage or livestock. Above 320 people shouldn’t swim.'},
+  nitrate: {name: 'Nitrate', long: 'Nitrate', unit: 'mg/L', max: 10, scale: [0, 20], digits: 1, why: 'Washes off fertilized fields. Above 10 it isn’t safe to drink.'},
+  oxygen: {name: 'Oxygen', long: 'Dissolved oxygen', unit: 'mg/L', min: 5, scale: [0, 12], digits: 1, why: 'Below 5 trout and mayflies start to die.'},
+  cloud: {name: 'Cloudiness', long: 'Cloudiness', unit: 'NTU', max: 25, scale: [0, 80], digits: 0, why: 'Mud in the water. Above 25 it smothers fish eggs.'},
+  ph: {name: 'pH', long: 'pH', unit: '', min: 6.5, max: 8.5, scale: [5, 10], digits: 1, why: 'River life does best between 6.5 and 8.5.'},
 };
 
-const SITES: SiteFixture[] = [
-  {
-    id: 'S-01',
-    order: 1,
-    name: 'Alder Creek at River Rd bridge',
-    kind: 'mainstem',
-    x: 100,
-    y: 452,
-    panel: ['BAC', 'NUT', 'TP'],
-    seedCollectedMin: 425, // 07:05
-  },
-  {
-    id: 'S-02',
-    order: 2,
-    name: 'Alder Creek below Barlow weir',
-    kind: 'mainstem',
-    x: 215,
-    y: 388,
-    panel: ['BAC', 'NUT', 'TSS'],
-    seedCollectedMin: 484, // 08:04
-  },
-  {
-    id: 'S-03',
-    order: 3,
-    name: 'Millrace Slough confluence',
-    kind: 'confluence',
-    x: 330,
-    y: 300,
-    panel: ['BAC', 'NUT', 'TP', 'ME'],
-    seedCollectedMin: 511, // 08:31
-  },
-  {
-    id: 'S-04',
-    order: 4,
-    name: 'Millrace Slough at Quarry Rd culvert',
-    kind: 'tributary',
-    x: 228,
-    y: 208,
-    panel: ['BAC', 'TSS'],
-    seedCollectedMin: 538, // 08:58
-  },
-  {
-    id: 'S-05',
-    order: 5,
-    name: 'Alder Creek at Fairhaven gauge (USGS 14211814)',
-    kind: 'mainstem',
-    x: 432,
-    y: 243,
-    panel: ['BAC', 'NUT', 'TP'],
-  },
-  {
-    id: 'S-06',
-    order: 6,
-    name: 'Cold Spring Branch at Larkin Meadow',
-    kind: 'tributary',
-    x: 565,
-    y: 272,
-    panel: ['BAC', 'NUT', 'ME'],
-    note: 'Access gate locked — call ranger dispatch before entry.',
-  },
-  {
-    id: 'S-07',
-    order: 7,
-    name: 'Cold Spring Branch headwater spring box',
-    kind: 'tributary',
-    x: 698,
-    y: 312,
-    panel: ['BAC', 'BACFD', 'NUT', 'TP'],
-    note: 'QA plan requires a field duplicate for E. coli at this site.',
-  },
-  {
-    // Stress fixture: the 58-char site name exercises pin-callout and
-    // manifest-header truncation.
-    id: 'S-08',
-    order: 8,
-    name: 'Unnamed trib below Fairhaven WWTP Outfall 002 (right bank)',
-    kind: 'outfall',
-    x: 512,
-    y: 168,
-    panel: ['BAC', 'NUT', 'TP', 'TSS', 'ME'],
-    note: 'Expanded panel — permit compliance point downstream of Outfall 002.',
-  },
-  {
-    id: 'S-09',
-    order: 9,
-    name: 'Alder Creek headwaters at Forest Rd 23',
-    kind: 'mainstem',
-    x: 662,
-    y: 78,
-    panel: ['BAC', 'NUT'],
-  },
+const MEASURE_IDS = Object.keys(MEASURES) as Measure[];
+
+type State = 'fine' | 'near' | 'over' | 'waiting';
+
+function stateOf(measure: Measure, value: number | null): State {
+  if (value === null) return 'waiting';
+  const {min, max} = MEASURES[measure];
+  if ((max !== undefined && value > max) || (min !== undefined && value < min)) return 'over';
+  if (measure === 'ph') return value > 8.2 || value < 6.8 ? 'near' : 'fine';
+  if (max !== undefined && value > max * 0.8) return 'near';
+  if (min !== undefined && value < min * 1.2) return 'near';
+  return 'fine';
+}
+
+// ============= RIVER =============
+
+type Spot = [number, number];
+
+interface Site {
+  id: string;
+  name: string;
+  /** In a 1000 by 460 drawing, source on the left. */
+  spot: Spot;
+  /** Miles from the source, or null for a side stream. */
+  mile: number | null;
+  /** Where the name sits on a wide map. */
+  label: 'above' | 'below' | 'left';
+  about: string;
+  crew: string;
+  taken: string;
+  /** Results on the latest day. */
+  base: Record<Measure, number>;
+}
+
+const SITES: Site[] = [
+  {id: 'A1', name: 'Headwater', spot: [86, 120], mile: 1, label: 'below', about: 'Spring-fed, no roads or farms upstream. The clean water everything else is compared with.', crew: 'Noor', taken: '7:05 AM', base: {ecoli: 22, nitrate: 0.8, oxygen: 9.8, cloud: 2, ph: 7.1}},
+  {id: 'A2', name: 'Mill bridge', spot: [262, 186], mile: 6, label: 'above', about: 'Forty feet below the old mill dam, on the left bank.', crew: 'Noor', taken: '7:48 AM', base: {ecoli: 64, nitrate: 1.6, oxygen: 9.1, cloud: 5, ph: 7.3}},
+  {id: 'F1', name: 'Fox Brook', spot: [300, 352], mile: null, label: 'below', about: 'Drains 900 acres of corn and a dairy before it joins the river.', crew: 'Noor', taken: '8:20 AM', base: {ecoli: 610, nitrate: 11.8, oxygen: 6.2, cloud: 31, ph: 7.6}},
+  {id: 'A3', name: 'Ford Lane', spot: [452, 232], mile: 11, label: 'above', about: 'Half a mile below Fox Brook, where the two waters have mixed.', crew: 'Noor', taken: '8:41 AM', base: {ecoli: 410, nitrate: 6.2, oxygen: 7.4, cloud: 18, ph: 7.5}},
+  {id: 'A4', name: 'Town beach', spot: [582, 176], mile: 15, label: 'above', about: 'Swimming area. Sampled at knee depth beside the lifeguard stand.', crew: 'Elias', taken: '9:02 AM', base: {ecoli: 285, nitrate: 4.9, oxygen: 7.1, cloud: 12, ph: 7.6}},
+  {id: 'A5', name: 'Below the plant', spot: [702, 244], mile: 19, label: 'below', about: 'Three hundred feet below the outfall of the sewage treatment plant.', crew: 'Elias', taken: '9:26 AM', base: {ecoli: 540, nitrate: 7.7, oxygen: 4.6, cloud: 16, ph: 7.2}},
+  {id: 'Q1', name: 'Quarry Run', spot: [768, 76], mile: null, label: 'left', about: 'Comes off the limestone quarry. Turns gray after rain.', crew: 'Elias', taken: '9:50 AM', base: {ecoli: 48, nitrate: 1.1, oxygen: 8.9, cloud: 44, ph: 8.9}},
+  {id: 'A6', name: 'Delta road', spot: [836, 232], mile: 25, label: 'above', about: 'Last bridge before the marsh. Tide reaches here in spring.', crew: 'Elias', taken: '10:15 AM', base: {ecoli: 230, nitrate: 5.1, oxygen: 6.3, cloud: 27, ph: 8}},
+  {id: 'A7', name: 'River mouth', spot: [932, 330], mile: 30, label: 'below', about: 'Taken from the harbor master’s jetty on the outgoing tide.', crew: 'Elias', taken: '10:44 AM', base: {ecoli: 160, nitrate: 4.2, oxygen: 7, cloud: 19, ph: 7.8}},
 ];
 
 const SITE_BY_ID = new Map(SITES.map(site => [site.id, site]));
 
-const KIND_LABELS: Record<SiteKind, string> = {
-  mainstem: 'Mainstem',
-  tributary: 'Tributary',
-  confluence: 'Confluence',
-  outfall: 'Outfall reach',
-};
-
-// ---------------------------------------------------------------------------
-// DERIVATION — one event log is the single state owner. Everything below
-// (site status, pins, chips, custody spines, deadline board, header stats)
-// is a pure function of SITES + events.
-// ---------------------------------------------------------------------------
-
-interface FieldEvent {
-  siteId: string;
-  kind: 'collected' | 'dry';
-  stamp: number;
+/** Lengths of water that take the color of the site at their head. */
+interface Reach {
+  site: string;
+  spots: Spot[];
+  width: number;
 }
 
-type SiteStatus =
-  | {state: 'collected'; stamp: number; viaEvent: boolean}
-  | {state: 'dry'; stamp: number; viaEvent: boolean}
-  | {state: 'pending'};
+const REACHES: Reach[] = [
+  {site: 'F1', width: 6, spots: [[128, 418], [206, 400], [300, 352], [346, 292], [392, 246]]},
+  {site: 'Q1', width: 5, spots: [[842, 14], [800, 40], [768, 76], [768, 140], [786, 212], [778, 238]]},
+  {site: 'A1', width: 6, spots: [[14, 82], [86, 120], [146, 118], [204, 158], [262, 186]]},
+  {site: 'A2', width: 8, spots: [[262, 186], [312, 206], [348, 238], [392, 246]]},
+  {site: 'A3', width: 11, spots: [[392, 246], [452, 232], [510, 200], [582, 176]]},
+  {site: 'A4', width: 12, spots: [[582, 176], [632, 172], [658, 206]]},
+  {site: 'A5', width: 14, spots: [[658, 206], [702, 244], [742, 250], [778, 238]]},
+  {site: 'A6', width: 16, spots: [[778, 238], [836, 232], [882, 268], [932, 330]]},
+  {site: 'A7', width: 20, spots: [[932, 330], [962, 374], [1000, 410], [1040, 440]]},
+];
 
-function siteStatus(site: SiteFixture, events: FieldEvent[]): SiteStatus {
-  const event = events.find(entry => entry.siteId === site.id);
-  if (event != null) {
-    return {state: event.kind, stamp: event.stamp, viaEvent: true};
-  }
-  if (site.seedCollectedMin != null) {
-    return {state: 'collected', stamp: site.seedCollectedMin, viaEvent: false};
-  }
-  return {state: 'pending'};
-}
+const PLANT: Spot = [656, 252];
+const PLANT_MILE = 17.6;
+const JOINS = [
+  {name: 'Fox Brook', mile: 9.4},
+  {name: 'Quarry Run', mile: 22.4},
+];
 
-type HoldState = 'awaiting' | 'ok' | 'tight' | 'expiring' | 'nosample';
-
-interface BottleRow {
-  bottleId: string;
-  siteId: string;
-  analyte: AnalyteSpec;
-  isFieldDup: boolean;
-  hold: HoldState;
-  /** Hold expiry in minutes, when collected. */
-  expiresMin?: number;
-  /** expiry − lab receipt (13:55); negative = expires before receipt. */
-  labMarginMin?: number;
-  collectedMin?: number;
-}
-
-/**
- * Hold-chip ladder, checked against the 13:55 lab receipt:
- *   expiring  = expiry < receipt (the sample dies in the courier van)
- *   tight     = margin < 45 min
- *   ok        = everything else
- */
-function bottleRows(site: SiteFixture, status: SiteStatus): BottleRow[] {
-  return site.panel.map(entry => {
-    const isFieldDup = entry === 'BACFD';
-    const analyte = ANALYTES[isFieldDup ? 'BAC' : (entry as AnalyteId)];
-    const bottleId = `WQ-081-${site.id.replace('-', '')}-${
-      isFieldDup ? 'BAC-FD' : analyte.id
-    }`;
-    if (status.state === 'dry') {
-      return {bottleId, siteId: site.id, analyte, isFieldDup, hold: 'nosample'};
+function smooth(spots: Spot[]): Spot[] {
+  const found: Spot[] = [];
+  const steps = 12;
+  for (let i = 0; i < spots.length - 1; i++) {
+    const [a, b, c, d] = [spots[Math.max(0, i - 1)], spots[i], spots[i + 1], spots[Math.min(spots.length - 1, i + 2)]];
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps;
+      const at = (k: 0 | 1) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t);
+      found.push([at(0), at(1)]);
     }
-    if (status.state === 'pending') {
-      return {bottleId, siteId: site.id, analyte, isFieldDup, hold: 'awaiting'};
-    }
-    const expiresMin = status.stamp + analyte.holdMin;
-    const labMarginMin = expiresMin - LAB_MIN;
-    const hold: HoldState =
-      labMarginMin < 0 ? 'expiring' : labMarginMin < 45 ? 'tight' : 'ok';
-    return {
-      bottleId,
-      siteId: site.id,
-      analyte,
-      isFieldDup,
-      hold,
-      expiresMin,
-      labMarginMin,
-      collectedMin: status.stamp,
-    };
+  }
+  found.push(spots[spots.length - 1]);
+  return found;
+}
+
+// ============= SAMPLING DAYS =============
+
+const DAYS = ['Apr 2', 'Apr 16', 'Apr 30', 'May 14', 'May 28', 'Jun 11', 'Jun 25', 'Jul 9'];
+const LATEST = DAYS.length - 1;
+/** Rain washes more off the land: 1 is an ordinary summer day. */
+const RUNOFF = [0.5, 0.62, 1.55, 0.84, 0.5, 0.66, 0.9, 1];
+const RAIN = ['', '', 'Heavy rain the night before', '', '', '', 'Light rain', ''];
+
+function pastValue(site: Site, measure: Measure, day: number): number {
+  const base = site.base[measure];
+  if (day === LATEST) return base;
+  const drift = 1 + (((day * 7 + site.spot[0]) % 11) - 5) / 60;
+  const digits = MEASURES[measure].digits;
+  const raw = measure === 'oxygen' ? base + (1 - RUNOFF[day]) * 1.6 : measure === 'ph' ? base + (RUNOFF[day] - 1) * 0.25 : base * RUNOFF[day] * drift;
+  return Number(raw.toFixed(digits));
+}
+
+/** The lab still owes the beach result on the latest day. */
+const OWED = {site: 'A4', measure: 'ecoli' as Measure};
+
+type Entered = number | null;
+
+function valueAt(site: Site, measure: Measure, day: number, entered: Entered): number | null {
+  if (day === LATEST && site.id === OWED.site && measure === OWED.measure) return entered;
+  return pastValue(site, measure, day);
+}
+
+// ============= WORDS =============
+
+function show(measure: Measure, value: number | null): string {
+  if (value === null) return 'Waiting';
+  return value.toFixed(MEASURES[measure].digits);
+}
+
+function limitWords(measure: Measure): string {
+  const {min, max, unit} = MEASURES[measure];
+  const tail = unit ? ` ${unit}` : '';
+  if (min !== undefined && max !== undefined) return `${min} to ${max}${tail}`;
+  return min !== undefined ? `at least ${min}${tail}` : `up to ${max}${tail}`;
+}
+
+function verdict(site: Site, day: number, entered: Entered): {text: string; state: State} {
+  const over = MEASURE_IDS.filter(measure => stateOf(measure, valueAt(site, measure, day, entered)) === 'over');
+  const waiting = MEASURE_IDS.filter(measure => valueAt(site, measure, day, entered) === null);
+  if (over.length > 0) return {state: 'over', text: `${over.map((measure, i) => (i === 0 || measure === 'ecoli' || measure === 'ph' ? MEASURES[measure].long : MEASURES[measure].long.toLowerCase())).join(' and ')} ${over.length === 1 ? 'is' : 'are'} past the limit.`};
+  if (waiting.length > 0) return {state: 'waiting', text: `The lab still owes the ${MEASURES[waiting[0]].long} result.`};
+  return {state: 'fine', text: 'Every result is within limits.'};
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B5F6B, #7FD3E0)',
+  '--color-text-accent': 'light-dark(#0B5F6B, #7FD3E0)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #03262C)',
+  '--color-accent-muted': 'light-dark(#E4F2F3, #14323A)',
+  '--color-background-body': 'light-dark(#FFFFFF, #101415)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #101415)',
+  '--color-text-secondary': 'light-dark(#54616A, #A1ADB4)',
+  '--wat-ground': 'light-dark(#F1F3EA, #161B18)',
+  '--wat-basin': 'light-dark(#E6EBDA, #1D2420)',
+  '--wat-line': 'light-dark(#D3DAC2, #2C352E)',
+  '--wat-field': 'light-dark(#E9DFB4, #37341F)',
+  '--wat-town': 'light-dark(#CFCDC2, #3E433F)',
+  '--wat-wood': 'light-dark(#C3D3AE, #2C3D2E)',
+  '--wat-rock': 'light-dark(#D8D5CC, #34383A)',
+  '--wat-sea': 'light-dark(#CBE2EC, #0D2530)',
+  '--wat-fine': 'light-dark(#2F86C4, #58ADE6)',
+  '--wat-near': 'light-dark(#D9890B, #F0B03E)',
+  '--wat-over': 'light-dark(#C0233F, #FF7F92)',
+  '--wat-waiting': 'light-dark(#7D8B94, #83919A)',
+  '--wat-over-ink': 'light-dark(#B01C37, #FF97A6)',
+  '--wat-near-ink': 'light-dark(#8A5400, #F3BD5E)',
+  '--wat-safe': 'light-dark(#D6EAF5, #17313F)',
+  '--wat-track': 'light-dark(#EBEDEE, #262C2F)',
+  '--wat-halo': 'light-dark(rgba(255, 255, 255, 0.9), rgba(12, 16, 17, 0.86))',
+} as CSSProperties;
+
+const STATE_INK: Record<State, string> = {fine: 'var(--wat-fine)', near: 'var(--wat-near)', over: 'var(--wat-over)', waiting: 'var(--wat-waiting)'};
+const STATE_TEXT: Record<State, string> = {fine: 'var(--color-text-primary)', near: 'var(--wat-near-ink)', over: 'var(--wat-over-ink)', waiting: 'var(--color-text-secondary)'};
+
+const NO_END = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 639px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  day: {display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0},
+  dayWord: {minWidth: 60, textAlign: 'center', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+
+  // ---- measures ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%', minWidth: 0},
+  tabs: {paddingInline: {default: 16, [PHONE]: 8}, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', minWidth: 0},
+  why: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 24, margin: 0, paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 12, fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+  whyCount: {fontWeight: 600},
+
+  // ---- map ----
+  map: {position: 'relative', flexGrow: 1, flexShrink: 0, height: {default: 372, [PHONE]: 520}, backgroundColor: 'var(--wat-ground)', overflow: 'hidden'},
+  svg: {position: 'absolute', inset: 0, display: 'block', fontFamily: 'inherit', userSelect: 'none'},
+  site: {
+    position: 'absolute',
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 40,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'transparent',
+    transform: 'translate(-50%, -50%)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  siteAt: (left: number, top: number) => ({left, top}),
+  siteOn: {zIndex: 2},
+  tag: {
+    position: 'absolute',
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 6,
+    paddingInline: 7,
+    paddingBlock: 1,
+    borderRadius: 6,
+    backgroundColor: 'var(--wat-halo)',
+    fontSize: 13,
+    lineHeight: '20px',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
+  },
+  tagOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', zIndex: 2},
+  tagAbove: {transform: 'translate(-50%, -100%)'},
+  tagBelow: {transform: 'translate(-50%, 0)'},
+  tagRight: {transform: 'translate(0, -50%)'},
+  tagLeft: {transform: 'translate(-100%, -50%)'},
+  tagValue: {fontWeight: 700},
+  ink: (color: string) => ({color}),
+  legend: {position: 'absolute', insetInlineStart: {default: 20, [PHONE]: 'auto'}, insetInlineEnd: {default: 'auto', [PHONE]: 12}, insetBlockEnd: {default: 16, [PHONE]: 12}, display: 'grid', gap: 3, margin: 0, padding: 0, listStyle: 'none', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  legendItem: {display: 'flex', alignItems: 'center', gap: 8},
+
+  // ---- downstream ----
+  section: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 16, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  sectionHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 16},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  plot: {marginBlockStart: 6, height: 176},
+
+  // ---- log ----
+  table: {width: '100%', marginBlockStart: 8, marginBlockEnd: 24, borderCollapse: 'collapse', fontSize: 14, lineHeight: '20px'},
+  th: {paddingBlock: 6, paddingInlineEnd: 12, fontSize: 13, fontWeight: 400, textAlign: 'start', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  td: {height: 44, paddingInlineEnd: 12, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', whiteSpace: 'nowrap'},
+  num: {textAlign: 'end'},
+  last: {paddingInlineEnd: 0},
+  wide: {display: {default: 'table-cell', [PHONE]: 'none'}},
+  link: {padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer', textDecorationLine: {default: 'none', ':hover': 'underline'}, borderRadius: 3, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2},
+  bold: {fontWeight: 600},
+
+  // ---- site ----
+  side: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 20, borderTopWidth: {default: 0, [NO_END]: 1}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  sideInner: {maxWidth: {default: 'none', [NO_END]: 560}},
+  name: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em'},
+  about: {margin: 0, marginBlockStart: 4, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  verdict: {margin: 0, marginBlockStart: 14, fontSize: 15, lineHeight: '21px', fontWeight: 600, textWrap: 'pretty'},
+  actions: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 12},
+  gauges: {margin: 0, marginBlockStart: 18, padding: 0, listStyle: 'none'},
+  gauge: {
+    display: 'block',
+    width: 'calc(100% + 24px)',
+    marginInline: -12,
+    paddingInline: 12,
+    paddingBlock: 9,
+    boxSizing: 'border-box',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  gaugeOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  gaugeHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 14, lineHeight: '20px'},
+  gaugeName: {fontWeight: 600},
+  gaugeTrack: {position: 'relative', display: 'block', height: 10, marginBlockStart: 6, marginBlockEnd: 5, borderRadius: 3, backgroundColor: 'var(--wat-track)'},
+  gaugeSafe: (left: string, width: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: left, width, borderRadius: 3, backgroundColor: 'var(--wat-safe)'}),
+  gaugeMark: (left: string, ink: string) => ({insetInlineStart: left, backgroundColor: ink}),
+  gaugeMarkBase: {position: 'absolute', insetBlock: -3, width: 5, marginInlineStart: -2.5, borderRadius: 2.5, boxShadow: '0 0 0 2px var(--color-background-body)'},
+  history: {marginBlockStart: 20, paddingBlockStart: 18, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  bars: {display: 'flex', alignItems: 'flex-end', gap: 5, height: 84, marginBlockStart: 10, position: 'relative'},
+  barHit: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    flexGrow: 1,
+    flexBasis: 0,
+    height: '100%',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 3,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  bar: (height: string, ink: string) => ({width: '100%', height, backgroundColor: ink, borderRadius: '3px 3px 0 0'}),
+  barDim: {opacity: 0.45},
+  limit: (bottom: string) => ({position: 'absolute', insetInline: 0, insetBlockEnd: bottom, borderTopWidth: 1.5, borderTopStyle: 'dashed', borderTopColor: 'var(--color-text-primary)', pointerEvents: 'none'}),
+  barEnds: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 5, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+
+  // ---- result form ----
+  form: {display: 'grid', gap: 12, paddingInline: 16, paddingBlockStart: 8},
+  dialogHead: {paddingInline: 16, paddingBlockStart: 16, paddingBlockEnd: 4},
+  dialogActions: {display: 'flex', justifyContent: 'flex-end', gap: 8, padding: 16},
+});
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M8 5.500c0 5 6 5.500 6 10v7M20 5.500c0 5-6 5.500-6 10" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.200" strokeLinecap="round" />
+      <circle cx="14" cy="15.500" r="2.900" fill="var(--color-accent)" stroke="var(--color-on-accent)" strokeWidth="1.900" />
+    </svg>
+  );
+}
+
+/** Round when fine, a diamond when close, a square when over, hollow when waiting. */
+function SiteMarker({state, isOn, size}: {state: State; isOn: boolean; size: number}) {
+  const ink = STATE_INK[state];
+  const paper = 'var(--color-background-surface)';
+  return (
+    <svg width={size} height={size} viewBox="-15 -15 30 30" aria-hidden="true">
+      {isOn && <circle r="14" fill="var(--color-accent)" opacity="0.22" />}
+      {state === 'fine' && <circle r="7.500" fill={ink} stroke={paper} strokeWidth="2.500" />}
+      {state === 'near' && <path d="M0-10 10 0 0 10-10 0z" fill={ink} stroke={paper} strokeWidth="2.500" strokeLinejoin="round" />}
+      {state === 'over' && (
+        <>
+          <rect x="-8" y="-8" width="16" height="16" rx="3" fill={ink} stroke={paper} strokeWidth="2.500" />
+          <path d="M0-4v4.500M0 3.800v.200" stroke={paper} strokeWidth="2.200" strokeLinecap="round" />
+        </>
+      )}
+      {state === 'waiting' && <circle r="7" fill={paper} stroke={ink} strokeWidth="3" />}
+    </svg>
+  );
+}
+
+function useSize(): [(element: HTMLElement | null) => void, number, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(entries => {
+      const box = entries[0].contentRect;
+      setSize([Math.floor(box.width), Math.floor(box.height)]);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [attach, size[0], size[1]];
+}
+
+const BASIN: Spot[] = [[30, 40], [180, 28], [360, 70], [560, 60], [690, 20], [860, 4], [930, 90], [980, 220], [990, 320], [900, 400], [720, 360], [560, 330], [420, 410], [220, 446], [70, 440], [40, 330], [60, 210], [30, 40]];
+/** One height line on the hill the river starts from. */
+function contour(radius: number, step: number): Spot[] {
+  return Array.from({length: 60}, (_, i): Spot => {
+    const angle = (i / 60) * Math.PI * 2;
+    const wobble = 1 + Math.sin(angle * 2 + 1) * 0.14 + Math.sin(angle * 3 + 2) * 0.08;
+    return [176 + step * 6 + Math.cos(angle) * radius * wobble, 98 - step * 3 + Math.sin(angle) * radius * wobble * 0.46];
   });
 }
 
-const HOLD_META: Record<HoldState, {label: string; color: string; tint: string}> = {
-  awaiting: {
-    label: 'Awaiting collection',
-    color: 'var(--color-text-secondary)',
-    tint: 'transparent',
-  },
-  ok: {label: 'On ice · OK', color: OK, tint: OK_TINT},
-  tight: {label: 'Tight hold', color: TIGHT, tint: TIGHT_TINT},
-  expiring: {label: 'Expires pre-receipt', color: EXPIRE, tint: EXPIRE_TINT},
-  nosample: {label: 'No sample — site dry', color: EXPIRE, tint: EXPIRE_TINT},
-};
+const WOODS: Spot[] = Array.from({length: 58}, (_, i): Spot => [44 + ((i * 53) % 236), 34 + ((i * 37) % 60) + ((i * 53) % 236) * 0.12]);
+const FIELDS: [number, number, number, number][] = [[150, 300, 70, 44], [226, 276, 54, 50], [96, 352, 78, 36], [190, 410, 90, 26], [352, 340, 62, 40], [74, 300, 60, 40]];
+const HOUSES: Spot[] = Array.from({length: 30}, (_, i): Spot => [512 + ((i * 29) % 130), 88 + ((i * 17) % 62)]);
 
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — every selector is prefixed with the scope class. The density
-// grid repeats verbatim: header 56 · map stage 330 · group headers 32 ·
-// bottle rows 40 · rail 380 · custody events 52 · deadline rows 44 · action
-// buttons 40 · chips 22.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-  background: var(--color-background-body);
-}
-.${SCOPE} .wqs-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.${SCOPE} button {
-  font: inherit;
-  color: inherit;
-}
-.${SCOPE} :is(button, [role='button']):focus-visible {
-  outline: 2px solid ${BRAND};
-  outline-offset: 2px;
-}
-/* ---- header chips (22px) ------------------------------------------------ */
-.${SCOPE} .wqs-brandmark {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: ${BRAND_TINT};
-  flex-shrink: 0;
-}
-.${SCOPE} .wqs-chiprow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .wqs-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 11px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  background: var(--color-background-body);
-}
-.${SCOPE} .wqs-chip[data-tone='brand'] { color: ${BRAND}; background: ${BRAND_TINT}; border-color: transparent; }
-.${SCOPE} .wqs-chip[data-tone='ok'] { color: ${OK}; background: ${OK_TINT}; border-color: transparent; }
-.${SCOPE} .wqs-chip[data-tone='tight'] { color: ${TIGHT}; background: ${TIGHT_TINT}; border-color: transparent; }
-.${SCOPE} .wqs-chip[data-tone='expire'] { color: ${EXPIRE}; background: ${EXPIRE_TINT}; border-color: transparent; }
-/* ---- frame: 1fr work column + 380px custody rail ------------------------ */
-.${SCOPE} .wqs-frame {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-}
-.${SCOPE} .wqs-work {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: var(--border-width) solid var(--color-border);
-}
-/* ---- map stage (330px) --------------------------------------------------- */
-.${SCOPE} .wqs-mapstage {
-  position: relative;
-  height: 330px;
-  flex-shrink: 0;
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.${SCOPE} .wqs-mapsvg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.${SCOPE} .wqs-pin {
-  cursor: pointer;
-}
-.${SCOPE} .wqs-pin circle,
-.${SCOPE} .wqs-pin path,
-.${SCOPE} .wqs-pin polygon {
-  transition: transform 150ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .wqs-pin circle,
-  .${SCOPE} .wqs-pin path,
-  .${SCOPE} .wqs-pin polygon,
-  .${SCOPE} .wqs-runleg { transition: none; }
-}
-.${SCOPE} .wqs-maplegend {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  background: color-mix(in srgb, var(--color-background-body) 90%, transparent);
-  pointer-events: none;
-}
-.${SCOPE} .wqs-legendrow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-/* ---- manifest table ------------------------------------------------------ */
-.${SCOPE} .wqs-manifest {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.${SCOPE} .wqs-manifesthead {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: 148px minmax(0, 1fr) minmax(0, 1fr) 168px;
-  gap: var(--spacing-2);
-  align-items: center;
-  height: 32px;
-  padding: 0 var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-background-body);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-/* Site group header: a full-row 32px button; aria-pressed = selected site. */
-.${SCOPE} .wqs-grouprow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  width: 100%;
-  min-height: 32px;
-  padding: 2px var(--spacing-4);
-  border: none;
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-  text-align: left;
-  cursor: pointer;
-}
-.${SCOPE} .wqs-grouprow[aria-pressed='true'] {
-  background: ${BRAND_TINT};
-  box-shadow: inset 2px 0 0 0 ${BRAND};
-}
-.${SCOPE} .wqs-groupcode {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: ${BRAND};
-  flex-shrink: 0;
-  width: 34px;
-}
-.${SCOPE} .wqs-groupname {
-  min-width: 0;
-  flex: 1;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .wqs-groupmeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-/* Bottle rows: 40px, four columns matching the sticky head. */
-.${SCOPE} .wqs-bottlerow {
-  display: grid;
-  grid-template-columns: 148px minmax(0, 1fr) minmax(0, 1fr) 168px;
-  gap: var(--spacing-2);
-  align-items: center;
-  min-height: 40px;
-  padding: 0 var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .wqs-bottlerow[data-selected='true'] {
-  background: color-mix(in srgb, var(--color-background-muted) 60%, transparent);
-}
-.${SCOPE} .wqs-bottleid {
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .wqs-analyte {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.${SCOPE} .wqs-analyte .wqs-primary {
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .wqs-analyte .wqs-secondary,
-.${SCOPE} .wqs-container {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .wqs-holdcell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-.${SCOPE} .wqs-holdchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 11px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .wqs-holdsub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* ---- custody rail (380px) ------------------------------------------------ */
-.${SCOPE} .wqs-rail {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-4);
-}
-.${SCOPE} .wqs-railsection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .wqs-railtitle {
-  font-size: 15px;
-  font-weight: 600;
-  margin: 0;
-}
-.${SCOPE} .wqs-overline {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .wqs-notebox {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .wqs-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2);
-}
-/* Custody spine: 52px events with a rail dot + connector. */
-.${SCOPE} .wqs-spine {
-  display: flex;
-  flex-direction: column;
-}
-.${SCOPE} .wqs-event {
-  position: relative;
-  display: flex;
-  gap: var(--spacing-3);
-  min-height: 52px;
-  padding-left: 2px;
-}
-.${SCOPE} .wqs-eventdot {
-  position: relative;
-  width: 12px;
-  flex-shrink: 0;
-  display: flex;
-  justify-content: center;
-}
-.${SCOPE} .wqs-eventdot::before {
-  content: '';
-  position: absolute;
-  top: 16px;
-  bottom: -4px;
-  width: 2px;
-  background: var(--color-border);
-}
-.${SCOPE} .wqs-event:last-child .wqs-eventdot::before { display: none; }
-.${SCOPE} .wqs-eventdot::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid var(--color-border);
-  background: var(--color-background-body);
-}
-.${SCOPE} .wqs-event[data-done='true'] .wqs-eventdot::after {
-  border-color: ${BRAND};
-  background: ${BRAND};
-}
-.${SCOPE} .wqs-event[data-alert='true'] .wqs-eventdot::after {
-  border-color: ${EXPIRE};
-  background: ${EXPIRE};
-}
-.${SCOPE} .wqs-eventbody {
-  min-width: 0;
-  padding-bottom: var(--spacing-2);
-}
-.${SCOPE} .wqs-eventtitle { font-size: 13px; font-weight: 500; }
-.${SCOPE} .wqs-event[data-done='false'] .wqs-eventtitle { color: var(--color-text-secondary); font-weight: 400; }
-.${SCOPE} .wqs-eventmeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-/* Deadline board: 44px rows sorted by lab margin. */
-.${SCOPE} .wqs-deadline {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  padding: 4px 8px;
-  border-radius: 8px;
-}
-.${SCOPE} .wqs-deadline + .wqs-deadline { margin-top: 4px; }
-.${SCOPE} .wqs-deadlinebody { min-width: 0; flex: 1; }
-.${SCOPE} .wqs-deadlineid {
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .wqs-deadlinemeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .wqs-margin {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* ---- responsive subtraction ---------------------------------------------- */
-@media (max-width: 980px) {
-  .${SCOPE} { height: auto; min-height: 100dvh; }
-  .${SCOPE} .wqs-frame { grid-template-columns: minmax(0, 1fr); }
-  .${SCOPE} .wqs-work { border-right: none; }
-  .${SCOPE} .wqs-manifest { flex: none; max-height: 480px; }
-  .${SCOPE} .wqs-rail { border-top: var(--border-width) solid var(--color-border); }
-}
-@media (max-width: 640px) {
-  .${SCOPE} .wqs-manifesthead,
-  .${SCOPE} .wqs-bottlerow { grid-template-columns: minmax(0, 1fr) 148px; }
-  .${SCOPE} .wqs-bottleid, .${SCOPE} .wqs-container,
-  .${SCOPE} .wqs-manifesthead > :nth-child(1),
-  .${SCOPE} .wqs-manifesthead > :nth-child(3) { display: none; }
-  .${SCOPE} .wqs-groupmeta { display: none; }
-  .${SCOPE} .wqs-actions > * { width: 100%; }
-  .${SCOPE} .wqs-mapstage { height: 300px; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — Tributary: three streams converging to one channel.
-// ---------------------------------------------------------------------------
-
-function TributaryMark() {
-  return (
-    <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden focusable="false">
-      <path
-        d="M3 3 C 5 8, 7 10, 10 11.5"
-        fill="none"
-        stroke={BRAND}
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-      <path
-        d="M17 3 C 15 8, 13 10, 10 11.5"
-        fill="none"
-        stroke={BRAND}
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-      <path
-        d="M10 5.5 V 11.5"
-        fill="none"
-        stroke={BRAND}
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-      <path
-        d="M10 11.5 C 10 14.5, 10 16, 10 17.5"
-        fill="none"
-        stroke={BRAND}
-        strokeWidth={2.6}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// WATERSHED MAP — schematic SVG. Channels are stroked paths over a wash; the
-// run-order polyline solidifies leg by leg; pins are focusable buttons.
-// ---------------------------------------------------------------------------
-
-/** Channel geometry (760×520 space). Site pins sit on these paths. */
-const CHANNELS = [
-  {
-    id: 'mainstem',
-    label: 'Alder Creek',
-    d: 'M 690 50 C 620 120 560 170 470 220 C 380 270 300 330 230 380 C 170 424 120 450 60 480',
-    width: 9,
-  },
-  {
-    id: 'millrace',
-    label: 'Millrace Slough',
-    d: 'M 150 110 C 200 180 260 240 330 300',
-    width: 5.5,
-  },
-  {
-    id: 'coldspring',
-    label: 'Cold Spring Branch',
-    d: 'M 720 316 C 640 300 555 280 462 236',
-    width: 5.5,
-  },
-  {
-    id: 'unnamed',
-    label: '',
-    d: 'M 545 118 C 530 142 512 172 480 210',
-    width: 3.5,
-  },
-] as const;
-
-/** Downstream flow chevrons along the mainstem (pure decoration). */
-const FLOW_ARROWS = [
-  {x: 520, y: 196, angle: 208},
-  {x: 292, y: 336, angle: 216},
-  {x: 128, y: 446, angle: 222},
-];
-
-interface PinPaint {
-  state: 'collected' | 'pending' | 'dry';
-  selected: boolean;
-}
-
-function WatershedMap({
-  statuses,
-  selectedId,
-  onSelect,
-}: {
-  statuses: Map<string, SiteStatus>;
+interface RiverProps {
+  measure: Measure;
+  day: number;
+  entered: Entered;
+  signs: Set<string>;
   selectedId: string;
-  onSelect: (siteId: string) => void;
-}) {
-  const ordered = [...SITES].sort((a, b) => a.order - b.order);
-  return (
-    <svg
-      className="wqs-mapsvg"
-      viewBox="0 0 760 520"
-      preserveAspectRatio="xMidYMid meet"
-      role="group"
-      aria-label="Schematic map of the Alder Creek watershed with nine sampling sites">
-      {/* Valley wash behind the channels. */}
-      <path
-        d="M 690 50 C 620 120 560 170 470 220 C 380 270 300 330 230 380 C 170 424 120 450 60 480 L 60 520 L 760 520 L 760 50 Z"
-        fill={WATER_TINT}
-        opacity={0.35}
-      />
-      {/* Channels. */}
-      {CHANNELS.map(channel => (
-        <path
-          key={channel.id}
-          d={channel.d}
-          fill="none"
-          stroke={BRAND}
-          strokeOpacity={0.55}
-          strokeWidth={channel.width}
-          strokeLinecap="round"
-        />
-      ))}
-      {/* Channel names ride their paths' clear side. */}
-      <text x={352} y={452} fontSize={12} fontStyle="italic" fill="var(--color-text-secondary)">
-        Alder Creek
-      </text>
-      <text x={132} y={158} fontSize={11} fontStyle="italic" fill="var(--color-text-secondary)">
-        Millrace Slough
-      </text>
-      <text x={556} y={320} fontSize={11} fontStyle="italic" fill="var(--color-text-secondary)">
-        Cold Spring Branch
-      </text>
-      {/* Flow chevrons. */}
-      {FLOW_ARROWS.map(arrow => (
-        <g
-          key={`${arrow.x}-${arrow.y}`}
-          transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`}
-          aria-hidden>
-          <polyline
-            points="-5,-4 3,0 -5,4"
-            fill="none"
-            stroke={BRAND}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={0.8}
-          />
-        </g>
-      ))}
-      {/* WWTP Outfall 002 marker: a small plant square + discharge tick. */}
-      <g aria-hidden>
-        <rect
-          x={536}
-          y={92}
-          width={18}
-          height={18}
-          rx={3}
-          fill="var(--color-background-body)"
-          stroke="var(--color-text-secondary)"
-          strokeWidth={1.5}
-        />
-        <path
-          d="M 540 106 v -6 h 3 v 6 m 2 0 v -8 h 3 v 8"
-          fill="none"
-          stroke="var(--color-text-secondary)"
-          strokeWidth={1.4}
-        />
-        <text x={560} y={100} fontSize={10} fill="var(--color-text-secondary)">
-          WWTP Outfall 002
-        </text>
-      </g>
-      {/* Run-order polyline: legs solidify once the downstream stop is
-          visited (collected or dry). */}
-      {ordered.slice(0, -1).map((site, index) => {
-        const next = ordered[index + 1];
-        const nextStatus = statuses.get(next.id);
-        const done = nextStatus != null && nextStatus.state !== 'pending';
-        return (
-          <line
-            key={`leg-${site.id}`}
-            className="wqs-runleg"
-            x1={site.x}
-            y1={site.y}
-            x2={next.x}
-            y2={next.y}
-            stroke={done ? BRAND : 'var(--color-text-secondary)'}
-            strokeOpacity={done ? 0.9 : 0.35}
-            strokeWidth={done ? 2.5 : 1.5}
-            strokeDasharray={done ? undefined : '4 5'}
-          />
-        );
-      })}
-      {/* Site pins — real focusable buttons with an invisible r=16 halo. */}
-      {ordered.map(site => {
-        const status = statuses.get(site.id) ?? {state: 'pending' as const};
-        const paint: PinPaint = {
-          state: status.state,
-          selected: site.id === selectedId,
-        };
-        const statusText =
-          status.state === 'collected'
-            ? `collected at ${fmtClock(status.stamp)}`
-            : status.state === 'dry'
-              ? `marked dry at ${fmtClock(status.stamp)}`
-              : 'pending collection';
-        return (
-          <g
-            key={site.id}
-            className="wqs-pin"
-            role="button"
-            tabIndex={0}
-            aria-pressed={paint.selected}
-            aria-label={`${site.id} — ${site.name}, ${statusText}`}
-            onClick={() => onSelect(site.id)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onSelect(site.id);
-              }
-            }}>
-            <circle cx={site.x} cy={site.y} r={16} fill="transparent" />
-            {paint.selected && (
-              <circle
-                cx={site.x}
-                cy={site.y}
-                r={13.5}
-                fill="none"
-                stroke={BRAND}
-                strokeWidth={2}
-              />
-            )}
-            {paint.state === 'dry' ? (
-              <g>
-                <polygon
-                  points={`${site.x},${site.y - 10} ${site.x + 10},${site.y + 8} ${site.x - 10},${site.y + 8}`}
-                  fill={EXPIRE_TINT}
-                  stroke={EXPIRE}
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                />
-                <line
-                  x1={site.x}
-                  y1={site.y - 4}
-                  x2={site.x}
-                  y2={site.y + 2}
-                  stroke={EXPIRE}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                />
-                <circle cx={site.x} cy={site.y + 5.4} r={1.2} fill={EXPIRE} />
-              </g>
-            ) : paint.state === 'collected' ? (
-              <g>
-                <circle cx={site.x} cy={site.y} r={9} fill={BRAND} />
-                <path
-                  d={`M ${site.x - 4} ${site.y} l 3 3 l 5.5 -6`}
-                  fill="none"
-                  stroke={BRAND_ON}
-                  strokeWidth={2.2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </g>
-            ) : (
-              <circle
-                cx={site.x}
-                cy={site.y}
-                r={9}
-                fill="var(--color-background-body)"
-                stroke="var(--color-text-secondary)"
-                strokeWidth={2.4}
-                strokeDasharray="3 3"
-              />
-            )}
-            {/* Pin label with a background halo so it reads over channels. */}
-            <text
-              x={site.x}
-              y={site.y - 16}
-              textAnchor="middle"
-              fontSize={11}
-              fontWeight={600}
-              fill="var(--color-text-primary)"
-              stroke="var(--color-background-muted)"
-              strokeWidth={3}
-              paintOrder="stroke"
-              pointerEvents="none">
-              {site.id}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
+  onSelect: (id: string) => void;
 }
 
-// ---------------------------------------------------------------------------
-// HOLD CHIP — the manifest's live countdown cell.
-// ---------------------------------------------------------------------------
+function River({measure, day, entered, signs, selectedId, onSelect}: RiverProps) {
+  const [attach, width, height] = useSize();
+  const isTurned = width < 560;
+  // On a phone the source goes to the top and the river runs down.
+  const place = ([x, y]: Spot): Spot => (isTurned ? [((470 - y) / 480) * width, (x / 1000) * (height - 30) + 10] : [(x / 1000) * width, (y / 460) * height]);
+  const trace = (spots: Spot[]) =>
+    spots
+      .map(place)
+      .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`)
+      .join('');
+  const bulk = isTurned ? 0.72 : Math.min(1.2, width / 840);
+  const reading = (id: string) => valueAt(SITE_BY_ID.get(id)!, measure, day, entered);
+  const [plantX, plantY] = place(PLANT);
 
-function HoldChipCell({row}: {row: BottleRow}) {
-  const meta = HOLD_META[row.hold];
   return (
-    <div className="wqs-holdcell">
-      <span
-        className="wqs-holdchip"
-        style={{color: meta.color, background: meta.tint}}>
-        {row.hold === 'expiring' || row.hold === 'nosample' ? (
-          <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-        ) : row.hold === 'ok' ? (
-          <Icon icon={SnowflakeIcon} size="xsm" color="inherit" />
-        ) : row.hold === 'tight' ? (
-          <Icon icon={TimerIcon} size="xsm" color="inherit" />
-        ) : null}
-        {meta.label}
-      </span>
-      {row.expiresMin != null && row.labMarginMin != null ? (
-        <span className="wqs-holdsub">
-          expires {fmtClock(row.expiresMin)} ·{' '}
-          {row.labMarginMin < 0
-            ? `${fmtDuration(row.labMarginMin)} vs 13:55 receipt`
-            : `${fmtDuration(row.labMarginMin)} margin`}
-        </span>
-      ) : (
-        <span className="wqs-holdsub">
-          {row.hold === 'awaiting' ? `hold ${row.analyte.holdLabel} once drawn` : 'run exception logged'}
-        </span>
+    <div ref={attach} {...stylex.props(s.map)} role="group" aria-label="Map of the river, colored by result">
+      {width > 0 && (
+        <>
+          <svg width={width} height={height} {...stylex.props(s.svg)} aria-hidden="true">
+            <path d={`${trace(smooth(BASIN))}Z`} fill="var(--wat-basin)" stroke="var(--wat-line)" strokeWidth="1.500" strokeDasharray="6 5" />
+            {[150, 118, 86, 54].map((radius, k) => (
+              <path key={radius} d={`${trace(contour(radius, k))}Z`} fill="none" stroke="var(--wat-line)" strokeWidth="1.250" />
+            ))}
+            <path d={`${trace(smooth([[1080, 270], [968, 318], [930, 372], [950, 430], [900, 500], [1080, 520]]))}Z`} fill="var(--wat-sea)" />
+            {FIELDS.map(([x, y, w, h], i) => {
+              const [a, b] = [place([x, y]), place([x + w, y + h])];
+              const [left, top] = [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
+              const [wide, tall] = [Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
+              return (
+                <g key={i}>
+                  <rect x={left} y={top} width={wide} height={tall} rx="3" fill="var(--wat-field)" />
+                  <path d={Array.from({length: 4}, (_, j) => `M${left + 4} ${top + ((j + 1) * tall) / 5}h${Math.max(0, wide - 8)}`).join('')} stroke="var(--wat-line)" />
+                </g>
+              );
+            })}
+            {WOODS.map((spot, i) => {
+              const [x, y] = place(spot);
+              return <path key={i} d={`M${x} ${y - 6}l4.500 8h-9z`} fill="var(--wat-wood)" />;
+            })}
+            {HOUSES.map((spot, i) => {
+              const [x, y] = place(spot);
+              return <rect key={i} x={x - 3} y={y - 3} width={5 + (i % 3) * 2} height="6" rx="1" fill="var(--wat-town)" />;
+            })}
+            {[[824, 46], [806, 70], [846, 72], [828, 96]].map(([qx, qy], i) => {
+              const [x, y] = place([qx, qy]);
+              return <path key={i} d={`M${x - 8} ${y + 5}l5-10 7 2 5 8z`} fill="var(--wat-rock)" stroke="var(--wat-line)" />;
+            })}
+
+            {REACHES.map(reach => (
+              <path key={`edge-${reach.site}`} d={trace(smooth(reach.spots))} fill="none" stroke="var(--wat-basin)" strokeWidth={reach.width * bulk + 5} strokeLinecap="round" strokeLinejoin="round" />
+            ))}
+            {REACHES.map(reach => {
+              const state = stateOf(measure, reading(reach.site));
+              return <path key={reach.site} d={trace(smooth(reach.spots))} fill="none" stroke={STATE_INK[state]} strokeWidth={reach.width * bulk} strokeLinecap="round" strokeLinejoin="round" />;
+            })}
+
+            <g transform={`translate(${plantX} ${plantY})`}>
+              <path d={isTurned ? 'M0 0L18-2' : 'M0 0L4-34'} stroke="var(--color-text-secondary)" strokeWidth="2" strokeDasharray="3 3" />
+              <rect x="-12" y="-9" width="24" height="18" rx="3" fill="var(--color-background-surface)" stroke="var(--color-text-secondary)" strokeWidth="1.500" />
+              <circle cx="-5" cy="0" r="4" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.500" />
+              <circle cx="5" cy="0" r="4" fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.500" />
+              {!isTurned && (
+                <text x="-19" y="5" fontSize="13" textAnchor="end" fill="var(--color-text-secondary)">
+                  Treatment plant
+                </text>
+              )}
+            </g>
+            {!isTurned && (
+              <g fontSize="13" fill="var(--color-text-secondary)">
+                <text x={place([92, 292])[0]} y={place([92, 292])[1]}>
+                  Farmland
+                </text>
+                <text x={place([850, 58])[0] + 16} y={place([850, 58])[1]}>
+                  Quarry
+                </text>
+              </g>
+            )}
+          </svg>
+
+          {SITES.map(site => {
+            const value = reading(site.id);
+            const state = stateOf(measure, value);
+            const isOn = site.id === selectedId;
+            const [x, y] = place(site.spot);
+            const isAbove = site.label === 'above';
+            const isBeside = isTurned || site.label === 'left';
+            const toLeft = isTurned ? x > width * 0.62 : isBeside;
+            const tagX = isBeside ? (toLeft ? x - 17 : x + 17) : x;
+            const tagY = isBeside ? y : isAbove ? y - 17 : y + 17;
+            return (
+              <div key={site.id}>
+                <span {...stylex.props(s.tag, s.siteAt(isBeside ? tagX : Math.max(62, Math.min(width - 66, tagX)), tagY), !isBeside && isAbove && s.tagAbove, !isBeside && !isAbove && s.tagBelow, toLeft && s.tagLeft, isBeside && !toLeft && s.tagRight, isOn && s.tagOn)} aria-hidden="true">
+                  {signs.has(site.id) && (
+                    <span style={{alignSelf: 'center', display: 'inline-flex'}}>
+                      <Icon icon={TriangleAlertIcon} size="xsm" />
+                    </span>
+                  )}
+                  {site.name}
+                  <span {...stylex.props(s.tagValue, !isOn && s.ink(STATE_TEXT[state]))}>{value === null ? '?' : show(measure, value)}</span>
+                </span>
+                <button type="button" aria-pressed={isOn} aria-label={`${site.name}, ${MEASURES[measure].long} ${show(measure, value)}${signs.has(site.id) ? ', warning posted' : ''}`} onClick={() => onSelect(site.id)} {...stylex.props(s.site, s.siteAt(x, y), isOn && s.siteOn)}>
+                  <SiteMarker state={state} isOn={isOn} size={34} />
+                </button>
+              </div>
+            );
+          })}
+          <ul {...stylex.props(s.legend)} aria-label="Colors">
+            {(['fine', 'near', 'over'] as State[]).map(state => (
+              <li key={state} {...stylex.props(s.legendItem)}>
+                <SiteMarker state={state} isOn={false} size={18} />
+                {{fine: 'Within limit', near: 'Close to it', over: 'Past it', waiting: ''}[state]}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+interface DownstreamProps {
+  measure: Measure;
+  day: number;
+  entered: Entered;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
 
-export default function WaterQualitySamplingMapTemplate() {
-  // THE single state owner: the field event log. Site status, pins, chips,
-  // custody spines, the deadline board, and header stats all re-derive.
-  const [events, setEvents] = useState<FieldEvent[]>([]);
-  const [selectedId, setSelectedId] = useState('S-05');
-  const [announcement, setAnnouncement] = useState('');
-
-  const statuses = useMemo(() => {
-    const map = new Map<string, SiteStatus>();
-    for (const site of SITES) {
-      map.set(site.id, siteStatus(site, events));
-    }
-    return map;
-  }, [events]);
-
-  const manifest = useMemo(() => {
-    const ordered = [...SITES].sort((a, b) => a.order - b.order);
-    return ordered.map(site => ({
-      site,
-      status: statuses.get(site.id) ?? ({state: 'pending'} as SiteStatus),
-      bottles: bottleRows(site, statuses.get(site.id) ?? {state: 'pending'}),
-    }));
-  }, [statuses]);
-
-  // ---- derived run aggregates (cross-check: 4/9 · 12 on ice · 1 expiring ·
-  // 2 tight at first render, per the @input arithmetic) ----
-  const collectedCount = manifest.filter(entry => entry.status.state === 'collected').length;
-  const dryCount = manifest.filter(entry => entry.status.state === 'dry').length;
-  const allBottles = manifest.flatMap(entry => entry.bottles);
-  const onIceCount = allBottles.filter(
-    row => row.hold === 'ok' || row.hold === 'tight' || row.hold === 'expiring',
-  ).length;
-  const expiringCount = allBottles.filter(row => row.hold === 'expiring').length;
-  const tightCount = allBottles.filter(row => row.hold === 'tight').length;
-
-  /** Tightest holds across the run: collected bottles by lab margin. */
-  const deadlineBoard = allBottles
-    .filter(row => row.labMarginMin != null)
-    .sort((a, b) => (a.labMarginMin ?? 0) - (b.labMarginMin ?? 0))
-    .slice(0, 6);
-
-  const selected = SITE_BY_ID.get(selectedId) ?? SITES[0];
-  const selectedStatus = statuses.get(selected.id) ?? {state: 'pending' as const};
-  const selectedBottles = bottleRows(selected, selectedStatus);
-
-  /** The k-th field log stamps 09:42 + 12·k — the crew cadence. */
-  const nextStamp = NOW_MIN + CADENCE_MIN * events.length;
-
-  const logCollection = () => {
-    if (selectedStatus.state !== 'pending') {
-      return;
-    }
-    setEvents(prev => {
-      const stamp = NOW_MIN + CADENCE_MIN * prev.length;
-      return [...prev, {siteId: selected.id, kind: 'collected', stamp}];
-    });
-    setAnnouncement(
-      `${selected.id} collected at ${fmtClock(nextStamp)} — ${selected.panel.length} bottles on ice, custody event appended, hold clocks started.`,
-    );
-  };
-
-  const markDry = () => {
-    if (selectedStatus.state !== 'pending') {
-      return;
-    }
-    setEvents(prev => {
-      const stamp = NOW_MIN + CADENCE_MIN * prev.length;
-      return [...prev, {siteId: selected.id, kind: 'dry', stamp}];
-    });
-    setAnnouncement(
-      `${selected.id} marked dry at ${fmtClock(nextStamp)} — ${selected.panel.length} bottles canceled, run exception logged.`,
-    );
-  };
-
-  const undoFieldLog = () => {
-    if (!('viaEvent' in selectedStatus) || !selectedStatus.viaEvent) {
-      return;
-    }
-    setEvents(prev => prev.filter(entry => entry.siteId !== selected.id));
-    setAnnouncement(`Field log for ${selected.id} undone — site is pending again.`);
-  };
-
-  const selectSite = (siteId: string) => {
-    setSelectedId(siteId);
-    const site = SITE_BY_ID.get(siteId);
-    if (site != null) {
-      setAnnouncement(`Selected ${siteId} — ${site.name}.`);
-    }
-  };
-
-  // ---- custody spine for the selected site --------------------------------
-  const spine: Array<{
-    title: string;
-    meta: string;
-    done: boolean;
-    alert?: boolean;
-  }> =
-    selectedStatus.state === 'dry'
-      ? [
-          {title: 'Bottle set prepared', meta: '05:40 · staging, Cooler C2', done: true},
-          {
-            title: 'Site dry — no flow, no sample',
-            meta: `${fmtClock(selectedStatus.stamp)} · ${RUN.crew}`,
-            done: true,
-            alert: true,
-          },
-          {title: 'On ice — Cooler C2', meta: 'Not applicable — no sample', done: false},
-          {title: 'Courier pickup', meta: 'Not applicable — no sample', done: false},
-          {title: `Lab receipt — ${RUN.lab}`, meta: 'Not applicable — no sample', done: false},
-        ]
-      : [
-          {title: 'Bottle set prepared', meta: '05:40 · staging, Cooler C2', done: true},
-          {
-            title: 'Sample collected',
-            meta:
-              selectedStatus.state === 'collected'
-                ? `${fmtClock(selectedStatus.stamp)} · ${RUN.crew}`
-                : `Pending · next crew stamp ${fmtClock(nextStamp)}`,
-            done: selectedStatus.state === 'collected',
-          },
-          {
-            title: 'On ice — Cooler C2',
-            meta:
-              selectedStatus.state === 'collected'
-                ? `${fmtClock(selectedStatus.stamp)} · with collection · wet ice`
-                : 'Follows collection',
-            done: selectedStatus.state === 'collected',
-          },
-          {title: 'Courier pickup', meta: `${fmtClock(COURIER_MIN)} · staging`, done: false},
-          {title: `Lab receipt — ${RUN.lab}`, meta: `${fmtClock(LAB_MIN)} · scheduled`, done: false},
-        ];
-
+function Downstream({measure, day, entered, selectedId, onSelect}: DownstreamProps) {
+  const [attach, width] = useSize();
+  const info = MEASURES[measure];
+  const height = 176;
+  const isTight = width < 560;
+  const sites = SITES.filter(site => site.mile !== null);
+  const values = sites.map(site => valueAt(site, measure, day, entered));
+  const left = 34;
+  const [low, high] = [info.scale[0], Math.max(info.scale[1] * (measure === 'ecoli' ? 0.72 : measure === 'cloud' ? 0.6 : 1), ...values.map(value => (value ?? 0) * 1.1))];
+  const x = (mile: number) => left + (mile / 31) * (width - left - 14);
+  const y = (value: number) => height - 26 - ((value - low) / (high - low)) * (height - 50);
+  const known = sites.map((site, i) => ({site, value: values[i]})).filter((one): one is {site: Site; value: number} => one.value !== null);
+  const safeTop = y(info.max ?? high);
+  const safeBottom = y(info.min ?? low);
   return (
-    <div className={SCOPE}>
-      <style>{TEMPLATE_CSS}</style>
-      <div className="wqs-vh" aria-live="polite">
-        {announcement}
-      </div>
-      <Layout
-        height="fill"
-        header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" wrap="wrap">
-            <span className="wqs-brandmark">
-              <TributaryMark />
-            </span>
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={1}>Tributary · Run {RUN.id}</Heading>
-                <Text type="supporting" size="sm" color="secondary">
-                  {RUN.title} · {RUN.crew}
-                </Text>
-              </VStack>
-            </StackItem>
-            <div className="wqs-chiprow">
-              <span className="wqs-chip" data-tone="brand">
-                <Icon icon={TimerIcon} size="xsm" color="inherit" />
-                Field clock {fmtClock(NOW_MIN)}
-              </span>
-              <span className="wqs-chip">
-                <Icon icon={MapPinIcon} size="xsm" color="inherit" />
-                {collectedCount}/{SITES.length} sites collected
-              </span>
-              <span className="wqs-chip">
-                <Icon icon={SnowflakeIcon} size="xsm" color="inherit" />
-                {onIceCount} bottles on ice
-              </span>
-              {expiringCount > 0 && (
-                <span className="wqs-chip" data-tone="expire">
-                  <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-                  {expiringCount} expiring
-                </span>
-              )}
-              {tightCount > 0 && (
-                <span className="wqs-chip" data-tone="tight">
-                  <Icon icon={TimerIcon} size="xsm" color="inherit" />
-                  {tightCount} tight
-                </span>
-              )}
-              {expiringCount === 0 && tightCount === 0 && (
-                <span className="wqs-chip" data-tone="ok">
-                  <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-                  Holds clear
-                </span>
-              )}
-              {dryCount > 0 && (
-                <span className="wqs-chip" data-tone="expire">
-                  {dryCount} site{dryCount === 1 ? '' : 's'} dry
-                </span>
-              )}
-              <span className="wqs-chip">
-                <Icon icon={TruckIcon} size="xsm" color="inherit" />
-                Courier {fmtClock(COURIER_MIN)} → lab {fmtClock(LAB_MIN)}
-              </span>
-            </div>
-          </HStack>
-          </LayoutHeader>
-        }
-        content={
-        <LayoutContent padding={0} role="main" label="Sampling run">
-          <div className="wqs-frame">
-            {/* -------- work column: map stage + bottle manifest -------- */}
-            <div className="wqs-work">
-              <div className="wqs-mapstage">
-                <WatershedMap
-                  statuses={statuses}
-                  selectedId={selectedId}
-                  onSelect={selectSite}
-                />
-                <div className="wqs-maplegend" aria-hidden>
-                  <span className="wqs-legendrow">
-                    <svg width={14} height={14} viewBox="0 0 14 14">
-                      <circle cx={7} cy={7} r={5.5} fill={BRAND} />
-                      <path d="M 4.4 7 l 1.8 1.8 l 3.4 -3.8" fill="none" stroke={BRAND_ON} strokeWidth={1.6} strokeLinecap="round" />
-                    </svg>
-                    Collected
-                  </span>
-                  <span className="wqs-legendrow">
-                    <svg width={14} height={14} viewBox="0 0 14 14">
-                      <circle cx={7} cy={7} r={5} fill="none" stroke="var(--color-text-secondary)" strokeWidth={1.8} strokeDasharray="2.4 2.4" />
-                    </svg>
-                    Pending
-                  </span>
-                  <span className="wqs-legendrow">
-                    <svg width={14} height={14} viewBox="0 0 14 14">
-                      <polygon points="7,1.5 13,12.5 1,12.5" fill={EXPIRE_TINT} stroke={EXPIRE} strokeWidth={1.4} strokeLinejoin="round" />
-                    </svg>
-                    Dry / exception
-                  </span>
-                </div>
-              </div>
-              {/* -------- bottle manifest: 29 rows, grouped by site -------- */}
-              <div className="wqs-manifest" role="region" aria-label="Bottle manifest">
-                <div className="wqs-manifesthead" aria-hidden>
-                  <span>Bottle</span>
-                  <span>Analyte · method</span>
-                  <span>Container · preservative</span>
-                  <span>Hold status</span>
-                </div>
-                {manifest.map(entry => (
-                  <div key={entry.site.id}>
-                    <button
-                      type="button"
-                      className="wqs-grouprow"
-                      aria-pressed={entry.site.id === selectedId}
-                      onClick={() => selectSite(entry.site.id)}>
-                      <span className="wqs-groupcode">{entry.site.id}</span>
-                      <span className="wqs-groupname">{entry.site.name}</span>
-                      <span className="wqs-groupmeta">
-                        {entry.status.state === 'collected'
-                          ? `collected ${fmtClock(entry.status.stamp)}`
-                          : entry.status.state === 'dry'
-                            ? `dry ${fmtClock(entry.status.stamp)}`
-                            : `stop ${entry.site.order} · pending`}
-                        {' · '}
-                        {entry.bottles.length} bottle{entry.bottles.length === 1 ? '' : 's'}
-                      </span>
-                    </button>
-                    {entry.bottles.map(row => (
-                      <div
-                        key={row.bottleId}
-                        className="wqs-bottlerow"
-                        data-selected={entry.site.id === selectedId}>
-                        <span className="wqs-bottleid">{row.bottleId}</span>
-                        <span className="wqs-analyte">
-                          <span className="wqs-primary">
-                            {row.analyte.label}
-                            {row.isFieldDup ? ' — field duplicate' : ''}
-                          </span>
-                          <span className="wqs-secondary">
-                            {row.analyte.method} · hold {row.analyte.holdLabel}
-                          </span>
-                        </span>
-                        <span className="wqs-container">
-                          {row.analyte.container} · {row.analyte.preservative}
-                        </span>
-                        <HoldChipCell row={row} />
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
-            {/* -------- custody rail (380px) -------- */}
-            <div className="wqs-rail" role="complementary" aria-label="Site custody">
-              <div className="wqs-railsection">
-                <span className="wqs-overline">
-                  Stop {selected.order} of {SITES.length} · {KIND_LABELS[selected.kind]}
-                </span>
-                <h2 className="wqs-railtitle">
-                  {selected.id} — {selected.name}
-                </h2>
-                {selected.note != null && (
-                  <div className="wqs-notebox">{selected.note}</div>
+    <div ref={attach} {...stylex.props(s.plot)}>
+      {width > 0 && (
+        <svg width={width} height={height} style={{display: 'block', fontFamily: 'inherit', overflow: 'visible'}} role="group" aria-label={`${info.long} by miles from the source`}>
+          <rect x={left} y={safeTop} width={width - left} height={safeBottom - safeTop} fill="var(--wat-safe)" opacity="0.75" />
+          {[info.min, info.max].map(limit =>
+            limit === undefined ? null : (
+              <g key={limit}>
+                <path d={`M${left} ${y(limit)}H${width}`} stroke="var(--color-text-primary)" strokeDasharray="4 4" />
+                <text x={left - 7} y={y(limit) + 4} fontSize="12" fontWeight="600" textAnchor="end" fill="var(--color-text-primary)">
+                  {limit}
+                </text>
+              </g>
+            ),
+          )}
+          {[...JOINS, {name: 'Plant outfall', mile: PLANT_MILE}].map(join => (
+            <g key={join.name}>
+              <path d={`M${x(join.mile)} 18V${height - 26}`} stroke="var(--color-border-emphasized)" strokeDasharray="2 3" />
+              <text x={x(join.mile)} y="11" fontSize="12" textAnchor="middle" fill="var(--color-text-secondary)">
+                {isTight ? join.name.split(' ')[0] : join.name}
+              </text>
+            </g>
+          ))}
+          <path d={`M${left} ${height - 26}H${width}`} stroke="var(--color-border-emphasized)" />
+          {[0, 10, 20, 30].map(mile => (
+            <text key={mile} x={x(mile)} y={height - 8} fontSize="12" textAnchor={mile === 0 ? 'start' : mile === 30 ? 'end' : 'middle'} fill="var(--color-text-secondary)">
+              {mile === 0 ? 'Source' : `${mile} mi`}
+            </text>
+          ))}
+          <path d={known.map(({site, value}, i) => `${i ? 'L' : 'M'}${x(site.mile!)} ${y(value)}`).join('')} fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.750" strokeLinejoin="round" />
+          {sites.map((site, i) => {
+            const value = values[i];
+            const state = stateOf(measure, value);
+            const top = value === null ? height - 26 : y(value);
+            const isOn = site.id === selectedId;
+            return (
+              <g key={site.id} onClick={() => onSelect(site.id)} style={{cursor: 'pointer'}}>
+                <title>{`${site.name}: ${show(measure, value)} ${info.unit}`}</title>
+                <circle cx={x(site.mile!)} cy={top} r="16" fill="transparent" />
+                <g transform={`translate(${x(site.mile!) - 13} ${top - 13})`}>
+                  <SiteMarker state={state} isOn={isOn} size={26} />
+                </g>
+                {isOn && (
+                  <text x={x(site.mile!)} y={top - 14} fontSize="13" fontWeight="700" textAnchor="middle" fill={STATE_TEXT[state]} stroke="var(--wat-halo)" strokeWidth="4" paintOrder="stroke">
+                    {value === null ? 'Waiting' : show(measure, value)}
+                  </text>
                 )}
-                <div className="wqs-chiprow">
-                  {selectedStatus.state === 'collected' ? (
-                    <span className="wqs-chip" data-tone="ok">
-                      <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-                      Collected {fmtClock(selectedStatus.stamp)}
-                    </span>
-                  ) : selectedStatus.state === 'dry' ? (
-                    <span className="wqs-chip" data-tone="expire">
-                      <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-                      Dry {fmtClock(selectedStatus.stamp)}
-                    </span>
-                  ) : (
-                    <span className="wqs-chip">
-                      <Icon icon={DropletsIcon} size="xsm" color="inherit" />
-                      Pending · {selectedBottles.length} bottles staged
-                    </span>
-                  )}
-                </div>
-                <div className="wqs-actions">
-                  {selectedStatus.state === 'pending' && (
-                    <>
-                      <Button
-                        label={`Log collection · ${fmtClock(nextStamp)}`}
-                        icon={<Icon icon={ClipboardCheckIcon} size="sm" />}
-                        onClick={logCollection}
-                      />
-                      <Button
-                        label="Mark site dry"
-                        variant="secondary"
-                        icon={<Icon icon={TriangleAlertIcon} size="sm" />}
-                        onClick={markDry}
-                      />
-                    </>
-                  )}
-                  {'viaEvent' in selectedStatus && selectedStatus.viaEvent && (
-                    <Button
-                      label="Undo field log"
-                      variant="ghost"
-                      icon={<Icon icon={UndoIcon} size="sm" />}
-                      onClick={undoFieldLog}
-                    />
-                  )}
-                  {selectedStatus.state === 'collected' &&
-                    !('viaEvent' in selectedStatus && selectedStatus.viaEvent) && (
-                      <Text type="supporting" size="sm" color="secondary">
-                        Logged before this session — custody locked.
-                      </Text>
-                    )}
-                </div>
-              </div>
-              <div className="wqs-railsection">
-                <span className="wqs-overline">Chain of custody</span>
-                <div className="wqs-spine">
-                  {spine.map(step => (
-                    <div
-                      key={step.title}
-                      className="wqs-event"
-                      data-done={step.done}
-                      data-alert={step.alert === true}>
-                      <span className="wqs-eventdot" aria-hidden />
-                      <div className="wqs-eventbody">
-                        <div className="wqs-eventtitle">{step.title}</div>
-                        <div className="wqs-eventmeta">{step.meta}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <Text type="supporting" size="sm" color="secondary">
-                  {RUN.cooler}
-                </Text>
-              </div>
-              <div className="wqs-railsection">
-                <span className="wqs-overline">
-                  Tightest holds · vs {fmtClock(LAB_MIN)} lab receipt
-                </span>
-                {deadlineBoard.map(row => {
-                  const meta = HOLD_META[row.hold];
-                  return (
-                    <div
-                      key={row.bottleId}
-                      className="wqs-deadline"
-                      style={{background: meta.tint}}>
-                      <Icon icon={FlaskConicalIcon} size="sm" color="secondary" />
-                      <div className="wqs-deadlinebody">
-                        <div className="wqs-deadlineid">{row.bottleId}</div>
-                        <div className="wqs-deadlinemeta">
-                          {row.analyte.label} · collected{' '}
-                          {row.collectedMin != null ? fmtClock(row.collectedMin) : '—'} ·
-                          expires {row.expiresMin != null ? fmtClock(row.expiresMin) : '—'}
-                        </div>
-                      </div>
-                      <span className="wqs-margin" style={{color: meta.color}}>
-                        {row.labMarginMin != null ? fmtDuration(row.labMarginMin) : '—'}
-                      </span>
-                    </div>
-                  );
-                })}
-                {deadlineBoard.some(row => row.hold === 'expiring') && (
-                  <div className="wqs-notebox">
-                    A bottle expires before the {fmtClock(LAB_MIN)} receipt — radio
-                    the courier for an early walk-in at {RUN.lab}, or the result
-                    is reported with a hold-time qualifier.
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </LayoutContent>
-        }
-      />
+              </g>
+            );
+          })}
+        </svg>
+      )}
     </div>
   );
 }
 
+function Gauge({measure, value}: {measure: Measure; value: number | null}) {
+  const info = MEASURES[measure];
+  const [low, high] = info.scale;
+  const share = (at: number) => `${Math.max(0, Math.min(100, ((at - low) / (high - low)) * 100))}%`;
+  const from = info.min ?? low;
+  const to = info.max ?? high;
+  return (
+    <span {...stylex.props(s.gaugeTrack)}>
+      <span {...stylex.props(s.gaugeSafe(share(from), `${((to - from) / (high - low)) * 100}%`))} />
+      {value !== null && <span {...stylex.props(s.gaugeMarkBase, s.gaugeMark(share(value), STATE_INK[stateOf(measure, value)]))} />}
+    </span>
+  );
+}
+
+// ============= PAGE =============
+
+export default function WaterQualitySamplingMap() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const [measure, setMeasure] = useState<Measure>('ecoli');
+  const [day, setDay] = useState(LATEST);
+  const [siteId, setSiteId] = useState('A4');
+  const [entered, setEntered] = useState<Entered>(null);
+  const [signs, setSigns] = useState<Set<string>>(new Set(['F1']));
+  const [isEntering, setIsEntering] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  const site = SITE_BY_ID.get(siteId)!;
+  const info = MEASURES[measure];
+  const finding = verdict(site, day, entered);
+  const isLatest = day === LATEST;
+  const over = useMemo(() => SITES.filter(one => stateOf(measure, valueAt(one, measure, day, entered)) === 'over'), [measure, day, entered]);
+  const hasSign = signs.has(site.id);
+  const typed = Number(draft);
+  const isValid = draft.trim() !== '' && Number.isFinite(typed) && typed >= 0 && typed <= 5000;
+
+  const toggleSign = () => {
+    const next = new Set(signs);
+    if (hasSign) next.delete(site.id);
+    else next.add(site.id);
+    setSigns(next);
+  };
+  const save = () => {
+    if (!isValid) return;
+    setEntered(Math.round(typed));
+    setSiteId(OWED.site);
+    setMeasure(OWED.measure);
+    setIsEntering(false);
+    setDraft('');
+  };
+
+  const history = DAYS.map((_, i) => valueAt(site, measure, i, entered));
+  const tallest = Math.max((info.max ?? info.min ?? 1) * 1.25, ...history.map(value => value ?? 0));
+
+  const panel = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideInner)}>
+        <Heading level={2} xstyle={s.name}>
+          {site.name}
+        </Heading>
+        <p {...stylex.props(s.about)}>{site.about}</p>
+        <p {...stylex.props(s.verdict, s.ink(STATE_TEXT[finding.state]))} aria-live="polite">
+          {finding.text}
+        </p>
+        <div {...stylex.props(s.actions)}>
+          {isLatest && site.id === OWED.site && entered === null && <Button label="Enter lab result" variant="primary" onClick={() => setIsEntering(true)} />}
+          {isLatest && (finding.state === 'over' || hasSign) && <Button label={hasSign ? 'Take the sign down' : 'Post a warning sign'} variant={hasSign ? 'secondary' : 'primary'} onClick={toggleSign} />}
+        </div>
+        <ul {...stylex.props(s.gauges)}>
+          {MEASURE_IDS.map(one => {
+            const value = valueAt(site, one, day, entered);
+            return (
+              <li key={one}>
+                <button type="button" aria-pressed={one === measure} onClick={() => setMeasure(one)} {...stylex.props(s.gauge, one === measure && s.gaugeOn)}>
+                  <span {...stylex.props(s.gaugeHead)}>
+                    <span {...stylex.props(s.gaugeName)}>{MEASURES[one].long}</span>
+                    <span {...stylex.props(s.gaugeName, s.ink(STATE_TEXT[stateOf(one, value)]))}>{show(one, value)}</span>
+                  </span>
+                  <Gauge measure={one} value={value} />
+                  <span {...stylex.props(s.small)}>Should be {limitWords(one)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <section {...stylex.props(s.history)} aria-label="Since April">
+          <Heading level={3} xstyle={s.sectionTitle}>
+            {info.long} here since April
+          </Heading>
+          <div {...stylex.props(s.bars)}>
+            {history.map((value, i) => {
+              const ink = STATE_INK[stateOf(measure, value)];
+              return (
+                <button key={DAYS[i]} type="button" aria-pressed={i === day} aria-label={`${DAYS[i]}, ${show(measure, value)}`} title={`${DAYS[i]}: ${show(measure, value)}`} onClick={() => setDay(i)} {...stylex.props(s.barHit)}>
+                  <span {...stylex.props(s.bar(`${value === null ? 3 : Math.max(3, (value / tallest) * 100)}%`, ink), i !== day && s.barDim)} />
+                </button>
+              );
+            })}
+            <span {...stylex.props(s.limit(`${((info.max ?? info.min ?? 0) / tallest) * 100}%`))} />
+          </div>
+          <div {...stylex.props(s.barEnds)} aria-hidden="true">
+            <span>{DAYS[0]}</span>
+            <span>{DAYS[LATEST]}</span>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+
+  const log = (
+    <section {...stylex.props(s.section)} aria-label="Lab log">
+      <div {...stylex.props(s.sectionHead)}>
+        <Heading level={2} xstyle={s.sectionTitle}>
+          Lab log, {DAYS[day]}
+        </Heading>
+        <span {...stylex.props(s.small)}>{isLatest && entered === null ? '44 of 45 results in' : 'All 45 results in'}</span>
+      </div>
+      <table {...stylex.props(s.table)}>
+        <thead>
+          <tr>
+            <th scope="col" {...stylex.props(s.th)}>Site</th>
+            <th scope="col" {...stylex.props(s.th, s.wide)}>Bottle</th>
+            <th scope="col" {...stylex.props(s.th, s.wide)}>Taken</th>
+            <th scope="col" {...stylex.props(s.th, s.num)}>{info.name}</th>
+            <th scope="col" {...stylex.props(s.th, s.num, s.last)}>Lab</th>
+          </tr>
+        </thead>
+        <tbody>
+          {SITES.map((one, i) => {
+            const value = valueAt(one, measure, day, entered);
+            const isOwed = isLatest && one.id === OWED.site && entered === null;
+            const isOn = one.id === siteId;
+            return (
+              <tr key={one.id}>
+                <td {...stylex.props(s.td)}>
+                  <button type="button" onClick={() => setSiteId(one.id)} aria-current={isOn || undefined} {...stylex.props(s.link, isOn && s.ink('var(--color-text-accent)'))}>
+                    {one.name}
+                  </button>
+                </td>
+                <td {...stylex.props(s.td, s.wide)}>
+                  {one.id}-{String(day * SITES.length + i + 1).padStart(3, '0')}
+                </td>
+                <td {...stylex.props(s.td, s.wide)}>
+                  {one.taken}, {one.crew}
+                </td>
+                <td {...stylex.props(s.td, s.num, s.bold, s.ink(STATE_TEXT[stateOf(measure, value)]))}>{show(measure, value)}</td>
+                <td {...stylex.props(s.td, s.num, s.last)}>{isOwed ? <Button label="Enter result" variant="secondary" size="sm" onClick={() => setIsEntering(true)} /> : <span {...stylex.props(s.small)}>Checked</span>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+
+  return (
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Alder River
+                </Heading>
+                <span {...stylex.props(s.note)}>{RAIN[day] || '9 sites, source to sea'}</span>
+              </div>
+              <div {...stylex.props(s.day)}>
+                <IconButton label="Earlier sampling day" variant="ghost" icon={<Icon icon={ChevronLeftIcon} size="sm" />} isDisabled={day === 0} onClick={() => setDay(day - 1)} />
+                <span {...stylex.props(s.dayWord)} aria-live="polite">
+                  {DAYS[day]}
+                </span>
+                <IconButton label="Later sampling day" variant="ghost" icon={<Icon icon={ChevronRightIcon} size="sm" />} isDisabled={isLatest} onClick={() => setDay(day + 1)} />
+              </div>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="River">
+            <div {...stylex.props(s.center)}>
+              <div {...stylex.props(s.tabs)}>
+                <TabList value={measure} onChange={value => setMeasure(value as Measure)} aria-label="Measure" overflow="scroll">
+                  {MEASURE_IDS.map(one => (
+                    <Tab key={one} value={one} label={MEASURES[one].name} />
+                  ))}
+                </TabList>
+              </div>
+              <p {...stylex.props(s.why)}>
+                <span>{info.why}</span>
+                <span {...stylex.props(s.whyCount, over.length > 0 && s.ink('var(--wat-over-ink)'))} aria-live="polite">
+                  {over.length === 0 ? 'No site is past the limit' : `${over.length} of ${SITES.length} sites past the limit`}
+                </span>
+              </p>
+              <River measure={measure} day={day} entered={entered} signs={isLatest ? signs : new Set()} selectedId={siteId} onSelect={setSiteId} />
+              <section {...stylex.props(s.section)} aria-label="Going downstream">
+                <div {...stylex.props(s.sectionHead)}>
+                  <Heading level={2} xstyle={s.sectionTitle}>
+                    {info.long} going downstream
+                  </Heading>
+                  <span {...stylex.props(s.small)}>{info.unit || 'Acid to alkaline'}</span>
+                </div>
+                <Downstream measure={measure} day={day} entered={entered} selectedId={siteId} onSelect={setSiteId} />
+              </section>
+              {!hasEnd && panel}
+              {log}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={360} padding={0} label="Site">
+              {panel}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      <Dialog isOpen={isEntering} onOpenChange={setIsEntering} width={420} padding={0} purpose="form">
+        <div {...stylex.props(s.dialogHead)}>
+          <DialogHeader title="Town beach, E. coli" subtitle={`Sampled ${DAYS[LATEST]} at 9:02 AM by Elias`} onOpenChange={setIsEntering} />
+        </div>
+        <div {...stylex.props(s.form)}>
+          <TextInput
+            label="Lab result, per 100 mL"
+            value={draft}
+            onChange={setDraft}
+            onEnter={save}
+            placeholder="285"
+            width="100%"
+            hasAutoFocus
+            status={draft.trim() !== '' && !isValid ? {type: 'error', message: 'Enter a number from 0 to 5,000.'} : isValid && typed > 320 ? {type: 'warning', message: 'That is past the swimming limit of 320.'} : undefined}
+          />
+        </div>
+        <div {...stylex.props(s.dialogActions)}>
+          <Button label="Cancel" variant="ghost" onClick={() => setIsEntering(false)} />
+          <Button label="Save result" variant="primary" isDisabled={!isValid} onClick={save} />
+        </div>
+      </Dialog>
+    </div>
+  );
+}

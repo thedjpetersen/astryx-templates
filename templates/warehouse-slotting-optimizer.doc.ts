@@ -4,18 +4,20 @@ const template = {
   type: 'page',
   name: 'Warehouse Slotting Optimizer',
   description:
-    'Slotwise slotting console: an aisle-by-bay velocity heatmap of 60 slot buttons beside a ranked 380px move-plan panel with live savings, cube-fill, and ergonomic strain columns. Accepting a move mutates the slot map — cells swap or clear, the travel-saved counter and KPI band re-derive, dependent moves unblock, and applied rows revert. Deterministic 38-SKU fixtures with a worked travel model.',
+    'Warehouse plan of six aisles and 120 slots shaded by picks or by walking, with the route from the packing table drawn to the chosen slot and miles walked shown over each aisle. A panel offers the best swap for that slot and the five biggest savings left. Swapping recolors the plan and lowers the miles walked a day; heavy goods are refused outside the strong racking. Includes product search, choosing any other slot by hand, undo, and sending swaps to the crew.',
   category: 'Logistics - Warehouse Slotting Optimizer',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Badge',
     'Button',
-    'EmptyState',
+    'Heading',
     'Icon',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
     'SegmentedControl',
-    'Toast',
+    'SegmentedControlItem',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

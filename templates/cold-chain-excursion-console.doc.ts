@@ -4,17 +4,20 @@ const template = {
   type: 'page',
   name: 'Cold Chain Excursion Console',
   description:
-    'Frostline QA disposition desk: a 280px excursion-lot queue with TOR budget bars beside an SVG temperature trace (2–8 °C keep band, hard-ceiling rule, freeze dips, telemetry-gap dashes, keyboard scrubber), a four-gate disposition decision tree that lights its evaluated path, a QA signoff gate that refuses unjustified overrides, and a lane risk table that re-grades as lots close. Deterministic six-lot fixtures cover every tree branch.',
+    'Review desk for medicine shipments that got warm or froze. A queue with small traces sits beside a large temperature record: the 2 to 8 °C band shaded, time above it filled, trip legs along the top, missing data marked, and a running total of warm minutes against the allowance. A cursor reads product or air temperature at any time. The rules suggest release, hold or destroy; going against them needs a written reason, and signing moves the shipment to Decided until it is reopened.',
   category: 'Logistics - Cold Chain Excursion Console',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Badge',
     'Button',
+    'Heading',
     'Icon',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'SegmentedControlItem',
     'Selector',
-    'Toast',
+    'TextArea',
   ],
 } satisfies AstryxPageTemplate;
 

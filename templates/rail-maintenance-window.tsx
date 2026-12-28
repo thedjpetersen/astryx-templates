@@ -3,1748 +3,930 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Trackside possession-planning
- *   surface for the North Vale corridor engineering shift of
- *   Sat 18 Jul 2026, 22:00 → Sun 19 Jul 2026, 08:00 (plan anchor; the plan
- *   is frozen at T-12h, there is no live clock). The time axis is minutes
- *   0..720 measured from 20:00; every displayed time is derived by pure
- *   arithmetic from those integers (no clock reads, no randomness, no
- *   timers, no network assets).
- *   World: 7 schematic nodes (Kelford Jct → Netherfield Jct) spanning
- *   6 track sections; 5 possessions; 11 train paths contributing exactly
- *   52 section passes (2C49 6, 1K86 6, 6V38 6, 1K88 6, 2C47 6, 2C51 6,
- *   3S09 1, 6M02 2, 5T02 1, 1K02 6, 2C02 6 → 6·8 + 1 + 2 + 1 = 52).
- *   Pre-seeded, visible before any interaction: exactly ONE train conflict
- *   (freight 6M02 passes section S4 01:15–01:29, inside possession
- *   P-2419's 00:45–04:45 window) and exactly ONE hand-back risk
- *   (P-2418 hands back S1 at 05:45; ECS 5T02 passes at 06:00 — a 15-min
- *   margin against the 30-min rule). Both are re-derived from the row
- *   sets at render, never typed as counts.
- * @output Rail Maintenance Window Planner — a possession planner's working
- *   surface: a corridor schematic (SVG double-line diagram with junction
- *   ladders, tunnel portals and per-section possession/conflict paint), a
- *   sections-by-minutes possession board (train passes drawn as direction
- *   glyphs on each section lane, possession blocks as shiftable buttons),
- *   and an aside that pairs the selected possession's isolation/worksite
- *   detail with the whole shift's crew staging list. The signature
- *   interaction: shifting a possession window in 15-minute steps (arrow
- *   keys on the focused block, or the aside's nudge buttons) re-derives
- *   train conflicts, hand-back margins, the header risk chips, the
- *   schematic section paint, and the crew staging order — the staging list
- *   resequences live because report times are derived (start − 45 min).
- * @position Page template; emitted by `astryx template rail-maintenance-window`
+ * Rail Maintenance Window Planner: fit a night of track work between trains.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header bar 48px (Trackside mark + corridor label | conflict chip +
- *   hand-back chip + plan-frozen note + planner avatar)
- *   | view root (flex, height 100%, minHeight 0, overflow hidden)
- *     | main column (schematic band 172px > board scroller with sticky
- *       28px ruler > legend strip 30px)
- *     | aside 320px (possession detail > crew staging list), own scroll.
- * Container policy: app-shell archetype — frame bands, lanes and panels
- *   only; no Cards. The schematic, lanes, blocks and staging rows are
- *   styled divs/buttons on the content surface.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   (BRAND = light-dark(#C2410C, #FB923C), signal orange) used exactly
- *   twice: the Trackside logo SVG and the selected possession block's
- *   2px outline — both fills/strokes, never text. Contrast math:
- *   #C2410C on #FFFFFF ≈ 4.8:1; #FB923C on #1E1E1E ≈ 7.9:1 (fills only,
- *   held to ≥3:1 non-text and clearing 4.5:1 anyway). State colors ride
- *   the data-viz categorical vars with repo-standard light-dark
- *   fallbacks; every state pairs a shape channel (hatch overlay /
- *   triangle badge / clock chip / pass-glyph geometry) with its color,
- *   never color alone.
+ * Frame: LayoutHeader (mark, night, send) | LayoutContent: the line drawn top to
+ * bottom beside a train graph, stations down and hours across, with each job as a
+ * window on it | LayoutPanel end 364: tonight's jobs, then the chosen one.
  *
- * FIXED DENSITY GRID (verbatim, repeated in code): header bar 48px;
- * schematic band 172px; time ruler 28px; section lanes 56px; possession
- * blocks 36px tall; lane label rail 168px wide (144px in the mid band,
- * 120px narrow); aside 320px (300px mid); staging rows 44px; legend strip
- * 30px; single gutter token GUTTER = 12 (all padding/margins are GUTTER
- * or GUTTER/2 = 6); mono metadata 12px; body text 13px; section labels
- * 11px uppercase tracking 0.06em.
+ * Trains are straight strokes on the graph, so a job that blocks one is a visible
+ * crossing. Windows drag in 15 minute steps. Each blocked train can cross to the
+ * other track, wait, or be replaced by a bus, and its stroke redraws at once.
  *
- * Responsive contract — CONTAINER width via useElementWidth(viewRootRef)
- * ResizeObserver (the demo stage is ~1045–1075px inside a 1440px window,
- * so viewport media queries would lie there; a viewport query covers only
- * the first pre-observer frame):
- * - W >= 1180: aside 320px, label rail 168px, px/min fills the remaining
- *   width (clamped 0.72–1.30).
- * - 980 <= W < 1180 (canonical demo band): aside 300px, label rail 144px
- *   (the chainage line drops), px/min ≈ 0.82 at 1045px so all 720 minutes
- *   fit the lane scroller with zero horizontal scroll — subtraction, not
- *   squeeze.
- * - W < 980: the aside leaves the flex flow and becomes a 320px absolute
- *   overlay (right 0, shadow, opens on selection, X / Escape closes and
- *   restores focus to the triggering block); label rail 120px with section
- *   codes only. The board horizontal-scrolls at the 0.72 px/min floor with
- *   the label rail sticky-left INSIDE the scroller; whenever minutes
- *   remain off-screen right, a gradient fade + chevron sits on a
- *   NON-scrolling wrapper (a fade on the scroller would scroll away).
- * Corner map: top-left Trackside mark + corridor label; top-right risk
- * chips + plan-frozen note + planner avatar; bottom-left legend strip;
- * bottom-right aside footer line (staging roll-call count / empty hint).
- * Fixture policy: fixed strings and integer minutes only. Aggregates are
- * derived live: the header conflict/hand-back chips, the schematic paint,
- * per-block badges and the staging order all re-derive from the single
- * possession store in the same render — the @input cross-checks above
- * hold at load and after every shift.
+ * Responsive contract:
+ * - >=1100px: graph and jobs side by side.
+ * - <1100px: jobs move under the graph.
+ * - <640px: the track drawing narrows and the graph labels every other hour.
+ *
+ * Container policy: one full-bleed graph; only work windows are boxes.
+ *
+ * Color policy: railway green for actions, hi-vis orange for work, crimson for a
+ * blocked train. Rerouted trains change stroke as well as color.
+ *
+ * Fixture policy: one fixed night in July; paths are computed from speeds.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  Clock3Icon,
-  ConeIcon,
-  HardHatIcon,
-  TrainFrontIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {CheckIcon, ChevronLeftIcon, ChevronRightIcon, Undo2Icon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark pair
-// (dark side shifted to the lighter 300–400-weight hue). Data-viz categorical
-// tokens are NOT injected by the demo, so each carries the repo-standard
-// fallback.
-// ---------------------------------------------------------------------------
+// ============= LINE =============
 
-// THE quarantined brand literal (signal orange). Exactly two usages: the
-// Trackside logo SVG and the selected possession block's 2px outline. Both
-// are fills/strokes, never text. #C2410C on #FFF ≈ 4.8:1; #FB923C on
-// #1E1E1E ≈ 7.9:1.
-const BRAND = 'light-dark(#C2410C, #FB923C)';
+type Track = 'south' | 'north';
 
-// Hand-back margin warning: #B45309 on white = 4.6:1, #FBBF24 on #1E1E1E = 9.9:1.
-const WARN = 'light-dark(#B45309, #FBBF24)';
-const WARN_SOFT = 'light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.16))';
-// Conflict danger: #DC2626 on white = 4.5:1, #F87171 on #1E1E1E = 6.6:1.
-const DANGER = 'light-dark(#DC2626, #F87171)';
-const DANGER_SOFT = 'light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.14))';
-const INFO_BLUE = 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))';
-// Possession fill on the board and schematic — teal family so the brand
-// orange stays quarantined. #0F766E on white = 5.5:1; #2DD4BF on #1E1E1E = 9.2:1.
-const POSSESSION = 'var(--color-data-categorical-teal, light-dark(#0F766E, #2DD4BF))';
-const POSSESSION_SOFT = 'light-dark(rgba(15, 118, 110, 0.12), rgba(45, 212, 191, 0.16))';
-// Conflict hatch stripe over a possession block / schematic section span.
-const HATCH_DANGER = 'light-dark(rgba(220, 38, 38, 0.30), rgba(248, 113, 113, 0.34))';
+const LENGTH = 62;
+/** Minutes shown, from Saturday 10 PM to Sunday 6 AM. */
+const NIGHT = 480;
 
-// Single gutter token — all padding/margins on this page are GUTTER or
-// GUTTER/2 = 6 (density grid law).
-const GUTTER = 12;
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-
-// Scope class — every TEMPLATE_CSS selector below is prefixed with it.
-const SCOPE = 'tpl-rail-maintenance-window';
-const S = `.${SCOPE}`;
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all page CSS lives here, every selector prefixed with the
-// scope class. Transitions animate color/opacity/box-shadow only; the
-// conflict pulse collapses to a static badge under prefers-reduced-motion.
-// FIXED DENSITY GRID repeated: header 48px, schematic 172px, ruler 28px,
-// lanes 56px, blocks 36px, label rail 168/144/120px, aside 320/300px,
-// staging rows 44px, legend 30px, gutter 12.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-${S} { height: 100dvh; width: 100%; font-family: var(--font-family-sans); }
-${S} .rmw-focusable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-${S} .rmw-fade { transition: opacity 160ms ease, background-color 160ms ease, box-shadow 160ms ease; }
-${S} .rmw-header {
-  display: flex; align-items: center; gap: ${GUTTER}px;
-  height: 48px; padding: 0 ${GUTTER}px;
-}
-${S} .rmw-logo { display: inline-flex; align-items: center; flex-shrink: 0; }
-${S} .rmw-mono {
-  font-family: ${MONO}; font-size: 12px;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-${S} .rmw-sectionlabel {
-  font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--color-text-secondary); white-space: nowrap;
-}
-${S} .rmw-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 24px; padding: 0 8px; border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-  font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
-  color: var(--color-text-primary);
-}
-${S} .rmw-chip-danger { border-color: ${DANGER}; background: ${DANGER_SOFT}; color: ${DANGER}; }
-${S} .rmw-chip-warn { border-color: ${WARN}; background: ${WARN_SOFT}; color: ${WARN}; }
-${S} .rmw-viewroot {
-  display: flex; height: 100%; min-height: 0;
-  overflow: hidden; position: relative;
-}
-${S} .rmw-maincol { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-/* Schematic band 172px — the SVG corridor diagram. */
-${S} .rmw-schematic {
-  height: 172px; flex-shrink: 0; overflow: hidden;
-  border-bottom: var(--border-width) solid var(--color-border);
-  padding: 0 ${GUTTER}px;
-}
-${S} .rmw-section-hit { cursor: pointer; }
-${S} .rmw-section-hit:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-/* Non-scrolling wrapper that owns the right-edge overflow affordance — the
-   fade must NOT live on the scroller itself or it scrolls away with the
-   content. */
-${S} .rmw-boardviewport { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-${S} .rmw-scroller { flex: 1; min-height: 0; overflow: auto; position: relative; }
-${S} .rmw-scrollhint {
-  position: absolute; top: 0; right: 0; bottom: 0; width: 44px; z-index: 5;
-  pointer-events: none; display: flex; align-items: center; justify-content: flex-end;
-  padding-right: 3px;
-  background: linear-gradient(to right, transparent, var(--color-background) 72%);
-}
-/* Time ruler 28px — sticky above the lanes inside the scroller. */
-${S} .rmw-ruler {
-  position: sticky; top: 0; z-index: 3; display: flex; height: 28px;
-  background: var(--color-background);
-}
-${S} .rmw-rulerlabelcell {
-  position: sticky; left: 0; z-index: 4; flex-shrink: 0;
-  display: flex; align-items: flex-end; padding: 0 ${GUTTER}px 4px;
-  background: var(--color-background);
-  border-right: var(--border-width) solid var(--color-border);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-rulertrack {
-  position: relative; flex-shrink: 0;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-hourtick {
-  position: absolute; top: 16px; bottom: 0;
-  border-left: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-hourlabel {
-  position: absolute; top: 2px; transform: translateX(-50%);
-  font-family: ${MONO}; font-size: 10px; font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary); white-space: nowrap;
-}
-/* Section lanes 56px. */
-${S} .rmw-lane { display: flex; align-items: stretch; height: 56px; }
-${S} .rmw-lanelabel {
-  position: sticky; left: 0; z-index: 2; flex-shrink: 0;
-  display: flex; flex-direction: column; justify-content: center; gap: 1px;
-  padding: 0 ${GUTTER}px; overflow: hidden;
-  background: var(--color-background);
-  border-right: var(--border-width) solid var(--color-border);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-lanelabel-name {
-  font-size: 12px; font-weight: 600; color: var(--color-text-primary);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-${S} .rmw-lanelabel-sub {
-  font-size: 10px; color: var(--color-text-secondary);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-${S} .rmw-lanetrack {
-  position: relative; flex-shrink: 0;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-lanegrid {
-  position: absolute; top: 0; bottom: 0;
-  border-left: var(--border-width) solid var(--color-border);
-  opacity: 0.5; pointer-events: none;
-}
-/* Train pass glyph — an SVG direction chevron on the lane centerline.
-   Passenger = solid stroke, freight = thick square-cap stroke, ECS =
-   dashed: kind is a geometry channel, never color alone. */
-${S} .rmw-pass { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; }
-/* Possession block — a real button, 36px tall, centered in the 56px lane. */
-${S} .rmw-block {
-  position: absolute; top: 10px; height: 36px;
-  appearance: none; border: none; margin: 0;
-  display: flex; align-items: center; gap: 6px;
-  padding: 0 6px; border-radius: 5px;
-  background: ${POSSESSION_SOFT};
-  box-shadow: inset 0 0 0 1px ${POSSESSION};
-  font-family: inherit; font-size: 12px; color: var(--color-text-primary);
-  cursor: pointer; overflow: hidden; white-space: nowrap; text-align: left;
-}
-${S} .rmw-block:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-/* BRAND usage 2 of 2: the selected block's 2px signal-orange outline. */
-${S} .rmw-block-selected { box-shadow: inset 0 0 0 2px ${BRAND}; }
-${S} .rmw-block-conflict {
-  background-image: repeating-linear-gradient(45deg, ${HATCH_DANGER} 0px, ${HATCH_DANGER} 2px, transparent 2px, transparent 8px);
-  box-shadow: inset 0 0 0 1px ${DANGER};
-}
-${S} .rmw-block-selected.rmw-block-conflict { box-shadow: inset 0 0 0 2px ${BRAND}, inset 0 0 0 3px ${DANGER}; }
-${S} .rmw-block-id { font-family: ${MONO}; font-size: 11px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-${S} .rmw-block-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-${S} .rmw-badge {
-  display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
-  font-family: ${MONO}; font-size: 10px; font-variant-numeric: tabular-nums;
-}
-${S} .rmw-badge-conflict { color: ${DANGER}; }
-${S} .rmw-badge-handback { color: ${WARN}; }
-@keyframes rmw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-${S} .rmw-pulse { animation: rmw-pulse 2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  ${S} .rmw-pulse { animation: none; }
-  ${S} .rmw-fade { transition: none; }
-}
-/* Legend strip 30px. */
-${S} .rmw-legend {
-  display: flex; align-items: center; gap: ${GUTTER}px; height: 30px;
-  padding: 0 ${GUTTER}px; overflow: hidden; flex-shrink: 0;
-  border-top: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-legendkey { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-/* Aside 320px (300 mid; 320 overlay under 980). */
-${S} .rmw-aside {
-  flex: none; display: flex; flex-direction: column; min-height: 0;
-  border-left: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-}
-${S} .rmw-aside-overlay {
-  position: absolute; top: 0; right: 0; bottom: 0; width: 320px; z-index: 6;
-  box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.18));
-}
-${S} .rmw-asidehead {
-  display: flex; align-items: center; gap: ${GUTTER}px; height: 56px;
-  padding: 0 ${GUTTER}px; flex-shrink: 0;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-asidescroll { flex: 1; min-height: 0; overflow-y: auto; padding: ${GUTTER}px; }
-${S} .rmw-asidefooter {
-  display: flex; align-items: center; height: 32px; flex-shrink: 0;
-  padding: 0 ${GUTTER}px;
-  border-top: var(--border-width) solid var(--color-border);
-}
-${S} .rmw-detailrow { display: flex; align-items: center; gap: ${GUTTER}px; min-height: 32px; }
-${S} .rmw-detaillabel { width: 84px; flex-shrink: 0; }
-${S} .rmw-nudgegroup { display: inline-flex; align-items: center; gap: 6px; height: 40px; }
-${S} .rmw-utilbar {
-  position: relative; height: 6px; border-radius: 999px;
-  background: var(--color-background-muted); overflow: hidden;
-}
-${S} .rmw-utilfill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; background: ${POSSESSION}; }
-${S} .rmw-conflictrow {
-  display: flex; align-items: center; gap: 6px; min-height: 32px;
-  padding: 0 ${GUTTER / 2}px; border-radius: var(--radius-container);
-  background: ${DANGER_SOFT}; color: ${DANGER}; overflow: hidden;
-}
-${S} .rmw-emptystate {
-  flex: 1; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: ${GUTTER / 2}px; padding: ${GUTTER * 2}px;
-  text-align: center;
-}
-/* Crew staging rows 44px — the resequencing surface. */
-${S} .rmw-stagingrow {
-  display: flex; align-items: center; gap: ${GUTTER / 2}px; min-height: 44px;
-  padding: 0 ${GUTTER / 2}px; border-radius: var(--radius-container);
-}
-${S} .rmw-stagingrow-active { background: var(--color-background-muted); }
-${S} .rmw-visuallyhidden {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-}
-`;
-
-// ---------------------------------------------------------------------------
-// TIME MODEL — the axis is integer minutes 0..720 measured from 20:00 on the
-// plan-anchor evening. formatMin is pure arithmetic on that integer; no
-// clock reads anywhere on this page.
-// ---------------------------------------------------------------------------
-
-const AXIS_START_HOUR = 20; // min 0 == 20:00
-const AXIS_MINUTES = 720; // 20:00 → 08:00
-const SHIFT_STEP = 15; // signature-interaction nudge step, minutes
-const HANDBACK_RULE_MIN = 30; // margin below this raises a hand-back risk
-const REPORT_LEAD_MIN = 45; // crews report 45 min before the window opens
-
-function formatMin(min: number): string {
-  const total = AXIS_START_HOUR * 60 + min;
-  const h = Math.floor(total / 60) % 24;
-  const m = total % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-function formatDuration(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${String(m).padStart(2, '0')}m`;
-}
-
-// ---------------------------------------------------------------------------
-// DATA — one deterministic world: the North Vale corridor, Sat 18 Jul 2026
-// engineering shift. Signed-in user: possession planner Nadia Reyes ("NR").
-// Sections and possessions are referenced by identity consts, never retyped.
-// ---------------------------------------------------------------------------
-
-const S1 = 'S1';
-const S2 = 'S2';
-const S3 = 'S3';
-const S4 = 'S4';
-const S5 = 'S5';
-const S6 = 'S6';
-const P_2417 = 'P-2417';
-const P_2418 = 'P-2418';
-const P_2419 = 'P-2419';
-const P_2420 = 'P-2420';
-const P_2421 = 'P-2421';
-
-const PLANNER = {name: 'Nadia Reyes', initials: 'NR'};
-
-interface TrackSection {
-  id: string;
-  code: string;
+interface Station {
   name: string;
-  lines: string; // running lines blocked by a possession of this section
-  chainage: string;
+  km: number;
 }
 
-// 'Corsley Bridge — Netherfield Jct' + 'UP & DOWN MAIN' is the label-rail
-// truncation stress at the 144px mid-band rail width.
-const SECTIONS: TrackSection[] = [
-  {id: S1, code: 'S1', name: 'Kelford Jct — Ashmoor', lines: 'UP & DOWN MAIN', chainage: '12m 40ch – 15m 08ch'},
-  {id: S2, code: 'S2', name: 'Ashmoor — Denmoor Vale', lines: 'UP MAIN', chainage: '15m 08ch – 19m 62ch'},
-  {id: S3, code: 'S3', name: 'Denmoor Vale — Harnett Tunnel', lines: 'DOWN MAIN', chainage: '19m 62ch – 23m 31ch'},
-  {id: S4, code: 'S4', name: 'Harnett Tunnel — Weald Sidings', lines: 'UP & DOWN MAIN', chainage: '23m 31ch – 27m 19ch'},
-  {id: S5, code: 'S5', name: 'Weald Sidings — Corsley Bridge', lines: 'DOWN MAIN', chainage: '27m 19ch – 30m 55ch'},
-  {id: S6, code: 'S6', name: 'Corsley Bridge — Netherfield Jct', lines: 'UP & DOWN MAIN', chainage: '30m 55ch – 34m 72ch'},
+const STATIONS: Station[] = [
+  {name: 'Kelford', km: 0},
+  {name: 'Ashby', km: 9},
+  {name: 'Marl Hill', km: 22},
+  {name: 'Penn Cross', km: 34},
+  {name: 'Loxley', km: 45},
+  {name: 'Netherfield', km: 62},
 ];
 
-const SECTION_BY_ID = new Map(SECTIONS.map(s => [s.id, s]));
+/** Places where a train can change to the other track. */
+const CROSSOVERS = [1.5, 20.5, 35.5, 44, 60.5];
+const TUNNEL: [number, number] = [13, 18];
 
-// Schematic nodes bracket the six sections west → east. Junction ladders
-// render at Kelford and Netherfield; tunnel portals bracket Harnett; the
-// yard tick marks Weald Sidings.
-const NODES: Array<{id: string; label: string; kind: 'junction' | 'station' | 'tunnel' | 'yard'}> = [
-  {id: 'KLF', label: 'Kelford Jct', kind: 'junction'},
-  {id: 'ASH', label: 'Ashmoor', kind: 'station'},
-  {id: 'DNM', label: 'Denmoor Vale', kind: 'station'},
-  {id: 'HRT', label: 'Harnett Tnl', kind: 'tunnel'},
-  {id: 'WLD', label: 'Weald Sdgs', kind: 'yard'},
-  {id: 'CSB', label: 'Corsley Br', kind: 'station'},
-  {id: 'NTF', label: 'Netherfield Jct', kind: 'junction'},
-];
+type Kind = 'passenger' | 'freight' | 'empty';
 
-type TrainKind = 'passenger' | 'freight' | 'ecs';
-type Direction = 'up' | 'down';
-
-interface TrainPass {
-  sectionId: string;
-  at: number; // axis minute the train enters the section
-  dur: number; // minutes occupying the section
-}
-
-interface TrainPath {
-  id: string; // headcode
-  label: string;
-  kind: TrainKind;
-  direction: Direction;
-  locked?: boolean; // path cannot flex — the possession must move instead
-  passes: TrainPass[];
-}
-
-// 11 paths / 52 passes (arithmetic in the @input comment). 6M02 originates
-// on the Denmoor Vale quarry branch, so it only touches S3 + S4 — its
-// 01:15–01:29 S4 pass is the pre-seeded conflict with P-2419 (00:45–04:45).
-const TRAINS: TrainPath[] = [
-  {
-    id: '2C49', label: 'Netherfield → Kelford stopping', kind: 'passenger', direction: 'down',
-    passes: [
-      {sectionId: S6, at: 45, dur: 6}, {sectionId: S5, at: 57, dur: 5}, {sectionId: S4, at: 68, dur: 6},
-      {sectionId: S3, at: 80, dur: 5}, {sectionId: S2, at: 90, dur: 6}, {sectionId: S1, at: 100, dur: 6},
-    ],
-  },
-  {
-    id: '1K86', label: 'Kelford → Netherfield fast', kind: 'passenger', direction: 'up',
-    passes: [
-      {sectionId: S1, at: 70, dur: 4}, {sectionId: S2, at: 76, dur: 5}, {sectionId: S3, at: 83, dur: 4},
-      {sectionId: S4, at: 90, dur: 5}, {sectionId: S5, at: 97, dur: 4}, {sectionId: S6, at: 104, dur: 5},
-    ],
-  },
-  {
-    id: '6V38', label: 'Netherfield → Southam cement', kind: 'freight', direction: 'down',
-    passes: [
-      {sectionId: S6, at: 120, dur: 7}, {sectionId: S5, at: 130, dur: 8}, {sectionId: S4, at: 141, dur: 9},
-      {sectionId: S3, at: 152, dur: 7}, {sectionId: S2, at: 161, dur: 8}, {sectionId: S1, at: 172, dur: 7},
-    ],
-  },
-  {
-    id: '1K88', label: 'Kelford → Netherfield fast (last up fast)', kind: 'passenger', direction: 'up',
-    passes: [
-      {sectionId: S1, at: 130, dur: 5}, {sectionId: S2, at: 137, dur: 5}, {sectionId: S3, at: 145, dur: 4},
-      {sectionId: S4, at: 152, dur: 5}, {sectionId: S5, at: 160, dur: 5}, {sectionId: S6, at: 168, dur: 5},
-    ],
-  },
-  {
-    id: '2C47', label: 'Netherfield → Kelford stopping (last down)', kind: 'passenger', direction: 'down',
-    passes: [
-      {sectionId: S6, at: 105, dur: 6}, {sectionId: S5, at: 117, dur: 5}, {sectionId: S4, at: 128, dur: 6},
-      {sectionId: S3, at: 140, dur: 5}, {sectionId: S2, at: 150, dur: 6}, {sectionId: S1, at: 160, dur: 7},
-    ],
-  },
-  {
-    id: '2C51', label: 'Kelford → Netherfield stopping (last up)', kind: 'passenger', direction: 'up',
-    passes: [
-      {sectionId: S1, at: 165, dur: 6}, {sectionId: S2, at: 174, dur: 6}, {sectionId: S3, at: 184, dur: 5},
-      {sectionId: S4, at: 194, dur: 5}, {sectionId: S5, at: 204, dur: 5}, {sectionId: S6, at: 214, dur: 6},
-    ],
-  },
-  {
-    id: '3S09', label: 'RHTT railhead treatment (turns back at Ashmoor)', kind: 'ecs', direction: 'up',
-    passes: [{sectionId: S1, at: 225, dur: 6}],
-  },
-  {
-    id: '6M02', label: 'Denmoor Vale Quarry → Weald Sidings aggregates', kind: 'freight', direction: 'up',
-    locked: true,
-    passes: [{sectionId: S3, at: 306, dur: 7}, {sectionId: S4, at: 315, dur: 14}],
-  },
-  {
-    id: '5T02', label: 'Kelford depot → Ashmoor ECS (first)', kind: 'ecs', direction: 'up',
-    passes: [{sectionId: S1, at: 600, dur: 6}],
-  },
-  {
-    id: '1K02', label: 'Kelford → Netherfield fast (first up)', kind: 'passenger', direction: 'up',
-    passes: [
-      {sectionId: S1, at: 620, dur: 5}, {sectionId: S2, at: 628, dur: 6}, {sectionId: S3, at: 636, dur: 5},
-      {sectionId: S4, at: 643, dur: 5}, {sectionId: S5, at: 650, dur: 5}, {sectionId: S6, at: 657, dur: 5},
-    ],
-  },
-  {
-    id: '2C02', label: 'Netherfield → Kelford stopping (first down)', kind: 'passenger', direction: 'down',
-    passes: [
-      {sectionId: S6, at: 570, dur: 6}, {sectionId: S5, at: 582, dur: 5}, {sectionId: S4, at: 598, dur: 6},
-      {sectionId: S3, at: 610, dur: 5}, {sectionId: S2, at: 620, dur: 6}, {sectionId: S1, at: 631, dur: 6},
-    ],
-  },
-];
-
-interface CrewPlan {
-  picop: string; // Person In Charge Of Possession
-  es: string; // Engineering Supervisor
-  headcount: number;
-  stagingPoint: string;
-  plant: string;
-}
-
-type PossessionStatus = 'confirmed' | 'provisional';
-
-interface Possession {
+interface Train {
   id: string;
-  sectionId: string;
-  title: string;
-  protection: string;
-  status: PossessionStatus;
-  startMin: number; // THE mutable field — everything else derives from it
-  durationMin: number; // window length is fixed; shifting moves the window
-  requiredMin: number; // engineering estimate; utilization = required/duration
-  isolation?: string; // OLE isolation reference — omit-when-undefined
-  crew: CrewPlan;
+  kind: Kind;
+  track: Track;
+  leaves: number;
+  /** Kilometers an hour. */
+  speed: number;
 }
 
-// P-2418's 68-char title is the block-label truncation stress. Crew report
-// times are DERIVED (start − 45), never stored, so the staging list must
-// resequence whenever a window shifts. Initial derived order by report
-// minute: P-2417/P-2420 tie at 165 (22:45, id tiebreak), P-2421 180
-// (23:00), P-2418 210 (23:30), P-2419 240 (00:00).
-const INITIAL_POSSESSIONS: Possession[] = [
-  {
-    id: P_2417, sectionId: S2, title: 'Rail grinding — Ashmoor curves', protection: 'T-3 possession',
-    status: 'confirmed', startMin: 210, durationMin: 300, requiredMin: 270,
-    crew: {picop: 'R. Sandoval', es: 'M. Ferreira', headcount: 6, stagingPoint: 'Ashmoor yard, access gate 4', plant: 'Grinding unit DR 79271'},
-  },
-  {
-    id: P_2418, sectionId: S1, title: 'S&C renewal — Ashmoor Jct 2143A/B points and crossing (stage 2 of 3)', protection: 'T-3 possession + line block',
-    status: 'confirmed', startMin: 255, durationMin: 330, requiredMin: 300,
-    crew: {picop: 'A. Okwuosa', es: 'T. Brandt', headcount: 14, stagingPoint: 'Kelford Jct compound', plant: 'Kirow 250 crane + 2 engineering trains'},
-  },
-  {
-    id: P_2419, sectionId: S4, title: 'OLE wire run renewal — Harnett east portal', protection: 'T-3 possession',
-    status: 'provisional', startMin: 285, durationMin: 240, requiredMin: 220,
-    isolation: 'Isolation E-114 (Harnett feeder)',
-    crew: {picop: 'L. Havlíček', es: 'S. Nakagawa', headcount: 9, stagingPoint: 'Weald Sidings, gate 1', plant: 'MEWP ×3 + wiring train'},
-  },
-  {
-    id: P_2420, sectionId: S5, title: 'Drainage clearance — Corsley culverts', protection: 'Line block',
-    status: 'confirmed', startMin: 210, durationMin: 180, requiredMin: 150,
-    crew: {picop: 'D. Whitmore', es: 'P. Iyer', headcount: 5, stagingPoint: 'Corsley Bridge access point', plant: 'Vacuum excavator RRV'},
-  },
-  {
-    id: P_2421, sectionId: S6, title: 'Vegetation clearance — Netherfield approach', protection: 'Line block',
-    status: 'confirmed', startMin: 225, durationMin: 315, requiredMin: 290,
-    crew: {picop: 'J. Maciel', es: 'K. Osei', headcount: 7, stagingPoint: 'Netherfield Jct compound', plant: 'MPV + chipper trailers'},
-  },
+const TRAINS: Train[] = [
+  {id: '1K86', kind: 'passenger', track: 'south', leaves: -14, speed: 105},
+  {id: '2C49', kind: 'passenger', track: 'south', leaves: 34, speed: 88},
+  {id: '1K88', kind: 'passenger', track: 'south', leaves: 84, speed: 105},
+  {id: '6V38', kind: 'freight', track: 'south', leaves: 134, speed: 64},
+  {id: '6M02', kind: 'freight', track: 'south', leaves: 236, speed: 64},
+  {id: '2C01', kind: 'passenger', track: 'south', leaves: 398, speed: 88},
+  {id: '1K02', kind: 'passenger', track: 'south', leaves: 440, speed: 105},
+  {id: '2C52', kind: 'passenger', track: 'north', leaves: 8, speed: 88},
+  {id: '1K91', kind: 'passenger', track: 'north', leaves: 56, speed: 105},
+  {id: '2C56', kind: 'passenger', track: 'north', leaves: 104, speed: 88},
+  {id: '6E11', kind: 'freight', track: 'north', leaves: 172, speed: 64},
+  {id: '6X40', kind: 'freight', track: 'north', leaves: 288, speed: 64},
+  {id: '5T02', kind: 'empty', track: 'north', leaves: 366, speed: 96},
+  {id: '1K01', kind: 'passenger', track: 'north', leaves: 412, speed: 105},
 ];
 
-// ---------------------------------------------------------------------------
-// DERIVATIONS — conflicts and hand-back margins are pure functions of
-// (possession, TRAINS). Nothing is stored; the header chips, block badges,
-// schematic paint and staging order all re-derive every render.
-// ---------------------------------------------------------------------------
+const TRAIN_BY_ID = new Map(TRAINS.map(train => [train.id, train]));
 
-interface ConflictHit {
-  trainId: string;
-  trainLabel: string;
-  kind: TrainKind;
-  locked: boolean;
-  passStart: number;
-  passEnd: number;
+interface Job {
+  id: string;
+  what: string;
+  /** Fits a window on a phone. */
+  short: string;
+  from: number;
+  to: number;
+  tracks: Track[];
+  start: number;
+  length: number;
+  lead: string;
+  machine: string;
+  about: string;
 }
 
-function conflictsFor(possession: Possession): ConflictHit[] {
-  const start = possession.startMin;
-  const end = possession.startMin + possession.durationMin;
-  const hits: ConflictHit[] = [];
-  for (const train of TRAINS) {
-    for (const pass of train.passes) {
-      if (pass.sectionId !== possession.sectionId) continue;
-      const passEnd = pass.at + pass.dur;
-      if (pass.at < end && passEnd > start) {
-        hits.push({
-          trainId: train.id,
-          trainLabel: train.label,
-          kind: train.kind,
-          locked: train.locked === true,
-          passStart: pass.at,
-          passEnd,
-        });
-      }
+const JOBS: Job[] = [
+  {id: 'rails', what: 'Replace rails', short: 'Rails', from: 23, to: 33, tracks: ['south'], start: 150, length: 240, lead: 'Dana Whitlock', machine: 'Rail train', about: 'Lift out 1.2 km of worn rail and weld in new lengths.'},
+  {id: 'tunnel', what: 'Reline tunnel wall', short: 'Tunnel', from: 13, to: 18, tracks: ['south', 'north'], start: 195, length: 150, lead: 'Ruben Achterberg', machine: 'Spray rig', about: 'Spray concrete on the wet stretch near the north portal. Needs both tracks.'},
+  {id: 'points', what: 'Swap the points', short: 'Points', from: 56, to: 60, tracks: ['north'], start: 180, length: 100, lead: 'Imani Osei', machine: 'Crane', about: 'Lift out the worn points at Netherfield and drop in a new set.'},
+  {id: 'tamp', what: 'Tamp the ballast', short: 'Tamp', from: 46, to: 55, tracks: ['north'], start: 315, length: 90, lead: 'Imani Osei', machine: 'Tamper', about: 'Pack the stone under the sleepers so the track sits level again.'},
+  {id: 'trees', what: 'Cut back trees', short: 'Trees', from: 2, to: 8, tracks: ['south'], start: 260, length: 105, lead: 'Lewis Farr', machine: 'Hand tools', about: 'Clear branches that touch passing trains between Kelford and Ashby.'},
+];
+
+// ============= PATHS =============
+
+type Mode = 'run' | 'cross' | 'bus';
+
+/** A point on a train's stroke. `mode` describes the way to the next point. */
+interface Point {
+  t: number;
+  km: number;
+  mode: Mode;
+}
+
+type Fix = 'cross' | 'wait' | 'bus';
+type Fixes = Record<string, Fix>;
+
+function plannedPath(train: Train): Point[] {
+  const stops = train.track === 'south' ? STATIONS : [...STATIONS].reverse();
+  const points: Point[] = [];
+  let t = train.leaves;
+  stops.forEach((stop, i) => {
+    if (i > 0) t += (Math.abs(stop.km - stops[i - 1].km) / train.speed) * 60;
+    points.push({t, km: stop.km, mode: 'run'});
+    if (i > 0 && i < stops.length - 1 && train.kind === 'passenger') {
+      t += 1.5;
+      points.push({t, km: stop.km, mode: 'run'});
     }
+  });
+  return points;
+}
+
+function timeAt(path: Point[], km: number, isLast = false): number {
+  let found = path[0].t;
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1], path[i]];
+    if ((km - a.km) * (km - b.km) > 0) continue;
+    found = a.km === b.km ? b.t : a.t + ((km - a.km) / (b.km - a.km)) * (b.t - a.t);
+    if (!isLast) return found;
   }
-  return hits;
+  return found;
 }
 
-interface HandbackInfo {
-  trainId: string;
-  at: number;
-  margin: number;
+interface Hit {
+  t: number;
+  km: number;
 }
 
-/** First pass on the possession's section at/after hand-back; null when the
- * remaining paths never revisit the section before 08:00. */
-function handbackFor(possession: Possession): HandbackInfo | null {
-  const end = possession.startMin + possession.durationMin;
-  let best: HandbackInfo | null = null;
-  for (const train of TRAINS) {
-    for (const pass of train.passes) {
-      if (pass.sectionId !== possession.sectionId || pass.at < end) continue;
-      if (best == null || pass.at < best.at) {
-        best = {trainId: train.id, at: pass.at, margin: pass.at - end};
-      }
-    }
+/** The first moment a path would enter a job's stretch while it is closed. */
+function meets(path: Point[], train: Train, job: Job): Hit | null {
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1], path[i]];
+    if (a.mode === 'bus' || a.km === b.km) continue;
+    const track = a.mode === 'cross' ? (train.track === 'south' ? 'north' : 'south') : train.track;
+    if (!job.tracks.includes(track)) continue;
+    const low = Math.max(job.from, Math.min(a.km, b.km));
+    const high = Math.min(job.to, Math.max(a.km, b.km));
+    if (low >= high) continue;
+    const at = (km: number) => a.t + ((km - a.km) / (b.km - a.km)) * (b.t - a.t);
+    const [enter, leave] = [at(low), at(high)].sort((x, y) => x - y);
+    const t = Math.max(enter, job.start);
+    if (t < Math.min(leave, job.start + job.length)) return {t, km: a.km + ((t - a.t) / (b.t - a.t)) * (b.km - a.km)};
   }
-  return best;
+  return null;
 }
 
-interface PossessionDerived {
-  possession: Possession;
-  conflicts: ConflictHit[];
-  handback: HandbackInfo | null;
-  handbackRisk: boolean;
-  reportMin: number; // staging report time = start − REPORT_LEAD_MIN
+function near(job: Job, train: Train): number {
+  return train.track === 'south' ? job.from : job.to;
 }
 
-function derivePossession(possession: Possession): PossessionDerived {
-  const conflicts = conflictsFor(possession);
-  const handback = handbackFor(possession);
-  return {
-    possession,
-    conflicts,
-    handback,
-    handbackRisk: handback != null && handback.margin < HANDBACK_RULE_MIN,
-    reportMin: possession.startMin - REPORT_LEAD_MIN,
-  };
+function far(job: Job, train: Train): number {
+  return train.track === 'south' ? job.to : job.from;
 }
 
-function possessionAriaLabel(d: PossessionDerived): string {
-  const p = d.possession;
-  const parts = [
-    `Possession ${p.id}, ${p.title}`,
-    `section ${p.sectionId}`,
-    `${formatMin(p.startMin)} to ${formatMin(p.startMin + p.durationMin)}`,
-  ];
-  if (d.conflicts.length > 0) {
-    parts.push(
-      `${d.conflicts.length} train conflict${d.conflicts.length === 1 ? '' : 's'}: ${d.conflicts.map(c => c.trainId).join(', ')}`,
-    );
+/** Closest place at or before `km` in the direction of travel. */
+function before(places: number[], km: number, train: Train): number | null {
+  const sign = train.track === 'south' ? 1 : -1;
+  const options = places.filter(place => (km - place) * sign >= 0).sort((a, b) => (b - a) * sign);
+  return options[0] ?? null;
+}
+
+function after(places: number[], km: number, train: Train): number | null {
+  const sign = train.track === 'south' ? 1 : -1;
+  const options = places.filter(place => (place - km) * sign >= 0).sort((a, b) => (a - b) * sign);
+  return options[0] ?? null;
+}
+
+function shift(points: Point[], by: number): Point[] {
+  return points.map(point => ({...point, t: point.t + by}));
+}
+
+/** Split a path at a place, giving the points before it and from it on. */
+function split(path: Point[], km: number, train: Train): [Point[], Point[]] {
+  const sign = train.track === 'south' ? 1 : -1;
+  const t = timeAt(path, km);
+  const head = path.filter(point => (km - point.km) * sign > 0);
+  const tail = path.filter(point => (point.km - km) * sign > 0);
+  const mode = head[head.length - 1]?.mode ?? 'run';
+  return [head, [{t, km, mode}, ...tail]];
+}
+
+const STATION_KMS = STATIONS.map(station => station.km);
+
+interface Way {
+  path: Point[];
+  /** Why it can't be done, or null. */
+  why: string | null;
+  delay: number;
+}
+
+function tryFix(fix: Fix, path: Point[], train: Train, job: Job, jobs: Job[]): Way {
+  const enter = timeAt(path, near(job, train));
+  if (fix === 'wait') {
+    const stop = before(STATION_KMS, near(job, train), train) ?? near(job, train);
+    const delay = Math.max(0, job.start + job.length + 2 - enter);
+    const [head, tail] = split(path, stop, train);
+    return {path: [...head, tail[0], ...shift(tail, delay)], why: null, delay};
   }
-  if (d.handbackRisk && d.handback != null) {
-    parts.push(`hand-back margin ${d.handback.margin} minutes, below the ${HANDBACK_RULE_MIN} minute rule`);
+  if (fix === 'bus') {
+    if (train.kind !== 'passenger') return {path, why: 'it carries no passengers', delay: 0};
+    const off = before(STATION_KMS, near(job, train), train)!;
+    const on = after(STATION_KMS, far(job, train), train)!;
+    const [head, rest] = split(path, off, train);
+    const [, tail] = split(rest, on, train);
+    return {path: [...head, {...rest[0], mode: 'bus'}, ...tail], why: null, delay: 0};
   }
-  parts.push('arrow keys shift the window in 15 minute steps');
-  return parts.join(', ');
+  const out = before(CROSSOVERS, near(job, train), train);
+  const back = after(CROSSOVERS, far(job, train), train);
+  if (out === null || back === null) return {path, why: 'no crossover is close enough', delay: 0};
+  const other: Track = train.track === 'south' ? 'north' : 'south';
+  const [head, rest] = split(path, out, train);
+  const [middle, tail] = split(rest, back, train);
+  const over = shift(middle, 3).map(point => ({...point, mode: 'cross' as Mode}));
+  const next = [...head, rest[0], ...over, ...shift(tail, 6)];
+  const [from, to] = [timeAt(path, out), timeAt(path, back) + 6];
+  if (job.tracks.includes(other)) return {path, why: 'both tracks are closed', delay: 0};
+  const blocker = jobs.find(one => one.id !== job.id && one.tracks.includes(other) && meets([...over, tail[0]], train, one));
+  if (blocker) return {path, why: `“${blocker.what}” closes the other track`, delay: 0};
+  const oncoming = TRAINS.find(one => {
+    if (one.track !== other) return false;
+    const theirs = plannedPath(one);
+    const times = [timeAt(theirs, out), timeAt(theirs, back)].sort((a, b) => a - b);
+    return times[0] < to && times[1] > from;
+  });
+  if (oncoming) return {path, why: `${oncoming.id} is coming the other way`, delay: 0};
+  return {path: next, why: null, delay: 6};
 }
 
-// ---------------------------------------------------------------------------
-// HOOK — container-width ResizeObserver (house pattern): the demo stage
-// renders this page in a ~1045–1075px container inside a 1440px window, so
-// viewport media queries would lie. Width 0 = first pre-observer frame; the
-// caller falls back to a viewport query for that frame only.
-// ---------------------------------------------------------------------------
+interface Crossing {
+  train: Train;
+  job: Job;
+  hit: Hit;
+  fix: Fix | null;
+  ways: Record<Fix, Way>;
+}
 
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
+interface Route {
+  train: Train;
+  path: Point[];
+  crossings: Crossing[];
+}
+
+function routeOf(train: Train, jobs: Job[], fixes: Fixes): Route {
+  let path = plannedPath(train);
+  const crossings: Crossing[] = [];
+  const seen = new Set<string>();
+  for (let round = 0; round < jobs.length; round++) {
+    const met = jobs
+      .filter(job => !seen.has(job.id))
+      .map(job => ({job, hit: meets(path, train, job)}))
+      .filter((one): one is {job: Job; hit: Hit} => one.hit !== null)
+      .sort((a, b) => a.hit.t - b.hit.t)[0];
+    if (!met) break;
+    seen.add(met.job.id);
+    const ways = {cross: tryFix('cross', path, train, met.job, jobs), wait: tryFix('wait', path, train, met.job, jobs), bus: tryFix('bus', path, train, met.job, jobs)};
+    const wanted = fixes[`${train.id}:${met.job.id}`];
+    const fix = wanted && ways[wanted].why === null ? wanted : null;
+    crossings.push({train, job: met.job, hit: met.hit, fix, ways});
+    if (fix) path = ways[fix].path;
+  }
+  return {train, path, crossings};
+}
+
+/** Two jobs that need the same person at the same time. */
+function crewClash(job: Job, jobs: Job[]): string | null {
+  const other = jobs.find(one => one.id !== job.id && one.lead === job.lead && one.start < job.start + job.length && job.start < one.start + one.length);
+  return other ? `${job.lead} also leads “${other.what}” until ${clock(other.start + other.length)}.` : null;
+}
+
+// ============= WORDS =============
+
+/** Minute zero is Saturday 10 PM. */
+function clock(minute: number): string {
+  const total = (((Math.round(minute) + 22 * 60) % 1440) + 1440) % 1440;
+  const hour = Math.floor(total / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(total % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+function took(value: number): string {
+  const whole = Math.round(value);
+  const [hours, rest] = [Math.floor(whole / 60), whole % 60];
+  return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+function trackWord(job: Job): string {
+  return job.tracks.length === 2 ? 'Both tracks' : job.tracks[0] === 'south' ? 'Southbound track' : 'Northbound track';
+}
+
+const KIND_WORD: Record<Kind, string> = {passenger: 'passenger train', freight: 'freight train', empty: 'empty train'};
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#14543A, #84D6AE)',
+  '--color-text-accent': 'light-dark(#14543A, #84D6AE)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06291A)',
+  '--color-accent-muted': 'light-dark(#E8F2ED, #173025)',
+  '--color-background-body': 'light-dark(#FFFFFF, #111412)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #111412)',
+  '--color-text-secondary': 'light-dark(#58625D, #A5AFAA)',
+  '--rail-grid': 'light-dark(#E7EBE8, #232925)',
+  '--rail-steel': 'light-dark(#6B7770, #8B968F)',
+  '--rail-train': 'light-dark(#5C6B8A, #93A3C4)',
+  '--rail-freight': 'light-dark(#8A6E3E, #C9A768)',
+  '--rail-work': 'light-dark(#F08A24, #E8842A)',
+  '--rail-work-wash': 'light-dark(rgba(240, 138, 36, 0.16), rgba(232, 132, 42, 0.2))',
+  '--rail-work-ink': 'light-dark(#8A4300, #FFB876)',
+  '--rail-bad': 'light-dark(#BE123C, #FF8FA6)',
+  '--rail-earth': 'light-dark(#DDD8CE, #35332D)',
+} as CSSProperties;
+
+const NO_END = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 639px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  headerWords: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  fixed: {flexShrink: 0},
+
+  // ---- graph ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%', minWidth: 0},
+  graph: {position: 'relative', flexGrow: 1, minHeight: {default: 600, [PHONE]: 540}},
+  svg: {position: 'absolute', inset: 0, display: 'block', fontFamily: 'inherit', userSelect: 'none'},
+  above: {zIndex: 3, pointerEvents: 'none'},
+  job: {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--rail-work)',
+    borderRadius: 5,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: {default: 'grab', ':active': 'grabbing'},
+    touchAction: 'pan-y',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  jobAt: (left: number, top: number, width: number, height: number) => ({left, top, width, height}),
+  jobOn: {borderColor: 'var(--color-text-primary)', borderWidth: 2, zIndex: 2},
+  jobTag: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    insetBlockStart: 0,
+    maxWidth: '100%',
+    boxSizing: 'border-box',
+    paddingInline: 7,
+    paddingBlock: 2,
+    borderEndEndRadius: 5,
+    backgroundColor: 'var(--rail-work)',
+    color: '#1F1000',
+    fontSize: {default: 13, [PHONE]: 12},
+    lineHeight: '18px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+
+  // ---- jobs ----
+  side: {paddingBlock: 18, borderTopWidth: {default: 0, [NO_END]: 1}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  sideHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingInline: {default: 24, [PHONE]: 16}, paddingBlockEnd: 6},
+  sideTitle: {fontSize: 15, lineHeight: '20px'},
+  small: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  list: {margin: 0, padding: 0, paddingInline: {default: 12, [PHONE]: 4}, listStyle: 'none'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 40,
+    boxSizing: 'border-box',
+    paddingInline: 12,
+    paddingBlock: 6,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  rowName: {fontWeight: 600},
+  bad: {color: 'var(--rail-bad)', fontWeight: 600},
+  detail: {marginBlockStart: 14, paddingInline: {default: 24, [PHONE]: 16}, paddingBlockStart: 18, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  detailInner: {maxWidth: {default: 'none', [NO_END]: 560}},
+  name: {fontSize: 20, lineHeight: '27px', letterSpacing: '-0.01em'},
+  about: {margin: 0, marginBlockStart: 4, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  window: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'center', gap: 8, marginBlockStart: 14, paddingBlock: 6, paddingInline: 6, borderRadius: 10, backgroundColor: 'var(--rail-work-wash)'},
+  windowWords: {textAlign: 'center'},
+  windowTime: {display: 'block', fontSize: 16, lineHeight: '22px', fontWeight: 600, whiteSpace: 'nowrap'},
+  windowNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--rail-work-ink)'},
+  best: {marginBlockStart: 10},
+  facts: {margin: 0, marginBlockStart: 14},
+  fact: {display: 'flex', justifyContent: 'space-between', gap: 12, paddingBlock: 7, fontSize: 14, lineHeight: '20px', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  factValue: {margin: 0, fontWeight: 600, textAlign: 'end'},
+  section: {marginBlockStart: 16},
+  crossing: {paddingBlock: 12, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  crossings: {margin: 0, marginBlockStart: 8, padding: 0, listStyle: 'none'},
+  crossingHead: {display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, lineHeight: '20px'},
+  crossingNote: {margin: 0, marginBlockStart: 1, paddingInlineStart: 21, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  ways: {display: 'flex', flexWrap: 'wrap', gap: 6, marginBlockStart: 8, paddingInlineStart: 21},
+  way: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 32,
+    paddingInline: 11,
+    borderWidth: 0,
+    borderRadius: 8,
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  wayOn: {boxShadow: 'inset 0 0 0 1.5px var(--color-accent)', backgroundColor: 'var(--color-accent-muted)'},
+  wayCost: {fontWeight: 400, color: 'var(--color-text-secondary)'},
+  calm: {display: 'flex', gap: 8, alignItems: 'center', margin: 0, marginBlockStart: 8, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+});
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M10 5.500 6.500 22.500M18 5.500l3.500 17M9.300 9h9.400M8.500 13.500h11M7.500 18.500h13" stroke="var(--color-on-accent)" strokeWidth="1.900" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function StopGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Blocked" style={{flexShrink: 0}}>
+      <circle cx="7" cy="7" r="6.500" fill="var(--rail-bad)" />
+      <path d="M3.800 7h6.400" stroke="var(--color-background-body)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function DoneGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Sorted" style={{flexShrink: 0}}>
+      <circle cx="7" cy="7" r="6.500" fill="var(--color-accent)" />
+      <path d="m4.200 7.200 1.900 1.900 3.600-4" fill="none" stroke="var(--color-background-body)" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function useSize(): [(element: HTMLElement | null) => void, number, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const attach = useCallback((next: HTMLElement | null) => setElement(next), []);
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
+    if (!element) return;
     const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
+      const box = entries[0].contentRect;
+      setSize([Math.floor(box.width), Math.floor(box.height)]);
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
-  return width;
+  }, [element]);
+  return [attach, size[0], size[1]];
 }
 
-// ---------------------------------------------------------------------------
-// TRACKSIDE MARK — 24px inline SVG: two running rails, a sleeper tie, and a
-// signal-head dot. BRAND usage 1 of 2.
-// ---------------------------------------------------------------------------
+interface GraphProps {
+  jobs: Job[];
+  routes: Route[];
+  selected: Job;
+  onSelect: (id: string) => void;
+  onMove: (id: string, start: number, isFirst: boolean) => void;
+}
 
-function TracksideMark() {
+function Graph({jobs, routes, selected, onSelect, onMove}: GraphProps) {
+  const [attach, width, height] = useSize();
+  const drag = useRef<{id: string; x: number; start: number; hasMoved: boolean} | null>(null);
+  const isTight = width < 620;
+  const nameWidth = isTight ? 78 : 118;
+  const spread = isTight ? 11 : 20;
+  const trackLeft = nameWidth + (isTight ? 8 : 26);
+  const left = trackLeft + spread + (isTight ? 12 : 34);
+  const right = width - (isTight ? 12 : 28);
+  const top = 48;
+  const bottom = height - 26;
+  const x = (minute: number) => left + (minute / NIGHT) * (right - left);
+  const y = (km: number) => top + (km / LENGTH) * (bottom - top);
+  const lane = (track: Track) => trackLeft + (track === 'south' ? 0 : spread);
+  const every = isTight ? 120 : 60;
+  const hours = Array.from({length: NIGHT / every + 1}, (_, i) => i * every);
+
+  const begin = (event: PointerEvent<HTMLButtonElement>, job: Job) => {
+    onSelect(job.id);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {id: job.id, x: event.clientX, start: job.start, hasMoved: false};
+  };
+  const move = (event: PointerEvent<HTMLButtonElement>, job: Job) => {
+    const from = drag.current;
+    if (!from || from.id !== job.id) return;
+    const start = Math.round((from.start + ((event.clientX - from.x) / (right - left)) * NIGHT) / 15) * 15;
+    if (start === job.start) return;
+    onMove(job.id, start, !from.hasMoved);
+    from.hasMoved = true;
+  };
+  const nudge = (event: KeyboardEvent<HTMLButtonElement>, job: Job) => {
+    const by = event.key === 'ArrowRight' ? 15 : event.key === 'ArrowLeft' ? -15 : 0;
+    if (!by) return;
+    event.preventDefault();
+    onMove(job.id, job.start + by, true);
+  };
+
   return (
-    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden style={{flexShrink: 0}}>
-      <path d="M3 10 H21" fill="none" stroke={BRAND} strokeWidth={2} strokeLinecap="round" />
-      <path d="M3 16 H21" fill="none" stroke={BRAND} strokeWidth={2} strokeLinecap="round" opacity={0.55} />
-      <path d="M8 7 V19" fill="none" stroke={BRAND} strokeWidth={1.5} strokeLinecap="round" opacity={0.4} />
-      <circle cx={17} cy={5} r={2.4} fill={BRAND} />
-    </svg>
-  );
-}
+    <div ref={attach} {...stylex.props(s.graph)} role="group" aria-label="Train graph, stations down and hours across">
+      {width > 0 && (
+        <>
+          <svg width={width} height={height} {...stylex.props(s.svg)} aria-hidden="true">
+            <defs>
+              <pattern id="rail-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                <path d="M0 0V8" stroke="var(--rail-work-wash)" strokeWidth="8" />
+              </pattern>
+              <clipPath id="rail-clip">
+                <rect x={left} y={top - 6} width={right - left} height={bottom - top + 12} />
+              </clipPath>
+            </defs>
 
-// ---------------------------------------------------------------------------
-// CorridorSchematic — fully custom SVG; the DS has no vocabulary for a
-// double-line track diagram. West → east: junction ladders at Kelford and
-// Netherfield, tunnel portal brackets at Harnett, a yard tick at Weald
-// Sidings. Each section span is a real <button>-like focusable hit target
-// (SVG <g role=button>) that selects the section's possession; spans paint
-// teal while possessed, add the red hatch while conflicted, and stay
-// border-grey when idle (S3 is the idle proof). Purely presentational —
-// selection state and derived flags arrive via props.
-// ---------------------------------------------------------------------------
+            {hours.map(minute => (
+              <g key={minute}>
+                <path d={`M${x(minute)} ${top - 8}V${bottom}`} stroke={minute === 120 ? 'var(--color-border-emphasized)' : 'var(--rail-grid)'} />
+                <text x={x(minute)} y={top - 21} fontSize="12" textAnchor={minute === NIGHT ? 'end' : minute === 0 ? 'start' : 'middle'} fill="var(--color-text-secondary)">
+                  {minute === 120 ? 'Midnight' : clock(minute).replace(':00', '')}
+                </text>
+              </g>
+            ))}
+            {STATIONS.map(station => (
+              <g key={station.name}>
+                <path d={`M${trackLeft + spread + 12} ${y(station.km)}H${right}`} stroke="var(--rail-grid)" strokeWidth="1.500" />
+                <text x={nameWidth} y={y(station.km) + 4} fontSize={isTight ? 12 : 14} fontWeight="600" textAnchor="end" fill="var(--color-text-primary)">
+                  {station.name}
+                </text>
+              </g>
+            ))}
 
-interface CorridorSchematicProps {
-  derived: PossessionDerived[];
-  selectedId: string | null;
-  onSelectPossession: (id: string) => void;
-}
-
-function CorridorSchematic({derived, selectedId, onSelectPossession}: CorridorSchematicProps) {
-  // ViewBox is 1000x150; the SVG scales to the band width. Node xs are
-  // evenly spaced with margins for the junction ladders.
-  const xs = [60, 210, 360, 510, 660, 810, 940];
-  const yUp = 62; // up main
-  const yDown = 86; // down main
-  const byId = new Map(derived.map(d => [d.possession.sectionId, d]));
-
-  return (
-    <div className="rmw-schematic">
-      <svg
-        viewBox="0 0 1000 150"
-        width="100%"
-        height="100%"
-        preserveAspectRatio="xMidYMid meet"
-        role="group"
-        aria-label="North Vale corridor schematic, Kelford Junction to Netherfield Junction">
-        <defs>
-          <pattern id="rmw-hatch" width={8} height={8} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width={8} height={8} fill="transparent" />
-            <rect width={2.5} height={8} fill={HATCH_DANGER} />
-          </pattern>
-        </defs>
-        {/* Base running lines. */}
-        <line x1={xs[0]} y1={yUp} x2={xs[6]} y2={yUp} stroke="var(--color-border)" strokeWidth={3} />
-        <line x1={xs[0]} y1={yDown} x2={xs[6]} y2={yDown} stroke="var(--color-border)" strokeWidth={3} />
-        {/* Junction ladders — crossovers fanning off both ends. */}
-        <path d={`M${xs[0] - 34} ${yUp - 26} L${xs[0]} ${yUp}`} stroke="var(--color-border)" strokeWidth={2.5} fill="none" />
-        <path d={`M${xs[0] - 34} ${yDown + 26} L${xs[0]} ${yDown}`} stroke="var(--color-border)" strokeWidth={2.5} fill="none" />
-        <path d={`M${xs[0] + 18} ${yUp} L${xs[0] + 44} ${yDown}`} stroke="var(--color-border)" strokeWidth={2} fill="none" />
-        <path d={`M${xs[6] + 34} ${yUp - 26} L${xs[6]} ${yUp}`} stroke="var(--color-border)" strokeWidth={2.5} fill="none" />
-        <path d={`M${xs[6] + 34} ${yDown + 26} L${xs[6]} ${yDown}`} stroke="var(--color-border)" strokeWidth={2.5} fill="none" />
-        <path d={`M${xs[6] - 44} ${yDown} L${xs[6] - 18} ${yUp}`} stroke="var(--color-border)" strokeWidth={2} fill="none" />
-        {/* Yard tick at Weald Sidings (node index 4). */}
-        <path
-          d={`M${xs[4] - 16} ${yDown} L${xs[4] - 4} ${yDown + 20} H${xs[4] + 28}`}
-          stroke="var(--color-border)"
-          strokeWidth={2}
-          fill="none"
-        />
-        {/* Section spans — painted per derived possession state. */}
-        {SECTIONS.map((section, i) => {
-          const d = byId.get(section.id);
-          const hasConflict = d != null && d.conflicts.length > 0;
-          const isSelected = d != null && d.possession.id === selectedId;
-          const x1 = xs[i] + 10;
-          const x2 = xs[i + 1] - 10;
-          const stroke = d == null ? 'var(--color-border)' : hasConflict ? DANGER : POSSESSION;
-          const label = d == null
-            ? `${section.code} ${section.name}: no possession tonight`
-            : `${section.code} ${section.name}: possession ${d.possession.id} ${formatMin(d.possession.startMin)} to ${formatMin(d.possession.startMin + d.possession.durationMin)}${hasConflict ? `, ${d.conflicts.length} conflict${d.conflicts.length === 1 ? '' : 's'}` : ''}`;
-          const span = (
-            <>
-              {/* Possession paints BOTH schematic lines when it blocks both. */}
-              <line x1={x1} y1={yUp} x2={x2} y2={yUp} stroke={stroke} strokeWidth={d == null ? 3 : 6} strokeLinecap="round" opacity={d == null ? 1 : 0.9} />
-              <line
-                x1={x1} y1={yDown} x2={x2} y2={yDown}
-                stroke={d != null && SECTION_BY_ID.get(section.id)?.lines.includes('DOWN') === true ? stroke : 'var(--color-border)'}
-                strokeWidth={d != null && SECTION_BY_ID.get(section.id)?.lines.includes('DOWN') === true ? 6 : 3}
-                strokeLinecap="round"
-                opacity={d == null ? 1 : 0.9}
-              />
-              {hasConflict ? (
-                <rect x={x1} y={yUp - 8} width={x2 - x1} height={yDown - yUp + 16} fill="url(#rmw-hatch)" pointerEvents="none" />
-              ) : null}
-              {isSelected ? (
-                <rect
-                  x={x1 - 4}
-                  y={yUp - 12}
-                  width={x2 - x1 + 8}
-                  height={yDown - yUp + 24}
-                  rx={6}
-                  fill="none"
-                  stroke="var(--color-accent)"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 3"
-                  pointerEvents="none"
-                />
-              ) : null}
-              {/* Section code + possession id under the span. */}
-              <text
-                x={(x1 + x2) / 2}
-                y={yDown + 34}
-                textAnchor="middle"
-                fontSize={11}
-                fontFamily="var(--font-family-sans)"
-                fill="var(--color-text-secondary)">
-                {section.code}
-                {d != null ? ` · ${d.possession.id}` : ''}
+            <rect x={trackLeft - 9} y={y(TUNNEL[0])} width={spread + 18} height={y(TUNNEL[1]) - y(TUNNEL[0])} rx="6" fill="var(--rail-earth)" />
+            {!isTight && (
+              <text x={nameWidth} y={y((TUNNEL[0] + TUNNEL[1]) / 2) + 4} fontSize="12" textAnchor="end" fill="var(--color-text-secondary)">
+                Tunnel
               </text>
-            </>
-          );
-          return d != null ? (
-            <g
-              key={section.id}
-              className="rmw-section-hit"
-              role="button"
-              tabIndex={0}
-              aria-label={label}
-              onClick={() => onSelectPossession(d.possession.id)}
-              onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  onSelectPossession(d.possession.id);
-                }
-              }}>
-              {span}
-            </g>
-          ) : (
-            <g key={section.id} aria-label={label} role="img">
-              {span}
-            </g>
-          );
-        })}
-        {/* Nodes on top of the spans. */}
-        {NODES.map((node, i) => (
-          <g key={node.id}>
-            {node.kind === 'tunnel' ? (
-              // Portal brackets instead of a dot.
-              <>
-                <path d={`M${xs[i] - 9} ${yUp - 12} V${yDown + 12}`} stroke="var(--color-text-secondary)" strokeWidth={2} fill="none" />
-                <path d={`M${xs[i] + 9} ${yUp - 12} V${yDown + 12}`} stroke="var(--color-text-secondary)" strokeWidth={2} fill="none" />
-              </>
-            ) : (
-              <>
-                <circle cx={xs[i]} cy={yUp} r={node.kind === 'junction' ? 5 : 4} fill="var(--color-background)" stroke="var(--color-text-secondary)" strokeWidth={2} />
-                <circle cx={xs[i]} cy={yDown} r={node.kind === 'junction' ? 5 : 4} fill="var(--color-background)" stroke="var(--color-text-secondary)" strokeWidth={2} />
-              </>
             )}
-            <text
-              x={xs[i]}
-              y={yUp - 22}
-              textAnchor="middle"
-              fontSize={11}
-              fontFamily="var(--font-family-sans)"
-              fill="var(--color-text-primary)">
-              {node.label}
-            </text>
-          </g>
-        ))}
-        {/* Line direction annotations. */}
-        <text x={xs[0] - 46} y={yUp + 4} textAnchor="end" fontSize={10} fontFamily={'ui-monospace, monospace'} fill="var(--color-text-secondary)">UP</text>
-        <text x={xs[0] - 46} y={yDown + 4} textAnchor="end" fontSize={10} fontFamily={'ui-monospace, monospace'} fill="var(--color-text-secondary)">DN</text>
-      </svg>
-    </div>
-  );
-}
+            {(['south', 'north'] as Track[]).map(track => (
+              <path key={track} d={`M${lane(track)} ${top}V${bottom}`} stroke="var(--rail-steel)" strokeWidth="2.500" strokeLinecap="round" />
+            ))}
+            {CROSSOVERS.map(km => (
+              <path key={km} d={`M${lane('south')} ${y(km) - 7}L${lane('north')} ${y(km) + 7}M${lane('north')} ${y(km) - 7}L${lane('south')} ${y(km) + 7}`} stroke="var(--rail-steel)" strokeWidth="1.750" />
+            ))}
+            {STATIONS.map(station => (
+              <rect key={station.name} x={lane('south') - 4} y={y(station.km) - 4} width={spread + 8} height="8" rx="4" fill="var(--color-background-body)" stroke="var(--color-text-primary)" strokeWidth="2" />
+            ))}
+            {jobs.map(job =>
+              job.tracks.map(track => <path key={`${job.id}-${track}`} d={`M${lane(track)} ${y(job.from) + 3}V${y(job.to) - 3}`} stroke="var(--rail-work)" strokeWidth={job.id === selected.id ? 8 : 6} strokeLinecap="round" />),
+            )}
+            {!isTight && (
+              <g fontSize="12" fill="var(--color-text-secondary)">
+                <path d={`M${lane('south')} ${top - 22}v8m-3-3 3 3 3-3M${lane('north')} ${top - 14}v-8m-3 3 3-3 3 3`} fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.500" strokeLinecap="round" />
+              </g>
+            )}
 
-// ---------------------------------------------------------------------------
-// PassGlyph — a train pass on a lane: direction chevron + occupancy tick.
-// Geometry encodes kind (passenger solid / freight thick square-cap / ECS
-// dashed) so color is never the only channel. Non-interactive; each lane
-// exposes the passes via its aria-label instead.
-// ---------------------------------------------------------------------------
+            {jobs.map(job => (
+              <rect key={job.id} x={x(job.start)} y={y(job.from)} width={x(job.start + job.length) - x(job.start)} height={y(job.to) - y(job.from)} rx="5" fill={job.tracks.length === 2 ? 'var(--rail-work-wash)' : 'url(#rail-hatch)'} />
+            ))}
 
-function PassGlyph({pass, train, pxPerMin}: {pass: TrainPass; train: TrainPath; pxPerMin: number}) {
-  const left = pass.at * pxPerMin;
-  const width = Math.max(pass.dur * pxPerMin, 6);
-  const stroke =
-    train.kind === 'passenger' ? INFO_BLUE : train.kind === 'freight' ? 'var(--color-text-secondary)' : 'var(--color-text-secondary)';
-  const strokeWidth = train.kind === 'freight' ? 3 : 1.5;
-  const dash = train.kind === 'ecs' ? '3 2' : undefined;
-  const pointRight = train.direction === 'up';
-  const h = 14;
-  const chevron = pointRight
-    ? `M${width - 5} ${h / 2 - 4} L${width - 1} ${h / 2} L${width - 5} ${h / 2 + 4}`
-    : `M5 ${h / 2 - 4} L1 ${h / 2} L5 ${h / 2 + 4}`;
-  return (
-    <svg
-      className="rmw-pass"
-      style={{left}}
-      width={width}
-      height={h}
-      viewBox={`0 0 ${width} ${h}`}
-      aria-hidden>
-      <line
-        x1={pointRight ? 0 : 6}
-        y1={h / 2}
-        x2={pointRight ? width - 6 : width}
-        y2={h / 2}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-        strokeDasharray={dash}
-        strokeLinecap={train.kind === 'freight' ? 'square' : 'round'}
-      />
-      <path d={chevron} fill="none" stroke={stroke} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PossessionBlock — the signature-interaction surface: a real <button>,
-// 36px tall, absolutely positioned on its lane at startMin·pxPerMin.
-// ArrowLeft/ArrowRight shift the window by 15 minutes (the owner clamps to
-// the axis); Enter/Space selects. Badges: red triangle-count while
-// conflicted, amber clock+margin while inside the 30-min hand-back rule.
-// ---------------------------------------------------------------------------
-
-interface PossessionBlockProps {
-  derived: PossessionDerived;
-  pxPerMin: number;
-  isSelected: boolean;
-  compact: boolean; // narrow band: id only
-  onSelect: (id: string) => void;
-  onShift: (id: string, deltaMin: number) => void;
-  registerRef: (id: string) => (el: HTMLButtonElement | null) => void;
-}
-
-function PossessionBlock({derived, pxPerMin, isSelected, compact, onSelect, onShift, registerRef}: PossessionBlockProps) {
-  const p = derived.possession;
-  const hasConflict = derived.conflicts.length > 0;
-  const classes = [
-    'rmw-block',
-    'rmw-fade',
-    isSelected ? 'rmw-block-selected' : '',
-    hasConflict ? 'rmw-block-conflict' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <button
-      type="button"
-      ref={registerRef(p.id)}
-      className={classes}
-      style={{left: p.startMin * pxPerMin, width: Math.max(p.durationMin * pxPerMin, 56)}}
-      aria-pressed={isSelected}
-      aria-label={possessionAriaLabel(derived)}
-      onClick={() => onSelect(p.id)}
-      onKeyDown={event => {
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          onShift(p.id, -SHIFT_STEP);
-        } else if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          onShift(p.id, SHIFT_STEP);
-        }
-      }}>
-      <span className="rmw-block-id">{p.id}</span>
-      {compact ? null : <span className="rmw-block-title">{p.title}</span>}
-      <span className="rmw-block-id" aria-hidden>
-        {formatMin(p.startMin)}–{formatMin(p.startMin + p.durationMin)}
-      </span>
-      {hasConflict ? (
-        <span className={`rmw-badge rmw-badge-conflict${isSelected ? '' : ' rmw-pulse'}`} aria-hidden>
-          <TriangleAlertIcon size={11} strokeWidth={2.5} />
-          {derived.conflicts.length}
-        </span>
-      ) : null}
-      {derived.handbackRisk && derived.handback != null ? (
-        <span className="rmw-badge rmw-badge-handback" aria-hidden>
-          <Clock3Icon size={11} strokeWidth={2.5} />
-          {derived.handback.margin}m
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PossessionBoard — sections × minutes. ONE scroller owns both the sticky
-// 28px ruler, the sticky-left label rail and the lanes so rows can never
-// misalign. Hour gridlines repeat on ruler and lanes from the same minute
-// math. Purely presentational; the owner passes derived rows + callbacks.
-// ---------------------------------------------------------------------------
-
-interface BoardGeometry {
-  railW: number;
-  pxPerMin: number;
-  showLaneSub: boolean; // chainage/lines line under the section name
-  compactBlocks: boolean;
-}
-
-interface PossessionBoardProps {
-  derivedRows: PossessionDerived[];
-  selectedId: string | null;
-  geometry: BoardGeometry;
-  onSelect: (id: string) => void;
-  onShift: (id: string, deltaMin: number) => void;
-  registerRef: (id: string) => (el: HTMLButtonElement | null) => void;
-}
-
-const HOURS = Array.from({length: AXIS_MINUTES / 60 + 1}, (_, i) => i * 60);
-
-function PossessionBoard({derivedRows, selectedId, geometry, onSelect, onShift, registerRef}: PossessionBoardProps) {
-  const {railW, pxPerMin, showLaneSub, compactBlocks} = geometry;
-  const trackW = AXIS_MINUTES * pxPerMin;
-  const bysection = new Map(derivedRows.map(d => [d.possession.sectionId, d]));
-
-  return (
-    <div style={{width: 'max-content', minWidth: '100%'}}>
-      <div className="rmw-ruler" style={{width: railW + trackW}}>
-        <div className="rmw-rulerlabelcell" style={{width: railW}}>
-          <span className="rmw-sectionlabel">Sections</span>
-        </div>
-        <div className="rmw-rulertrack" style={{width: trackW}}>
-          {HOURS.map(min => (
-            <span key={min}>
-              <span className="rmw-hourtick" style={{left: min * pxPerMin}} aria-hidden />
-              {/* First and last labels anchor inward so they never clip. */}
-              <span
-                className="rmw-hourlabel"
-                style={
-                  min === 0
-                    ? {left: 2, transform: 'none'}
-                    : min === AXIS_MINUTES
-                      ? {left: trackW - 2, transform: 'translateX(-100%)'}
-                      : {left: min * pxPerMin}
-                }>
-                {formatMin(min)}
-              </span>
-            </span>
-          ))}
-        </div>
-      </div>
-      {SECTIONS.map(section => {
-        const d = bysection.get(section.id);
-        const lanePasses: Array<{train: TrainPath; pass: TrainPass}> = [];
-        for (const train of TRAINS) {
-          for (const pass of train.passes) {
-            if (pass.sectionId === section.id) lanePasses.push({train, pass});
-          }
-        }
-        const passSummary = lanePasses
-          .map(({train, pass}) => `${train.id} at ${formatMin(pass.at)}`)
-          .join(', ');
-        return (
-          <div key={section.id} className="rmw-lane" style={{width: railW + trackW}}>
-            <div className="rmw-lanelabel" style={{width: railW}}>
-              <span className="rmw-lanelabel-name">
-                {showLaneSub ? `${section.code} · ${section.name}` : section.code}
-              </span>
-              {showLaneSub ? (
-                <span className="rmw-lanelabel-sub">{section.lines}</span>
-              ) : (
-                <span className="rmw-lanelabel-sub">{section.lines.replace(' MAIN', '')}</span>
-              )}
-              {geometry.railW >= 168 ? (
-                <span className="rmw-lanelabel-sub">{section.chainage}</span>
-              ) : null}
-            </div>
-            <div
-              className="rmw-lanetrack"
-              style={{width: trackW}}
-              role="group"
-              aria-label={`${section.code} ${section.name} lane. Train passes: ${passSummary === '' ? 'none' : passSummary}`}>
-              {HOURS.map(min =>
-                min === 0 || min === AXIS_MINUTES ? null : (
-                  <span key={min} className="rmw-lanegrid" style={{left: min * pxPerMin}} aria-hidden />
-                ),
-              )}
-              {lanePasses.map(({train, pass}) => (
-                <PassGlyph key={`${train.id}-${pass.at}`} pass={pass} train={train} pxPerMin={pxPerMin} />
-              ))}
-              {d != null ? (
-                <PossessionBlock
-                  derived={d}
-                  pxPerMin={pxPerMin}
-                  isSelected={selectedId === d.possession.id}
-                  compact={compactBlocks}
-                  onSelect={onSelect}
-                  onShift={onShift}
-                  registerRef={registerRef}
-                />
-              ) : null}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// BoardScrollport — non-scrolling wrapper around the board scroller. When
-// minutes remain off-screen right (scrollLeft + clientWidth < scrollWidth),
-// it overlays a right-edge gradient fade + chevron so a clipped 06:00 can
-// never read as the end of the shift. The affordance lives on THIS wrapper,
-// not the scroller — a fade on the scroll container would scroll away with
-// the content. At the canonical demo band the full 720 minutes fit and the
-// hint never renders; it is defense for the sub-980 band.
-// ---------------------------------------------------------------------------
-
-function BoardScrollport({children}: {children: ReactNode}) {
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
-  const updateOverflow = useCallback(() => {
-    const el = scrollerRef.current;
-    if (el == null) return;
-    setCanScrollRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
-  }, []);
-
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (el == null) return undefined;
-    updateOverflow();
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [updateOverflow]);
-
-  return (
-    <div className="rmw-boardviewport">
-      <div ref={scrollerRef} className="rmw-scroller" onScroll={updateOverflow}>
-        {children}
-      </div>
-      {canScrollRight ? (
-        <div className="rmw-scrollhint" aria-hidden>
-          <Icon icon={ChevronRightIcon} size="xsm" color="secondary" />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// LegendStrip — 30px key for block/pass encodings. Bottom-left corner owner.
-// ---------------------------------------------------------------------------
-
-function LegendStrip() {
-  return (
-    <div className="rmw-legend" aria-label="Board encoding legend">
-      <span className="rmw-legendkey">
-        <span
-          aria-hidden
-          style={{
-            width: 18,
-            height: 10,
-            borderRadius: 3,
-            background: POSSESSION_SOFT,
-            boxShadow: `inset 0 0 0 1px ${POSSESSION}`,
-          }}
-        />
-        <Text type="supporting" size="xsm" color="secondary">
-          Possession
-        </Text>
-      </span>
-      <span className="rmw-legendkey">
-        <span
-          aria-hidden
-          style={{
-            width: 18,
-            height: 10,
-            borderRadius: 3,
-            boxShadow: `inset 0 0 0 1px ${DANGER}`,
-            backgroundImage: `repeating-linear-gradient(45deg, ${HATCH_DANGER} 0px, ${HATCH_DANGER} 2px, transparent 2px, transparent 6px)`,
-          }}
-        />
-        <Text type="supporting" size="xsm" color="secondary">
-          Train conflict
-        </Text>
-      </span>
-      <span className="rmw-legendkey">
-        <Clock3Icon size={11} strokeWidth={2.5} color="currentColor" style={{color: 'var(--color-text-secondary)'}} aria-hidden />
-        <Text type="supporting" size="xsm" color="secondary">
-          Hand-back &lt; 30m
-        </Text>
-      </span>
-      <span className="rmw-legendkey">
-        <svg width={20} height={10} viewBox="0 0 20 10" aria-hidden>
-          <line x1={0} y1={5} x2={14} y2={5} stroke={INFO_BLUE} strokeWidth={1.5} strokeLinecap="round" />
-          <path d="M15 1 L19 5 L15 9" fill="none" stroke={INFO_BLUE} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <Text type="supporting" size="xsm" color="secondary">
-          Passenger
-        </Text>
-      </span>
-      <span className="rmw-legendkey">
-        <svg width={20} height={10} viewBox="0 0 20 10" aria-hidden>
-          <line x1={0} y1={5} x2={14} y2={5} stroke="var(--color-text-secondary)" strokeWidth={3} strokeLinecap="square" />
-          <path d="M15 1 L19 5 L15 9" fill="none" stroke="var(--color-text-secondary)" strokeWidth={3} strokeLinecap="square" />
-        </svg>
-        <Text type="supporting" size="xsm" color="secondary">
-          Freight
-        </Text>
-      </span>
-      <span className="rmw-legendkey">
-        <svg width={20} height={10} viewBox="0 0 20 10" aria-hidden>
-          <line x1={0} y1={5} x2={14} y2={5} stroke="var(--color-text-secondary)" strokeWidth={1.5} strokeDasharray="3 2" strokeLinecap="round" />
-          <path d="M15 1 L19 5 L15 9" fill="none" stroke="var(--color-text-secondary)" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <Text type="supporting" size="xsm" color="secondary">
-          ECS / on-track machine
-        </Text>
-      </span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// StagingList — the shift's crew roll-call, sorted by DERIVED report time
-// (start − 45), id tiebreak. Rows are 44px; the row belonging to the
-// selected possession is highlighted, and the most recently shifted
-// possession's row carries a "moved" token so a resequence is observable
-// even when the order happens not to change.
-// ---------------------------------------------------------------------------
-
-interface StagingListProps {
-  derived: PossessionDerived[];
-  selectedId: string | null;
-  lastShiftedId: string | null;
-  onSelect: (id: string) => void;
-}
-
-function StagingList({derived, selectedId, lastShiftedId, onSelect}: StagingListProps) {
-  const ordered = [...derived].sort((a, b) =>
-    a.reportMin !== b.reportMin ? a.reportMin - b.reportMin : a.possession.id.localeCompare(b.possession.id),
-  );
-  return (
-    <VStack gap={1}>
-      <span className="rmw-sectionlabel">Crew staging — report order</span>
-      <ol style={{listStyle: 'none', margin: 0, padding: 0}} aria-label="Crew staging list in report-time order">
-        {ordered.map(d => {
-          const p = d.possession;
-          const isActive = selectedId === p.id;
-          return (
-            <li key={p.id}>
-              <button
-                type="button"
-                className={`rmw-stagingrow rmw-focusable rmw-fade${isActive ? ' rmw-stagingrow-active' : ''}`}
-                style={{
-                  width: '100%',
-                  appearance: 'none',
-                  border: 'none',
-                  background: isActive ? undefined : 'transparent',
-                  font: 'inherit',
-                  color: 'inherit',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-                aria-pressed={isActive}
-                aria-label={`${p.id} crew: report ${formatMin(d.reportMin)} at ${p.crew.stagingPoint}, PICOP ${p.crew.picop}, ${p.crew.headcount} staff`}
-                onClick={() => onSelect(p.id)}>
-                <span className="rmw-mono" style={{color: 'var(--color-text-secondary)', width: 44, flexShrink: 0}}>
-                  {formatMin(d.reportMin)}
-                </span>
-                <Icon icon={HardHatIcon} size="xsm" color="secondary" />
-                <StackItem size="fill">
-                  <VStack gap={0}>
-                    <HStack gap={2} vAlign="center">
-                      <span className="rmw-mono">{p.id}</span>
-                      <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                        {p.crew.picop} · {p.crew.headcount} staff
-                      </Text>
-                      {lastShiftedId === p.id ? (
-                        <span style={{flexShrink: 0}}>
-                          <Token size="sm" color="orange" label="moved" />
-                        </span>
-                      ) : null}
-                    </HStack>
-                    <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                      {p.crew.stagingPoint}
-                    </Text>
-                  </VStack>
-                </StackItem>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AsidePanel — selected possession detail (32px label/value rows, 40px
-// nudge group, utilization bar, conflict rows) above the staging list.
-// Empty state until first selection. Bottom-right corner owner: the footer
-// roll-call line.
-// ---------------------------------------------------------------------------
-
-function DetailRow({label, value, sub}: {label: string; value: string; sub?: string}) {
-  return (
-    <div className="rmw-detailrow">
-      <span className="rmw-sectionlabel rmw-detaillabel">{label}</span>
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="body" size="sm" hasTabularNumbers>
-            {value}
-          </Text>
-          {sub != null ? (
-            <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-              {sub}
-            </Text>
-          ) : null}
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
-
-interface AsidePanelProps {
-  isOverlay: boolean;
-  width: number;
-  derived: PossessionDerived[];
-  selected: PossessionDerived | null;
-  lastShiftedId: string | null;
-  onClose: () => void;
-  onSelect: (id: string) => void;
-  onShift: (id: string, deltaMin: number) => void;
-}
-
-function AsidePanel({isOverlay, width, derived, selected, lastShiftedId, onClose, onSelect, onShift}: AsidePanelProps) {
-  const totalHeadcount = derived.reduce((sum, d) => sum + d.possession.crew.headcount, 0);
-  return (
-    <aside
-      className={`rmw-aside${isOverlay ? ' rmw-aside-overlay' : ''}`}
-      style={isOverlay ? undefined : {width}}
-      aria-label="Possession detail and crew staging">
-      <div className="rmw-asidehead">
-        {selected == null ? (
-          <Heading level={2}>Tonight&rsquo;s possessions</Heading>
-        ) : (
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <HStack gap={2} vAlign="center">
-                <span className="rmw-mono">{selected.possession.id}</span>
-                <span style={{flexShrink: 0}}>
-                  <Token
-                    size="sm"
-                    color={selected.possession.status === 'confirmed' ? 'green' : 'gray'}
-                    label={selected.possession.status}
-                  />
-                </span>
-              </HStack>
-              <Heading level={2} maxLines={1}>
-                {selected.possession.title}
-              </Heading>
-            </VStack>
-          </StackItem>
-        )}
-        {isOverlay ? (
-          <Button
-            label="Close possession detail"
-            isIconOnly
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={XIcon} size="sm" />}
-            onClick={onClose}
-          />
-        ) : null}
-      </div>
-      <div className="rmw-asidescroll">
-        {selected == null ? (
-          <div className="rmw-emptystate">
-            <Icon icon={ConeIcon} size="lg" color="secondary" />
-            <Heading level={3}>Nothing selected</Heading>
-            <Text type="supporting" size="sm" color="secondary">
-              Select a possession block, a schematic section, or a staging row
-            </Text>
-          </div>
-        ) : (
-          <VStack gap={3}>
-            <VStack gap={1}>
-              <DetailRow
-                label="Window"
-                value={`${formatMin(selected.possession.startMin)} – ${formatMin(selected.possession.startMin + selected.possession.durationMin)}`}
-                sub={`${formatDuration(selected.possession.durationMin)} window · ${formatDuration(selected.possession.requiredMin)} work required`}
-              />
-              <DetailRow
-                label="Section"
-                value={`${selected.possession.sectionId} · ${SECTION_BY_ID.get(selected.possession.sectionId)?.name ?? ''}`}
-                sub={`${SECTION_BY_ID.get(selected.possession.sectionId)?.lines ?? ''} · ${SECTION_BY_ID.get(selected.possession.sectionId)?.chainage ?? ''}`}
-              />
-              <DetailRow label="Protection" value={selected.possession.protection} />
-              {selected.possession.isolation != null ? (
-                <DetailRow label="Isolation" value={selected.possession.isolation} />
-              ) : null}
-              {/* Utilization: required work vs window length — recomputes as
-                  the header times do, since duration is fixed. */}
-              <div className="rmw-detailrow">
-                <span className="rmw-sectionlabel rmw-detaillabel">Utilization</span>
-                <StackItem size="fill">
-                  <VStack gap={1}>
-                    <div
-                      className="rmw-utilbar"
-                      role="img"
-                      aria-label={`Work occupies ${Math.round((selected.possession.requiredMin / selected.possession.durationMin) * 100)} percent of the window`}>
-                      <span
-                        className="rmw-utilfill"
-                        style={{width: `${Math.min((selected.possession.requiredMin / selected.possession.durationMin) * 100, 100)}%`}}
+            <g clipPath="url(#rail-clip)">
+              {routes.map(({train, path, crossings}) => {
+                const isBad = crossings.some(one => one.fix === null);
+                const isMoved = crossings.some(one => one.fix !== null);
+                const ink = isBad ? 'var(--rail-bad)' : isMoved ? 'var(--color-accent)' : train.kind === 'passenger' ? 'var(--rail-train)' : 'var(--rail-freight)';
+                return (
+                  <g key={train.id}>
+                    {isMoved && <path d={plannedPath(train).map((point, i) => `${i ? 'L' : 'M'}${x(point.t)} ${y(point.km)}`).join('')} fill="none" stroke="var(--rail-steel)" strokeWidth="1" strokeDasharray="1 4" />}
+                    {path.slice(1).map((point, i) => (
+                      <path
+                        key={i}
+                        d={`M${x(path[i].t)} ${y(path[i].km)}L${x(point.t)} ${y(point.km)}`}
+                        stroke={ink}
+                        strokeWidth={isBad || isMoved ? 2.5 : 1.75}
+                        strokeLinecap="round"
+                        strokeDasharray={path[i].mode === 'bus' ? '1 6' : path[i].mode === 'cross' ? '7 4' : undefined}
                       />
-                    </div>
-                    <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                      {Math.round((selected.possession.requiredMin / selected.possession.durationMin) * 100)}% of window ·{' '}
-                      {formatDuration(selected.possession.durationMin - selected.possession.requiredMin)} contingency
-                    </Text>
-                  </VStack>
-                </StackItem>
-              </div>
-            </VStack>
-            <Divider />
-            {/* Nudge group — the pointer path for the signature interaction
-                (arrow keys on the block are the keyboard path). */}
-            <VStack gap={1}>
-              <span className="rmw-sectionlabel">Shift window (15-minute steps)</span>
-              <div className="rmw-nudgegroup">
-                <Button
-                  label="Shift 15 minutes earlier"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={ChevronLeftIcon} size="sm" />}
-                  onClick={() => onShift(selected.possession.id, -SHIFT_STEP)}
-                />
-                <span className="rmw-mono" style={{minWidth: 96, textAlign: 'center'}}>
-                  {formatMin(selected.possession.startMin)} – {formatMin(selected.possession.startMin + selected.possession.durationMin)}
-                </span>
-                <Button
-                  label="Shift 15 minutes later"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={ChevronRightIcon} size="sm" />}
-                  onClick={() => onShift(selected.possession.id, SHIFT_STEP)}
-                />
-              </div>
-            </VStack>
-            {/* Conflicts + hand-back — observable consequences, re-derived. */}
-            {selected.conflicts.length > 0 ? (
-              <VStack gap={1}>
-                <span className="rmw-sectionlabel">Train conflicts</span>
-                {selected.conflicts.map(hit => (
-                  <div key={`${hit.trainId}-${hit.passStart}`} className="rmw-conflictrow">
-                    <Icon icon={TrainFrontIcon} size="xsm" color="inherit" />
-                    <span className="rmw-mono" style={{color: 'inherit'}}>{hit.trainId}</span>
-                    <Text type="supporting" size="xsm" color="inherit" maxLines={1}>
-                      {formatMin(hit.passStart)}–{formatMin(hit.passEnd)} · {hit.trainLabel}
-                      {hit.locked ? ' · path locked' : ''}
-                    </Text>
-                  </div>
-                ))}
-                <Text type="supporting" size="xsm" color="secondary">
-                  Locked paths cannot flex — shift this window clear of the pass.
-                </Text>
-              </VStack>
-            ) : (
-              <HStack gap={2} vAlign="center">
-                <StatusDot variant="success" label="No train conflicts" />
-                <Text type="supporting" size="xsm" color="secondary">
-                  No train conflicts in this window
-                </Text>
-              </HStack>
+                    ))}
+                  </g>
+                );
+              })}
+            </g>
+            {!isTight &&
+              routes.map(({train, path, crossings}) => {
+                const start = path.find(point => point.t >= 0) ?? path[0];
+                const isSouth = train.track === 'south';
+                if (start.km !== (isSouth ? 0 : LENGTH)) return null;
+                return (
+                  <text key={train.id} x={x(start.t) + 5} y={isSouth ? top - 5 : bottom + 14} fontSize="12" fontWeight={crossings.length ? 700 : 400} fill={crossings.some(one => one.fix === null) ? 'var(--rail-bad)' : 'var(--color-text-secondary)'}>
+                    {train.id}
+                  </text>
+                );
+              })}
+          </svg>
+
+          {jobs.map(job => (
+            <button
+              key={job.id}
+              type="button"
+              aria-pressed={job.id === selected.id}
+              aria-label={`${job.what}, ${clock(job.start)} to ${clock(job.start + job.length)}. Left and right arrows move it.`}
+              onPointerDown={event => begin(event, job)}
+              onPointerMove={event => move(event, job)}
+              onPointerUp={() => (drag.current = null)}
+              onPointerCancel={() => (drag.current = null)}
+              onFocus={() => onSelect(job.id)}
+              onKeyDown={event => nudge(event, job)}
+              {...stylex.props(s.job, s.jobAt(x(job.start), y(job.from), x(job.start + job.length) - x(job.start), y(job.to) - y(job.from)), job.id === selected.id && s.jobOn)}
+            >
+              <span {...stylex.props(s.jobTag)}>{isTight ? job.short : job.what}</span>
+            </button>
+          ))}
+          <svg width={width} height={height} {...stylex.props(s.svg, s.above)} aria-hidden="true">
+            {routes.flatMap(({train, crossings}) =>
+              crossings
+                .filter(one => one.fix === null)
+                .map(one => (
+                  <g key={`${train.id}-${one.job.id}`} transform={`translate(${x(one.hit.t)} ${y(one.hit.km) + (train.track === 'south' ? -10 : 10)})`}>
+                    <circle r="9" fill="var(--rail-bad)" stroke="var(--color-background-body)" strokeWidth="2" />
+                    <path d="M-4 0h8" stroke="var(--color-background-body)" strokeWidth="2.500" strokeLinecap="round" />
+                  </g>
+                )),
             )}
-            {selected.handback != null ? (
-              <HStack gap={2} vAlign="center">
-                <Clock3Icon
-                  size={12}
-                  strokeWidth={2.5}
-                  aria-hidden
-                  style={{color: selected.handbackRisk ? WARN : 'var(--color-text-secondary)', flexShrink: 0}}
-                />
-                <Text type="supporting" size="xsm" color={selected.handbackRisk ? 'primary' : 'secondary'} hasTabularNumbers>
-                  Hand-back {formatMin(selected.possession.startMin + selected.possession.durationMin)} · next train{' '}
-                  {selected.handback.trainId} at {formatMin(selected.handback.at)} · margin {selected.handback.margin}m
-                  {selected.handbackRisk ? ` (below ${HANDBACK_RULE_MIN}m rule)` : ''}
-                </Text>
-              </HStack>
-            ) : null}
-            <Divider />
-            {/* Crew card for the selected possession. */}
-            <VStack gap={1}>
-              <span className="rmw-sectionlabel">Worksite crew</span>
-              <DetailRow label="PICOP" value={selected.possession.crew.picop} sub={`ES ${selected.possession.crew.es}`} />
-              <DetailRow
-                label="Report"
-                value={`${formatMin(selected.reportMin)} · ${selected.possession.crew.stagingPoint}`}
-                sub={`${selected.possession.crew.headcount} staff · ${selected.possession.crew.plant}`}
-              />
-            </VStack>
-            <Divider />
-            <StagingList derived={derived} selectedId={selected.possession.id} lastShiftedId={lastShiftedId} onSelect={onSelect} />
-          </VStack>
-        )}
-        {selected == null ? (
-          <StagingList derived={derived} selectedId={null} lastShiftedId={lastShiftedId} onSelect={onSelect} />
-        ) : null}
-      </div>
-      <div className="rmw-asidefooter">
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          {derived.length} possessions · {totalHeadcount} staff on shift
-        </Text>
-      </div>
-    </aside>
+          </svg>
+        </>
+      )}
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — single state owner. The ONLY mutable domain state is
-// possessions[].startMin (plus selection); conflicts, hand-back margins,
-// header chips, schematic paint and staging order are all re-derived from
-// it in the same render, so a shift from ANY surface (block arrow keys,
-// aside nudge buttons) moves every dependent surface at once.
-// ---------------------------------------------------------------------------
+const FIX_WORD: Record<Fix, string> = {cross: 'Cross over', wait: 'Wait', bus: 'Bus instead'};
 
-function isTypingTarget(target: EventTarget | null): boolean {
+function CrossingRow({crossing, onFix}: {crossing: Crossing; onFix: (fix: Fix | null) => void}) {
+  const {train, job, hit, fix, ways} = crossing;
+  const stop = before(STATION_KMS, near(job, train), train);
+  const station = STATIONS.find(one => one.km === stop);
+  const outcome =
+    fix === 'cross' ? 'Uses the other track past the work, 6 min late.' : fix === 'wait' ? `Waits at ${station?.name} until ${clock(job.start + job.length)}.` : fix === 'bus' ? 'Passengers change to a bus past the work.' : `Would reach the work at ${clock(hit.t)}.`;
   return (
-    target instanceof HTMLElement &&
-    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    <li {...stylex.props(s.crossing)}>
+      <div {...stylex.props(s.crossingHead)}>
+        {fix ? <DoneGlyph /> : <StopGlyph />}
+        <span>
+          <strong>{train.id}</strong> {train.track === 'south' ? 'southbound' : 'northbound'} {KIND_WORD[train.kind]}
+        </span>
+      </div>
+      <p {...stylex.props(s.crossingNote)}>
+        {outcome}
+        {!fix && ways.cross.why && ` It can’t cross over because ${ways.cross.why}.`}
+      </p>
+      <div {...stylex.props(s.ways)}>
+        {(['cross', 'wait', 'bus'] as Fix[])
+          .filter(one => ways[one].why === null)
+          .map(one => (
+            <button key={one} type="button" aria-pressed={fix === one} onClick={() => onFix(fix === one ? null : one)} {...stylex.props(s.way, fix === one && s.wayOn)}>
+              {FIX_WORD[one]}
+              {ways[one].delay > 0 && <span {...stylex.props(s.wayCost)}>+{took(ways[one].delay)}</span>}
+            </button>
+          ))}
+      </div>
+    </li>
   );
 }
 
-export default function RailMaintenanceWindowTemplate() {
-  // Responsive bands measured on the VIEW ROOT container, not the viewport
-  // (see the responsive contract in the header comment). Width 0 = first
-  // pre-observer frame; viewport queries cover only that frame.
-  const viewRootRef = useRef<HTMLDivElement | null>(null);
-  const viewWidth = useElementWidth(viewRootRef);
-  const isViewportMid = useMediaQuery('(max-width: 1179px)');
-  const isViewportNarrow = useMediaQuery('(max-width: 979px)');
-  const isMid = viewWidth > 0 ? viewWidth < 1180 : isViewportMid;
-  const isNarrow = viewWidth > 0 ? viewWidth < 980 : isViewportNarrow;
+// ============= PAGE =============
 
-  const asideW = isMid && !isNarrow ? 300 : 320;
-  const railW = isNarrow ? 120 : isMid ? 144 : 168;
-  // px/min fills the board width, clamped 0.72–1.30. At the canonical
-  // 1045px demo width: (1045 − 300 − 144 − 12) / 720 ≈ 0.82 — all 720
-  // minutes fit with zero horizontal scroll.
-  const boardW = isNarrow ? viewWidth : Math.max(viewWidth - asideW, 0);
-  const rawPxPerMin = boardW > 0 ? (boardW - railW - GUTTER) / AXIS_MINUTES : 0.82;
-  const pxPerMin = Math.min(Math.max(rawPxPerMin, 0.72), 1.3);
+interface Plan {
+  jobs: Job[];
+  fixes: Fixes;
+}
 
-  const geometry: BoardGeometry = {
-    railW,
-    pxPerMin,
-    showLaneSub: !isNarrow,
-    compactBlocks: isNarrow,
+function openCount(jobs: Job[], fixes: Fixes): number {
+  return TRAINS.reduce((sum, train) => sum + routeOf(train, jobs, fixes).crossings.filter(one => one.fix === null).length, 0);
+}
+
+export default function RailMaintenanceWindow() {
+  const hasEnd = !useMediaQuery(NO_END.replace('@media ', ''));
+  const [plan, setPlan] = useState<Plan>({jobs: JOBS, fixes: {}});
+  const [past, setPast] = useState<Plan[]>([]);
+  const [selectedId, setSelectedId] = useState('rails');
+  const [sent, setSent] = useState<Plan | null>(null);
+
+  const {jobs, fixes} = plan;
+  const routes = useMemo(() => TRAINS.map(train => routeOf(train, jobs, fixes)), [jobs, fixes]);
+  const crossings = routes.flatMap(route => route.crossings);
+  const job = jobs.find(one => one.id === selectedId)!;
+  const mine = crossings.filter(one => one.job.id === job.id);
+  const blocked = crossings.filter(one => one.fix === null).length;
+  const clash = crewClash(job, jobs);
+  const clashes = jobs.filter(one => crewClash(one, jobs) !== null).length;
+  const isSent = sent === plan;
+
+  const commit = (next: Plan, isFirst = true) => {
+    if (isFirst) setPast(list => [...list.slice(-19), plan]);
+    setPlan(next);
+  };
+  const move = (id: string, start: number, isFirst: boolean) => {
+    const moving = jobs.find(one => one.id === id)!;
+    const safe = Math.max(0, Math.min(NIGHT - moving.length, start));
+    commit({jobs: jobs.map(one => (one.id === id ? {...one, start: safe} : one)), fixes}, isFirst);
   };
 
-  // ---- THE single state owner ---------------------------------------------
-  const [possessions, setPossessions] = useState<Possession[]>(INITIAL_POSSESSIONS);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [lastShiftedId, setLastShiftedId] = useState<string | null>(null);
-  const [overlayOpen, setOverlayOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
-  const blockRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-
-  const registerBlockRef = useCallback(
-    (id: string) => (el: HTMLButtonElement | null) => {
-      const map = blockRefs.current;
-      if (el == null) map.delete(id);
-      else map.set(id, el);
-    },
-    [],
-  );
-
-  // Derived world — recomputed every render from the single store. The
-  // header chips, schematic, board badges, aside and staging order all read
-  // from THIS array, so one shift moves every surface.
-  const derived = possessions.map(derivePossession);
-  const derivedById = new Map(derived.map(d => [d.possession.id, d]));
-  const conflictCount = derived.reduce((sum, d) => sum + d.conflicts.length, 0);
-  const handbackRiskCount = derived.filter(d => d.handbackRisk).length;
-  const selected = selectedId != null ? (derivedById.get(selectedId) ?? null) : null;
-
-  const selectPossession = useCallback((id: string) => {
-    setSelectedId(id);
-    setOverlayOpen(true);
-  }, []);
-
-  // The signature interaction. Functional setState; clamps keep the window
-  // on the 20:00–08:00 axis. The announcement reports the post-shift
-  // conflict/margin state so screen readers hear the consequence, not just
-  // the movement.
-  const shiftPossession = useCallback((id: string, deltaMin: number) => {
-    setPossessions(prev => {
-      const target = prev.find(p => p.id === id);
-      if (target == null) return prev;
-      const nextStart = Math.min(
-        Math.max(target.startMin + deltaMin, 0),
-        AXIS_MINUTES - target.durationMin,
-      );
-      if (nextStart === target.startMin) return prev;
-      const next = prev.map(p => (p.id === id ? {...p, startMin: nextStart} : p));
-      const nextDerived = derivePossession({...target, startMin: nextStart});
-      const conflictNote =
-        nextDerived.conflicts.length > 0
-          ? `${nextDerived.conflicts.length} train conflict${nextDerived.conflicts.length === 1 ? '' : 's'} (${nextDerived.conflicts.map(c => c.trainId).join(', ')})`
-          : 'no train conflicts';
-      const marginNote =
-        nextDerived.handback != null
-          ? `, hand-back margin ${nextDerived.handback.margin} minutes`
-          : '';
-      setAnnouncement(
-        `${id} shifted to ${formatMin(nextStart)}–${formatMin(nextStart + target.durationMin)}: ${conflictNote}${marginNote}. Crew report ${formatMin(nextStart - REPORT_LEAD_MIN)}.`,
-      );
-      return next;
-    });
-    setSelectedId(id);
-    setLastShiftedId(id);
-  }, []);
-
-  const closeOverlay = useCallback(() => {
-    setOverlayOpen(false);
-    if (selectedId != null) blockRefs.current.get(selectedId)?.focus();
-  }, [selectedId]);
-
-  // Escape layering: overlay aside first, then selection. Never fires while
-  // typing (no inputs on this page, but the guard is the house pattern).
-  const handleRootKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || isTypingTarget(event.target)) return;
-    if (isNarrow && overlayOpen) {
-      closeOverlay();
-    } else if (selectedId != null) {
-      setSelectedId(null);
+  /** The start with fewest blocked trains, closest to where the job is now. */
+  const quietest = useMemo(() => {
+    let best = {start: job.start, count: openCount(jobs, {}), far: 0};
+    for (let start = 0; start + job.length <= NIGHT; start += 15) {
+      const next = jobs.map(one => (one.id === job.id ? {...one, start} : one));
+      const count = openCount(next, {}) + (crewClash({...job, start}, next) ? 10 : 0);
+      const distance = Math.abs(start - job.start);
+      if (count < best.count || (count === best.count && distance < best.far)) best = {start, count, far: distance};
     }
-  };
+    return best.start;
+  }, [job, jobs]);
 
-  const asideVisible = !isNarrow || overlayOpen;
+  const panel = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideHead)}>
+        <Heading level={2} xstyle={s.sideTitle}>
+          Tonight’s work
+        </Heading>
+        <span {...stylex.props(s.small)}>{jobs.length} jobs</span>
+      </div>
+      <ul {...stylex.props(s.list)}>
+        {[...jobs]
+          .sort((a, b) => a.start - b.start)
+          .map(one => {
+            const open = crossings.filter(crossing => crossing.job.id === one.id && crossing.fix === null).length;
+            return (
+              <li key={one.id}>
+                <button type="button" aria-current={one.id === job.id || undefined} onClick={() => setSelectedId(one.id)} {...stylex.props(s.row, one.id === job.id && s.rowOn)}>
+                  <span {...stylex.props(s.rowName)}>{one.what}</span>
+                  <span {...stylex.props(s.small, open > 0 && s.bad)}>{open > 0 ? `Blocks ${open} ${open === 1 ? 'train' : 'trains'}` : `${clock(one.start)}`}</span>
+                </button>
+              </li>
+            );
+          })}
+      </ul>
+      <article {...stylex.props(s.detail)}>
+        <div {...stylex.props(s.detailInner)}>
+          <Heading level={2} xstyle={s.name}>
+            {job.what}
+          </Heading>
+          <p {...stylex.props(s.about)}>{job.about}</p>
+          <div {...stylex.props(s.window)}>
+            <IconButton label="15 minutes earlier" variant="ghost" icon={<Icon icon={ChevronLeftIcon} size="sm" />} isDisabled={job.start <= 0} onClick={() => move(job.id, job.start - 15, true)} />
+            <span {...stylex.props(s.windowWords)} aria-live="polite">
+              <span {...stylex.props(s.windowTime)}>
+                {clock(job.start)} to {clock(job.start + job.length)}
+              </span>
+              <span {...stylex.props(s.windowNote)}>{took(job.length)} on site</span>
+            </span>
+            <IconButton label="15 minutes later" variant="ghost" icon={<Icon icon={ChevronRightIcon} size="sm" />} isDisabled={job.start + job.length >= NIGHT} onClick={() => move(job.id, job.start + 15, true)} />
+          </div>
+          {quietest !== job.start && (
+            <div {...stylex.props(s.best)}>
+              <Button label={`Start at ${clock(quietest)} instead`} tooltip="Blocks the fewest trains" variant="secondary" onClick={() => move(job.id, quietest, true)} />
+            </div>
+          )}
+
+          <section {...stylex.props(s.section)} aria-label="Trains in the way">
+            <Heading level={3} xstyle={s.sideTitle}>
+              Trains in the way
+            </Heading>
+            {clash && (
+              <p {...stylex.props(s.calm)}>
+                <StopGlyph />
+                {clash}
+              </p>
+            )}
+            {mine.length === 0 ? (
+              <p {...stylex.props(s.calm)}>
+                <Icon icon={CheckIcon} size="sm" />
+                No train needs this track then.
+              </p>
+            ) : (
+              <ul {...stylex.props(s.crossings)}>
+                {mine.map(one => (
+                  <CrossingRow
+                    key={one.train.id}
+                    crossing={one}
+                    onFix={fix => {
+                      const next = {...fixes};
+                      if (fix) next[`${one.train.id}:${job.id}`] = fix;
+                      else delete next[`${one.train.id}:${job.id}`];
+                      commit({jobs, fixes: next});
+                    }}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <dl {...stylex.props(s.facts)}>
+            {[
+              ['Closed', trackWord(job)],
+              ['Where', `Kilometer ${job.from} to ${job.to}`],
+              ['In charge', job.lead],
+              ['Bringing', job.machine],
+            ].map(([name, value]) => (
+              <div key={name} {...stylex.props(s.fact)}>
+                <dt>{name}</dt>
+                <dd {...stylex.props(s.factValue)}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </article>
+    </div>
+  );
+
+  const late = crossings.reduce((sum, one) => sum + (one.fix ? one.ways[one.fix].delay : 0), 0);
 
   return (
-    <div className={SCOPE} onKeyDown={handleRootKeyDown}>
-      <style>{TEMPLATE_CSS}</style>
-      <span aria-live="polite" role="status" className="rmw-visuallyhidden">
-        {announcement}
-      </span>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader padding={0} hasDivider>
-            <div className="rmw-header">
-              {/* Top-left corner: Trackside mark + corridor label. */}
-              <span className="rmw-logo">
-                <TracksideMark />
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.headerWords)}>
+                <Heading level={1} xstyle={s.title}>
+                  Night of Sat, Jul 18
+                </Heading>
+                <span {...stylex.props(s.note)} aria-live="polite">
+                  {isSent ? 'Sent to the signalers' : blocked > 0 ? `${blocked} ${blocked === 1 ? 'train' : 'trains'} blocked` : clashes > 0 ? 'Two jobs need the same crew' : late > 0 ? `All sorted, ${took(late)} of delay` : 'Nothing in the way'}
+                </span>
+              </div>
+              <span {...stylex.props(s.fixed)}>
+                <IconButton
+                  label="Undo"
+                  variant="ghost"
+                  icon={<Icon icon={Undo2Icon} size="sm" />}
+                  isDisabled={past.length === 0}
+                  onClick={() => {
+                    setPlan(past[past.length - 1]);
+                    setPast(past.slice(0, -1));
+                  }}
+                />
               </span>
-              <Text type="label" size="sm">
-                Trackside
-              </Text>
-              <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                North Vale corridor · possession plan · Sat 18 Jul 2026, 22:00 → 08:00
-              </Text>
-              <span style={{flex: 1}} aria-hidden />
-              {/* Top-right corner: derived risk chips + plan-frozen note +
-                  planner avatar. Chips are shape+count, not color alone. */}
-              <Tooltip content="Train passes overlapping a possession window">
-                <span className={`rmw-chip${conflictCount > 0 ? ' rmw-chip-danger' : ''}`}>
-                  <TriangleAlertIcon size={12} strokeWidth={2.5} aria-hidden />
-                  {conflictCount} conflict{conflictCount === 1 ? '' : 's'}
-                </span>
-              </Tooltip>
-              <Tooltip content={`Hand-back margins under ${HANDBACK_RULE_MIN} minutes`}>
-                <span className={`rmw-chip${handbackRiskCount > 0 ? ' rmw-chip-warn' : ''}`}>
-                  <Clock3Icon size={12} strokeWidth={2.5} aria-hidden />
-                  {handbackRiskCount} hand-back
-                </span>
-              </Tooltip>
-              {isMid ? null : (
-                <HStack gap={2} vAlign="center">
-                  <StatusDot variant="success" label="Plan status" />
-                  <Text type="supporting" size="xsm" color="secondary">
-                    Plan frozen T-12h
-                  </Text>
-                </HStack>
-              )}
-              <Avatar name={PLANNER.name} size="md" />
+              <span {...stylex.props(s.fixed)}>
+                <Button label={isSent ? 'Sent' : 'Send plan'} variant="primary" isDisabled={blocked > 0 || clashes > 0 || isSent} onClick={() => setSent(plan)} />
+              </span>
             </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div ref={viewRootRef} className="rmw-viewroot">
-              <div className="rmw-maincol">
-                <CorridorSchematic derived={derived} selectedId={selectedId} onSelectPossession={selectPossession} />
-                <BoardScrollport>
-                  <PossessionBoard
-                    derivedRows={derived}
-                    selectedId={selectedId}
-                    geometry={geometry}
-                    onSelect={selectPossession}
-                    onShift={shiftPossession}
-                    registerRef={registerBlockRef}
-                  />
-                </BoardScrollport>
-                <LegendStrip />
-              </div>
-              {asideVisible ? (
-                <AsidePanel
-                  isOverlay={isNarrow}
-                  width={asideW}
-                  derived={derived}
-                  selected={selected}
-                  lastShiftedId={lastShiftedId}
-                  onClose={closeOverlay}
-                  onSelect={selectPossession}
-                  onShift={shiftPossession}
-                />
-              ) : null}
+          <LayoutContent padding={0} role="main" label="Train graph">
+            <div {...stylex.props(s.center)}>
+              <Graph jobs={jobs} routes={routes} selected={job} onSelect={setSelectedId} onMove={move} />
+              {!hasEnd && panel}
             </div>
           </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={364} padding={0} label="Jobs">
+              {panel}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>
