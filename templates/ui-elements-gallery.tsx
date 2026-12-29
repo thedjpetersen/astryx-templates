@@ -300,8 +300,8 @@ const s = stylex.create({
   italic: {fontStyle: 'italic'},
   underline: {textDecorationLine: 'underline', textUnderlineOffset: '3px'},
   // The pill theme squares off grouped buttons, so the outer corners are set here.
-  splitStart: {borderStartStartRadius: 999, borderEndStartRadius: 999},
-  splitEnd: {borderStartEndRadius: 999, borderEndEndRadius: 999, boxShadow: 'inset 1px 0 0 var(--color-border-emphasized)'},
+  splitStart: {borderStartStartRadius: 999, borderEndStartRadius: 999, borderStartEndRadius: 0, borderEndEndRadius: 0},
+  splitEnd: {borderStartStartRadius: 0, borderEndStartRadius: 0, borderStartEndRadius: 999, borderEndEndRadius: 999, borderInlineStartWidth: 0, boxShadow: 'inset 1px 0 0 var(--color-border-emphasized)'},
   joined: {display: 'inline-flex', gap: 2},
 
   // ---- roster ----
