@@ -245,22 +245,8 @@ const PHONE = '@media (max-width: 759px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 const FINE = '@media (pointer: fine)';
 
-/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
-const brandVars = {
-  '--color-accent': 'light-dark(#A8285F, #FF9CC2)',
-  '--color-text-accent': 'light-dark(#A8285F, #FF9CC2)',
-  '--color-icon-accent': 'light-dark(#A8285F, #FF9CC2)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #3B0A20)',
-  '--color-accent-muted': 'light-dark(rgba(168, 40, 95, 0.09), rgba(255, 156, 194, 0.14))',
-  '--color-background-body': 'light-dark(#F7F6F8, #131216)',
-  '--color-background-surface': 'light-dark(#FFFFFF, #1A191E)',
-  '--color-background-card': 'light-dark(#FFFFFF, #1A191E)',
-  '--color-background-popover': 'light-dark(#FFFFFF, #232228)',
-  '--color-text-secondary': 'light-dark(#625E6A, #ADA9B6)',
-  '--color-border': 'light-dark(#E8E5EB, #302E36)',
-  '--color-border-emphasized': 'light-dark(#CFCAD5, #4B4854)',
-  '--color-neutral': 'light-dark(rgba(60, 50, 80, 0.07), rgba(240, 235, 255, 0.1))',
-  '--color-overlay-hover': 'light-dark(rgba(60, 50, 80, 0.05), rgba(255, 255, 255, 0.05))',
+/** Each area of the day: the same colors in every theme. */
+const artVars = {
   '--dp-now': 'light-dark(#D3245F, #FF7FAE)',
   '--dp-work': 'light-dark(#3D63C9, #8FB0FF)',
   '--dp-work-wash': 'light-dark(#E2E9FB, #232D49)',
@@ -306,21 +292,16 @@ const s = stylex.create({
   railHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8},
   chips: {display: 'flex', flexWrap: 'wrap', gap: {default: 3, [PHONE]: 8}},
   chip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
     height: {default: 28, [PHONE]: 36},
-    paddingInline: {default: 6, [PHONE]: 12},
-    borderWidth: 0,
+    // The dot is 8px in Button's 16px icon slot, so 4px less on each side of it.
+    paddingInlineStart: {default: 2, [PHONE]: 8},
+    paddingInlineEnd: {default: 6, [PHONE]: 12},
+    gap: 2,
     borderRadius: 'var(--radius-full)',
-    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
     boxShadow: 'inset 0 0 0 1px var(--color-border)',
     color: 'var(--color-text-secondary)',
-    fontFamily: 'inherit',
     fontSize: 13,
-    cursor: 'pointer',
-    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
-    outlineOffset: 1,
+    fontWeight: 400,
   },
   chipOn: {backgroundColor: 'var(--wash)', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1px var(--tone)'},
   dot: {width: 8, height: 8, borderRadius: 3, flexShrink: 0, backgroundColor: 'var(--tone)'},
@@ -533,21 +514,7 @@ const s = stylex.create({
     animationName: pulse,
     animationDuration: {default: '200ms', [REDUCED]: '0ms'},
   },
-  undo: {
-    height: 32,
-    paddingInline: 10,
-    borderWidth: 0,
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'transparent',
-    color: 'inherit',
-    fontFamily: 'inherit',
-    fontSize: 14,
-    fontWeight: 700,
-    textDecorationLine: 'underline',
-    textUnderlineOffset: 3,
-    cursor: 'pointer',
-    outline: {default: 'none', ':focus-visible': '2px solid currentColor'},
-  },
+  undo: {flexShrink: 0, height: 32, paddingInline: 10, borderRadius: 'var(--radius-element)', color: 'inherit', fontWeight: 700, textDecorationLine: 'underline', textUnderlineOffset: 3, outlineColor: 'currentColor'},
 
   // ---- block panel ----
   side: {height: '100%', overflowY: 'auto', scrollbarWidth: 'thin'},
@@ -928,16 +895,16 @@ export default function DayPlannerTimeblock() {
         />
         <div role="group" aria-label="Show one area" {...stylex.props(s.chips)}>
           {AREA_IDS.map(id => (
-            <button
+            <Button
               key={id}
-              type="button"
+              label={AREAS[id].name}
+              variant="ghost"
               aria-pressed={area === id}
+              icon={<span {...stylex.props(s.dot)} />}
               onClick={() => setArea(area === id ? null : id)}
               style={AREAS[id].vars}
-              {...stylex.props(s.chip, area === id && s.chipOn)}>
-              <span {...stylex.props(s.dot)} />
-              {AREAS[id].name}
-            </button>
+              xstyle={[s.chip, area === id && s.chipOn]}
+            />
           ))}
         </div>
       </div>
@@ -1115,9 +1082,7 @@ export default function DayPlannerTimeblock() {
         <div role="status" {...stylex.props(s.note)} style={{paddingInlineEnd: note.before ? 8 : 16}}>
           <span>{note.text}</span>
           {note.before && (
-            <button type="button" onClick={() => note.before && restore(note.before)} {...stylex.props(s.undo)}>
-              Undo
-            </button>
+            <Button label="Undo" variant="ghost" onClick={() => note.before && restore(note.before)} xstyle={s.undo} />
           )}
         </div>
       )}
@@ -1278,7 +1243,7 @@ export default function DayPlannerTimeblock() {
   );
 
   return (
-    <div {...stylex.props(s.page, live && s.dragging)} style={brandVars}>
+    <div {...stylex.props(s.page, live && s.dragging)} style={artVars}>
       <Layout
         height="fill"
         header={

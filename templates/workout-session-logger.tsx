@@ -35,6 +35,7 @@ import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
 import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {MoreMenu} from '@astryxdesign/core/MoreMenu';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
@@ -192,27 +193,12 @@ const HOVER = '@media (hover: hover)';
 const PHONE = '@media (max-width: 759px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
-const brandVars = {
-  '--color-accent': 'light-dark(#17181B, #F4F4F5)',
-  '--color-text-accent': 'light-dark(#17181B, #F4F4F5)',
-  '--color-icon-accent': 'light-dark(#17181B, #F4F4F5)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #17181B)',
-  '--color-accent-muted': 'light-dark(rgba(20, 22, 26, 0.07), rgba(244, 244, 245, 0.11))',
-  '--color-background-body': 'light-dark(#F3F3F4, #0C0D0E)',
-  '--color-background-surface': 'light-dark(#FFFFFF, #17181A)',
-  '--color-background-card': 'light-dark(#FFFFFF, #17181A)',
-  '--color-background-popover': 'light-dark(#FFFFFF, #212326)',
-  '--color-text-secondary': 'light-dark(#5E6167, #A6A9B0)',
-  '--color-border': 'light-dark(#E2E3E5, #2C2E32)',
-  '--color-border-emphasized': 'light-dark(#C6C8CC, #4A4D53)',
-  '--color-neutral': 'light-dark(rgba(20, 22, 26, 0.065), rgba(244, 244, 245, 0.1))',
-  '--color-overlay-hover': 'light-dark(rgba(20, 22, 26, 0.04), rgba(255, 255, 255, 0.045))',
+/** Muscles, records and finished sets: the same colors in every theme. */
+const artVars = {
   '--wl-heat': 'light-dark(#E03A1C, #FF6A47)',
   '--wl-heat-text': 'light-dark(#B22A10, #FF9A80)',
   '--wl-body': 'light-dark(#DCDEE1, #2A2C30)',
   '--wl-muscle': 'light-dark(#C5C8CD, #3D4046)',
-  '--wl-seam': 'light-dark(#F3F3F4, #0C0D0E)',
   '--wl-gold': 'light-dark(#8A5B00, #FFD36B)',
   '--wl-gold-wash': 'light-dark(#FFEFC2, #40320F)',
   '--wl-done': 'light-dark(#E7F4EA, #173023)',
@@ -342,24 +328,8 @@ const s = stylex.create({
     '::placeholder': {color: 'var(--color-text-secondary)', opacity: 0.65, fontWeight: 500},
   },
   fieldDone: {backgroundColor: 'transparent'},
-  check: {
-    display: 'grid',
-    placeItems: 'center',
-    width: 48,
-    height: 44,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: 14,
-    backgroundColor: {default: 'var(--color-neutral)', ':hover': {default: 'var(--color-neutral)', [HOVER]: 'var(--color-overlay-pressed)'}},
-    color: 'var(--color-text-secondary)',
-    cursor: 'pointer',
-    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
-    outlineOffset: 2,
-    transform: {default: 'scale(1)', ':active': 'scale(0.92)'},
-    transitionProperty: 'transform, background-color',
-    transitionDuration: {default: '120ms', [REDUCED]: '0ms'},
-  },
-  checkNow: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  check: {width: 48, height: 44, borderRadius: 14, color: 'var(--color-text-secondary)'},
+  checkNow: {color: 'var(--color-on-accent)'},
   checkOn: {backgroundColor: 'var(--wl-done-mark)', color: 'var(--wl-on-done)'},
   best: {
     display: 'inline-flex',
@@ -428,19 +398,15 @@ const s = stylex.create({
     minWidth: 44,
     height: 44,
     paddingInline: {default: 14, [PHONE]: 10},
-    borderWidth: 0,
     borderRadius: 22,
-    backgroundColor: {default: 'rgba(255, 255, 255, 0.13)', ':hover': {default: 'rgba(255, 255, 255, 0.13)', [HOVER]: 'rgba(255, 255, 255, 0.22)'}},
+    backgroundColor: 'rgba(255, 255, 255, 0.13)',
     color: '#FFFFFF',
-    fontFamily: 'inherit',
     fontSize: 15,
     fontWeight: 620,
     fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-    outline: {default: 'none', ':focus-visible': '2px solid #FFFFFF'},
-    outlineOffset: 2,
+    outlineColor: '#FFFFFF',
   },
-  restSkip: {backgroundColor: {default: '#FFFFFF', ':hover': {default: '#FFFFFF', [HOVER]: '#E4E5E7'}}, color: '#17181B'},
+  restSkip: {backgroundColor: '#FFFFFF', color: '#17181B'},
   arc: {transitionProperty: 'stroke-dashoffset', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'linear'},
 
   // ---- muscles ----
@@ -450,7 +416,7 @@ const s = stylex.create({
   bodies: {display: 'block', width: '100%', maxWidth: 380, height: 'auto', marginInline: 'auto', marginBlockStart: 14},
   muscle: {
     cursor: 'pointer',
-    stroke: 'var(--wl-seam)',
+    stroke: 'var(--color-background-body)',
     strokeWidth: 1.1,
     transitionProperty: 'fill',
     transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
@@ -832,15 +798,15 @@ export default function WorkoutSessionLogger() {
                   onKeyDown={event => event.key === 'Enter' && !set.isDone && toggle(exercise, index)}
                   {...stylex.props(s.field, set.isDone && s.fieldDone)}
                 />
-                <button
-                  type="button"
+                <IconButton
                   role="checkbox"
                   aria-checked={set.isDone}
-                  aria-label={`Set ${index + 1} done`}
+                  label={`Set ${index + 1} done`}
+                  icon={<Icon icon={CheckIcon} size="md" color="inherit" strokeWidth={3} />}
                   onClick={() => toggle(exercise, index)}
-                  {...stylex.props(s.check, isNow && s.checkNow, set.isDone && s.checkOn)}>
-                  <Icon icon={CheckIcon} size="md" color="inherit" strokeWidth={3} />
-                </button>
+                  variant={isNow && !set.isDone ? 'primary' : 'secondary'}
+                  xstyle={[s.check, isNow && s.checkNow, set.isDone && s.checkOn]}
+                />
               </div>
             );
           })}
@@ -999,18 +965,16 @@ export default function WorkoutSessionLogger() {
         </div>
         <div {...stylex.props(s.restActions)}>
           {rest.left > 0 && !isPhone && (
-            <button type="button" aria-label="15 seconds less" onClick={() => setRest(old => (old ? {...old, left: Math.max(0, old.left - 15)} : old))} {...stylex.props(s.restButton)}>
+            <Button label="15 seconds less" onClick={() => setRest(old => (old ? {...old, left: Math.max(0, old.left - 15)} : old))} xstyle={s.restButton}>
               −15
-            </button>
+            </Button>
           )}
           {rest.left > 0 && (
-            <button type="button" aria-label="15 seconds more" onClick={() => setRest(old => (old ? {left: old.left + 15, total: Math.max(old.total, old.left + 15)} : old))} {...stylex.props(s.restButton)}>
+            <Button label="15 seconds more" onClick={() => setRest(old => (old ? {left: old.left + 15, total: Math.max(old.total, old.left + 15)} : old))} xstyle={s.restButton}>
               +15
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={() => setRest(null)} {...stylex.props(s.restButton, s.restSkip)}>
-            {rest.left === 0 ? 'Close' : 'Skip'}
-          </button>
+          <Button label={rest.left === 0 ? 'Close' : 'Skip'} onClick={() => setRest(null)} xstyle={[s.restButton, s.restSkip]} />
         </div>
       </div>
     </div>
@@ -1018,7 +982,7 @@ export default function WorkoutSessionLogger() {
 
   const used = exercises.map(exercise => exercise.id);
   return (
-    <div {...stylex.props(s.page)} style={brandVars}>
+    <div {...stylex.props(s.page)} style={artVars}>
       <Layout
         height="fill"
         header={

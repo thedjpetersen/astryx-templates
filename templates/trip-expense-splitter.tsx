@@ -234,22 +234,8 @@ const HOVER = '@media (hover: hover)';
 const PHONE = '@media (max-width: 759px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
-const brandVars = {
-  '--color-accent': 'light-dark(#0B6A66, #7FD6CD)',
-  '--color-text-accent': 'light-dark(#0B6A66, #7FD6CD)',
-  '--color-icon-accent': 'light-dark(#0B6A66, #7FD6CD)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #06302D)',
-  '--color-accent-muted': 'light-dark(rgba(11, 106, 102, 0.09), rgba(127, 214, 205, 0.12))',
-  '--color-background-body': 'light-dark(#F2F6F6, #0F1414)',
-  '--color-background-surface': 'light-dark(#FFFFFF, #161C1C)',
-  '--color-background-card': 'light-dark(#FFFFFF, #161C1C)',
-  '--color-background-popover': 'light-dark(#FFFFFF, #1F2727)',
-  '--color-text-secondary': 'light-dark(#56656A, #A2B1B3)',
-  '--color-border': 'light-dark(#DFE7E8, #2A3334)',
-  '--color-border-emphasized': 'light-dark(#BECBCD, #465355)',
-  '--color-neutral': 'light-dark(rgba(20, 60, 65, 0.07), rgba(225, 245, 245, 0.1))',
-  '--color-overlay-hover': 'light-dark(rgba(20, 60, 65, 0.045), rgba(255, 255, 255, 0.045))',
+/** Each person and category: the same colors in every theme. */
+const artVars = {
   '--ts-plus': 'light-dark(#0B6A4A, #7FDDB2)',
   '--ts-minus': 'light-dark(#B0480F, #FFB285)',
   '--ts-on': 'light-dark(#FFFFFF, #101516)',
@@ -285,6 +271,7 @@ const s = stylex.create({
   },
   header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 40},
   mark: {width: 38, height: 38, flexShrink: 0},
+  add: {flexShrink: 0},
   grow: {flexGrow: 1, minWidth: 0},
   sub: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
   num: {fontVariantNumeric: 'tabular-nums'},
@@ -422,21 +409,8 @@ const s = stylex.create({
   editMid: {display: 'grid', gridTemplateColumns: {default: 'auto auto minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 16, alignItems: 'start'},
   label: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 500, marginBlockEnd: 8},
   picks: {display: 'flex', gap: 4},
-  pick: {
-    display: 'grid',
-    placeItems: 'center',
-    width: {default: 40, [PHONE]: 44},
-    height: {default: 40, [PHONE]: 44},
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: 12,
-    backgroundColor: {default: 'var(--color-neutral)', ':hover': {default: 'var(--color-neutral)', [HOVER]: 'var(--color-overlay-pressed)'}},
-    color: 'var(--color-text-secondary)',
-    cursor: 'pointer',
-    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
-    outlineOffset: 2,
-  },
-  pickOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  pick: {width: {default: 40, [PHONE]: 44}, height: {default: 40, [PHONE]: 44}, borderRadius: 12},
+  pickOff: {color: 'var(--color-text-secondary)'},
   splitTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBlockEnd: 6},
   who: {
     display: 'grid',
@@ -779,16 +753,16 @@ export default function TripExpenseSplitter() {
             <span {...stylex.props(s.label)}>Kind</span>
             <div role="radiogroup" aria-label="Kind" {...stylex.props(s.picks)}>
               {CATEGORY_IDS.map(id => (
-                <button
+                <IconButton
                   key={id}
-                  type="button"
                   role="radio"
                   aria-checked={item.category === id}
-                  aria-label={CATEGORIES[id].name}
+                  label={CATEGORIES[id].name}
+                  variant={item.category === id ? 'primary' : 'secondary'}
+                  icon={<Icon icon={CATEGORIES[id].icon} size="md" color="inherit" />}
                   onClick={() => change({category: id})}
-                  {...stylex.props(s.pick, item.category === id && s.pickOn)}>
-                  <Icon icon={CATEGORIES[id].icon} size="md" color="inherit" />
-                </button>
+                  xstyle={[s.pick, item.category !== id && s.pickOff]}
+                />
               ))}
             </div>
           </div>
@@ -1057,7 +1031,7 @@ export default function TripExpenseSplitter() {
   );
 
   return (
-    <div {...stylex.props(s.page)} style={brandVars}>
+    <div {...stylex.props(s.page)} style={artVars}>
       <Layout
         height="fill"
         header={
@@ -1075,6 +1049,7 @@ export default function TripExpenseSplitter() {
                 isDisabled={isNew}
                 icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
                 onClick={addNew}
+                xstyle={s.add}
               />
             </div>
             {!isWide && (
