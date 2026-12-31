@@ -40,6 +40,7 @@ import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {Layout, LayoutContent, LayoutPanel} from '@astryxdesign/core/Layout';
+import {MediaTheme} from '@astryxdesign/core/theme';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -334,22 +335,8 @@ const HOVER = '@media (hover: hover)';
 const PHONE = '@media (max-width: 759px)';
 const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
-const brandVars = {
-  '--color-accent': 'light-dark(#8E2A4C, #F7B3C6)',
-  '--color-text-accent': 'light-dark(#8E2A4C, #F7B3C6)',
-  '--color-icon-accent': 'light-dark(#8E2A4C, #F7B3C6)',
-  '--color-on-accent': 'light-dark(#FFFFFF, #3A0E1C)',
-  '--color-accent-muted': 'light-dark(rgba(142, 42, 76, 0.08), rgba(247, 179, 198, 0.12))',
-  '--color-background-body': 'light-dark(#FFFFFF, #14171C)',
-  '--color-background-surface': 'light-dark(#FFFFFF, #14171C)',
-  '--color-background-card': 'light-dark(#FFFFFF, #14171C)',
-  '--color-background-popover': 'light-dark(#FFFFFF, #22272F)',
-  '--color-text-secondary': 'light-dark(#5A6270, #A7B0BE)',
-  '--color-border': 'light-dark(#E4E7EC, #2C323B)',
-  '--color-border-emphasized': 'light-dark(#C6CCD6, #4A5361)',
-  '--color-neutral': 'light-dark(rgba(25, 45, 85, 0.065), rgba(225, 235, 255, 0.1))',
-  '--color-overlay-hover': 'light-dark(rgba(25, 45, 85, 0.04), rgba(255, 255, 255, 0.045))',
+/** The map and the blossom: the same colors in every theme. */
+const artVars = {
   '--tp-petal': 'light-dark(#F6B8C6, #F3A9BB)',
   '--tp-on-petal': 'light-dark(#3A0E1C, #3A0E1C)',
   '--tp-warn': 'light-dark(#A8430A, #FFB287)',
@@ -914,12 +901,14 @@ export default function TripItineraryPlanner() {
       <div {...stylex.props(s.hero)}>
         <img src={CITY_PHOTO} alt="A stone lane of wooden townhouses in Kyoto at dusk, lanterns lit, under cherry blossom" {...stylex.props(s.heroPhoto)} />
         <div {...stylex.props(s.heroScrim)} />
-        <div style={{'--color-text-primary': '#FFFFFF'} as CSSProperties} {...stylex.props(s.trip)}>
+        <div {...stylex.props(s.trip)}>
           <Mark />
-          <div>
-            <Heading level={3} accessibilityLevel={1}>Five days in Kyoto</Heading>
-            <span {...stylex.props(s.tripSub, s.num)}>April 5 to 9, about ¥{tripYen.toLocaleString('en-US')} each</span>
-          </div>
+          <MediaTheme mode="dark">
+            <div style={{'--color-text-primary': '#FFFFFF'} as CSSProperties}>
+              <Heading level={3} accessibilityLevel={1}>Five days in Kyoto</Heading>
+              <span {...stylex.props(s.tripSub, s.num)}>April 5 to 9, about ¥{tripYen.toLocaleString('en-US')} each</span>
+            </div>
+          </MediaTheme>
         </div>
       </div>
       <div {...stylex.props(s.planTop)}>
@@ -1070,7 +1059,7 @@ export default function TripItineraryPlanner() {
   const map = <CityMap visits={visits} saved={saved} selectedId={selectedId} onSelect={setSelectedId} onAdd={add} />;
 
   return (
-    <div {...stylex.props(s.page)} style={brandVars}>
+    <div {...stylex.props(s.page)} style={artVars}>
       {isPhone ? (
         <main {...stylex.props(s.stacked)}>
           {map}

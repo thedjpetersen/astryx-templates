@@ -31,8 +31,12 @@ export interface StageTheme {
  * these colors itself, so in an app it takes the look of the app's theme.
  */
 const TEMPLATE_THEMES: Record<string, () => Promise<{default: DefinedTheme}>> = {
+  'day-planner-timeblock': () => import('./themes/dayPlannerTimeblock'),
   'habit-streak-tracker': () => import('./themes/habitStreakTracker'),
   'recipe-cook-mode': () => import('./themes/recipeCookMode'),
+  'trip-expense-splitter': () => import('./themes/tripExpenseSplitter'),
+  'trip-itinerary-planner': () => import('./themes/tripItineraryPlanner'),
+  'workout-session-logger': () => import('./themes/workoutSessionLogger'),
 };
 
 // Nothing is fetched until a theme is chosen.
