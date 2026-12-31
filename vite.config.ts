@@ -14,7 +14,9 @@ export default defineConfig({
     // System/Light/Dark toggle in production builds.
     cssTarget: ['chrome124', 'safari18', 'firefox125', 'edge124'],
   },
-  plugins: [stylex.vite(), react()],
+  // Without its own prefix, a template's class can have the same name as one of
+  // Astryx's, and then restyles Astryx's components too.
+  plugins: [stylex.vite({classNamePrefix: 'app-'}), react()],
   resolve: {
     alias: {
       '@astryxdesign/core/Stat': compat('Stat.tsx'),
