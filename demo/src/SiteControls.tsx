@@ -7,6 +7,7 @@ import {
   LayoutTemplateIcon,
   MessageSquareIcon,
   MoonIcon,
+  PaletteIcon,
   SearchIcon,
   SunIcon,
   type LucideIcon,
@@ -24,6 +25,8 @@ import {SCHEMES} from './scheme';
 import type {SchemePref} from './scheme';
 import {templates, templatesById} from './templateRegistry';
 import type {TemplateEntry} from './templateRegistry';
+import {isThemeId, THEMES} from './templateThemes';
+import type {ThemeId} from './templateThemes';
 import {ThumbImage} from './Thumb';
 import {useMediaQuery} from './useMediaQuery';
 
@@ -76,6 +79,36 @@ export function SchemeToggle({value, onChange, compact = false}: SchemeTogglePro
         <Current size={compact ? 16 : 18} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </>
+  );
+}
+
+interface ThemePickerProps {
+  value: ThemeId;
+  onChange: (next: ThemeId) => void;
+}
+
+/** Which Astryx theme the preview wears. A native select under an icon, so a phone gets its own picker. */
+export function ThemePicker({value, onChange}: ThemePickerProps) {
+  const label = THEMES.find(theme => theme.id === value)?.label;
+  return (
+    <span
+      className="site-icon-button theme-picker"
+      data-active={value !== 'own'}
+      title={`Preview theme: ${label}`}>
+      <PaletteIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+      <select
+        aria-label="Preview theme"
+        value={value}
+        onChange={event => {
+          if (isThemeId(event.target.value)) onChange(event.target.value);
+        }}>
+        {THEMES.map(theme => (
+          <option key={theme.id} value={theme.id}>
+            {theme.label}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
 

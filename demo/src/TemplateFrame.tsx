@@ -1,14 +1,18 @@
 import {useEffect, useRef, useState} from 'react';
 
-import {onFrameReady, sendScheme} from './embedChannel';
+import {onFrameReady, sendScheme, sendTheme} from './embedChannel';
+import {embedPath} from './routes';
 import type {SchemePref} from './scheme';
 import type {TemplateEntry} from './templateRegistry';
+import type {ThemeId} from './templateThemes';
 import {ThumbImage} from './Thumb';
 
 interface TemplateFrameProps {
   id: string;
   title: string;
   scheme: SchemePref;
+  /** The template's own theme if left out. */
+  theme?: ThemeId;
   /**
    * The narrowest window the template gets. In a smaller box it is laid out
    * this wide and scaled down, so a desktop layout stays a desktop layout.
@@ -18,14 +22,21 @@ interface TemplateFrameProps {
 }
 
 /** A live template in its own viewport. Give it `key={id}` when the id can change. */
-export function TemplateFrame({id, title, scheme, minWidth, onScale}: TemplateFrameProps) {
+export function TemplateFrame({
+  id,
+  title,
+  scheme,
+  theme = 'own',
+  minWidth,
+  onScale,
+}: TemplateFrameProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [isReady, setIsReady] = useState(false);
   const [scale, setScale] = useState(1);
-  // The first scheme goes in the URL; later ones are messages, so switching
-  // theme never reloads the template or loses what you typed into it.
-  const [initialScheme] = useState(scheme);
+  // The first scheme and theme go in the URL; later ones are messages, so
+  // switching never reloads the template or loses what you typed into it.
+  const [src] = useState(() => embedPath(id, {scheme, theme}));
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -36,6 +47,10 @@ export function TemplateFrame({id, title, scheme, minWidth, onScale}: TemplateFr
   useEffect(() => {
     if (isReady && frameRef.current) sendScheme(frameRef.current, scheme);
   }, [isReady, scheme]);
+
+  useEffect(() => {
+    if (isReady && frameRef.current) sendTheme(frameRef.current, theme);
+  }, [isReady, theme]);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -66,7 +81,7 @@ export function TemplateFrame({id, title, scheme, minWidth, onScale}: TemplateFr
               }
             : undefined
         }
-        src={`${import.meta.env.BASE_URL}?embed=1&scheme=${initialScheme}#${id}`}
+        src={src}
       />
       <div className="template-frame-skeleton" aria-hidden="true" />
     </div>

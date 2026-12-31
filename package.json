@@ -38,6 +38,13 @@
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.5",
     "@astryxdesign/core": "^0.7.5",
+    "@astryxdesign/theme-butter": "0.7.5",
+    "@astryxdesign/theme-chocolate": "0.7.5",
+    "@astryxdesign/theme-gothic": "0.7.5",
+    "@astryxdesign/theme-matcha": "0.7.5",
+    "@astryxdesign/theme-neutral": "0.7.5",
+    "@astryxdesign/theme-stone": "0.7.5",
+    "@astryxdesign/theme-y2k": "0.7.5",
     "@stylexjs/stylex": "^0.19.1",
     "@stylexjs/unplugin": "^0.19.1",
     "@types/node": "^26.6.6",
